@@ -69,10 +69,27 @@ try {
     '<h2>刪除資料</h2>', '<h2>Deleting your data</h2>', '<link rel="stylesheet" href="/privacy/ios.css">',
     // The App Store build signs in with ChatGPT (Settings › Model › Sign in with an account) since build 277.
     '用 ChatGPT 帳號登入（選用）', '「設定 › 模型 › 用帳號登入」', 'Signing in with ChatGPT (optional)',
-    'Settings › Model › Sign in with an account'])
+    'Settings › Model › Sign in with an account',
+    // 0.2.0 (build 292): MCP OAuth sign-in, sign-ins coming back on 127.0.0.1, browser downloads and file_create.
+    'MCP 伺服器的 OAuth 登入（選用）', 'Signing in to an MCP server with OAuth (optional)',
+    '「進階：自行註冊的用戶端」', '“Advanced: your own registered client”',
+    'App 不會刪除先前的登記', 'the app does not delete earlier registrations',
+    '發出登入憑證的位址', 'the address that issues the sign-in credentials',
+    '不會請伺服器撤銷授權', 'it does not ask the server to revoke access',
+    '您輸入的 HTTP 位址', 'HTTP addresses you enter',
+    '為這次登入開啟的 http://127.0.0.1 位址', 'an http://127.0.0.1 address the app opens on this device',
+    '要下載這個檔案嗎？', 'Download this file?',
+    '「需要你處理：下載檔案」', '“Needs you: Download a file”',
+    '助理建立的檔案：', 'Files the assistant makes:',
+    '分享完成後約 30 秒刪除', 'after a completed share, about 30 seconds later'])
     assert.ok(iosPrivacy.includes(text), 'iOS privacy policy covers: ' + text);
   assert.doesNotMatch(iosPrivacy, /<style|<script|<!--|OWNER_KEY|REPORT_ADMIN_KEY|xAI 帳號|xAI account|Baidu|百度/,
     'no inline style or script, no draft notes, no feature the App Store build lacks');
+  assert.doesNotMatch(iosPrivacy, /內建瀏覽器不下載檔案|does not download files|任務分頁不下載檔案|App 不接受 HTTP 位址|does not accept HTTP addresses,/,
+    'no sentence from before 0.2.0 that says the app never downloads or never takes an HTTP address');
+  const iosArticles = ['zh', 'en'].map((id) => iosPrivacy.match(new RegExp(`<article id="${id}"[\\s\\S]*?</article>`))?.[0] ?? '');
+  for (const tag of ['<h2>', '<p>', '<li>'])
+    assert.equal(iosArticles[0].split(tag).length, iosArticles[1].split(tag).length, 'iOS policy articles mirror each other: ' + tag);
   response = await fetch(origin + '/privacy/ios', { method: 'HEAD', headers: { host: 'assistant-relay.woowtech.io' } });
   assert.equal(response.status, 200, 'iOS privacy policy answers HEAD for link checkers');
   assert.equal(await response.text(), '');
