@@ -66,10 +66,13 @@ try {
   const iosPrivacy = await response.text();
   for (const text of ['渥屋助理（woowtech agent）iOS 隱私權政策', 'woowtech agent (渥屋助理) iOS Privacy Policy', 'WOOW TECH CO., LTD.',
     'woowtech@designsmart.com.tw', '從做過的事裡學（技能和操作路線）', 'Learn from past tasks (skills and routes)',
-    '<h2>刪除資料</h2>', '<h2>Deleting your data</h2>', '<link rel="stylesheet" href="/privacy/ios.css">'])
+    '<h2>刪除資料</h2>', '<h2>Deleting your data</h2>', '<link rel="stylesheet" href="/privacy/ios.css">',
+    // The App Store build signs in with ChatGPT (Settings › Model › Sign in with an account) since build 277.
+    '用 ChatGPT 帳號登入（選用）', '「設定 › 模型 › 用帳號登入」', 'Signing in with ChatGPT (optional)',
+    'Settings › Model › Sign in with an account'])
     assert.ok(iosPrivacy.includes(text), 'iOS privacy policy covers: ' + text);
-  assert.doesNotMatch(iosPrivacy, /<style|<script|<!--|OWNER_KEY|REPORT_ADMIN_KEY|ChatGPT|Baidu|百度/,
-    'no inline style or script, no draft notes, no feature the iOS 1.0 app lacks');
+  assert.doesNotMatch(iosPrivacy, /<style|<script|<!--|OWNER_KEY|REPORT_ADMIN_KEY|xAI 帳號|xAI account|Baidu|百度/,
+    'no inline style or script, no draft notes, no feature the App Store build lacks');
   response = await fetch(origin + '/privacy/ios', { method: 'HEAD', headers: { host: 'assistant-relay.woowtech.io' } });
   assert.equal(response.status, 200, 'iOS privacy policy answers HEAD for link checkers');
   assert.equal(await response.text(), '');
