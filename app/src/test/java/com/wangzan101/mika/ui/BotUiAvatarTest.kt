@@ -37,6 +37,9 @@ class BotUiAvatarTest {
     @Test fun twelveColoursTenOutlinesTenExpressions() {
         assertEquals(BotUiProfile.COLORS, BotUiAvatarColors.size)
         assertEquals(0xFFE6E8EC, BotUiAvatarColors.last().argb)
+        // Pearl white's edge and outside marks are silver (owner 2026-11-29); every other colour draws them in itself.
+        assertEquals(0xFFA8ADB4, BotUiAvatarColors.last().line)
+        assertTrue(BotUiAvatarColors.dropLast(1).all { it.line == it.argb })
         assertEquals(BotUiProfile.SHAPES, BotUiHelmetOutlines.size)
         assertEquals(BotUiProfile.EXPRESSIONS, BotUiHelmetExpressions.size)
         assertTrue(BotUiHelmetExpressions.all { it.marks.isNotEmpty() })

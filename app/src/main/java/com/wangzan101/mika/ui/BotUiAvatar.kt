@@ -35,8 +35,13 @@ import kotlinx.coroutines.withContext
 import java.util.Base64
 import kotlin.math.pow
 
-internal class BotUiAvatarColor(val nameRes: Int, val argb: Long) {
+/**
+ * [line] draws the bubble's edge and the marks outside the face. Pearl white's is silver: in its own colour the bubble all but
+ * vanished on a light page, leaving only the face (owner 2026-11-29).
+ */
+internal class BotUiAvatarColor(val nameRes: Int, val argb: Long, val line: Long = argb) {
     val color: Color get() = Color(argb)
+    val lineColor: Color get() = Color(line)
 }
 
 /** woowtechbot's eleven bot colours in the website's order, then its pearl white; [BotUiProfile.colorIndex] indexes this list. */
@@ -52,7 +57,7 @@ internal val BotUiAvatarColors = listOf(
     BotUiAvatarColor(R.string.bot_ui_color_teal, 0xFF01A492),
     BotUiAvatarColor(R.string.bot_ui_color_coral, 0xFFE5634E),
     BotUiAvatarColor(R.string.bot_ui_color_silver, 0xFFA8ADB4),
-    BotUiAvatarColor(R.string.bot_ui_color_pearl, 0xFFE6E8EC),
+    BotUiAvatarColor(R.string.bot_ui_color_pearl, 0xFFE6E8EC, line = 0xFFA8ADB4),
 )
 
 internal fun botUiAvatarColor(profile: BotUiProfile): BotUiAvatarColor =
@@ -166,10 +171,13 @@ private object HelmetPaths {
 
 /**
  * The bubble helmet (owner 11/28, bubble-helmet-avatar-spec.md, the same drawing as iOS): in a 64-unit box, the outline filled at
- * 25 % and stroked 2.5, the highlight, the small face and the expression.
+ * 25 % and stroked 2.5, the highlight, the small face and the expression. The edge and the marks outside the face use the
+ * colour's [BotUiAvatarColor.line].
  */
 private fun DrawScope.drawHelmet(profile: BotUiProfile) {
-    val tile = botUiAvatarColor(profile).color
+    val colour = botUiAvatarColor(profile)
+    val tile = colour.color
+    val line = colour.lineColor
     val ink = Color(botUiInk(profile))
     val unit = size.minDimension / 64f
     withTransform({
@@ -180,19 +188,19 @@ private fun DrawScope.drawHelmet(profile: BotUiProfile) {
     }) {
         val outline = HelmetPaths.outlines[profile.shape.coerceIn(0, HelmetPaths.outlines.lastIndex)]
         drawPath(outline, tile, alpha = .25f)
-        drawPath(outline, tile, style = Stroke(2.5f, join = StrokeJoin.Round))
+        drawPath(outline, line, style = Stroke(2.5f, join = StrokeJoin.Round))
         drawPath(HelmetPaths.highlight, Color.White, alpha = .7f, style = Stroke(2.5f, cap = StrokeCap.Round))
         drawRoundRect(tile, Offset(17f, 22f), Size(30f, 26f), CornerRadius(11f))
         for (mark in BotUiHelmetExpressions[profile.expression.coerceIn(0, BotUiHelmetExpressions.lastIndex)].marks) {
             when (mark) {
-                is BotUiHelmetMark.Dot -> drawCircle(if (mark.onFace) ink else tile, mark.r, Offset(mark.x, mark.y))
+                is BotUiHelmetMark.Dot -> drawCircle(if (mark.onFace) ink else line, mark.r, Offset(mark.x, mark.y))
                 is BotUiHelmetMark.Ring -> drawCircle(ink, mark.r, Offset(mark.x, mark.y), style = Stroke(mark.width))
                 is BotUiHelmetMark.Oval -> drawOval(ink, Offset(mark.x - mark.rx, mark.y - mark.ry), Size(2 * mark.rx, 2 * mark.ry))
                 is BotUiHelmetMark.Bar -> drawRoundRect(ink, Offset(mark.x, mark.y), Size(mark.w, mark.h), CornerRadius(mark.r))
                 // Only the sleeping z's have corners, and the reference joins those round.
-                is BotUiHelmetMark.Line -> drawPath(HelmetPaths.marks.getValue(mark.path), if (mark.onFace) ink else tile,
+                is BotUiHelmetMark.Line -> drawPath(HelmetPaths.marks.getValue(mark.path), if (mark.onFace) ink else line,
                     style = Stroke(mark.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                is BotUiHelmetMark.Fill -> drawPath(HelmetPaths.marks.getValue(mark.path), if (mark.onFace) ink else tile)
+                is BotUiHelmetMark.Fill -> drawPath(HelmetPaths.marks.getValue(mark.path), if (mark.onFace) ink else line)
             }
         }
     }
