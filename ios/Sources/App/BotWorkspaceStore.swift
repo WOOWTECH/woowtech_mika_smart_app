@@ -136,8 +136,16 @@ struct BotWorkspaceSnapshot: Codable {
         try? change { $0.resume = nil }
     }
     /// At launch: reopen the service the app was left on, if it is still enabled.
+    /// Android BotResumeEntry: only a plain launch resumes; a notification tap does not.
+    private var resumeSuppressed = false
+
+    func suppressResume() {
+        resumeSuppressed = true
+        if state.resume != nil { forgetResume() }
+    }
+
     func resumeIfNeeded() {
-        guard let id = state.resume else { return }
+        guard !resumeSuppressed, let id = state.resume else { return }
         forgetResume()
         guard selectedService == nil, let web = session(id) else { return }
         web.openResume(); selectedService = id
@@ -233,7 +241,7 @@ struct BotWorkspaceSnapshot: Codable {
         }
     }
 
-    /// The push controller calls this only after verifying current authentication.
+    /// A notification tap calls this at once (Q1); the website asks for a sign-in itself.
     /// Payloads contain IDs, never URLs, commands, model text or credentials.
     @discardableResult func openNotificationTarget(_ target: BotNotificationTarget) -> Bool {
         guard !state.openedEvents.contains(target.deduplicationKey),

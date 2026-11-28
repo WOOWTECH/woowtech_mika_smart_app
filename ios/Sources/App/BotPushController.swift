@@ -53,7 +53,6 @@ enum BotPushStatus {
     private var retiring = false
     private var epoch = UUID()
     private var apnsReady = false
-    private var lastTap = UUID()
     private var authorized: [UUID: BotPushSession] = [:]
     private var workspace: BotWorkspaceStore { .shared }
     var optedIn: Bool { workspace.state.push?.enabled == true }
@@ -335,25 +334,15 @@ enum BotPushStatus {
               await connection.current(in: workspace), generation == epoch, optedIn else { return false }
         return true
     }
+    /// Android BotPushTapEntry (Q1): the tap opens the conversation at once, offline or signed out too; the website
+    /// asks for a sign-in itself. The target holds IDs only and authorizes nothing, so only local checks run: the
+    /// service still exists and is on, the target is well formed (BotNotificationTarget), and each event opens once.
     func open(_ info: [AnyHashable: Any]) async {
-        guard optedIn, let target = Self.target(info),
-              let record = workspace.services.first(where: { $0.id == target.serviceID && $0.enabled }) else { return }
-        let tap = UUID(); lastTap = tap
-        do {
-            let connection = try await BotPushSession.discover(record)
-            guard workspace.state.push?.registrations.contains(where: {
-                $0.service.id == record.id && $0.identity == connection.discovery.identity
-            }) == true else { return }
-            // Ask the authenticated server, so a foreground token refresh's
-            // durable "pending" entry cannot swallow a valid cold-start tap.
-            let receipt = try await connection.request(method: "GET", path: BotPushDiscovery.devicePath)
-            try BotPushDiscovery.validateAcknowledgement(receipt, serviceID: record.id)
-            // Foreground refresh is expected during a cold-start tap. It may
-            // invalidate registration caches, but must not discard this fresh
-            // authentication result. Profile/cookie/consent and newest tap win.
-            guard await connection.current(in: workspace), tap == lastTap, optedIn else { return }
-            _ = workspace.openNotificationTarget(target)
-        } catch { services[record.id] = .retry }
+        guard let target = Self.target(info),
+              workspace.services.contains(where: { $0.id == target.serviceID && $0.enabled }) else { return }
+        // A tap that started the app opens its conversation, not the service shown when the app was last closed.
+        workspace.suppressResume()
+        _ = workspace.openNotificationTarget(target)
     }
 }
 
