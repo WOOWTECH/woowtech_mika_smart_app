@@ -152,6 +152,10 @@ internal fun BotUiHistoryHost(
     // The website's list page, named 收件匣 like it (owner 2026-11-28); the same page on phones, tablets and iOS.
     @Composable
     fun inbox(modifier: Modifier) {
+        // As a full page on a wide window (a tablet in portrait) the list, its title row and the search bar keep the phone's
+        // layout in a centred column at most Adaptive.ContentMax wide; the top row of buttons stays full width like a top bar.
+        val listSide = Adaptive.side(if (docked) Adaptive.DockWidth else windowWidth(), 8.dp)
+        val extra = listSide - 8.dp
         Column(modifier.background(c.bg).windowInsetsPadding(WindowInsets.safeDrawing).imePadding().testTag("bot_ui_history")) {
             // Top row: 40 dp round buttons, 16 dp from the left edge with 12 dp between, 22 dp between the right two and 8 dp
             // from the right edge, as on the website (each circle sits in a 48 dp target, hence the smaller paddings).
@@ -183,7 +187,7 @@ internal fun BotUiHistoryHost(
             }
             // The website's 收件匣 row: a 36 dp circle with the tray, then the 17 sp title. Back to the chat only when the
             // chat is not already beside it.
-            Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(48.dp).padding(start = extra + 20.dp, end = extra + 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(36.dp).clip(CircleShape).background(c.fill), contentAlignment = Alignment.Center) {
                     Icon(MikaIcons.Inbox, null, Modifier.size(18.dp), tint = c.ink2)
                 }
@@ -204,7 +208,7 @@ internal fun BotUiHistoryHost(
                         .thenByDescending { it.summary.updatedAt })
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState,
-                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                contentPadding = PaddingValues(start = listSide, end = listSide, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // The assistant's own header, like the website's bot header; it scrolls with the list and hides while searching.
                 if (query.isBlank()) item("hero") {
                     Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -277,7 +281,7 @@ internal fun BotUiHistoryHost(
                 }
             }
             // The website's phone bar: a 44 dp tools circle and the 44 dp search field, 12 dp from the edges, 8 dp apart.
-            Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+            Row(Modifier.fillMaxWidth().padding(start = extra + 10.dp, end = extra + 12.dp, top = 4.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box {
                     BotUiRoundButton(MikaIcons.Apps, stringResource(R.string.bot_ui_shortcuts), diameter = 44.dp) { shortcuts = !shortcuts }

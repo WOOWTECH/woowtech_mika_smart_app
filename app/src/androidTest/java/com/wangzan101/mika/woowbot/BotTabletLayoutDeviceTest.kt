@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToLog
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -143,6 +146,8 @@ class BotTabletLayoutDeviceTest {
         // Its add-service dialog: centred.
         compose.onNodeWithText(context.getString(R.string.bot_services_add)).performClick()
         awaitText(context.getString(R.string.bot_services_cancel))
+        val dialog = compose.onNode(isDialog()).getUnclippedBoundsInRoot().width
+        assertTrue("the add-service dialog is $dialog wide, more than ${Adaptive.DialogMax}", dialog <= Adaptive.DialogMax + 1.dp)
         shot("3-landscape-add-service-dialog")
         compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
         gone(context.getString(R.string.bot_services_cancel))
