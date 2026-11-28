@@ -158,6 +158,8 @@ enum AppText: Equatable {
     case mcpConnectionSection
     case mcpNoTools
     case mcpExplanation
+    case mcpAboutLabel
+    case mcpTesting
     case mcpIsolation
     case mcpStored
     case mcpNotStored
@@ -1350,6 +1352,8 @@ enum AppText: Equatable {
         case .mcpConnectionSection: return "mcp.connection.section"
         case .mcpNoTools: return "mcp.no.tools"
         case .mcpExplanation: return "mcp.explanation"
+        case .mcpAboutLabel: return "mcp.aboutLabel"
+        case .mcpTesting: return "mcp.testing"
         case .mcpIsolation: return "mcp.isolation"
         case .mcpStored: return "mcp.stored"
         case .mcpNotStored: return "mcp.not.stored"
@@ -2677,7 +2681,9 @@ enum AppText: Equatable {
         case .mcpTitle: return "MCP 伺服器"
         case .mcpConnectionSection: return "MCP 連線與目錄"
         case .mcpNoTools: return "伺服器未宣告工具能力"
-        case .mcpExplanation: return "可以連接多個外部 MCP 伺服器，並為每個伺服器選擇允許助理使用的工具，預設全部允許。伺服器須使用 HTTPS，網址和存取權杖只保存在這台裝置的 Keychain。已啟用的伺服器在每個對話都能用，不需要另外打開：助理需要時會自動連線，直接執行允許的工具，不會每次先問你；工具說明和結果會送給你設定的模型。連不上的伺服器那次會略過，不影響其他伺服器。"
+        case .mcpExplanation: return "外部 MCP 伺服器提供的工具會以 MCP 來源出現在對話裡。只允許 HTTPS；網址和權杖只保存在這台裝置。"
+        case .mcpAboutLabel: return "說明"
+        case .mcpTesting: return "正在測試…"
         case .mcpIsolation: return "UI 測試隔離模式：不會發送 MCP 網路請求。"
         case .mcpStored: return "端點已安全儲存；不顯示網址。"
         case .mcpNotStored: return "尚未儲存端點。"
@@ -2732,7 +2738,7 @@ enum AppText: Equatable {
         case .mcpSelectedCount: return "已選取 %lld 個工具供對話使用"
         case .mcpServersSection: return "伺服器"
         case .mcpServersEmpty: return "還沒有 MCP 伺服器"
-        case .mcpServersEmptyDetail: return "新增外部 MCP 伺服器，把它的工具交給助理。"
+        case .mcpServersEmptyDetail: return "新增外部 MCP 伺服器，把它的工具交給渥屋助理。"
         case .mcpServersStatus: return "已儲存 %lld 個伺服器"
         case .mcpServersStored: return "網址和存取權杖已安全儲存；不顯示網址。"
         case .mcpAddServer: return "新增伺服器"

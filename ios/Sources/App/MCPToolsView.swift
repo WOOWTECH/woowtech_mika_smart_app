@@ -38,88 +38,147 @@ struct MCPToolsView: View {
         // build they stay set up, and one that started here may finish for a chat.
     }
 
+    /// Android McpServersScreen: one card of servers (or the empty row), 新增伺服器 and 測試全部 as two small
+    /// pills, and 說明. Each row shows its state (or the host) and switches the server on and off.
     private var list: some View {
-        VStack(spacing: 0) {
-            MCPPageHeader(status: servers.servers.isEmpty ? .mcpNotConfigured : .mcpServersStatus(count: servers.servers.count),
-                          detail: servers.servers.isEmpty ? .mcpNotStored : .mcpServersStored,
-                          symbol: "link", tint: MCPPageStyle.accent(colorScheme))
-            List {
-                Section(localizer.text(.mcpServersSection)) {
-                    if servers.servers.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(localizer.text(.mcpServersEmpty)).font(.subheadline.weight(.semibold))
-                            Text(localizer.text(.mcpServersEmptyDetail)).font(.footnote).foregroundStyle(.secondary)
+        let palette = MikaSettingsPalette(scheme: colorScheme)
+        let testing = servers.servers.contains { $0.session.isBusy }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                MikaSettingsCard {
+                    VStack(spacing: 0) {
+                        if servers.servers.isEmpty {
+                            HStack(spacing: 12) {
+                                MikaSettingsIconTile(icon: .link)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(localizer.text(.mcpServersEmpty)).scaledFont(size: 15.5).foregroundStyle(palette.ink)
+                                    Text(localizer.text(.mcpServersEmptyDetail)).scaledFont(size: 13).foregroundStyle(palette.hint)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 12)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("mcp.servers.empty")
                         }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("mcp.servers.empty")
-                    }
-                    ForEach(Array(servers.servers.enumerated()), id: \.element.id) { index, server in
-                        Button { page = .server(server.id) } label: {
-                            MCPServerRow(record: server.record, session: server.session)
+                        ForEach(Array(servers.servers.enumerated()), id: \.element.id) { index, server in
+                            if index > 0 {
+                                Rectangle().fill(palette.hair).frame(height: 0.5).padding(.leading, 58).accessibilityHidden(true)
+                            }
+                            MCPServerRow(record: server.record, session: server.session, index: index,
+                                         open: { page = .server(server.id) },
+                                         setEnabled: { servers.setEnabled(id: server.id, $0) })
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("mcp.server.\(index)")
                     }
-                    Button(localizer.text(.mcpAddServer)) { page = .add }
-                        .disabled(!servers.canAddServer)
-                        .accessibilityIdentifier("mcp.addServer")
-                    Button(localizer.text(.mcpTestAll)) { servers.testAll() }
-                        .disabled(!servers.canTestAll)
-                        .accessibilityIdentifier("mcp.testAll")
                 }
-                Section {
-                    Text(localizer.text(.mcpExplanation))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("tools.explanation")
-                    if !servers.allowsNetwork {
-                        Text(localizer.text(.mcpIsolation))
-                            .accessibilityIdentifier("mcp.testIsolation")
-                    }
-                    if let error = servers.errorText {
-                        Text(localizer.text(error)).foregroundStyle(.red).accessibilityIdentifier("mcp.error")
-                    }
-                    if let notice = servers.noticeText {
-                        Text(localizer.text(notice)).font(.footnote).accessibilityIdentifier("mcp.notice")
-                    }
+                .padding(.top, 8)
+                HStack(spacing: 12) {
+                    MCPPillButton(title: localizer.text(.mcpAddServer), identifier: "mcp.addServer") { page = .add }
+                        .disabled(!servers.canAddServer)
+                    MCPPillButton(title: localizer.text(testing ? .mcpTesting : .mcpTestAll), identifier: "mcp.testAll") { servers.testAll() }
+                        .disabled(testing || !servers.canTestAll)
+                }
+                .padding(.top, 12)
+                MikaSettingsGroupLabel(title: localizer.text(.mcpAboutLabel)).padding(.top, 16)
+                Text(localizer.text(.mcpExplanation))
+                    .scaledFont(size: 13).foregroundStyle(palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .accessibilityIdentifier("tools.explanation")
+                if !servers.allowsNetwork {
+                    Text(localizer.text(.mcpIsolation))
+                        .scaledFont(size: 13).foregroundStyle(palette.secondary)
+                        .padding(.horizontal, 16).padding(.top, 8)
+                        .accessibilityIdentifier("mcp.testIsolation")
+                }
+                if let error = servers.errorText {
+                    Text(localizer.text(error)).scaledFont(size: 13).foregroundStyle(palette.bad)
+                        .padding(.horizontal, 16).padding(.top, 8)
+                        .accessibilityIdentifier("mcp.error")
+                }
+                if let notice = servers.noticeText {
+                    Text(localizer.text(notice)).scaledFont(size: 13).foregroundStyle(palette.secondary)
+                        .padding(.horizontal, 16).padding(.top, 8)
+                        .accessibilityIdentifier("mcp.notice")
                 }
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
+            .padding(.horizontal, 16).padding(.bottom, 24)
         }
     }
 }
 
-/// One server in the list: its name and, like Android, 可用 · N 個工具 or why not.
+/// Android's small primary pill (MikaButton, ButtonSize.Small): 32 high, accent with on-accent text.
+private struct MCPPillButton: View {
+    let title: String
+    let identifier: String
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).scaledFont(size: 13.5, weight: .semibold)
+                .foregroundStyle(MCPPageStyle.onAccent(colorScheme))
+                .padding(.horizontal, 14).frame(minHeight: 32)
+                .background(MCPPageStyle.accent(colorScheme), in: Capsule())
+                .opacity(isEnabled ? 1 : 0.4)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// One server in the list, like Android's row: the link tile, its name, 可用 · N 個工具 or 連線失敗：<why> once
+/// tested (the host under it), else the host alone; the switch turns it on and off, the rest opens it.
 private struct MCPServerRow: View {
     @Environment(\.appLocalizer) private var localizer
     @Environment(\.colorScheme) private var colorScheme
     let record: MCPServerRecord
     @ObservedObject var session: MCPSession
+    let index: Int
+    let open: () -> Void
+    let setEnabled: (Bool) -> Void
 
     var body: some View {
+        let palette = MikaSettingsPalette(scheme: colorScheme)
         HStack(spacing: 12) {
-            Image(systemName: "link")
-                .scaledFont(size: 16).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .frame(width: 30, height: 30)
-                .background(Color.primary.opacity(colorScheme == .dark ? 0.07 : 0.04), in: RoundedRectangle(cornerRadius: 9))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: record.name.isEmpty ? localizer.text(.mcpServerDefaultName) : record.name)
-                Text(localizer.text(status)).font(.caption).foregroundStyle(.secondary)
+            Button(action: open) {
+                HStack(spacing: 12) {
+                    MikaSettingsIconTile(icon: .link)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: record.name.isEmpty ? localizer.text(.mcpServerDefaultName) : record.name)
+                            .scaledFont(size: 15.5).foregroundStyle(palette.ink)
+                        if let state {
+                            Text(verbatim: state).scaledFont(size: 13).foregroundStyle(palette.hint)
+                        }
+                        if let host = session.endpointHost {
+                            Text(verbatim: host).scaledFont(size: 12).foregroundStyle(palette.hint)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary).accessibilityHidden(true)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("mcp.server.\(index)")
+            Toggle("", isOn: Binding(get: { record.enabled }, set: setEnabled))
+                .labelsHidden()
+                .tint(MCPPageStyle.accent(colorScheme))
+                .disabled(session.isBusy || session.isSigningIn)
+                .accessibilityLabel(record.name.isEmpty ? localizer.text(.mcpServerDefaultName) : record.name)
+                .accessibilityIdentifier("mcp.serverEnabled.\(index)")
         }
-        .contentShape(Rectangle())
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .frame(minHeight: 56)
     }
 
-    private var status: AppText {
-        guard record.enabled else { return .mcpServerDisabled }
+    /// Android McpServerHealth: only a server that was tested says how it went.
+    private var state: String? {
         switch session.phase {
-        case .connected: return .mcpServerStatusOK(count: session.toolNames.count)
-        case .failed: return .mcpServerStatusFailed
-        default: return session.statusMessage
+        case .connected: return localizer.text(.mcpServerStatusOK(count: session.toolNames.count))
+        case .failed: return localizer.text(.modelFailed(reason: session.errorText.map { localizer.text($0) } ?? localizer.text(.mcpServerStatusFailed)))
+        case .connecting, .discovering: return localizer.text(.mcpTesting)
+        default: return nil
         }
     }
 }
@@ -240,7 +299,6 @@ private struct MCPServerDetail: View {
     @ObservedObject var session: MCPSession
     let back: () -> Void
     @State private var nameDraft = ""
-    @State private var confirmDelete = false
     @State private var showsClient = false
     @FocusState private var focused: Field?
     enum Field { case name, endpoint, token, clientID, clientSecret, search }
@@ -344,9 +402,13 @@ private struct MCPServerDetail: View {
                         if let error = servers.errorText {
                             Text(localizer.text(error)).foregroundStyle(.red).accessibilityIdentifier("mcp.serverError")
                         }
-                        Button(localizer.text(.mcpDeleteServer), role: .destructive) { confirmDelete = true }
-                            .disabled(session.isBusy || session.isSigningIn)
-                            .accessibilityIdentifier("mcp.deleteServer")
+                        // Android deletes at once (Q6).
+                        Button(localizer.text(.mcpDeleteServer), role: .destructive) {
+                            servers.delete(id: record.id)
+                            back()
+                        }
+                        .disabled(session.isBusy || session.isSigningIn)
+                        .accessibilityIdentifier("mcp.deleteServer")
                     }
 
                     MCPDetailSection(localizer.text(.mcpExploration)) {
@@ -427,13 +489,6 @@ private struct MCPServerDetail: View {
                                     identifier: "mcp.dismissKeyboard") { focused = nil }
             }
         }
-        .confirmationDialog(localizer.text(.mcpDeleteServerQuestion), isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button(localizer.text(.mcpDeleteServerConfirm), role: .destructive) {
-                servers.delete(id: record.id)
-                back()
-            }
-            .accessibilityIdentifier("mcp.confirmDeleteServer")
-        }
         .onAppear {
             nameDraft = current.name
             showsClient = session.hasUserClient
@@ -486,15 +541,16 @@ private struct MCPServerDetail: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(!session.canSignIn)
                 .accessibilityIdentifier("mcp.signIn")
-                if session.authMode == .oauth && session.signInStatus != .signedOut {
-                    Button(localizer.text(.mcpSignOut), role: .destructive) { session.signOut() }
-                        .buttonStyle(.bordered)
-                        .disabled(session.isBusy)
-                        .accessibilityIdentifier("mcp.signOut")
-                }
             }
         }
         DisclosureGroup(localizer.text(.mcpUserClient), isExpanded: $showsClient) {
+            // q9: 登出 stays, folded into 進階 with the self-registered client.
+            if session.authMode == .oauth && session.signInStatus != .signedOut && !session.isSigningIn {
+                Button(localizer.text(.mcpSignOut), role: .destructive) { session.signOut() }
+                    .buttonStyle(.bordered)
+                    .disabled(session.isBusy)
+                    .accessibilityIdentifier("mcp.signOut")
+            }
             TextField(localizer.text(.mcpClientID), text: $session.clientIDDraft)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -674,22 +730,18 @@ private struct MCPPageHeader: View {
     }
 }
 
-/// The reference page's colors.
+/// The page's colors: the app's own palette (in the bot build Android's Woow tokens), so the page and its bar
+/// match and accent, ok and bad are the app's.
 private enum MCPPageStyle {
-    static func accent(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 97.0 / 255, green: 131.0 / 255, blue: 252.0 / 255)
-            : Color(red: 64.0 / 255, green: 105.0 / 255, blue: 251.0 / 255)
-    }
-
-    static func background(_ scheme: ColorScheme) -> Color {
-        scheme == .dark
-            ? Color(red: 14.0 / 255, green: 14.0 / 255, blue: 16.0 / 255)
-            : Color(red: 247.0 / 255, green: 247.0 / 255, blue: 248.0 / 255)
-    }
-
-    static func card(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 26.0 / 255, green: 26.0 / 255, blue: 29.0 / 255) : .white
+    static func accent(_ scheme: ColorScheme) -> Color { MikaVisualPalette(scheme).accent }
+    static func background(_ scheme: ColorScheme) -> Color { MikaSettingsPalette(scheme: scheme).page }
+    static func card(_ scheme: ColorScheme) -> Color { MikaSettingsPalette(scheme: scheme).surface }
+    static func onAccent(_ scheme: ColorScheme) -> Color {
+        #if WOOWTECHBOT
+        MikaVisualPalette(scheme).onAccent
+        #else
+        .white
+        #endif
     }
 }
 

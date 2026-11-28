@@ -84,6 +84,9 @@ final class MCPSession: ObservableObject {
     /// Like the Play build's optional access token; never shown once saved.
     @Published var tokenDraft = ""
     @Published private(set) var hasStoredEndpoint = false
+    /// The saved endpoint's host, for the server list: the list names the host only (Q25), as an endpoint
+    /// may carry a token in its path.
+    @Published private(set) var endpointHost: String?
     @Published private(set) var hasStoredToken = false
     /// How the server's requests are authorized; the page's choice until saved.
     @Published var authDraft = MCPAuthMode.none
@@ -168,7 +171,9 @@ final class MCPSession: ObservableObject {
 
     private func loadSavedState(from repository: any MCPEndpointStoring) {
         do {
-            hasStoredEndpoint = try repository.load() != nil
+            let stored = try repository.load()
+            hasStoredEndpoint = stored != nil
+            endpointHost = stored?.host
             if hasStoredEndpoint {
                 try loadAuth(from: repository)
                 allowedTools = try repository.loadAllowedTools()
@@ -291,6 +296,7 @@ final class MCPSession: ObservableObject {
         tokenDraft = ""
         clearClientDrafts()
         hasStoredEndpoint = false
+        endpointHost = nil
         clearAuth()
         allowedTools = nil
         resumeWhenActive = false
@@ -420,6 +426,7 @@ final class MCPSession: ObservableObject {
             tokenDraft = ""
             clearClientDrafts()
             hasStoredEndpoint = true
+            if let stored = try? repository.load() { endpointHost = stored.host }
             try loadAuth(from: repository)
             authDraft = authMode
             phase = .saved

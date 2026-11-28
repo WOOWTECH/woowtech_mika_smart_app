@@ -153,7 +153,9 @@
 "mcp.title" = "MCP servers";
 "mcp.connection.section" = "MCP connection and catalog";
 "mcp.no.tools" = "The server did not declare tool support";
-"mcp.explanation" = "Connect one or more external MCP servers and choose which tools the assistant may use on each; all are allowed by default. Servers must use HTTPS, and their URLs and access tokens stay in this device’s Keychain. Enabled servers work in every chat with nothing to turn on: the app connects when needed and the model runs allowed tools without asking each time. Tool descriptions and results go to the model you set up. A server that can’t be reached is skipped for that reply without affecting the others.";
+"mcp.explanation" = "Tools from external MCP servers appear with an MCP source in chats. HTTPS only; URLs and tokens stay on this device.";
+"mcp.aboutLabel" = "About";
+"mcp.testing" = "Testing…";
 "mcp.isolation" = "Isolated UI test mode: no MCP network requests.";
 "mcp.stored" = "Endpoint stored securely; its URL is hidden.";
 "mcp.not.stored" = "No endpoint saved.";
@@ -206,7 +208,7 @@
 "mcp.keychain.status" = "MCP Keychain access failed (system code %1$@).";
 "mcp.servers.section" = "Servers";
 "mcp.servers.empty" = "No MCP server added";
-"mcp.servers.empty.detail" = "Add an external MCP server to give its tools to the assistant.";
+"mcp.servers.empty.detail" = "Add an external MCP server to expose its tools to woowtech agent.";
 "mcp.servers.stored" = "URLs and access tokens are stored securely; URLs are hidden.";
 "mcp.add.server" = "Add server";
 "mcp.add.section" = "Add an MCP server";

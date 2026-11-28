@@ -1444,8 +1444,26 @@
       "key": "mcp.explanation",
       "parameters": [],
       "translations": {
-        "zh-Hant": "可以連接多個外部 MCP 伺服器，並為每個伺服器選擇允許助理使用的工具，預設全部允許。伺服器須使用 HTTPS，網址和存取權杖只保存在這台裝置的 Keychain。已啟用的伺服器在每個對話都能用，不需要另外打開：助理需要時會自動連線，直接執行允許的工具，不會每次先問你；工具說明和結果會送給你設定的模型。連不上的伺服器那次會略過，不影響其他伺服器。",
-        "en": "Connect one or more external MCP servers and choose which tools the assistant may use on each; all are allowed by default. Servers must use HTTPS, and their URLs and access tokens stay in this device’s Keychain. Enabled servers work in every chat with nothing to turn on: the app connects when needed and the model runs allowed tools without asking each time. Tool descriptions and results go to the model you set up. A server that can’t be reached is skipped for that reply without affecting the others."
+        "zh-Hant": "外部 MCP 伺服器提供的工具會以 MCP 來源出現在對話裡。只允許 HTTPS；網址和權杖只保存在這台裝置。",
+        "en": "Tools from external MCP servers appear with an MCP source in chats. HTTPS only; URLs and tokens stay on this device."
+      }
+    },
+    {
+      "case": "mcpAboutLabel",
+      "key": "mcp.aboutLabel",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "說明",
+        "en": "About"
+      }
+    },
+    {
+      "case": "mcpTesting",
+      "key": "mcp.testing",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "正在測試…",
+        "en": "Testing…"
       }
     },
     {
@@ -1971,8 +1989,8 @@
       "key": "mcp.servers.empty.detail",
       "parameters": [],
       "translations": {
-        "zh-Hant": "新增外部 MCP 伺服器，把它的工具交給助理。",
-        "en": "Add an external MCP server to give its tools to the assistant."
+        "zh-Hant": "新增外部 MCP 伺服器，把它的工具交給渥屋助理。",
+        "en": "Add an external MCP server to expose its tools to woowtech agent."
       }
     },
     {
