@@ -64,8 +64,8 @@ private struct BotHistoryRow: Identifiable {
     var isCurrentUnsaved = false
 }
 
-/// Android `BotUiHistoryHost`: four round controls on top, the title row, the conversations, and the shortcuts button with
-/// the search pill at the bottom. Menus are popovers, switching and notifications are bottom sheets, deletion is a dialog.
+/// Android `BotUiHistoryHost`, since 11/28 woowtechbot's own list (owner, preview 10): four round controls on top, the
+/// 收件匣 row, the assistant's card, the conversations, and the shortcuts button with the search pill at the bottom. Menus are popovers, switching and notifications are bottom sheets, deletion is a dialog.
 struct BotConversationList: View {
     @ObservedObject var chat: ChatSession
     @ObservedObject var archive: ConversationArchiveStore
@@ -202,35 +202,61 @@ struct BotConversationList: View {
 
     private var header: some View {
         HStack(spacing: 0) {
-            BotRoundButton(symbol: "gearshape", label: t("設定", "Settings"), identifier: "bot.history.settings") { toggle(.account) }
-                .botPopoverAnchor(BotHistoryPopover.account.anchorID)
-            BotRoundButton(symbol: "arrow.left.arrow.right", label: t("切換助理／服務", "Switch assistant or service"),
-                           identifier: "bot.serviceSwitcher") { popover = nil; servicesRequest = .init(adding: false) }
-            Spacer(minLength: 0)
-            BotRoundButton(symbol: "bell", label: t("通知", "Notifications"), identifier: "bot.history.notifications") {
-                popover = nil; select(.notifications)
+            HStack(spacing: 4) {
+                BotRoundButton(symbol: "gearshape", label: t("設定", "Settings"), identifier: "bot.history.settings") { toggle(.account) }
+                    .botPopoverAnchor(BotHistoryPopover.account.anchorID)
+                BotRoundButton(symbol: "arrow.left.arrow.right", label: t("切換助理／服務", "Switch assistant or service"),
+                               identifier: "bot.serviceSwitcher") { popover = nil; servicesRequest = .init(adding: false) }
             }
-            BotRoundButton(symbol: "plus", label: t("新對話", "New chat"), identifier: "bot.history.new") { toggle(.new) }
-                .botPopoverAnchor(BotHistoryPopover.new.anchorID)
-        }.frame(height: 64).padding(.horizontal, 8)
+            Spacer(minLength: 0)
+            HStack(spacing: 14) {
+                BotRoundButton(symbol: "bell", label: t("通知", "Notifications"), identifier: "bot.history.notifications") {
+                    popover = nil; select(.notifications)
+                }
+                BotRoundButton(symbol: "plus", label: t("新對話", "New chat"), identifier: "bot.history.new") { toggle(.new) }
+                    .botPopoverAnchor(BotHistoryPopover.new.anchorID)
+            }
+        }.frame(height: 64).padding(.leading, 12).padding(.trailing, 4)
     }
 
+    /// The website's 收件匣 row: a 36-point circle with the tray, then the name; 返回對話 on a phone.
     private var titleRow: some View {
         HStack(spacing: 0) {
-            Text(t("歷史對話", "Conversation history")).scaledFont(size: 14, weight: .semibold).foregroundStyle(palette.ink)
-                .frame(maxWidth: .infinity, minHeight: pinned ? 40 : 20, alignment: .leading).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 10) {
+                Image(systemName: "tray").font(.system(size: 17, weight: .regular)).foregroundStyle(palette.secondaryInk)
+                    .frame(width: 36, height: 36).background(palette.glass, in: Circle()).accessibilityHidden(true)
+                Text(t("收件匣", "Inbox")).scaledFont(size: 17, weight: .semibold).foregroundStyle(palette.ink).lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if !pinned {
                 Button(action: close) {
-                    HStack(spacing: 0) {
-                        Text(t("返回對話", "Back to conversation")).scaledFont(size: 11).foregroundStyle(palette.hintInk)
+                    HStack(spacing: 2) {
+                        Text(t("返回對話", "Back to conversation")).scaledFont(size: 12).foregroundStyle(palette.hintInk)
                         Image(systemName: "chevron.right").font(.system(size: 11, weight: .regular)).foregroundStyle(palette.hintInk).accessibilityHidden(true)
-                    }.padding(.horizontal, 8).padding(.vertical, 10).contentShape(Rectangle())
+                    }.padding(.horizontal, 4).padding(.vertical, 10).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("bot.history.back")
             }
         }
-        .padding(.horizontal, 20)
-        // Like the chat's top bar, the title row keeps its height at the largest sizes.
+        .frame(height: 48)
+        .padding(.leading, 20).padding(.trailing, 12)
+        // Like the chat's top bar, the inbox row keeps its height at the largest sizes.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    /// The website's bot card above its list: the local assistant's blue robot, its name and 本機助理.
+    private var assistantCard: some View {
+        VStack(spacing: 6) {
+            BotAvatar(avatar: BotConversationAvatar()).frame(width: 80, height: 80)
+            Text(BotBrand.appName(localizer)).scaledFont(size: 17, weight: .semibold).foregroundStyle(palette.ink)
+                .frame(minHeight: 24).lineLimit(1)
+            Text(t("本機助理", "Local assistant")).scaledFont(size: 13).foregroundStyle(palette.secondaryInk)
+                .frame(minHeight: 16).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 20).padding(.bottom, 16)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("bot.history.assistant")
     }
 
     // MARK: List
@@ -238,7 +264,8 @@ struct BotConversationList: View {
     private var list: some View {
         let listed = listed
         return ScrollView {
-            LazyVStack(spacing: 0) {
+            LazyVStack(spacing: 2) {
+                if query.isEmpty { assistantCard }
                 // Android: when no saved or unsaved chat is left (also before any search), above the open one.
                 if listed.isEmpty {
                     Text(t("沒有符合的對話", "No matching conversations"))
@@ -255,7 +282,7 @@ struct BotConversationList: View {
                 ForEach((currentUnsaved.map { [$0] } ?? []) + listed) { row in rowView(row) }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(.horizontal, 8).padding(.bottom, 8)
         }
         .scrollPosition(id: $scrollID, anchor: .top)
         .scrollIndicators(.hidden)
@@ -263,60 +290,66 @@ struct BotConversationList: View {
         .frame(maxHeight: .infinity)
     }
 
+    /// woowtechbot's list row: at least 64 high, 7 / 6 / 8 inside, 24 corners, the raised fill only when picked; a 38-point
+    /// tile 8 from the text; the name 15 medium with the time (12, ink-tertiary) on its line, the preview 13 below, and
+    /// "⋯" at the top right. The open chat before its first save is a row like the others.
     private func rowView(_ row: BotHistoryRow) -> some View {
         let selected = row.id == chat.conversationID
         let running = isRunning(row)
         let enabled = selected || chat.canSwitchBotConversation
         let avatar = workspace.presentation(row.id).avatar
         let time = BotTime.conversation(row.date, english: english)
-        let title = Text(row.title).scaledFont(size: 14, weight: .semibold).foregroundStyle(enabled ? palette.ink : palette.hintInk).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+        let title = Text(row.title).scaledFont(size: 15, weight: .medium).foregroundStyle(enabled ? palette.ink : palette.hintInk).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
         let pin = Image(systemName: "pin").font(.system(size: 12, weight: .regular)).foregroundStyle(palette.hintInk).accessibilityLabel(t("置頂", "Pinned"))
         // Android's route mark on a chat branched from another one.
         let branched = row.record?.branchOrigin != nil
         let branch = Image(systemName: "arrow.triangle.branch").font(.system(size: 12, weight: .regular)).foregroundStyle(palette.hintInk)
             .accessibilityLabel(t("從另一個對話分支", "Branched from another chat"))
-        let preview = Text(running ? t("進行中", "Running") : row.excerpt.isEmpty ? " " : row.excerpt)
+        let excerpt = row.isCurrentUnsaved ? t("和\(BotBrand.appName(localizer))開始新的對話", "Start a new chat with \(BotBrand.appName(localizer))")
+            : row.excerpt
+        let preview = Text(running ? t("進行中", "Running") : excerpt.isEmpty ? " " : excerpt)
             .scaledFont(size: 13).foregroundStyle(running ? palette.accent : palette.secondaryInk).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-            .frame(minHeight: 22, alignment: .leading)
-        return HStack(spacing: 0) {
+        let stamp = Text(time).scaledFont(size: 12).foregroundStyle(palette.hintInk).monospacedDigit().lineLimit(1)
+        return ZStack(alignment: .topTrailing) {
             Button { open(row) } label: {
-                HStack(spacing: 10) {
-                    BotAvatar(avatar: avatar).frame(width: 40, height: 40)
-                    if row.isCurrentUnsaved {
-                        title.frame(maxWidth: .infinity, alignment: .leading)
-                    } else if typeSize.isAccessibilitySize {
+                HStack(spacing: 8) {
+                    BotAvatar(avatar: avatar).frame(width: 38, height: 38)
+                    if typeSize.isAccessibilitySize {
                         // The time no longer fits beside the name at accessibility sizes: stack the lines.
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 4) { if row.pinnedAt != nil { pin }; if branched { branch }; title }
-                            Text(time).scaledFont(size: 12).foregroundStyle(palette.secondaryInk)
+                            if !row.isCurrentUnsaved { stamp }
                             preview
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     } else {
-                        VStack(alignment: .leading, spacing: 0) {
-                            HStack(spacing: 4) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
                                 if row.pinnedAt != nil { pin }
                                 if branched { branch }
                                 title.frame(maxWidth: .infinity, alignment: .leading)
-                                Text(time).scaledFont(size: 12).foregroundStyle(palette.secondaryInk).lineLimit(1)
+                                if !row.isCurrentUnsaved { stamp.padding(.leading, 4) }
                             }
                             preview
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    // Room for "⋯", which sits over this corner.
+                    Color.clear.frame(width: 24, height: 1)
                 }
-                .padding(.vertical, 10).padding(.leading, 10).padding(.trailing, row.isCurrentUnsaved ? 10 : 0)
+                .padding(.leading, 7).padding(.vertical, 6).padding(.trailing, 8)
+                .frame(minHeight: 64)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).disabled(!enabled)
             .accessibilityIdentifier(row.record == nil ? "bot.draft.\(row.id)" : "bot.chat.\(row.id)")
             if !row.isCurrentUnsaved {
                 Button { toggle(.row(row.id)) } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 16, weight: .regular)).foregroundStyle(palette.secondaryInk)
+                    Image(systemName: "ellipsis").font(.system(size: 15, weight: .regular)).foregroundStyle(palette.secondaryInk)
                         .frame(width: 40, height: 40).contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                // Android: the menu hangs from the 40 dp control itself, 10 dp after the text, 6 dp before the row's end.
+                // The website's "⋯" at the top right; the menu hangs from its 40-point target.
                 .botPopoverAnchor(BotHistoryPopover.row(row.id).anchorID)
-                .padding(.leading, 10).padding(.trailing, 6)
+                .offset(y: -2)
                 .accessibilityLabel(t("對話操作", "Chat options")).accessibilityIdentifier("bot.row.menu.\(row.id)")
             }
         }
@@ -333,12 +366,12 @@ struct BotConversationList: View {
     // MARK: Bottom
 
     private var bottomBar: some View {
-        HStack(spacing: 0) {
-            BotRoundButton(symbol: "square.grid.2x2", label: t("快捷功能", "Shortcuts"), identifier: "bot.history.shortcuts") { toggle(.shortcuts) }
+        HStack(spacing: 8) {
+            BotRoundButton(symbol: "square.grid.2x2", label: t("快捷功能", "Shortcuts"), identifier: "bot.history.shortcuts", size: 44) { toggle(.shortcuts) }
                 .botPopoverAnchor(BotHistoryPopover.shortcuts.anchorID)
-            BotSearchPill(text: $search, placeholder: t("搜尋對話", "Search conversations"), clearLabel: t("關閉", "Close"),
-                          identifier: "bot.history.search", focused: $searchFocused)
-        }.padding(.horizontal, 8).padding(.vertical, 8)
+            BotSearchPill(text: $search, placeholder: t("搜尋", "Search"), clearLabel: t("關閉", "Close"),
+                          identifier: "bot.history.search", focused: $searchFocused, textSize: 15)
+        }.padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12)
     }
 
     // MARK: Popovers and dialog

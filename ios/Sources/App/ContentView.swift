@@ -592,7 +592,7 @@ struct ContentView: View {
                 // The history is open beside the chat; the capsule stays centred.
                 Color.clear.frame(width: 48, height: 48).accessibilityHidden(true)
             } else {
-                BotRoundButton(symbol: "chevron.left", label: botText("歷史對話", "Conversation history"), identifier: "chat.menu") { showsDrawer = true }
+                BotRoundButton(symbol: "chevron.left", label: botText("收件匣", "Inbox"), identifier: "chat.menu") { showsDrawer = true }
                     .accessibilityFocused($menuHasVoiceOverFocus)
             }
             ZStack {

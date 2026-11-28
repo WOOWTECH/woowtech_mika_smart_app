@@ -218,16 +218,19 @@ struct BotRoundButton: View {
     let label: String
     var identifier: String
     var enabled = true
+    /// The drawn circle; one under 44 points keeps a 48-point target around it.
+    var size: CGFloat = 40
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let palette = MikaVisualPalette(scheme)
+        let target = size >= 44 ? size : 48
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 18, weight: .regular))
-                .foregroundStyle(palette.ink.opacity(enabled ? 1 : 0.4)).frame(width: 40, height: 40)
+                .foregroundStyle(palette.ink.opacity(enabled ? 1 : 0.4)).frame(width: size, height: size)
                 .background(palette.surface, in: Circle())
                 .overlay(Circle().strokeBorder(palette.hair, lineWidth: 1))
-                .frame(width: 48, height: 48).contentShape(Circle())
+                .frame(width: target, height: target).contentShape(Circle())
         }
         .buttonStyle(.plain).disabled(!enabled)
         .accessibilityLabel(label).accessibilityIdentifier(identifier)
@@ -271,13 +274,15 @@ struct BotSearchPill: View {
     let clearLabel: String
     var identifier: String
     var focused: FocusState<Bool>.Binding
+    /// The inbox uses the website's 15 (Find keeps 16).
+    var textSize: CGFloat = 16
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let palette = MikaVisualPalette(scheme)
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .regular)).foregroundStyle(palette.secondaryInk).accessibilityHidden(true)
             TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(palette.secondaryInk))
-                .scaledFont(size: 16).foregroundStyle(palette.ink).tint(palette.accent)
+                .scaledFont(size: textSize).foregroundStyle(palette.ink).tint(palette.accent)
                 .focused(focused).submitLabel(.search).onSubmit { focused.wrappedValue = false }
                 .accessibilityLabel(placeholder).accessibilityIdentifier(identifier)
             if !text.isEmpty {
