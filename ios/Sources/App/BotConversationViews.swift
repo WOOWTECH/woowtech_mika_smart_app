@@ -77,6 +77,12 @@ struct BotConversationList: View {
     /// Kept by the caller, as Android's rememberSaveable query and list state: closing and reopening the history keeps both.
     @Binding var search: String
     @Binding var scrollID: String?
+    /// Owner 11/28 (tablets): the phone page as it is, kept open on the left of the chat in a wide window, without 返回對話.
+    var pinned = false
+    /// Beside the chat, a tap there closes this page's popover too: the caller covers the chat while one is open and counts
+    /// the taps here.
+    var popoverOpened: (Bool) -> Void = { _ in }
+    var popoverDismissals = 0
     @FocusState private var searchFocused: Bool
     @State private var servicesRequest: BotServicesRequest?
     @State private var popover: BotHistoryPopover?
@@ -172,6 +178,9 @@ struct BotConversationList: View {
         .background(palette.background.ignoresSafeArea())
         .tint(palette.accent)
         .botPopoverHost(active: $popover) { menu(for: $0) }
+        .onChange(of: popover != nil) { _, open in popoverOpened(open) }
+        .onDisappear { popoverOpened(false) }
+        .onChange(of: popoverDismissals) { _, _ in popover = nil }
         .botDialog(isPresented: deleteID != nil, dismiss: { deleteID = nil }) { deleteDialog }
         .sheet(item: $servicesRequest) { request in
             BotServicesSheet(workspace: workspace, localizer: localizer, selectedID: nil, startAdding: request.adding,
@@ -209,13 +218,15 @@ struct BotConversationList: View {
     private var titleRow: some View {
         HStack(spacing: 0) {
             Text(t("歷史對話", "Conversation history")).scaledFont(size: 14, weight: .semibold).foregroundStyle(palette.ink)
-                .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading).accessibilityAddTraits(.isHeader)
-            Button(action: close) {
-                HStack(spacing: 0) {
-                    Text(t("返回對話", "Back to conversation")).scaledFont(size: 11).foregroundStyle(palette.hintInk)
-                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .regular)).foregroundStyle(palette.hintInk).accessibilityHidden(true)
-                }.padding(.horizontal, 8).padding(.vertical, 10).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("bot.history.back")
+                .frame(maxWidth: .infinity, minHeight: pinned ? 40 : 20, alignment: .leading).accessibilityAddTraits(.isHeader)
+            if !pinned {
+                Button(action: close) {
+                    HStack(spacing: 0) {
+                        Text(t("返回對話", "Back to conversation")).scaledFont(size: 11).foregroundStyle(palette.hintInk)
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .regular)).foregroundStyle(palette.hintInk).accessibilityHidden(true)
+                    }.padding(.horizontal, 8).padding(.vertical, 10).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("bot.history.back")
+            }
         }
         .padding(.horizontal, 20)
         // Like the chat's top bar, the title row keeps its height at the largest sizes.

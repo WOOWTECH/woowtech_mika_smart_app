@@ -25,6 +25,16 @@ struct ContentView: View {
     @State private var botChatMenuFrame: CGRect?
     @State private var botDraftSave: Task<Void, Never>?
     @State private var botRestored = false
+    /// Owner 11/28 (tablets): from this window width the history page stays open on the left of the chat, as it is on a
+    /// phone. Landscape iPads are 1133 points and up; portrait ones end at 1032, and Split View halves and two-thirds
+    /// stay below.
+    private static let pinnedHistoryWidth: CGFloat = 1100
+    /// The history column's width beside the chat (Android's tablet preview).
+    private static let pinnedHistoryColumn: CGFloat = 360
+    @State private var windowWidth: CGFloat = 0
+    /// A popover of the pinned history is open: a tap on the chat closes it, as one anywhere does on a phone.
+    @State private var historyPopoverOpen = false
+    @State private var historyPopoverDismissals = 0
     #else
     @State private var showsDrawer = false
     #endif
@@ -61,6 +71,14 @@ struct ContentView: View {
                           fill: palette.assistant, background: palette.background)
     }
     private var localizer: AppLocalizer { AppLocalizer(language: languages.resolved) }
+    #if WOOWTECHBOT
+    /// The history kept beside the chat: a wide window with the chat in front.
+    private var historyPinned: Bool { windowWidth >= Self.pinnedHistoryWidth && selection == .chat }
+    /// The history over the whole window (a narrow window): what the drawer flag means when not pinned.
+    private var historyOverlay: Bool { showsDrawer && !historyPinned }
+    #else
+    private var historyOverlay: Bool { showsDrawer }
+    #endif
     /// Play's drawer readiness: 一切就緒, or 還不能開始任務 without a model.
     private var drawerStatus: String {
         localizer.text(session.chatStatusMessage == .chatStatusUnconfigured ? .chatSendBlockedTitle : .drawerStatusReady)
@@ -193,7 +211,7 @@ struct ContentView: View {
             // Like Android, no banner about the chat that is already in front.
             notifications.isOnScreen = { destination in
                 switch destination {
-                case .chat: return selection == .chat && !showsDrawer
+                case .chat: return selection == .chat && !historyOverlay
                 case .browser: return selection == .browser
                 }
             }
@@ -274,6 +292,19 @@ struct ContentView: View {
 
     private var shell: some View {
         ZStack(alignment: .leading) {
+          HStack(spacing: 0) {
+          #if WOOWTECHBOT
+          if historyPinned, let archive = session.archive {
+              BotConversationList(chat: session, archive: archive, workspace: botWorkspace, localizer: localizer,
+                  close: closeDrawer, new: requestNewConversation, select: botSelect,
+                  search: $botHistorySearch, scrollID: $botHistoryScroll, pinned: true,
+                  popoverOpened: { historyPopoverOpen = $0 }, popoverDismissals: historyPopoverDismissals)
+                  .frame(width: Self.pinnedHistoryColumn)
+                  // The page colour with a hairline beside the chat, no scrim.
+                  .overlay(alignment: .trailing) { palette.hair.frame(width: 0.5).ignoresSafeArea() }
+                  .transition(.identity)
+          }
+          #endif
           NavigationStack {
             sectionContent
             #if WOOWTECHBOT
@@ -295,15 +326,32 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { fixtureObservation }
           }
           .id(notificationNavigationID)
-          .accessibilityHidden(showsDrawer)
+          .accessibilityHidden(historyOverlay)
+          #if WOOWTECHBOT
+          .overlay {
+              if historyPinned && historyPopoverOpen {
+                  Color.clear.contentShape(Rectangle()).ignoresSafeArea()
+                      .onTapGesture { historyPopoverDismissals &+= 1; historyPopoverOpen = false }
+                      .accessibilityHidden(true)
+              }
+          }
+          #endif
+          }
+          #if WOOWTECHBOT
+          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+          .onChange(of: historyPinned) { _, pinned in
+              // Beside the chat the history is not "open": a narrower window afterwards shows the chat.
+              if pinned { showsDrawer = false }
+          }
+          #endif
           if let task = session.webTask {
               // The task tab stays in the window on every screen; it is seen
               // only in the chat (Android's small view).
               ChatWebTaskPreview(task: task, localizer: localizer, colors: webTaskColors,
-                                 isOnScreen: selection == .chat && !showsDrawer, onStop: { session.cancel() })
+                                 isOnScreen: selection == .chat && !historyOverlay, onStop: { session.cancel() })
                   .id(task.id)
           }
-          if showsDrawer {
+          if historyOverlay {
               #if WOOWTECHBOT
               if let archive = session.archive {
                   BotConversationList(chat: session, archive: archive, workspace: botWorkspace, localizer: localizer,
@@ -540,8 +588,13 @@ struct ContentView: View {
     /// in the middle, and a round "…" whose popover has name and icon, new chat, find and files.
     private var botChatHeader: some View {
         HStack(spacing: 0) {
-            BotRoundButton(symbol: "chevron.left", label: botText("歷史對話", "Conversation history"), identifier: "chat.menu") { showsDrawer = true }
-                .accessibilityFocused($menuHasVoiceOverFocus)
+            if historyPinned {
+                // The history is open beside the chat; the capsule stays centred.
+                Color.clear.frame(width: 48, height: 48).accessibilityHidden(true)
+            } else {
+                BotRoundButton(symbol: "chevron.left", label: botText("歷史對話", "Conversation history"), identifier: "chat.menu") { showsDrawer = true }
+                    .accessibilityFocused($menuHasVoiceOverFocus)
+            }
             ZStack {
                 Button { botChatMenu = nil; botPage = .edit } label: {
                     HStack(spacing: 8) {

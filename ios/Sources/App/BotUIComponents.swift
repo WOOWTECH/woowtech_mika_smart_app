@@ -9,6 +9,8 @@ import SwiftUI
 /// Android's `app_name` for the woowtech brand: 渥屋助理 / woowtech agent.
 enum BotBrand {
     static func appName(_ localizer: AppLocalizer) -> String { localizer.language == .english ? "woowtech agent" : "渥屋助理" }
+    /// Owner 11/28: an iPad says 這台裝置 / this device where a phone says 這支手機 / this phone.
+    static var isTablet: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 }
 
 enum BotMotion {
