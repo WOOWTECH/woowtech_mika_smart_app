@@ -106,15 +106,6 @@
       }
     },
     {
-      "case": "learningCleared",
-      "key": "learning.cleared",
-      "parameters": [],
-      "translations": {
-        "zh-Hant": "已清除個人檔案、記憶、技能與路線，並更新加密金鑰；模型和 MCP 設定保留。",
-        "en": "Cleared your profile, memories, skills and routes, and renewed the encryption key. Model and MCP settings are kept."
-      }
-    },
-    {
       "case": "learningClearedKeyPending",
       "key": "learning.clearedKeyPending",
       "parameters": [],
@@ -373,8 +364,8 @@
       "key": "learning.memorySensitive",
       "parameters": [],
       "translations": {
-        "zh-Hant": "密碼、驗證碼、金鑰與其他敏感資料不能存入記憶。",
-        "en": "Passwords, verification codes, keys and other sensitive data can’t be saved to memory."
+        "zh-Hant": "這類資訊我不會記",
+        "en": "I don’t remember this kind of information"
       }
     },
     {
@@ -382,8 +373,8 @@
       "key": "learning.memoryInvalid",
       "parameters": [],
       "translations": {
-        "zh-Hant": "請輸入 1–200 字的記憶。",
-        "en": "A memory must be 1 to 200 characters."
+        "zh-Hant": "一條記憶要寫 1 到 200 個字",
+        "en": "A memory must be 1 to 200 characters"
       }
     },
     {
@@ -391,8 +382,8 @@
       "key": "learning.memoryFull",
       "parameters": [],
       "translations": {
-        "zh-Hant": "記憶已達 500 條上限，請先整理。",
-        "en": "Memory is full at 500 entries. Delete a few first."
+        "zh-Hant": "記憶滿了，先刪掉幾條",
+        "en": "Memory is full; delete a few first"
       }
     },
     {
@@ -418,8 +409,8 @@
       "key": "learning.memoryFailed",
       "parameters": [],
       "translations": {
-        "zh-Hant": "記憶變更未完成，請檢查內容後重試。",
-        "en": "The memory change didn’t finish. Check the content and try again."
+        "zh-Hant": "沒改成",
+        "en": "Couldn’t change it"
       }
     },
     {
@@ -427,8 +418,8 @@
       "key": "learning.skillUnknownTool",
       "parameters": [],
       "translations": {
-        "zh-Hant": "技能引用了此版本尚未提供的工具，未匯入或啟用。",
-        "en": "The skill uses a tool this version doesn’t have, so it wasn’t imported or turned on."
+        "zh-Hant": "裡面提到了渥屋助理沒有的工具",
+        "en": "It mentions tools woowtech agent doesn’t have"
       }
     },
     {
@@ -436,8 +427,8 @@
       "key": "learning.skillSensitive",
       "parameters": [],
       "translations": {
-        "zh-Hant": "技能內含可能的敏感資料，未儲存。",
-        "en": "The skill may contain sensitive data, so it wasn’t saved."
+        "zh-Hant": "這類資訊我不會記",
+        "en": "I don’t remember this kind of information"
       }
     },
     {
@@ -445,8 +436,8 @@
       "key": "learning.skillChanged",
       "parameters": [],
       "translations": {
-        "zh-Hant": "原技能已被修改，請重新檢查更新內容。",
-        "en": "The original skill has changed. Review the update again."
+        "zh-Hant": "原技能已變化，這份更新草稿沒有覆蓋它。請重新檢視後再起草。",
+        "en": "The original skill has changed, so this draft didn’t replace it. Review it and draft again."
       }
     },
     {
@@ -454,8 +445,8 @@
       "key": "learning.skillDraftPending",
       "parameters": [],
       "translations": {
-        "zh-Hant": "同名技能已有待確認草稿，請先處理。",
-        "en": "A skill with this name already has a draft to review. Handle it first."
+        "zh-Hant": "已經有一份同名草稿在等你確認，先處理那份。",
+        "en": "A draft with this name is already waiting for review. Handle that one first."
       }
     },
     {
@@ -463,8 +454,8 @@
       "key": "learning.skillBuiltinName",
       "parameters": [],
       "translations": {
-        "zh-Hant": "這個名稱保留給內建技能，請使用不同的個人技能名稱。",
-        "en": "This name is reserved for a built-in skill. Give your skill a different name."
+        "zh-Hant": "和內建技能重名了，改個名字再試。",
+        "en": "A built-in skill already has this name. Rename it and try again."
       }
     },
     {
@@ -472,8 +463,8 @@
       "key": "learning.skillMissingSection",
       "parameters": [],
       "translations": {
-        "zh-Hant": "技能須包含入口、步驟、容易出錯的地方、怎樣算辦成、什麼時候停下交給使用者五個段落。",
-        "en": "A skill needs five sections: where to start, the steps, what tends to go wrong, what counts as done, and when to stop and hand over to the user."
+        "zh-Hant": "要有入口、步驟、容易出錯的地方、怎樣算辦成、什麼時候停下交給使用者五個小節",
+        "en": "Needs five sections: entry, steps, common pitfalls, what counts as done, and when to stop and hand over"
       }
     },
     {
@@ -481,8 +472,8 @@
       "key": "learning.skillTooLong",
       "parameters": [],
       "translations": {
-        "zh-Hant": "技能全文超過 4,000 字上限。",
-        "en": "The skill text is over the 4,000-character limit."
+        "zh-Hant": "技能太長了，最多 4000 字",
+        "en": "The skill is too long; 4000 characters max"
       }
     },
     {
@@ -499,8 +490,8 @@
       "key": "learning.skillInvalid",
       "parameters": [],
       "translations": {
-        "zh-Hant": "技能格式或狀態不符，未儲存；請檢查名稱、描述與全文。",
-        "en": "The skill’s format or state isn’t valid, so it wasn’t saved. Check the name, description and full text."
+        "zh-Hant": "這份技能的格式不對，沒有收下",
+        "en": "This skill’s format is wrong, so it wasn’t accepted"
       }
     },
     {

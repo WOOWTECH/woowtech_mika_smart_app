@@ -521,10 +521,16 @@ struct BotDialogHost<Dialog: View>: ViewModifier {
                     // #FCFCFC behind the delete dialog shows as #656565, #141414 as #080808).
                     Color.black.opacity(0.6).ignoresSafeArea()
                         .onTapGesture(perform: dismiss).accessibilityHidden(true)
-                    // A dialog that does not fit (keyboard up, large text) scrolls instead of truncating its text.
-                    ViewThatFits(in: .vertical) {
-                        dialog().frame(maxWidth: 420)
-                        ScrollView { dialog().frame(maxWidth: 420) }.scrollBounceBehavior(.basedOnSize)
+                    // Centred; a dialog that does not fit (keyboard up, large text) scrolls instead of truncating
+                    // its text. One copy of the dialog only: ViewThatFits kept a second, and a text field in it
+                    // never took the keyboard.
+                    GeometryReader { proxy in
+                        ScrollView {
+                            dialog().frame(maxWidth: 420)
+                                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollDismissesKeyboard(.interactively)
                     }
                     .padding(.horizontal, 20).padding(.vertical, 12)
                     .accessibilityAddTraits(.isModal)

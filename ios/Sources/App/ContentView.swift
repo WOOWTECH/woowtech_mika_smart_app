@@ -12,6 +12,9 @@ struct ContentView: View {
     @State private var browserReturnSection: AppSection = .chat
     #if WOOWTECHBOT
     @State private var showsDrawer = true
+    /// A page opened from the chat itself (看看 under a learned skill, 去設定 in a notice): Back returns to the
+    /// chat, as Android's back stack does; pages opened from History return to History.
+    @State private var returnsToChat = false
     /// Android keeps the history's search words and place while it is closed and opened again.
     @State private var botHistorySearch = ""
     @State private var botHistoryScroll: String?
@@ -391,8 +394,9 @@ struct ContentView: View {
                             selection = destination
                             #if WOOWTECHBOT
                             // Android: the tool and settings pages are entered from History, so Back returns to History.
-                            if destination == .chat { showsDrawer = true }
+                            if destination == .chat && !returnsToChat { showsDrawer = true }
                             #endif
+                            if destination == .chat { returnsToChat = false }
                         } label: {
                             Image(systemName: "chevron.backward")
                                 .foregroundStyle(backTint)
@@ -447,11 +451,13 @@ struct ContentView: View {
                     ChatView(session: session, mcp: mcpServers, showsDrawer: $showsDrawer, localizer: localizer,
                              openSettings: {
                                  browserReturnSection = .chat
+                                 returnsToChat = true
                                  selection = .settings
                                  showsDrawer = false
                              },
                              openPendingSkills: {
                                  session.learning.requestPendingSkills()
+                                 returnsToChat = true
                                  selection = .memory
                                  showsDrawer = false
                              })
@@ -504,12 +510,6 @@ struct ContentView: View {
                            browserReturnSection = .memory
                            selection = .browser
                            if resetNavigation { notificationNavigationID = UUID() }
-                       },
-                       onOpenSignIns: {
-                           browserReturnSection = .memory
-                           selection = .browser
-                           if resetNavigation { notificationNavigationID = UUID() }
-                           browserWorkspace.presentsSignIns = true
                        })
     }
 
@@ -583,7 +583,7 @@ struct ContentView: View {
         case .settings: selection = .settings
         case .about: selection = .about
         }
-        browserReturnSection = .chat; showsDrawer = false
+        browserReturnSection = .chat; returnsToChat = false; showsDrawer = false
     }
     #endif
 

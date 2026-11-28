@@ -31,6 +31,11 @@ SHARED_MODEL_MARKER = {}
 # Formats the stores build from two literals.
 COMPOSED = set()
 
+# Bot-only screens pair the two languages on one line (botText("中文", "English"), or
+# language == .english ? "English" : "中文"); the App shows the English half in English.
+PAIRED = re.compile(r'botText\(\s*"(?:[^"\\]|\\.)*"\s*,\s*"(?:[^"\\]|\\.)*"\s*\)'
+                    r'|\.english \? "(?:[^"\\]|\\.)*" : "(?:[^"\\]|\\.)*"')
+
 # Saved in conversations by earlier versions and still shown in the App
 # language when such a conversation opens, though nothing writes them now.
 LEGACY_STORED = {
@@ -63,7 +68,7 @@ def literal_lines(name):
             continue
         if debug_depth is not None or stripped.startswith('//') or stripped.startswith('///'):
             continue
-        for literal in LITERAL.findall(line.split(' // ')[0]):
+        for literal in LITERAL.findall(PAIRED.sub('', line.split(' // ')[0])):
             if CJK.search(literal):
                 rows.append((number, literal))
     return rows

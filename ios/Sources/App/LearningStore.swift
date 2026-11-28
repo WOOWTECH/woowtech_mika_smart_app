@@ -337,15 +337,16 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
         onUserChange?()
         cancelLearning()
         do {
+            // Android wipeAll: memory, the profile, skills and their drafts, under a new key. Saved routes and
+            // what was learned about websites stay (routes have their own Clear all), re-saved under the new key.
             let nextMemory = MemoryState(preferences: memory.preferences)
             let nextSkills = SkillsState()
             let nextProfile = UserProfileState()
-            let retiredKeysRemoved = try saveSnapshot(LearningSnapshot(memory: nextMemory, skills: nextSkills, profile: nextProfile), rotateKey: true)
+            let retiredKeysRemoved = try saveSnapshot(LearningSnapshot(memory: nextMemory, skills: nextSkills, websites: websites,
+                                                                       routes: routes, profile: nextProfile), rotateKey: true)
             memory = nextMemory; skills = nextSkills; notes = []; skillNotes = []; available = true; error = nil
-            websites = .init(); routes = .init(); profile = nextProfile
-            notice = retiredKeysRemoved
-                ? "已清除個人檔案、記憶、技能與路線，並更新加密金鑰；模型和 MCP 設定保留。"
-                : "資料已清除並更新加密金鑰，但舊金鑰清理未完成；請解鎖後再次執行清除。"
+            profile = nextProfile
+            notice = retiredKeysRemoved ? nil : "資料已清除並更新加密金鑰，但舊金鑰清理未完成；請解鎖後再次執行清除。"
             return true
         } catch { self.error = Self.message(error); return false }
     }
@@ -711,25 +712,25 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
         if let catalog = error as? SkillCatalogError { return catalog.errorDescription ?? "內建技能未匯入。" }
         if let memory = error as? MemoryError {
             switch memory {
-            case .sensitiveContent: return "密碼、驗證碼、金鑰與其他敏感資料不能存入記憶。"
-            case .invalidContent: return "請輸入 1–200 字的記憶。"
-            case .capacityExceeded: return "記憶已達 500 條上限，請先整理。"
+            case .sensitiveContent: return "這類資訊我不會記"
+            case .invalidContent: return "一條記憶要寫 1 到 200 個字"
+            case .capacityExceeded: return "記憶滿了，先刪掉幾條"
             case .duplicate: return "這條記憶已經存在。"
             case .stalePlan: return "資料已有新變更，舊的整理結果未套用。"
-            default: return "記憶變更未完成，請檢查內容後重試。"
+            default: return "沒改成"
             }
         }
         if let skill = error as? SkillsError {
             switch skill {
-            case .unknownTool: return "技能引用了此版本尚未提供的工具，未匯入或啟用。"
-            case .sensitiveContent: return "技能內含可能的敏感資料，未儲存。"
-            case .changedSinceRead: return "原技能已被修改，請重新檢查更新內容。"
-            case .draftPending: return "同名技能已有待確認草稿，請先處理。"
-            case .builtinName: return "這個名稱保留給內建技能，請使用不同的個人技能名稱。"
-            case .missingSection: return "技能須包含入口、步驟、容易出錯的地方、怎樣算辦成、什麼時候停下交給使用者五個段落。"
-            case .tooLong: return "技能全文超過 4,000 字上限。"
+            case .unknownTool: return "裡面提到了渥屋助理沒有的工具"
+            case .sensitiveContent: return "這類資訊我不會記"
+            case .changedSinceRead: return "原技能已變化，這份更新草稿沒有覆蓋它。請重新檢視後再起草。"
+            case .draftPending: return "已經有一份同名草稿在等你確認，先處理那份。"
+            case .builtinName: return "和內建技能重名了，改個名字再試。"
+            case .missingSection: return "要有入口、步驟、容易出錯的地方、怎樣算辦成、什麼時候停下交給使用者五個小節"
+            case .tooLong: return "技能太長了，最多 4000 字"
             case .capacityReached: return "技能或版本紀錄已達儲存上限；現有資料保留，這次變更未儲存。"
-            default: return "技能格式或狀態不符，未儲存；請檢查名稱、描述與全文。"
+            default: return "這份技能的格式不對，沒有收下"
             }
         }
         return "無法儲存記憶資料，變更未套用。請解鎖裝置後重試。"

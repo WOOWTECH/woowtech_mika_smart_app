@@ -14,7 +14,6 @@ enum AppText: Equatable {
     case learningProfileSaved
     case learningProcedureApproved
     case learningProcedureDeclined
-    case learningCleared
     case learningClearedKeyPending
     case learningForgot
     case learningDeleted
@@ -1207,7 +1206,6 @@ enum AppText: Equatable {
         case .learningProfileSaved: return "learning.profileSaved"
         case .learningProcedureApproved: return "learning.procedureApproved"
         case .learningProcedureDeclined: return "learning.procedureDeclined"
-        case .learningCleared: return "learning.cleared"
         case .learningClearedKeyPending: return "learning.clearedKeyPending"
         case .learningForgot: return "learning.forgot"
         case .learningDeleted: return "learning.deleted"
@@ -2536,7 +2534,6 @@ enum AppText: Equatable {
         case .learningProfileSaved: return "個人檔案已儲存，下一次對話任務開始時生效。"
         case .learningProcedureApproved: return "已批准這條操作偏好，後續任務可以參考。"
         case .learningProcedureDeclined: return "已拒絕這條操作偏好；有可用撤銷紀錄時恢復修改前內容。"
-        case .learningCleared: return "已清除個人檔案、記憶、技能與路線，並更新加密金鑰；模型和 MCP 設定保留。"
         case .learningClearedKeyPending: return "資料已清除並更新加密金鑰，但舊金鑰清理未完成；請解鎖後再次執行清除。"
         case .learningForgot: return "忘掉了一條記憶"
         case .learningDeleted: return "一條已刪除的記憶"
@@ -2562,21 +2559,21 @@ enum AppText: Equatable {
         case .learningProfileInvalidState: return "個人檔案狀態無效；原資料保留，變更未套用。"
         case .learningSkillNotSaved: return "技能未儲存。"
         case .learningBuiltinNotImported: return "內建技能未匯入。"
-        case .learningMemorySensitive: return "密碼、驗證碼、金鑰與其他敏感資料不能存入記憶。"
-        case .learningMemoryInvalid: return "請輸入 1–200 字的記憶。"
-        case .learningMemoryFull: return "記憶已達 500 條上限，請先整理。"
+        case .learningMemorySensitive: return "這類資訊我不會記"
+        case .learningMemoryInvalid: return "一條記憶要寫 1 到 200 個字"
+        case .learningMemoryFull: return "記憶滿了，先刪掉幾條"
         case .learningMemoryDuplicate: return "這條記憶已經存在。"
         case .learningMemoryStale: return "資料已有新變更，舊的整理結果未套用。"
-        case .learningMemoryFailed: return "記憶變更未完成，請檢查內容後重試。"
-        case .learningSkillUnknownTool: return "技能引用了此版本尚未提供的工具，未匯入或啟用。"
-        case .learningSkillSensitive: return "技能內含可能的敏感資料，未儲存。"
-        case .learningSkillChanged: return "原技能已被修改，請重新檢查更新內容。"
-        case .learningSkillDraftPending: return "同名技能已有待確認草稿，請先處理。"
-        case .learningSkillBuiltinName: return "這個名稱保留給內建技能，請使用不同的個人技能名稱。"
-        case .learningSkillMissingSection: return "技能須包含入口、步驟、容易出錯的地方、怎樣算辦成、什麼時候停下交給使用者五個段落。"
-        case .learningSkillTooLong: return "技能全文超過 4,000 字上限。"
+        case .learningMemoryFailed: return "沒改成"
+        case .learningSkillUnknownTool: return "裡面提到了渥屋助理沒有的工具"
+        case .learningSkillSensitive: return "這類資訊我不會記"
+        case .learningSkillChanged: return "原技能已變化，這份更新草稿沒有覆蓋它。請重新檢視後再起草。"
+        case .learningSkillDraftPending: return "已經有一份同名草稿在等你確認，先處理那份。"
+        case .learningSkillBuiltinName: return "和內建技能重名了，改個名字再試。"
+        case .learningSkillMissingSection: return "要有入口、步驟、容易出錯的地方、怎樣算辦成、什麼時候停下交給使用者五個小節"
+        case .learningSkillTooLong: return "技能太長了，最多 4000 字"
         case .learningSkillCapacity: return "技能或版本紀錄已達儲存上限；現有資料保留，這次變更未儲存。"
-        case .learningSkillInvalid: return "技能格式或狀態不符，未儲存；請檢查名稱、描述與全文。"
+        case .learningSkillInvalid: return "這份技能的格式不對，沒有收下"
         case .learningSaveFailed: return "無法儲存記憶資料，變更未套用。請解鎖裝置後重試。"
         case .archiveDeleteNotSaved: return "刪除未儲存，原對話仍保留。請解鎖後重試。"
         case .archiveReadFailed: return "無法讀取加密對話，原檔保留且不會被覆寫。請解鎖後重新讀取。"
