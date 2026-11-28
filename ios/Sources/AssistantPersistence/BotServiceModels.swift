@@ -51,12 +51,14 @@ public struct BotServiceOrigin: Equatable, Sendable {
             // let the DNS branch turn one into a loopback/metadata bypass.
             var numeric = in_addr()
             guard inet_aton(host, &numeric) == 0 else { throw BotServiceError.invalidAddress }
-            guard host != "localhost", !host.hasSuffix(".localhost"), host.contains("."),
+            // q1: a one-label name such as https://nas is a service too, as on Android; numeric spellings,
+            // localhost and *.localhost stay out.
+            guard host != "localhost", !host.hasSuffix(".localhost"),
                   host.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({ label in
                       !label.isEmpty && label.count <= 63 && !label.hasPrefix("-") && !label.hasSuffix("-") &&
                       label.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
                   }) else { throw BotServiceError.invalidAddress }
-            lan = host.hasSuffix(".local")
+            lan = host.hasSuffix(".local") || !host.contains(".")
         }
         guard scheme == "https" || (allowHTTPLAN && lan) else { throw BotServiceError.invalidAddress }
         var clean = URLComponents()

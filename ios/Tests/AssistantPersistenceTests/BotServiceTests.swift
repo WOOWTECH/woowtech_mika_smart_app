@@ -51,6 +51,10 @@ final class BotServiceTests: XCTestCase {
                         "http://example.com", "http://192.168.001.2", "https://example.com\\@other.com"] {
             XCTAssertThrowsError(try BotServiceOrigin(address, allowHTTPLAN: true), address)
         }
+        // q1: a one-label name on the local network.
+        XCTAssertEqual(try BotServiceOrigin("https://nas").value, "https://nas")
+        XCTAssertEqual(try BotServiceOrigin("http://nas:8123", allowHTTPLAN: true).value, "http://nas:8123")
+        XCTAssertThrowsError(try BotServiceOrigin("http://nas:8123"))
         XCTAssertThrowsError(try BotServiceOrigin("http://192.168.2.10"))
         XCTAssertEqual(try BotServiceOrigin("http://192.168.2.10:8123", allowHTTPLAN: true).value, "http://192.168.2.10:8123")
         let policy = try BotServiceOrigin("https://example.com")

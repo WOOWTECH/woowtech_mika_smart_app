@@ -20,11 +20,11 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>渥屋助理會在你掃描所選服務的配對 QR、於聊天中拍照附加，或允許網站使用相機時使用相機。</string>
+	<string>渥屋助理會在你掃描所選服務的配對 QR，或於聊天中拍照附加時使用相機。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>只有在你主動加入區域網路上的 woowtechbot、模型或 MCP 服務時，渥屋助理才會連到你選擇的裝置。</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>渥屋助理會在你用說的輸入訊息（例如用說的列出要買的東西），或允許網站使用麥克風時使用麥克風。</string>
+	<string>渥屋助理會在你用說的輸入訊息（例如用說的列出要買的東西）時使用麥克風。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>只有在你從附件預覽的分享選單選「儲存影像」時（例如把附上的照片存回相簿），渥屋助理才會把照片存到你的相簿。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

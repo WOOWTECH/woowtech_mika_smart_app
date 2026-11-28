@@ -410,10 +410,8 @@ enum BotTransitionText { case list, chat, reload, resume }
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        var c = URLComponents(); c.scheme = origin.protocol; c.host = origin.host
-        c.port = origin.port == 0 ? nil : origin.port
-        let allowed = valid && c.url.map(service.policy.allows) == true && frame.request.url.map(service.policy.allows) == true
-        decisionHandler(allowed ? .prompt : .deny)
+        // Q2: like Android, a service page never gets the camera or the microphone.
+        decisionHandler(.deny)
     }
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
