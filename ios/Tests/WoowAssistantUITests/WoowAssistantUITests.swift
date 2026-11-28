@@ -793,9 +793,9 @@ final class WoowAssistantUITests: XCTestCase {
         // The test call used the typed address, model and key. Saving the first
         // main model still asks for the consent before anything is stored.
         agreeToModelConsent(in: app)
-        let notice = app.staticTexts["settings.notice"]
-        XCTAssertTrue(notice.waitForExistence(timeout: 10))
-        XCTAssertTrue(notice.label.contains("測試通過"))
+        // Android: a save whose test passed says nothing; the form folds (Q7).
+        XCTAssertTrue(app.buttons["setup.test"].waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["settings.notice"].exists)
         XCTAssertFalse(app.staticTexts["settings.error"].exists)
         // A provider that passed has nothing to test again, and its address is fixed.
         openModelProvider("model.example.invalid", in: app)
@@ -834,9 +834,9 @@ final class WoowAssistantUITests: XCTestCase {
         startDelayedConnection(in: app, started: 1, released: 0, settled: 0)
         tapFixtureRelease(in: app)
         agreeToModelConsent(in: app)
-        let notice = app.staticTexts["settings.notice"]
-        XCTAssertTrue(notice.waitForExistence(timeout: 10))
-        XCTAssertTrue(notice.label.contains("測試通過"))
+        // Android: a save whose test passed says nothing; the form folds (Q7).
+        XCTAssertTrue(app.buttons["setup.test"].waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["settings.notice"].exists)
         returnFromModelSettings(in: app); openSection("chat", in: app)
         send("Saved connection still works", in: app)
         assertReply("測試回覆：Saved connection still works", in: app)
@@ -949,9 +949,9 @@ final class WoowAssistantUITests: XCTestCase {
         startDelayedConnection(in: app, started: 2, released: 1, settled: 1)
         tapFixtureRelease(in: app)
         agreeToModelConsent(in: app)
-        let notice = app.staticTexts["settings.notice"]
-        XCTAssertTrue(notice.waitForExistence(timeout: 10))
-        XCTAssertTrue(notice.label.contains("測試通過"))
+        // Android: a save whose test passed says nothing; the form folds (Q7).
+        XCTAssertTrue(app.buttons["setup.test"].waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["settings.notice"].exists)
         #endif
     }
 

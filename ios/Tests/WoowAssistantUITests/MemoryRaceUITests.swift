@@ -22,7 +22,8 @@ final class MemoryRaceUITests: XCTestCase {
         reveal(app.buttons["setup.test"], in: app)
         app.buttons["setup.test"].tap()
         agreeToModelConsent(in: app)
-        XCTAssertTrue(app.staticTexts["settings.notice"].waitForExistence(timeout: 5))
+        // Android: a save whose test passed says nothing; the form folds (Q7).
+        XCTAssertTrue(app.buttons["setup.test"].waitForNonExistence(timeout: 5))
         returnFromModelSettings(in: app)
         navigateMikaSection("chat", in: app)
         send("[fixture:remember-after-delay] 我喜歡喝茶", in: app)

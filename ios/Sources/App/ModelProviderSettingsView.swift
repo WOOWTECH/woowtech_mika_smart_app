@@ -408,8 +408,9 @@ struct MikaModelSettingsDetailView: View {
                 .accessibilityIdentifier("models.legacyUnreadable")
         }
         if let notice = displayedNotice {
+            // Android FooterNote(probeNote, color = warn) (F66).
             Text(verbatim: notice)
-                .font(.footnote).foregroundStyle(palette.secondary)
+                .font(.footnote).foregroundStyle(palette.warn)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16).padding(.top, 10)
                 .accessibilityIdentifier("settings.notice")

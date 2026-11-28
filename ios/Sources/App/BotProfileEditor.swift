@@ -53,10 +53,11 @@ struct BotProfileEditor: View {
                         Text(t("無法讀取圖片或儲存變更。原有設定仍保留，請重試。", "Could not load the image or save changes. Your previous profile is preserved. Please try again."))
                             .scaledFont(size: 13).foregroundStyle(palette.warn).padding(.top, 16).accessibilityIdentifier("bot.edit.error")
                     }
-                }.padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 30).frame(maxWidth: .infinity)
+                }.padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 30)
+                    // Q23: the column holds the content; ✓ and ✕ stay at the screen's edge.
+                    .mikaReadableColumn()
             }.scrollDismissesKeyboard(.interactively)
         }
-        .mikaReadableColumn()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.background.ignoresSafeArea())
         .tint(palette.accent)

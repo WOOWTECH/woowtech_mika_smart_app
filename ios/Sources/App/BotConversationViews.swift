@@ -155,16 +155,19 @@ struct BotConversationList: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Q23: the round buttons reach the screen's edges; the list keeps the column.
             header
-            titleRow
-            if !chat.canSwitchBotConversation {
-                Text(t("任務進行中，結束後才能切換對話", "A task is running. You can switch chats when it ends."))
-                    .scaledFont(size: 12).foregroundStyle(palette.hintInk).padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 0) {
+                titleRow
+                if !chat.canSwitchBotConversation {
+                    Text(t("任務進行中，結束後才能切換對話", "A task is running. You can switch chats when it ends."))
+                        .scaledFont(size: 12).foregroundStyle(palette.hintInk).padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                list
+                bottomBar
             }
-            list
-            bottomBar
+            .mikaReadableColumn()
         }
-        .mikaReadableColumn()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.background.ignoresSafeArea())
         .tint(palette.accent)

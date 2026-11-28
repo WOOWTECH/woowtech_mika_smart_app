@@ -662,9 +662,9 @@ struct BotPage<Actions: View, Content: View>: View {
                 actions
                 BotRoundButton(symbol: "xmark", label: closeLabel, identifier: "bot.page.close", action: close)
             }.padding(.horizontal, 12).padding(.vertical, 8)
-            content
+            // Q23: the column holds the content; the title and close button reach the screen's edges.
+            content.mikaReadableColumn()
         }
-        .mikaReadableColumn()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(palette.background.ignoresSafeArea())
         // VoiceOver's two-finger scrub closes the page, like Android's back.

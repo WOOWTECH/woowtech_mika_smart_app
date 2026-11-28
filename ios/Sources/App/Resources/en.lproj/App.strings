@@ -536,7 +536,6 @@
 "model.saveUntestedBody" = "woowtech agent will save this provider with the address and key you entered, without listing models or making a test call. woowtech agent needs a model that can call tools to get things done, and an untested one may not connect or may not call tools. You can test it later from the provider’s page.";
 "model.saveUntestedConfirm" = "Save anyway";
 "model.savedUntested" = "%1$@ was saved without a test. It’s marked as not tested; pick a model to check it, or test it again from the provider’s page.";
-"model.savedTested" = "%1$@ was saved; the test passed.";
 "model.pickMain" = "Choose main model";
 "model.testNote" = "“Test and save” sends one fixed test message to the model you entered and saves only if it replies. Your chats aren’t sent, though the provider may charge a little.";
 "welcome.title" = "Hi, I’m woowtech agent";
@@ -616,9 +615,7 @@
 "models.deleteBody" = "Its API key will be deleted too.";
 "models.deleteUsed" = "%1$@ uses it; you’ll need to choose again after deleting.";
 "models.deleteUnused" = "It isn’t used for any role.";
-"models.deleted" = "Deleted “%1$@” and its API key.";
 "models.useAs" = "%1$@ · Use as";
-"models.keyChanged" = "Changed the API key for “%1$@”.";
 "models.cleanupFailed" = "Saved, but the old API key couldn’t be deleted; the app tries again the next time it opens.";
 "consent.title" = "Send your content to %1$@?";
 "consent.lead" = "%1$@ (%2$@) will receive the following so its model can reply:";

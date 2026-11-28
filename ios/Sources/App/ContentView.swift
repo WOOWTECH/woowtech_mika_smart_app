@@ -558,7 +558,8 @@ struct ContentView: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { botChatMenuFrame = $0 }
         }
         // The page colour reaches up behind the status bar only: a background that also ignored the other edges painted over the chat.
-        .padding(.horizontal, 8).mikaReadableColumn()
+        // Q23: the buttons reach the screen's edges; the chat below keeps the column.
+        .padding(.horizontal, 8).frame(maxWidth: .infinity)
         .background(palette.background, ignoresSafeAreaEdges: .top)
     }
 
@@ -642,17 +643,18 @@ struct MikaVisualPalette {
     /// The woowtechbot website has a phone-only Midnight set (below its 768 px breakpoint) and a
     /// separate set for the sheets that mirror its settings dialogs on every width; Daylight keeps one
     /// set (white cards in those sheets). Android's Colors.kt carries the same two (`WoowDarkColors`
-    /// and `WoowSheetDarkColors`); Mika's own settings pages use the first.
+    /// and `WoowSheetDarkColors`); Mika's own settings pages use the first. Like Android, the iPad uses
+    /// the phone set too (Q22): the desktop one left picked tiles and rows nearly invisible.
     enum Look { case app, sheet }
-    private let phoneMidnight: Bool
+    private let appMidnight: Bool
     private let sheet: Bool
     init(_ scheme: ColorScheme, look: Look = .app) {
         dark = scheme == .dark
         sheet = look == .sheet
-        phoneMidnight = scheme == .dark && look == .app && UIDevice.current.userInterfaceIdiom == .phone
+        appMidnight = scheme == .dark && look == .app
     }
-    var background: Color { dark ? (phoneMidnight ? rgb(20, 20, 20) : rgb(18, 18, 18)) : rgb(252, 252, 252) }
-    var surface: Color { dark ? (phoneMidnight ? rgb(36, 36, 38) : rgb(31, 31, 31)) : (sheet ? .white : rgb(239, 239, 239)) }
+    var background: Color { dark ? (appMidnight ? rgb(20, 20, 20) : rgb(18, 18, 18)) : rgb(252, 252, 252) }
+    var surface: Color { dark ? (appMidnight ? rgb(36, 36, 38) : rgb(31, 31, 31)) : (sheet ? .white : rgb(239, 239, 239)) }
     var ink: Color { dark ? rgb(245, 245, 245) : rgb(28, 28, 28) }
     var secondaryInk: Color { ink.opacity(dark ? 168.0 / 255 : 173.0 / 255) }
     /// Android ink3: hints and quiet glyphs.
@@ -661,9 +663,9 @@ struct MikaVisualPalette {
     /// Android `onAccent`: text on the accent fill, white on Daylight, #141414 on the light Midnight blue.
     var onAccent: Color { dark ? rgb(20, 20, 20) : .white }
     var assistant: Color { surface }
-    var glass: Color { dark ? (phoneMidnight ? rgb(44, 44, 46) : rgb(40, 40, 40)) : rgb(227, 227, 227) }
+    var glass: Color { dark ? (appMidnight ? rgb(44, 44, 46) : rgb(40, 40, 40)) : rgb(227, 227, 227) }
     var disabledControl: Color { glass }
-    var hair: Color { dark ? (phoneMidnight ? rgb(58, 58, 60) : rgb(56, 56, 56)) : ink.opacity(61.0 / 255) }
+    var hair: Color { dark ? (appMidnight ? rgb(58, 58, 60) : rgb(56, 56, 56)) : ink.opacity(61.0 / 255) }
     /// The 0.5 pt card edge and card dividers: ink at 9 % / 10 % in the sheets, 6 % / 12 % on the page.
     var edge: Color { ink.opacity(sheet ? (dark ? 23.0 / 255 : 26.0 / 255) : (dark ? 15.0 / 255 : 31.0 / 255)) }
     /// Android `hair.copy(alpha = .5f)` REPLACES the alpha: half of the opaque Midnight hairline, but ink at 50 % on Daylight
@@ -672,11 +674,12 @@ struct MikaVisualPalette {
     /// The composer pill's 0.5 pt edge (`glassEdge`): the Midnight hairline, ink at 12 % on Daylight.
     var glassEdge: Color { dark ? hair : ink.opacity(31.0 / 255) }
     /// Popovers, menus and dialogs.
-    var menu: Color { dark ? (phoneMidnight ? rgb(44, 44, 46) : rgb(31, 31, 31)) : .white }
-    var inset: Color { dark ? (phoneMidnight ? rgb(28, 28, 30) : rgb(27, 27, 27)) : rgb(233, 233, 233) }
-    var menuRadius: CGFloat { phoneMidnight ? 22 : 12 }
+    var menu: Color { dark ? (appMidnight ? rgb(44, 44, 46) : rgb(31, 31, 31)) : .white }
+    var inset: Color { dark ? (appMidnight ? rgb(28, 28, 30) : rgb(27, 27, 27)) : rgb(233, 233, 233) }
+    /// Android `menuRadius`: 22 on Midnight (the sheets too), 12 on Daylight.
+    var menuRadius: CGFloat { dark ? 22 : 12 }
     /// Hover/selected fills on controls: tabs, picked tiles, segmented tracks.
-    var raised: Color { dark ? (phoneMidnight ? rgb(58, 58, 60) : rgb(44, 44, 44)) : rgb(216, 216, 216) }
+    var raised: Color { dark ? (appMidnight ? rgb(58, 58, 60) : rgb(44, 44, 44)) : rgb(216, 216, 216) }
     var destructive: Color { dark ? rgb(255, 86, 103) : rgb(205, 40, 52) }
     var warn: Color { dark ? rgb(255, 179, 64) : rgb(184, 110, 0) }
     var ok: Color { dark ? rgb(56, 213, 145) : rgb(0, 122, 68) }

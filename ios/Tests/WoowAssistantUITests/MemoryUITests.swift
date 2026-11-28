@@ -315,7 +315,8 @@ final class MemoryUITests: XCTestCase {
         enter("fixture-only-not-a-real-key\n", into: app.secureTextFields["settings.apiKey"].firstMatch)
         tap("setup.test", scroll: true)
         agreeToModelConsent(in: app)
-        XCTAssertTrue(app.staticTexts["settings.notice"].firstMatch.waitForExistence(timeout: 5))
+        // Android: a save whose test passed says nothing; the form folds (Q7).
+        XCTAssertTrue(app.buttons["setup.test"].firstMatch.waitForNonExistence(timeout: 5))
         returnFromModelSettings(in: app)
         openMemory()
         addMemory("Keep until both confirmations")

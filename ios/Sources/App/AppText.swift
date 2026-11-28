@@ -546,7 +546,6 @@ enum AppText: Equatable {
     case modelSaveUntestedBody
     case modelSaveUntestedConfirm
     case modelSavedUntested(name: String)
-    case modelSavedTested(name: String)
     case modelPickMain
     case modelTestNote
     case welcomeTitle
@@ -630,9 +629,7 @@ enum AppText: Equatable {
     case modelsDeleteBody
     case modelsDeleteUsed(roles: String)
     case modelsDeleteUnused
-    case modelsDeleted(name: String)
     case modelsUseAs(name: String)
-    case modelsKeyChanged(name: String)
     case modelsCleanupFailed
     case consentTitle(provider: String)
     case consentLead(provider: String, host: String)
@@ -1768,7 +1765,6 @@ enum AppText: Equatable {
         case .modelSaveUntestedBody: return "model.saveUntestedBody"
         case .modelSaveUntestedConfirm: return "model.saveUntestedConfirm"
         case .modelSavedUntested: return "model.savedUntested"
-        case .modelSavedTested: return "model.savedTested"
         case .modelPickMain: return "model.pickMain"
         case .modelTestNote: return "model.testNote"
         case .welcomeTitle: return "welcome.title"
@@ -1852,9 +1848,7 @@ enum AppText: Equatable {
         case .modelsDeleteBody: return "models.deleteBody"
         case .modelsDeleteUsed: return "models.deleteUsed"
         case .modelsDeleteUnused: return "models.deleteUnused"
-        case .modelsDeleted: return "models.deleted"
         case .modelsUseAs: return "models.useAs"
-        case .modelsKeyChanged: return "models.keyChanged"
         case .modelsCleanupFailed: return "models.cleanupFailed"
         case .consentTitle: return "consent.title"
         case .consentLead: return "consent.lead"
@@ -2486,7 +2480,6 @@ enum AppText: Equatable {
         case .modelUsePreset(let name): return [name]
         case .modelFailed(let reason): return [reason]
         case .modelSavedUntested(let name): return [name]
-        case .modelSavedTested(let name): return [name]
         case .modelNotSavedDeclined(let name): return [name]
         case .modelsMore(let count): return [Int64(count)]
         case .modelsCount(let count): return [Int64(count)]
@@ -2498,9 +2491,7 @@ enum AppText: Equatable {
         case .modelsRetestPassed(let model): return [model]
         case .modelsDeleteTitle(let name): return [name]
         case .modelsDeleteUsed(let roles): return [roles]
-        case .modelsDeleted(let name): return [name]
         case .modelsUseAs(let name): return [name]
-        case .modelsKeyChanged(let name): return [name]
         case .consentTitle(let provider): return [provider]
         case .consentLead(let provider, let host): return [provider, host]
         case .consentThirdParty(let provider): return [provider]
@@ -3134,7 +3125,6 @@ enum AppText: Equatable {
         case .modelSaveUntestedBody: return "渥屋助理會按你填的位址和 Key 存下這家服務商，不列模型、也不試呼叫。渥屋助理做事需要會呼叫工具的模型，沒測過的這一家可能連不通，也可能不會呼叫工具。存下之後可以在服務商頁「重新測試」。"
         case .modelSaveUntestedConfirm: return "仍然儲存"
         case .modelSavedUntested: return "已存下 %1$@，沒有測試過。它標著「沒測試過」；選一個模型時會先試呼叫，也可以在服務商頁「重新測試」。"
-        case .modelSavedTested: return "已存下 %1$@，測試通過。"
         case .modelPickMain: return "選主模型"
         case .modelTestNote: return "「測試並儲存」會用填的模型送出一句固定的測試訊息，有回覆才儲存；不會送出你的對話，但服務商可能收取少量費用。"
         case .welcomeTitle: return "你好，我是渥屋助理"
@@ -3218,9 +3208,7 @@ enum AppText: Equatable {
         case .modelsDeleteBody: return "這家的 API Key 會一起刪掉。"
         case .modelsDeleteUsed: return "%1$@正在用它，刪除後要重新選。"
         case .modelsDeleteUnused: return "它沒在給任何用途幹活。"
-        case .modelsDeleted: return "已刪除「%1$@」和它的 API Key。"
         case .modelsUseAs: return "%1$@ · 用作"
-        case .modelsKeyChanged: return "已更換「%1$@」的 API Key。"
         case .modelsCleanupFailed: return "設定已儲存，但舊的 API Key 沒能刪掉；下次開啟 App 會再清一次。"
         case .consentTitle: return "要把內容傳給 %1$@ 嗎？"
         case .consentLead: return "%1$@（%2$@）會收到下面這些內容，好讓它的模型回覆你："

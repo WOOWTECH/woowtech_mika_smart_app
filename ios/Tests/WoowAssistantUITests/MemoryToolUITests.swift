@@ -238,7 +238,9 @@ final class MemoryToolUITests: XCTestCase {
         tap("settings.dismissKeyboard")
         tap("setup.test", scroll: true)
         agreeToModelConsent(in: app)
-        XCTAssertTrue(app.staticTexts["settings.notice"].firstMatch.waitForExistence(timeout: 5))
+        // Android: a save whose test passed says nothing; the form folds (Q7).
+        XCTAssertTrue(app.buttons["setup.test"].firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["settings.notice"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["settings.error"].firstMatch.exists)
         returnFromModelSettings(in: app)
         navigate("chat")

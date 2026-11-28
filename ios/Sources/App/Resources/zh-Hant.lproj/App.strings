@@ -536,7 +536,6 @@
 "model.saveUntestedBody" = "渥屋助理會按你填的位址和 Key 存下這家服務商，不列模型、也不試呼叫。渥屋助理做事需要會呼叫工具的模型，沒測過的這一家可能連不通，也可能不會呼叫工具。存下之後可以在服務商頁「重新測試」。";
 "model.saveUntestedConfirm" = "仍然儲存";
 "model.savedUntested" = "已存下 %1$@，沒有測試過。它標著「沒測試過」；選一個模型時會先試呼叫，也可以在服務商頁「重新測試」。";
-"model.savedTested" = "已存下 %1$@，測試通過。";
 "model.pickMain" = "選主模型";
 "model.testNote" = "「測試並儲存」會用填的模型送出一句固定的測試訊息，有回覆才儲存；不會送出你的對話，但服務商可能收取少量費用。";
 "welcome.title" = "你好，我是渥屋助理";
@@ -616,9 +615,7 @@
 "models.deleteBody" = "這家的 API Key 會一起刪掉。";
 "models.deleteUsed" = "%1$@正在用它，刪除後要重新選。";
 "models.deleteUnused" = "它沒在給任何用途幹活。";
-"models.deleted" = "已刪除「%1$@」和它的 API Key。";
 "models.useAs" = "%1$@ · 用作";
-"models.keyChanged" = "已更換「%1$@」的 API Key。";
 "models.cleanupFailed" = "設定已儲存，但舊的 API Key 沒能刪掉；下次開啟 App 會再清一次。";
 "consent.title" = "要把內容傳給 %1$@ 嗎？";
 "consent.lead" = "%1$@（%2$@）會收到下面這些內容，好讓它的模型回覆你：";

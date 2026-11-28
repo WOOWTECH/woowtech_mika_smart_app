@@ -5135,20 +5135,6 @@
       }
     },
     {
-      "case": "modelSavedTested",
-      "key": "model.savedTested",
-      "parameters": [
-        {
-          "name": "name",
-          "type": "String"
-        }
-      ],
-      "translations": {
-        "zh-Hant": "已存下 %1$@，測試通過。",
-        "en": "%1$@ was saved; the test passed."
-      }
-    },
-    {
       "case": "modelPickMain",
       "key": "model.pickMain",
       "parameters": [],
@@ -5979,20 +5965,6 @@
       }
     },
     {
-      "case": "modelsDeleted",
-      "key": "models.deleted",
-      "parameters": [
-        {
-          "name": "name",
-          "type": "String"
-        }
-      ],
-      "translations": {
-        "zh-Hant": "已刪除「%1$@」和它的 API Key。",
-        "en": "Deleted “%1$@” and its API key."
-      }
-    },
-    {
       "case": "modelsUseAs",
       "key": "models.useAs",
       "parameters": [
@@ -6004,20 +5976,6 @@
       "translations": {
         "zh-Hant": "%1$@ · 用作",
         "en": "%1$@ · Use as"
-      }
-    },
-    {
-      "case": "modelsKeyChanged",
-      "key": "models.keyChanged",
-      "parameters": [
-        {
-          "name": "name",
-          "type": "String"
-        }
-      ],
-      "translations": {
-        "zh-Hant": "已更換「%1$@」的 API Key。",
-        "en": "Changed the API key for “%1$@”."
       }
     },
     {

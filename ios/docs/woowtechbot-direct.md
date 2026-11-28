@@ -286,7 +286,7 @@ follows the same numbers, compiled only with `WOOWTECHBOT`:
 
 | Android | iOS (`ios/Sources/App`) |
 | --- | --- |
-| `WoowDark/LightColors` (page `#141414`, card `#242426`, control `#2c2c2e`, hairline `#3a3a3c`, popover radius 22) | `MikaVisualPalette(.app)`; phone Midnight only on iPhone, the desktop set (`#121212` / `#1f1f1f`) on iPad, as the website does at 768 px |
+| `WoowDark/LightColors` (page `#141414`, card `#242426`, control `#2c2c2e`, hairline `#3a3a3c`, popover radius 22) | `MikaVisualPalette(.app)`; like Android, the phone Midnight set on iPad too (owner, Q22, 11/28: the desktop set left picked tiles and rows nearly invisible); popover and dialog radius 22 on Midnight, sheets included |
 | `WoowSheetDark/LightColors` (`#121212`, cards `#1f1f1f`, white cards in Daylight) | `MikaVisualPalette(look: .sheet)` for the bottom sheets only; Mika's own settings pages keep the app look, as on Android |
 | `hair.copy(alpha = .5f)` replaces alpha | `hair50` (half of the opaque Midnight hairline, ink at 50 % on Daylight) |
 | popover (anchor box, 8 gap, 8 from the edge, min 200/220/240, max min(screen − 24, 320), `pop-in` 0.2 s) | `BotUIComponents.swift` `BotPopoverLayer` + `BotPopoverLayout`; anchors are window frames, the layer is above the screen it serves |

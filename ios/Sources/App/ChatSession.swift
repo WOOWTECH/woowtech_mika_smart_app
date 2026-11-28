@@ -959,8 +959,8 @@ final class ChatSession: ObservableObject {
             // Also when the main model's own provider was saved again with a new key.
             if saved.becameMain || saved.main?.providerID == saved.providerID { adoptMain(saved.main) }
             reloadProviders()
-            providerNotice = tested ? .modelSavedTested(name: saved.providerName)
-                                    : .modelSavedUntested(name: saved.providerName)
+            // Android: a save whose test passed says nothing (Q7).
+            providerNotice = tested ? nil : .modelSavedUntested(name: saved.providerName)
             // Android saveWithoutTest: with no main model yet, choose one from this
             // provider; the picker tests it before it becomes the main model.
             pickMainProvider = !tested && providerDocument.roles.main == nil ? saved.providerID : nil
@@ -1024,7 +1024,6 @@ final class ChatSession: ObservableObject {
             let result = try repository.changeKey(providerID: providerID, newKey: key)
             if result.main?.providerID == providerID { adoptMain(result.main) }
             reloadProviders()
-            providerNotice = providerDocument.provider(id: providerID).map { .modelsKeyChanged(name: $0.name) }
             if result.cleanupFailed { settingsError = Self.cleanupFailure }
             return true
         } catch {
@@ -1039,7 +1038,6 @@ final class ChatSession: ObservableObject {
     @discardableResult
     func deleteProvider(id: UUID) -> Bool {
         let provider = providerDocument.provider(id: id)
-        let name = provider?.name
         guard beginProviderChange() else { return false }
         switch provider?.kind.account {
         case .chatGPT:
@@ -1053,7 +1051,6 @@ final class ChatSession: ObservableObject {
             let cleanupFailed = try repository.removeProvider(id: id)
             adoptMain(try repository.load())
             reloadProviders()
-            providerNotice = name.map { .modelsDeleted(name: $0) }
             if cleanupFailed { settingsError = Self.cleanupFailure }
             return true
         } catch {
