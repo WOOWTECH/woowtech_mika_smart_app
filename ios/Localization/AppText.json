@@ -1444,8 +1444,8 @@
       "key": "mcp.explanation",
       "parameters": [],
       "translations": {
-        "zh-Hant": "外部 MCP 伺服器提供的工具會以 MCP 來源出現在對話裡。只允許 HTTPS；網址和權杖只保存在這台裝置。",
-        "en": "Tools from external MCP servers appear with an MCP source in chats. HTTPS only; URLs and tokens stay on this device."
+        "zh-Hant": "外部 MCP 伺服器提供的工具會以 MCP 來源出現在對話裡。預設只允許 HTTPS；本機／區域網路 HTTP 要勾選。網址和權杖只保存在這台裝置。",
+        "en": "Tools from external MCP servers appear with an MCP source in chats. HTTPS only by default; local HTTP needs the checkbox. URLs and tokens stay on this device."
       }
     },
     {
@@ -1586,6 +1586,33 @@
       "translations": {
         "zh-Hant": "請輸入伺服器名稱。",
         "en": "Enter a server name."
+      }
+    },
+    {
+      "case": "mcpAllowLocalHTTP",
+      "key": "mcp.allowLocalHTTP",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "允許本機／區域網路 HTTP",
+        "en": "Allow HTTP for local/private servers"
+      }
+    },
+    {
+      "case": "mcpHTTPNeedsOptIn",
+      "key": "mcp.httpNeedsOptIn",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "使用此位址前，請先允許本機／區域網路 HTTP。",
+        "en": "Allow HTTP for local/private servers before using this address."
+      }
+    },
+    {
+      "case": "mcpHTTPLocalOnly",
+      "key": "mcp.httpLocalOnly",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "HTTP 僅允許用於本機或私人網路主機。",
+        "en": "HTTP is allowed only for local or private-network hosts."
       }
     },
     {
@@ -4687,8 +4714,8 @@
       "key": "model.keyOptional",
       "parameters": [],
       "translations": {
-        "zh-Hant": "不需要 Key 的服務可不填",
-        "en": "Optional if the service needs no key"
+        "zh-Hant": "本地服務可不填",
+        "en": "Optional for local services"
       }
     },
     {
@@ -4741,8 +4768,26 @@
       "key": "model.urlHTTPS",
       "parameters": [],
       "translations": {
-        "zh-Hant": "介面網址要以 https:// 開頭；渥屋助理只用加密連線送出 Key 和對話。",
-        "en": "The base URL must start with https://; woowtech agent sends keys and chats only over encrypted connections."
+        "zh-Hant": "介面網址要以 http:// 或 https:// 開頭",
+        "en": "The base URL must start with http:// or https://"
+      }
+    },
+    {
+      "case": "modelURLLocalOnly",
+      "key": "model.urlLocalOnly",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "HTTP 只能用於這台裝置或區域網路上的服務；其他網址請用 https://。",
+        "en": "HTTP works only for a service on this device or your local network; use https:// for anything else."
+      }
+    },
+    {
+      "case": "modelURLUnencrypted",
+      "key": "model.urlUnencrypted",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "這個網址不加密，API Key 和對話內容可能被同一網路裡的人看到。",
+        "en": "This address isn’t encrypted; your API key and chats could be seen by others on the network."
       }
     },
     {

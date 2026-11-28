@@ -34,8 +34,19 @@ struct ModelProviderFormInput: Equatable {
         guard isCustom else { return nil }
         let raw = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return nil }
-        guard raw.lowercased().hasPrefix("https://") else { return .modelURLHTTPS }
+        let lower = raw.lowercased()
+        // Q3: plain HTTP only to this device or the local network (LocalNetworkAddress), with a warning.
+        if lower.hasPrefix("http://") {
+            guard LocalNetworkAddress.candidate(raw) != nil else { return .modelURLLocalOnly }
+            return address == nil ? .modelSettingsInvalidURL : nil
+        }
+        guard lower.hasPrefix("https://") else { return .modelURLHTTPS }
         return address == nil ? .modelSettingsInvalidURL : nil
+    }
+
+    /// Android model_url_unencrypted: a local HTTP address that can be saved still says it is not encrypted.
+    var isUnencrypted: Bool {
+        isCustom && urlProblem == nil && baseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("http://")
     }
 
     /// Android AddForm.keyRequired: only 自訂 may go without a key.

@@ -1,3 +1,4 @@
+import AssistantModels
 import Foundation
 
 /// How a client authorizes its requests: "Authorization: Bearer <token>" on every request.
@@ -168,8 +169,9 @@ public actor MCPClient {
     private func perform<T: Sendable>(_ body: @escaping @Sendable (ContinuousClock.Instant) async throws -> T) async throws -> T {
         guard !Task.isCancelled else { throw MCPError.cancelled }
         guard !inFlight else { throw MCPError.busy }
+        // HTTPS, or HTTP to a local address (the app lets a server do that only when it allows it, b16).
         guard let parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: true),
-              parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
+              LocalNetworkAddress.allowsScheme(of: endpoint), let host = parts.host, !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.fragment == nil,
               parts.port.map({ (1...65535).contains($0) }) ?? true else { throw MCPError.invalidEndpoint }
         inFlight = true

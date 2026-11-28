@@ -311,7 +311,7 @@ final class ModelSettingsRepository {
         guard !address.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.union(.controlCharacters).contains($0) }),
               validRawPort(in: address),
               let components = URLComponents(string: address),
-              components.scheme?.lowercased() == "https",
+              ["https", "http"].contains(components.scheme?.lowercased() ?? ""),
               let host = components.host, !host.isEmpty,
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil,

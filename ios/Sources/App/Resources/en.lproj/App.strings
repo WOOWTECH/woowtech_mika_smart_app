@@ -153,7 +153,7 @@
 "mcp.title" = "MCP servers";
 "mcp.connection.section" = "MCP connection and catalog";
 "mcp.no.tools" = "The server did not declare tool support";
-"mcp.explanation" = "Tools from external MCP servers appear with an MCP source in chats. HTTPS only; URLs and tokens stay on this device.";
+"mcp.explanation" = "Tools from external MCP servers appear with an MCP source in chats. HTTPS only by default; local HTTP needs the checkbox. URLs and tokens stay on this device.";
 "mcp.aboutLabel" = "About";
 "mcp.testing" = "Testing…";
 "mcp.editTitle" = "Edit server";
@@ -168,6 +168,9 @@
 "mcp.saveTest" = "Save & test";
 "mcp.testOK" = "OK: %1$@ · %2$lld";
 "mcp.nameRequired" = "Enter a server name.";
+"mcp.allowLocalHTTP" = "Allow HTTP for local/private servers";
+"mcp.httpNeedsOptIn" = "Allow HTTP for local/private servers before using this address.";
+"mcp.httpLocalOnly" = "HTTP is allowed only for local or private-network hosts.";
 "mcp.isolation" = "Isolated UI test mode: no MCP network requests.";
 "mcp.stored" = "Endpoint stored securely; its URL is hidden.";
 "mcp.not.stored" = "No endpoint saved.";
@@ -493,13 +496,15 @@
 "model.providerNameHint" = "Optional, defaults to the host";
 "model.apiKey" = "API Key";
 "model.keyHint" = "Paste the key from your provider";
-"model.keyOptional" = "Optional if the service needs no key";
+"model.keyOptional" = "Optional for local services";
 "common.show" = "Show";
 "common.hide" = "Hide";
 "model.manualName" = "Model name";
 "model.exampleCompat" = "e.g. mistral-large-latest";
 "model.exampleGrok" = "e.g. grok-4";
-"model.urlHTTPS" = "The base URL must start with https://; woowtech agent sends keys and chats only over encrypted connections.";
+"model.urlHTTPS" = "The base URL must start with http:// or https://";
+"model.urlLocalOnly" = "HTTP works only for a service on this device or your local network; use https:// for anything else.";
+"model.urlUnencrypted" = "This address isn’t encrypted; your API key and chats could be seen by others on the network.";
 "model.presetMatch" = "This is %1$@’s official address. Its preset fills in the address and interface type for you.";
 "model.usePreset" = "Use the %1$@ preset";
 "model.testSave" = "Test and save";

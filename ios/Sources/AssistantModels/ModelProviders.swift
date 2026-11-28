@@ -630,7 +630,9 @@ public enum ModelProviderAddress {
         let raw = url.absoluteString
         guard raw.utf8.count <= 4096,
               !raw.unicodeScalars.contains(where: { [set = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)] scalar in set.contains(scalar) }),
-              let parts = URLComponents(string: raw), parts.scheme?.lowercased() == "https",
+              let parts = URLComponents(string: raw), let scheme = parts.scheme?.lowercased(),
+              // HTTPS anywhere; plain HTTP only to this device or the local network (Q3).
+              scheme == "https" || (scheme == "http" && LocalNetworkAddress.candidate(raw) != nil),
               let host = parts.host, !host.isEmpty, parts.url != nil,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
               parts.port.map({ (1...65535).contains($0) }) ?? true else { return false }
@@ -641,12 +643,14 @@ public enum ModelProviderAddress {
     public static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
         lhs.scheme?.lowercased() == rhs.scheme?.lowercased()
             && lhs.host?.lowercased() == rhs.host?.lowercased()
-            && (lhs.port ?? 443) == (rhs.port ?? 443)
+            && (lhs.port ?? defaultPort(lhs)) == (rhs.port ?? defaultPort(rhs))
     }
+
+    private static func defaultPort(_ url: URL) -> Int { url.scheme?.lowercased() == "http" ? 80 : 443 }
 
     public static func origin(of url: URL) -> String {
         let scheme = url.scheme?.lowercased() ?? "", host = url.host?.lowercased() ?? ""
-        let port = url.port.map { scheme == "https" && $0 == 443 ? "" : ":\($0)" } ?? ""
+        let port = url.port.map { (scheme == "https" && $0 == 443) || (scheme == "http" && $0 == 80) ? "" : ":\($0)" } ?? ""
         return scheme + "://" + (host.contains(":") ? "[" + host + "]" : host) + port
     }
 
@@ -657,7 +661,7 @@ public enum ModelProviderAddress {
               let scheme = parts.scheme?.lowercased(), let host = parts.host?.lowercased() else { return nil }
         var path = parts.path
         while path.hasSuffix("/") { path.removeLast() }
-        let port = parts.port.map { scheme == "https" && $0 == 443 ? "" : ":\($0)" } ?? ""
+        let port = parts.port.map { (scheme == "https" && $0 == 443) || (scheme == "http" && $0 == 80) ? "" : ":\($0)" } ?? ""
         return scheme + "://" + host + port + path
     }
 

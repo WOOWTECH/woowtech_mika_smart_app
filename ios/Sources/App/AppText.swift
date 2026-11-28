@@ -172,6 +172,9 @@ enum AppText: Equatable {
     case mcpSaveTest
     case mcpTestOK(name: String, count: Int)
     case mcpNameRequired
+    case mcpAllowLocalHTTP
+    case mcpHTTPNeedsOptIn
+    case mcpHTTPLocalOnly
     case mcpIsolation
     case mcpStored
     case mcpNotStored
@@ -509,6 +512,8 @@ enum AppText: Equatable {
     case modelExampleCompat
     case modelExampleGrok
     case modelURLHTTPS
+    case modelURLLocalOnly
+    case modelURLUnencrypted
     case modelPresetMatch(name: String)
     case modelUsePreset(name: String)
     case modelTestSave
@@ -1378,6 +1383,9 @@ enum AppText: Equatable {
         case .mcpSaveTest: return "mcp.saveTest"
         case .mcpTestOK: return "mcp.testOK"
         case .mcpNameRequired: return "mcp.nameRequired"
+        case .mcpAllowLocalHTTP: return "mcp.allowLocalHTTP"
+        case .mcpHTTPNeedsOptIn: return "mcp.httpNeedsOptIn"
+        case .mcpHTTPLocalOnly: return "mcp.httpLocalOnly"
         case .mcpIsolation: return "mcp.isolation"
         case .mcpStored: return "mcp.stored"
         case .mcpNotStored: return "mcp.not.stored"
@@ -1715,6 +1723,8 @@ enum AppText: Equatable {
         case .modelExampleCompat: return "model.exampleCompat"
         case .modelExampleGrok: return "model.exampleGrok"
         case .modelURLHTTPS: return "model.urlHTTPS"
+        case .modelURLLocalOnly: return "model.urlLocalOnly"
+        case .modelURLUnencrypted: return "model.urlUnencrypted"
         case .modelPresetMatch: return "model.presetMatch"
         case .modelUsePreset: return "model.usePreset"
         case .modelTestSave: return "model.testSave"
@@ -2707,7 +2717,7 @@ enum AppText: Equatable {
         case .mcpTitle: return "MCP 伺服器"
         case .mcpConnectionSection: return "MCP 連線與目錄"
         case .mcpNoTools: return "伺服器未宣告工具能力"
-        case .mcpExplanation: return "外部 MCP 伺服器提供的工具會以 MCP 來源出現在對話裡。只允許 HTTPS；網址和權杖只保存在這台裝置。"
+        case .mcpExplanation: return "外部 MCP 伺服器提供的工具會以 MCP 來源出現在對話裡。預設只允許 HTTPS；本機／區域網路 HTTP 要勾選。網址和權杖只保存在這台裝置。"
         case .mcpAboutLabel: return "說明"
         case .mcpTesting: return "正在測試…"
         case .mcpEditTitle: return "編輯伺服器"
@@ -2722,6 +2732,9 @@ enum AppText: Equatable {
         case .mcpSaveTest: return "儲存並測試"
         case .mcpTestOK: return "OK: %1$@ · %2$lld"
         case .mcpNameRequired: return "請輸入伺服器名稱。"
+        case .mcpAllowLocalHTTP: return "允許本機／區域網路 HTTP"
+        case .mcpHTTPNeedsOptIn: return "使用此位址前，請先允許本機／區域網路 HTTP。"
+        case .mcpHTTPLocalOnly: return "HTTP 僅允許用於本機或私人網路主機。"
         case .mcpIsolation: return "UI 測試隔離模式：不會發送 MCP 網路請求。"
         case .mcpStored: return "端點已安全儲存；不顯示網址。"
         case .mcpNotStored: return "尚未儲存端點。"
@@ -3052,13 +3065,15 @@ enum AppText: Equatable {
         case .modelProviderNameHint: return "可不填，預設用網址的主機名"
         case .modelAPIKey: return "API Key"
         case .modelKeyHint: return "貼上服務商給的 Key"
-        case .modelKeyOptional: return "不需要 Key 的服務可不填"
+        case .modelKeyOptional: return "本地服務可不填"
         case .commonShow: return "顯示"
         case .commonHide: return "隱藏"
         case .modelManualName: return "模型名"
         case .modelExampleCompat: return "例如 mistral-large-latest"
         case .modelExampleGrok: return "例如 grok-4"
-        case .modelURLHTTPS: return "介面網址要以 https:// 開頭；渥屋助理只用加密連線送出 Key 和對話。"
+        case .modelURLHTTPS: return "介面網址要以 http:// 或 https:// 開頭"
+        case .modelURLLocalOnly: return "HTTP 只能用於這台裝置或區域網路上的服務；其他網址請用 https://。"
+        case .modelURLUnencrypted: return "這個網址不加密，API Key 和對話內容可能被同一網路裡的人看到。"
         case .modelPresetMatch: return "這是「%1$@」的官方網址，用它的預設更省事：網址和介面型別都已填好。"
         case .modelUsePreset: return "改用「%1$@」預設"
         case .modelTestSave: return "測試並儲存"

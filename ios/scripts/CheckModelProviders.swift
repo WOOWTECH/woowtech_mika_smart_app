@@ -414,7 +414,19 @@ private final class Environment {
         try check(form.isCustom && !form.keyRequired && form.urlProblem == nil && form.address == nil && !form.canSaveUntested,
                   "自訂 starts without an address and without a hint")
         form.baseURL = "http://model.example.invalid/v1"
-        try check(form.urlProblem == .modelURLHTTPS && !form.canSaveUntested, "HTTP is refused with the HTTPS hint")
+        try check(form.urlProblem == .modelURLLocalOnly && !form.canSaveUntested, "HTTP to a public host is refused (Q3)")
+        form.baseURL = "ftp://model.example.invalid/v1"
+        try check(form.urlProblem == .modelURLHTTPS && !form.canSaveUntested, "another scheme is refused with the scheme hint")
+        // Q3: plain HTTP to this device or the local network is accepted, with Android's unencrypted warning.
+        for local in ["http://192.168.1.20:11434/v1", "http://127.0.0.1:1234/v1", "http://nas.local/v1", "http://[fd00::1]:8080/v1"] {
+            form.baseURL = local
+            try check(form.urlProblem == nil && form.isUnencrypted && form.address != nil, "local HTTP is accepted: " + local)
+        }
+        for refused in ["http://8.8.8.8/v1", "http://100.64.0.1/v1", "http://0x7f000001/v1", "http://user:pw@192.168.1.20/v1"] {
+            form.baseURL = refused
+            try check(form.address == nil && !form.canSaveUntested, "not local, or not a clean address: " + refused)
+        }
+        form.baseURL = "http://model.example.invalid/v1"
         form.baseURL = "ftp://x"
         try check(form.urlProblem == .modelURLHTTPS, "another scheme too")
         form.baseURL = "https://me@model.example.invalid/v1"

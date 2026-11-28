@@ -19,6 +19,8 @@ struct MCPServerDialog: View {
     @State private var token = ""
     @State private var allowlist = ""
     @State private var oauth = false
+    /// b16: 允許本機／區域網路 HTTP.
+    @State private var allowLocal = false
     @State private var feedback: String?
     /// What the result line is waiting for.
     @State private var waiting: Waiting?
@@ -47,6 +49,7 @@ struct MCPServerDialog: View {
                     .padding(.top, 6)
                     .accessibilityIdentifier("mcp.dialog.signIn")
             }
+            checkRow(localizer.text(.mcpAllowLocalHTTP), isOn: $allowLocal, id: "mcp.dialog.allowLocalHTTP")
             if let server {
                 MCPDialogWatcher(session: server.session) { phase, signingIn in react(phase: phase, signingIn: signingIn, server: server) }
             }
@@ -96,6 +99,7 @@ struct MCPServerDialog: View {
         url = server.session.storedEndpointText() ?? ""
         allowlist = server.session.allowlistText
         oauth = server.session.authMode == .oauth
+        allowLocal = server.record.allowLocalHTTP == true
     }
 
     // MARK: Saving
@@ -108,10 +112,18 @@ struct MCPServerDialog: View {
         guard !trimmedName.isEmpty else { feedback = localizer.text(.mcpNameRequired); return nil }
         let typedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
         let names = allowlist.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        if let server {
+        if var server {
             if trimmedName != server.record.name, !servers.rename(id: server.id, to: trimmedName) {
                 feedback = servers.errorText.map { localizer.text($0) }
                 return nil
+            }
+            // The choice decides how its endpoint is read, so it goes first (the server gets a new session).
+            if (server.record.allowLocalHTTP == true) != allowLocal {
+                guard servers.setAllowLocalHTTP(id: server.id, allowLocal), let fresh = servers.server(id: server.id) else {
+                    feedback = servers.errorText.map { localizer.text($0) }
+                    return nil
+                }
+                server = fresh
             }
             let session = server.session
             let typedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -129,7 +141,8 @@ struct MCPServerDialog: View {
             return servers.server(id: server.id)
         }
         let auth: MCPAuthMode = oauth ? .oauth : typedToken.isEmpty ? .none : .token
-        guard let id = servers.add(name: trimmedName, endpoint: url, auth: auth, token: oauth ? "" : typedToken) else {
+        guard let id = servers.add(name: trimmedName, endpoint: url, auth: auth, token: oauth ? "" : typedToken,
+                                   allowLocalHTTP: allowLocal) else {
             feedback = servers.errorText.map { localizer.text($0) }
             return nil
         }

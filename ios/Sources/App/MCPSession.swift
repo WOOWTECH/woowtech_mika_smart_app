@@ -412,7 +412,7 @@ final class MCPSession: ObservableObject {
         let clientText = authDraft == .oauth ? clientIDDraft.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         let item = MCPOAuthItem(repository: repository)
         do {
-            let url = endpointText.isEmpty ? nil : try MCPSettingsStore.validate(endpointText)
+            let url = endpointText.isEmpty ? nil : try MCPSettingsStore.validate(endpointText, allowsLocalHTTP: repository.allowsLocalHTTP)
             let token = tokenText.isEmpty ? nil : try MCPSettingsStore.validateToken(tokenText)
             let client = clientText.isEmpty ? nil
                 : MCPOAuthSession.withUserClient(id: try MCPSettingsStore.validateClient(clientText),

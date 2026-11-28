@@ -123,7 +123,8 @@ final class MCPServers: ObservableObject {
     /// server is signed in on its page. Without `auth`, a typed token chooses a
     /// fixed token. The form keeps what is typed itself, so nothing typed is
     /// published here.
-    @discardableResult func add(name: String, endpoint: String, auth: MCPAuthMode? = nil, token: String) -> UUID? {
+    @discardableResult func add(name: String, endpoint: String, auth: MCPAuthMode? = nil, token: String,
+                                allowLocalHTTP: Bool = false) -> UUID? {
         guard let directory else { return nil }
         errorText = nil; noticeText = nil
         let typed = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -134,7 +135,7 @@ final class MCPServers: ObservableObject {
             if auth == .token, token.isEmpty { throw MCPSettingsError.invalidToken }
             let oauth = auth == .oauth ? try JSONEncoder().encode(MCPOAuthSession()) : nil
             let record = try directory.add(name: name, endpoint: endpoint, token: token.isEmpty ? nil : token,
-                                           oauth: oauth, to: servers.map(\.record))
+                                           oauth: oauth, allowLocalHTTP: allowLocalHTTP, to: servers.map(\.record))
             let server = Server(record: record, session: makeSession(directory.store(for: record)))
             wire(server)
             servers.append(server)
@@ -159,6 +160,30 @@ final class MCPServers: ObservableObject {
             record.name = checked
             try save(replacing: record)
             noticeText = .mcpServerRenamed
+            return true
+        } catch {
+            errorText = Self.settingsMessage(error)
+            return false
+        }
+    }
+
+    /// b16: 允許本機／區域網路 HTTP. The server's store reads its endpoint under the new rule, so it gets a new
+    /// session; turning it off while the saved endpoint is plain HTTP leaves that endpoint unusable until changed.
+    @discardableResult func setAllowLocalHTTP(id: UUID, _ allowed: Bool) -> Bool {
+        guard let directory, let index = servers.firstIndex(where: { $0.id == id }),
+              (servers[index].record.allowLocalHTTP == true) != allowed else { return true }
+        let old = servers[index]
+        guard !old.session.isBusy, !old.session.isSigningIn else { return false }
+        errorText = nil; noticeText = nil
+        var record = old.record
+        record.allowLocalHTTP = allowed ? true : nil
+        do {
+            try save(replacing: record)
+            old.session.disconnect()
+            onConnectionChange?()
+            let server = Server(record: record, session: makeSession(directory.store(for: record)))
+            wire(server)
+            servers[index] = server
             return true
         } catch {
             errorText = Self.settingsMessage(error)

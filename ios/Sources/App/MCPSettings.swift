@@ -1,3 +1,4 @@
+import AssistantModels
 import Foundation
 import Security
 
@@ -5,6 +6,8 @@ enum MCPSettingsError: Error, LocalizedError {
     case keychainStatus(OSStatus)
     case invalidEndpoint, invalidToken, unavailableKeychain, invalidTestNamespace, missingLiveTestEndpoint
     case invalidName, tooManyServers, invalidClient
+    /// b16: plain HTTP to a local address, with 允許本機／區域網路 HTTP off; plain HTTP elsewhere.
+    case httpNeedsOptIn, httpLocalOnly
 
     var errorDescription: String? {
         switch self {
@@ -26,11 +29,17 @@ enum MCPSettingsError: Error, LocalizedError {
             return "最多可以儲存 16 個 MCP 伺服器。"
         case .invalidClient:
             return "用戶端 ID 和密鑰要是一行英數字與符號，最長 1 KB。"
+        case .httpNeedsOptIn:
+            return "使用此位址前，請先允許本機／區域網路 HTTP。"
+        case .httpLocalOnly:
+            return "HTTP 僅允許用於本機或私人網路主機。"
         }
     }
 }
 
 protocol MCPEndpointStoring {
+    /// b16: the server may use plain HTTP to a local address.
+    var allowsLocalHTTP: Bool { get }
     func load() throws -> URL?
     func save(endpoint: String) throws
     /// Removes everything saved for the server: endpoint, access token, OAuth sign-in and tool choice.
@@ -52,6 +61,7 @@ protocol MCPEndpointStoring {
 
 /// Test doubles that only hold an endpoint have no token or sign-in and allow every tool.
 extension MCPEndpointStoring {
+    var allowsLocalHTTP: Bool { false }
     func loadToken() throws -> String? { nil }
     func hasToken() throws -> Bool { try loadToken() != nil }
     func save(token: String?) throws {}
@@ -161,9 +171,11 @@ struct MCPSettingsStore: MCPEndpointStoring {
     /// "" for the server of the single-server version: its accounts stay as
     /// they were, so nothing is copied when the list is created.
     let prefix: String
+    /// b16: this server's 允許本機／區域網路 HTTP.
+    let allowsLocalHTTP: Bool
 
-    init(items: any MCPSecureItems, prefix: String = "") {
-        self.items = items; self.prefix = prefix
+    init(items: any MCPSecureItems, prefix: String = "", allowsLocalHTTP: Bool = false) {
+        self.items = items; self.prefix = prefix; self.allowsLocalHTTP = allowsLocalHTTP
     }
 
     /// The service's first server, where the single-server version kept it.
@@ -195,16 +207,23 @@ struct MCPSettingsStore: MCPEndpointStoring {
         return value
     }
 
-    static func validate(_ text: String) throws -> URL {
+    static func validate(_ text: String, allowsLocalHTTP: Bool = false) throws -> URL {
         let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let forbidden = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
         guard !address.isEmpty, address.utf8.count <= 16_384,
               !address.unicodeScalars.contains(where: { forbidden.contains($0) }),
-              let parts = URLComponents(string: address),
-              parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
+              let parts = URLComponents(string: address), let scheme = parts.scheme?.lowercased(),
+              let host = parts.host, !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.fragment == nil,
               parts.port.map({ (1...65535).contains($0) }) ?? true,
               let url = parts.url else { throw MCPSettingsError.invalidEndpoint }
+        // Android: HTTPS, or HTTP to this device or the local network once the server allows it (b16).
+        if scheme == "http" {
+            guard LocalNetworkAddress.candidate(address) != nil else { throw MCPSettingsError.httpLocalOnly }
+            guard allowsLocalHTTP else { throw MCPSettingsError.httpNeedsOptIn }
+            return url
+        }
+        guard scheme == "https" else { throw MCPSettingsError.invalidEndpoint }
         return url
     }
 
@@ -219,7 +238,7 @@ struct MCPSettingsStore: MCPEndpointStoring {
 
     func load() throws -> URL? {
         guard let value = try read("endpoint") else { return nil }
-        return try Self.validate(value)
+        return try Self.validate(value, allowsLocalHTTP: allowsLocalHTTP)
     }
 
     private func read(_ name: String) throws -> String? {
@@ -229,7 +248,7 @@ struct MCPSettingsStore: MCPEndpointStoring {
     }
 
     func save(endpoint: String) throws {
-        let url = try Self.validate(endpoint)
+        let url = try Self.validate(endpoint, allowsLocalHTTP: allowsLocalHTTP)
         try items.write(Data(url.absoluteString.utf8), account: prefix + "endpoint")
     }
 
@@ -312,6 +331,8 @@ struct MCPServerRecord: Codable, Equatable, Identifiable {
     var enabled: Bool
     /// The server of the single-server version keeps its original accounts.
     let legacy: Bool
+    /// b16: 允許本機／區域網路 HTTP; nil (saved before it existed) is off.
+    var allowLocalHTTP: Bool?
 
     /// The server id in its tools' names (MCPToolNaming): the first eight hex
     /// digits of the id, unique among the saved servers.
@@ -351,18 +372,19 @@ struct MCPServerDirectory {
     }
 
     func store(for record: MCPServerRecord) -> MCPSettingsStore {
-        MCPSettingsStore(items: items, prefix: record.accountPrefix)
+        MCPSettingsStore(items: items, prefix: record.accountPrefix, allowsLocalHTTP: record.allowLocalHTTP == true)
     }
 
     /// Writes a new server's endpoint and token or OAuth choice, then the list.
     /// When any write fails, nothing of the new server is left behind.
-    func add(name: String, endpoint: String, token: String?, oauth: Data? = nil,
+    func add(name: String, endpoint: String, token: String?, oauth: Data? = nil, allowLocalHTTP: Bool = false,
              to records: [MCPServerRecord]) throws -> MCPServerRecord {
         guard records.count < Self.maximumServers else { throw MCPSettingsError.tooManyServers }
-        let url = try MCPSettingsStore.validate(endpoint)
+        let url = try MCPSettingsStore.validate(endpoint, allowsLocalHTTP: allowLocalHTTP)
         let token = try token.map(MCPSettingsStore.validateToken)
         let name = try Self.validateName(name, endpoint: url.absoluteString, token: token)
-        let record = Self.newRecord(name: name, existing: records)
+        var record = Self.newRecord(name: name, existing: records)
+        if allowLocalHTTP { record.allowLocalHTTP = true }
         let store = store(for: record)
         do {
             try store.save(endpoint: url.absoluteString)

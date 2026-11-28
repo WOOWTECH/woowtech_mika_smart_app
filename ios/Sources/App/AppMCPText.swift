@@ -12,6 +12,8 @@ extension AppLocalizer {
         case .invalidName: return .mcpInvalidServerName
         case .tooManyServers: return .mcpTooManyServers
         case .invalidClient: return .mcpInvalidClient
+        case .httpNeedsOptIn: return .mcpHTTPNeedsOptIn
+        case .httpLocalOnly: return .mcpHTTPLocalOnly
         }
     }
 

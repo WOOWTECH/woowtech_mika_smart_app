@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#endif
 
 public enum ConversationArchiveError: Error, Equatable {
     case invalidData, full, staleConversation, unavailable
@@ -12,8 +15,11 @@ public struct ConversationDestination: Codable, Equatable, Sendable {
 
     public init(baseURL: String, model: String, credentialAccount: UUID) throws {
         guard baseURL.utf8.count <= 4096, model.utf8.count <= 1024,
-              let url = URLComponents(string: baseURL), url.scheme?.lowercased() == "https",
+              let url = URLComponents(string: baseURL), let scheme = url.scheme?.lowercased(),
               let host = url.host, !host.isEmpty, url.url != nil,
+              // Plain HTTP only for a provider on this device or the local network (Q3). The provider layer
+              // checks the address fully (AssistantModels.LocalNetworkAddress); this keeps others out.
+              scheme == "https" || (scheme == "http" && Self.isLocalHost(host)),
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
               url.port.map({ (1...65535).contains($0) }) ?? true,
               !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -21,6 +27,31 @@ public struct ConversationDestination: Codable, Equatable, Sendable {
               !model.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
         else { throw ConversationArchiveError.invalidData }
         self.baseURL = baseURL; self.model = model; self.credentialAccount = credentialAccount
+    }
+
+    /// Loopback, private and link-local IPv4 and IPv6 literals, `localhost`, `.local`, `.home.arpa` and one-label
+    /// names: the hosts AssistantModels.LocalNetworkAddress accepts, in short.
+    static func isLocalHost(_ raw: String) -> Bool {
+        var host = raw.lowercased()
+        if host.hasPrefix("[") && host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        func ipv4Local(_ b: [UInt8]) -> Bool {
+            b[0] == 127 || b[0] == 10 || (b[0] == 172 && (16...31).contains(b[1])) || (b[0] == 192 && b[1] == 168)
+                || (b[0] == 169 && b[1] == 254)
+        }
+        if host.contains(":") {
+            var address = in6_addr()
+            guard host.withCString({ inet_pton(AF_INET6, $0, &address) }) == 1 else { return false }
+            let b = withUnsafeBytes(of: address) { Array($0) }
+            if b.prefix(15).allSatisfy({ $0 == 0 }) && b[15] == 1 { return true }
+            if b.prefix(10).allSatisfy({ $0 == 0 }) && b[10] == 255 && b[11] == 255 { return ipv4Local(Array(b.suffix(4))) }
+            return b[0] & 0xfe == 0xfc || (b[0] == 0xfe && b[1] & 0xc0 == 0x80)
+        }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        if parts.count == 4, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) {
+            let bytes = parts.compactMap { UInt8($0) }
+            return bytes.count == 4 && ipv4Local(bytes)
+        }
+        return !host.contains(".") || ["localhost", "local", "home.arpa"].contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
     private enum CodingKeys: String, CodingKey { case baseURL, model, credentialAccount }

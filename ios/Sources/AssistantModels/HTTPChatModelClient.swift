@@ -216,7 +216,7 @@ public struct HTTPChatModelClient: StructuredStreamingChatModelClient, Reference
               !apiKey.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
               configuration.sessionHeader.map({ ModelSessionHeader.isAllowed(name: $0.name, value: $0.value) }) ?? true,
               var parts = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false),
-              parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
+              LocalNetworkAddress.allowsScheme(of: configuration.baseURL), let host = parts.host, !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil else {
             throw HTTPChatModelError.invalidConfiguration
         }

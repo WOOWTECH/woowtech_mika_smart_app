@@ -153,7 +153,7 @@
 "mcp.title" = "MCP 伺服器";
 "mcp.connection.section" = "MCP 連線與目錄";
 "mcp.no.tools" = "伺服器未宣告工具能力";
-"mcp.explanation" = "外部 MCP 伺服器提供的工具會以 MCP 來源出現在對話裡。只允許 HTTPS；網址和權杖只保存在這台裝置。";
+"mcp.explanation" = "外部 MCP 伺服器提供的工具會以 MCP 來源出現在對話裡。預設只允許 HTTPS；本機／區域網路 HTTP 要勾選。網址和權杖只保存在這台裝置。";
 "mcp.aboutLabel" = "說明";
 "mcp.testing" = "正在測試…";
 "mcp.editTitle" = "編輯伺服器";
@@ -168,6 +168,9 @@
 "mcp.saveTest" = "儲存並測試";
 "mcp.testOK" = "OK: %1$@ · %2$lld";
 "mcp.nameRequired" = "請輸入伺服器名稱。";
+"mcp.allowLocalHTTP" = "允許本機／區域網路 HTTP";
+"mcp.httpNeedsOptIn" = "使用此位址前，請先允許本機／區域網路 HTTP。";
+"mcp.httpLocalOnly" = "HTTP 僅允許用於本機或私人網路主機。";
 "mcp.isolation" = "UI 測試隔離模式：不會發送 MCP 網路請求。";
 "mcp.stored" = "端點已安全儲存；不顯示網址。";
 "mcp.not.stored" = "尚未儲存端點。";
@@ -493,13 +496,15 @@
 "model.providerNameHint" = "可不填，預設用網址的主機名";
 "model.apiKey" = "API Key";
 "model.keyHint" = "貼上服務商給的 Key";
-"model.keyOptional" = "不需要 Key 的服務可不填";
+"model.keyOptional" = "本地服務可不填";
 "common.show" = "顯示";
 "common.hide" = "隱藏";
 "model.manualName" = "模型名";
 "model.exampleCompat" = "例如 mistral-large-latest";
 "model.exampleGrok" = "例如 grok-4";
-"model.urlHTTPS" = "介面網址要以 https:// 開頭；渥屋助理只用加密連線送出 Key 和對話。";
+"model.urlHTTPS" = "介面網址要以 http:// 或 https:// 開頭";
+"model.urlLocalOnly" = "HTTP 只能用於這台裝置或區域網路上的服務；其他網址請用 https://。";
+"model.urlUnencrypted" = "這個網址不加密，API Key 和對話內容可能被同一網路裡的人看到。";
 "model.presetMatch" = "這是「%1$@」的官方網址，用它的預設更省事：網址和介面型別都已填好。";
 "model.usePreset" = "改用「%1$@」預設";
 "model.testSave" = "測試並儲存";

@@ -550,6 +550,8 @@ struct MikaModelSettingsDetailView: View {
     @ViewBuilder private var formHints: some View {
         if let problem = form.urlProblem {
             hint(localizer.text(problem), color: palette.bad, id: "setup.urlProblem")
+        } else if form.isUnencrypted {
+            hint(localizer.text(.modelURLUnencrypted), color: palette.warn, id: "setup.urlUnencrypted")
         }
         if let problem = form.keyProblem {
             hint(localizer.text(problem), color: palette.bad, id: "setup.keyProblem")
@@ -1449,7 +1451,9 @@ struct ModelProviderDetailView: View {
     /// Android shortUrl: the address without its scheme.
     static func shortURL(_ url: URL) -> String {
         let raw = url.absoluteString
-        return raw.hasPrefix("https://") ? String(raw.dropFirst("https://".count)) : raw
+        // Android shortUrl: without https:// or http://.
+        if raw.hasPrefix("https://") { return String(raw.dropFirst("https://".count)) }
+        return raw.hasPrefix("http://") ? String(raw.dropFirst("http://".count)) : raw
     }
 }
 

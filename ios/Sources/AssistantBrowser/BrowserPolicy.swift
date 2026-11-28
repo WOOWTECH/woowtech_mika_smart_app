@@ -1,3 +1,6 @@
+#if canImport(AssistantModels)
+import AssistantModels
+#endif
 import Foundation
 #if canImport(Darwin)
 import Darwin
@@ -49,11 +52,9 @@ public enum BrowserPolicy {
 
     // Internal to the dormant manual approval state. Both the raw spelling and
     // Foundation's parsed spelling are validated before an approval is offered.
+    // The rule lives in AssistantModels (LocalNetworkAddress), shared with model providers and MCP servers.
     static func manualLANCandidate(address: String) -> URL? {
-        guard address.utf8.count <= 8192, let url = URL(string: address), url.baseURL == nil,
-              case .allow = evaluate(url, address: address, scope: .manualLAN),
-              case .allow = evaluate(url, address: url.absoluteString, scope: .manualLAN) else { return nil }
-        return url
+        LocalNetworkAddress.candidate(address)
     }
 
     private static func evaluate(_ url: URL, address: String, validateHost: Bool = true,
