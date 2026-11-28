@@ -266,8 +266,9 @@ struct BotConversationList: View {
         return ScrollView {
             LazyVStack(spacing: 2) {
                 if query.isEmpty { assistantCard }
-                // Android: when no saved or unsaved chat is left (also before any search), above the open one.
-                if listed.isEmpty {
+                // Only for a search that matches nothing (agreed with the Android line, 11/28): an empty inbox shows the
+                // assistant's card and the new chat, nothing that reads like an error.
+                if listed.isEmpty && !query.isEmpty {
                     Text(t("沒有符合的對話", "No matching conversations"))
                         .scaledFont(size: 16).foregroundStyle(palette.hintInk).frame(maxWidth: .infinity, alignment: .leading)
                 }
