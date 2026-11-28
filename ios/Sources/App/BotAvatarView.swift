@@ -39,7 +39,7 @@ struct BotAvatar: View {
     private static let highlight = BotSVGPath.path("M19 23a18 18 0 0 1 10-7.5")
     private static let face = Path(roundedRect: CGRect(x: 17, y: 22, width: 30, height: 26), cornerRadius: 11)
 
-    /// One mark of an expression: in the face colour (`ink`) or, outside the face, in the avatar's colour.
+    /// One mark of an expression: in the face colour (`ink`) or, outside the face, in the line colour.
     private enum Mark {
         case dot(CGFloat, CGFloat, CGFloat, ink: Bool = true)
         case ring(CGFloat, CGFloat, CGFloat, width: CGFloat)
@@ -85,6 +85,9 @@ struct BotAvatar: View {
     }
 
     static func color(_ index: Int) -> Color { Color(botHex: colors[min(max(index, 0), colors.count - 1)].hex) }
+    /// The bubble's outline and the marks outside the face: the avatar's colour, but silver for pearl white (owner 11/29),
+    /// which would not show on a light page.
+    static func lineColor(_ index: Int) -> Color { index == colors.count - 1 ? Color(botHex: 0xA8ADB4) : color(index) }
 
     /// White or #111111 by choice; automatic is dark on a light colour (relative luminance above 0.4).
     static func ink(for avatar: BotConversationAvatar) -> Color {
@@ -120,6 +123,7 @@ struct BotAvatar: View {
 
     private static func draw(_ avatar: BotConversationAvatar, in context: GraphicsContext, size: CGSize) {
         let tile = color(avatar.colorIndex)
+        let line = lineColor(avatar.colorIndex)
         let ink = ink(for: avatar)
         var context = context
         let unit = min(size.width, size.height) / 64
@@ -127,15 +131,16 @@ struct BotAvatar: View {
         context.scaleBy(x: unit, y: unit)
         // As the website's inline SVG, nothing is drawn outside its 64-unit box.
         context.clip(to: Path(CGRect(x: 0, y: 0, width: 64, height: 64)))
-        let dome = domes[min(max(avatar.shape, 0), domes.count - 1)]
+        // An outline or expression this build does not know is the circle at rest (owner 11/29).
+        let dome = domes.indices.contains(avatar.shape) ? domes[avatar.shape] : domes[2]
         context.fill(dome, with: .color(tile.opacity(0.25)))
-        context.stroke(dome, with: .color(tile), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+        context.stroke(dome, with: .color(line), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
         context.stroke(highlight, with: .color(.white.opacity(0.7)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
         context.fill(face, with: .color(tile))
-        for (mark, path) in marks[min(max(avatar.expression, 0), marks.count - 1)] {
+        for (mark, path) in marks[marks.indices.contains(avatar.expression) ? avatar.expression : 0] {
             switch mark {
             case .dot(let x, let y, let r, let onFace):
-                context.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(onFace ? ink : tile))
+                context.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(onFace ? ink : line))
             case .ring(let x, let y, let r, let width):
                 context.stroke(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(ink), lineWidth: width)
             case .oval(let x, let y, let rx, let ry):
@@ -144,10 +149,10 @@ struct BotAvatar: View {
                 context.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: r), with: .color(ink))
             case .line(_, let width, let onFace):
                 if let path {
-                    context.stroke(path, with: .color(onFace ? ink : tile), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+                    context.stroke(path, with: .color(onFace ? ink : line), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
                 }
             case .shape(_, let onFace):
-                if let path { context.fill(path, with: .color(onFace ? ink : tile)) }
+                if let path { context.fill(path, with: .color(onFace ? ink : line)) }
             }
         }
     }

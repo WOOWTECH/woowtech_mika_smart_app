@@ -148,6 +148,11 @@ final class BotServiceTests: XCTestCase {
         XCTAssertEqual(earlier.shape, 2)
         XCTAssertEqual(earlier.expression, 0)
         XCTAssertTrue(earlier.isDefault)
+        // Owner 11/29: values this build does not know read as the circle at rest too.
+        let unknown = try JSONDecoder().decode(BotConversationAvatar.self, from: Data(#"{"color":1,"palette":2,"shape":42,"expression":-1}"#.utf8))
+        XCTAssertEqual(unknown.shape, 2)
+        XCTAssertEqual(unknown.expression, 0)
+        XCTAssertNoThrow(try unknown.validate())
         var helmet = BotConversationAvatar(); helmet.shape = 9; helmet.expression = 5; helmet.color = 11
         XCTAssertFalse(helmet.isDefault)
         let round = try JSONDecoder().decode(BotConversationAvatar.self, from: JSONEncoder().encode(helmet))

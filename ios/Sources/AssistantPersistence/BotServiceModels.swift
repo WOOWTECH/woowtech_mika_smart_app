@@ -202,8 +202,11 @@ public struct BotConversationAvatar: Codable, Equatable, Sendable {
         jpeg = try values.decodeIfPresent(Data.self, forKey: .jpeg)
         palette = try values.decodeIfPresent(Int.self, forKey: .palette) ?? 1
         color = try values.decodeIfPresent(Int.self, forKey: .color) ?? 0
-        shape = try values.decodeIfPresent(Int.self, forKey: .shape) ?? 2
-        expression = try values.decodeIfPresent(Int.self, forKey: .expression) ?? 0
+        // Owner 11/29: a missing or unknown outline is the circle, a missing or unknown expression idle.
+        let shape = try values.decodeIfPresent(Int.self, forKey: .shape) ?? 2
+        self.shape = (0..<Self.shapeCount).contains(shape) ? shape : 2
+        let expression = try values.decodeIfPresent(Int.self, forKey: .expression) ?? 0
+        self.expression = (0..<Self.expressionCount).contains(expression) ? expression : 0
     }
 
     public func validate() throws {
