@@ -64,9 +64,10 @@ enum MikaAboutKey: CaseIterable {
         case .diagnosticsCopied: return ("已複製", "Copied")
         case .diagnosticsShare: return ("分享", "Share")
         case .close: return ("完成", "Done")
-        // Play's about_data_note: a reported AI reply is sent to WOOW TECH for review.
-        case .dataNote: return ("你送出的內容由你選擇的 AI 服務商處理；檢舉 AI 回覆時，該則回覆會傳給渥屋科技審查。",
-                                "What you send is processed by the AI provider you choose. If you report an AI response, that response is sent to WOOW TECH for review.")
+        // Owner 11/29 (Q16), checked against the privacy policy: the model service, MCP servers and websites, and a
+        // reported AI reply to WOOW TECH for review.
+        case .dataNote: return ("你送出的內容由你設定的模型服務處理；用到 MCP 工具或上網時，相關內容也會傳給那個伺服器或網站。檢舉 AI 回覆時，該則回覆會傳給渥屋科技審查。",
+                                "What you send is processed by the model service you set up. When MCP tools or the web are used, the related content also goes to that server or website. If you report an AI response, that response is sent to WOOW TECH for review.")
         case .copyright: return ("© 2026 WOOW TECH CO., LTD. · 基於 wangzan101/Mika（Apache-2.0）",
                                  "© 2026 WOOW TECH CO., LTD. · Based on wangzan101/Mika (Apache-2.0)")
         // iOS: App Review asks for the policy inside the app as well.
