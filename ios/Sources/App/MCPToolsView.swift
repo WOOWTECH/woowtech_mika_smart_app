@@ -10,6 +10,10 @@ struct MCPToolsView: View {
     @ObservedObject var servers: MCPServers
     @Environment(\.colorScheme) private var colorScheme
     @State private var page = Page.list
+    #if WOOWTECHBOT
+    /// Android's one dialog for adding and editing a server.
+    @State private var dialog: MCPDialogTarget?
+    #endif
 
     enum Page: Equatable { case list, add, server(UUID) }
 
@@ -33,9 +37,26 @@ struct MCPToolsView: View {
         .tint(MCPPageStyle.accent(colorScheme))
         .mikaReadableColumn()
         .mikaPageCanvas(MCPPageStyle.background(colorScheme))
+        #if WOOWTECHBOT
+        .botDialog(isPresented: dialog != nil, dismiss: { dialog = nil }) {
+            if let dialog {
+                MCPServerDialog(servers: servers, serverID: dialog.serverID, close: { self.dialog = nil })
+                    .id(dialog.id)
+            }
+        }
+        #endif
         // Each page clears what was typed when it or the app is left. The
         // connections themselves are the app's (ContentView): like the Play
         // build they stay set up, and one that started here may finish for a chat.
+    }
+
+    /// The bot build edits in Android's dialog; the store build opens the server's page.
+    private func open(_ id: UUID?) {
+        #if WOOWTECHBOT
+        dialog = MCPDialogTarget(serverID: id)
+        #else
+        page = id.map { .server($0) } ?? .add
+        #endif
     }
 
     /// Android McpServersScreen: one card of servers (or the empty row), 新增伺服器 and 測試全部 as two small
@@ -65,14 +86,14 @@ struct MCPToolsView: View {
                                 Rectangle().fill(palette.hair).frame(height: 0.5).padding(.leading, 58).accessibilityHidden(true)
                             }
                             MCPServerRow(record: server.record, session: server.session, index: index,
-                                         open: { page = .server(server.id) },
+                                         open: { open(server.id) },
                                          setEnabled: { servers.setEnabled(id: server.id, $0) })
                         }
                     }
                 }
                 .padding(.top, 8)
                 HStack(spacing: 12) {
-                    MCPPillButton(title: localizer.text(.mcpAddServer), identifier: "mcp.addServer") { page = .add }
+                    MCPPillButton(title: localizer.text(.mcpAddServer), identifier: "mcp.addServer") { open(nil) }
                         .disabled(!servers.canAddServer)
                     MCPPillButton(title: localizer.text(testing ? .mcpTesting : .mcpTestAll), identifier: "mcp.testAll") { servers.testAll() }
                         .disabled(testing || !servers.canTestAll)
@@ -105,6 +126,14 @@ struct MCPToolsView: View {
         }
     }
 }
+
+#if WOOWTECHBOT
+/// Which server the dialog is for; nil adds one.
+private struct MCPDialogTarget: Identifiable {
+    let serverID: UUID?
+    let id = UUID()
+}
+#endif
 
 /// Android's small primary pill (MikaButton, ButtonSize.Small): 32 high, accent with on-accent text.
 private struct MCPPillButton: View {

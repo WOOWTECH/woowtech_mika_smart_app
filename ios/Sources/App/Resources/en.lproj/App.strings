@@ -156,6 +156,18 @@
 "mcp.explanation" = "Tools from external MCP servers appear with an MCP source in chats. HTTPS only; URLs and tokens stay on this device.";
 "mcp.aboutLabel" = "About";
 "mcp.testing" = "Testing…";
+"mcp.editTitle" = "Edit server";
+"mcp.field.name" = "Name";
+"mcp.field.url" = "Server URL";
+"mcp.field.token" = "Access token (optional)";
+"mcp.field.allowlist" = "Allowed tools (comma separated, empty = all)";
+"mcp.useOAuth" = "Use OAuth 2.1 sign-in";
+"mcp.signInOK" = "Signed in. Use Save & test to check tools.";
+"mcp.signInFailedReason" = "Sign-in failed: %1$@";
+"mcp.waitingBrowser" = "Waiting for browser sign-in…";
+"mcp.saveTest" = "Save & test";
+"mcp.testOK" = "OK: %1$@ · %2$lld";
+"mcp.nameRequired" = "Enter a server name.";
 "mcp.isolation" = "Isolated UI test mode: no MCP network requests.";
 "mcp.stored" = "Endpoint stored securely; its URL is hidden.";
 "mcp.not.stored" = "No endpoint saved.";

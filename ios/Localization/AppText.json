@@ -1467,6 +1467,128 @@
       }
     },
     {
+      "case": "mcpEditTitle",
+      "key": "mcp.editTitle",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "編輯伺服器",
+        "en": "Edit server"
+      }
+    },
+    {
+      "case": "mcpFieldName",
+      "key": "mcp.field.name",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "名稱",
+        "en": "Name"
+      }
+    },
+    {
+      "case": "mcpFieldURL",
+      "key": "mcp.field.url",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "伺服器位址",
+        "en": "Server URL"
+      }
+    },
+    {
+      "case": "mcpFieldToken",
+      "key": "mcp.field.token",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "存取權杖（選填）",
+        "en": "Access token (optional)"
+      }
+    },
+    {
+      "case": "mcpFieldAllowlist",
+      "key": "mcp.field.allowlist",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "允許的工具（英文逗號分隔，留空為全部）",
+        "en": "Allowed tools (comma separated, empty = all)"
+      }
+    },
+    {
+      "case": "mcpUseOAuth",
+      "key": "mcp.useOAuth",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "使用 OAuth 2.1 登入",
+        "en": "Use OAuth 2.1 sign-in"
+      }
+    },
+    {
+      "case": "mcpSignInOK",
+      "key": "mcp.signInOK",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "登入成功。用「儲存並測試」檢查工具。",
+        "en": "Signed in. Use Save & test to check tools."
+      }
+    },
+    {
+      "case": "mcpSignInFailedReason",
+      "key": "mcp.signInFailedReason",
+      "parameters": [
+        {
+          "name": "reason",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "登入失敗：%1$@",
+        "en": "Sign-in failed: %1$@"
+      }
+    },
+    {
+      "case": "mcpWaitingBrowser",
+      "key": "mcp.waitingBrowser",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "等待瀏覽器登入…",
+        "en": "Waiting for browser sign-in…"
+      }
+    },
+    {
+      "case": "mcpSaveTest",
+      "key": "mcp.saveTest",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "儲存並測試",
+        "en": "Save & test"
+      }
+    },
+    {
+      "case": "mcpTestOK",
+      "key": "mcp.testOK",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "count",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "OK: %1$@ · %2$lld",
+        "en": "OK: %1$@ · %2$lld"
+      }
+    },
+    {
+      "case": "mcpNameRequired",
+      "key": "mcp.nameRequired",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "請輸入伺服器名稱。",
+        "en": "Enter a server name."
+      }
+    },
+    {
       "case": "mcpIsolation",
       "key": "mcp.isolation",
       "parameters": [],

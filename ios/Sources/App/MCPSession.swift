@@ -221,6 +221,28 @@ final class MCPSession: ObservableObject {
         return query.isEmpty ? tools : tools.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
+    /// The saved endpoint for the server dialog, where it is shown in plain text (Q25).
+    func storedEndpointText() -> String? {
+        guard let repository, let url = try? repository.load() else { return nil }
+        return url.absoluteString
+    }
+
+    /// Android's 允許的工具 (英文逗號分隔，留空為全部): the saved choice, joined.
+    var allowlistText: String { allowedTools?.joined(separator: ", ") ?? "" }
+
+    /// Saves Android's allowlist; nil allows every tool. A catalog already read applies it at once.
+    func saveAllowlist(_ names: [String]?) {
+        guard let repository else { return }
+        let next = names.flatMap { $0.isEmpty ? nil : $0 }
+        guard next != allowedTools else { return }
+        do {
+            try repository.save(allowedTools: next)
+            allowedTools = next
+            onConnectionChange?()
+            if !tools.isEmpty { _ = applySavedSelection(to: tools) }
+        } catch { errorText = Self.settingsMessage(error) }
+    }
+
     func selectTool(_ name: String, enabled: Bool) {
         guard tools.contains(where: { $0.name == name }), enabled != selectedToolNames.contains(name) else { return }
         if enabled {

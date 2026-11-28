@@ -160,6 +160,18 @@ enum AppText: Equatable {
     case mcpExplanation
     case mcpAboutLabel
     case mcpTesting
+    case mcpEditTitle
+    case mcpFieldName
+    case mcpFieldURL
+    case mcpFieldToken
+    case mcpFieldAllowlist
+    case mcpUseOAuth
+    case mcpSignInOK
+    case mcpSignInFailedReason(reason: String)
+    case mcpWaitingBrowser
+    case mcpSaveTest
+    case mcpTestOK(name: String, count: Int)
+    case mcpNameRequired
     case mcpIsolation
     case mcpStored
     case mcpNotStored
@@ -1354,6 +1366,18 @@ enum AppText: Equatable {
         case .mcpExplanation: return "mcp.explanation"
         case .mcpAboutLabel: return "mcp.aboutLabel"
         case .mcpTesting: return "mcp.testing"
+        case .mcpEditTitle: return "mcp.editTitle"
+        case .mcpFieldName: return "mcp.field.name"
+        case .mcpFieldURL: return "mcp.field.url"
+        case .mcpFieldToken: return "mcp.field.token"
+        case .mcpFieldAllowlist: return "mcp.field.allowlist"
+        case .mcpUseOAuth: return "mcp.useOAuth"
+        case .mcpSignInOK: return "mcp.signInOK"
+        case .mcpSignInFailedReason: return "mcp.signInFailedReason"
+        case .mcpWaitingBrowser: return "mcp.waitingBrowser"
+        case .mcpSaveTest: return "mcp.saveTest"
+        case .mcpTestOK: return "mcp.testOK"
+        case .mcpNameRequired: return "mcp.nameRequired"
         case .mcpIsolation: return "mcp.isolation"
         case .mcpStored: return "mcp.stored"
         case .mcpNotStored: return "mcp.not.stored"
@@ -2400,6 +2424,8 @@ enum AppText: Equatable {
         case .learningPendingProcedure(let value): return [value]
         case .chatHistoryRange(let first, let last, let total): return [Int64(first), Int64(last), Int64(total)]
         case .modelSettingsKeychainStatus(let code): return [code]
+        case .mcpSignInFailedReason(let reason): return [reason]
+        case .mcpTestOK(let name, let count): return [name, Int64(count)]
         case .mcpProtocol(let version): return [version]
         case .mcpKeychainStatus(let code): return [code]
         case .mcpToolCount(let count): return [Int64(count)]
@@ -2684,6 +2710,18 @@ enum AppText: Equatable {
         case .mcpExplanation: return "外部 MCP 伺服器提供的工具會以 MCP 來源出現在對話裡。只允許 HTTPS；網址和權杖只保存在這台裝置。"
         case .mcpAboutLabel: return "說明"
         case .mcpTesting: return "正在測試…"
+        case .mcpEditTitle: return "編輯伺服器"
+        case .mcpFieldName: return "名稱"
+        case .mcpFieldURL: return "伺服器位址"
+        case .mcpFieldToken: return "存取權杖（選填）"
+        case .mcpFieldAllowlist: return "允許的工具（英文逗號分隔，留空為全部）"
+        case .mcpUseOAuth: return "使用 OAuth 2.1 登入"
+        case .mcpSignInOK: return "登入成功。用「儲存並測試」檢查工具。"
+        case .mcpSignInFailedReason: return "登入失敗：%1$@"
+        case .mcpWaitingBrowser: return "等待瀏覽器登入…"
+        case .mcpSaveTest: return "儲存並測試"
+        case .mcpTestOK: return "OK: %1$@ · %2$lld"
+        case .mcpNameRequired: return "請輸入伺服器名稱。"
         case .mcpIsolation: return "UI 測試隔離模式：不會發送 MCP 網路請求。"
         case .mcpStored: return "端點已安全儲存；不顯示網址。"
         case .mcpNotStored: return "尚未儲存端點。"
