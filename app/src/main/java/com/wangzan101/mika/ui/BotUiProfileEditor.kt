@@ -85,6 +85,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.wangzan101.mika.R
 import com.wangzan101.mika.chat.BotUiProfile
 import com.wangzan101.mika.chat.ConversationStore
+import com.wangzan101.mika.ui.components.contentColumn
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import kotlinx.coroutines.Dispatchers
@@ -208,7 +209,8 @@ internal fun BotUiProfileEditor(store: ConversationStore, id: String, fallback: 
                 }
                 BotUiCircleButton(MikaIcons.Close, stringResource(R.string.bot_ui_close)) { if (!busy) onClose() }
             }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            // The content is a centred column at most 720 dp wide on a tablet; ✓ and ✕ stay at the edge (iPad parity Q23).
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).contentColumn()
                 .padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 // `.avatar-large`: 68 dp tile, radius 28 %, with a 23 dp pencil badge 4 dp outside its corner.
                 Box(Modifier.size(68.dp).testTag("bot_ui_avatar_button").selectable(selected = open, enabled = editable, role = Role.Button) { open = !open }
