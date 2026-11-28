@@ -26,6 +26,9 @@ enum BotTransitionText { case list, chat, reload, resume }
     /// What the download status line says once no download is running (Android's download row): the last download
     /// kept in Files, one that could not be kept, one refused without a tap, or one that failed.
     @Published var downloadNotice: BotDownloadNotice?
+    /// Android's status line for a main-frame navigation the service may not make (q2, E6): another site opened by a
+    /// script, a scheme such as mailto:, a link too long or one the system could not open.
+    @Published var linkBlocked = false
     /// Downloads of files the page made itself (blob:, data:): when one fails, the person is asked to tap download again.
     private(set) var pageMadeDownloads = Set<UUID>()
     @Published var dialog: BotWebDialog?
@@ -277,8 +280,13 @@ enum BotTransitionText { case list, chat, reload, resume }
             return
         }
         guard own else {
-            if action.navigationType == .linkActivated, Self.isWebAddress(url), fromService {
+            // Android asks first for another site opened by a tap (a link or a form sent to it); iOS cannot tell a
+            // script's navigation from a tap, so that one is refused and said so (q2), like any other blocked one.
+            if [.linkActivated, .formSubmitted].contains(action.navigationType), Self.isWebAddress(url), fromService,
+               url.absoluteString.utf8.count <= 2048 {
                 externalURL = url
+            } else {
+                linkBlocked = true
             }
             decisionHandler(.cancel); return
         }
@@ -379,7 +387,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         loading = true; failed = false; certificateFailed = false; serverError = false; workspaceControlsReady = false
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        pageCommits += 1; finishedAt = nil
+        pageCommits += 1; finishedAt = nil; linkBlocked = false
         if serverError { serverError = false; failed = true }
         // A sign-in page was shown; the next page is the workspace, whose list opens behind the transition page. On the
         // commit, not the start: a download or an empty answer never commits and leaves the shown page as it is.
@@ -529,6 +537,19 @@ struct BotServiceScreen: View {
         .background(palette.background)
     }
 
+    /// Android: 「此連結不屬於設定的服務，或格式無效。」 in the status row.
+    private var blockedRow: some View {
+        HStack(spacing: 8) {
+            Text(t("此連結不屬於設定的服務，或格式無效。", "This link is outside the configured service or is invalid."))
+                .scaledFont(size: 12).foregroundStyle(palette.ink).frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("bot.linkBlocked")
+            Button(t("知道了", "OK")) { web.linkBlocked = false }.scaledFont(size: 14, weight: .medium)
+                .foregroundStyle(palette.accent).frame(minHeight: 40).accessibilityIdentifier("bot.linkBlocked.dismiss")
+        }
+        .padding(.horizontal, 12)
+        .background(palette.background)
+    }
+
     var body: some View {
         ZStack {
             // The page colour fills the status-bar and home-indicator strips around the website (Android: the Scaffold's colour).
@@ -543,6 +564,7 @@ struct BotServiceScreen: View {
                     // Android's linear indicator while a page loads.
                     if web.loading { BotLinearProgress().accessibilityIdentifier("bot.loading") }
                     if web.failed { failureRow }
+                    if web.linkBlocked { blockedRow }
                     // Android's status line for downloads, over the website's own controls too.
                     BotDownloadStatusLine(web: web, downloads: web.downloads, localizer: localizer) { preview = .init(url: $0) }
                 }
@@ -619,7 +641,7 @@ struct BotServiceScreen: View {
                     BotDialogBody(text: url.host ?? "")
                     HStack(spacing: 10) {
                         BotDialogButton(title: t("取消", "Cancel"), kind: .dismiss, identifier: "bot.external.cancel") { web.externalURL = nil }
-                        BotDialogButton(title: t("開啟", "Open"), kind: .confirm, identifier: "bot.external.open") { openURL(url); web.externalURL = nil }
+                        BotDialogButton(title: t("開啟", "Open"), kind: .confirm, identifier: "bot.external.open") { openURL(url) { opened in if !opened { web.linkBlocked = true } }; web.externalURL = nil }
                     }.padding(.top, 24)
                 }
             } else if let url = web.externalDownload {

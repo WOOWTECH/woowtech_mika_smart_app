@@ -186,6 +186,7 @@ class Handler(BaseHTTPRequestHandler):
 <a href="/downloads">Download tests</a>
 <a href="/test/500">Server error page</a>
 <button onclick="alert('Fixture alert')">Show alert</button>
+<button onclick="location.href='https://example.com/'">Scripted external</button>
 <a href="https://example.com/">External link</a><p>''' + target + '''</p>
 <input type="file" aria-label="Attach file">''' + shell_close + '''<script>const input=document.getElementById('draft');input.value=localStorage.getItem('fixture.draft')||'';input.oninput=()=>localStorage.setItem('fixture.draft',input.value);</script></html>''')
 
