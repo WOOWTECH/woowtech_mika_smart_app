@@ -109,9 +109,12 @@ final class BotServiceTests: XCTestCase {
         var registry = BotServiceRegistry(); try registry.add(record)
         XCTAssertThrowsError(try registry.add(record))
         XCTAssertEqual(registry.services.count, 1)
-        var avatar = BotConversationAvatar(); avatar.color = 11
+        var avatar = BotConversationAvatar(); avatar.color = 12
         XCTAssertThrowsError(try avatar.validate())
-        avatar.color = 10; XCTAssertNoThrow(try avatar.validate())
+        avatar.color = 11; XCTAssertNoThrow(try avatar.validate())   // pearl white
+        avatar.shape = 10; XCTAssertThrowsError(try avatar.validate())
+        avatar.shape = 9; avatar.expression = 10; XCTAssertThrowsError(try avatar.validate())
+        avatar.expression = 9; XCTAssertNoThrow(try avatar.validate())
         avatar.palette = 1; avatar.color = 6
         XCTAssertThrowsError(try avatar.validate())
         avatar.palette = 2; avatar.color = 0; avatar.jpeg = Data("not an image".utf8)
@@ -136,5 +139,18 @@ final class BotServiceTests: XCTestCase {
         XCTAssertTrue(BotConversationAvatar().isDefault)
         let round = try JSONDecoder().decode(BotConversationAvatar.self, from: JSONEncoder().encode(upgraded))
         XCTAssertEqual(round, upgraded)
+    }
+
+    /// Owner 11/28: the bubble helmet. Avatars saved before it read as the circle at rest, the earlier robot styles no
+    /// longer count as a change, and the outline and expression survive a save.
+    func testBubbleHelmetDefaultsAndRoundTrip() throws {
+        let earlier = try JSONDecoder().decode(BotConversationAvatar.self, from: Data(#"{"robot":1,"color":1,"face":0,"palette":2}"#.utf8))
+        XCTAssertEqual(earlier.shape, 2)
+        XCTAssertEqual(earlier.expression, 0)
+        XCTAssertTrue(earlier.isDefault)
+        var helmet = BotConversationAvatar(); helmet.shape = 9; helmet.expression = 5; helmet.color = 11
+        XCTAssertFalse(helmet.isDefault)
+        let round = try JSONDecoder().decode(BotConversationAvatar.self, from: JSONEncoder().encode(helmet))
+        XCTAssertEqual(round, helmet)
     }
 }

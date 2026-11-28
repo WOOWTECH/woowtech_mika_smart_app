@@ -86,11 +86,11 @@ struct BotProfileEditor: View {
 
     // MARK: Pieces
 
-    /// `.avatar-large`: a 68-point tile with a 23-point pencil badge 4 points outside its corner.
+    /// `.avatar-large`: the 120-point bubble helmet (spec: at least 120) with a 23-point pencil badge at its corner.
     private func avatarButton(_ palette: MikaVisualPalette) -> some View {
         Button { withAnimation(.easeOut(duration: 0.2)) { cardOpen.toggle() } } label: {
             ZStack(alignment: .bottomTrailing) {
-                BotAvatar(avatar: avatar).frame(width: 68, height: 68)
+                BotAvatar(avatar: avatar).frame(width: 120, height: 120)
                 Image(systemName: "pencil").font(.system(size: 11, weight: .regular)).foregroundStyle(palette.secondaryInk)
                     .frame(width: 19, height: 19).background(palette.glass, in: Circle())
                     .padding(2).background(palette.background, in: Circle())
@@ -169,40 +169,46 @@ struct BotProfileEditor: View {
         }
     }
 
-    /// The current colours and face on each robot style, as the style tiles show them.
-    private func sample(_ style: Int) -> BotConversationAvatar {
+    /// The current colour, face and expression in each outline, as the outline tiles show them.
+    private func sample(shape: Int) -> BotConversationAvatar {
         var value = avatar
-        value.robot = style; value.jpeg = nil
+        value.shape = shape; value.jpeg = nil
         return value
     }
 
+    private func sectionLabel(_ text: String, _ palette: MikaVisualPalette) -> some View {
+        Text(text).scaledFont(size: 13, weight: .medium).foregroundStyle(palette.secondaryInk)
+    }
+
+    /// Owner 11/28, the website's editor for the bubble helmet: ten outlines, twelve colours, the face in white, black or
+    /// matching the body, and ten expressions.
     private func robotPane(_ palette: MikaVisualPalette) -> some View {
-        let styles = [t("經典", "Classic"), t("方形", "Square"), t("圓形", "Round")]
         let noPhoto = avatar.jpeg == nil
-        return VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                ForEach(0..<3, id: \.self) { style in
-                    let picked = noPhoto && avatar.robot == style
-                    Button { avatar.robot = style; avatar.jpeg = nil } label: {
-                        VStack(spacing: 6) {
-                            BotAvatar(avatar: sample(style)).frame(width: 50, height: 50)
-                            Text(styles[style]).scaledFont(size: 11).foregroundStyle(palette.secondaryInk)
-                        }
-                        .padding(.horizontal, 5).padding(.vertical, 10).frame(maxWidth: .infinity)
-                        .background(picked ? palette.raised : .clear, in: RoundedRectangle(cornerRadius: 18))
-                        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(picked ? palette.ink : .clear, lineWidth: 2))
-                        .contentShape(Rectangle())
+        let name = { (pair: (zh: String, en: String)) in english ? pair.en : pair.zh }
+        return VStack(alignment: .leading, spacing: 0) {
+            sectionLabel(t("外框", "Outline"), palette).padding(.bottom, 10)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+                ForEach(0..<BotConversationAvatar.shapeCount, id: \.self) { shape in
+                    let picked = noPhoto && avatar.shape == shape
+                    Button { avatar.shape = shape; avatar.jpeg = nil } label: {
+                        BotAvatar(avatar: sample(shape: shape)).frame(width: 44, height: 44)
+                            .frame(maxWidth: .infinity, minHeight: 60)
+                            .background(picked ? palette.raised : .clear, in: RoundedRectangle(cornerRadius: 16))
+                            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(picked ? palette.secondaryInk : .clear, lineWidth: 2))
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).disabled(busy).accessibilityLabel(styles[style]).accessibilityAddTraits(picked ? .isSelected : [])
-                    .accessibilityIdentifier("bot.edit.style.\(style)")
+                    .buttonStyle(.plain).disabled(busy).accessibilityLabel(name(BotAvatar.shapeNames[shape]))
+                    .accessibilityAddTraits(picked ? .isSelected : []).accessibilityIdentifier("bot.edit.shape.\(shape)")
                 }
             }
-            Spacer().frame(height: 23)
+            sectionLabel(t("顏色", "Color"), palette).padding(.top, 22).padding(.bottom, 12)
             BotFlow(spacing: 12) {
                 ForEach(0..<BotAvatar.colors.count, id: \.self) { index in
                     let picked = noPhoto && avatar.color == index
                     Button { avatar.color = index; avatar.jpeg = nil } label: {
-                        Circle().fill(BotAvatar.colors[index].color).frame(width: 27, height: 27)
+                        Circle().fill(BotAvatar.color(index)).frame(width: 27, height: 27)
+                            // Pearl white needs an edge on the light card.
+                            .overlay(Circle().strokeBorder(palette.hair, lineWidth: 0.5))
                             .overlay(Circle().strokeBorder(palette.ink, lineWidth: picked ? 2 : 0).padding(-7))
                             .contentShape(Circle().inset(by: -6))
                     }
@@ -211,16 +217,15 @@ struct BotProfileEditor: View {
                     .accessibilityAddTraits(picked ? .isSelected : []).accessibilityIdentifier("bot.edit.color.\(index)")
                 }
             }
-            Spacer().frame(height: 28)
             HStack {
-                Text(t("五官", "Face")).scaledFont(size: 12).foregroundStyle(palette.secondaryInk).frame(maxWidth: .infinity, alignment: .leading)
+                sectionLabel(t("五官", "Face"), palette).frame(maxWidth: .infinity, alignment: .leading)
                 Button { avatar.face = 0; avatar.jpeg = nil } label: {
-                    Text(t("依顏色預設", "Match color")).scaledFont(size: 12)
-                        .foregroundStyle(avatar.face == 0 && noPhoto ? palette.ink : palette.secondaryInk)
-                        .padding(.horizontal, 6).padding(.vertical, 4).contentShape(Rectangle())
+                    Text(t("依身體預設", "Match body")).scaledFont(size: 13, weight: avatar.face == 0 && noPhoto ? .semibold : .regular)
+                        .foregroundStyle(avatar.face == 0 && noPhoto ? palette.accent : palette.secondaryInk)
+                        .padding(.horizontal, 6).padding(.vertical, 8).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(busy).accessibilityIdentifier("bot.edit.face.auto")
                 .accessibilityAddTraits(avatar.face == 0 && noPhoto ? .isSelected : [])
-            }.padding(.bottom, 10)
+            }.padding(.top, 18).padding(.bottom, 6)
             HStack(spacing: 0) {
                 ForEach([(1, t("白色", "White")), (2, t("黑色", "Black"))], id: \.0) { face, label in
                     let picked = noPhoto && avatar.face == face
@@ -232,7 +237,24 @@ struct BotProfileEditor: View {
                         .accessibilityIdentifier("bot.edit.face.\(face)")
                 }
             }.padding(4).background(palette.raised, in: Capsule())
+            sectionLabel(t("表情", "Expression"), palette).padding(.top, 22).padding(.bottom, 10)
+            BotFlow(spacing: 8) {
+                ForEach(0..<BotConversationAvatar.expressionCount, id: \.self) { expression in
+                    let picked = noPhoto && avatar.expression == expression
+                    Button { avatar.expression = expression; avatar.jpeg = nil } label: {
+                        Text(name(BotAvatar.expressionNames[expression]))
+                            .scaledFont(size: 14, weight: picked ? .semibold : .regular).foregroundStyle(palette.ink)
+                            .padding(.horizontal, 14).frame(minHeight: 36)
+                            .background(palette.raised, in: Capsule())
+                            .overlay(Capsule().strokeBorder(picked ? palette.ink : .clear, lineWidth: 1.5))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain).disabled(busy).accessibilityAddTraits(picked ? .isSelected : [])
+                    .accessibilityIdentifier("bot.edit.expression.\(expression)")
+                }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Saving

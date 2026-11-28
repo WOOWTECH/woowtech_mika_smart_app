@@ -171,22 +171,30 @@ public struct BotNotificationTarget: Equatable, Sendable {
 }
 
 /// A conversation's identity tile, the same data Android keeps (`BotUiProfile`). `palette` 1 is the
-/// original six colours, where `face` was an expression; 2 is woowtechbot's eleven-colour palette, where
-/// `face` is 0 automatic / 1 white / 2 black. Data saved before the palette change reads as 1, so no
-/// conversation changes colour; the editor saves generation 2.
+/// original six colours, where `face` was an expression; 2 is woowtechbot's palette (eleven colours, then pearl white
+/// since 11/28), where `face` is 0 automatic / 1 white / 2 black. Data saved before the palette change reads as 1, so no
+/// conversation changes colour; the editor saves generation 2. Since 11/28 (owner) the robot is the bubble helmet:
+/// `shape` is its outline and `expression` its face; `robot` (the earlier three styles) is kept but no longer drawn,
+/// and data without the two reads as the circle at rest.
 public struct BotConversationAvatar: Codable, Equatable, Sendable {
     public var robot = 0
     public var color = 1
     public var face = 0
     public var jpeg: Data?
     public var palette = 2
-    public static let colorCount = 11
+    /// 0 rounded square, 1 cloud, 2 circle, 3 wide rounded, 4 egg, 5 drop, 6 shield, 7 hexagon, 8 diamond, 9 star.
+    public var shape = 2
+    /// 0 idle, 1 happy, 2 curious, 3 drowsy, 4 working, 5 thinking, 6 listening, 7 sleeping, 8 doubtful, 9 proud.
+    public var expression = 0
+    public static let colorCount = 12
+    public static let shapeCount = 10
+    public static let expressionCount = 10
     private static let legacyColorCount = 6
     /// blue, green, orange, purple, pink, cyan (the old six) → the same hues in the eleven.
     private static let legacyToCurrent = [1, 0, 3, 4, 6, 5]
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case robot, color, face, jpeg, palette }
+    private enum CodingKeys: String, CodingKey { case robot, color, face, jpeg, palette, shape, expression }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         robot = try values.decodeIfPresent(Int.self, forKey: .robot) ?? 0
@@ -194,20 +202,23 @@ public struct BotConversationAvatar: Codable, Equatable, Sendable {
         jpeg = try values.decodeIfPresent(Data.self, forKey: .jpeg)
         palette = try values.decodeIfPresent(Int.self, forKey: .palette) ?? 1
         color = try values.decodeIfPresent(Int.self, forKey: .color) ?? 0
+        shape = try values.decodeIfPresent(Int.self, forKey: .shape) ?? 2
+        expression = try values.decodeIfPresent(Int.self, forKey: .expression) ?? 0
     }
 
     public func validate() throws {
         guard (0...2).contains(robot), (1...2).contains(palette),
+              (0..<Self.shapeCount).contains(shape), (0..<Self.expressionCount).contains(expression),
               (0..<(palette >= 2 ? Self.colorCount : Self.legacyColorCount)).contains(color), (0...2).contains(face),
               jpeg.map({ $0.count <= 512_000 && $0.count > 3 && $0.starts(with: [0xff, 0xd8, 0xff]) }) ?? true
         else { throw BotServiceError.invalidData }
     }
 
-    /// Index into the eleven-colour palette, whichever generation this was saved with.
+    /// Index into the current palette, whichever generation this was saved with.
     public var colorIndex: Int {
         palette >= 2 ? color : Self.legacyToCurrent[min(max(color, 0), Self.legacyColorCount - 1)]
     }
-    /// 0 automatic (dark ink on orange, yellow and silver, otherwise white), 1 white, 2 black.
+    /// 0 automatic (dark ink on a light colour), 1 white, 2 black.
     public var faceMode: Int { palette >= 2 ? face : 0 }
     /// The same look expressed in the current palette, for editing and saving.
     public func upgraded() -> BotConversationAvatar {
@@ -216,10 +227,10 @@ public struct BotConversationAvatar: Codable, Equatable, Sendable {
         copy.color = colorIndex; copy.face = 0; copy.palette = 2
         return copy
     }
-    /// Still the built-in blue robot a new conversation starts with.
+    /// Still the built-in blue robot a new conversation starts with (the earlier `robot` style no longer shows).
     public var isDefault: Bool {
         let value = upgraded()
-        return value.robot == 0 && value.color == 1 && value.face == 0 && value.jpeg == nil
+        return value.color == 1 && value.face == 0 && value.jpeg == nil && value.shape == 2 && value.expression == 0
     }
 }
 
