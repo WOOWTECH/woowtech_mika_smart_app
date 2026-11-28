@@ -27,7 +27,7 @@ import UIKit
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                         .accessibilityHidden(true)
                     Text(verbatim: AppLocalizer(language: languages.resolved).text(.shellBrandTitle))
-                        .font(.title2.bold())
+                        .scaledFont(size: 17, weight: .bold)
                         .foregroundStyle(palette.ink)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)

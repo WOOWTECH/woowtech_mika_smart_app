@@ -13,6 +13,8 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
     @ObservedObject var notifications: TaskNotificationStore
     @ObservedObject var languages: AppLanguageStore
     private let mcpDestination: () -> MCPDestination
+    /// Android SettingsScreen: the MCP 伺服器 row says 共 N 個.
+    private let mcpServerCount: Int
     private let memoryDestination: () -> MemoryDestination
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
@@ -45,6 +47,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
 
     init(session: ChatSession, preferences: SelfConfigurationStore,
          notifications: TaskNotificationStore, languages: AppLanguageStore,
+         mcpServerCount: Int = 0,
          @ViewBuilder mcpDestination: @escaping () -> MCPDestination,
          @ViewBuilder memoryDestination: @escaping () -> MemoryDestination) {
         self.session = session
@@ -52,6 +55,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
         self.notifications = notifications
         self.languages = languages
         self.mcpDestination = mcpDestination
+        self.mcpServerCount = mcpServerCount
         self.memoryDestination = memoryDestination
     }
 
@@ -112,7 +116,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                     .padding(.top, 8)
                 MikaSettingsCard {
                     NavigationLink {
-                        MikaAdvancedSettingsView(languages: languages, mcpDestination: mcpDestination)
+                        MikaAdvancedSettingsView(languages: languages, mcpServerCount: mcpServerCount, mcpDestination: mcpDestination)
                     } label: {
                         MikaSettingsRow(icon: .wrench, title: localizer.text(.settingsAdvancedTitle),
                                         subtitle: localizer.text(.settingsAdvancedDetail))
@@ -192,6 +196,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
 @MainActor
 private struct MikaAdvancedSettingsView<MCPDestination: View>: View {
     @ObservedObject var languages: AppLanguageStore
+    let mcpServerCount: Int
     let mcpDestination: () -> MCPDestination
     @Environment(\.colorScheme) private var colorScheme
     private var palette: MikaSettingsPalette { MikaSettingsPalette(scheme: colorScheme) }
@@ -207,8 +212,9 @@ private struct MikaAdvancedSettingsView<MCPDestination: View>: View {
                             .navigationTitle(localizer.text(.shellMCPServers))
                             .navigationBarTitleDisplayMode(.inline)
                     } label: {
-                        // Android mcp_servers_title has no subtitle.
-                        MikaSettingsRow(icon: .link, title: localizer.text(.shellMCPServers))
+                        // Android mcp_servers_title has no subtitle; its value is 共 N 個.
+                        MikaSettingsRow(icon: .link, title: localizer.text(.shellMCPServers),
+                                        value: localizer.text(.settingsMCPCount(count: mcpServerCount)))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.mcpJump")

@@ -459,7 +459,7 @@ struct ContentView: View {
                         .mikaPageCanvas(palette.background)
                 case .settings:
                     MikaAlignedSettingsView(session: session, preferences: preferences, notifications: notifications,
-                                            languages: languages,
+                                            languages: languages, mcpServerCount: mcpServers.servers.count,
                                             mcpDestination: { MCPToolsView(servers: mcpServers) },
                                             memoryDestination: { memoryDataView(resetNavigation: true) })
                 case .about:

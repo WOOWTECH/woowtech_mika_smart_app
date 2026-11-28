@@ -1034,11 +1034,21 @@ final class ChatSession: ObservableObject {
     }
 
     /// Android removeProvider: the provider and only its key. A main model on
-    /// it is no longer chosen, as on Android.
+    /// it is no longer chosen, as on Android. An account's sign-in ends first:
+    /// ChatGPT's refresh token is revoked on its server, xAI's is cleared.
     @discardableResult
     func deleteProvider(id: UUID) -> Bool {
-        let name = providerDocument.provider(id: id)?.name
+        let provider = providerDocument.provider(id: id)
+        let name = provider?.name
         guard beginProviderChange() else { return false }
+        switch provider?.kind.account {
+        case .chatGPT:
+            if let before = try? repository.signOutAccount(ChatGPTSession.self, providerID: id), !before.refreshToken.isEmpty, !isUITestMode {
+                Task { _ = await ChatGPTAuthClient().revoke(clientID: before.clientId, refreshToken: before.refreshToken) }
+            }
+        case .xai: _ = try? repository.signOutAccount(XAISession.self, providerID: id)
+        case nil: break
+        }
         do {
             let cleanupFailed = try repository.removeProvider(id: id)
             adoptMain(try repository.load())

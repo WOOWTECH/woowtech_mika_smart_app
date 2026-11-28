@@ -276,6 +276,8 @@ public enum AccountTransportFailure: Error, Equatable, Sendable, CustomStringCon
 public enum AccountModelList {
     public enum Failure: Error, Equatable, Sendable {
         case auth, server(Int), network, unreadable
+        /// Android ListFailure: 402 or insufficient_quota, 429, and an address with no list (404, 405, 501).
+        case quota, rateLimited, notSupported
     }
 
     /// `headers`: a provider's session header (OpenCode Go). An empty token
@@ -291,6 +293,19 @@ public enum AccountModelList {
         return request
     }
 
+    /// Android ModelCatalog's reading of a refused list, in its order.
+    static func failure(status: Int, body: Data) -> Failure {
+        let text = String(decoding: body.prefix(4096), as: UTF8.self)
+        switch status {
+        case 401, 403: return .auth
+        case 400 where text.contains("API_KEY_INVALID") || text.contains("API key not valid"): return .auth
+        case _ where status == 402 || text.contains("insufficient_quota"): return .quota
+        case 429: return .rateLimited
+        case 404, 405, 501: return .notSupported
+        default: return .server(status)
+        }
+    }
+
     /// The listed models, in the server's order; the plan's own table and a
     /// plain OpenAI-compatible list both read (ChatGPTSignIn.listedModels).
     public static func fetch(base: URL, accessToken: String, headers: [String: String] = [:],
@@ -301,11 +316,7 @@ public enum AccountModelList {
             try Task.checkCancellation()
             throw Failure.network
         }
-        switch answer.status {
-        case 200: break
-        case 401, 403: throw Failure.auth
-        default: throw Failure.server(answer.status)
-        }
+        if answer.status != 200 { throw failure(status: answer.status, body: answer.body) }
         guard let models = ChatGPTSignIn.listedModels(answer.body) else { throw Failure.unreadable }
         return Array(models.prefix(ModelProvidersDocument.maximumListedModels).compactMap { model in
             ModelProviderAddress.isModelName(model.id)

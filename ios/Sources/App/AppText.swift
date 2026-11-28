@@ -388,6 +388,7 @@ enum AppText: Equatable {
     case settingsNotificationsFooter
     case settingsStatusReady
     case settingsStatusReadyDetail
+    case settingsMCPCount(count: Int)
     case settingsStatusNoModel
     case settingsStatusNoModelDetail
     case settingsStatusAdd
@@ -541,6 +542,11 @@ enum AppText: Equatable {
     case modelsUse
     case modelsRoleEmpty
     case capTyped
+    case capTools
+    case capToolsUnconfirmed
+    case capNoTools
+    case capVision
+    case capVisionUnconfirmed
     case modelsInUse
     case modelsPickNote
     case roleVision
@@ -575,8 +581,19 @@ enum AppText: Equatable {
     case modelsModels
     case modelsModelsNote
     case modelsViewAll(count: Int)
+    case modelsAllNote(count: Int)
     case modelsAllTitle(name: String)
     case modelsUntestedNote
+    case modelsUnverifiedNote(models: String)
+    case modelsNoListNote
+    case modelsNotListed
+    case modelsNoList
+    case listErrorNetwork
+    case listErrorServer
+    case listErrorBadResponse
+    case listErrorNotSupported
+    case listErrorQuota
+    case listErrorWithDetail(reason: String, detail: String)
     case modelsRetest
     case modelsRetestPassed(model: String)
     case modelsDelete
@@ -1564,6 +1581,7 @@ enum AppText: Equatable {
         case .settingsNotificationsFooter: return "settings.notifications.footer"
         case .settingsStatusReady: return "settings.status.ready"
         case .settingsStatusReadyDetail: return "settings.status.ready.detail"
+        case .settingsMCPCount: return "settings.mcpCount"
         case .settingsStatusNoModel: return "settings.status.noModel"
         case .settingsStatusNoModelDetail: return "settings.status.noModel.detail"
         case .settingsStatusAdd: return "settings.status.add"
@@ -1717,6 +1735,11 @@ enum AppText: Equatable {
         case .modelsUse: return "models.use"
         case .modelsRoleEmpty: return "models.roleEmpty"
         case .capTyped: return "cap.typed"
+        case .capTools: return "cap.tools"
+        case .capToolsUnconfirmed: return "cap.toolsUnconfirmed"
+        case .capNoTools: return "cap.noTools"
+        case .capVision: return "cap.vision"
+        case .capVisionUnconfirmed: return "cap.visionUnconfirmed"
         case .modelsInUse: return "models.inUse"
         case .modelsPickNote: return "models.pickNote"
         case .roleVision: return "role.vision"
@@ -1751,8 +1774,19 @@ enum AppText: Equatable {
         case .modelsModels: return "models.models"
         case .modelsModelsNote: return "models.modelsNote"
         case .modelsViewAll: return "models.viewAll"
+        case .modelsAllNote: return "models.allNote"
         case .modelsAllTitle: return "models.allTitle"
         case .modelsUntestedNote: return "models.untestedNote"
+        case .modelsUnverifiedNote: return "models.unverifiedNote"
+        case .modelsNoListNote: return "models.noListNote"
+        case .modelsNotListed: return "models.notListed"
+        case .modelsNoList: return "models.noList"
+        case .listErrorNetwork: return "list.error.network"
+        case .listErrorServer: return "list.error.server"
+        case .listErrorBadResponse: return "list.error.badResponse"
+        case .listErrorNotSupported: return "list.error.notSupported"
+        case .listErrorQuota: return "list.error.quota"
+        case .listErrorWithDetail: return "list.error.withDetail"
         case .modelsRetest: return "models.retest"
         case .modelsRetestPassed: return "models.retestPassed"
         case .modelsDelete: return "models.delete"
@@ -2376,6 +2410,7 @@ enum AppText: Equatable {
         case .browserChromeSearchEngine(let name): return [name]
         case .browserChromeSearchMatch(let query, let engine): return [query, engine]
         case .settingsNotificationsLowered(let count): return [Int64(count)]
+        case .settingsMCPCount(let count): return [Int64(count)]
         case .modelsUsedBy(let roles): return [roles]
         case .modelsConsentNeeded(let provider): return [provider]
         case .chatgptFailExchange(let code): return [code]
@@ -2390,7 +2425,10 @@ enum AppText: Equatable {
         case .modelsMore(let count): return [Int64(count)]
         case .modelsCount(let count): return [Int64(count)]
         case .modelsViewAll(let count): return [Int64(count)]
+        case .modelsAllNote(let count): return [Int64(count)]
         case .modelsAllTitle(let name): return [name]
+        case .modelsUnverifiedNote(let models): return [models]
+        case .listErrorWithDetail(let reason, let detail): return [reason, detail]
         case .modelsRetestPassed(let model): return [model]
         case .modelsDeleteTitle(let name): return [name]
         case .modelsDeleteUsed(let roles): return [roles]
@@ -2871,7 +2909,8 @@ enum AppText: Equatable {
         case .settingsNotificationsQuiet: return "只進通知中心"
         case .settingsNotificationsFooter: return "通知是否彈出、是否響鈴，iOS 規定只能由你在系統設定裡改，兩類任務通知共用同一組設定。要關掉通知，也是在那裡關閉「允許通知」。點上面任一類通知會直接開啟渥屋助理的通知設定頁。路徑：設定 › 通知 › 渥屋助理"
         case .settingsStatusReady: return "一切就緒"
-        case .settingsStatusReadyDetail: return "模型已就緒 · 可使用對話與內建瀏覽器"
+        case .settingsStatusReadyDetail: return "模型已設定 · 可使用對話與內建瀏覽器"
+        case .settingsMCPCount: return "共 %1$lld 個"
         case .settingsStatusNoModel: return "還沒有能用的模型"
         case .settingsStatusNoModelDetail: return "新增一個支援工具呼叫的模型"
         case .settingsStatusAdd: return "新增"
@@ -2879,10 +2918,10 @@ enum AppText: Equatable {
         case .settingsStatusNotificationsOffDetail: return "會看不到任務結果和「需要你」提醒"
         case .settingsStatusAllow: return "允許"
         case .settingsStatusAlertsLowered: return "「需要你處理」的通知不會彈出"
-        case .settingsStatusAlertsLoweredDetail: return "要你同意時，這類通知現在只安靜地進通知中心，容易錯過。「任務結果」的通知也一樣。點「去開啟」，開啟「橫幅」。"
+        case .settingsStatusAlertsLoweredDetail: return "要你接手或同意時，這類通知現在只安靜地進通知中心，容易錯過。「任務結果」的通知也一樣。點「去開啟」，開啟「橫幅」。\n設定 › 通知 › 渥屋助理 › 橫幅"
         case .settingsStatusTurnOn: return "去開啟"
         case .settingsHomeMyData: return "我的資料"
-        case .settingsHomeMemoryDetail: return "記憶、技能與網站登入"
+        case .settingsHomeMemoryDetail: return "記憶、技能、操作路線與網站登入"
         case .settingsAdvancedTitle: return "進階與其他"
         case .settingsAdvancedDetail: return "MCP 伺服器"
         case .settingsHomeConnections: return "網路與連接"
@@ -2912,7 +2951,7 @@ enum AppText: Equatable {
         case .signinRowXAI: return "用 SuperGrok 或 X Premium+ 訂閱"
         case .signinRunning: return "登入中…"
         case .signinSignedIn: return "已登入"
-        case .signinSignedOut: return "已退出登入"
+        case .signinSignedOut: return "已登出"
         case .signinBusy: return "另一個登入還沒結束，先完成或取消它。"
         case .signinUseKey: return "改用 API Key"
         case .signinContinue: return "繼續登入"
@@ -2929,11 +2968,11 @@ enum AppText: Equatable {
         case .chatgptContinue: return "使用 ChatGPT 繼續"
         case .chatgptWaiting: return "請在瀏覽器裡完成登入，再回到渥屋助理。"
         case .chatgptAccount: return "帳號"
-        case .chatgptSignOut: return "退出登入"
+        case .chatgptSignOut: return "登出"
         case .chatgptManageUsage: return "管理用量"
         case .chatgptPlanNote: return "使用 ChatGPT 方案額度。Plus 每 5 小時的額度和其他用你方案的 App 共用；Pro 沒有 5 小時的限制。"
-        case .chatgptSignedOutNote: return "這台裝置上已退出登入。點「使用 ChatGPT 繼續」就能接著用方案；選好的模型都還在。"
-        case .chatgptRevokeUnconfirmed: return "這台裝置上已退出登入，但 ChatGPT 那邊沒有確認。也可以在 ChatGPT 設定裡中斷與渥屋助理的連線。"
+        case .chatgptSignedOutNote: return "這台裝置上已登出。點「使用 ChatGPT 繼續」就能接著用方案；選好的模型都還在。"
+        case .chatgptRevokeUnconfirmed: return "這台裝置上已登出，但 ChatGPT 那邊沒有確認。也可以在 ChatGPT 設定裡中斷與渥屋助理的連線。"
         case .chatgptPageDone: return "登入成功，回到渥屋助理。"
         case .chatgptFailDenied: return "已取消登入。如果授權頁提示「所需權限不可用」：用方案額度需要 ChatGPT Plus 或 Pro，免費帳號可以改用其他服務商的 API Key。"
         case .chatgptFailMismatch: return "登入回來的資訊和這次對不上，請再試一次。"
@@ -2957,7 +2996,7 @@ enum AppText: Equatable {
         case .signinXAIWaiting: return "等你在瀏覽器裡確認…"
         case .signinXAINote403: return "如果呼叫時提示 403：說明你的訂閱檔位不能用這個介面，可以改用 xAI 的 API Key。"
         case .accountSignedInNoteXAI: return "在用你的 xAI / Grok 訂閱。額度和這個帳號的其他客戶端共用。這項登入借用 xAI 官方命令列工具的公開登入入口，風險見登入前的說明。"
-        case .accountSignedOutNote: return "這台裝置上已退出登入。要連 xAI 那邊的授權一起撤掉，到 xAI 帳號設定裡斷開。選好的模型都還在。"
+        case .accountSignedOutNote: return "這台裝置上已登出。要連 xAI 那邊的授權一起撤掉，到 xAI 帳號設定裡斷開。選好的模型都還在。"
         case .accountManageXAI: return "打開 xAI 帳號"
         case .accountFailDenied: return "已取消登入。"
         case .accountFailExpired: return "登入碼過期或已用過，請再試一次。"
@@ -3018,15 +3057,20 @@ enum AppText: Equatable {
         case .welcomeLater: return "稍後再說"
         case .modelSetupTitle: return "設定模型"
         case .modelSetupLead: return "渥屋助理用你自己的模型服務來思考。先連一家服務商，再給每件事選模型。"
-        case .modelSetupOnboardingNote: return "只有主模型必須選，其他用途可以以後再說。"
+        case .modelSetupOnboardingNote: return "只有主模型必須選，另外兩個可以以後再說。"
         case .commonNext: return "下一步"
         case .modelNotSavedDeclined: return "沒有儲存：要用 %1$@，需要先同意把內容傳給它。"
         case .roleMainHint: return "思考和辦事都靠它。選支援工具呼叫的模型，辦事才靠得住。"
         case .modelsUse: return "使用"
         case .modelsRoleEmpty: return "還沒有可選的模型。先新增一個服務商。"
         case .capTyped: return "手填"
+        case .capTools: return "工具呼叫"
+        case .capToolsUnconfirmed: return "工具呼叫 · 未確認"
+        case .capNoTools: return "不支援工具呼叫"
+        case .capVision: return "看圖"
+        case .capVisionUnconfirmed: return "看圖 · 未確認"
         case .modelsInUse: return "正在用這個"
-        case .modelsPickNote: return "清單來自服務商。不在清單上的模型，可以在服務商下面填它說明文件裡的模型名，按「使用」會先試呼叫一次，通了才換。"
+        case .modelsPickNote: return "標籤是服務商給的資訊，只作參考；選哪個由你定。"
         case .roleVision: return "看圖模型"
         case .roleVisionWhat: return "看聊天附上的圖片"
         case .roleVisionHint: return "聊天附上的圖片交給它看。主模型不能看圖時，選一個能看圖的模型，由它先看圖、再把內容告訴主模型；不選也能用，只是圖片不會交給模型。"
@@ -3057,10 +3101,21 @@ enum AppText: Equatable {
         case .modelsChangeKey: return "更換 API Key"
         case .modelsNewKeyHint: return "貼上新的 Key"
         case .modelsModels: return "模型"
-        case .modelsModelsNote: return "點一個模型，可以把它用作主模型，或設定它能不能看圖。"
-        case .modelsViewAll: return "查看全部 %lld 個模型"
+        case .modelsModelsNote: return "點一個模型，可以把它用作主模型、看圖或輕量模型。"
+        case .modelsViewAll: return "檢視全部 %lld 個模型"
+        case .modelsAllNote: return "共 %lld 個，在用的排在最前面。右上角重新整理會重新向服務商要一次列表。"
         case .modelsAllTitle: return "%1$@ · 全部模型"
-        case .modelsUntestedNote: return "這家是跳過測試存下的，還不知道能不能用。選一個模型時會先試呼叫，也可以點「重新測試」。"
+        case .modelsUntestedNote: return "這家是跳過測試存下的，還不知道能不能用。選一個模型時會先試呼叫，也可以點右上角重新整理列出它的模型。"
+        case .modelsUnverifiedNote: return "這家不提供模型列表，在用的 %1$@ 還沒測試通過，任務可能會失敗。點「重新測試」用它試呼叫一次。"
+        case .modelsNoListNote: return "這家不提供模型列表。要用它的模型，在「用途」裡照說明文件填模型名。"
+        case .modelsNotListed: return "還沒列出這家的模型。"
+        case .modelsNoList: return "不提供模型列表"
+        case .listErrorNetwork: return "連不上這個位址，請檢查網路和介面網址"
+        case .listErrorServer: return "服務暫時出錯，請稍後再試"
+        case .listErrorBadResponse: return "看不懂回傳的內容，請檢查介面網址和介面類型"
+        case .listErrorNotSupported: return "這個服務不提供模型清單"
+        case .listErrorQuota: return "額度已用完"
+        case .listErrorWithDetail: return "%1$@（%2$@）"
         case .modelsRetest: return "重新測試"
         case .modelsRetestPassed: return "測試通過：%1$@ 有回覆。"
         case .modelsDelete: return "刪除這個服務商"
@@ -3214,8 +3269,8 @@ enum AppText: Equatable {
         case .settingsSeesImages: return "能看圖"
         case .settingsSeesImagesUnconfirmed: return "未確認：它能看圖就打開，聊天附上的圖片會直接交給它看。"
         case .settingsSeesImagesUser: return "按你的設定。打開時，聊天附上的圖片會直接交給主模型看。"
-        case .settingsSeesImagesVision: return "已用作看圖模型，算能看圖。要改，請換掉看圖模型。"
-        case .settingsSeesImagesListed: return "服務商的模型清單寫明的，可以改。"
+        case .settingsSeesImagesVision: return "已用作看圖模型，算能看圖。"
+        case .settingsSeesImagesListed: return "服務商的模型列表寫明的，可以改。"
         case .chatAttachImagesNotSeen: return "主模型不能看圖，%lld 張圖片沒有交給模型。可到設定的模型頁選一個看圖模型。"
         case .chatAttachVisionFailed: return "看圖模型 %1$@ 沒能看圖，圖片沒有交給主模型。%2$@"
         case .chatAttachVisionFailedAgain: return "請再試一次，或到設定的模型頁換一個看圖模型。"

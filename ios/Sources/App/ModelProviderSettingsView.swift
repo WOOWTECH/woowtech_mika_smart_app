@@ -197,12 +197,12 @@ struct MikaModelSettingsDetailView: View {
             MikaSettingsCard {
                 VStack(spacing: 0) {
                     mainRoleRow
-                    // Android leaves the other roles and speech to text out of the first launch.
+                    // Android lists vision and light on the first launch too; speech to text waits for Settings.
+                    ForEach(ModelSideRole.allCases, id: \.self) { role in
+                        Divider().padding(.leading, 70)
+                        sideRoleRow(role)
+                    }
                     if !onboarding {
-                        ForEach(ModelSideRole.allCases, id: \.self) { role in
-                            Divider().padding(.leading, 70)
-                            sideRoleRow(role)
-                        }
                         Divider().padding(.leading, 70)
                         NavigationLink {
                             VoiceSettingsView(languages: languages)
@@ -369,32 +369,30 @@ struct MikaModelSettingsDetailView: View {
         }
     }
 
-    /// Android providerLine: 已連線 (an account: signed in or out on this
-    /// device), how many models it listed, and which roles use it; a list
-    /// that could not be made says so instead.
+    /// Android providerLine: 已連線, how many models it listed (不提供模型列表
+    /// when it listed none) and which roles use it; a list that could not be
+    /// made says so instead, and an account signed out on this device says
+    /// only 已登出.
     private func providerLine(_ provider: ModelProvider) -> String {
+        if provider.kind.account != nil, signIn.status(provider.id)?.signedIn != true { return localizer.text(.signinSignedOut) }
         if signIn.listing[provider.id] == .failed { return localizer.text(.modelsListFailed) }
-        let state = provider.kind.account == nil ? localizer.text(.modelsConnected)
-            : localizer.text(signIn.status(provider.id)?.signedIn == true ? .signinSignedIn : .signinSignedOut)
-        var parts = [state]
-        if let models = provider.models, !models.isEmpty { parts.append(localizer.text(.modelsCount(count: models.count))) }
-        let used = session.providerDocument.rolesUsing(providerID: provider.id)
-        let names = [(used.main, AppText.settingsModelMain), (used.vision, .roleVision), (used.light, .roleLight)]
-            .filter(\.0).map { localizer.text($0.1) }
+        var parts = [localizer.text(.modelsConnected)]
+        if let models = provider.models {
+            parts.append(localizer.text(models.isEmpty ? .modelsNoList : .modelsCount(count: models.count)))
+        }
+        let names = session.providerDocument.roleNames(usingProvider: provider.id, localizer)
         if !names.isEmpty {
-            parts.append(localizer.text(.modelsUsedBy(roles: names.joined(separator: localizer.language == .english ? ", " : "、"))))
+            parts.append(localizer.text(.modelsUsedBy(roles: names.joined(separator: localizer.text(.mcpNameSeparator)))))
         }
         return parts.joined(separator: " · ")
     }
 
-    /// Android Provider.untested: a model in use that no test call ever
-    /// confirmed, on a provider with no model list (a provider its key listed
-    /// is connected). An account's sign-in already checked it (Android
-    /// untested leaves out ChatGPT and xAI).
+    /// Android: 沒測試通過 when a model in use was never confirmed on a provider
+    /// with no list, or a provider saved without a test is already in use.
     private func providerWarning(_ provider: ModelProvider) -> String? {
-        guard provider.kind.account == nil, (provider.models ?? []).isEmpty,
-              let main = session.providerDocument.roles.main, main.providerID == provider.id,
-              !provider.verifiedModels.contains(main.model) else { return nil }
+        let document = session.providerDocument
+        let used = !document.roleNames(usingProvider: provider.id, localizer).isEmpty
+        guard !document.unverifiedModels(of: provider).isEmpty || (provider.savedUntested && used) else { return nil }
         return localizer.text(.modelsUnverified)
     }
 
@@ -831,16 +829,16 @@ struct ModelMainPickerView: View {
             MikaSettingsCard {
                 VStack(spacing: 0) {
                     ForEach(models.prefix(Self.pickAtMost), id: \.self) { model in
-                        MikaSettingsRadioRow(title: model,
-                                             subtitle: provider.typedModels.contains(model) ? localizer.text(.capTyped) : nil,
-                                             selected: isSelected(ModelRef(providerID: provider.id, model: model))) {
+                        let ref = ModelRef(providerID: provider.id, model: model)
+                        ModelPickRow(model: model, tags: document.capabilityTags(of: ref, localizer, forVision: role == .vision),
+                                     selected: isSelected(ref)) {
                             // Android probeBeforePick: a provider saved without a test is tried first.
                             if provider.savedUntested { tryManual(provider, model: model) }
-                            else { choose(ModelRef(providerID: provider.id, model: model), typed: false, verified: false) }
+                            else { choose(ref, typed: false, verified: false) }
                         }
                         .disabled(session.isSubmitting)
                         .accessibilityIdentifier("picker.model." + model)
-                        Divider().padding(.leading, 50)
+                        Divider().padding(.leading, 16)
                     }
                     manualRow(provider)
                 }
@@ -855,7 +853,8 @@ struct ModelMainPickerView: View {
                 footnote(localizer.text(.signinListing), color: palette.hint)
                     .accessibilityIdentifier("picker.listing." + provider.name)
             } else if signIn.listing[provider.id] == .failed {
-                footnote(localizer.text(.modelsListFailed), color: palette.bad)
+                footnote(localizer.text(.modelFailed(reason: signIn.listFailures[provider.id]?.text(localizer) ?? localizer.text(.modelsListFailed))),
+                         color: palette.bad)
                     .accessibilityIdentifier("picker.listFailed." + provider.name)
             } else if models.count > Self.pickAtMost {
                 footnote(localizer.text(.modelsMore(count: models.count - Self.pickAtMost)), color: palette.hint)
@@ -869,16 +868,21 @@ struct ModelMainPickerView: View {
     private func manualRow(_ provider: ModelProvider) -> some View {
         let running = trial?.providerID == provider.id && tester.state == .testing
         let name = (manual[provider.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return HStack(spacing: 10) {
-            TextField(localizer.text(.modelManualName), text: Binding(get: { manual[provider.id] ?? "" },
-                                                                      set: { manual[provider.id] = $0 }))
-                .textFieldStyle(.roundedBorder)
-                .keyboardType(.URL)
-                .accessibilityIdentifier("picker.manual." + provider.name)
-            Button(localizer.text(running ? .modelTesting : .modelsUse)) { tryManual(provider, model: name) }
-                .font(.subheadline.weight(.medium))
-                .disabled(name.isEmpty || running || session.isSubmitting)
-                .accessibilityIdentifier("picker.use." + provider.name)
+        // Android ManualModel: 模型名, an unframed field with an example, and 使用 on the right.
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: localizer.text(.modelManualName)).scaledFont(size: 13).foregroundStyle(palette.hint)
+            HStack(spacing: 10) {
+                TextField("", text: Binding(get: { manual[provider.id] ?? "" }, set: { manual[provider.id] = $0 }),
+                          prompt: Text(verbatim: localizer.text(.modelExampleCompat)).foregroundColor(palette.hint))
+                    .scaledFont(size: 15.5)
+                    .keyboardType(.URL)
+                    .accessibilityLabel(localizer.text(.modelManualName))
+                    .accessibilityIdentifier("picker.manual." + provider.name)
+                Button(localizer.text(running ? .modelTesting : .modelsUse)) { tryManual(provider, model: name) }
+                    .font(.subheadline.weight(.medium))
+                    .disabled(name.isEmpty || running || session.isSubmitting)
+                    .accessibilityIdentifier("picker.use." + provider.name)
+            }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
@@ -991,6 +995,27 @@ extension ModelProvidersDocument {
         return used + known.filter { !used.contains($0) }
     }
 
+    /// Android rolesOf(provider): the roles a provider's models are used for,
+    /// in the order 主模型、看圖模型、輕量模型.
+    func roleNames(usingProvider providerID: UUID, _ localizer: AppLocalizer) -> [String] {
+        let used = rolesUsing(providerID: providerID)
+        return [(used.main, AppText.settingsModelMain), (used.vision, .roleVision), (used.light, .roleLight)]
+            .filter(\.0).map { localizer.text($0.1) }
+    }
+
+    /// Android ModelSetupUi.unverified: the models in use (main, vision and
+    /// light as they resolve) of a provider with no model list that no test
+    /// call confirmed. An account's models are its own and never count.
+    func unverifiedModels(of provider: ModelProvider) -> [String] {
+        guard provider.kind.account == nil, provider.models?.isEmpty == true else { return [] }
+        var models: [String] = []
+        for ref in [roles.main, resolvedModel(for: .vision), resolvedModel(for: .light)].compactMap({ $0 })
+        where ref.providerID == provider.id && !provider.verifiedModels.contains(ref.model) && !models.contains(ref.model) {
+            models.append(ref.model)
+        }
+        return models
+    }
+
     /// Android rolesOf: the roles this model is actually used for (with the
     /// ones that follow 用主模型), in the order 主模型、看圖模型、輕量模型.
     func roleNames(of ref: ModelRef, _ localizer: AppLocalizer?) -> [String] {
@@ -1039,19 +1064,25 @@ struct ModelAllModelsView: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 10)
                 .accessibilityIdentifier("allModels.filter")
+            switch signIn.listing[providerID] {
+            case .running:
+                allNote(localizer.text(.signinListing), color: palette.hint).accessibilityIdentifier("allModels.listing")
+            case .failed:
+                allNote(localizer.text(.modelFailed(reason: signIn.listFailures[providerID]?.text(localizer) ?? localizer.text(.modelsListFailed))),
+                        color: palette.bad)
+                    .accessibilityIdentifier("allModels.listFailed")
+            case nil: EmptyView()
+            }
             ScrollView {
                 let models = shown
-                if models.isEmpty {
-                    Text(verbatim: localizer.text(.modelsNoMatch)).font(.footnote).foregroundStyle(palette.hint)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 8)
-                } else {
+                let query = filter.trimmingCharacters(in: .whitespaces)
+                if !models.isEmpty {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(models.enumerated()), id: \.element) { index, model in
                             if index > 0 { Divider().padding(.leading, 16) }
                             Button { using = ModelUseTarget(model: model) } label: {
-                                ModelListRow(model: model, typed: provider?.typedModels.contains(model) == true,
-                                             roles: document.roleNames(of: ModelRef(providerID: providerID, model: model), localizer),
-                                             localizer: localizer)
+                                ModelListRow(model: model, tags: document.capabilityTags(of: ModelRef(providerID: providerID, model: model), localizer),
+                                             roles: document.roleNames(of: ModelRef(providerID: providerID, model: model), localizer))
                             }
                             .buttonStyle(.plain)
                             .disabled(session.isSubmitting)
@@ -1059,8 +1090,14 @@ struct ModelAllModelsView: View {
                         }
                     }
                     .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
-                    .padding(.horizontal, 16).padding(.bottom, 16)
+                    .padding(.horizontal, 16)
                 }
+                // Android: 沒有名字對得上 only when a search found nothing; otherwise how many and how they are ordered.
+                allNote(!query.isEmpty && models.isEmpty ? localizer.text(.modelsNoMatch)
+                        : localizer.text(.modelsAllNote(count: document.knownModels(of: providerID).count)),
+                        color: palette.hint)
+                    .padding(.top, 2).padding(.bottom, 24)
+                    .accessibilityIdentifier("allModels.note")
             }
         }
         .mikaReadableColumn()
@@ -1088,6 +1125,14 @@ struct ModelAllModelsView: View {
                               agree: { consent = nil; request.agree() },
                               decline: { consent = nil; request.decline() })
         }
+    }
+
+    private func allNote(_ text: String, color: Color) -> some View {
+        Text(verbatim: text)
+            .font(.footnote).foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 32).padding(.top, 8)
     }
 
     private func useAsDismissed() {
@@ -1118,7 +1163,8 @@ struct ModelProviderDetailView: View {
     @State private var roleAfterSheet: ModelRoleUseTarget?
     @State private var consent: ModelConsentRequest?
     @State private var retestTarget: String?
-    @State private var retested: String?
+    /// Android retest: the unverified models in use, tested one after another.
+    @State private var retestQueue: [String] = []
     @ObservedObject private var signIn = ModelAccountSignIn.shared
     @State private var signInSheet: ModelAccountSheetTarget?
     @Environment(\.colorScheme) private var colorScheme
@@ -1152,25 +1198,9 @@ struct ModelProviderDetailView: View {
             ModelAccountSignInSheet(signIn: signIn, session: session, kind: target.kind, localizer: localizer,
                                     useAPIKey: nil, close: { signInSheet = nil })
         }
-        .alert(localizer.text(.modelsChangeKey), isPresented: $changingKey) {
-            SecureField(localizer.text(.modelsNewKeyHint), text: $newKey)
-                .accessibilityIdentifier("provider.newKey")
-            Button(localizer.text(.commonSave)) {
-                let key = newKey; newKey = ""
-                if !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    session.changeProviderKey(providerID: providerID, key: key)
-                }
-            }
-            Button(localizer.text(.commonCancel), role: .cancel) { newKey = "" }
-        }
-        .alert(localizer.text(.modelsDeleteTitle(name: provider?.name ?? "")), isPresented: $confirmsDelete) {
-            Button(localizer.text(.commonDelete), role: .destructive) {
-                if session.deleteProvider(id: providerID) { dismiss() }
-            }
-            Button(localizer.text(.commonCancel), role: .cancel) {}
-        } message: {
-            Text(verbatim: deleteMessage)
-        }
+        .modifier(ModelProviderDetailDialogs(localizer: localizer, providerName: provider?.name ?? "",
+                                             changingKey: $changingKey, newKey: $newKey, confirmsDelete: $confirmsDelete,
+                                             deleteMessage: deleteMessage, changeKey: changeKey, delete: deleteProvider))
         .sheet(item: $using, onDismiss: useAsDismissed) { target in
             ModelUseAsSheet(session: session, localizer: localizer, providerID: providerID, model: target.model,
                             useAsMain: { mainAfterSheet = target.model; using = nil },
@@ -1185,7 +1215,10 @@ struct ModelProviderDetailView: View {
     }
 
     private func content(_ provider: ModelProvider) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let models = document.modelsInUseFirst(of: provider.id)
+        let listing = signIn.listing[provider.id]
+        let unverified = document.unverifiedModels(of: provider)
+        return VStack(alignment: .leading, spacing: 0) {
             if let kind = provider.kind.account {
                 ModelAccountConnectionSection(signIn: signIn, session: session, provider: provider, kind: kind, localizer: localizer,
                                               signInAgain: { signIn.clearFailure(kind); signInSheet = ModelAccountSheetTarget(kind: kind) },
@@ -1194,8 +1227,27 @@ struct ModelProviderDetailView: View {
                 MikaSettingsGroupLabel(title: localizer.text(.modelsConnection))
                 MikaSettingsCard { connectionRows(provider) }
             }
-            MikaSettingsGroupLabel(title: localizer.text(.modelsModels)).padding(.top, 8)
-            let models = document.modelsInUseFirst(of: provider.id)
+            // Android: 連線失敗：<why the list could not be read>, under the connection.
+            if listing == .failed {
+                note(localizer.text(.modelFailed(reason: signIn.listFailures[provider.id]?.text(localizer) ?? localizer.text(.modelsListFailed))),
+                     color: palette.bad)
+                    .accessibilityIdentifier("provider.listFailed")
+            }
+            // Android: the 模型 label with a round refresh button on its right, for every provider.
+            HStack(alignment: .center, spacing: 8) {
+                MikaSettingsGroupLabel(title: localizer.text(.modelsModels))
+                Spacer(minLength: 0)
+                Button { signIn.refreshModels(providerID: provider.id, session: session) } label: {
+                    Image(systemName: "arrow.clockwise").scaledFont(size: 16, weight: .medium)
+                        .foregroundStyle(palette.ink).frame(width: 40, height: 40).contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(listing == .running || session.isSubmitting
+                          || (provider.kind.account != nil && signIn.status(provider.id)?.signedIn != true))
+                .accessibilityLabel(localizer.text(.signinRefresh))
+                .accessibilityIdentifier("provider.refresh")
+            }
+            .padding(.top, 8)
             if !models.isEmpty {
                 MikaSettingsCard {
                     VStack(spacing: 0) {
@@ -1204,9 +1256,8 @@ struct ModelProviderDetailView: View {
                         ForEach(Array(models.prefix(ModelAllModelsView.preview).enumerated()), id: \.element) { index, model in
                             if index > 0 { Divider().padding(.leading, 16) }
                             Button { using = ModelUseTarget(model: model) } label: {
-                                ModelListRow(model: model, typed: provider.typedModels.contains(model),
-                                             roles: document.roleNames(of: ModelRef(providerID: provider.id, model: model), localizer),
-                                             localizer: localizer)
+                                ModelListRow(model: model, tags: document.capabilityTags(of: ModelRef(providerID: provider.id, model: model), localizer),
+                                             roles: document.roleNames(of: ModelRef(providerID: provider.id, model: model), localizer))
                             }
                             .buttonStyle(.plain)
                             .disabled(session.isSubmitting)
@@ -1233,20 +1284,20 @@ struct ModelProviderDetailView: View {
                 }
                 note(localizer.text(.modelsModelsNote), color: palette.hint)
             }
-            if provider.kind.account != nil {
-                // The plan's own list, listed again with the account's token.
-                Button { signIn.refreshModels(providerID: provider.id, session: session) } label: {
-                    Text(verbatim: localizer.text(.signinRefresh)).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .disabled(signIn.listing[provider.id] == .running || signIn.status(provider.id)?.signedIn != true || session.isSubmitting)
-                .padding(.top, 12)
-                .accessibilityIdentifier("provider.account.refresh")
-            } else {
-                if provider.savedUntested {
-                    note(localizer.text(.modelsUntestedNote), color: palette.warn).accessibilityIdentifier("provider.untested")
-                }
-                retestSection(provider, models: models)
+            // Android: saved without a test says so; otherwise the models in use that no test confirmed.
+            if provider.savedUntested {
+                note(localizer.text(.modelsUntestedNote), color: palette.warn).accessibilityIdentifier("provider.untested")
+            } else if !unverified.isEmpty {
+                note(localizer.text(.modelsUnverifiedNote(models: unverified.joined(separator: localizer.text(.mcpNameSeparator)))),
+                     color: palette.warn)
+                    .accessibilityIdentifier("provider.unverified")
+            }
+            if !unverified.isEmpty { retestSection(provider, models: unverified) }
+            // A provider saved without a test never listed: that is not "no list".
+            if provider.models?.isEmpty == true && !provider.savedUntested {
+                note(localizer.text(.modelsNoListNote), color: palette.hint).accessibilityIdentifier("provider.noList")
+            } else if provider.models == nil && models.isEmpty && listing != .running {
+                note(localizer.text(.modelsNotListed), color: palette.hint).accessibilityIdentifier("provider.notListed")
             }
             MikaSettingsCard {
                 Button { confirmsDelete = true } label: {
@@ -1256,7 +1307,7 @@ struct ModelProviderDetailView: View {
                 .disabled(session.isSubmitting)
                 .accessibilityIdentifier("provider.delete")
             }
-            .padding(.top, 16)
+            .padding(.top, 8)
             if let error = session.settingsError {
                 note(localizer.modelSettingsDisplayMessage(error), color: palette.bad).accessibilityIdentifier("provider.error")
             }
@@ -1271,13 +1322,20 @@ struct ModelProviderDetailView: View {
 
     private func connectionRows(_ provider: ModelProvider) -> some View {
         VStack(spacing: 0) {
-            ModelValueRow(title: localizer.text(.modelsStatus), value: localizer.text(.modelsConnected), tone: .ok)
+            // Android: 正在列出模型… while listing, 列模型失敗 in red when it failed, else 已連線.
+            switch signIn.listing[provider.id] {
+            case .running: ModelValueRow(title: localizer.text(.modelsStatus), value: localizer.text(.signinListing), tone: .plain)
                 .accessibilityIdentifier("provider.status")
+            case .failed: ModelValueRow(title: localizer.text(.modelsStatus), value: localizer.text(.modelsListFailed), tone: .bad)
+                .accessibilityIdentifier("provider.status")
+            case nil: ModelValueRow(title: localizer.text(.modelsStatus), value: localizer.text(.modelsConnected), tone: .ok)
+                .accessibilityIdentifier("provider.status")
+            }
             Divider().padding(.leading, 16)
-            ModelValueRow(title: localizer.text(.modelKind), value: localizer.text(.modelsOpenAICompat), tone: .plain)
+            ModelSubtitleRow(title: localizer.text(.modelKind), subtitle: localizer.text(.modelsOpenAICompat))
             Divider().padding(.leading, 16)
             // The address never changes: a key is only ever sent where it was typed for.
-            ModelValueRow(title: localizer.text(.modelsURL), value: Self.shortURL(provider.baseURL), tone: .plain)
+            ModelSubtitleRow(title: localizer.text(.modelsURL), subtitle: Self.shortURL(provider.baseURL))
                 .accessibilityIdentifier("provider.url")
             Divider().padding(.leading, 16)
             HStack(spacing: 12) {
@@ -1302,50 +1360,50 @@ struct ModelProviderDetailView: View {
         return session.keyedProviders.map { $0.contains(provider.id) } ?? true
     }
 
+    /// Android retest: every model in use that no test confirmed, one after
+    /// another; once they all pass the button goes, with no message of its own.
     @ViewBuilder private func retestSection(_ provider: ModelProvider, models: [String]) -> some View {
-        if let model = retestModel(provider, models: models) {
-            Button { startRetest(provider, model: model) } label: {
-                Text(verbatim: localizer.text(tester.state == .testing ? .modelTesting : .modelsRetest)).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(tester.state == .testing || session.isSubmitting)
-            .padding(.top, 12)
-            .accessibilityIdentifier("provider.retest")
-            if case .failed(let failure) = tester.state {
-                note(localizer.text(.modelFailed(reason: localizer.text(failure.reason))), color: palette.bad)
-                    .accessibilityIdentifier("provider.retestStatus")
-            }
+        let running = tester.state == .testing || !retestQueue.isEmpty
+        Button { retestQueue = models; retestNext() } label: {
+            Text(verbatim: localizer.text(running ? .modelTesting : .modelsRetest)).frame(maxWidth: .infinity)
         }
-        // Stays after the pass, when the button itself is no longer needed.
-        if let retested {
-            note(localizer.text(.modelsRetestPassed(model: retested)), color: palette.ok)
+        .buttonStyle(.bordered)
+        .disabled(running || session.isSubmitting)
+        .padding(.top, 12)
+        .accessibilityIdentifier("provider.retest")
+        if case .failed(let failure) = tester.state, let model = retestTarget {
+            note(localizer.text(.modelFailed(reason: model + " · " + localizer.text(failure.reason))), color: palette.bad)
                 .accessibilityIdentifier("provider.retestStatus")
         }
     }
 
-    /// Android retest: the model in use when it was never confirmed, or the
-    /// first model of a provider saved without a test.
-    private func retestModel(_ provider: ModelProvider, models: [String]) -> String? {
-        if let main = document.roles.main, main.providerID == provider.id, !provider.verifiedModels.contains(main.model) {
-            return main.model
-        }
-        return provider.savedUntested ? models.first : nil
-    }
-
-    private func startRetest(_ provider: ModelProvider, model: String) {
-        retested = nil
+    private func retestNext() {
+        guard let provider, !retestQueue.isEmpty else { return }
+        let model = retestQueue.removeFirst()
         retestTarget = model
         do {
             let key = try session.providerKey(id: provider.id)
             tester.start(client: session.connectionTestClient, configuration: provider.testConfiguration(model: model), apiKey: key)
-        } catch { tester.credentialsUnavailable() }
+        } catch { retestQueue = []; tester.credentialsUnavailable() }
     }
 
     private func retestPassed() {
         guard let model = retestTarget else { return }
         session.markModelVerified(providerID: providerID, model: model)
-        retested = model
         tester.reset()
+        if retestQueue.isEmpty { retestTarget = nil } else { retestNext() }
+    }
+
+    private func changeKey(_ key: String) {
+        guard !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        // Android changeKey: the new key lists the models again at once.
+        if session.changeProviderKey(providerID: providerID, key: key) {
+            signIn.refreshModels(providerID: providerID, session: session)
+        }
+    }
+
+    private func deleteProvider() {
+        if session.deleteProvider(id: providerID) { dismiss() }
     }
 
     /// The "用作" sheet closed; 主模型 there asks for the consent now when
@@ -1373,10 +1431,11 @@ struct ModelProviderDetailView: View {
             decline: {})
     }
 
+    /// Android deleteBody: every role this provider's models are used for (主模型、看圖模型、輕量模型).
     private var deleteMessage: String {
-        let usedByMain = document.roles.main?.providerID == providerID
-        let roles = usedByMain ? localizer.text(.modelsDeleteUsed(roles: localizer.text(.settingsModelMain)))
-                               : localizer.text(.modelsDeleteUnused)
+        let names = document.roleNames(usingProvider: providerID, localizer)
+        let roles = names.isEmpty ? localizer.text(.modelsDeleteUnused)
+            : localizer.text(.modelsDeleteUsed(roles: names.joined(separator: localizer.text(.mcpNameSeparator))))
         return localizer.text(.modelsDeleteBody) + (localizer.language == .english ? " " : "") + roles
     }
 
@@ -1414,12 +1473,12 @@ private struct ModelUseAsSheet: View {
     private var isMain: Bool { document.roles.main == ref }
     /// The vision role uses this model (用主模型 for the main one, or chosen): it sees images.
     private var usedForVision: Bool { document.resolvedModel(for: .vision) == ref }
-    /// Android ModelOptions.seesImages: what the chat goes by.
-    private var sees: Bool { document.seesImages(ref) == true }
-    /// Android ModelsCopy.seesNote: the vision role, the person's own answer, the list, or unconfirmed.
+    /// Android ModelOptions.seesImages for the switch: the person's answer, else used for vision or the list says so.
+    private var sees: Bool { provider?.visionOverrides[model] ?? (document.seesImages(ref) == true) }
+    /// Android ModelsCopy.seesNote: the person's own answer, the vision role, the list, or unconfirmed.
     private var seesNote: AppText {
-        if usedForVision { return .settingsSeesImagesVision }
         if provider?.visionOverrides[model] != nil { return .settingsSeesImagesUser }
+        if usedForVision { return .settingsSeesImagesVision }
         return document.seesImages(ref) == nil ? .settingsSeesImagesUnconfirmed : .settingsSeesImagesListed
     }
 
@@ -1434,15 +1493,16 @@ private struct ModelUseAsSheet: View {
                 .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, 8)
             MikaSettingsRadioRow(title: localizer.text(.settingsModelMain),
                                  subtitle: localizer.text(isMain ? .modelsInUse : .settingsModelMainDetail),
-                                 selected: isMain) { if !isMain { useAsMain() } }
+                                 selected: isMain) { if isMain { close() } else { useAsMain() } }
                 .disabled(session.isSubmitting)
                 .accessibilityIdentifier("useAs.main")
             ForEach(ModelSideRole.allCases, id: \.self) { role in
-                let picked = document.resolvedModel(for: role) == ref
+                // Android picked(): only a role that names this model; 用主模型 does not count.
+                let picked = document.choice(for: role) == .model(ref)
                 Divider().padding(.leading, 16)
                 MikaSettingsRadioRow(title: localizer.text(role == .vision ? .roleVision : .roleLight),
                                      subtitle: localizer.text(picked ? .modelsInUse : role == .vision ? .roleVisionWhat : .roleLightWhat),
-                                     selected: picked) { if !picked { useAsRole(role) } }
+                                     selected: picked) { if picked { close() } else { useAsRole(role) } }
                     .disabled(session.isSubmitting)
                     .accessibilityIdentifier("useAs." + role.rawValue)
             }
@@ -1456,8 +1516,7 @@ private struct ModelUseAsSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            // The vision role decides for the model it uses; change the role to change it.
-            .disabled(session.isSubmitting || usedForVision)
+            .disabled(session.isSubmitting)
             .padding(.horizontal, 16).padding(.vertical, 12)
             .accessibilityIdentifier("useAs.seesImages")
             Divider().padding(.leading, 16)
@@ -1700,25 +1759,124 @@ private struct ModelValueRow: View {
     }
 }
 
+/// Android ListRow with a subtitle: the value under the title (13), nothing on the right.
+private struct ModelSubtitleRow: View {
+    let title: String
+    let subtitle: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let colors = MikaSettingsPalette(scheme: scheme)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: title).font(.body).foregroundStyle(colors.ink)
+            Text(verbatim: subtitle).scaledFont(size: 13).foregroundStyle(colors.hint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 52)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The provider page's two dialogs (更換 API Key, 刪除): Android's MikaDialog in
+/// the bot build, the system alerts in the store build.
+private struct ModelProviderDetailDialogs: ViewModifier {
+    let localizer: AppLocalizer
+    let providerName: String
+    @Binding var changingKey: Bool
+    @Binding var newKey: String
+    @Binding var confirmsDelete: Bool
+    let deleteMessage: String
+    let changeKey: (String) -> Void
+    let delete: () -> Void
+    #if WOOWTECHBOT
+    @FocusState private var keyFocused: Bool
+    @Environment(\.colorScheme) private var scheme
+    #endif
+
+    func body(content: Content) -> some View {
+        #if WOOWTECHBOT
+        let palette = MikaVisualPalette(scheme)
+        content
+            .botDialog(isPresented: changingKey, dismiss: { newKey = ""; changingKey = false }) {
+                BotDialogSurface {
+                    BotDialogTitle(text: localizer.text(.modelsChangeKey))
+                    SecureField("", text: $newKey, prompt: Text(verbatim: localizer.text(.modelsNewKeyHint)).foregroundColor(palette.hintInk))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($keyFocused)
+                        .scaledFont(size: 15.5).foregroundStyle(palette.ink).tint(palette.accent)
+                        .padding(12)
+                        .background(palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                        .padding(.top, 16)
+                        .accessibilityIdentifier("provider.newKey")
+                    HStack(spacing: 8) {
+                        BotDialogButton(title: localizer.text(.commonCancel), identifier: "provider.changeKey.cancel") {
+                            newKey = ""; changingKey = false
+                        }
+                        BotDialogButton(title: localizer.text(.commonSave), kind: .confirm, identifier: "provider.changeKey.save") {
+                            let key = newKey; newKey = ""; changingKey = false
+                            changeKey(key)
+                        }
+                    }
+                    .padding(.top, 20)
+                }
+                .onAppear { keyFocused = true }
+            }
+            .botDialog(isPresented: confirmsDelete, dismiss: { confirmsDelete = false }) {
+                BotDialogSurface {
+                    BotDialogTitle(text: localizer.text(.modelsDeleteTitle(name: providerName)))
+                    BotDialogBody(text: deleteMessage)
+                    HStack(spacing: 8) {
+                        BotDialogButton(title: localizer.text(.commonCancel), identifier: "provider.delete.cancel") { confirmsDelete = false }
+                        BotDialogButton(title: localizer.text(.commonDelete), kind: .destructive, identifier: "provider.delete.confirm") {
+                            confirmsDelete = false
+                            delete()
+                        }
+                    }
+                    .padding(.top, 20)
+                }
+            }
+        #else
+        content
+            .alert(localizer.text(.modelsChangeKey), isPresented: $changingKey) {
+                SecureField(localizer.text(.modelsNewKeyHint), text: $newKey)
+                    .accessibilityIdentifier("provider.newKey")
+                Button(localizer.text(.commonSave)) { let key = newKey; newKey = ""; changeKey(key) }
+                Button(localizer.text(.commonCancel), role: .cancel) { newKey = "" }
+            }
+            .alert(localizer.text(.modelsDeleteTitle(name: providerName)), isPresented: $confirmsDelete) {
+                Button(localizer.text(.commonDelete), role: .destructive) { delete() }
+                Button(localizer.text(.commonCancel), role: .cancel) {}
+            } message: {
+                Text(verbatim: deleteMessage)
+            }
+        #endif
+    }
+}
+
 /// Android ModelRow: the model name (monospaced), 手填 and the role in use.
 private struct ModelListRow: View {
     let model: String
-    let typed: Bool
+    /// Android Tags: what the provider says the model can do.
+    let tags: [ModelCapabilityTag]
     /// Android ModelRow: the roles this model is used for.
     let roles: [String]
-    let localizer: AppLocalizer
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let colors = MikaSettingsPalette(scheme: scheme)
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: model)
                     .scaledFont(size: 15, weight: .medium, design: .monospaced).foregroundStyle(colors.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 6) {
-                    if typed { MikaSettingsPill(text: localizer.text(.capTyped), tone: .plain) }
-                    ForEach(roles, id: \.self) { MikaSettingsPill(text: $0, tone: .ok) }
+                if !tags.isEmpty {
+                    ModelChipFlow(spacing: 5) { ForEach(tags) { ModelCapabilityTagView(tag: $0, accent: false) } }
+                        .padding(.top, 4)
+                }
+                if !roles.isEmpty {
+                    ModelChipFlow(spacing: 8) { ForEach(roles, id: \.self) { ModelRolePill(text: $0) } }
+                        .padding(.top, 6)
                 }
             }
             Image(systemName: "chevron.right").scaledFont(size: 13, weight: .semibold)
@@ -1726,6 +1884,126 @@ private struct ModelListRow: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 11)
         .contentShape(Rectangle())
+    }
+}
+
+/// One of Android's capability tags; `strong` ones (tool calling the list confirms) are accent in pickers.
+struct ModelCapabilityTag: Identifiable, Equatable {
+    let text: String
+    var strong = false
+    var id: String { text }
+}
+
+/// Android CapabilityTag: 11/15 semibold on grey (or accent) soft, corner 7.
+private struct ModelCapabilityTagView: View {
+    let tag: ModelCapabilityTag
+    var accent = true
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let colors = MikaSettingsPalette(scheme: scheme)
+        let strong = tag.strong && accent
+        Text(verbatim: tag.text)
+            .scaledFont(size: 11, weight: .semibold)
+            .foregroundStyle(strong ? Color.accentColor : colors.secondary)
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(strong ? ModelRolePill.soft(scheme) : colors.greySoft, in: RoundedRectangle(cornerRadius: 7))
+    }
+}
+
+/// Android StatusPill(PillTone.Accent): the role in use, accent on the soft accent fill.
+private struct ModelRolePill: View {
+    let text: String
+    @Environment(\.colorScheme) private var scheme
+
+    static func soft(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 44 / 255, green: 44 / 255, blue: 46 / 255) : Color(red: 228 / 255, green: 228 / 255, blue: 228 / 255)
+    }
+
+    var body: some View {
+        Text(verbatim: text)
+            .scaledFont(size: 12, weight: .semibold)
+            .foregroundStyle(Color.accentColor)
+            .lineLimit(1)
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .background(Self.soft(scheme), in: Capsule())
+    }
+}
+
+/// Android's picker row: a radio mark, the model name (monospaced 15 medium) and its tags.
+private struct ModelPickRow: View {
+    let model: String
+    let tags: [ModelCapabilityTag]
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let colors = MikaSettingsPalette(scheme: scheme)
+        Button(action: action) {
+            HStack(spacing: 12) {
+                // The radio mark of MikaSettingsRadioRow.
+                ZStack {
+                    if selected {
+                        Circle().fill(.tint)
+                        Circle().fill(.white).frame(width: 10, height: 10)
+                    } else {
+                        Circle().strokeBorder(colors.hair, lineWidth: 1.6)
+                    }
+                }
+                .frame(width: 22, height: 22)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: model)
+                        .scaledFont(size: 15, weight: .medium, design: .monospaced).foregroundStyle(colors.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !tags.isEmpty {
+                        ModelChipFlow(spacing: 5) { ForEach(tags) { ModelCapabilityTagView(tag: $0) } }
+                    }
+                }
+                .padding(.vertical, 9)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension ModelProvidersDocument {
+    /// Android ModelSetupCopy.tags: 手填, then tool calling (confirmed, unconfirmed or not
+    /// supported) and 看圖 when known, or for the vision picker 看圖 / 看圖 · 未確認, then the
+    /// context size. The model list says what it says; nothing is guessed from a name.
+    func capabilityTags(of ref: ModelRef, _ localizer: AppLocalizer, forVision: Bool = false) -> [ModelCapabilityTag] {
+        guard let provider = provider(id: ref.providerID) else { return [] }
+        let listed = provider.models?.first { $0.id == ref.model }
+        let saidVision = provider.visionOverrides[ref.model]
+        var tags: [ModelCapabilityTag] = []
+        if provider.typedModels.contains(ref.model) { tags.append(.init(text: localizer.text(.capTyped))) }
+        let visionKnown = listed?.vision != nil || saidVision != nil
+        if forVision {
+            tags.append(.init(text: localizer.text(visionKnown ? .capVision : .capVisionUnconfirmed)))
+        } else {
+            switch listed?.tools {
+            case false?: tags.append(.init(text: localizer.text(.capNoTools)))
+            case true?: tags.append(.init(text: localizer.text(.capTools), strong: true))
+            case nil: tags.append(.init(text: localizer.text(.capToolsUnconfirmed)))
+            }
+            if (saidVision ?? listed?.vision) == true { tags.append(.init(text: localizer.text(.capVision))) }
+        }
+        if let tokens = listed?.contextTokens { tags.append(.init(text: Self.contextLabel(tokens))) }
+        return tags
+    }
+
+    /// Android ModelOptions.contextLabel: 128K, 1M, 1.5M.
+    static func contextLabel(_ tokens: Int) -> String {
+        if tokens >= 1_000_000 {
+            return tokens % 1_000_000 < 50_000 ? "\(tokens / 1_000_000)M" : String(format: "%.1fM", Double(tokens) / 1_000_000)
+        }
+        if tokens >= 1000 { return tokens % 1024 == 0 ? "\(tokens / 1024)K" : "\((tokens + 500) / 1000)K" }
+        return "\(tokens)"
     }
 }
 

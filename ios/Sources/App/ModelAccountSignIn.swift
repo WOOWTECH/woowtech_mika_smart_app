@@ -57,6 +57,8 @@ final class ModelAccountSignIn: ObservableObject {
     @Published var finished: Finished?
     @Published private(set) var statuses: [UUID: ModelAccountStatus] = [:]
     @Published private(set) var listing: [UUID: Listing] = [:]
+    /// Why the last listing failed (Android ModelErrorCopy.listFailure), shown as 連線失敗：<reason>.
+    @Published private(set) var listFailures: [UUID: ModelListFailure] = [:]
     /// Signing out of ChatGPT cleared this device, but ChatGPT did not confirm the revoke.
     @Published private(set) var revokeUnconfirmed = false
     @Published var browserPage: ModelAccountBrowserPage?
@@ -290,6 +292,7 @@ final class ModelAccountSignIn: ObservableObject {
         let repository = session.voiceModelRepository
         revokeUnconfirmed = false
         listing[providerID] = nil
+        listFailures[providerID] = nil
         switch kind {
         case .chatGPT:
             let before = try? repository.signOutAccount(ChatGPTSession.self, providerID: providerID)
@@ -318,6 +321,7 @@ final class ModelAccountSignIn: ObservableObject {
         }
         let repository = session.voiceModelRepository
         listing[providerID] = .running
+        listFailures[providerID] = nil
         Task { [weak self] in
             do {
                 let models: [ListedModel]
@@ -335,6 +339,7 @@ final class ModelAccountSignIn: ObservableObject {
                 self?.listing[providerID] = nil
             } catch {
                 self?.listing[providerID] = .failed
+                self?.listFailures[providerID] = Self.listFailureText(error)
             }
         }
     }
@@ -347,21 +352,41 @@ final class ModelAccountSignIn: ObservableObject {
         let key: String
         if provider.credentialAccount == nil { key = "" }
         else if let stored = try? session.providerKey(id: provider.id), !stored.isEmpty { key = stored }
-        else { listing[provider.id] = .failed; return }
+        else { listing[provider.id] = .failed; listFailures[provider.id] = ModelListFailure(reason: .modelErrorAuth); return }
         var headers: [String: String] = [:]
         if let name = provider.sessionHeader, let header = ModelSessionHeader.fresh(name: name) { headers[header.name] = header.value }
         let repository = session.voiceModelRepository
         let providerID = provider.id, base = provider.baseURL
         listing[providerID] = .running
+        listFailures[providerID] = nil
         Task { [weak self] in
             do {
-                let models = try await AccountModelList.fetch(base: base, accessToken: key, headers: headers)
+                // Android: an address with no list (404, 405, 501) is a provider that lists nothing, not a failure.
+                let models: [ListedModel]
+                do { models = try await AccountModelList.fetch(base: base, accessToken: key, headers: headers) }
+                catch AccountModelList.Failure.notSupported { models = [] }
                 try repository.updateListedModels(providerID: providerID, models: models)
                 session.reloadProviders()
                 self?.listing[providerID] = nil
             } catch {
                 self?.listing[providerID] = .failed
+                self?.listFailures[providerID] = Self.listFailureText(error)
             }
+        }
+    }
+
+    /// Android ModelErrorCopy.listFailure: what went wrong, with the HTTP status when the server gave one.
+    nonisolated static func listFailureText(_ error: Error) -> ModelListFailure? {
+        guard let failure = error as? AccountModelList.Failure else { return nil }
+        switch failure {
+        case .auth: return ModelListFailure(reason: .modelErrorAuth)
+        case .quota: return ModelListFailure(reason: .listErrorQuota)
+        case .rateLimited: return ModelListFailure(reason: .modelErrorRateLimited)
+        case .network: return ModelListFailure(reason: .listErrorNetwork)
+        case .notSupported: return ModelListFailure(reason: .listErrorNotSupported)
+        case .unreadable: return ModelListFailure(reason: .listErrorBadResponse)
+        case .server(let status):
+            return ModelListFailure(reason: (500...599).contains(status) ? .listErrorServer : .listErrorBadResponse, detail: "HTTP \(status)")
         }
     }
 
@@ -536,3 +561,15 @@ final class ModelAccountSignInFixture: ObservableObject {
 }
 #endif
 #endif
+
+/// Why a model list could not be read (Android ListFailure with its detail).
+struct ModelListFailure: Equatable {
+    let reason: AppText
+    var detail: String?
+
+    func text(_ localizer: AppLocalizer) -> String {
+        let said = localizer.text(reason)
+        guard let detail else { return said }
+        return localizer.text(.listErrorWithDetail(reason: said, detail: detail))
+    }
+}

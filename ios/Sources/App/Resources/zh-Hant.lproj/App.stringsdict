@@ -128,6 +128,20 @@
 			<string>工具：%lld 個</string>
 		</dict>
 	</dict>
+	<key>models.allNote</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>共 %lld 個，在用的排在最前面。右上角重新整理會重新向服務商要一次列表。</string>
+		</dict>
+	</dict>
 	<key>models.count</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

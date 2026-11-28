@@ -3608,8 +3608,22 @@
       "key": "settings.status.ready.detail",
       "parameters": [],
       "translations": {
-        "zh-Hant": "模型已就緒 · 可使用對話與內建瀏覽器",
-        "en": "Model ready · Chat and browser available"
+        "zh-Hant": "模型已設定 · 可使用對話與內建瀏覽器",
+        "en": "Model set up · Chat and browser available"
+      }
+    },
+    {
+      "case": "settingsMCPCount",
+      "key": "settings.mcpCount",
+      "parameters": [
+        {
+          "name": "count",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "共 %1$lld 個",
+        "en": "%1$lld servers"
       }
     },
     {
@@ -3680,8 +3694,8 @@
       "key": "settings.status.alertsLowered.detail",
       "parameters": [],
       "translations": {
-        "zh-Hant": "要你同意時，這類通知現在只安靜地進通知中心，容易錯過。「任務結果」的通知也一樣。點「去開啟」，開啟「橫幅」。",
-        "en": "When you need to approve, these notifications now land quietly in Notification Center and are easy to miss. The same goes for “Task results”. Tap “Turn on” and turn on “Banners”."
+        "zh-Hant": "要你接手或同意時，這類通知現在只安靜地進通知中心，容易錯過。「任務結果」的通知也一樣。點「去開啟」，開啟「橫幅」。\n設定 › 通知 › 渥屋助理 › 橫幅",
+        "en": "When you need to take over or approve, these notifications now land quietly in Notification Center and are easy to miss. The same goes for “Task results”. Tap “Turn on” and turn on “Banners”.\nSettings › Notifications › woowtech agent › Banners"
       }
     },
     {
@@ -3707,8 +3721,8 @@
       "key": "settings.home.memory.detail",
       "parameters": [],
       "translations": {
-        "zh-Hant": "記憶、技能與網站登入",
-        "en": "Memories, skills, and website sign-ins"
+        "zh-Hant": "記憶、技能、操作路線與網站登入",
+        "en": "Memories, skills, saved routes & website sign-ins"
       }
     },
     {
@@ -3987,7 +4001,7 @@
       "key": "signin.signedOut",
       "parameters": [],
       "translations": {
-        "zh-Hant": "已退出登入",
+        "zh-Hant": "已登出",
         "en": "Signed out"
       }
     },
@@ -4105,7 +4119,7 @@
       "parameters": [],
       "translations": {
         "zh-Hant": "用你 ChatGPT 方案裡包含的用量（或額度餘額）完成渥屋助理裡符合條件的 AI 請求。ChatGPT Plus 和 Pro 可用。渥屋助理本身免費，不另外收費。",
-        "en": "Complete eligible AI requests in woowtech agent with usage included in your ChatGPT plan or credits balance. Works with ChatGPT Plus and Pro. woowtech agent itself is free; nothing is charged by woowtech agent."
+        "en": "Complete eligible AI requests in this app with usage included in your ChatGPT plan or credits balance. Works with ChatGPT Plus and Pro. woowtech agent itself is free; nothing is charged by woowtech agent."
       }
     },
     {
@@ -4140,7 +4154,7 @@
       "key": "chatgpt.signOut",
       "parameters": [],
       "translations": {
-        "zh-Hant": "退出登入",
+        "zh-Hant": "登出",
         "en": "Sign out"
       }
     },
@@ -4167,7 +4181,7 @@
       "key": "chatgpt.signedOutNote",
       "parameters": [],
       "translations": {
-        "zh-Hant": "這台裝置上已退出登入。點「使用 ChatGPT 繼續」就能接著用方案；選好的模型都還在。",
+        "zh-Hant": "這台裝置上已登出。點「使用 ChatGPT 繼續」就能接著用方案；選好的模型都還在。",
         "en": "Signed out on this device. Continue with ChatGPT to use your plan again; your model choices are kept."
       }
     },
@@ -4176,7 +4190,7 @@
       "key": "chatgpt.revokeUnconfirmed",
       "parameters": [],
       "translations": {
-        "zh-Hant": "這台裝置上已退出登入，但 ChatGPT 那邊沒有確認。也可以在 ChatGPT 設定裡中斷與渥屋助理的連線。",
+        "zh-Hant": "這台裝置上已登出，但 ChatGPT 那邊沒有確認。也可以在 ChatGPT 設定裡中斷與渥屋助理的連線。",
         "en": "Signed out on this device, but ChatGPT didn’t confirm it. You can also disconnect woowtech agent in your ChatGPT settings."
       }
     },
@@ -4402,7 +4416,7 @@
       "key": "account.signedOutNote",
       "parameters": [],
       "translations": {
-        "zh-Hant": "這台裝置上已退出登入。要連 xAI 那邊的授權一起撤掉，到 xAI 帳號設定裡斷開。選好的模型都還在。",
+        "zh-Hant": "這台裝置上已登出。要連 xAI 那邊的授權一起撤掉，到 xAI 帳號設定裡斷開。選好的模型都還在。",
         "en": "Signed out on this device. To revoke the grant on xAI too, disconnect it in your xAI account settings. Model choices are kept."
       }
     },
@@ -4981,8 +4995,8 @@
       "key": "modelSetup.onboardingNote",
       "parameters": [],
       "translations": {
-        "zh-Hant": "只有主模型必須選，其他用途可以以後再說。",
-        "en": "Only the main model is required; the other roles can wait."
+        "zh-Hant": "只有主模型必須選，另外兩個可以以後再說。",
+        "en": "Only the main model is required; the other two can wait."
       }
     },
     {
@@ -5045,6 +5059,51 @@
       }
     },
     {
+      "case": "capTools",
+      "key": "cap.tools",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "工具呼叫",
+        "en": "Tool calling"
+      }
+    },
+    {
+      "case": "capToolsUnconfirmed",
+      "key": "cap.toolsUnconfirmed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "工具呼叫 · 未確認",
+        "en": "Tool calling · unconfirmed"
+      }
+    },
+    {
+      "case": "capNoTools",
+      "key": "cap.noTools",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "不支援工具呼叫",
+        "en": "No tool calling"
+      }
+    },
+    {
+      "case": "capVision",
+      "key": "cap.vision",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "看圖",
+        "en": "Vision"
+      }
+    },
+    {
+      "case": "capVisionUnconfirmed",
+      "key": "cap.visionUnconfirmed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "看圖 · 未確認",
+        "en": "Vision · unconfirmed"
+      }
+    },
+    {
       "case": "modelsInUse",
       "key": "models.inUse",
       "parameters": [],
@@ -5058,8 +5117,8 @@
       "key": "models.pickNote",
       "parameters": [],
       "translations": {
-        "zh-Hant": "清單來自服務商。不在清單上的模型，可以在服務商下面填它說明文件裡的模型名，按「使用」會先試呼叫一次，通了才換。",
-        "en": "The list comes from the provider. For a model that isn’t listed, enter the name from its docs under the provider; “Use” makes one test call first and switches only if it works."
+        "zh-Hant": "標籤是服務商給的資訊，只作參考；選哪個由你定。",
+        "en": "Tags come from the provider and are for reference only; the choice is yours."
       }
     },
     {
@@ -5104,7 +5163,7 @@
       "parameters": [],
       "translations": {
         "zh-Hant": "判斷、記東西這類小事",
-        "en": "Small jobs like judging and remembering"
+        "en": "Small jobs like checks and notes"
       }
     },
     {
@@ -5113,7 +5172,7 @@
       "parameters": [],
       "translations": {
         "zh-Hant": "判斷任務有沒有辦完、整理記憶這類小事用它。選便宜、快的更合適。",
-        "en": "It does small jobs such as judging whether a task is done and organizing memory. A cheap, fast model suits it best."
+        "en": "Handles small jobs like checking whether a task is done and tidying memory. Cheap and fast is best."
       }
     },
     {
@@ -5122,7 +5181,7 @@
       "parameters": [],
       "translations": {
         "zh-Hant": "用主模型",
-        "en": "Use the main model"
+        "en": "Use main model"
       }
     },
     {
@@ -5131,7 +5190,7 @@
       "parameters": [],
       "translations": {
         "zh-Hant": "主模型還沒選",
-        "en": "No main model yet"
+        "en": "Main model not chosen yet"
       }
     },
     {
@@ -5158,7 +5217,7 @@
       "parameters": [],
       "translations": {
         "zh-Hant": "主模型能看圖時選這個",
-        "en": "Choose this when the main model can see images"
+        "en": "Choose this if the main model can see images"
       }
     },
     {
@@ -5167,7 +5226,7 @@
       "parameters": [],
       "translations": {
         "zh-Hant": "和主模型同一個，不用另外選",
-        "en": "Same as the main model; nothing more to choose"
+        "en": "Same as the main model, nothing else to pick"
       }
     },
     {
@@ -5194,7 +5253,7 @@
       "parameters": [],
       "translations": {
         "zh-Hant": "沒有名字對得上的模型。",
-        "en": "No model name matches."
+        "en": "No model names match."
       }
     },
     {
@@ -5211,8 +5270,8 @@
           "other": "還有 %lld 個，輸入名字篩選"
         },
         "en": {
-          "one": "%lld more — type a name to filter",
-          "other": "%lld more — type a name to filter"
+          "one": "%lld more, type a name to filter",
+          "other": "%lld more, type a name to filter"
         }
       },
       "plural": "count"
@@ -5359,8 +5418,8 @@
       "key": "models.modelsNote",
       "parameters": [],
       "translations": {
-        "zh-Hant": "點一個模型，可以把它用作主模型，或設定它能不能看圖。",
-        "en": "Tap a model to use it as the main model or say whether it can see images."
+        "zh-Hant": "點一個模型，可以把它用作主模型、看圖或輕量模型。",
+        "en": "Tap a model to use it as the main, vision or light model."
       }
     },
     {
@@ -5375,11 +5434,31 @@
       "plural": "count",
       "translations": {
         "zh-Hant": {
-          "other": "查看全部 %lld 個模型"
+          "other": "檢視全部 %lld 個模型"
         },
         "en": {
-          "one": "View all %lld model",
-          "other": "View all %lld models"
+          "one": "See all %lld model",
+          "other": "See all %lld models"
+        }
+      }
+    },
+    {
+      "case": "modelsAllNote",
+      "key": "models.allNote",
+      "parameters": [
+        {
+          "name": "count",
+          "type": "Int"
+        }
+      ],
+      "plural": "count",
+      "translations": {
+        "zh-Hant": {
+          "other": "共 %lld 個，在用的排在最前面。右上角重新整理會重新向服務商要一次列表。"
+        },
+        "en": {
+          "one": "%lld in total, models in use first. Refresh at the top right to fetch the list again.",
+          "other": "%lld in total, models in use first. Refresh at the top right to fetch the list again."
         }
       }
     },
@@ -5402,8 +5481,112 @@
       "key": "models.untestedNote",
       "parameters": [],
       "translations": {
-        "zh-Hant": "這家是跳過測試存下的，還不知道能不能用。選一個模型時會先試呼叫，也可以點「重新測試」。",
-        "en": "This provider was saved without a test, so nothing is known about whether it works. Pick a model to test it, or tap “Test again”."
+        "zh-Hant": "這家是跳過測試存下的，還不知道能不能用。選一個模型時會先試呼叫，也可以點右上角重新整理列出它的模型。",
+        "en": "This provider was saved without a test, so nothing is known about whether it works. Pick a model to test it, or tap Refresh to list its models."
+      }
+    },
+    {
+      "case": "modelsUnverifiedNote",
+      "key": "models.unverifiedNote",
+      "parameters": [
+        {
+          "name": "models",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "這家不提供模型列表，在用的 %1$@ 還沒測試通過，任務可能會失敗。點「重新測試」用它試呼叫一次。",
+        "en": "This provider has no model list, and %1$@ (in use) hasn’t passed a test, so tasks may fail. Tap “Test again” to make one test call with it."
+      }
+    },
+    {
+      "case": "modelsNoListNote",
+      "key": "models.noListNote",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "這家不提供模型列表。要用它的模型，在「用途」裡照說明文件填模型名。",
+        "en": "This provider has no model list. To use one of its models, enter the name from its docs under “Roles”."
+      }
+    },
+    {
+      "case": "modelsNotListed",
+      "key": "models.notListed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "還沒列出這家的模型。",
+        "en": "This provider’s models haven’t been listed yet."
+      }
+    },
+    {
+      "case": "modelsNoList",
+      "key": "models.noList",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "不提供模型列表",
+        "en": "No model list"
+      }
+    },
+    {
+      "case": "listErrorNetwork",
+      "key": "list.error.network",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "連不上這個位址，請檢查網路和介面網址",
+        "en": "couldn’t reach this address; check the network and the base URL"
+      }
+    },
+    {
+      "case": "listErrorServer",
+      "key": "list.error.server",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "服務暫時出錯，請稍後再試",
+        "en": "the service had a temporary error; try again later"
+      }
+    },
+    {
+      "case": "listErrorBadResponse",
+      "key": "list.error.badResponse",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "看不懂回傳的內容，請檢查介面網址和介面類型",
+        "en": "its reply couldn’t be read; check the base URL and API type"
+      }
+    },
+    {
+      "case": "listErrorNotSupported",
+      "key": "list.error.notSupported",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "這個服務不提供模型清單",
+        "en": "this service doesn’t offer a model list"
+      }
+    },
+    {
+      "case": "listErrorQuota",
+      "key": "list.error.quota",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "額度已用完",
+        "en": "the account has run out of credit"
+      }
+    },
+    {
+      "case": "listErrorWithDetail",
+      "key": "list.error.withDetail",
+      "parameters": [
+        {
+          "name": "reason",
+          "type": "String"
+        },
+        {
+          "name": "detail",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$@（%2$@）",
+        "en": "%1$@ (%2$@)"
       }
     },
     {
@@ -6926,8 +7109,8 @@
       "key": "settings.seesImages.vision",
       "parameters": [],
       "translations": {
-        "zh-Hant": "已用作看圖模型，算能看圖。要改，請換掉看圖模型。",
-        "en": "Used as the vision model, so it counts as able to see images. To change this, choose another vision model."
+        "zh-Hant": "已用作看圖模型，算能看圖。",
+        "en": "Used as the vision model, so it counts as able to see images."
       }
     },
     {
@@ -6935,7 +7118,7 @@
       "key": "settings.seesImages.listed",
       "parameters": [],
       "translations": {
-        "zh-Hant": "服務商的模型清單寫明的，可以改。",
+        "zh-Hant": "服務商的模型列表寫明的，可以改。",
         "en": "As the provider’s model list says. You can change it."
       }
     },

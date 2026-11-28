@@ -146,6 +146,22 @@
 			<string>Tools: %lld</string>
 		</dict>
 	</dict>
+	<key>models.allNote</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>one</key>
+			<string>%lld in total, models in use first. Refresh at the top right to fetch the list again.</string>
+			<key>other</key>
+			<string>%lld in total, models in use first. Refresh at the top right to fetch the list again.</string>
+		</dict>
+	</dict>
 	<key>models.count</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
