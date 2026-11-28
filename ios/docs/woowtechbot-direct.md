@@ -18,7 +18,7 @@ here is not an App Store or TestFlight upload, and does not change the separate
   files, notifications and settings. Existing chat execution stays in ChatSession.
 - Names and icons belong to conversation UUIDs. Uploaded photos become a
   cropped 320-pixel JPEG. Cancelling the editor leaves the saved icon intact.
-- Built-in icons have three robot shapes, six colors and three expressions.
+- Built-in icons have three robot shapes, eleven colors and three faces.
   Named or customized drafts appear in history even without text. Deleting a
   draft clears its metadata and parked attachments; untouched empty chats do
   not accumulate against the 300-entry presentation limit.
@@ -35,13 +35,13 @@ here is not an App Store or TestFlight upload, and does not change the separate
 - Full original mobile website, no proxy, HTML replacement, native JavaScript
   bridge or phone-control authority. Main-frame navigation is pinned to the
   configured origin. User-clicked external HTTPS links require confirmation.
-- System file selection, permission prompts for same-origin camera/microphone,
-  and the existing bounded WKDownload pipeline for explicit same-origin links:
-  confirm, cancel, save, share, attach to local chat, or remove. Blob downloads
-  and cross-origin download redirects are not supported.
+- System file selection and permission prompts for same-origin camera/microphone.
+  Every file type downloads after a tap and is kept in Files (see "Downloading
+  every file type from a service" below).
 - Native VisionKit QR scanner and deliberate paste entry. Both accept only
   `https://<this-origin>/pair#code=<6..256 base64url characters>` with no query,
-  credentials or extra fields. Only name and origin appear in confirmation;
+  credentials or extra fields, or the server's `openmausbot://pair?address=<this
+  origin>&code=<code>` QR, which becomes that link. Only name and origin appear in confirmation;
   the invitation stays in memory until the website consumes it.
 - Disconnect closes the view while retaining that profile's website data.
   Logout/removal commits a retired identity before clearing its cookies and

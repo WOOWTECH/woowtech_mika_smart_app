@@ -236,8 +236,9 @@ struct BotConversationList: View {
                     Button(t("重新讀取", "Reload")) { archive.reload() }.scaledFont(size: 14, weight: .medium).padding(.horizontal, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if let current = currentUnsaved { rowView(current).id(current.id) }
-                ForEach(listed) { row in rowView(row) }
+                // One ForEach for the open chat and the rest, so a new chat ID replaces its row instead of leaving the old
+                // one behind in the lazy stack.
+                ForEach((currentUnsaved.map { [$0] } ?? []) + listed) { row in rowView(row) }
             }
             .scrollTargetLayout()
             .padding(.horizontal, 12).padding(.vertical, 8)

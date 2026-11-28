@@ -1,5 +1,6 @@
 #if WOOWTECHBOT
 import AssistantPersistence
+import LinkPresentation
 import SwiftUI
 
 /// Android's three bottom sheets (BotServicesActivity, the manage sheet inside BotServiceActivity, BotPushSettingsActivity),
@@ -32,8 +33,25 @@ struct BotServicesSheet: View {
     }
 
     var body: some View {
+        if workspace.available { switcher } else { unreadable }
+    }
+
+    /// Android: when the service data cannot be read, the sheet is one message and the way back to the local assistant.
+    private var unreadable: some View {
         let palette = MikaVisualPalette(scheme, look: .sheet)
-        BotSheetScaffold(title: t("切換助理／服務", "Switch assistant or service"), closeLabel: t("關閉", "Close"),
+        return VStack(alignment: .leading, spacing: 24) {
+            Text(t("無法讀取服務資料，本機助理不受影響。", "Service metadata could not be read. Your local assistant is unaffected."))
+                .scaledFont(size: 16).lineSpacing(8).foregroundStyle(palette.ink).accessibilityIdentifier("bot.services.error")
+            BotPillButton(title: t("本機助理", "Local assistant"), primary: true, fill: true, look: .sheet, identifier: "bot.services.local", action: onLocal)
+            Spacer(minLength: 0)
+        }
+        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background.ignoresSafeArea())
+    }
+
+    private var switcher: some View {
+        let palette = MikaVisualPalette(scheme, look: .sheet)
+        return BotSheetScaffold(title: t("切換助理／服務", "Switch assistant or service"), closeLabel: t("關閉", "Close"),
                          closeIdentifier: "bot.services.done", close: onClose) {
             Text(t("切換服務後會打開它的機器人列表。各服務的對話與登入分開保留。",
                    "Switching opens the service's bot list. Each service keeps its own conversations and sign-in."))
@@ -50,10 +68,9 @@ struct BotServicesSheet: View {
                 }
             }
             BotSectionLabel(text: t("助理與服務", "Assistants and services"))
-            if failed || !workspace.available {
-                Text(failed ? t("無法儲存變更。若已清除多個工作階段，請重新啟動 App 完成舊設定檔刪除，再重試。",
-                                "Could not save this change. If many sessions were cleared, restart the app to finish deleting old profiles and try again.")
-                            : t("無法讀取服務資料，本機助理不受影響。", "Service metadata could not be read. Your local assistant is unaffected."))
+            if failed {
+                Text(t("無法儲存變更。若已清除多個工作階段，請重新啟動 App 完成舊設定檔刪除，再重試。",
+                       "Could not save this change. If many sessions were cleared, restart the app to finish deleting old profiles and try again."))
                     .scaledFont(size: 13).foregroundStyle(palette.destructive).padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot.services.error")
             }
@@ -132,7 +149,11 @@ private struct BotAddServiceDialog: View {
                     }.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityRepresentation { Toggle(t("允許此區網服務使用 HTTP", "Allow HTTP for this LAN service"), isOn: $allowLAN).accessibilityIdentifier("bot.add.lan") }
+                .accessibilityRepresentation {
+                    Toggle(t("允許信任的區域網路位址（私有 IP 或 .local）使用未加密 HTTP。同一網路可能看見密碼與訊息。",
+                             "Allow unencrypted HTTP for a trusted LAN address (private IP or .local). Passwords and messages may be visible on that network."),
+                           isOn: $allowLAN).accessibilityIdentifier("bot.add.lan")
+                }
                 if invalid || failed {
                     Text(failed ? t("無法儲存變更。若已清除多個工作階段，請重新啟動 App 完成舊設定檔刪除，再重試。",
                                     "Could not save this change. If many sessions were cleared, restart the app to finish deleting old profiles and try again.")
@@ -187,6 +208,8 @@ struct BotManageSheet: View {
     let scan: () -> Void
     let reload: () -> Void
     let downloads: () -> Void
+    /// Android closes the sheet, then shares the origin as plain text.
+    let share: () -> Void
     let disconnect: () -> Void
     let logout: () -> Void
     let remove: () -> Void
@@ -205,9 +228,7 @@ struct BotManageSheet: View {
                 BotCardDivider()
                 BotSettingsRow(title: t("重新載入網頁", "Reload website"), symbol: "arrow.clockwise", identifier: "bot.manage.reload", action: reload)
                 BotCardDivider()
-                ShareLink(item: service.policy.url) {
-                    BotRowLabel(title: t("分享服務網址", "Share service address"), symbol: "square.and.arrow.up").contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("bot.manage.share")
+                BotSettingsRow(title: t("分享服務網址", "Share service address"), symbol: "square.and.arrow.up", identifier: "bot.manage.share", action: share)
                 BotCardDivider()
                 BotSettingsRow(title: t("下載項目", "Downloads"), symbol: "arrow.down.circle", identifier: "bot.manage.downloads", action: downloads)
                 BotCardDivider()
@@ -218,6 +239,26 @@ struct BotManageSheet: View {
                 BotSettingsRow(title: t("移除服務", "Remove service"), symbol: "trash", destructive: true, identifier: "bot.manage.remove", action: remove)
             }
         }
+    }
+}
+
+/// The system share sheet for plain text: the service's address as a string, with its own preview so the share sheet
+/// does not fetch the website for one (Android shares text/plain).
+struct BotShareSheet: UIViewControllerRepresentable {
+    let text: String
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [BotShareText(text: text)], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+private final class BotShareText: NSObject, UIActivityItemSource {
+    let text: String
+    init(text: String) { self.text = text }
+    func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any { text }
+    func activityViewController(_ controller: UIActivityViewController, itemForActivityType type: UIActivity.ActivityType?) -> Any? { text }
+    func activityViewControllerLinkMetadata(_ controller: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata(); metadata.title = text; return metadata
     }
 }
 
@@ -257,7 +298,7 @@ struct BotNotificationsSheet: View {
     /// Android: enabled = (configured || opted in) && not pending - greyed when this build has no push at all, and while a
     /// registration pass is still running.
     private var switchEnabled: Bool {
-        let configured = push.status != .unavailable
+        let configured = BotPushController.isConfigurable
         let pending = push.status == .waitingAPNs || push.status == .checking
         return workspace.available && (configured || push.optedIn) && !pending
     }
@@ -280,7 +321,9 @@ struct BotNotificationsSheet: View {
                         .foregroundStyle(palette.secondaryInk).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(t("允許機器人通知", "Allow bot notifications")).scaledFont(size: 15, weight: .medium).foregroundStyle(palette.ink)
-                        Text(push.status.text(localizer)).scaledFont(size: 13).foregroundStyle(palette.secondaryInk)
+                        // Android knows from the start when this build has no push settings.
+                        Text((BotPushController.isConfigurable || push.optedIn ? push.status : .unavailable).text(localizer, overall: true))
+                            .scaledFont(size: 13).foregroundStyle(palette.secondaryInk)
                             .accessibilityIdentifier("bot.push.status")
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     BotSwitch(isOn: Binding(get: { push.optedIn }, set: push.setOptIn),

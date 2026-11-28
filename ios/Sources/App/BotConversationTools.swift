@@ -21,9 +21,13 @@ struct BotConversationSearch: View {
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
     private func t(_ zh: String, _ en: String) -> String { localizer.language == .english ? en : zh }
-    private var matches: [ChatEntry] {
+    /// Every message containing the words, and the reply still arriving (Android searches the live exchange too).
+    private var matches: [(id: String, text: String)] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return needle.isEmpty ? [] : chat.entries.filter { $0.content.localizedCaseInsensitiveContains(needle) }
+        guard !needle.isEmpty else { return [] }
+        var found = chat.entries.filter { $0.content.localizedCaseInsensitiveContains(needle) }.map { (id: $0.id.uuidString, text: $0.content) }
+        if let reply = chat.replyPreview, reply.text.localizedCaseInsensitiveContains(needle) { found.append((id: "reply", text: reply.text)) }
+        return found
     }
 
     var body: some View {
@@ -38,15 +42,14 @@ struct BotConversationSearch: View {
                 .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot.find.count")
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    ForEach(matches) { entry in
-                        Text(entry.content).scaledFont(size: 15).lineSpacing(5).foregroundStyle(palette.ink).textSelection(.enabled)
+                    ForEach(matches, id: \.id) { match in
+                        BotSelectableText(text: match.text, size: 15, lineSpacing: 5, color: palette.ink)
                             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                             .background(palette.surface, in: RoundedRectangle(cornerRadius: 12))
                     }
                 }.padding(16)
             }.scrollDismissesKeyboard(.interactively)
         }
-        .onAppear { focused = true }
     }
 }
 
@@ -59,11 +62,8 @@ struct BotConversationFiles: View {
     @State private var delivery: ChatCreatedFileDelivery?
     @Environment(\.colorScheme) private var scheme
     private func t(_ zh: String, _ en: String) -> String { localizer.language == .english ? en : zh }
+    /// Android `BotUiFiles`: only what the conversation's tasks made, never the person's own attachments.
     private var files: [ChatCreatedFile] { chat.entries.flatMap { chat.createdFiles[$0.id] ?? [] } }
-    private var attachments: [ChatAttachmentItem] {
-        var seen = Set<UUID>()
-        return (chat.pendingAttachments + chat.entries.flatMap(\.attachments)).filter { seen.insert($0.id).inserted }
-    }
 
     var body: some View {
         let palette = MikaVisualPalette(scheme)
@@ -71,17 +71,10 @@ struct BotConversationFiles: View {
         } content: {
             ScrollView {
                 LazyVStack(spacing: 8) {
-                    if files.isEmpty && attachments.isEmpty {
+                    if files.isEmpty {
                         Text(t("這段對話尚無匯出檔案。", "No exported files in this conversation yet."))
                             .scaledFont(size: 14).foregroundStyle(palette.secondaryInk).frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("bot.files.empty")
-                    }
-                    ForEach(attachments) { file in
-                        Button {
-                            let url = chat.attachmentStore.url(for: file)
-                            if FileManager.default.isReadableFile(atPath: url.path) { preview = .init(url: url) }
-                        } label: { fileRow(file.name, palette) }
-                        .buttonStyle(.plain).disabled(!chat.attachmentStore.exists(file))
                     }
                     ForEach(files) { file in
                         VStack(spacing: 0) {

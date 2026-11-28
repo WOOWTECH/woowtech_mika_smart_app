@@ -1480,6 +1480,12 @@ private struct ChatView: View {
                 updateFollow { $0.endDrag() }
                 scheduleScrollSettle()
             })
+        #if WOOWTECHBOT
+        // Android's KeyboardDismissArea: dragging or tapping the conversation closes the keyboard (the Done bar stays,
+        // since an iPhone keyboard has no key to close it). The tap is simultaneous, so long presses keep working.
+        .scrollDismissesKeyboard(.interactively)
+        .simultaneousGesture(TapGesture().onEnded { if isEditingDraft { isEditingDraft = false } })
+        #endif
         .onPreferenceChange(ChatTranscriptViewportPreferenceKey.self) { layout in
             // An empty conversation is a browsable list, not a transcript
             // to pin to the tail. This also leaves VoiceOver scrolling alone.
@@ -1717,11 +1723,37 @@ private struct ChatView: View {
         #else
         let shape = RoundedRectangle(cornerRadius: 32, style: .continuous)
         #endif
-        let pill = HStack(alignment: .bottom, spacing: 4) {
+        #if WOOWTECHBOT
+        // Android's composer: everything centred in a 52-point bar.
+        let rowAlignment = VerticalAlignment.center
+        #else
+        let rowAlignment = VerticalAlignment.bottom
+        #endif
+        let pill = HStack(alignment: rowAlignment, spacing: 4) {
             #if !WOOWTECHBOT
             attachToggle
             #endif
             // Return adds a line; the Done bar closes editing without sending.
+            #if WOOWTECHBOT
+            // Android: 15.5 pt text with autocorrection, 6 pt above and below, 2 at the start; a new chat asks
+            // 「想讓渥屋助理做什麼？」 in hint ink.
+            TextField("", text: draft,
+                      prompt: Text(verbatim: session.entries.isEmpty
+                                   ? (localizer.language == .english ? "What should woowtech agent do?" : "想讓渥屋助理做什麼？")
+                                   : localizer.text(.shellMessageContinuationPlaceholder)).foregroundColor(palette.hintInk),
+                      axis: .vertical)
+                .id(idleComposerFieldID)
+                .lineLimit(lines)
+                .textFieldStyle(.plain)
+                .scaledFont(size: 15.5)
+                .focused($isEditingDraft)
+                .padding(.vertical, 6).padding(.leading, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
+                .disabled(session.isSubmitting)
+                .accessibilityLabel(localizer.text(.shellMessageDraft))
+                .accessibilityIdentifier("chat.draft")
+            #else
             TextField(localizer.text(session.entries.isEmpty ? .shellMessagePlaceholder : .shellMessageContinuationPlaceholder),
                       text: draft, axis: .vertical)
                 .id(idleComposerFieldID)
@@ -1735,6 +1767,7 @@ private struct ChatView: View {
                 .disabled(session.isSubmitting)
                 .accessibilityLabel(localizer.text(.shellMessageDraft))
                 .accessibilityIdentifier("chat.draft")
+            #endif
             #if WOOWTECHBOT
             // Android Direct: the mic shows when there is nothing to send (or while typing), a task shows stop, and the send
             // button exists only when there is something to send - both ink circles with page-coloured glyphs.
@@ -1812,6 +1845,13 @@ private struct ChatView: View {
             guard session.draft.isEmpty, !isEditingDraft else { return }
             idleComposerFieldID = UUID()
         }
+        #if WOOWTECHBOT
+        // Android's GlassBar: at least 52 points with its 6-point padding, on the opaque glass colour.
+        .frame(minHeight: 40)
+        .layoutPriority(1)
+        .padding(6)
+        .background { shape.fill(palette.glass) }
+        #else
         .frame(minHeight: 52)
         .layoutPriority(1)
         .padding(6)
@@ -1823,6 +1863,7 @@ private struct ChatView: View {
                     .overlay(shape.fill(palette.glass))
             }
         }
+        #endif
         #if WOOWTECHBOT
         .overlay(shape.stroke(palette.glassEdge, lineWidth: 0.5))
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.3), radius: 14, y: 4)
@@ -1831,7 +1872,7 @@ private struct ChatView: View {
         .shadow(color: .black.opacity(0.12), radius: 14, y: 4)
         #endif
         #if WOOWTECHBOT
-        return HStack(alignment: .bottom, spacing: 8) {
+        return HStack(alignment: .center, spacing: 8) {
             botAttachToggle
             pill
         }
@@ -2101,9 +2142,16 @@ private struct ChatEmptyState: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(greeting).font(.title.bold())
                 .foregroundStyle(palette.ink)
+            #if WOOWTECHBOT
+            // Android: 「想讓渥屋助理做什麼？」, 15/21 in secondary ink.
+            Text(verbatim: localizer.language == .english ? "What should woowtech agent do?" : "想讓渥屋助理做什麼？")
+                .scaledFont(size: 15).lineSpacing(3).foregroundStyle(palette.secondaryInk)
+                .padding(.top, 6)
+            #else
             Text(localizer.text(.shellWhatToDo))
                 .font(.body).foregroundStyle(palette.secondaryInk)
                 .padding(.top, 6)
+            #endif
             VStack(spacing: 0) {
                 ForEach(Array(examples.enumerated()), id: \.offset) { index, example in
                     if index > 0 { Divider().padding(.leading, 52) }

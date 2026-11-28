@@ -91,6 +91,17 @@ enum ChatAttachmentThumbnails {
         if let image { cache.setObject(image, forKey: key) }
         return image
     }
+
+    /// A photo's width over its height as shown (orientation applied), kept between 0.56 and 1.8; 0.75 when unreadable.
+    static func ratio(_ url: URL) -> CGFloat {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Double,
+              let height = properties[kCGImagePropertyPixelHeight] as? Double, width > 0, height > 0 else { return 0.75 }
+        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+        let ratio = (5...8).contains(orientation) ? height / width : width / height
+        return CGFloat(min(1.8, max(0.56, ratio)))
+    }
 }
 
 private struct ChatAttachmentThumbnail: View {
@@ -303,6 +314,8 @@ struct ChatAttachPanel: View {
 /// Android SentAttachments: photos first (one large, two side by side, or a
 /// three-column grid), then file cards. The "附件:" lines are never shown.
 struct ChatSentAttachments: View {
+    /// The one sent photo's width over height, kept between 0.56 and 1.8 (Android's single-photo shape).
+    @State private var singleRatio: CGFloat = 0.75
     let items: [ChatAttachmentItem]
     let store: ChatAttachmentStore
     let colors: ChatAttachmentColors
@@ -328,9 +341,11 @@ struct ChatSentAttachments: View {
 
     @ViewBuilder private var photoGrid: some View {
         if photos.count == 1 {
+            // Android: 200 wide in the photo's own shape, between 0.56 and 1.8 (not always a 3:4 crop).
             photoButton(photos[0], index: 0, maxPixels: 640)
-                .frame(width: 200, height: 200 / 0.75)
+                .frame(width: 200, height: 200 / singleRatio)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
+                .task(id: photos[0].id) { singleRatio = ChatAttachmentThumbnails.ratio(store.url(for: photos[0])) }
         } else {
             let columns = photos.count == 2 ? 2 : 3
             let side: CGFloat = columns == 2 ? 118 : 96
@@ -359,9 +374,10 @@ struct ChatSentAttachments: View {
     private func fileCard(_ item: ChatAttachmentItem) -> some View {
         HStack(spacing: 10) {
             ChatFileBadge(name: item.name, small: false, accent: colors.accent, noExtension: text.files)
+            // Android: the name on one line (14 medium), the size 11.5.
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: item.name).scaledFont(size: 14, weight: .medium).foregroundStyle(colors.ink).lineLimit(2)
-                Text(verbatim: ChatAttachmentFormat.byteString(item.byteCount)).scaledFont(size: 12).foregroundStyle(colors.secondaryInk)
+                Text(verbatim: item.name).scaledFont(size: 14, weight: .medium).foregroundStyle(colors.ink).lineLimit(1).truncationMode(.middle)
+                Text(verbatim: ChatAttachmentFormat.byteString(item.byteCount)).scaledFont(size: 11.5).foregroundStyle(colors.secondaryInk)
             }
             Spacer(minLength: 0)
         }

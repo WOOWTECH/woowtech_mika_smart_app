@@ -10,7 +10,7 @@ enum BotWorkspaceScript {
     }()
     static func source(dark: Bool, localizer: AppLocalizer) -> String? {
         let english = localizer.language == .english
-        let config = ["skin": dark ? "midnight" : "daylight", "services": english ? "Services" : "服務", "notifications": english ? "Notifications" : "通知"]
+        let config = ["skin": dark ? "midnight" : "daylight", "services": english ? "Switch assistant or service" : "切換助理／服務", "notifications": english ? "Notifications" : "通知"]
         guard let template, let data = try? JSONSerialization.data(withJSONObject: config),
               let json = String(data: data, encoding: .utf8) else { return nil }
         return template.replacingOccurrences(of: "__WOOW_CONFIGURATION__", with: json)

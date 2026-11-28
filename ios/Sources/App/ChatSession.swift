@@ -257,7 +257,9 @@ final class ChatSession: ObservableObject {
     }
     private var botComposers: [String: BotParkedComposer] = [:]
     /// Conversations left with attachments or a quote waiting (Android `botUiPendingDraftIds`): the history lists them.
-    var parkedBotConversationIDs: Set<String> { Set(botComposers.keys) }
+    var parkedBotConversationIDs: Set<String> {
+        Set(botComposers.filter { !$0.value.attachments.isEmpty || $0.value.quote != nil }.keys)
+    }
     /// Android `canSwitch`: no reply running or arriving, no attachment being added, no reply left unsaved.
     var canSwitchBotConversation: Bool {
         !isSubmitting && !isAddingAttachments && replyPreview == nil && pendingArchiveSave == nil && archiveNotice == nil
@@ -302,7 +304,10 @@ final class ChatSession: ObservableObject {
         do { try workspace.saveDraft(conversationID, text: draft) }
         catch { workspace.notice = .draftUnsaved; return false }
         let previous = conversationID
-        botComposers[previous] = .init(attachments: pendingAttachments, quote: pendingQuote, source: quoteSource)
+        // Only something to come back to is parked: an empty composer leaves no draft behind (Android lists only chats with
+        // attachments or a quote waiting).
+        if pendingAttachments.isEmpty && pendingQuote == nil { botComposers[previous] = nil }
+        else { botComposers[previous] = .init(attachments: pendingAttachments, quote: pendingQuote, source: quoteSource) }
         // newConversation's cleanup sees an empty tray; ownership stays parked.
         pendingAttachments = []
         if let record {

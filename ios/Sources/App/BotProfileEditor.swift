@@ -60,6 +60,8 @@ struct BotProfileEditor: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.background.ignoresSafeArea())
         .tint(palette.accent)
+        // VoiceOver's two-finger scrub closes the page (not while a picture is being saved).
+        .accessibilityAction(.escape) { if !busy { close() } }
         .onAppear {
             let row = archive.conversations.first { $0.id.uuidString == id }
             // A name given to it, else the name it is shown under (one line, at most 60 characters, so it can be saved).
@@ -103,7 +105,7 @@ struct BotProfileEditor: View {
     private func nameRow(_ palette: MikaVisualPalette) -> some View {
         HStack(spacing: 4) {
             Color.clear.frame(width: 32, height: 1)
-            TextField("", text: Binding(get: { name }, set: { name = String($0.prefix(60)) }))
+            TextField("", text: Binding(get: { name }, set: { name = Self.typedName($0) }))
                 .scaledFont(size: 18, weight: .semibold).multilineTextAlignment(.center).foregroundStyle(palette.ink).tint(palette.accent)
                 .focused($nameFocused).submitLabel(.done).onSubmit { nameFocused = false }
                 .padding(8)
@@ -216,6 +218,7 @@ struct BotProfileEditor: View {
                         .foregroundStyle(avatar.face == 0 && noPhoto ? palette.ink : palette.secondaryInk)
                         .padding(.horizontal, 6).padding(.vertical, 4).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(busy).accessibilityIdentifier("bot.edit.face.auto")
+                .accessibilityAddTraits(avatar.face == 0 && noPhoto ? .isSelected : [])
             }.padding(.bottom, 10)
             HStack(spacing: 0) {
                 ForEach([(1, t("白色", "White")), (2, t("黑色", "Black"))], id: \.0) { face, label in
@@ -235,14 +238,29 @@ struct BotProfileEditor: View {
 
     private func save() {
         guard let normalized = ConversationArchive.normalizedTitle(name) else { return }
-        do {
-            let saved = avatar.upgraded()
-            if let row = archive.conversations.first(where: { $0.id.uuidString == id }) {
-                try archive.rename(id: row.id, expectedTitle: row.customTitle, to: normalized)
-            }
-            try workspace.savePresentation(id, title: normalized, avatar: saved)
-            close()
-        } catch { failed = true }
+        let before = workspace.presentation(id)
+        do { try workspace.savePresentation(id, title: normalized, avatar: avatar.upgraded()) } catch { failed = true; return }
+        // Both or neither: when the saved chat cannot take the name, the name and icon go back to what they were.
+        if let row = archive.conversations.first(where: { $0.id.uuidString == id }) {
+            do { try archive.rename(id: row.id, expectedTitle: row.customTitle, to: normalized) }
+            catch { try? workspace.savePresentation(id, title: before.title, avatar: before.avatar); failed = true; return }
+        }
+        close()
+    }
+
+    /// Android: line breaks and control characters become spaces, and the name stops at 60 UTF-16 units without cutting
+    /// a character in two, so 「請輸入名稱」 shows only for a blank name.
+    static func typedName(_ text: String) -> String {
+        let flat = String(String.UnicodeScalarView(text.unicodeScalars.map {
+            CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) ? " " : $0
+        }))
+        var kept = "", units = 0
+        for character in flat {
+            let length = String(character).utf16.count
+            if units + length > 60 { break }
+            kept.append(character); units += length
+        }
+        return kept
     }
 
     /// Bounded decode and a local 320-point centre crop; never persists a provider URL or uploads anything.

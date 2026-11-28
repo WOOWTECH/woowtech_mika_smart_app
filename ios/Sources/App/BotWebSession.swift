@@ -16,6 +16,10 @@ enum BotTransitionText { case list, chat, reload, resume }
     let downloads: BrowserDownloadManager
     @Published private(set) var loading = false
     @Published private(set) var failed = false
+    /// The last failure was the service's certificate.
+    @Published private(set) var certificateFailed = false
+    /// The main frame's answer was a server error (5xx): the page shows, and the failure row with it.
+    private var serverError = false
     @Published var externalURL: URL?
     /// Another site's file the website asked to download: the person confirms first (owner 2026-11-28, as Android).
     @Published var externalDownload: URL?
@@ -78,6 +82,8 @@ enum BotTransitionText { case list, chat, reload, resume }
         webView = WKWebView(frame: .zero, configuration: config)
         webView.isInspectable = false
         webView.allowsBackForwardNavigationGestures = true
+        // Android's WebView has no link preview or link menu; a preview would load another site before the external-link question.
+        webView.allowsLinkPreview = false
         webView.accessibilityIdentifier = "bot.webview"
         webView.accessibilityValue = service.origin
         // Every kind of file the service offers, large videos included (owner 2026-11-28; Android: 2 GB). A download may
@@ -101,16 +107,23 @@ enum BotTransitionText { case list, chat, reload, resume }
 
     func open(_ url: URL) {
         guard valid, service.policy.allows(url) else { return }
-        started = true
-        failed = false; loading = true; workspaceControlsReady = false; downloadUntil = .distantPast
+        started = true; lastRequested = url
+        failed = false; certificateFailed = false; loading = true; workspaceControlsReady = false; downloadUntil = .distantPast
         webView.load(URLRequest(url: url))
     }
+    /// The service page asked for last in the main frame: 重試 and 重新載入網頁 load it again (Android reloads the page
+    /// shown, such as a notification's conversation), not the root.
+    private var lastRequested: URL?
     /// Opening the service, switching to it or reconnecting it: its root loads behind the transition page (a kept page
     /// too, which would otherwise show whatever it was left on) and the bot list opens.
     func openList() { begin(.list, list: true); open(service.policy.url) }
     /// A push target keeps the conversation the website opens for it.
     func openTarget(_ url: URL) { begin(.chat, list: false); open(url) }
-    func retry() { begin(.reload, list: false); open(service.policy.url) }
+    func retry() {
+        begin(.reload, list: false)
+        if !failed, let shown = webView.url, service.policy.allows(shown) { failed = false; loading = true; webView.reload(); return }
+        open(lastRequested ?? service.policy.url)
+    }
     /// Reopening the app after it was closed while this service was shown: the website shows its last bot (no list).
     func openResume() { begin(.resume, list: false); open(service.policy.url) }
     private func begin(_ text: BotTransitionText, list: Bool) {
@@ -274,7 +287,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         }
         if action.shouldPerformDownload {
             decisionHandler(tapAllowsDownload() ? .download : .cancel)
-        } else { decisionHandler(.allow) }
+        } else { lastRequested = url; decisionHandler(.allow) }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
@@ -282,6 +295,8 @@ enum BotTransitionText { case list, chat, reload, resume }
         guard valid else { decisionHandler(.cancel); return }
         guard let url = response.response.url else { decisionHandler(.allow); return }
         let http = response.response as? HTTPURLResponse
+        // Android: a 5xx page is shown, with the failure row's 重試 above it.
+        if response.isForMainFrame, let code = http?.statusCode, code >= 500 { serverError = true }
         let answered = http.map { (200...299).contains($0.statusCode) && ![204, 205].contains($0.statusCode) } ?? true
         let attachment = http?.value(forHTTPHeaderField: "Content-Disposition")?
             .trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("attachment") == true
@@ -360,9 +375,12 @@ enum BotTransitionText { case list, chat, reload, resume }
         """
         return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page)
     }
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { loading = true; failed = false; workspaceControlsReady = false }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        loading = true; failed = false; certificateFailed = false; serverError = false; workspaceControlsReady = false
+    }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         pageCommits += 1; finishedAt = nil
+        if serverError { serverError = false; failed = true }
         // A sign-in page was shown; the next page is the workspace, whose list opens behind the transition page. On the
         // commit, not the start: a download or an empty answer never commits and leaves the shown page as it is.
         if cover == nil, landOnList { begin(.list, list: true); transitionFrom = pageCommits - 1 }
@@ -381,6 +399,10 @@ enum BotTransitionText { case list, chat, reload, resume }
         if error.domain == "WebKitErrorDomain", error.code == 102, pageCommits > 0 {
             loading = false; return
         }
+        // Android: 「無法驗證服務憑證，已封鎖連線。」 for a certificate the system rejects.
+        certificateFailed = error.domain == NSURLErrorDomain && (error.code == NSURLErrorSecureConnectionFailed
+            || (NSURLErrorServerCertificateNotYetValid...NSURLErrorServerCertificateHasBadDate).contains(error.code)
+            || error.code == NSURLErrorClientCertificateRejected || error.code == NSURLErrorClientCertificateRequired)
         loading = false; failed = true; workspaceControlsReady = false
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loading = false; failed = true; workspaceControlsReady = false }
@@ -397,25 +419,32 @@ enum BotTransitionText { case list, chat, reload, resume }
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
         guard valid, frame.request.url.map(service.policy.allows) == true else { completionHandler(); return }
         dialog?.finish(nil)
-        dialog = .init(message: message, kind: .alert, finish: { _ in completionHandler() })
+        dialog = .init(title: Self.pageTitle(frame), message: message, kind: .alert, finish: { _ in completionHandler() })
     }
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         guard valid, frame.request.url.map(service.policy.allows) == true else { completionHandler(false); return }
         dialog?.finish(nil)
-        dialog = .init(message: message, kind: .confirm, finish: { completionHandler($0 != nil) })
+        dialog = .init(title: Self.pageTitle(frame), message: message, kind: .confirm, finish: { completionHandler($0 != nil) })
     }
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
         guard valid, frame.request.url.map(service.policy.allows) == true else { completionHandler(nil); return }
         dialog?.finish(nil)
-        dialog = .init(message: prompt, kind: .input(defaultText ?? ""), finish: completionHandler)
+        dialog = .init(title: Self.pageTitle(frame), message: prompt, kind: .input(defaultText ?? ""), finish: completionHandler)
+    }
+    private static func pageTitle(_ frame: WKFrameInfo) -> String? {
+        let origin = frame.securityOrigin
+        guard !origin.host.isEmpty else { return nil }
+        return origin.protocol + "://" + origin.host + (origin.port == 0 ? "" : ":\(origin.port)")
     }
 }
 
 struct BotWebDialog: Identifiable {
     enum Kind { case alert, confirm, input(String) }
     let id = UUID()
+    /// The asking page as scheme://host (Android's "The page at … says:").
+    var title: String?
     let message: String
     let kind: Kind
     let finish: (String?) -> Void
@@ -479,7 +508,8 @@ struct BotServiceScreen: View {
     @State private var serviceFollowUp: ServiceFollowUp?
     /// A kept download opened from the status line (開啟).
     @State private var preview: ChatAttachmentPreviewTarget?
-    private enum ServiceFollowUp { case local, service(UUID, manage: Bool), manage, downloads, pairing }
+    private enum ServiceFollowUp { case local, service(UUID, manage: Bool), manage, downloads, pairing, share }
+    @State private var sharing = false
     private struct Retirement: Identifiable { let remove: Bool; var id: Bool { remove } }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
@@ -487,24 +517,26 @@ struct BotServiceScreen: View {
     private var palette: MikaVisualPalette { MikaVisualPalette(colorScheme) }
     private func t(_ zh: String, _ en: String) -> String { localizer.language == .english ? en : zh }
 
+    /// Android's status row above the page: 12 pt ink text and 重試; the page (WebKit's or the server's error page) stays
+    /// visible under it.
+    private var failureRow: some View {
+        HStack(spacing: 8) {
+            Text(web.certificateFailed ? t("無法驗證服務憑證，已封鎖連線。", "The service certificate could not be verified. Connection blocked.")
+                                       : t("無法載入服務，請檢查網址與網路後重試。", "Unable to load the service. Check the address and network, then retry."))
+                .scaledFont(size: 12).foregroundStyle(palette.ink).frame(maxWidth: .infinity, alignment: .leading)
+            Button(t("重試", "Retry"), action: web.retry).scaledFont(size: 14, weight: .medium)
+                .foregroundStyle(palette.accent).frame(minHeight: 40).accessibilityIdentifier("bot.retry")
+        }
+        .padding(.horizontal, 12)
+        .background(palette.background)
+    }
+
     var body: some View {
         ZStack {
             // The page colour fills the status-bar and home-indicator strips around the website (Android: the Scaffold's colour).
             palette.background.ignoresSafeArea()
             // Under the transition page the page is not there for VoiceOver either.
             BotWebSurface(session: web).id(web.service.profileID).accessibilityHidden(web.cover != nil)
-            if web.failed {
-                // Android: a status line with a text button to retry; the rest of the page stays the page colour.
-                VStack(spacing: 0) {
-                    HStack(spacing: 8) {
-                        Text(t("無法載入服務，請檢查網址與網路後重試。", "Unable to load the service. Check the address and network, then retry."))
-                            .scaledFont(size: 13).foregroundStyle(palette.ink).frame(maxWidth: .infinity, alignment: .leading)
-                        Button(t("重試", "Retry"), action: web.retry).scaledFont(size: 14, weight: .medium)
-                            .foregroundStyle(palette.accent).accessibilityIdentifier("bot.retry")
-                    }.padding(12)
-                    Spacer(minLength: 0)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(palette.background)
-            }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if web.cover == nil {
@@ -512,6 +544,7 @@ struct BotServiceScreen: View {
                     if !web.workspaceControlsReady { header }
                     // Android's linear indicator while a page loads.
                     if web.loading { BotLinearProgress().accessibilityIdentifier("bot.loading") }
+                    if web.failed { failureRow }
                     // Android's status line for downloads, over the website's own controls too.
                     BotDownloadStatusLine(web: web, downloads: web.downloads, localizer: localizer) { preview = .init(url: $0) }
                 }
@@ -568,11 +601,13 @@ struct BotServiceScreen: View {
             BotManageSheet(service: web.service, localizer: localizer,
                            scan: { queue(.pairing) }, reload: { showsManage = false; web.retry() },
                            downloads: { queue(.downloads) },
+                           share: { queue(.share) },
                            disconnect: { showsManage = false; try? workspace.setEnabled(web.service.id, false) },
                            logout: { showsManage = false; retiring = .init(remove: false) },
                            remove: { showsManage = false; retiring = .init(remove: true) },
                            close: { showsManage = false })
         }
+        .sheet(isPresented: $sharing) { BotShareSheet(text: web.service.origin).presentationDetents([.medium, .large]) }
         .sheet(isPresented: $showsPairing) {
             BotPairingView(service: web.service, localizer: localizer, connect: web.open)
         }
@@ -605,9 +640,9 @@ struct BotServiceScreen: View {
             }
         }
         .disabled(busy)
-        .alert(web.service.name, isPresented: Binding(get: { web.dialog != nil }, set: { _ in }), presenting: web.dialog) { dialog in
+        .alert(web.dialog?.title ?? web.service.origin, isPresented: Binding(get: { web.dialog != nil }, set: { _ in }), presenting: web.dialog) { dialog in
             if case .input = dialog.kind { TextField(t("輸入內容", "Input"), text: $promptText) }
-            Button(t("確認", "OK")) { dialog.finish(promptText); web.dialog = nil; promptText = "" }
+            Button(t("確定", "OK")) { dialog.finish(promptText); web.dialog = nil; promptText = "" }
             if case .alert = dialog.kind {} else {
                 Button(t("取消", "Cancel"), role: .cancel) { dialog.finish(nil); web.dialog = nil; promptText = "" }
             }
@@ -662,6 +697,7 @@ struct BotServiceScreen: View {
         case .manage: showsManage = true
         case .downloads: showsDownloads = true
         case .pairing: showsPairing = true
+        case .share: sharing = true
         }
     }
 }

@@ -649,7 +649,8 @@ struct BotPage<Actions: View, Content: View>: View {
         let palette = MikaVisualPalette(scheme)
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                Text(title).scaledFont(size: 17, weight: .semibold).foregroundStyle(palette.ink).lineLimit(1)
+                // Two lines at large text sizes rather than cut off.
+                Text(title).scaledFont(size: 17, weight: .semibold).foregroundStyle(palette.ink).lineLimit(2)
                     .padding(.leading, 8).frame(maxWidth: .infinity, alignment: .leading)
                     .dynamicTypeSize(...DynamicTypeSize.accessibility1).accessibilityAddTraits(.isHeader)
                 actions
@@ -660,6 +661,35 @@ struct BotPage<Actions: View, Content: View>: View {
         .mikaReadableColumn()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(palette.background.ignoresSafeArea())
+        // VoiceOver's two-finger scrub closes the page, like Android's back.
+        .accessibilityAction(.escape, close)
+    }
+}
+
+/// Text that can be partly selected and copied (SwiftUI's `.textSelection` copies a whole Text): a read-only UITextView
+/// sized to its text. Android's SelectionContainer in Find.
+struct BotSelectableText: UIViewRepresentable {
+    let text: String
+    let size: CGFloat
+    let lineSpacing: CGFloat
+    let color: Color
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false; view.isSelectable = true; view.isScrollEnabled = false
+        view.backgroundColor = .clear; view.textContainerInset = .zero; view.textContainer.lineFragmentPadding = 0
+        view.adjustsFontForContentSizeCategory = true
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+    func updateUIView(_ view: UITextView, context: Context) {
+        let paragraph = NSMutableParagraphStyle(); paragraph.lineSpacing = lineSpacing
+        let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: size))
+        view.attributedText = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor(color), .paragraphStyle: paragraph])
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        let width = proposal.width ?? uiView.window?.bounds.width ?? 320
+        return CGSize(width: width, height: uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
     }
 }
 

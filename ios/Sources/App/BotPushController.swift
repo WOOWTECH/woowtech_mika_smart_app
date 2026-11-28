@@ -12,25 +12,34 @@ import WebKit
 enum BotPushStatus {
     case off, unavailable, permission, simulator, waitingAPNs, checking, signIn, httpsRequired
     case serverNotReady, registered, retry, cleanupPending, signInUnavailable
-    func text(_ localizer: AppLocalizer) -> String {
+    /// `overall`: the switch row, about every service (Android's bot_push sentences); otherwise one service's row.
+    func text(_ localizer: AppLocalizer, overall: Bool = false) -> String {
         let value: (String, String)
         switch self {
-        case .off: value = ("推播已關閉", "Push is off")
-        case .unavailable: value = ("此版本尚未提供遠端通知", "Remote notifications are unavailable in this build")
-        case .permission: value = ("請在系統設定允許通知", "Allow notifications in system settings")
+        case .off: value = ("機器人通知已關閉。", "Bot notifications are off.")
+        case .unavailable:
+            value = ("此版本尚未提供這個應用程式專用的 Firebase 設定，無法使用推播通知。",
+                     "Notifications are unavailable in this build. This app’s own Firebase configuration has not been supplied.")
+        case .permission: value = ("請在 iOS 設定允許通知後繼續。", "Allow notifications in iOS settings to continue.")
         case .simulator: value = ("請在實機驗收 APNs 推播", "Verify APNs push on a physical device")
         case .waitingAPNs: value = ("正在連接通知服務", "Connecting to the notification service")
-        case .checking: value = ("正在檢查推播", "Checking push registration")
+        case .checking: value = ("通知註冊或移除尚待完成。", "Notification registration or removal is pending.")
         case .signIn: value = ("請先在此服務配對或登入", "Pair or sign in to this service first")
         case .signInUnavailable: value = ("暫時無法讀取登入狀態，請開啟服務後重試", "Cannot read sign-in yet; open the service and retry")
         case .httpsRequired: value = ("遠端推播需要 HTTPS 服務", "Remote push requires an HTTPS service")
-        case .serverNotReady: value = ("服務尚未提供 iOS 推播", "This service is not ready for iOS push")
-        case .registered: value = ("已開啟此服務的通知", "Notifications enabled for this service")
-        case .retry: value = ("尚未完成，請重試", "Not complete; retry")
-        case .cleanupPending: value = ("舊推播註冊尚未確認撤銷", "Previous push registration removal is unconfirmed")
+        case .serverNotReady:
+            value = overall ? ("推播尚未就緒：配對服務的通知註冊整合尚未提供。",
+                               "Push delivery is not ready: the paired service registration integration is not available yet.")
+                            : ("服務尚未提供 iOS 推播", "This service is not ready for iOS push")
+        case .registered: value = ("註冊已確認，尚未驗證通知送達。", "Registration acknowledged. Delivery has not been verified.")
+        case .retry: value = Self.retrySentence
+        case .cleanupPending:
+            value = overall ? Self.retrySentence : ("舊推播註冊尚未確認撤銷", "Previous push registration removal is unconfirmed")
         }
         return localizer.language == .english ? value.1 : value.0
     }
+    private static let retrySentence = ("通知註冊檢查或更新尚未完成，既有紀錄已保留。請確認網路後重試。",
+        "Could not finish checking or updating notification registrations. Existing records are retained. Check your connection and retry.")
 }
 
 /// The existing notification-center delegate remains the sole delegate. Firebase
@@ -77,35 +86,53 @@ enum BotPushStatus {
         }
     }
 
-    private func configure() -> Bool {
-        if FirebaseApp.app() != nil { return true }
+    /// This build carries the app's own Firebase settings (Android `controller.configured`), checked without starting
+    /// Firebase: the switch row says so before the person opts in.
+    static let isConfigurable: Bool = firebaseOptions() != nil
+    private static func firebaseOptions() -> FirebaseOptions? {
         guard let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
               let options = FirebaseOptions(contentsOfFile: path),
               options.projectID == "woowtech-assistant", options.gcmSenderID == "795023111689",
               options.bundleID == "io.woowtech.assistant.bot",
               options.googleAppID == "1:795023111689:ios:289442214db27c7f442ad8",
-              Bundle.main.bundleIdentifier == options.bundleID else { return false }
+              Bundle.main.bundleIdentifier == options.bundleID else { return nil }
+        return options
+    }
+
+    private func configure() -> Bool {
+        if FirebaseApp.app() != nil { return true }
+        guard let options = Self.firebaseOptions() else { return false }
         FirebaseApp.configure(options: options)
         Messaging.messaging().isAutoInitEnabled = false
         Messaging.messaging().delegate = self
         return true
     }
 
+    /// Android: turning on asks the system first; consent is kept only once notifications are allowed. Denied before,
+    /// the switch stays off and the person allows notifications in iOS Settings.
     func setOptIn(_ enabled: Bool) {
+        guard enabled else { store(false); return }
+        Task {
+            let center = UNUserNotificationCenter.current()
+            switch await center.notificationSettings().authorizationStatus {
+            case .denied: status = .off; return
+            case .notDetermined:
+                let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+                guard granted else { status = .off; return }
+            default: break
+            }
+            store(true)
+        }
+    }
+    private func store(_ enabled: Bool) {
         do {
             try workspace.change {
                 var push = $0.push ?? BotPushPreferences(); push.enabled = enabled; $0.push = push
             }
         } catch { status = .retry; return }
         invalidate()
-        if enabled {
-            status = .checking
-            Task {
-                do { _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
-                catch { status = .permission }
-                schedule()
-            }
-        } else { schedule() }
+        if enabled { status = .checking }
+        schedule()
     }
 
     /// Synchronously revoke cached eligibility before an asynchronous retry.
@@ -208,7 +235,8 @@ enum BotPushStatus {
         status = .simulator
         return
         #else
-        guard !ready.isEmpty else { status = records.isEmpty ? .signIn : .serverNotReady; return }
+        // Android: no paired service ready (none at all included) is "not ready", with its retry row.
+        guard !ready.isEmpty else { status = .serverNotReady; return }
         guard apnsReady else {
             UIApplication.shared.registerForRemoteNotifications(); status = .waitingAPNs; return
         }

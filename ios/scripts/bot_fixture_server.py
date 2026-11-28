@@ -145,6 +145,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(json.dumps(REQUESTS[-200:]), content_type="application/json")
         if path.path == "/test/dl-events":
             return self.send(json.dumps(DL_EVENTS), content_type="application/json")
+        # A server error page (the app shows it, with its failure row and 重試 above).
+        if path.path == "/test/500":
+            return self.send("<!doctype html><title>500</title><h1>Server error test</h1>", status=500)
         if FILES is not None and path.path == "/downloads":
             return self.send(DOWNLOADS_PAGE)
         if self.serve_file(path.path):
@@ -181,6 +184,8 @@ class Handler(BaseHTTPRequestHandler):
 <label>Web draft<textarea aria-label="Web draft" id="draft"></textarea></label>
 <a href="/note.txt" download="ios-bot-note.txt">Download test note</a>
 <a href="/downloads">Download tests</a>
+<a href="/test/500">Server error page</a>
+<button onclick="alert('Fixture alert')">Show alert</button>
 <a href="https://example.com/">External link</a><p>''' + target + '''</p>
 <input type="file" aria-label="Attach file">''' + shell_close + '''<script>const input=document.getElementById('draft');input.value=localStorage.getItem('fixture.draft')||'';input.oninput=()=>localStorage.setItem('fixture.draft',input.value);</script></html>''')
 

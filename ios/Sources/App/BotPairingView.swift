@@ -26,7 +26,7 @@ struct BotPairingView: View {
                 BotSettingsRow(title: t("掃描配對 QR", "Scan pairing QR"), symbol: "camera", enabled: !requesting,
                                identifier: "bot.pair.scan") { Task { await startScanner() } }
             }
-            Text(t("只接受這個服務的 HTTPS 配對碼。掃描後需再確認連線。", "Only HTTPS invitations for this service are accepted. Confirm before connecting."))
+            Text(t("只接受這個服務的配對 QR 或配對連結，連線前會再確認。", "Only this service's pairing QR code or link is accepted. You confirm before connecting."))
                 .scaledFont(size: 13).lineSpacing(2).foregroundStyle(palette.secondaryInk)
                 .padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
             BotSectionLabel(text: t("或貼上配對連結", "Or paste pairing link"))
@@ -41,7 +41,7 @@ struct BotPairingView: View {
             NavigationStack {
                 BotQRScanner { result in
                     scanning = false
-                    if let result { accept(result) }
+                    if let result { accept(result, scanned: true) }
                     else { error = t("無法讀取相機，請確認權限後重試。", "Camera is unavailable. Check permission and try again.") }
                 }.ignoresSafeArea(edges: .bottom)
                     .navigationTitle(t("對準服務的配對 QR", "Point at the service pairing QR"))
@@ -65,9 +65,13 @@ struct BotPairingView: View {
         }
         .onDisappear { pasted = ""; pending = nil }
     }
-    private func accept(_ raw: String) {
+    /// A scanned QR that does not fit says Android's sentence; a pasted link keeps the iOS one.
+    private func accept(_ raw: String, scanned: Bool = false) {
         do { pending = try BotPairingLink.validate(raw, for: service.policy); error = nil }
-        catch { self.error = t("這不是此服務的有效配對連結。尚未連線。", "This is not a valid pairing link for this service. Nothing was connected.") }
+        catch {
+            self.error = scanned ? t("此 QR 不是目前服務的有效配對連結。", "This QR is not a valid pairing link for this service.")
+                                 : t("這不是此服務的有效配對連結。尚未連線。", "This is not a valid pairing link for this service. Nothing was connected.")
+        }
     }
     private func startScanner() async {
         guard !requesting else { return }; requesting = true
