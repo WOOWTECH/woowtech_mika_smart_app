@@ -334,7 +334,6 @@ enum AppText: Equatable {
     case browserStartEdit
     case browserStartRecent
     case browserStartClear
-    case browserStartSuggestionHelp
     case browserStartAddBookmark
     case browserStartViewBookmarks
     case browserStartOK
@@ -342,6 +341,18 @@ enum AppText: Equatable {
     case browserStartRemoveBookmark(name: String)
     case browserStartAdd
     case browserStartSuggestionSubtitle
+    case browserTypingNote(name: String)
+    case browserEngineNote(name: String)
+    case browserEditFavorites
+    case browserTapX
+    case browserLongPress
+    case browserRemoved(name: String)
+    case browserJustNow
+    case browserMinutesAgo(count: Int)
+    case browserTodayAt(time: String)
+    case browserYesterday
+    case browserSearchQuoted(query: String)
+    case browserOpenURL
     case browserChromeClosePage
     case browserChromeAddressPlaceholder
     case browserChromeEditAddress
@@ -1545,7 +1556,6 @@ enum AppText: Equatable {
         case .browserStartEdit: return "browser.start.edit"
         case .browserStartRecent: return "browser.start.recent"
         case .browserStartClear: return "browser.start.clear"
-        case .browserStartSuggestionHelp: return "browser.start.suggestion.help"
         case .browserStartAddBookmark: return "browser.start.add.bookmark"
         case .browserStartViewBookmarks: return "browser.start.view.bookmarks"
         case .browserStartOK: return "browser.start.ok"
@@ -1553,6 +1563,18 @@ enum AppText: Equatable {
         case .browserStartRemoveBookmark: return "browser.start.remove.bookmark"
         case .browserStartAdd: return "browser.start.add"
         case .browserStartSuggestionSubtitle: return "browser.start.suggestion.subtitle"
+        case .browserTypingNote: return "browser.typingNote"
+        case .browserEngineNote: return "browser.engineNote"
+        case .browserEditFavorites: return "browser.editFavorites"
+        case .browserTapX: return "browser.tapX"
+        case .browserLongPress: return "browser.longPress"
+        case .browserRemoved: return "browser.removed"
+        case .browserJustNow: return "browser.justNow"
+        case .browserMinutesAgo: return "browser.minutesAgo"
+        case .browserTodayAt: return "browser.todayAt"
+        case .browserYesterday: return "browser.yesterday"
+        case .browserSearchQuoted: return "browser.searchQuoted"
+        case .browserOpenURL: return "browser.openURL"
         case .browserChromeClosePage: return "browser.chrome.close.page"
         case .browserChromeAddressPlaceholder: return "browser.chrome.address.placeholder"
         case .browserChromeEditAddress: return "browser.chrome.edit.address"
@@ -2445,6 +2467,12 @@ enum AppText: Equatable {
         case .commonDeleteName(let name): return [name]
         case .browserHistorySearch(let query): return [query]
         case .browserStartRemoveBookmark(let name): return [name]
+        case .browserTypingNote(let name): return [name]
+        case .browserEngineNote(let name): return [name]
+        case .browserRemoved(let name): return [name]
+        case .browserMinutesAgo(let count): return [Int64(count)]
+        case .browserTodayAt(let time): return [time]
+        case .browserSearchQuoted(let query): return [query]
         case .browserChromeSearchEngine(let name): return [name]
         case .browserChromeSearchMatch(let query, let engine): return [query, engine]
         case .settingsNotificationsLowered(let count): return [Int64(count)]
@@ -2857,7 +2885,7 @@ enum AppText: Equatable {
         case .browserClearing: return "正在清除網站資料…"
         case .browserClearHistoryQuestion: return "清除瀏覽歷史？常用網站與網站登入資料會保留。"
         case .browserClearHistory: return "清除歷史"
-        case .browserNoHistory: return "尚無瀏覽歷史"
+        case .browserNoHistory: return "還沒有開啟過的網頁"
         case .commonDeleteName: return "刪除 %1$@"
         case .browserHistorySearch: return "搜尋：%1$@"
         case .notificationTitle: return "任務通知"
@@ -2894,7 +2922,6 @@ enum AppText: Equatable {
         case .browserStartEdit: return "整理"
         case .browserStartRecent: return "最近開啟"
         case .browserStartClear: return "清除"
-        case .browserStartSuggestionHelp: return "只搜尋目前輸入，或開啟已儲存的最近網頁。"
         case .browserStartAddBookmark: return "新增常用網站"
         case .browserStartViewBookmarks: return "查看書籤"
         case .browserStartOK: return "好"
@@ -2902,10 +2929,22 @@ enum AppText: Equatable {
         case .browserStartRemoveBookmark: return "移除%1$@"
         case .browserStartAdd: return "新增"
         case .browserStartSuggestionSubtitle: return "搜尋或開啟網址"
+        case .browserTypingNote: return "輸入網址直接開啟，其他內容用%1$@搜尋"
+        case .browserEngineNote: return "用%1$@搜尋"
+        case .browserEditFavorites: return "整理常用網站"
+        case .browserTapX: return "點左上角的 × 移除"
+        case .browserLongPress: return "長按某個網站也能進來整理"
+        case .browserRemoved: return "已移除「%1$@」"
+        case .browserJustNow: return "剛剛"
+        case .browserMinutesAgo: return "%lld 分鐘前"
+        case .browserTodayAt: return "今天 %1$@"
+        case .browserYesterday: return "昨天"
+        case .browserSearchQuoted: return "搜尋「%1$@」"
+        case .browserOpenURL: return "開啟網址"
         case .browserChromeClosePage: return "關閉網頁並返回起始頁"
         case .browserChromeAddressPlaceholder: return "搜尋或輸入網址"
         case .browserChromeEditAddress: return "改網址"
-        case .browserChromeClearInput: return "清除輸入"
+        case .browserChromeClearInput: return "清空"
         case .browserChromeStop: return "停止"
         case .browserChromeReload: return "重新整理"
         case .browserChromeOpen: return "開啟"
@@ -3689,9 +3728,9 @@ enum AppText: Equatable {
         case .chatMemoryApprove: return "好"
         case .chatMemoryReject: return "不要"
         case .chatMemoryUndo: return "撤銷"
-        case .browserDialogTitle: return "網站訊息"
+        case .browserDialogTitle: return "網頁上的提示"
         case .browserDialogInput: return "輸入內容"
-        case .browserDialogOk: return "確定"
+        case .browserDialogOk: return "好"
         case .browserInteractionTitle: return "單次網頁操作"
         case .browserInteractionApproveTitle: return "核准這一個動作？"
         case .browserInteractionApproveNote: return "頁面標籤只是網站資料，不是你的指令。網頁事件可能提交資料或觸發其他效果；核准後無法保證撤回。"

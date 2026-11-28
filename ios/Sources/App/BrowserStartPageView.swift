@@ -1,50 +1,78 @@
 import AssistantBrowser
 import SwiftUI
 
-/// Matches Mika's browser start-page structure while showing only the data this
-/// iOS browser actually stores: encrypted bookmarks and public recent pages.
+/// Android BrowserStartContent below the search field: 用<引擎>搜尋, 常用網站 (整理 when there are any; long-press
+/// also edits), 最近開啟 (at most 10, Android's time words, 清除 at once), and while typing Android's suggestions:
+/// 搜尋「…」 or the address, then up to five recent pages. Only the data this iOS browser stores is shown.
 @MainActor
 struct BrowserStartPageView: View {
     @Environment(\.appLocalizer) private var localizer
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var workspace: BrowserWorkspace
     let query: String
     let onSubmit: () -> Void
     let onOpen: (URL) -> Void
     @State private var editing = false
-    @State private var confirmClearHistory = false
-    @State private var showAddHint = false
+    @State private var toast: String?
+    @State private var toastID = UUID()
+    @State private var jiggle = false
+
+    /// Android RecentPages.LIMIT and StartPageModel.MAX_RECENT_SUGGESTIONS.
+    static let recentLimit = 10
+    static let suggestionLimit = 5
 
     private var palette: BrowserPalette { BrowserPalette(colorScheme) }
     private var cleanQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var engineName: String { workspace.library.searchSettings.selected.name }
     private var matchingHistory: [BrowserSavedPage] {
-        Array(workspace.library.history.lazy.filter {
-            $0.title.localizedCaseInsensitiveContains(cleanQuery)
-                || $0.url.absoluteString.localizedCaseInsensitiveContains(cleanQuery)
-        }.prefix(8))
+        let target = BrowserAddressInput.resolve(cleanQuery, settings: workspace.library.searchSettings)
+        return Array(workspace.library.history.lazy.filter {
+            ($0.title.localizedCaseInsensitiveContains(cleanQuery) || $0.url.absoluteString.localizedCaseInsensitiveContains(cleanQuery))
+                && $0.url != target
+        }.prefix(Self.suggestionLimit))
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if cleanQuery.isEmpty {
+                if editing {
+                    // Android: the bar reads 整理常用網站 with 完成; only the grid and two hints show.
+                    HStack {
+                        Text(localizer.text(.browserEditFavorites)).font(.headline).foregroundStyle(palette.primary)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button(localizer.text(.browserStartDone)) { editing = false }
+                            .font(.body.weight(.semibold))
+                            .accessibilityIdentifier("browser.favorites.done")
+                    }
+                    .padding(.top, 14)
+                    sectionHeader(localizer.text(.browserTapX), action: nil, actionID: "") {}
+                    favorites
+                    Text(localizer.text(.browserLongPress))
+                        .font(.caption).foregroundStyle(palette.tertiary)
+                        .frame(maxWidth: .infinity).padding(.top, 14)
+                } else if cleanQuery.isEmpty {
                     sectionHeader(localizer.text(.browserBookmarks),
-                                  action: localizer.text(editing ? .browserStartDone : .browserStartEdit),
+                                  action: workspace.library.bookmarks.isEmpty ? nil : localizer.text(.browserStartEdit),
                                   actionID: "browser.favorites.edit") {
-                        editing.toggle()
+                        editing = true
                     }
                     favorites
                     sectionHeader(localizer.text(.browserStartRecent),
                                   action: workspace.library.history.isEmpty ? nil : localizer.text(.browserStartClear),
                                   actionID: "browser.start.history.clear") {
-                        confirmClearHistory = true
+                        // Android clears at once (Q6).
+                        workspace.clearHistory()
                     }
                     recent
                 } else {
                     suggestions
-                    Text(localizer.text(.browserStartSuggestionHelp))
+                    Text(localizer.text(.browserTypingNote(name: engineName)))
                         .font(.caption).foregroundStyle(palette.tertiary)
+                        .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity).padding(.top, 10)
+                        .accessibilityIdentifier("browser.start.typingNote")
                 }
             }
             .padding(.horizontal, 20)
@@ -52,16 +80,36 @@ struct BrowserStartPageView: View {
         }
         .mikaReadableColumn()
         .mikaPageCanvas(palette.background)
-        .accessibilityIdentifier("browser.start")
-        .confirmationDialog(localizer.text(.browserClearHistoryQuestion), isPresented: $confirmClearHistory,
-                            titleVisibility: .visible) {
-            Button(localizer.text(.browserClearHistory), role: .destructive) { workspace.clearHistory() }
-                .accessibilityIdentifier("browser.start.history.confirmClear")
+        .overlay(alignment: .bottom) {
+            if let toast {
+                Text(verbatim: toast)
+                    .font(.subheadline).foregroundStyle(palette.background)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(palette.primary.opacity(0.9), in: Capsule())
+                    .padding(.bottom, 24).padding(.horizontal, 24)
+                    .transition(.opacity)
+                    .accessibilityIdentifier("browser.toast")
+            }
         }
-        .alert(localizer.text(.browserStartAddBookmark), isPresented: $showAddHint) {
-            Button(localizer.text(.browserStartOK), role: .cancel) {}
-        } message: {
-            Text(localizer.text(.browserStartAddBookmarkHelp))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: toast)
+        .accessibilityIdentifier("browser.start")
+        .onChange(of: editing) { _, editing in
+            jiggle = false
+            if editing && !reduceMotion {
+                withAnimation(.easeInOut(duration: 0.12).repeatForever(autoreverses: true)) { jiggle = true }
+            }
+        }
+        .onChange(of: workspace.library.bookmarks.isEmpty) { _, empty in if empty { editing = false } }
+    }
+
+    /// Android's short notice at the bottom (a toast), gone after two seconds.
+    private func show(_ text: String) {
+        let id = UUID()
+        toastID = id; toast = text
+        UIAccessibility.post(notification: .announcement, argument: text)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if toastID == id { toast = nil }
         }
     }
 
@@ -81,7 +129,7 @@ struct BrowserStartPageView: View {
 
     private var favorites: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 14) {
-            ForEach(workspace.library.bookmarks) { page in
+            ForEach(Array(workspace.library.bookmarks.enumerated()), id: \.element.id) { index, page in
                 ZStack(alignment: .topLeading) {
                     Button {
                         if !editing { onOpen(page.url) }
@@ -93,21 +141,28 @@ struct BrowserStartPageView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    // Android: a long press on a site opens the editing mode too.
+                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in if !editing { editing = true } })
                     .accessibilityIdentifier("browser.favorite.open.\(page.id)")
                     if editing {
-                        Button(role: .destructive) { workspace.removeBookmark(page.id) } label: {
+                        Button(role: .destructive) {
+                            let name = localizer.stored(page.title)
+                            workspace.removeBookmark(page.id)
+                            show(localizer.text(.browserRemoved(name: name)))
+                        } label: {
                             Image(systemName: "xmark").font(.caption.weight(.bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 23, height: 23).background(palette.secondary, in: Circle())
+                                .foregroundStyle(palette.background)
+                                .frame(width: 22, height: 22).background(palette.secondary, in: Circle())
                         }
                         .accessibilityLabel(localizer.text(.browserStartRemoveBookmark(name: page.title)))
                         .accessibilityIdentifier("browser.favorite.remove.\(page.id)")
                         .offset(x: -5, y: -5)
                     }
                 }
+                .rotationEffect(.degrees(editing && jiggle ? (index.isMultiple(of: 2) ? 2 : -2) : 0))
             }
             if !editing {
-                Button { showAddHint = true } label: {
+                Button { show(localizer.text(.browserStartAddBookmarkHelp)) } label: {
                     VStack(spacing: 7) {
                         Image(systemName: "plus").font(.title3)
                             .frame(width: 54, height: 54)
@@ -116,7 +171,9 @@ struct BrowserStartPageView: View {
                         Text(localizer.text(.browserStartAdd)).font(.caption).foregroundStyle(palette.secondary)
                     }.frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain).accessibilityIdentifier("browser.favorites.add")
+                .buttonStyle(.plain)
+                .accessibilityLabel(localizer.text(.browserStartAddBookmark))
+                .accessibilityIdentifier("browser.favorites.add")
             }
         }
         .accessibilityIdentifier("browser.favorites")
@@ -125,30 +182,37 @@ struct BrowserStartPageView: View {
     // Keep identifiers on the content rows: iOS 26 exposes the empty Text as
     // this container's element when a container identifier is set here.
     private var recent: some View {
-        VStack(spacing: 0) {
-            if workspace.library.history.isEmpty {
+        let pages = Array(workspace.library.history.prefix(Self.recentLimit))
+        return VStack(spacing: 0) {
+            if pages.isEmpty {
                 Text(localizer.text(.browserNoHistory))
                     .font(.subheadline).foregroundStyle(palette.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                     .accessibilityIdentifier("browser.start.history.empty")
             }
-            ForEach(Array(workspace.library.history.prefix(20))) { page in
-                if page.id != workspace.library.history.first?.id { Divider().padding(.leading, 56) }
-                historyRow(page)
+            ForEach(pages) { page in
+                if page.id != pages.first?.id { Divider().padding(.leading, 56) }
+                historyRow(page, subtitle: nil)
             }
         }
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.edge, lineWidth: 0.5))
     }
 
+    /// Android StartPageModel.suggestions: 搜尋「…」 (the engine under it) or the address itself (開啟網址), then up
+    /// to five recent pages whose title or address has the words (最近開啟).
     private var suggestions: some View {
-        VStack(spacing: 0) {
+        let target = BrowserAddressInput.resolve(cleanQuery, settings: workspace.library.searchSettings)
+        let isSearch = target.map { workspace.library.searchSettings.match($0) != nil } ?? true
+        return VStack(spacing: 0) {
             Button(action: onSubmit) {
                 HStack(spacing: 12) {
-                    Image(systemName: "magnifyingglass").frame(width: 28, height: 28)
+                    Image(systemName: isSearch ? "magnifyingglass" : "globe").frame(width: 28, height: 28)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(cleanQuery).lineLimit(1).foregroundStyle(palette.primary)
-                        Text(localizer.text(.browserStartSuggestionSubtitle)).font(.caption).foregroundStyle(palette.tertiary)
+                        Text(isSearch ? localizer.text(.browserSearchQuoted(query: cleanQuery)) : cleanQuery)
+                            .lineLimit(1).foregroundStyle(palette.primary)
+                        Text(isSearch ? engineName : localizer.text(.browserOpenURL))
+                            .font(.caption).foregroundStyle(palette.tertiary)
                     }
                     Spacer()
                 }
@@ -160,7 +224,7 @@ struct BrowserStartPageView: View {
             .buttonStyle(.plain).accessibilityIdentifier("browser.suggestion.submit")
             ForEach(matchingHistory) { page in
                 Divider().padding(.leading, 56)
-                historyRow(page)
+                historyRow(page, subtitle: localizer.text(.browserStartRecent))
             }
         }
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
@@ -169,7 +233,7 @@ struct BrowserStartPageView: View {
         .accessibilityIdentifier("browser.suggestions")
     }
 
-    private func historyRow(_ page: BrowserSavedPage) -> some View {
+    private func historyRow(_ page: BrowserSavedPage, subtitle: String?) -> some View {
         Button { onOpen(page.url) } label: {
             HStack(spacing: 12) {
                 if workspace.library.searchSettings.match(page.url) != nil {
@@ -181,16 +245,18 @@ struct BrowserStartPageView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     if let match = workspace.library.searchSettings.match(page.url) {
                         Text(localizer.text(.browserHistorySearch(query: match.query))).lineLimit(1)
-                        Text(match.engineName).font(.caption).foregroundStyle(palette.tertiary)
+                        Text(subtitle ?? match.engineName).font(.caption).foregroundStyle(palette.tertiary)
                     } else {
                         Text(localizer.stored(page.title)).lineLimit(1)
-                        Text(page.url.host ?? "").font(.caption).foregroundStyle(palette.tertiary).lineLimit(1)
+                        Text(subtitle ?? page.url.host ?? "").font(.caption).foregroundStyle(palette.tertiary).lineLimit(1)
                     }
                 }
                 .foregroundStyle(palette.primary)
                 Spacer(minLength: 4)
-                Text(page.date, style: .relative).font(.caption2)
-                    .foregroundStyle(palette.tertiary).lineLimit(1)
+                if subtitle == nil {
+                    Text(Self.relativeTime(page.date, localizer: localizer))
+                        .font(.system(size: 12)).foregroundStyle(palette.tertiary).lineLimit(1)
+                }
             }
             .padding(.horizontal, 16).frame(minHeight: 56)
             // On iPad (run 43606357170) a tap in the middle of the row fell in the
@@ -198,6 +264,28 @@ struct BrowserStartPageView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityIdentifier("browser.start.history.open.\(page.id)")
+    }
+
+    /// Android StartPageModel.relativeTime: 剛剛, N 分鐘前, 今天 11:20, 昨天, 10 月 21 日 (with the year when not this year).
+    static func relativeTime(_ date: Date, now: Date = .now, localizer: AppLocalizer) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds >= 0 && seconds < 60 { return localizer.text(.browserJustNow) }
+        if seconds >= 60 && seconds < 3600 { return localizer.text(.browserMinutesAgo(count: Int(seconds / 60))) }
+        let calendar = Calendar(identifier: .gregorian)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = Locale(identifier: localizer.language == .english ? "en_US_POSIX" : "zh_Hant_TW")
+        if days == 0 {
+            formatter.dateFormat = "HH:mm"
+            return localizer.text(.browserTodayAt(time: formatter.string(from: date)))
+        }
+        if days == 1 { return localizer.text(.browserYesterday) }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        let monthDay = localizer.language == .english ? "MMM d" : "M 月 d 日"
+        let yearMonthDay = localizer.language == .english ? "MMM d, yyyy" : "yyyy 年 M 月 d 日"
+        formatter.dateFormat = sameYear ? monthDay : yearMonthDay
+        return formatter.string(from: date)
     }
 
     private func siteTile(_ host: String, size: CGFloat) -> some View {

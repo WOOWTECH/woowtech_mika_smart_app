@@ -2772,8 +2772,8 @@
       "key": "browser.no.history",
       "parameters": [],
       "translations": {
-        "zh-Hant": "尚無瀏覽歷史",
-        "en": "No browsing history yet"
+        "zh-Hant": "還沒有開啟過的網頁",
+        "en": "No pages opened yet"
       }
     },
     {
@@ -3089,7 +3089,7 @@
       "parameters": [],
       "translations": {
         "zh-Hant": "整理",
-        "en": "Organize"
+        "en": "Edit"
       }
     },
     {
@@ -3108,15 +3108,6 @@
       "translations": {
         "zh-Hant": "清除",
         "en": "Clear"
-      }
-    },
-    {
-      "case": "browserStartSuggestionHelp",
-      "key": "browser.start.suggestion.help",
-      "parameters": [],
-      "translations": {
-        "zh-Hant": "只搜尋目前輸入，或開啟已儲存的最近網頁。",
-        "en": "Search what you typed, or open a saved recent page."
       }
     },
     {
@@ -3188,6 +3179,150 @@
       }
     },
     {
+      "case": "browserTypingNote",
+      "key": "browser.typingNote",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "輸入網址直接開啟，其他內容用%1$@搜尋",
+        "en": "URLs open directly; anything else is searched with %1$@"
+      }
+    },
+    {
+      "case": "browserEngineNote",
+      "key": "browser.engineNote",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "用%1$@搜尋",
+        "en": "Search with %1$@"
+      }
+    },
+    {
+      "case": "browserEditFavorites",
+      "key": "browser.editFavorites",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "整理常用網站",
+        "en": "Edit favorites"
+      }
+    },
+    {
+      "case": "browserTapX",
+      "key": "browser.tapX",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "點左上角的 × 移除",
+        "en": "Tap the × at the top left to remove"
+      }
+    },
+    {
+      "case": "browserLongPress",
+      "key": "browser.longPress",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "長按某個網站也能進來整理",
+        "en": "You can also long-press a site to edit"
+      }
+    },
+    {
+      "case": "browserRemoved",
+      "key": "browser.removed",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "已移除「%1$@」",
+        "en": "Removed “%1$@”"
+      }
+    },
+    {
+      "case": "browserJustNow",
+      "key": "browser.justNow",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "剛剛",
+        "en": "Just now"
+      }
+    },
+    {
+      "case": "browserMinutesAgo",
+      "key": "browser.minutesAgo",
+      "parameters": [
+        {
+          "name": "count",
+          "type": "Int"
+        }
+      ],
+      "plural": "count",
+      "translations": {
+        "zh-Hant": {
+          "other": "%lld 分鐘前"
+        },
+        "en": {
+          "one": "%lld minute ago",
+          "other": "%lld minutes ago"
+        }
+      }
+    },
+    {
+      "case": "browserTodayAt",
+      "key": "browser.todayAt",
+      "parameters": [
+        {
+          "name": "time",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "今天 %1$@",
+        "en": "Today %1$@"
+      }
+    },
+    {
+      "case": "browserYesterday",
+      "key": "browser.yesterday",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "昨天",
+        "en": "Yesterday"
+      }
+    },
+    {
+      "case": "browserSearchQuoted",
+      "key": "browser.searchQuoted",
+      "parameters": [
+        {
+          "name": "query",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "搜尋「%1$@」",
+        "en": "Search “%1$@”"
+      }
+    },
+    {
+      "case": "browserOpenURL",
+      "key": "browser.openURL",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "開啟網址",
+        "en": "Open URL"
+      }
+    },
+    {
       "case": "browserChromeClosePage",
       "key": "browser.chrome.close.page",
       "parameters": [],
@@ -3202,7 +3337,7 @@
       "parameters": [],
       "translations": {
         "zh-Hant": "搜尋或輸入網址",
-        "en": "Search or enter an address"
+        "en": "Search or type a URL"
       }
     },
     {
@@ -3219,8 +3354,8 @@
       "key": "browser.chrome.clear.input",
       "parameters": [],
       "translations": {
-        "zh-Hant": "清除輸入",
-        "en": "Clear input"
+        "zh-Hant": "清空",
+        "en": "Clear"
       }
     },
     {
@@ -10913,8 +11048,8 @@
       "key": "browser.dialog.title",
       "parameters": [],
       "translations": {
-        "zh-Hant": "網站訊息",
-        "en": "Message from the site"
+        "zh-Hant": "網頁上的提示",
+        "en": "This page says"
       }
     },
     {
@@ -10931,7 +11066,7 @@
       "key": "browser.dialog.ok",
       "parameters": [],
       "translations": {
-        "zh-Hant": "確定",
+        "zh-Hant": "好",
         "en": "OK"
       }
     },

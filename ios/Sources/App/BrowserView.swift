@@ -18,6 +18,8 @@ struct BrowserView: View {
     @State private var showMore = false
     /// 下載項目 in 更多 opens the list once that sheet has closed.
     @State private var opensDownloads = false
+    /// 搜尋引擎 in 更多 (Q11) opens its settings once that sheet has closed.
+    @State private var opensSearchSettings = false
     @State private var startQuery = ""
     /// Play's page bar: the address shows the site until tapped, then the full URL.
     @State private var editingAddress = false
@@ -71,15 +73,14 @@ struct BrowserView: View {
             .mikaReadableColumn(maxWidth: isStartPage ? MikaPageLayout.readableWidth : .infinity)
             .overlay(alignment: .topLeading) { loadObservation }
             if !isStartPage { progressLine }
-            if isStartPage {
-                HStack {
-                    Button(localizer.text(.browserChromeSearchEngine(name: workspace.library.searchSettings.selected.name))) {
-                        addressFocused = false; browser.webView.endEditing(true); showSearchSettings = true
-                    }.font(.caption).lineLimit(1).accessibilityIdentifier("browser.searchEngine.open")
-                        .disabled(!workspace.available || workspace.isClearingWebsiteData)
-                    Spacer()
-                }.padding(.horizontal, 20)
+            if isStartPage && startQuery.isEmpty {
+                // Android BROWSER_ENGINE_NOTE, centred; the engine itself is chosen under 更多 (Q11).
+                Text(localizer.text(.browserEngineNote(name: workspace.library.searchSettings.selected.name)))
+                    .font(.caption).foregroundStyle(palette.tertiary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 4)
                     .mikaReadableColumn()
+                    .accessibilityIdentifier("browser.engineNote")
             }
             if workspace.isClearingWebsiteData {
                 ProgressView(localizer.text(.browserClearing))
@@ -95,7 +96,8 @@ struct BrowserView: View {
             if let error = workspace.errorText {
                 Text(localizer.text(error)).font(.caption).foregroundStyle(.red).accessibilityIdentifier("browser.workspace.error")
             }
-            HStack(spacing: 12) {
+            // Q12: not on the start page; on a page until 問這一頁 (b6) takes its place.
+            if !isStartPage { HStack(spacing: 12) {
                 Button(localizer.text(isStartPage ? .browserChromeResearch : .browserChromeResearchSite)) { addressFocused = false; showResearch = true }
                     .disabled(browser.current == nil || browser.isInteracting || workspace.isClearingWebsiteData)
                     .accessibilityIdentifier("browser.research")
@@ -113,7 +115,7 @@ struct BrowserView: View {
             }
             .font(.subheadline)
             .padding(.horizontal, 20)
-            .mikaReadableColumn(maxWidth: isStartPage ? MikaPageLayout.readableWidth : .infinity)
+            .mikaReadableColumn(maxWidth: isStartPage ? MikaPageLayout.readableWidth : .infinity) }
             ZStack {
                 BrowserWebView(webView: browser.webView, coveredByResearch: pageCovered,
                                onDetach: { [browser] in browser.setPageHostVisible(false) })
@@ -154,31 +156,18 @@ struct BrowserView: View {
         .sheet(isPresented: $showSearchSettings) { BrowserSearchSettingsView(workspace: workspace) }
         .sheet(isPresented: $showMore, onDismiss: {
             if opensDownloads { opensDownloads = false; openDownloads() }
+            if opensSearchSettings { opensSearchSettings = false; showSearchSettings = true }
         }) { moreSheet }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Text(localizer.text(workspace.library.userSiteModes.mode(for: browser.loadedURL?.host) == .desktop
-                         ? .browserChromeCurrentDesktop : .browserChromeCurrentMobile))
-                    Button(localizer.text(.browserChromeMobileWebsite)) { workspace.setManualSiteMode(.mobile) }
-                        .accessibilityIdentifier("browser.siteMode.mobile")
-                    Button(localizer.text(.browserChromeDesktopWebsite)) { workspace.setManualSiteMode(.desktop) }
-                        .accessibilityIdentifier("browser.siteMode.desktop")
-                    Text(localizer.text(.browserChromeSiteModeHelp))
-                } label: {
-                    Image(systemName: workspace.library.userSiteModes.mode(for: browser.loadedURL?.host) == .desktop
-                          ? "desktopcomputer" : "iphone")
-                }
-                .accessibilityLabel(localizer.text(.browserChromeSiteMode))
-                .accessibilityValue(localizer.text(workspace.library.userSiteModes.mode(for: browser.loadedURL?.host) == .desktop
-                    ? .browserChromeDesktop : .browserChromeMobile))
-                .accessibilityIdentifier("browser.siteMode")
-                .disabled(!workspace.available || workspace.isClearingWebsiteData || browser.manualSiteModeHost == nil)
-            }
+        // G53: no site-mode menu in the bar; 更多 keeps 換成電腦版／換回手機版.
+        #if WOOWTECHBOT
+        .botDialog(isPresented: browser.pageDialog != nil, dismiss: { browser.resolveDialog(nil) }) {
+            if let dialog = browser.pageDialog { BrowserPageDialogCard(dialog: dialog, browser: browser) }
         }
+        #else
         .sheet(item: $browser.pageDialog, onDismiss: { browser.resolveDialog(nil) }) { dialog in
             BrowserDialogView(dialog: dialog, browser: browser)
         }
+        #endif
         .onAppear { workspace.activateSelected(); browser.setPageHostVisible(pageHostVisible) }
         .onDisappear { browser.setPageHostVisible(false) }
         .onChange(of: pageHostVisible) { _, visible in browser.setPageHostVisible(visible) }
@@ -216,30 +205,30 @@ struct BrowserView: View {
     #endif
 
     private var startBar: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(palette.tertiary)
-                TextField(localizer.text(.browserChromeAddressPlaceholder), text: $startQuery)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .keyboardType(.default).submitLabel(.go).focused($addressFocused)
-                    .onSubmit { submitStartQuery() }
-                    .disabled(browser.isRunning || browser.isInteracting || workspace.isClearingWebsiteData)
-                    .accessibilityIdentifier("browser.address")
-                if !startQuery.isEmpty {
-                    Button { startQuery = "" } label: { Image(systemName: "xmark.circle.fill").frame(width: 30, height: 30) }
-                        .accessibilityLabel(localizer.text(.browserChromeClearInput))
-                        .accessibilityIdentifier("browser.start.clearInput")
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 52)
-            .background(palette.surface, in: Capsule())
-            .overlay(Capsule().stroke(palette.edge, lineWidth: 0.5))
-            Button { submitStartQuery() } label: { Image(systemName: "arrow.right").frame(width: 36, height: 40) }
-                .accessibilityLabel(localizer.text(.browserChromeOpen))
-                .accessibilityIdentifier("browser.open")
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(palette.tertiary)
+                .frame(width: 20).accessibilityHidden(true)
+            TextField(localizer.text(.browserChromeAddressPlaceholder), text: $startQuery)
+                .font(.system(size: 16))
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .keyboardType(.default).submitLabel(.go).focused($addressFocused)
+                .onSubmit { submitStartQuery() }
                 .disabled(browser.isRunning || browser.isInteracting || workspace.isClearingWebsiteData)
+                .accessibilityIdentifier("browser.address")
+            if !startQuery.isEmpty {
+                Button { startQuery = "" } label: {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundStyle(palette.tertiary)
+                        .frame(width: 36, height: 36).contentShape(Circle())
+                }
+                .accessibilityLabel(localizer.text(.browserChromeClearInput))
+                .accessibilityIdentifier("browser.start.clearInput")
+            }
         }
+        .padding(.leading, 18).padding(.trailing, 8)
+        .frame(height: 52)
+        .background(palette.surface, in: Capsule())
+        .overlay(Capsule().stroke(addressFocused ? Color.accentColor : palette.edge, lineWidth: addressFocused ? 1.5 : 0.5))
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.04), radius: 6, y: 2)
     }
 
     /// Play's BrowserPageBar: close, the address pill, then stop while loading or reload.
@@ -469,6 +458,12 @@ struct BrowserView: View {
                     }
                     Button(localizer.text(.downloadTitle)) { opensDownloads = true; showMore = false }
                         .accessibilityIdentifier("browser.more.downloads")
+                    // Q11: the engine setting, moved here from under the search field.
+                    Button(localizer.text(.browserChromeSearchEngine(name: workspace.library.searchSettings.selected.name))) {
+                        opensSearchSettings = true; showMore = false
+                    }
+                    .disabled(!workspace.available || workspace.isClearingWebsiteData)
+                    .accessibilityIdentifier("browser.searchEngine.open")
                     if browser.manualSiteModeHost != nil {
                         let desktop = workspace.library.userSiteModes.mode(for: browser.loadedURL?.host) == .desktop
                         Button(localizer.text(desktop ? .browserChromeSwitchMobile : .browserChromeSwitchDesktop)) {
@@ -514,6 +509,50 @@ struct BrowserView: View {
         if browser.error != nil, let url = browser.loadedURL { browser.address = url.absoluteString }
     }
 }
+
+#if WOOWTECHBOT
+/// Android's page dialog (MikaDialog): 網頁上的提示, the site it came from (kept against impersonation, q4), the
+/// message, a field for a prompt, then 取消 and 好.
+@MainActor
+private struct BrowserPageDialogCard: View {
+    @Environment(\.appLocalizer) private var localizer
+    @Environment(\.colorScheme) private var scheme
+    let dialog: BrowserPageDialog
+    @ObservedObject var browser: BrowserSession
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let palette = MikaVisualPalette(scheme)
+        BotDialogSurface {
+            BotDialogTitle(text: localizer.text(.browserDialogTitle))
+            Text(verbatim: dialog.host).scaledFont(size: 12).foregroundStyle(palette.hintInk)
+                .padding(.top, 4).accessibilityIdentifier("browser.dialog.host")
+            BotDialogBody(text: dialog.message).accessibilityIdentifier("browser.dialog.message")
+            if dialog.kind == .prompt {
+                TextField("", text: $text)
+                    .focused($focused)
+                    .scaledFont(size: 15.5).foregroundStyle(palette.ink).tint(palette.accent)
+                    .padding(12)
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.hair, lineWidth: 1))
+                    .padding(.top, 12)
+                    .accessibilityLabel(localizer.text(.browserDialogInput))
+                    .accessibilityIdentifier("browser.dialog.input")
+            }
+            HStack(spacing: 8) {
+                if dialog.kind != .alert {
+                    BotDialogButton(title: localizer.text(.commonCancel), identifier: "browser.dialog.cancel") { browser.resolveDialog(nil) }
+                }
+                BotDialogButton(title: localizer.text(.browserDialogOk), kind: .confirm, identifier: "browser.dialog.accept") {
+                    browser.resolveDialog(dialog.kind == .prompt ? text : "")
+                }
+            }
+            .padding(.top, 20)
+        }
+        .onAppear { text = dialog.initial }
+    }
+}
+#endif
 
 @MainActor
 private struct BrowserDialogView: View {
