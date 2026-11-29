@@ -592,9 +592,13 @@ extension ModelProvidersDocument {
     }
 
     /// The model a sign-in or 設為主模型 makes the main one (Android
-    /// ModelOptions.defaultMain or the first option): the first model listed.
+    /// ModelOptions.defaultMain or the first option): the likeliest of the
+    /// listed models, then the typed ones (ModelCandidates), else the first.
     public func defaultModel(of providerID: UUID) -> String? {
-        knownModels(of: providerID).first
+        guard let provider = provider(id: providerID) else { return nil }
+        let listed = provider.models ?? []
+        let typed = provider.typedModels.union(provider.verifiedModels).subtracting(listed.map(\.id)).sorted()
+        return ModelCandidates.defaultMain(listed + typed.map { ListedModel(id: $0) }) ?? knownModels(of: providerID).first
     }
 
     /// Removes one provider and returns its Keychain account, to delete only

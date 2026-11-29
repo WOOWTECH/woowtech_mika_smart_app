@@ -144,4 +144,26 @@ final class ModelCandidatesTests: XCTestCase {
         XCTAssertEqual(ModelVersion.versionPart("0"), [0])
         XCTAssertEqual(ModelVersion.versionPart("k2"), [2])
     }
+
+    /// The list's display names and chat flags take part.
+    func testListedNamesAndChatFlagsAreRead() {
+        let listed = [ListedModel(id: "vendor/x-embed-chat", chat: false), ListedModel(id: "other/7", displayName: "Mistral Seven"),
+                      ListedModel(id: "plain")]
+        XCTAssertEqual(ModelCandidates.ranked(listed, familyTokens: ["mistral"]), ["other/7", "plain"])
+    }
+
+    /// F41: a sign-in's or 設為主模型's default main model follows the same candidates, typed names after the list.
+    func testTheDefaultMainModelFollowsTheCandidates() {
+        let id = UUID()
+        func document(_ models: [ListedModel]?, typed: Set<String> = []) -> ModelProvidersDocument {
+            ModelProvidersDocument(providers: [ModelProvider(id: id, name: "P", baseURL: URL(string: "https://p.example.invalid/v1")!,
+                                                             credentialAccount: UUID(), models: models, typedModels: typed)])
+        }
+        let listed = [ListedModel(id: "text-embedding-3-small"), ListedModel(id: "old-chat"), ListedModel(id: "gpt-5-mini", tools: true)]
+        XCTAssertEqual(document(listed).defaultModel(of: id), "gpt-5-mini", "the one the list says calls tools")
+        XCTAssertEqual(document([ListedModel(id: "text-embedding-3-small")], typed: ["mine"]).defaultModel(of: id), "mine")
+        XCTAssertEqual(document([ListedModel(id: "a", tools: false)]).defaultModel(of: id), "a", "none may be main: the first")
+        XCTAssertNil(document(nil).defaultModel(of: id))
+        XCTAssertNil(document(listed).defaultModel(of: UUID()))
+    }
 }

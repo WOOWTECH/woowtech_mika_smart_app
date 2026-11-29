@@ -57,7 +57,9 @@ public enum ModelCandidates {
             self.id = id; self.displayName = displayName; self.tools = tools; self.chat = chat
         }
 
-        init(_ model: ListedModel) { self.init(id: model.id, tools: model.tools) }
+        init(_ model: ListedModel) {
+            self.init(id: model.id, displayName: model.displayName ?? "", tools: model.tools, chat: model.chat)
+        }
 
         /// Android ModelOption.canBeMain: every preset takes tool calls as on.
         var canBeMain: Bool { tools != false }
