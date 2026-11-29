@@ -185,6 +185,8 @@ public struct SpeechChoiceStore {
 public enum SpeechProviderError: Error, Equatable {
     case invalidConfiguration, invalidAudio, responseTooLarge, invalidResponse, redirectRejected
     case unauthorized, rateLimited, unsupported, provider(status: Int), transport
+    /// A trial got no answer in time (SpeechMethodDetector.timeout).
+    case timedOut
 }
 
 /// Canonical 16 kHz, mono, signed 16-bit PCM WAV as used by Android.
