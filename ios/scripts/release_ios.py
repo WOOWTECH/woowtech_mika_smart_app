@@ -22,11 +22,16 @@ import uuid
 from contextlib import contextmanager
 
 BUNDLE_ID = "io.woowtech.assistant"
+# The notification service extension in PlugIns (woowtechbot previews), signed with its own explicit profile.
+EXTENSION_BUNDLE_ID = BUNDLE_ID + ".NotificationService"
 SCHEME = "WoowAssistant"
 SECRET_NAMES = (
     "IOS_SIGNING_CERTIFICATE_BASE64", "IOS_SIGNING_CERTIFICATE_PASSWORD",
     "IOS_PROVISION_PROFILE_BASE64", "IOS_TEAM_ID", "IOS_KEYCHAIN_PASSWORD",
+    "IOS_EXTENSION_PROVISION_PROFILE_BASE64",
 )
+# Release ATS may only allow local networking (woowtechbot, model and MCP services on the person's own network).
+RELEASE_ATS = {"NSAllowsLocalNetworking": True}
 
 
 class ReleaseError(Exception):
@@ -85,7 +90,7 @@ def decode_secret(value, label):
     return data
 
 
-def validate_profile(profile, team, method, now=None):
+def validate_profile(profile, team, method, now=None, bundle_id=BUNDLE_ID):
     """Require an explicit app ID and distribution profile; no wildcard fallback."""
     now = now or dt.datetime.now(dt.timezone.utc)
     expiry = profile.get("ExpirationDate")
@@ -95,7 +100,7 @@ def validate_profile(profile, team, method, now=None):
         raise ReleaseError("描述檔已到期；需提供仍有效的描述檔。")
     entitlements = profile.get("Entitlements", {})
     prefixes = profile.get("ApplicationIdentifierPrefix", [])
-    app_ids = [prefix + "." + BUNDLE_ID for prefix in prefixes if isinstance(prefix, str)]
+    app_ids = [prefix + "." + bundle_id for prefix in prefixes if isinstance(prefix, str)]
     if (profile.get("TeamIdentifier") != [team]
             or entitlements.get("com.apple.developer.team-identifier") != team
             or entitlements.get("application-identifier") not in app_ids):
@@ -139,21 +144,21 @@ def toolchain(signed=False):
     return {"xcode": xcode, "iphoneos_sdk": sdk}
 
 
-def configure_signing(project, team, identity, profile_id):
+def configure_signing(project, team, identity, profile_id, extension_profile_id):
     """Modify only the disposable generated project, not project.yml.
 
-    App provisioning must NOT be applied globally to dependent frameworks.
+    App provisioning must NOT be applied globally to dependent frameworks; the
+    notification extension gets its own profile.
     """
     objects = project["objects"]
-    found = False
+    found, extensions = False, 0
     for target in objects.values():
         if target.get("isa") != "PBXNativeTarget":
             continue
         app = target.get("productType") == "com.apple.product-type.application"
+        extension = target.get("productType") == "com.apple.product-type.app-extension"
         if app and target.get("name") != SCHEME:
             raise ReleaseError("目前僅支援單一 WoowAssistant App；其他 App 需要獨立描述檔。")
-        if target.get("productType") == "com.apple.product-type.app-extension":
-            raise ReleaseError("App extension 需要獨立簽章設定，目前不支援。")
         configs = objects[target["buildConfigurationList"]]["buildConfigurations"]
         for config_id in configs:
             config = objects[config_id]
@@ -162,13 +167,19 @@ def configure_signing(project, team, identity, profile_id):
             settings = config.setdefault("buildSettings", {})
             settings.update(CODE_SIGN_STYLE="Manual", DEVELOPMENT_TEAM=team,
                             CODE_SIGN_IDENTITY=identity, PROVISIONING_PROFILE="",
-                            PROVISIONING_PROFILE_SPECIFIER=profile_id if app else "")
+                            PROVISIONING_PROFILE_SPECIFIER=profile_id if app else extension_profile_id if extension else "")
             if app:
                 if settings.get("PRODUCT_BUNDLE_IDENTIFIER") != BUNDLE_ID:
                     raise ReleaseError("App Bundle ID 與簽章設定不符。")
                 found = True
+            if extension:
+                if settings.get("PRODUCT_BUNDLE_IDENTIFIER") != EXTENSION_BUNDLE_ID:
+                    raise ReleaseError("通知擴充功能 Bundle ID 與簽章設定不符。")
+                extensions += 1
     if not found:
         raise ReleaseError("找不到 App 的 Release 設定。")
+    if extensions != 1:
+        raise ReleaseError("找不到唯一的通知擴充功能 Release 設定；其他擴充功能需要獨立描述檔。")
 
 
 def verify_settings(rows):
@@ -183,6 +194,12 @@ def verify_settings(rows):
     app = apps[0]["buildSettings"]
     if app.get("PRODUCT_BUNDLE_IDENTIFIER") != BUNDLE_ID or version(app.get("IPHONEOS_DEPLOYMENT_TARGET", "")) != (17, 0, 0):
         raise ReleaseError("App 必須保留指定 Bundle ID 與 iOS 17.0 最低版本。")
+    # App Store Connect rejects an extension whose version or build differs from its app's.
+    extensions = [r["buildSettings"] for r in rows
+                  if r.get("buildSettings", {}).get("PRODUCT_BUNDLE_IDENTIFIER") == EXTENSION_BUNDLE_ID]
+    if len(extensions) != 1 or any(extensions[0].get(key) != app.get(key)
+                                   for key in ("MARKETING_VERSION", "CURRENT_PROJECT_VERSION")):
+        raise ReleaseError("通知擴充功能須唯一，且版本與建置編號和 App 相同。")
 
 
 def verify_macho(output):
@@ -245,9 +262,11 @@ def verify_app(app, signed=False, identity=None, expected_build_number=None):
             or info.get("DTPlatformName") != "iphoneos"):
         raise ReleaseError("App 不是最低 iOS 17.0 的 iPhoneOS 產物。")
     # Inspect the built product in every mode, including the extracted IPA.
-    # Even an empty ATS dictionary is unexpected in the Release configuration.
-    if "NSAppTransportSecurity" in info:
-        raise ReleaseError("Release App 的 Info.plist 不得含 NSAppTransportSecurity；請檢查 Debug 測試例外是否混入產物。")
+    # Only local networking may relax ATS: an empty dictionary, any other key or
+    # the Debug configuration's loopback exception is unexpected in Release.
+    ats = info.get("NSAppTransportSecurity", RELEASE_ATS)
+    if not isinstance(ats, dict) or set(ats) != set(RELEASE_ATS) or ats["NSAllowsLocalNetworking"] is not True:
+        raise ReleaseError("Release App 的 NSAppTransportSecurity 只能允許 NSAllowsLocalNetworking；請檢查 Debug 測試例外是否混入產物。")
     # An attachment preview's share menu offers Save Image; without the
     # add-only prompt, saving there terminates the app.
     for key in ("NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription",
@@ -259,6 +278,16 @@ def verify_app(app, signed=False, identity=None, expected_build_number=None):
         raise ReleaseError("Release App 缺少系統檔案選擇器所需的 Documents 共享設定。")
     verify_required_reasons(app)
     binaries = [app / info["CFBundleExecutable"]]
+    plugins = sorted((app / "PlugIns").glob("*.appex"))
+    if len(plugins) != 1:
+        raise ReleaseError("App 必須內含唯一的通知擴充功能。")
+    extension = plistlib.loads((plugins[0] / "Info.plist").read_bytes())
+    point = extension.get("NSExtension", {}).get("NSExtensionPointIdentifier") if isinstance(extension.get("NSExtension"), dict) else None
+    if (extension.get("CFBundleIdentifier") != EXTENSION_BUNDLE_ID or point != "com.apple.usernotifications.service"
+            or version(extension.get("MinimumOSVersion", "")) != (17, 0, 0)
+            or any(extension.get(key) != info.get(key) for key in ("CFBundleShortVersionString", "CFBundleVersion"))):
+        raise ReleaseError("通知擴充功能的 Bundle ID、類型、最低系統、版本或建置編號與 App 不符。")
+    binaries.append(plugins[0] / extension["CFBundleExecutable"])
     for framework in (app / "Frameworks").glob("*.framework"):
         data = plistlib.loads((framework / "Info.plist").read_bytes())
         binaries.append(framework / data["CFBundleExecutable"])
@@ -277,8 +306,8 @@ def verify_app(app, signed=False, identity=None, expected_build_number=None):
         except ReleaseError as error:
             raise ReleaseError(str(error) + " Binary: " + str(binary.relative_to(app)) + "\n" + deployment.strip()) from None
     if signed:
-        if not (app / "embedded.mobileprovision").is_file():
-            raise ReleaseError("簽章 App 缺少內嵌描述檔。")
+        if not (app / "embedded.mobileprovision").is_file() or not (plugins[0] / "embedded.mobileprovision").is_file():
+            raise ReleaseError("簽章 App 或通知擴充功能缺少內嵌描述檔。")
         run(["codesign", "--verify", "--deep", "--strict", str(app)], "驗證 App 與內嵌程式簽章")
         # codesign --verify alone also accepts ad-hoc signatures. Require the
         # actual certificate used by this build, not merely an intact seal.
@@ -292,7 +321,8 @@ def verify_app(app, signed=False, identity=None, expected_build_number=None):
                 raise ReleaseError("App 未使用指定 distribution 憑證簽章。")
     return {"bundle_id": BUNDLE_ID, "minimum_os": "17.0", "platform": "iphoneos",
             "verified_binary_count": len(binaries), "signature_verified": signed,
-            "ats_key_absent": True, "native_documents_enabled": True,
+            "ats_key_absent": "NSAppTransportSecurity" not in info, "ats_local_networking_only": True,
+            "notification_extension_verified": True, "native_documents_enabled": True,
             "browser_media_purpose_strings_verified": True,
             "required_reason_entries_verified": True}
 
@@ -305,12 +335,21 @@ def signing_material(method):
         folder = Path(directory)
         certificate = folder / "certificate.p12"
         profile_file = folder / "profile.mobileprovision"
+        extension_file = folder / "extension.mobileprovision"
         certificate.write_bytes(decode_secret(env[SECRET_NAMES[0]], SECRET_NAMES[0]))
         profile_file.write_bytes(decode_secret(env[SECRET_NAMES[2]], SECRET_NAMES[2]))
-        certificate.chmod(0o600)
-        profile_file.chmod(0o600)
+        extension_file.write_bytes(decode_secret(env[SECRET_NAMES[5]], SECRET_NAMES[5]))
+        for secret_file in (certificate, profile_file, extension_file):
+            secret_file.chmod(0o600)
         profile = plistlib.loads(run(["security", "cms", "-D", "-i", str(profile_file)], "解碼描述檔"))
         profile_id, allowed = validate_profile(profile, env["IOS_TEAM_ID"], method)
+        extension = plistlib.loads(run(["security", "cms", "-D", "-i", str(extension_file)], "解碼擴充功能描述檔"))
+        extension_id, extension_allowed = validate_profile(extension, env["IOS_TEAM_ID"], method,
+                                                           bundle_id=EXTENSION_BUNDLE_ID)
+        if extension_id == profile_id:
+            raise ReleaseError("App 與通知擴充功能需要各自的描述檔。")
+        # One distribution certificate signs both.
+        allowed &= extension_allowed
         keychain = folder / "signing.keychain-db"
         password = env["IOS_KEYCHAIN_PASSWORD"]
         original = shlex.split(run(["security", "list-keychains", "-d", "user"], "讀取鑰匙圈搜尋清單").decode())
@@ -324,18 +363,20 @@ def signing_material(method):
             run(["security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", password, str(keychain)], "允許建置工具使用暫存金鑰")
             run(["security", "list-keychains", "-d", "user", "-s", str(keychain)] + original, "設定暫存搜尋清單")
             identity = matching_identity(run(["security", "find-identity", "-v", "-p", "codesigning", str(keychain)], "驗證可用簽章身分").decode(), allowed)
-            for relative in ("Library/MobileDevice/Provisioning Profiles", "Library/Developer/Xcode/UserData/Provisioning Profiles"):
-                destination = Path.home() / relative / (profile_id + ".mobileprovision")
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                # Exclusive creation preserves any pre-existing user profile.
-                try:
-                    with destination.open("xb") as handle:
-                        installed.append(destination)
-                        handle.write(profile_file.read_bytes())
-                    destination.chmod(0o600)
-                except FileExistsError:
-                    raise ReleaseError("同 UUID 描述檔已存在；拒絕覆寫。請使用乾淨的 CI runner。") from None
-            yield {"team": env["IOS_TEAM_ID"], "identity": identity, "profile_id": profile_id, "keychain": str(keychain)}
+            for installed_id, source in ((profile_id, profile_file), (extension_id, extension_file)):
+                for relative in ("Library/MobileDevice/Provisioning Profiles", "Library/Developer/Xcode/UserData/Provisioning Profiles"):
+                    destination = Path.home() / relative / (installed_id + ".mobileprovision")
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    # Exclusive creation preserves any pre-existing user profile.
+                    try:
+                        with destination.open("xb") as handle:
+                            installed.append(destination)
+                            handle.write(source.read_bytes())
+                        destination.chmod(0o600)
+                    except FileExistsError:
+                        raise ReleaseError("同 UUID 描述檔已存在；拒絕覆寫。請使用乾淨的 CI runner。") from None
+            yield {"team": env["IOS_TEAM_ID"], "identity": identity, "profile_id": profile_id,
+                   "extension_profile_id": extension_id, "keychain": str(keychain)}
         finally:
             errors = []
             for args in (["security", "list-keychains", "-d", "user", "-s"] + original,
@@ -352,12 +393,17 @@ def signing_material(method):
 
 def generate_project(root, output):
     run(["xcodegen", "generate", "--spec", str(root / "project.yml"), "--project", str(output)], "產生獨立建置專案")
-    # XcodeGen rebases source paths, but not an explicit INFOPLIST_FILE setting.
-    # Keep the isolated Debug project usable without changing Release settings.
+    # XcodeGen rebases source paths, but not explicit INFOPLIST_FILE / CODE_SIGN_ENTITLEMENTS
+    # settings. Keep the isolated Debug project usable without changing Release settings.
     configuration = output / "Configuration"
-    configuration.mkdir(exist_ok=True)
-    for name in ("Info-Debug.plist", "Info-Release.plist"):
+    for name in ("Info-Debug.plist", "Info-Release.plist", "WoowAssistant.entitlements",
+                 "BotNotificationService.entitlements", "BotNotificationService/Info.plist"):
+        (configuration / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / "Configuration" / name, configuration / name)
+    # Firebase resolves to the versions the Bot app was verified with.
+    packages = output / (SCHEME + ".xcodeproj") / "project.xcworkspace/xcshareddata/swiftpm"
+    packages.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / "Configuration/BotFirebase-Package.resolved", packages / "Package.resolved")
     return output / (SCHEME + ".xcodeproj")
 
 
@@ -386,7 +432,7 @@ def build(root, output, signed, method, build_number=None):
         with signing_material(method) as signing:
             pbx = project / "project.pbxproj"
             graph = json.loads(run(["plutil", "-convert", "json", "-o", "-", str(pbx)], "讀取產生的專案"))
-            configure_signing(graph, signing["team"], signing["identity"], signing["profile_id"])
+            configure_signing(graph, signing["team"], signing["identity"], signing["profile_id"], signing["extension_profile_id"])
             pbx.write_bytes(plistlib.dumps(graph))
             archive = output / "WoowAssistant.xcarchive"
             run(common + ["-archivePath", str(archive), "archive", "CODE_SIGNING_ALLOWED=YES",
@@ -394,7 +440,8 @@ def build(root, output, signed, method, build_number=None):
             verify_app(archive / "Products/Applications/WoowAssistant.app", signed=True, identity=signing["identity"], expected_build_number=build_number)
             options = {"method": method, "destination": "export", "signingStyle": "manual",
                        "teamID": signing["team"], "signingCertificate": signing["identity"],
-                       "provisioningProfiles": {BUNDLE_ID: signing["profile_id"]},
+                       "provisioningProfiles": {BUNDLE_ID: signing["profile_id"],
+                                                EXTENSION_BUNDLE_ID: signing["extension_profile_id"]},
                        "manageAppVersionAndBuildNumber": False, "stripSwiftSymbols": True,
                        "uploadSymbols": False}
             # This file and profile metadata are deliberately not CI artifacts.
