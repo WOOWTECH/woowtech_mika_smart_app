@@ -186,6 +186,58 @@ final class OpenRouterSignInTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(cancelled), 2)
     }
 
+    // MARK: - The provider a sign-in saves (Android ProviderStore.connectOpenRouter)
+
+    func testASignInSavesItsOwnProviderBesideOneWithATypedKey() throws {
+        let typed = ModelProvider(name: "OpenRouter", baseURL: OpenRouterSignIn.apiBase, credentialAccount: UUID(),
+                                  models: [ListedModel(id: "typed/model")])
+        let document = ModelProvidersDocument(providers: [typed])
+        XCTAssertNil(document.openRouterAccount, "a typed key is not a sign-in")
+        let id = UUID(), account = UUID()
+        let first = try document.connectingOpenRouter(models: [ListedModel(id: "a/model", vision: true, tools: true)],
+                                                      newProviderID: id, newAccount: account)
+        XCTAssertTrue(first.isNew)
+        XCTAssertEqual(first.account, account)
+        XCTAssertEqual(first.document.providers.count, 2)
+        XCTAssertEqual(first.document.provider(id: typed.id), typed, "the typed-key provider is untouched")
+        let saved = try XCTUnwrap(first.document.openRouterAccount)
+        XCTAssertEqual(saved, first.provider)
+        XCTAssertEqual(saved.id, id)
+        XCTAssertEqual(saved.name, "OpenRouter")
+        XCTAssertEqual(saved.kind, .openAICompatible)
+        XCTAssertEqual(saved.baseURL, OpenRouterSignIn.apiBase)
+        XCTAssertEqual(saved.signIn, .openRouter)
+        XCTAssertEqual(saved.credentialAccount, account)
+        XCTAssertNil(saved.sessionHeader)
+        XCTAssertEqual(saved.models?.map(\.id), ["a/model"])
+        // The add form's same provider is the typed one; a sign-in is another provider.
+        XCTAssertEqual(first.document.sameProvider(name: "OpenRouter", baseURL: OpenRouterSignIn.apiBase)?.id, typed.id)
+        XCTAssertEqual(first.document.sameProvider(name: "OpenRouter", baseURL: OpenRouterSignIn.apiBase, signIn: .openRouter)?.id, id)
+        let decoded = try ModelProvidersDocument.decoded(from: first.document.encoded())
+        XCTAssertEqual(decoded, first.document, "the mark survives a save")
+        XCTAssertEqual(decoded.openRouterAccount?.id, id)
+    }
+
+    func testSigningInAgainUpdatesTheSameProviderAndKeepsItsKeyItem() throws {
+        let first = try ModelProvidersDocument().connectingOpenRouter(models: [ListedModel(id: "a/model")])
+        let again = try first.document.connectingOpenRouter(models: nil)
+        XCTAssertFalse(again.isNew, "the new key goes into the item it always had")
+        XCTAssertEqual(again.account, first.account)
+        XCTAssertEqual(again.provider.id, first.provider.id)
+        XCTAssertEqual(again.document.providers.count, 1)
+        XCTAssertEqual(again.provider.models?.map(\.id), ["a/model"], "a list that could not be read keeps the one before")
+        let relisted = try again.document.connectingOpenRouter(models: [ListedModel(id: "b/model")])
+        XCTAssertEqual(relisted.provider.models?.map(\.id), ["b/model"])
+        XCTAssertEqual(relisted.account, first.account)
+    }
+
+    func testASignInCountsTowardTheProviderLimit() {
+        let full = ModelProvidersDocument(providers: (0..<ModelProvidersDocument.maximumProviders).map { index in
+            ModelProvider(name: "Relay \(index)", baseURL: URL(string: "https://relay\(index).example.invalid/v1")!, credentialAccount: UUID())
+        })
+        XCTAssertThrowsError(try full.connectingOpenRouter(models: nil)) { XCTAssertEqual($0 as? ModelProvidersError, .tooManyProviders) }
+    }
+
     // MARK: - A browser on this device
 
     /// One sign-in whose browser reads the authorize page and comes back with `answer` (a query;

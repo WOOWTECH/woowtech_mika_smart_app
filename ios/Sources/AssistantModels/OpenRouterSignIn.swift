@@ -122,6 +122,44 @@ extension OpenRouterSignIn {
     }
 }
 
+// MARK: - The provider it saves
+
+extension ModelProvidersDocument {
+    /// The provider an OpenRouter sign-in saved (Android openRouterAccount); there is one at most.
+    public var openRouterAccount: ModelProvider? { providers.first { $0.signIn == .openRouter } }
+
+    /// Android connectOpenRouter through ProviderStore.connect: the key an OpenRouter sign-in bought
+    /// makes an ordinary OpenAI-compatible provider at OpenRouter's address, named as the preset and
+    /// marked as signed in, beside an OpenRouter provider with a typed key if there is one (that one
+    /// is never touched). Signing in again updates it with the models just listed (nil keeps the
+    /// previous list) and keeps its Keychain account, which the caller writes the new key into in
+    /// place. A new provider's key goes in under `newAccount`. Choosing a main model is left to the
+    /// caller, after the consent.
+    public func connectingOpenRouter(models: [ListedModel]?, newProviderID: UUID = UUID(),
+                                     newAccount: UUID = UUID()) throws -> ModelAccountConnection {
+        var next = self
+        let listed = models.map { Array($0.prefix(Self.maximumListedModels)) }
+        if var provider = openRouterAccount, let index = next.providers.firstIndex(where: { $0.id == provider.id }) {
+            let isNew = provider.credentialAccount == nil
+            let account = provider.credentialAccount ?? newAccount
+            if let listed { provider.models = listed }
+            provider.credentialAccount = account
+            provider.savedUntested = false
+            next.providers[index] = provider
+            try next.validate()
+            return ModelAccountConnection(document: next, provider: provider, account: account, isNew: isNew)
+        }
+        guard providers.count < Self.maximumProviders else { throw ModelProvidersError.tooManyProviders }
+        let preset = ModelProviderPresets.preset(at: OpenRouterSignIn.apiBase)
+        let provider = ModelProvider(id: newProviderID, name: preset?.name ?? "OpenRouter", kind: .openAICompatible,
+                                     baseURL: OpenRouterSignIn.apiBase, credentialAccount: newAccount, models: listed,
+                                     sessionHeader: preset?.sessionHeader, signIn: .openRouter)
+        next.providers.append(provider)
+        try next.validate()
+        return ModelAccountConnection(document: next, provider: provider, account: newAccount, isNew: true)
+    }
+}
+
 // MARK: - Talking to OpenRouter
 
 /// The authorize page and the key exchange at one address (Android OpenRouterAuth). Requests go
