@@ -102,6 +102,10 @@ struct MikaModelSettingsDetailView: View {
                     } else {
                         rolesSection
                         providersPart
+                        #if WOOWTECHBOT
+                        // Android ModelSetupScreen: the Token usage card after the providers.
+                        TokenUsageEntry(session: session, localizer: localizer)
+                        #endif
                     }
                 }
                 .padding(.horizontal, 16)

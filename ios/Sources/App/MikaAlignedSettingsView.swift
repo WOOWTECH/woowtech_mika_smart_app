@@ -59,6 +59,15 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
         self.memoryDestination = memoryDestination
     }
 
+    /// Android settings_model_sub, once the model page has the Token usage page.
+    private var modelDetail: AppText {
+        #if WOOWTECHBOT
+        return .settingsHomeModelUsageDetail
+        #else
+        return .settingsHomeModelDetail
+        #endif
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -71,7 +80,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                             MikaModelSettingsDetailView(session: session, languages: languages)
                         } label: {
                             MikaSettingsRow(icon: .spark, title: localizer.text(.settingsHomeModel),
-                                            subtitle: localizer.text(.settingsHomeModelDetail),
+                                            subtitle: localizer.text(modelDetail),
                                             value: configuredProviderName)
                         }
                         .buttonStyle(.plain)

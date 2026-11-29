@@ -1,9 +1,9 @@
-# Model token usage: parsing and metering
+# Model token usage: parsing, metering, the ledger and the chat
 
-Phase 1 of matching the Android store build's token usage
-(`playstore/woowtech-compliant-20261111` @ `465a17c9`). It parses and meters;
-nothing is shown, archived or stored yet. A turn's count, the conversation
-total and the Token usage page come later.
+Matches the Android token usage (`playstore/woowtech-compliant-20261111` @
+`465a17c9`, and woow.33 for the woowtechbot UI). Phase 1 parses and meters;
+phase 2 (owner 11/29) keeps a ledger for Settings › 模型 › Token 用量 and saves
+each turn's elapsed time and tokens with the conversation.
 
 ## Reading usage
 
@@ -56,3 +56,51 @@ Run `python3 scripts/check_model_token_usage.py` (also run by
 `scripts/test_model_token_usage.py`); its URLProtocol fixture intercepts every
 request. The ChatSession resend is covered by the `usageOptionFallback` group
 of `scripts/check_chat_streaming_app.py`. Neither is a live provider test.
+
+## The ledger
+
+`ModelUsageLedger` (AssistantModels; Android `core/usage/UsageLedger.kt`) is
+the transport's `ModelUsageSink`, so every client that meters through
+`ModelUsageMeter` lands there without further wiring. It adds each request to
+its cell of UTC hour × provider × model × purpose: input (cache hits
+included), output (reasoning included), cache hits, requests and requests
+without a usable report. A request never handed to URLSession is not counted.
+Nothing else is kept: no text, key, address or header; a request without a
+`ModelUsageSource` is kept under its host.
+
+`ChatSession` keeps it in Application Support/TokenUsage/<scope>/usage-v1.json
+(the archive's scope: "personal" or a UI test namespace), in Android's JSON
+layout, outside backups and readable from the first unlock. A record only adds
+in memory; the file is written 2 s later and when the app goes to the
+background. It keeps 400 days (owner 11/29) and at most 100 000 cells, the
+oldest hours first; a file it cannot read starts an empty ledger. There is no
+"clear usage" control, as on Android.
+
+`ModelUsageQuery` turns a snapshot into one range's report in local time
+(Android `UsageQuery`): 24 hours by the hour, 7, 30 or 90 days or custom days by
+the day, by the week past 45 days; DST days split at local midnight. Providers
+keep a fixed order (connected ones as connected, deleted ones after by first
+record), which picks the first three charts' colours. `TokenAmount` writes the
+numbers as Android's `UsageCopy.tokens` (1.23 萬, 1.5 億; 12.3K, 1.5M).
+
+## A turn's line and the chat's total
+
+`ChatSession.send` binds a fresh `ModelUsageTally` to the request Task, so
+every validated reply of the turn counts, side calls included (vision, MCP,
+web tasks; owner 11/29). `endTurn` seals it: memory extraction, skill learning
+and the automatic title after the answer never change a saved turn. The elapsed
+time (from sending to the end, waits included) and the tally become the
+assistant entry's `ArchivedTurnMetrics`, saved with the turn. The archive needs
+v7 for them (an older build refuses such an archive and leaves it as it is);
+rows without metrics keep their encoding, and a branch copies them.
+
+In the woowtechbot UI an ended turn shows 「✓ 12 秒 · 1.23 萬 Token」 above its
+answer (no check for 沒有完成 or 已停止; the time alone when nothing was
+reported), and the header shows 「正在處理」 while a reply runs, otherwise
+「本對話共 …」, or 「本對話至少 …」 when a turn has no metrics or a reply reported
+nothing. Turns saved before phase 2 have no line.
+
+Covered by `ModelUsageLedgerTests`, `ModelUsageQueryTests`, `TokenAmountTests`,
+`ArchivedTurnMetricsTests` and the `TokenUsageUITests` simulator tests
+(`-UITestUsageFixture` seeds a synthetic ledger; the `[fixture:usage]` prompt
+reports synthetic usage).

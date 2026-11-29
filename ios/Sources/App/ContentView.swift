@@ -609,9 +609,20 @@ struct ContentView: View {
     private var botCurrentTitle: String {
         session.botDisplayTitle(session.conversationID, workspace: botWorkspace) ?? BotBrand.appName(localizer)
     }
+    /// The header row with Android's line under it (ChatCopy.subtitle, ChatTokensCopy): 正在處理 while a reply runs,
+    /// otherwise what this chat's turns used.
+    private var botChatHeader: some View {
+        VStack(spacing: 0) {
+            botChatHeaderRow
+            if let subtitle = ChatUsageCopy.subtitle(session, localizer) {
+                ChatUsageSubtitle(text: subtitle, tint: palette.hintInk, background: palette.background)
+            }
+        }
+    }
+
     /// Android `BotUiChatHeader`: a round back button, a capsule with the identity tile and name that hugs its content and sits
     /// in the middle, and a round "…" whose popover has name and icon, new chat, find and files.
-    private var botChatHeader: some View {
+    private var botChatHeaderRow: some View {
         HStack(spacing: 0) {
             if historyPinned {
                 // The history is open beside the chat; the capsule stays centred.
@@ -1203,6 +1214,13 @@ private struct ChatView: View {
         let quote = entry.role == "user" ? parsed.quote : nil
         let words = quote == nil ? shown : parsed.words
         VStack(alignment: entry.role == "user" ? .trailing : .leading, spacing: 6) {
+            #if WOOWTECHBOT
+            // Android DoneLine: an ended turn's elapsed time and tokens above its answer.
+            if entry.role == "assistant", let metrics = entry.metrics {
+                ChatTurnSummaryRow(text: ChatUsageCopy.turn(metrics, localizer), answered: entry.outcome == nil, tint: palette.hintInk)
+                    .accessibilityIdentifier("usage.turn.\(index)")
+            }
+            #endif
             if let quote { sentQuote(quote, index: index) }
             if !entry.attachments.isEmpty {
                 ChatSentAttachments(items: entry.attachments, store: session.attachmentStore,

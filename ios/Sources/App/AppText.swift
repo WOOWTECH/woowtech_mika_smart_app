@@ -1219,6 +1219,51 @@ enum AppText: Equatable {
     case mcpDiagnosticOther
     case mcpDiagnosticOutcomeUnknown
     case mcpResultsTransient
+    case usageTitle
+    case usageRangeDay
+    case usageRangeWeek
+    case usageRangeMonth
+    case usageRangeQuarter
+    case usageRangeCustom
+    case usageEmptyTitle
+    case usageEmptyBody
+    case usageNote
+    case usageTotal
+    case usageTrend
+    case usageTrendDescription(step: String)
+    case usageByProvider
+    case usageByProviderHint
+    case usageByModel
+    case usageAll
+    case usageAllProviders
+    case usageOthers
+    case usageDeletedName(name: String)
+    case usageChangeDates
+    case usageMissing(count: Int)
+    case usageHourly
+    case usageDaily
+    case usageWeekly
+    case usagePast24Hours
+    case usageUntilToday(from: String)
+    case usageNow
+    case usageToday
+    case usageInput
+    case usageOutput
+    case usageCached
+    case usageCalls
+    case usageCallCount(count: Int)
+    case usageTokenAmount(amount: String)
+    case usageTokenUnit
+    case usageDateMonthDay(month: String, day: Int)
+    case usageDateYearMonthDay(year: Int, month: String, day: Int)
+    case usageRangeFrom
+    case usageRangeTo
+    case usageView
+    case settingsHomeModelUsageDetail
+    case chatTurnSeconds(seconds: Int)
+    case chatTurnMinutesSeconds(minutes: Int, seconds: Int)
+    case chatConversationTokens(amount: String)
+    case chatConversationTokensPartial(amount: String)
 
     var key: String {
         switch self {
@@ -2438,6 +2483,51 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "mcp.diagnostic.other"
         case .mcpDiagnosticOutcomeUnknown: return "mcp.diagnostic.outcomeUnknown"
         case .mcpResultsTransient: return "mcp.results.transient"
+        case .usageTitle: return "usage.title"
+        case .usageRangeDay: return "usage.range.day"
+        case .usageRangeWeek: return "usage.range.week"
+        case .usageRangeMonth: return "usage.range.month"
+        case .usageRangeQuarter: return "usage.range.quarter"
+        case .usageRangeCustom: return "usage.range.custom"
+        case .usageEmptyTitle: return "usage.empty.title"
+        case .usageEmptyBody: return "usage.empty.body"
+        case .usageNote: return "usage.note"
+        case .usageTotal: return "usage.total"
+        case .usageTrend: return "usage.trend"
+        case .usageTrendDescription: return "usage.trend.description"
+        case .usageByProvider: return "usage.byProvider"
+        case .usageByProviderHint: return "usage.byProvider.hint"
+        case .usageByModel: return "usage.byModel"
+        case .usageAll: return "usage.all"
+        case .usageAllProviders: return "usage.allProviders"
+        case .usageOthers: return "usage.others"
+        case .usageDeletedName: return "usage.deletedName"
+        case .usageChangeDates: return "usage.changeDates"
+        case .usageMissing: return "usage.missing"
+        case .usageHourly: return "usage.hourly"
+        case .usageDaily: return "usage.daily"
+        case .usageWeekly: return "usage.weekly"
+        case .usagePast24Hours: return "usage.past24Hours"
+        case .usageUntilToday: return "usage.untilToday"
+        case .usageNow: return "usage.now"
+        case .usageToday: return "usage.today"
+        case .usageInput: return "usage.input"
+        case .usageOutput: return "usage.output"
+        case .usageCached: return "usage.cached"
+        case .usageCalls: return "usage.calls"
+        case .usageCallCount: return "usage.callCount"
+        case .usageTokenAmount: return "usage.tokenAmount"
+        case .usageTokenUnit: return "usage.tokenUnit"
+        case .usageDateMonthDay: return "usage.date.monthDay"
+        case .usageDateYearMonthDay: return "usage.date.yearMonthDay"
+        case .usageRangeFrom: return "usage.range.from"
+        case .usageRangeTo: return "usage.range.to"
+        case .usageView: return "usage.view"
+        case .settingsHomeModelUsageDetail: return "settings.home.model.usageDetail"
+        case .chatTurnSeconds: return "chat.turn.seconds"
+        case .chatTurnMinutesSeconds: return "chat.turn.minutesSeconds"
+        case .chatConversationTokens: return "chat.conversationTokens"
+        case .chatConversationTokensPartial: return "chat.conversationTokensPartial"
         }
     }
 
@@ -2575,6 +2665,18 @@ enum AppText: Equatable {
         case .documentProtectedCells(let count): return [Int64(count)]
         case .mcpDiagnosticHTTP(let code): return [Int64(code)]
         case .mcpDiagnosticRPC(let code): return [Int64(code)]
+        case .usageTrendDescription(let step): return [step]
+        case .usageDeletedName(let name): return [name]
+        case .usageMissing(let count): return [Int64(count)]
+        case .usageUntilToday(let from): return [from]
+        case .usageCallCount(let count): return [Int64(count)]
+        case .usageTokenAmount(let amount): return [amount]
+        case .usageDateMonthDay(let month, let day): return [month, Int64(day)]
+        case .usageDateYearMonthDay(let year, let month, let day): return [Int64(year), month, Int64(day)]
+        case .chatTurnSeconds(let seconds): return [Int64(seconds)]
+        case .chatTurnMinutesSeconds(let minutes, let seconds): return [Int64(minutes), Int64(seconds)]
+        case .chatConversationTokens(let amount): return [amount]
+        case .chatConversationTokensPartial(let amount): return [amount]
         default: return []
         }
     }
@@ -3798,6 +3900,51 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "MCP 呼叫異常"
         case .mcpDiagnosticOutcomeUnknown: return "是否已套用變更未知。若操作會修改資料，請勿重送；請先以唯讀操作確認。"
         case .mcpResultsTransient: return "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。"
+        case .usageTitle: return "Token 用量"
+        case .usageRangeDay: return "24 小時"
+        case .usageRangeWeek: return "7 天"
+        case .usageRangeMonth: return "30 天"
+        case .usageRangeQuarter: return "90 天"
+        case .usageRangeCustom: return "自訂"
+        case .usageEmptyTitle: return "這段時間還沒有用量"
+        case .usageEmptyBody: return "讓渥屋助理辦件事，這裡就會記下用了多少 Token。"
+        case .usageNote: return "數字以服務商返回的為準，只存在這台裝置上。"
+        case .usageTotal: return "總用量"
+        case .usageTrend: return "用量趨勢"
+        case .usageTrendDescription: return "用量趨勢，%1$@"
+        case .usageByProvider: return "按服務商"
+        case .usageByProviderHint: return "點一家看它的模型"
+        case .usageByModel: return "按模型"
+        case .usageAll: return "全部"
+        case .usageAllProviders: return "全部服務商"
+        case .usageOthers: return "其他"
+        case .usageDeletedName: return "%1$@（已刪除）"
+        case .usageChangeDates: return "改日期"
+        case .usageMissing: return "有 %lld 次呼叫服務商沒報用量，沒算進去。"
+        case .usageHourly: return "每小時"
+        case .usageDaily: return "每天"
+        case .usageWeekly: return "每週"
+        case .usagePast24Hours: return "過去 24 小時"
+        case .usageUntilToday: return "%1$@ – 今天"
+        case .usageNow: return "現在"
+        case .usageToday: return "今天"
+        case .usageInput: return "輸入"
+        case .usageOutput: return "輸出"
+        case .usageCached: return "快取命中"
+        case .usageCalls: return "呼叫"
+        case .usageCallCount: return "%lld 次"
+        case .usageTokenAmount: return "%1$@ Token"
+        case .usageTokenUnit: return "Token"
+        case .usageDateMonthDay: return "%1$@ 月 %2$lld 日"
+        case .usageDateYearMonthDay: return "%1$lld 年 %2$@ 月 %3$lld 日"
+        case .usageRangeFrom: return "開始日期"
+        case .usageRangeTo: return "結束日期"
+        case .usageView: return "檢視"
+        case .settingsHomeModelUsageDetail: return "模型、服務商與 Token 用量"
+        case .chatTurnSeconds: return "%1$lld 秒"
+        case .chatTurnMinutesSeconds: return "%1$lld 分 %2$lld 秒"
+        case .chatConversationTokens: return "本對話共 %1$@"
+        case .chatConversationTokensPartial: return "本對話至少 %1$@"
         }
     }
 }
