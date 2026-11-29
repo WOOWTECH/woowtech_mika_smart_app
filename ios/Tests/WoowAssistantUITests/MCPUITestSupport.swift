@@ -18,15 +18,19 @@ func mcpDialogField(_ identifier: String, in app: XCUIApplication) -> XCUIElemen
 }
 
 /// 儲存並測試 saves, connects and reads the catalog; the dialog stays open and answers on one line (`OK: <name> · <tools>`).
-func saveAndTestMCPServer(in app: XCUIApplication, expecting prefix: String = "OK:",
-                           file: StaticString = #filePath, line: UInt = #line) {
+/// The line appears only with the answer, so a failed test is reported at once. A live server's answer is never printed.
+@discardableResult
+func saveAndTestMCPServer(in app: XCUIApplication, expecting prefix: String = "OK:", timeout: TimeInterval = 15,
+                          confidential: Bool = false, file: StaticString = #filePath, line: UInt = #line) -> String {
     let button = app.buttons["mcp.dialog.saveTest"]
     XCTAssertTrue(button.waitForExistence(timeout: 5), file: file, line: line)
     button.tap()
     let feedback = app.staticTexts["mcp.dialog.feedback"]
-    let answered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", prefix), object: feedback)
-    XCTAssertEqual(XCTWaiter.wait(for: [answered], timeout: 15), .completed,
-                   "儲存並測試 should answer \(prefix); it says \(feedback.exists ? feedback.label : "nothing")", file: file, line: line)
+    XCTAssertTrue(feedback.waitForExistence(timeout: timeout), "儲存並測試 gave no answer", file: file, line: line)
+    let answer = feedback.exists ? feedback.label : ""
+    XCTAssertTrue(answer.hasPrefix(prefix), "儲存並測試 should answer \(prefix)" + (confidential ? "" : "; it says \(answer)"),
+                  file: file, line: line)
+    return answer
 }
 
 /// 允許的工具, Android's comma-separated allowlist: empty for every tool; a name the server lacks allows none of its tools.
@@ -51,11 +55,13 @@ func saveMCPDialog(in app: XCUIApplication, file: StaticString = #filePath, line
     XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed, "儲存 closes the dialog", file: file, line: line)
 }
 
-/// Waits until a server's row in the list says this, like Android's 可用 · N 個工具.
+/// Waits until a server's row in the list says this, like Android's 可用 · N 個工具. A live server's row (its host) is never
+/// printed.
 func waitForMCPServerRow(_ index: Int, contains text: String, in app: XCUIApplication, timeout: TimeInterval = 15,
-                         file: StaticString = #filePath, line: UInt = #line) {
+                         confidential: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
     let row = app.buttons["mcp.server.\(index)"]
     let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: row)
     XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: timeout), .completed,
-                   "MCP server \(index) should show \(text); it shows \(row.exists ? row.label : "nothing")", file: file, line: line)
+                   "MCP server \(index) should show \(text)" + (confidential ? "" : "; it shows \(row.exists ? row.label : "nothing")"),
+                   file: file, line: line)
 }

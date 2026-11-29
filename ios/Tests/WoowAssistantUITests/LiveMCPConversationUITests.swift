@@ -34,19 +34,14 @@ final class LiveMCPConversationUITests: XCTestCase {
         try LiveMCPNativeLifecycle.requireForeground(app)
         initialLaunchCompleted = true
         navigate("tools")
+        // The woowtechbot UI edits a server in Android's dialog: its 允許的工具 holds the audited tools the launch saved,
+        // and 儲存並測試 connects and reads the actual catalog.
         openMCPServer(0, in: app)
-        revealLearningElement(app.buttons["mcp.connect"], in: app)
-        app.buttons["mcp.connect"].tap()
-        let completed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            self.app.staticTexts["mcp.status"].label == "已連線，目錄擷取完成" || self.app.staticTexts["mcp.error"].exists
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 95), .completed)
-        XCTAssertFalse(app.staticTexts["mcp.error"].exists, "Actual MCP discovery failed.")
-        for tool in audited { selectTool(tool) }
-        // Nothing but the audited tools may be on.
-        let count = app.staticTexts["mcp.selectionCount"]
-        revealLearningElement(count, in: app, visibility: .readableText)
-        XCTAssertTrue(count.label == "已選取 \(audited.count) 個工具供對話使用")
+        let allowed = (mcpDialogField("mcp.dialog.allowlist", in: app).value as? String ?? "")
+            .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        XCTAssertEqual(Set(allowed), Set(audited), "Nothing but the audited tools may be on.")
+        saveAndTestMCPServer(in: app, timeout: 95, confidential: true)
+        saveMCPDialog(in: app)
         navigate("chat")
         // Like Android there is no per-chat switch: the saved server is used in every chat.
         XCTAssertTrue(chatDraftControl(in: app).waitForExistence(timeout: 5))
@@ -258,29 +253,6 @@ final class LiveMCPConversationUITests: XCTestCase {
         // No screenshots, AX dumps, raw replies, tool results or private fields.
     }
 
-    private func selectTool(_ name: String) {
-        let search = app.textFields["mcp.toolSearch"]
-        revealLearningElement(search, in: app)
-        search.tap()
-        if let old = search.value as? String, old != "搜尋工具名稱", !old.isEmpty {
-            search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count))
-        }
-        search.typeText(name + "\n")
-        let toggle = app.switches["mcp.enable.\(name)"]
-        revealLearningElement(toggle, in: app)
-        setSwitch(toggle)
-    }
-    /// MCP tools start allowed, like the Play build, so only tap when it is off.
-    private func setSwitch(_ toggle: XCUIElement) {
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        if toggle.value as? String != "1" {
-            let target = toggle.switches.firstMatch.exists ? toggle.switches.firstMatch : toggle
-            XCTAssertTrue(target.isHittable)
-            target.tap()
-        }
-        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
-        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
-    }
     private func navigate(_ section: String) {
         navigateMikaSection(section, in: app)
     }
