@@ -81,8 +81,18 @@ class BotChatSettingsDeviceTest {
         val day = 24 * 3_600_000L
         // Run records give older turns their start (the day lines) and how long they worked (the digest chip).
         val metrics = RunStore(context).metrics
+        metrics.append(RunMetrics(runId = "chat-qa-run-0", goal = "compare", startedAtMs = now - 2 * day, totalMs = 12_400, ended = true))
         metrics.append(RunMetrics(runId = "chat-qa-run-1", goal = "plan", startedAtMs = now - day - 3_600_000L, totalMs = 6_300, ended = true,
             inputTokens = 8_200, outputTokens = 4_100))
+        // A long first reply (table, quote, numbered list, rule) keeps the top of the chat well away from its end, so the
+        // jump-to-latest button shows there on any phone height.
+        app.conversations.append(main, Turn(
+            "比較三個網路方案",
+            "以下是三個方案的比較：\n\n| 方案 | 月費 | 速度 |\n| --- | --- | --- |\n| 基本 | NT$399 | 100M |\n| 進階 | NT$699 | 500M |\n" +
+                "| 旗艦 | NT$999 | 1G |\n\n> 建議：家裡有多人同時看影片，選進階就夠了。\n\n1. 先確認合約到期日\n2. 打客服問續約優惠\n" +
+                "3. 比較搬家時的移機費\n\n---\n\n需要的話，我可以把比較整理成表格寄給你，也可以提醒你合約到期前一個月再比一次價。",
+            "succeeded", runId = "chat-qa-run-0",
+        ))
         metrics.append(RunMetrics(runId = "chat-qa-run-2", goal = "riemann", startedAtMs = now - 600_000L, totalMs = 5_500, ended = true))
         metrics.append(RunMetrics(runId = "chat-qa-run-3", goal = "report", startedAtMs = now - 300_000L, totalMs = 83_000, ended = true))
         app.conversations.append(main, Turn(
@@ -173,16 +183,16 @@ class BotChatSettingsDeviceTest {
         val prefix = "chat-settings-$theme"
         toChat()
 
-        // The bottom of the conversation: the file rows and the digest chips.
+        // The bottom of the conversation: the failed turn's error card, the file rows and the digest chips.
         awaitTag("bot_ui_files")
         awaitTag("bot_ui_digest")
+        awaitTag("bot_ui_error_card")
         compose.onNodeWithTag("composer-mic").assertIsDisplayed()
         shot("$prefix-1-chat")
 
-        // The top: the day line, the user's gradient bubble, the reply bubble and the error card.
+        // The top: the day line, the user's gradient bubble, the reply bubble with a table, and jump to latest.
         compose.onNodeWithTag("bot_ui_chat_list").performScrollToIndex(0)
         awaitTag("bot_ui_day")
-        awaitTag("bot_ui_error_card")
         awaitTag("bot_ui_jump_latest")
         shot("$prefix-2-chat-top")
         compose.onNodeWithTag("bot_ui_jump_latest").performClick()
