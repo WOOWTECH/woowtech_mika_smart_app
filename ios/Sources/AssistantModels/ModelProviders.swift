@@ -28,6 +28,9 @@ public enum ModelProviderKind: String, Codable, Sendable {
         }
     }
 
+    /// The interfaces 自訂 offers under 「介面」, in Android's order (Kind.withApiKey).
+    public static let withAPIKey: [ModelProviderKind] = [.openAICompatible, .anthropic, .gemini, .openAIResponses]
+
     /// The interface its requests speak (Android Kind.protocol): both account
     /// sign-ins speak Responses.
     public var api: ModelAPI {
@@ -684,29 +687,43 @@ public struct ModelProviderPreset: Equatable, Sendable {
     /// Android ProviderPresets caps(context): the context window a model of
     /// this provider is taken to have when its list does not say.
     public let contextTokens: Int?
+    /// Android ProviderPreset.selfHosted: a service on the user's own machine.
+    /// Its address is only the default local port, which the form lets the
+    /// user change to that machine's, and it needs no key.
+    public let selfHosted: Bool
+    /// Android ProviderPreset.familyTokens: words (lowercase) in this
+    /// provider's own model names, so its own models are tried first; none
+    /// for services that host many providers' models or run on the user's machine.
+    public let familyTokens: [String]
 }
 
 public enum ModelProviderPresets {
-    /// Phase 1's chips: Android's OpenAI-compatible presets. Ollama and LM
-    /// Studio use loopback HTTP, which iOS never saves.
+    /// Android's chips in its order (settings/ProviderPresets.kt, woow.33);
+    /// 自訂 is the form's own last chip.
     public static let all: [ModelProviderPreset] = [
         preset("OpenRouter", "https://openrouter.ai/api/v1"),
         preset("Requesty", "https://router.requesty.ai/v1"),
         // Rejects a request without its conversation's session (HTTP 400).
         preset("OpenCode Go", "https://opencode.ai/zen/go/v1", sessionHeader: "x-opencode-session"),
-        preset("xAI", "https://api.x.ai/v1", seesImages: true, contextTokens: 256_000),
-        preset("Mistral", "https://api.mistral.ai/v1", seesImages: true, contextTokens: 128_000),
+        preset("Anthropic", "https://api.anthropic.com", kind: .anthropic, seesImages: true, contextTokens: 200_000,
+               familyTokens: ["claude"]),
+        preset("Gemini", "https://generativelanguage.googleapis.com", kind: .gemini, seesImages: true, contextTokens: 128_000,
+               familyTokens: ["gemini"]),
+        // The official API calls tools through Responses only; it lists models with GET /models too.
+        preset("OpenAI", "https://api.openai.com/v1", kind: .openAIResponses, seesImages: true, contextTokens: 400_000,
+               familyTokens: ["gpt"]),
+        preset("xAI", "https://api.x.ai/v1", seesImages: true, contextTokens: 256_000, familyTokens: ["grok"]),
+        // Its model list says which models call tools, see images and how much context they take.
+        preset("Mistral", "https://api.mistral.ai/v1", seesImages: true, contextTokens: 128_000, familyTokens: ["mistral"]),
         preset("Groq", "https://api.groq.com/openai/v1", contextTokens: 128_000),
+        // On the user's own machine: the local default port, to change to the computer's address; no key.
+        preset("Ollama", "http://127.0.0.1:11434/v1", selfHosted: true),
+        preset("LM Studio", "http://127.0.0.1:1234/v1", selfHosted: true),
     ]
 
-    /// Services whose chips come with their own adapters, named already
-    /// because iOS can save their addresses today. iOS calls chat/completions
-    /// only: the OpenAI-compatible addresses of the Anthropic and Gemini
-    /// presets name the same providers.
+    /// The OpenAI-compatible addresses of the Anthropic and Gemini services,
+    /// which a custom provider may use: they name the same providers.
     private static let otherNames: [(name: String, baseURL: String)] = [
-        ("Anthropic", "https://api.anthropic.com"),
-        ("Gemini", "https://generativelanguage.googleapis.com"),
-        ("OpenAI", "https://api.openai.com/v1"),
         ("Anthropic", "https://api.anthropic.com/v1"),
         ("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
     ]
@@ -714,9 +731,11 @@ public enum ModelProviderPresets {
     /// Android caps(): 64K of context unless the preset says more.
     private static func preset(_ name: String, _ address: String, kind: ModelProviderKind = .openAICompatible,
                                sessionHeader: String? = nil, seesImages: Bool = false,
-                               contextTokens: Int = 64_000) -> ModelProviderPreset {
+                               contextTokens: Int = 64_000, selfHosted: Bool = false,
+                               familyTokens: [String] = []) -> ModelProviderPreset {
         ModelProviderPreset(name: name, baseURL: URL(string: address)!, kind: kind, sessionHeader: sessionHeader,
-                            seesImages: seesImages, contextTokens: contextTokens)
+                            seesImages: seesImages, contextTokens: contextTokens, selfHosted: selfHosted,
+                            familyTokens: familyTokens)
     }
 
     /// Android ModelOptions.seesImages: what the person said about this model,
@@ -734,10 +753,11 @@ public enum ModelProviderPresets {
     }
 
     /// Android ProviderPresets.forHost: the preset on the same host, which the
-    /// custom form suggests using instead ("改用「…」預設").
+    /// custom form suggests using instead ("改用「…」預設"); a service on the
+    /// user's own machine is never one.
     public static func preset(forHost url: URL) -> ModelProviderPreset? {
         guard let host = url.host?.lowercased(), !host.isEmpty else { return nil }
-        return all.first { $0.baseURL.host?.lowercased() == host }
+        return all.first { !$0.selfHosted && $0.baseURL.host?.lowercased() == host }
     }
 
     /// Android ProviderConnection.nameForUrl: the preset at this address,

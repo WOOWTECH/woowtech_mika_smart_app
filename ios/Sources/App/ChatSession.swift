@@ -1070,12 +1070,12 @@ final class ChatSession: ObservableObject {
     /// it. Returns whether the provider was saved.
     @discardableResult
     func addProvider(name: String, baseURL: String, sessionHeader: String?, keyRequired: Bool, key: String,
-                     model: String?, tested: Bool, consented: Bool) -> Bool {
+                     model: String?, tested: Bool, consented: Bool, kind: ModelProviderKind = .openAICompatible) -> Bool {
         guard beginProviderChange() else { return false }
         do {
             let saved = try repository.addProvider(name: name, baseURL: baseURL, sessionHeader: sessionHeader,
                                                    keyRequired: keyRequired, key: key, model: model, tested: tested,
-                                                   consentedAt: consented ? Date() : nil)
+                                                   consentedAt: consented ? Date() : nil, kind: kind)
             // Also when the main model's own provider was saved again with a new key.
             if saved.becameMain || saved.main?.providerID == saved.providerID { adoptMain(saved.main) }
             reloadProviders()

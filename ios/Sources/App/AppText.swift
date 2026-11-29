@@ -1224,6 +1224,14 @@ enum AppText: Equatable {
     case chatFollowUpCancelled
     case chatEditMessage
     case chatWithdrawMessage
+    case modelExampleAnthropic
+    case modelExampleGemini
+    case modelExampleOpenAI
+    case modelPresetMatchKindMismatch(name: String, preset: String, presetKind: String, chosenKind: String)
+    case modelSelfHostedNote
+    case modelsKindAnthropic
+    case modelsKindGemini
+    case modelsKindResponses
 
     var key: String {
         switch self {
@@ -2448,6 +2456,14 @@ enum AppText: Equatable {
         case .chatFollowUpCancelled: return "chat.followUp.cancelled"
         case .chatEditMessage: return "chat.message.edit"
         case .chatWithdrawMessage: return "chat.message.withdraw"
+        case .modelExampleAnthropic: return "model.exampleAnthropic"
+        case .modelExampleGemini: return "model.exampleGemini"
+        case .modelExampleOpenAI: return "model.exampleOpenAI"
+        case .modelPresetMatchKindMismatch: return "model.presetMatchKindMismatch"
+        case .modelSelfHostedNote: return "model.selfHostedNote"
+        case .modelsKindAnthropic: return "models.kindAnthropic"
+        case .modelsKindGemini: return "models.kindGemini"
+        case .modelsKindResponses: return "models.kindResponses"
         }
     }
 
@@ -2585,6 +2601,7 @@ enum AppText: Equatable {
         case .documentProtectedCells(let count): return [Int64(count)]
         case .mcpDiagnosticHTTP(let code): return [Int64(code)]
         case .mcpDiagnosticRPC(let code): return [Int64(code)]
+        case .modelPresetMatchKindMismatch(let name, let preset, let presetKind, let chosenKind): return [name, preset, presetKind, chosenKind]
         default: return []
         }
     }
@@ -3813,6 +3830,14 @@ enum AppText: Equatable {
         case .chatFollowUpCancelled: return "已取消"
         case .chatEditMessage: return "編輯訊息"
         case .chatWithdrawMessage: return "收回訊息"
+        case .modelExampleAnthropic: return "例如 claude-sonnet-4-5"
+        case .modelExampleGemini: return "例如 gemini-flash-latest"
+        case .modelExampleOpenAI: return "例如 gpt-5-mini"
+        case .modelPresetMatchKindMismatch: return "這是「%1$@」的官方網址，用它的預設更省事：網址和介面型別都已填好。介面型別也對不上：「%2$@」用的是 %3$@ 介面，這裡選的是 %4$@。"
+        case .modelSelfHostedNote: return "127.0.0.1 是這台裝置自己。服務跑在電腦上時，把它換成電腦的區域網路 IP 位址，並讓服務接受區域網路的連線（不只本機）。"
+        case .modelsKindAnthropic: return "Anthropic"
+        case .modelsKindGemini: return "Gemini"
+        case .modelsKindResponses: return "OpenAI Responses"
         }
     }
 }

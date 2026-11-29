@@ -162,10 +162,28 @@ final class ModelFoundationContractTests: XCTestCase {
         XCTAssertEqual(copy.usageSource, source)
     }
 
-    func testPresetsKeepTheirKindAndContextAndDraftsTheirKind() throws {
-        XCTAssertEqual(ModelProviderPresets.all.map(\.name), ["OpenRouter", "Requesty", "OpenCode Go", "xAI", "Mistral", "Groq"])
-        XCTAssertTrue(ModelProviderPresets.all.allSatisfy { $0.kind == .openAICompatible })
-        XCTAssertEqual(ModelProviderPresets.all.map(\.contextTokens), [64_000, 64_000, 64_000, 256_000, 128_000, 128_000])
+    func testPresetsFollowAndroidAndDraftsKeepTheirKind() throws {
+        // Android settings/ProviderPresets.kt (woow.33), in its order; 自訂 is the form's own chip.
+        let presets = ModelProviderPresets.all
+        XCTAssertEqual(presets.map(\.name), ["OpenRouter", "Requesty", "OpenCode Go", "Anthropic", "Gemini", "OpenAI", "xAI",
+                                             "Mistral", "Groq", "Ollama", "LM Studio"])
+        XCTAssertEqual(presets.map(\.kind), [.openAICompatible, .openAICompatible, .openAICompatible, .anthropic, .gemini,
+                                             .openAIResponses, .openAICompatible, .openAICompatible, .openAICompatible,
+                                             .openAICompatible, .openAICompatible])
+        XCTAssertEqual(presets.map(\.contextTokens), [64_000, 64_000, 64_000, 200_000, 128_000, 400_000, 256_000, 128_000, 128_000,
+                                                      64_000, 64_000])
+        XCTAssertEqual(presets.filter(\.seesImages).map(\.name), ["Anthropic", "Gemini", "OpenAI", "xAI", "Mistral"])
+        XCTAssertEqual(presets.filter(\.selfHosted).map(\.baseURL.absoluteString), ["http://127.0.0.1:11434/v1", "http://127.0.0.1:1234/v1"])
+        XCTAssertEqual(presets.map(\.familyTokens), [[], [], [], ["claude"], ["gemini"], ["gpt"], ["grok"], ["mistral"], [], [], []])
+        XCTAssertEqual(ModelProviderKind.withAPIKey, [.openAICompatible, .anthropic, .gemini, .openAIResponses])
+        XCTAssertEqual(ModelProviderPresets.preset(forHost: URL(string: "https://API.anthropic.com/v1/messages")!)?.name, "Anthropic")
+        // Android forHost: a service on the user's own machine is never suggested.
+        XCTAssertNil(ModelProviderPresets.preset(forHost: URL(string: "http://127.0.0.1:8080/v1")!))
+        XCTAssertEqual(ModelProviderPresets.preset(at: URL(string: "http://127.0.0.1:11434/v1/")!)?.name, "Ollama")
+        // The OpenAI-compatible addresses of Anthropic and Gemini keep their names without being presets.
+        XCTAssertNil(ModelProviderPresets.preset(at: URL(string: "https://api.anthropic.com/v1")!))
+        XCTAssertEqual(ModelProviderPresets.displayName(for: URL(string: "https://api.anthropic.com/v1")!), "Anthropic")
+        XCTAssertEqual(ModelProviderPresets.displayName(for: URL(string: "https://generativelanguage.googleapis.com/v1beta/openai")!), "Gemini")
         let url = URL(string: "https://api.anthropic.com")!
         let draft = ModelProviderDraft(name: "Anthropic", baseURL: url, sessionHeader: nil, keyRequired: true, hasNewKey: true,
                                        model: nil, tested: false, kind: .anthropic)
@@ -227,6 +245,26 @@ final class ModelFoundationContractTests: XCTestCase {
                 XCTAssertEqual(error as? HTTPChatModelError, .invalidConfiguration, "\(api)")
             }
             await fulfillment(of: [finished], timeout: 5)
+        }
+        XCTAssertEqual(unused.requests.count, 0)
+    }
+
+    func testListingFollowsTheKind() async throws {
+        for kind in [ModelProviderKind.openAICompatible, .openAIResponses] { XCTAssertTrue(ModelListing.canList(kind)) }
+        for kind in [ModelProviderKind.anthropic, .gemini, .chatGPTAccount, .xaiAccount] { XCTAssertFalse(ModelListing.canList(kind)) }
+        let server = AccountProtocolFixture.register([.json(200, #"{"data":[{"id":"gpt-x"},{"id":"gpt-y"}]}"#)])
+        let models = try await ModelListing.fetch(kind: .openAIResponses, base: server.base.appendingPathComponent("v1"),
+                                                  key: "fixture-key-not-real", http: AccountProtocolFixture.http())
+        XCTAssertEqual(models.map(\.id), ["gpt-x", "gpt-y"])
+        XCTAssertEqual(server.requests.first?.url.path, "/v1/models")
+        XCTAssertEqual(server.requests.first?.header("Authorization"), "Bearer fixture-key-not-real")
+        let unused = AccountProtocolFixture.register([])
+        do {
+            _ = try await ModelListing.fetch(kind: .anthropic, base: unused.base, key: "fixture-key-not-real",
+                                             http: AccountProtocolFixture.http())
+            XCTFail("Anthropic is not listed yet")
+        } catch {
+            XCTAssertEqual(error as? AccountModelList.Failure, .notSupported)
         }
         XCTAssertEqual(unused.requests.count, 0)
     }

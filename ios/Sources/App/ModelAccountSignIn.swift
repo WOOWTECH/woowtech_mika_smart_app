@@ -344,11 +344,12 @@ final class ModelAccountSignIn: ObservableObject {
         }
     }
 
-    /// Android ModelCatalog.openAiCompat: GET {base}/models with the
-    /// provider's key and session header. A service that lists nothing keeps
-    /// an empty list, so the pickers offer its typed names only.
+    /// Android ProviderStore.listAvailable by the provider's kind (ModelListing):
+    /// GET {base}/models with the key and session header for OpenAI-compatible
+    /// and Responses providers. A service that lists nothing keeps an empty
+    /// list, so the pickers offer its typed names only.
     private func refreshKeyModels(_ provider: ModelProvider, session: ChatSession) {
-        guard provider.kind == .openAICompatible, !session.isUITestMode else { return }
+        guard ModelListing.canList(provider.kind), !session.isUITestMode else { return }
         let key: String
         if provider.credentialAccount == nil { key = "" }
         else if let stored = try? session.providerKey(id: provider.id), !stored.isEmpty { key = stored }
@@ -356,14 +357,14 @@ final class ModelAccountSignIn: ObservableObject {
         var headers: [String: String] = [:]
         if let name = provider.sessionHeader, let header = ModelSessionHeader.fresh(name: name) { headers[header.name] = header.value }
         let repository = session.voiceModelRepository
-        let providerID = provider.id, base = provider.baseURL
+        let providerID = provider.id, base = provider.baseURL, kind = provider.kind
         listing[providerID] = .running
         listFailures[providerID] = nil
         Task { [weak self] in
             do {
                 // Android: an address with no list (404, 405, 501) is a provider that lists nothing, not a failure.
                 let models: [ListedModel]
-                do { models = try await AccountModelList.fetch(base: base, accessToken: key, headers: headers) }
+                do { models = try await ModelListing.fetch(kind: kind, base: base, key: key, headers: headers) }
                 catch AccountModelList.Failure.notSupported { models = [] }
                 try repository.updateListedModels(providerID: providerID, models: models)
                 session.reloadProviders()

@@ -488,7 +488,8 @@ final class ModelSettingsRepository {
     /// model only while none is chosen, and only with the user's consent
     /// (`consentedAt`), which is recorded in the same document.
     func addProvider(name: String, baseURL: String, sessionHeader: String?, keyRequired: Bool, key: String,
-                     model: String?, tested: Bool, consentedAt: Date?) throws -> ModelProviderSaved {
+                     model: String?, tested: Bool, consentedAt: Date?,
+                     kind: ModelProviderKind = .openAICompatible) throws -> ModelProviderSaved {
         try Self.withSpeechDispatchLock {
             guard providers != nil else { throw ModelSettingsError.missingModel }
             let url = try Self.validatedAddress(baseURL)
@@ -501,7 +502,7 @@ final class ModelSettingsRepository {
             let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = trimmedName.isEmpty ? ModelProviderPresets.displayName(for: url) : trimmedName
             let draft = ModelProviderDraft(name: name, baseURL: url, sessionHeader: sessionHeader, keyRequired: keyRequired,
-                                           hasNewKey: !key.isEmpty, model: model, tested: tested)
+                                           hasNewKey: !key.isEmpty, model: model, tested: tested, kind: kind)
             let document = try documentLocked() ?? ModelProvidersDocument()
             let addition: ModelProviderAddition
             do { addition = try document.addingProvider(draft, consentedAt: consentedAt) }
@@ -879,11 +880,11 @@ extension ModelSettingsRepository {
     }
 
     /// Android ProviderStore.rememberModels for an API-key provider: the
-    /// list its own GET /models gave, which the pickers offer.
+    /// list it gave for its key, which the pickers offer.
     func updateListedModels(providerID: UUID, models: [ListedModel]) throws {
         try Self.withSpeechDispatchLock {
             guard var document = try documentLocked(), let index = document.providers.firstIndex(where: { $0.id == providerID }),
-                  document.providers[index].kind == .openAICompatible else { throw ModelProvidersError.unknownProvider }
+                  document.providers[index].kind.account == nil else { throw ModelProvidersError.unknownProvider }
             document.providers[index].models = Array(models.prefix(ModelProvidersDocument.maximumListedModels))
             // Android Provider.untested: a provider its key could list is not "saved without a test".
             if !models.isEmpty { document.providers[index].savedUntested = false }

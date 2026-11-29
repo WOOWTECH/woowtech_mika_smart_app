@@ -11824,6 +11824,95 @@
         "zh-Hant": "收回訊息",
         "en": "Withdraw message"
       }
+    },
+    {
+      "case": "modelExampleAnthropic",
+      "key": "model.exampleAnthropic",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "例如 claude-sonnet-4-5",
+        "en": "e.g. claude-sonnet-4-5"
+      }
+    },
+    {
+      "case": "modelExampleGemini",
+      "key": "model.exampleGemini",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "例如 gemini-flash-latest",
+        "en": "e.g. gemini-flash-latest"
+      }
+    },
+    {
+      "case": "modelExampleOpenAI",
+      "key": "model.exampleOpenAI",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "例如 gpt-5-mini",
+        "en": "e.g. gpt-5-mini"
+      }
+    },
+    {
+      "case": "modelPresetMatchKindMismatch",
+      "key": "model.presetMatchKindMismatch",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "preset",
+          "type": "String"
+        },
+        {
+          "name": "presetKind",
+          "type": "String"
+        },
+        {
+          "name": "chosenKind",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "這是「%1$@」的官方網址，用它的預設更省事：網址和介面型別都已填好。介面型別也對不上：「%2$@」用的是 %3$@ 介面，這裡選的是 %4$@。",
+        "en": "This is %1$@’s official address. Its preset fills in the address and interface type for you. The interface type doesn’t match either: %2$@ uses the %3$@ interface, but %4$@ is selected."
+      }
+    },
+    {
+      "case": "modelSelfHostedNote",
+      "key": "model.selfHostedNote",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "127.0.0.1 是這台裝置自己。服務跑在電腦上時，把它換成電腦的區域網路 IP 位址，並讓服務接受區域網路的連線（不只本機）。",
+        "en": "127.0.0.1 is this device. If the server runs on your computer, replace it with the computer’s local network address and let the server accept connections from the network, not only from itself."
+      }
+    },
+    {
+      "case": "modelsKindAnthropic",
+      "key": "models.kindAnthropic",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "Anthropic",
+        "en": "Anthropic"
+      }
+    },
+    {
+      "case": "modelsKindGemini",
+      "key": "models.kindGemini",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "Gemini",
+        "en": "Gemini"
+      }
+    },
+    {
+      "case": "modelsKindResponses",
+      "key": "models.kindResponses",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "OpenAI Responses",
+        "en": "OpenAI Responses"
+      }
     }
   ]
 }

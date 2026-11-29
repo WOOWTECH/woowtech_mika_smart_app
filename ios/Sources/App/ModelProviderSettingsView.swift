@@ -1091,7 +1091,9 @@ struct ModelProviderDetailView: View {
                 .accessibilityIdentifier("provider.status")
             }
             Divider().padding(.leading, 16)
-            ModelSubtitleRow(title: localizer.text(.modelKind), subtitle: localizer.text(.modelsOpenAICompat))
+            // Android: the interface the provider's kind speaks.
+            ModelSubtitleRow(title: localizer.text(.modelKind), subtitle: provider.kind.labelText.map { localizer.text($0) } ?? "")
+                .accessibilityIdentifier("provider.kind")
             Divider().padding(.leading, 16)
             // The address never changes: a key is only ever sent where it was typed for.
             ModelSubtitleRow(title: localizer.text(.modelsURL), subtitle: Self.shortURL(provider.baseURL))
