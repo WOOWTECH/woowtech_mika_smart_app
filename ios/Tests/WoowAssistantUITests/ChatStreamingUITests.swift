@@ -571,19 +571,19 @@ final class ChatStreamingUITests: XCTestCase {
     }
     /// Like the Play build, saved chats are listed in the inbox (no history sheet).
     private func openArchive() {
-        tap("chat.menu")
+        openInbox(in: app)
         XCTAssertTrue(inboxShownMarker(in: app).waitForExistence(timeout: 10))
     }
     /// The inbox's ＋ › 新對話 waits until the run ends (Android canSwitch); a tap on ＋ again closes the popover.
     private func assertArchiveUnavailableDuringRun() {
-        tap("chat.menu")
+        openInbox(in: app)
         tap("bot.history.new")
         let newConversation = app.buttons["bot.popover.new"].firstMatch
         XCTAssertTrue(newConversation.waitForExistence(timeout: 5))
         XCTAssertFalse(newConversation.isEnabled, "Switching chats waits until the run ends")
         app.buttons["bot.history.new"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(newConversation.waitForNonExistence(timeout: 5))
-        tap("bot.history.back")
+        navigateMikaSection("chat", in: app)
     }
     private func tap(_ id: String, scroll: Bool = false) {
         let button = app.buttons[id].firstMatch

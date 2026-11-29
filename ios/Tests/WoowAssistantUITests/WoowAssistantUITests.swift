@@ -122,16 +122,18 @@ final class WoowAssistantUITests: XCTestCase {
             openSection(section, in: app)
             XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bot.tool.")).firstMatch.exists,
                            "Routes belong to the inbox's shortcuts, not a persistent bottom bar.")
-            if section == "chat" { XCTAssertTrue(app.buttons["chat.menu"].exists) }
+            if section == "chat" { XCTAssertTrue(chatShownMarker(in: app).exists) }
             else { XCTAssertTrue(app.buttons["section.back"].exists) }
             XCTAssertEqual(app.descendants(matching: .any).matching(excluded).count, 0)
         }
         openSection("chat", in: app)
-        XCTAssertEqual(app.buttons["chat.menu"].label, "收件匣")
         XCTAssertEqual(chatShownMarker(in: app).label, "對話選單")
-        app.buttons["chat.menu"].tap()
-        // Like the woowtechbot website's list: 返回對話, 新對話 under ＋, 設定 under ⚙ and the tools in the shortcuts popover.
-        XCTAssertEqual(app.buttons["bot.history.back"].label, "返回對話")
+        let beside = inboxStaysBesideChat(in: app)
+        if !beside { XCTAssertEqual(app.buttons["chat.menu"].label, "收件匣") }
+        openInbox(in: app)
+        // Like the woowtechbot website's list: 返回對話 (a phone), 新對話 under ＋, 設定 under ⚙ and the tools in the
+        // shortcuts popover.
+        if !beside { XCTAssertEqual(app.buttons["bot.history.back"].label, "返回對話") }
         XCTAssertEqual(app.buttons["bot.history.new"].label, "新對話")
         XCTAssertEqual(app.buttons["bot.history.settings"].label, "設定")
         app.buttons["bot.history.shortcuts"].tap()
@@ -273,7 +275,7 @@ final class WoowAssistantUITests: XCTestCase {
         draft.typeText("保留草稿")
         let dismiss = app.buttons["chat.dismissKeyboard"]
         if dismiss.exists { dismiss.tap() }
-        app.buttons["chat.menu"].tap()
+        openInbox(in: app)
         let gear = app.buttons["bot.history.settings"]
         XCTAssertTrue(gear.waitForExistence(timeout: 10))
         gear.tap()
@@ -284,9 +286,8 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["settings.about.appName"].waitForExistence(timeout: 10))
         app.buttons["section.back"].tap()
         // Opened from the inbox, About returns there.
-        let back = app.buttons["bot.history.back"]
-        XCTAssertTrue(back.waitForExistence(timeout: 10))
-        back.tap()
+        XCTAssertTrue(inboxShownMarker(in: app).waitForExistence(timeout: 10))
+        navigateMikaSection("chat", in: app)
         XCTAssertTrue(draft.waitForExistence(timeout: 10))
         XCTAssertEqual(draft.value as? String, "保留草稿")
     }
@@ -700,11 +701,11 @@ final class WoowAssistantUITests: XCTestCase {
         send("Hello fixture 17", in: app)
         assertReply("測試回覆：Hello fixture 17", in: app)
         // Like the woowtechbot website's list, the inbox lists the saved chat.
-        app.buttons["chat.menu"].tap()
+        openInbox(in: app)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@",
                                                        "bot.chat.", "Hello fixture 17")).firstMatch
             .waitForExistence(timeout: 10))
-        app.buttons["bot.history.back"].tap()
+        navigateMikaSection("chat", in: app)
         assertDraft("", in: app)
         attachScreenshot("fixture-reply", in: app)
 

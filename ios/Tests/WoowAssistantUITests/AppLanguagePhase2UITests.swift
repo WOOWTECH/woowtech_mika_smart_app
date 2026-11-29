@@ -23,8 +23,9 @@ final class AppLanguagePhase2UITests: XCTestCase {
         tapRoot("chat")
         // The woowtechbot chat header and inbox in English (no navigation bar or drawer any more).
         XCTAssertTrue(app.buttons["bot.chat.identity"].label.contains("woowtech agent"), app.buttons["bot.chat.identity"].label)
-        let menu = app.buttons["chat.menu"]
-        XCTAssertEqual(menu.label, "Inbox")
+        // A wide window keeps the inbox beside the chat, without 收件匣 or 返回對話.
+        let beside = inboxStaysBesideChat(in: app)
+        if !beside { XCTAssertEqual(app.buttons["chat.menu"].label, "Inbox") }
         let more = app.buttons["bot.chat.menu"]
         XCTAssertEqual(more.label, "Conversation menu")
         tapChrome(more)
@@ -32,8 +33,8 @@ final class AppLanguagePhase2UITests: XCTestCase {
         // A tap anywhere else closes the popover first.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
         XCTAssertTrue(app.buttons["bot.chat.menu.new"].waitForNonExistence(timeout: 5))
-        tapChrome(menu)
-        XCTAssertEqual(app.buttons["bot.history.back"].label, "Back to conversation")
+        openInbox(in: app)
+        if !beside { XCTAssertEqual(app.buttons["bot.history.back"].label, "Back to conversation") }
         XCTAssertEqual(app.buttons["bot.history.settings"].label, "Settings")
         XCTAssertEqual(app.buttons["bot.history.new"].label, "New chat")
         let shortcuts = app.buttons["bot.history.shortcuts"]

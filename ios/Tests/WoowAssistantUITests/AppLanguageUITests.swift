@@ -87,19 +87,22 @@ final class AppLanguageUITests: XCTestCase {
                                    "-UITestMode", "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
             app.launchEnvironment = [:]
             app.launch()
-            let back = app.buttons["bot.history.back"]
-            XCTAssertTrue(back.waitForExistence(timeout: 15))
-            XCTAssertTrue(back.label.contains(backToChat), back.label)
             enterChat(in: app)
             let transcript = app.scrollViews["chat.transcript"].firstMatch
             XCTAssertTrue(transcript.waitForExistence(timeout: 10))
-            let menu = app.buttons["chat.menu"].firstMatch
-            XCTAssertEqual(menu.label, inbox)
-            XCTAssertLessThan(menu.frame.midY, transcript.frame.minY, "收件匣 belongs in the chat header")
             XCTAssertEqual(app.staticTexts["chat.explanation"].firstMatch.label, hint)
             XCTAssertFalse(app.buttons["chat.archive"].exists)
             XCTAssertFalse(app.staticTexts["chat.historyNotice"].exists)
+            if inboxStaysBesideChat(in: app) {
+                XCTAssertTrue(app.staticTexts[inbox].exists, "The inbox beside the chat is titled \(inbox)")
+                continue
+            }
+            let menu = app.buttons["chat.menu"].firstMatch
+            XCTAssertEqual(menu.label, inbox)
+            XCTAssertLessThan(menu.frame.midY, transcript.frame.minY, "收件匣 belongs in the chat header")
+            let back = app.buttons["bot.history.back"]
             XCTAssertTrue(menu.isHittable); XCTAssertTrue(tapExpecting(menu, back))
+            XCTAssertTrue(back.label.contains(backToChat), back.label)
         }
     }
 

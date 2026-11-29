@@ -483,7 +483,7 @@ final class ChatAttachmentUITests: XCTestCase {
     /// The inbox titles an attachment-only first message like Android, never by its 附件 lines. A row's label starts with
     /// its title, then its time and preview.
     private func assertRecentTitle(_ title: String) {
-        tap("chat.menu")
+        openInbox(in: app)
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@",
                                                    "bot.chat.", title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), title)

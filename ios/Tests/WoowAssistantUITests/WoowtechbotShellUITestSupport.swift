@@ -95,3 +95,8 @@ func assertNoMemoryProblem(in app: XCUIApplication, file: StaticString = #filePa
     let notice = app.staticTexts["memory.notice"]
     XCTAssertFalse(notice.exists, "memory.notice: \(notice.exists ? notice.label : "")", file: file, line: line)
 }
+
+/// From a 768-point window the inbox stays beside the chat (owner 11/29): no 收件匣 button, no 返回對話.
+func inboxStaysBesideChat(in app: XCUIApplication) -> Bool {
+    app.windows.firstMatch.frame.width >= 768
+}

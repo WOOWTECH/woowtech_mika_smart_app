@@ -43,10 +43,9 @@ final class LiveModelUITests: XCTestCase {
         app.buttons["chat.send"].tap()
         assertReply(marker, messageIndex: 3, in: app)
         // The woowtechbot inbox lists the saved chat (it has no separate note on where chats are kept).
-        app.buttons["chat.menu"].tap()
-        XCTAssertTrue(inboxShownMarker(in: app).waitForExistence(timeout: 10))
+        openInbox(in: app)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bot.chat.")).firstMatch.exists)
-        app.buttons["bot.history.back"].tap()
+        navigateMikaSection("chat", in: app)
         XCTAssertFalse(app.staticTexts["uitest.banner"].exists)
     }
 

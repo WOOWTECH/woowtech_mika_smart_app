@@ -30,7 +30,7 @@ final class ConversationArchiveUITests: XCTestCase {
         launch(); configure()
         send("Recent first"); tapNewConversation(in: app)
         send("Recent second")
-        tap("chat.menu")
+        openInbox(in: app)
         // The open chat's row is the picked one (woowtechbot's raised row).
         let current = revealRecentRow("Recent second")
         XCTAssertTrue(current.isSelected)
@@ -48,12 +48,13 @@ final class ConversationArchiveUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["chat.memoryReceipt"].firstMatch.exists)
     }
 
-    func testDrawerFillsTheScreenHeightWithItsTitleBelowTheStatusBar() {
+    func testDrawerFillsTheScreenHeightWithItsTitleBelowTheStatusBar() throws {
         launch()
+        try XCTSkipIf(inboxStaysBesideChat(in: app), "A wide window keeps the inbox beside the chat")
         let menu = app.buttons["chat.menu"].firstMatch
         ready(menu)
         let menuTop = menu.frame.minY
-        tap("chat.menu")
+        openInbox(in: app)
         // Like Android's history page the inbox covers the whole window, so no part of the chat composer stays reachable.
         let settings = inboxShownMarker(in: app)
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
@@ -69,7 +70,7 @@ final class ConversationArchiveUITests: XCTestCase {
 
     func testDrawerRenameSurvivesRelaunchWithoutChangingSavedTurns() {
         launch(); configure(); send("A")
-        tap("chat.menu")
+        openInbox(in: app)
         // woowtechbot's row "…" › 名稱與圖示 opens the name and icon page.
         openRowMenu(revealRecentRow("A")); tap("bot.row.edit")
         let field = app.textFields["bot.edit.name"].firstMatch
@@ -92,7 +93,7 @@ final class ConversationArchiveUITests: XCTestCase {
 
     func testDrawerRenameCancellationKeepsOriginalArchive() {
         launch(); configure(); send("A")
-        tap("chat.menu")
+        openInbox(in: app)
         openRowMenu(revealRecentRow("A")); tap("bot.row.edit")
         let field = app.textFields["bot.edit.name"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -114,7 +115,7 @@ final class ConversationArchiveUITests: XCTestCase {
         executionTimeAllowance = 300
         launch(); configure(); send("Older")
         tapNewConversation(in: app); send("Newer")
-        tap("chat.menu")
+        openInbox(in: app)
         let older = revealRecentRow("Older")
         let olderIdentifier = older.identifier
         let rowPrefix = "bot.chat."
@@ -148,7 +149,7 @@ final class ConversationArchiveUITests: XCTestCase {
 
     func testDrawerPinMenuCancellationKeepsOriginalHistory() {
         launch(); configure(); send("Cancel pin")
-        tap("chat.menu")
+        openInbox(in: app)
         let original = revealRecentRow("Cancel pin")
         let identifier = original.identifier
         openRowMenu(original)
@@ -166,7 +167,7 @@ final class ConversationArchiveUITests: XCTestCase {
     func testDrawerRecentSwitchKeepsDraft() {
         launch(); configure(); send("Recent guarded")
         compose("Keep this unsent draft")
-        tap("chat.menu")
+        openInbox(in: app)
         let current = revealRecentRow("Recent guarded")
         ready(current); XCTAssertTrue(current.isSelected)
         current.tap()
@@ -175,7 +176,7 @@ final class ConversationArchiveUITests: XCTestCase {
 
         tapNewConversation(in: app)
         XCTAssertNotEqual(chatDraftControl(in: app).value as? String, "Keep this unsent draft", "A new chat starts empty")
-        tap("chat.menu")
+        openInbox(in: app)
         let saved = revealRecentRow("Recent guarded")
         XCTAssertTrue(saved.isEnabled, "A waiting draft does not block switching")
         saved.tap()
@@ -190,12 +191,12 @@ final class ConversationArchiveUITests: XCTestCase {
         tapNewConversation(in: app)
         XCTAssertFalse(app.alerts.firstMatch.exists)
         XCTAssertNotEqual(chatDraftControl(in: app).value as? String, "Keep ordinary unsent text")
-        tap("chat.menu"); tap("bot.history.new"); tap("bot.popover.new")
+        openInbox(in: app); tap("bot.history.new"); tap("bot.popover.new")
         XCTAssertFalse(app.alerts.firstMatch.exists)
         XCTAssertTrue(chatShownMarker(in: app).waitForExistence(timeout: 10))
         XCTAssertNotEqual(chatDraftControl(in: app).value as? String, "Keep ordinary unsent text")
         XCTAssertFalse(app.staticTexts["chat.message.0.user"].firstMatch.exists)
-        tap("chat.menu")
+        openInbox(in: app)
         let waiting = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@",
                                                        "bot.draft.", "Keep ordinary unsent text")).firstMatch
         ready(waiting); waiting.tap()
@@ -215,7 +216,7 @@ final class ConversationArchiveUITests: XCTestCase {
         tapNewConversation(in: app)
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2))
         XCTAssertFalse(turn("chat.message.0.user").exists)
-        tap("chat.menu")
+        openInbox(in: app)
         let saved = revealRecentRow("[fixture:stream-cancel]")
         ready(saved); saved.tap()
         assertLabel(turn("chat.message.0.user"), "[fixture:stream-cancel]")
@@ -234,7 +235,7 @@ final class ConversationArchiveUITests: XCTestCase {
         returnFromModelSettings(in: app)
         navigate("chat")
         assertLabel(turn("chat.message.1.assistant"), "測試回覆：Archive original")
-        tapNewConversation(in: app); tap("chat.menu")
+        tapNewConversation(in: app); openInbox(in: app)
         let original = revealRecentRow("Archive original")
         XCTAssertTrue(original.isEnabled, "A chat saved with another main model continues on this one.")
         original.tap()
@@ -248,13 +249,13 @@ final class ConversationArchiveUITests: XCTestCase {
     func testDeletionRemainsAbsentAfterRelaunch() {
         launch(); configure(); send("Archive delete")
         compose("Keep text while deleting saved row")
-        tap("chat.menu")
+        openInbox(in: app)
         openRowMenu(revealRecentRow("Archive delete"))
         tap("bot.row.delete")
         tap("bot.delete.confirm")
         assertGone(recentRow("Archive delete"))
         XCTAssertEqual(savedRows().count, 0)
-        tap("bot.history.back")
+        navigateMikaSection("chat", in: app)
         XCTAssertNotEqual(chatDraftControl(in: app).value as? String, "Keep text while deleting saved row")
         XCTAssertFalse(turn("chat.message.0.user").exists)
         launch(reset: false, stayOnInbox: true)
@@ -393,7 +394,7 @@ final class ConversationArchiveUITests: XCTestCase {
     }
     /// Android's sidebar marks a branch (從另一個對話分支, before the name); its title gets " · 分支".
     private func assertBranchInSidebar(_ title: String) {
-        tap("chat.menu")
+        openInbox(in: app)
         let row = revealRecentRow(title)
         XCTAssertTrue(row.label.contains("從另一個對話分支"), row.label)
     }
@@ -547,14 +548,14 @@ final class ConversationArchiveUITests: XCTestCase {
     }
     /// The inbox's ＋ › 新對話 waits until the run ends (Android canSwitch); a tap on ＋ again closes the popover.
     private func assertArchiveUnavailableDuringRun() {
-        tap("chat.menu")
+        openInbox(in: app)
         tap("bot.history.new")
         let newConversation = app.buttons["bot.popover.new"].firstMatch
         XCTAssertTrue(newConversation.waitForExistence(timeout: 5))
         XCTAssertFalse(newConversation.isEnabled, "A new chat waits until the run ends")
         app.buttons["bot.history.new"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         assertGone(newConversation)
-        tap("bot.history.back")
+        navigateMikaSection("chat", in: app)
     }
     private func tap(_ id: String, scroll: Bool = false) {
         let button = app.buttons[id].firstMatch

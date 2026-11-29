@@ -219,7 +219,7 @@ final class ChatLongHistoryUITests: XCTestCase {
     }
 
     private func openHistory(lastIndex: Int, marker: String) {
-        tap("chat.menu")
+        openInbox(in: app)
         let row = app.buttons["bot.chat." + namespace].firstMatch
         ready(row)
         XCTAssertTrue(row.label.hasPrefix("LH-SYNTHETIC-\(initialTurns)"))
