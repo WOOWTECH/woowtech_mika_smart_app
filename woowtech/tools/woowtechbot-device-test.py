@@ -24,6 +24,8 @@ TESTS = [
     'com.wangzan101.mika.woowbot.BotDownloadsEndToEndTest',
     'com.wangzan101.mika.woowbot.BotChineseUiDeviceTest',
     'com.wangzan101.mika.woowbot.BotParityFollowupsDeviceTest',
+    # Owner 2026-11-29: a phone in landscape docks the inbox like woowtechbot's site (its screenshots need --shots).
+    'com.wangzan101.mika.woowbot.BotPhoneLandscapeDeviceTest',
 ]
 # The download test page runs on this host; the emulator reaches it as 10.0.2.2 (a LAN address for the app).
 FIXTURE_PORT = 8766
@@ -37,8 +39,8 @@ def main():
     parser.add_argument('--api', type=int, required=True)
     parser.add_argument('--apks', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    # A tablet run (owner 2026-11-28: tablets follow the iPad rules) uses a tablet profile, its own test class and keeps the
-    # screenshots the test saves into the app's files/tablet-shots.
+    # A tablet run (owner 2026-11-28: tablets follow the iPad rules) uses a tablet profile and its own test class. --shots
+    # keeps the screenshots the layout tests save into the app's files/tablet-shots (the phone run's landscape test too).
     parser.add_argument('--device', default='pixel_6')
     parser.add_argument('--tests', default=','.join(TESTS))
     parser.add_argument('--shots', action='store_true')

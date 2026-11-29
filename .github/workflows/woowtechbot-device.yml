@@ -7,6 +7,8 @@ on:
     paths:
       - "app/src/main/java/com/wangzan101/mika/woowbot/**"
       - "app/src/main/java/com/wangzan101/mika/ui/MainActivity.kt"
+      - "app/src/main/java/com/wangzan101/mika/ui/BotUi*.kt"
+      - "app/src/main/java/com/wangzan101/mika/ui/components/Adaptive.kt"
       - "app/src/woowtech/**"
       - "app/src/androidTest/java/com/wangzan101/mika/woowbot/**"
       - "core/src/main/kotlin/com/wangzan101/mika/core/woowbot/**"
@@ -88,7 +90,7 @@ jobs:
           done
           test -r /dev/kvm && test -w /dev/kvm
       - name: woowtechbot device tests
-        run: python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --apks device-apks --out device-evidence
+        run: python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --shots --apks device-apks --out device-evidence
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v7

@@ -295,10 +295,11 @@ internal fun BotUiHistoryHost(
     }
     if (docked) {
         BackHandler { context.findActivity()?.moveTaskToBack(true) }
+        // Each column keeps the insets of its own edges only: a phone in landscape has its cutout or navigation bar at a side.
         Row(Modifier.fillMaxSize()) {
-            inbox(Modifier.width(Adaptive.DockWidth).fillMaxHeight())
+            inbox(Modifier.width(Adaptive.DockWidth).fillMaxHeight().consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End)))
             Box(Modifier.width(1.dp).fillMaxHeight().background(c.hair))
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+            Box(Modifier.weight(1f).fillMaxHeight().consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))) {
                 CompositionLocalProvider(LocalBotUiInboxDocked provides true) { content { } }
             }
         }
