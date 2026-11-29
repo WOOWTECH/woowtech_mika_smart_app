@@ -1219,6 +1219,25 @@ enum AppText: Equatable {
     case mcpDiagnosticOther
     case mcpDiagnosticOutcomeUnknown
     case mcpResultsTransient
+    case modelProbeTestNote
+    case modelProbeFailed(model: String, reason: String)
+    case modelProbeTimeout(model: String, seconds: Int)
+    case modelProbeNoTools(model: String)
+    case modelProbeNoListCustom
+    case modelProbeNoListPreset
+    case modelProbeManualOn
+    case modelProbeManualOff
+    case modelProbeManualNote
+    case modelProbeNotFound(model: String, example: String)
+    case modelProbeNotFoundNoList(model: String, example: String)
+    case modelProbeNoToolsPick(model: String)
+    case modelProbeReasonNotFound
+    case modelProbeReasonNoTools
+    case modelProbeReasonServer(status: String)
+    case modelProbeReasonRefused(status: String)
+    case modelProbeNoneUsable(model: String, reason: String)
+    case modelProbeTried(models: String)
+    case modelProbeFallback(models: String, reason: String, main: String)
 
     var key: String {
         switch self {
@@ -2438,6 +2457,25 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "mcp.diagnostic.other"
         case .mcpDiagnosticOutcomeUnknown: return "mcp.diagnostic.outcomeUnknown"
         case .mcpResultsTransient: return "mcp.results.transient"
+        case .modelProbeTestNote: return "modelProbe.testNote"
+        case .modelProbeFailed: return "modelProbe.failed"
+        case .modelProbeTimeout: return "modelProbe.timeout"
+        case .modelProbeNoTools: return "modelProbe.noTools"
+        case .modelProbeNoListCustom: return "modelProbe.noListCustom"
+        case .modelProbeNoListPreset: return "modelProbe.noListPreset"
+        case .modelProbeManualOn: return "modelProbe.manualOn"
+        case .modelProbeManualOff: return "modelProbe.manualOff"
+        case .modelProbeManualNote: return "modelProbe.manualNote"
+        case .modelProbeNotFound: return "modelProbe.notFound"
+        case .modelProbeNotFoundNoList: return "modelProbe.notFoundNoList"
+        case .modelProbeNoToolsPick: return "modelProbe.noToolsPick"
+        case .modelProbeReasonNotFound: return "modelProbe.reason.notFound"
+        case .modelProbeReasonNoTools: return "modelProbe.reason.noTools"
+        case .modelProbeReasonServer: return "modelProbe.reason.server"
+        case .modelProbeReasonRefused: return "modelProbe.reason.refused"
+        case .modelProbeNoneUsable: return "modelProbe.noneUsable"
+        case .modelProbeTried: return "modelProbe.tried"
+        case .modelProbeFallback: return "modelProbe.fallback"
         }
     }
 
@@ -2575,6 +2613,17 @@ enum AppText: Equatable {
         case .documentProtectedCells(let count): return [Int64(count)]
         case .mcpDiagnosticHTTP(let code): return [Int64(code)]
         case .mcpDiagnosticRPC(let code): return [Int64(code)]
+        case .modelProbeFailed(let model, let reason): return [model, reason]
+        case .modelProbeTimeout(let model, let seconds): return [model, Int64(seconds)]
+        case .modelProbeNoTools(let model): return [model]
+        case .modelProbeNotFound(let model, let example): return [model, example]
+        case .modelProbeNotFoundNoList(let model, let example): return [model, example]
+        case .modelProbeNoToolsPick(let model): return [model]
+        case .modelProbeReasonServer(let status): return [status]
+        case .modelProbeReasonRefused(let status): return [status]
+        case .modelProbeNoneUsable(let model, let reason): return [model, reason]
+        case .modelProbeTried(let models): return [models]
+        case .modelProbeFallback(let models, let reason, let main): return [models, reason, main]
         default: return []
         }
     }
@@ -3798,6 +3847,25 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "MCP 呼叫異常"
         case .mcpDiagnosticOutcomeUnknown: return "是否已套用變更未知。若操作會修改資料，請勿重送；請先以唯讀操作確認。"
         case .mcpResultsTransient: return "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。"
+        case .modelProbeTestNote: return "先列出這家的模型，再試著讓其中一個呼叫一次工具，都成了才儲存。"
+        case .modelProbeFailed: return "試著讓 %1$@ 呼叫一個工具沒成功：%2$@"
+        case .modelProbeTimeout: return "試著讓 %1$@ 呼叫一個工具，%2$lld 秒沒有回應"
+        case .modelProbeNoTools: return "%1$@ 沒有呼叫工具，渥屋助理做事需要會呼叫工具的模型。服務商已儲存，但沒有拿這個模型當主模型。"
+        case .modelProbeNoListCustom: return "這個網址列不出模型：可能這家不提供模型列表，也可能網址或介面型別填錯了。填一個模型名再點「測試並儲存」，用它試呼叫一次就知道。"
+        case .modelProbeNoListPreset: return "這家沒有列出模型。填一個模型名再點「測試並儲存」，用它試呼叫一次，通了才儲存。"
+        case .modelProbeManualOn: return "手動填寫模型名"
+        case .modelProbeManualOff: return "不填模型名"
+        case .modelProbeManualNote: return "填了模型名，「測試並儲存」就只用它試呼叫：這家不提供模型列表、列表裡沒有它、列模型出錯都不影響，試呼叫通了才儲存。"
+        case .modelProbeNotFound: return "模型「%1$@」不存在。要填服務商的說明文件裡完整的模型 ID（%2$@）。"
+        case .modelProbeNotFoundNoList: return "列不出模型，用「%1$@」試呼叫也說找不到：網址或介面型別可能填錯了，也可能沒有這個模型（模型名%2$@）。"
+        case .modelProbeNoToolsPick: return "%1$@ 沒有呼叫工具，渥屋助理做事需要會呼叫工具的模型，換一個當主模型。"
+        case .modelProbeReasonNotFound: return "服務商那裡沒有這個模型"
+        case .modelProbeReasonNoTools: return "它不會呼叫工具，渥屋助理做事需要會呼叫工具的模型"
+        case .modelProbeReasonServer: return "伺服器端出錯（%1$@）"
+        case .modelProbeReasonRefused: return "服務商拒絕了這個請求（%1$@）"
+        case .modelProbeNoneUsable: return "服務商已連上，但「%1$@」沒測試通過：%2$@。從列表裡選一個你開通了的模型。"
+        case .modelProbeTried: return "試了 %1$@，都沒測試通過。"
+        case .modelProbeFallback: return "先試的 %1$@ 沒測試通過：%2$@。主模型用了測試通過的「%3$@」。"
         }
     }
 }
