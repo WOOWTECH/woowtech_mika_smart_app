@@ -248,6 +248,10 @@ dependencies {
     for (flavor in listOf("woowtech", "apporoplay")) {
         add("${flavor}Implementation", "com.google.firebase:firebase-messaging:26.0.2")
         add("${flavor}Implementation", "com.google.android.gms:play-services-code-scanner:16.1.0")
+        // Those bring androidx.fragment 1.1, older than the activity-result API the app's pages use: lint
+        // (InvalidFragmentVersionForActivityResult) fails the release build. The direct edition resolves 1.3.6 through
+        // ML Kit's appcompat 1.6.1, which the Play editions do not have; take the same version directly.
+        add("${flavor}Implementation", "androidx.fragment:fragment:1.3.6")
     }
 }
 androidComponents {
