@@ -11779,6 +11779,51 @@
         "zh-Hant": "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。",
         "en": "These records cover this submission only. They reset on the next submission and are not saved with the conversation."
       }
+    },
+    {
+      "case": "chatFollowUpPlaceholder",
+      "key": "chat.followUp.placeholder",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "補充或改要求…",
+        "en": "Add or change details…"
+      }
+    },
+    {
+      "case": "chatFollowUpNext",
+      "key": "chat.followUp.next",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "將作為下一件事",
+        "en": "Queued as the next task"
+      }
+    },
+    {
+      "case": "chatFollowUpCancelled",
+      "key": "chat.followUp.cancelled",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已取消",
+        "en": "Cancelled"
+      }
+    },
+    {
+      "case": "chatEditMessage",
+      "key": "chat.message.edit",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "編輯訊息",
+        "en": "Edit message"
+      }
+    },
+    {
+      "case": "chatWithdrawMessage",
+      "key": "chat.message.withdraw",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "收回訊息",
+        "en": "Withdraw message"
+      }
     }
   ]
 }

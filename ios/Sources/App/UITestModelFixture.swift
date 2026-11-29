@@ -15,6 +15,7 @@ import Foundation
 // encrypted archive on reset; relaunch without reset before opening it through the drawer.
 // -UITestKeychainWriteFailure: fail writes before changing the test Keychain/config.
 // Prompts: [fixture:wait] waits cancellably; [fixture:error-once] fails once per launch.
+// [fixture:wait-short] answers after 8 s, for words sent while a reply runs.
 // A new chat whose first message has [fixture:title] is titled 測試標題; others get no title.
 // Every other prompt returns "測試回覆：<prompt>". Keys entered by tests are dummy strings.
 enum UITestModelFixture {
@@ -351,6 +352,8 @@ actor UITestChatModelClient: ChatModelClient {
             try await Task.sleep(nanoseconds: 45_000_000_000)
         } else if prompt == "[fixture:wait]" {
             try await Task.sleep(nanoseconds: 60_000_000_000)
+        } else if prompt == "[fixture:wait-short]" {
+            try await Task.sleep(nanoseconds: 8_000_000_000)
         } else {
             try await Task.sleep(nanoseconds: 250_000_000)
         }

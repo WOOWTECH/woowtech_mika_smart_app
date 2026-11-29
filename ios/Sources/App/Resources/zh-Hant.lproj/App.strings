@@ -1200,3 +1200,8 @@
 "mcp.diagnostic.other" = "MCP 呼叫異常";
 "mcp.diagnostic.outcomeUnknown" = "是否已套用變更未知。若操作會修改資料，請勿重送；請先以唯讀操作確認。";
 "mcp.results.transient" = "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。";
+"chat.followUp.placeholder" = "補充或改要求…";
+"chat.followUp.next" = "將作為下一件事";
+"chat.followUp.cancelled" = "已取消";
+"chat.message.edit" = "編輯訊息";
+"chat.message.withdraw" = "收回訊息";

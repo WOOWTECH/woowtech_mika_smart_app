@@ -1167,7 +1167,7 @@ private struct ChatView: View {
                 .frame(width: 48, height: 48).background(palette.surface, in: Circle()).contentShape(Circle())
         }
         .accessibilityLabel(showsAttachPanel ? attachmentText.close : attachmentText.add)
-        .disabled(session.isSubmitting || session.isAddingAttachments)
+        .disabled(session.isWorking || session.isAddingAttachments)
         .accessibilityIdentifier("chat.attach.toggle")
     }
     #endif
@@ -1587,6 +1587,13 @@ private struct ChatView: View {
             ChatWebTaskCard(task: task, localizer: localizer, colors: webTaskColors, onStop: { session.cancel() })
                 .id(task.id)
         }
+        #if WOOWTECHBOT
+        // b1: what was sent while the reply runs waits under it.
+        if session.hasFollowUps {
+            ChatFollowUpBubbles(session: session, palette: palette, text: menuText, fontSize: messageFontSize,
+                                toast: showToast, edited: { isEditingDraft = true })
+        }
+        #endif
         if session.shownSendBlocker != nil && blockedCardFitsTranscript {
             sendBlockedCard.padding(.top, 8).padding(.bottom, 12)
         }
@@ -1879,9 +1886,10 @@ private struct ChatView: View {
             // Return adds a line; the Done bar closes editing without sending.
             #if WOOWTECHBOT
             // Android: 15.5 pt text with autocorrection, 6 pt above and below, 2 at the start; a new chat asks
-            // 「想讓渥屋助理做什麼？」 in hint ink.
+            // 「想讓渥屋助理做什麼？」 in hint ink. While a reply runs it stays usable and asks 「補充或改要求…」 (b1).
             TextField("", text: draft,
-                      prompt: Text(verbatim: session.entries.isEmpty
+                      prompt: Text(verbatim: session.isWorking ? localizer.text(.chatFollowUpPlaceholder)
+                                   : session.entries.isEmpty
                                    ? (localizer.language == .english ? "What should woowtech agent do?" : "想讓渥屋助理做什麼？")
                                    : localizer.text(.shellMessageContinuationPlaceholder)).foregroundColor(palette.hintInk),
                       axis: .vertical)
@@ -1893,7 +1901,6 @@ private struct ChatView: View {
                 .padding(.vertical, 6).padding(.leading, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(1)
-                .disabled(session.isSubmitting)
                 .accessibilityLabel(localizer.text(.shellMessageDraft))
                 .accessibilityIdentifier("chat.draft")
             #else
@@ -1913,8 +1920,10 @@ private struct ChatView: View {
             #endif
             #if WOOWTECHBOT
             // Android Direct: the mic shows when there is nothing to send (or while typing), a task shows stop, and the send
-            // button exists only when there is something to send - both ink circles with page-coloured glyphs.
-            if (session.draft.isEmpty && !session.isSubmitting) || isEditingDraft {
+            // button exists only when there is something to send - both ink circles with page-coloured glyphs. While a reply
+            // runs stop stays, and words typed meanwhile can be sent: they wait under the reply (b1). Talking to the running
+            // reply (Android's hold-to-talk steer) is not here, so the mic waits for the reply to end.
+            if !session.isWorking && (session.draft.isEmpty || isEditingDraft) {
                 ChatVoicePressControl(label: localizer.text(.voiceLabel), hint: localizer.text(.voiceHint),
                                       cancelLabel: localizer.text(.voiceAccessibilityCancel),
                                       active: voice.isActive, enabled: !session.isSubmitting,
@@ -1923,7 +1932,7 @@ private struct ChatView: View {
                                       cancel: { voice.cancel() })
                     .frame(width: 40, height: 40)
             }
-            if session.isSubmitting {
+            if session.isWorking {
                 Button { session.cancel() } label: {
                     Image(systemName: "stop.fill").font(.system(size: 15, weight: .regular)).dynamicTypeSize(...Self.fixedControlTypeSize)
                         .foregroundStyle(palette.background).frame(width: 40, height: 40).background(palette.ink, in: Circle())
@@ -1931,8 +1940,13 @@ private struct ChatView: View {
                 .accessibilityLabel(localizer.text(.shellStop))
                 .accessibilityIdentifier("chat.cancel")
             }
-            if session.canAttemptSend {
+            if session.canAttemptSend || session.canQueueDraft {
                 Button {
+                    if session.isWorking {
+                        // The words wait under the reply; the keyboard stays for more, as on Android.
+                        if session.queueDraft(mcp: mcp) { navigateTranscript(.latest) }
+                        return
+                    }
                     voice.cancel()
                     isEditingDraft = false
                     showsAttachPanel = false
