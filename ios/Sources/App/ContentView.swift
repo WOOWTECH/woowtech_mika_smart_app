@@ -236,6 +236,10 @@ struct ContentView: View {
                     browserWorkspace?.observeSignIn(url, state)
                 }
                 environment.downloads = browserWorkspace.downloads
+                // 問這一頁 (b6): the task of a question asked on a page borrows that page.
+                environment.borrowPage = { [weak browserWorkspace] conversation, run in
+                    browserWorkspace?.borrowPage(for: conversation, runID: run)
+                }
                 #if DEBUG
                 if let fixture = ChatWebTaskFixture.shared {
                     environment.fixtureOrigin = fixture.originURL
@@ -549,9 +553,21 @@ struct ContentView: View {
                     memoryDataView(resetNavigation: false)
                 case .browser:
                     BrowserView(browser: browser, chat: session, workspace: browserWorkspace,
-                                openDownloads: { showsDownloads = true })
+                                openDownloads: { showsDownloads = true }, askHost: pageAskHost)
                 }
             }
+    }
+
+    /// 問這一頁 (b6): the browser page asks in a conversation of the inbox and opens it in the chat.
+    private var pageAskHost: BrowserPageAskHost? {
+        #if WOOWTECHBOT
+        return BrowserPageAskHost(
+            switchConversation: { id in session.switchBotConversation(to: id.flatMap(UUID.init(uuidString:)), workspace: botWorkspace) },
+            title: { session.botDisplayTitle($0, workspace: botWorkspace) },
+            openChat: { browserReturnSection = .chat; returnsToChat = false; selection = .chat; showsDrawer = false })
+        #else
+        return nil
+        #endif
     }
 
     /// iOS suspends the app soon after it leaves the screen, which cuts a
@@ -1197,12 +1213,16 @@ private struct ChatView: View {
     /// then attachments, then the bubble; attachments alone get no empty bubble.
     /// A long press opens the message menu (ChatMessageMenu).
     @ViewBuilder private func messageRow(index: Int, entry: ChatEntry, targets: ChatMessageActionTargets) -> some View {
-        let shown = ChatAttachmentLines.displayText(entry.content, items: entry.attachments)
+        // A question asked on a browser page: 「網頁 · host」 above it, only its words in the bubble (b6).
+        let page = entry.role == "user" ? ChatWebPageAttachment.parse(entry.content).page : nil
+        let shown = ChatAttachmentLines.displayText(page == nil ? entry.content : ChatWebPageAttachment.words(entry.content),
+                                                    items: entry.attachments)
         // Only your own messages carry a quote; a reply that starts with the marker stays text.
         let parsed = ConversationQuote.parse(shown)
         let quote = entry.role == "user" ? parsed.quote : nil
         let words = quote == nil ? shown : parsed.words
         VStack(alignment: entry.role == "user" ? .trailing : .leading, spacing: 6) {
+            if let page { sentPage(page, index: index) }
             if let quote { sentQuote(quote, index: index) }
             if !entry.attachments.isEmpty {
                 ChatSentAttachments(items: entry.attachments, store: session.attachmentStore,
@@ -1210,8 +1230,8 @@ private struct ChatView: View {
                                     identifier: "chat.message.\(index).attachments",
                                     onOpen: openAttachment)
             }
-            // Attachments alone get no empty bubble.
-            if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || entry.attachments.isEmpty {
+            // Attachments alone get no empty bubble, nor does a page asked about with only selected text.
+            if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (entry.attachments.isEmpty && page == nil) {
                 messageBubble(index: index, entry: entry, words: words, targets: targets)
             }
             // The files this reply made (file_create), each waiting for the person.
@@ -1226,6 +1246,16 @@ private struct ChatView: View {
         }
         .frame(maxWidth: .infinity, alignment: entry.role == "user" ? .trailing : .leading)
         .id(entry.id)
+    }
+
+    /// Android SentPage over a question asked on a browser page (b6).
+    @ViewBuilder private func sentPage(_ page: ChatWebPageAttachment.Page, index: Int) -> some View {
+        #if WOOWTECHBOT
+        HStack {
+            Spacer(minLength: 40)
+            ChatSentPage(page: page, localizer: localizer).accessibilityIdentifier("chat.message.\(index).page")
+        }
+        #endif
     }
 
     private func sentQuote(_ quote: ConversationQuote.Quote, index: Int) -> some View {

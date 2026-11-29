@@ -1,4 +1,5 @@
 #if DEBUG
+import AssistantBrowser
 import AssistantModels
 import Foundation
 import Network
@@ -214,6 +215,8 @@ enum ChatWebTaskUITestModel {
 
     /// The next command, from the prompt and how many steps already ran.
     static func next(messages: [ModelMessage]) async throws -> String {
+        // A question asked on a browser page starts without an entry command (b6).
+        if let reply = try await BrowserPageAskUITestModel.next(messages: messages) { return reply }
         // The user's message before the first web command; an MCP step may sit between them.
         guard let start = messages.firstIndex(where: { $0.role == "assistant" && $0.content.hasPrefix("{\"action\":\"web_") }),
               start > 0, let script = messages[..<start].reversed().lazy
@@ -277,6 +280,54 @@ enum ChatWebTaskUITestModel {
             return command(["action": "web_tap", "ref": ref, "snapshotId": snapshot])
         }
         return command(["action": "end_not_done", "reason": "fixture: no control " + label])
+    }
+
+    private static func command(_ fields: [String: Any]) -> String {
+        String(decoding: (try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data(), as: UTF8.self)
+    }
+}
+
+/// What the Debug model fixture answers for 問這一頁 (b6): a question asked on
+/// the synthetic interaction page (research.example.invalid/interaction) with
+/// the words `[fixture:page-ask]` saves the page's form with the note the person
+/// typed and answers with what the page then shows; `[fixture:page-ask-wait]`
+/// first holds its tap for 8 s, so a test can touch the page meanwhile. No
+/// model provider; the native path (bar, panel, lent page, runner) runs.
+enum BrowserPageAskUITestModel {
+    static let words = "[fixture:page-ask]"
+    static let waitWords = "[fixture:page-ask-wait]"
+
+    /// The next command, or nil when this is not a page question of the fixture.
+    static func next(messages: [ModelMessage]) async throws -> String? {
+        guard let asked = messages.lastIndex(where: { $0.role == "user" && ChatWebPageAttachment.has($0.content) }) else { return nil }
+        let said = ChatWebPageAttachment.words(messages[asked].content)
+        guard said == words || said == waitWords else { return nil }
+        let latest = messages.last?.content ?? ""
+        let steps = messages[(asked + 1)...].filter { $0.role == "assistant" }.count
+        if steps == 0 || latest.contains("stale_snapshot") { return command(["action": "web_observe"]) }
+        if latest.contains("\"snapshotId\"") {
+            // The first tap waits, so the person can touch the page before it arrives.
+            let waited = messages[(asked + 1)...].contains { $0.content.contains("stale_snapshot") }
+            if said == waitWords && !waited { try await Task.sleep(nanoseconds: 8_000_000_000) }
+            return tap("Save locally", in: latest)
+        }
+        if latest.contains("\"navigated\"") { return command(["action": "web_read_page"]) }
+        if latest.contains("\"page\":\"page-") {
+            let saved = latest.range(of: "SAVED [^\"\\\\]*", options: .regularExpression).map { String(latest[$0]) } ?? "NOT SAVED"
+            return command(["action": "finish", "answer": "PAGE_ASK_DONE：" + saved, "sources": [1]])
+        }
+        return command(["action": "end_not_done", "reason": "fixture: unexpected page step"])
+    }
+
+    /// Taps the control with this label from a web_observe result.
+    private static func tap(_ label: String, in result: String) -> String {
+        guard let start = result.range(of: "<untrusted>\n"), let end = result.range(of: "\n</untrusted>"),
+              let object = try? JSONSerialization.jsonObject(with: Data(result[start.upperBound..<end.lowerBound].utf8)) as? [String: Any],
+              let snapshot = object["snapshotId"] as? String, let controls = object["controls"] as? [[String: Any]],
+              let ref = controls.first(where: { ($0["label"] as? String) == label })?["ref"] as? String else {
+            return command(["action": "end_not_done", "reason": "fixture: no control " + label])
+        }
+        return command(["action": "web_tap", "ref": ref, "snapshotId": snapshot])
     }
 
     private static func command(_ fields: [String: Any]) -> String {

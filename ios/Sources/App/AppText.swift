@@ -1224,6 +1224,23 @@ enum AppText: Equatable {
     case chatFollowUpCancelled
     case chatEditMessage
     case chatWithdrawMessage
+    case browserAskHint
+    case browserAskFromPage
+    case browserAskOpenChat
+    case browserAskContinuing(title: String)
+    case browserAskMenu
+    case browserAskSelection
+    case browserAskDropSelection
+    case browserAskPaused
+    case browserAskPausedCard
+    case browserAskPausedHint
+    case browserAskExpand
+    case browserAskWeb
+    case browserAskHandling
+    case browserAskContinue
+    case browserAskCollapse
+    case browserAskContinueLast
+    case browserAskHintContinue
 
     var key: String {
         switch self {
@@ -2448,6 +2465,23 @@ enum AppText: Equatable {
         case .chatFollowUpCancelled: return "chat.followUp.cancelled"
         case .chatEditMessage: return "chat.message.edit"
         case .chatWithdrawMessage: return "chat.message.withdraw"
+        case .browserAskHint: return "browser.ask.hint"
+        case .browserAskFromPage: return "browser.ask.fromPage"
+        case .browserAskOpenChat: return "browser.ask.openChat"
+        case .browserAskContinuing: return "browser.ask.continuing"
+        case .browserAskMenu: return "browser.ask.menu"
+        case .browserAskSelection: return "browser.ask.selection"
+        case .browserAskDropSelection: return "browser.ask.dropSelection"
+        case .browserAskPaused: return "browser.ask.paused"
+        case .browserAskPausedCard: return "browser.ask.pausedCard"
+        case .browserAskPausedHint: return "browser.ask.pausedHint"
+        case .browserAskExpand: return "browser.ask.expand"
+        case .browserAskWeb: return "browser.ask.web"
+        case .browserAskHandling: return "browser.ask.handling"
+        case .browserAskContinue: return "browser.ask.continue"
+        case .browserAskCollapse: return "browser.ask.collapse"
+        case .browserAskContinueLast: return "browser.ask.continueLast"
+        case .browserAskHintContinue: return "browser.ask.hintContinue"
         }
     }
 
@@ -2585,6 +2619,7 @@ enum AppText: Equatable {
         case .documentProtectedCells(let count): return [Int64(count)]
         case .mcpDiagnosticHTTP(let code): return [Int64(code)]
         case .mcpDiagnosticRPC(let code): return [Int64(code)]
+        case .browserAskContinuing(let title): return [title]
         default: return []
         }
     }
@@ -3813,6 +3848,23 @@ enum AppText: Equatable {
         case .chatFollowUpCancelled: return "已取消"
         case .chatEditMessage: return "編輯訊息"
         case .chatWithdrawMessage: return "收回訊息"
+        case .browserAskHint: return "問問渥屋助理，或讓它在這頁做點什麼…"
+        case .browserAskFromPage: return "從這一頁開始"
+        case .browserAskOpenChat: return "在聊天中打開"
+        case .browserAskContinuing: return "接著「%1$@」"
+        case .browserAskMenu: return "問渥屋助理"
+        case .browserAskSelection: return "選取的文字"
+        case .browserAskDropSelection: return "不帶選取的文字"
+        case .browserAskPaused: return "你在操作，渥屋助理已暫停"
+        case .browserAskPausedCard: return "已暫停"
+        case .browserAskPausedHint: return "好了點「繼續」，渥屋助理接著做。"
+        case .browserAskExpand: return "展開對話"
+        case .browserAskWeb: return "網頁"
+        case .browserAskHandling: return "頁面交給你了，處理好了點「處理好了」。"
+        case .browserAskContinue: return "繼續"
+        case .browserAskCollapse: return "收起"
+        case .browserAskContinueLast: return "接著上次聊"
+        case .browserAskHintContinue: return "接著說…"
         }
     }
 }

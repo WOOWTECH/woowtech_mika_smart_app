@@ -12,6 +12,9 @@ struct BrowserView: View {
     @ObservedObject var workspace: BrowserWorkspace
     /// The root's downloads list (BrowserDownloadPresentations).
     var openDownloads: () -> Void = {}
+    /// 問這一頁 (b6): set by the root view of the woowtechbot UI.
+    var askHost: BrowserPageAskHost? = nil
+    @StateObject private var pageAsk = BrowserPageAskState()
     @State private var showResearch = false
     @State private var showInteractions = false
     @State private var showSearchSettings = false
@@ -97,7 +100,7 @@ struct BrowserView: View {
                 Text(localizer.text(error)).font(.caption).foregroundStyle(.red).accessibilityIdentifier("browser.workspace.error")
             }
             // Q12: not on the start page; on a page until 問這一頁 (b6) takes its place.
-            if !isStartPage { HStack(spacing: 12) {
+            if !isStartPage && !pageAskActive { HStack(spacing: 12) {
                 Button(localizer.text(isStartPage ? .browserChromeResearch : .browserChromeResearchSite)) { addressFocused = false; showResearch = true }
                     .disabled(browser.current == nil || browser.isInteracting || workspace.isClearingWebsiteData)
                     .accessibilityIdentifier("browser.research")
@@ -130,9 +133,12 @@ struct BrowserView: View {
                             showInvalidStartInput = false; startQuery = ""; workspace.open(url)
                         })
                 }
+                if pageAskActive && !isStartPage { askOverlay }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if let host = pageAskHost { pageAskBar(host: host) }
+            if pageAskActive {
+                if !isStartPage, pageAsk.mode == .bar, browser.lendablePage != nil { askBar }
+            } else if let host = pageAskHost { pageAskBar(host: host) }
             if !isStartPage { pageToolbar }
         }
         .padding(.bottom, bottomPadding)
@@ -168,9 +174,18 @@ struct BrowserView: View {
             BrowserDialogView(dialog: dialog, browser: browser)
         }
         #endif
-        .onAppear { workspace.activateSelected(); browser.setPageHostVisible(pageHostVisible) }
+        .onAppear { workspace.activateSelected(); browser.setPageHostVisible(pageHostVisible); attachPageAsk() }
         .onDisappear { browser.setPageHostVisible(false) }
         .onChange(of: pageHostVisible) { _, visible in browser.setPageHostVisible(visible) }
+        // 問這一頁 (b6): the page it is asked on, and the task of that page's conversation.
+        .onChange(of: browser.loadedURL) { _, _ in pageAskChanged() }
+        .onChange(of: chat.webTask.map(ObjectIdentifier.init)) { _, _ in pageAskChanged() }
+        .onChange(of: localizer.language) { _, _ in attachPageAsk() }
+        .sheet(item: $pageAsk.consent) { prompt in
+            ModelConsentSheet(prompt: prompt, localizer: localizer,
+                              agree: { if let askHost { pageAsk.resolveConsent(agreed: true, browser: browser, workspace: workspace, chat: chat, host: askHost) } },
+                              decline: { pageAsk.consent = nil })
+        }
         .onChange(of: addressFocused) { _, focused in
             if !focused && editingAddress { endAddressEditing() }
         }
@@ -178,6 +193,8 @@ struct BrowserView: View {
             showResearch = false; showInteractions = false
             showMore = false; showInvalidStartInput = false; startQuery = ""; editingAddress = false
             browser.setPageHostVisible(pageHostVisible)
+            // A page closed (or another tab): 問這一頁 starts again; a task that had the page keeps it.
+            pageAsk.reset(); attachPageAsk()
         }
         .onChange(of: browser.interactionProposal?.id) { _, value in
             if value != nil && !showResearch { addressFocused = false; showInteractions = true }
@@ -247,12 +264,12 @@ struct BrowserView: View {
                 Button { browser.stopLoading() } label: { Image(systemName: "stop.fill").frame(width: 36, height: 40) }
                     .accessibilityLabel(localizer.text(.browserChromeStop))
                     .accessibilityIdentifier("browser.stop")
-                    .disabled(browser.isInteracting || workspace.isClearingWebsiteData)
+                    .disabled(browser.isInteracting || browser.isLent || workspace.isClearingWebsiteData)
             } else {
                 Button { browser.reloadPage() } label: { Image(systemName: "arrow.clockwise").frame(width: 36, height: 40) }
                     .accessibilityLabel(localizer.text(.browserChromeReload))
                     .accessibilityIdentifier("browser.reload")
-                    .disabled(browser.loadedURL == nil || browser.isInteracting || workspace.isClearingWebsiteData)
+                    .disabled(browser.loadedURL == nil || browser.isInteracting || browser.isLent || workspace.isClearingWebsiteData)
             }
         }
     }
@@ -297,7 +314,7 @@ struct BrowserView: View {
         .accessibilityValue(url?.absoluteString ?? "")
         .accessibilityHint(localizer.text(.browserChromeEditAddress))
         .accessibilityIdentifier("browser.addressPill")
-        .disabled(browser.isRunning || browser.isInteracting || workspace.isClearingWebsiteData)
+        .disabled(browser.isRunning || browser.isInteracting || browser.isLent || workspace.isClearingWebsiteData)
     }
 
     /// Play's AddressEditor: the full URL, all selected, with Go; 取消 folds it back.
@@ -346,6 +363,63 @@ struct BrowserView: View {
         guard var host = url.host, !host.isEmpty else { return url.absoluteString }
         if host.lowercased().hasPrefix("www.") { host.removeFirst(4) }
         return host
+    }
+
+    // MARK: 問這一頁 (b6)
+
+    /// The woowtechbot UI with 問這一頁 on (AppEditionFeatures.askThisPage); otherwise the browser is as before.
+    private var pageAskActive: Bool {
+        #if WOOWTECHBOT
+        return askHost != nil && BrowserPageAskState.isEnabled
+        #else
+        return false
+        #endif
+    }
+
+    @ViewBuilder private var askBar: some View {
+        #if WOOWTECHBOT
+        BrowserPageAskBar(ask: pageAsk, localizer: localizer, send: sendPageQuestion)
+        #endif
+    }
+
+    @ViewBuilder private var askOverlay: some View {
+        #if WOOWTECHBOT
+        let url = browser.webView.url
+        let mika = MikaVisualPalette(colorScheme)
+        BrowserPageAskOverlay(ask: pageAsk, chat: chat, site: url.map(Self.siteName) ?? browser.address,
+                              pageTitle: browser.webView.title ?? "", localizer: localizer,
+                              colors: ChatWebTaskColors(ink: mika.ink, secondaryInk: mika.secondaryInk, accent: mika.accent,
+                                                        fill: mika.assistant, background: mika.background),
+                              openChat: { askHost?.openChat() }, send: sendPageQuestion)
+        #endif
+    }
+
+    private func sendPageQuestion() {
+        guard let askHost else { return }
+        addressFocused = false
+        pageAsk.send(browser: browser, workspace: workspace, chat: chat, host: askHost)
+    }
+
+    /// The page's own touches and its selection menu reach 問這一頁; a new page starts it again.
+    private func attachPageAsk() {
+        guard pageAskActive, let view = browser.webView as? BrowserPageWebView else { return }
+        let ask = pageAsk
+        view.onTouch = { [weak workspace, weak browser] in
+            if let browser { workspace?.pageLoans.touched(browser) }
+        }
+        view.askSelection = (localizer.text(.browserAskMenu), { [weak view, weak ask] in
+            Task { @MainActor in
+                let text = await view?.readSelection()
+                ask?.askAbout(text)
+            }
+        })
+        if let askHost { pageAsk.onPage(browser.loadedURL, chat: chat, host: askHost) }
+    }
+
+    private func pageAskChanged() {
+        guard pageAskActive, let askHost else { return }
+        pageAsk.onPage(browser.loadedURL, chat: chat, host: askHost)
+        pageAsk.watch(chat.webTask, chat: chat)
     }
 
     private func pageAskBar(host: String) -> some View {
@@ -413,7 +487,8 @@ struct BrowserView: View {
                                action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: icon).frame(width: 36, height: 44) }
             .accessibilityLabel(label).accessibilityIdentifier(id)
-            .disabled(disabled || (!allowDuringWork && (browser.isRunning || browser.isInteracting))
+            // A page lent to a task asked on it (b6) is not navigated from here; home closes it and the task keeps it.
+            .disabled(disabled || (!allowDuringWork && (browser.isRunning || browser.isInteracting || browser.isLent))
                       || workspace.isClearingWebsiteData)
     }
 
