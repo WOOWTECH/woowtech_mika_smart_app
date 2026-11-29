@@ -304,4 +304,83 @@ final class ModelSetupProbeTests: XCTestCase {
         XCTAssertTrue(ModelProbeFailure.notFound.modelSide && ModelProbeFailure.server(500).modelSide && ModelProbeFailure.refused(400).modelSide)
         XCTAssertFalse(ModelProbeFailure.authentication.modelSide || ModelProbeFailure.timeout.modelSide)
     }
+
+    /// Android buildModel: only Messages and generateContent, which count thinking in their limit, get PROBE_MAX_TOKENS.
+    func testOnlyMessagesAndGenerateContentGetAReplyLimit() async throws {
+        XCTAssertNil(ModelSetupProbe.limited(ModelConfiguration(baseURL: Self.base, model: "m")).maxOutputTokens)
+        XCTAssertNil(ModelSetupProbe.limited(ModelConfiguration(baseURL: Self.base, model: "m", api: .responses)).maxOutputTokens)
+        for api in [ModelAPI.anthropicMessages, .geminiGenerateContent] {
+            let limited = ModelSetupProbe.limited(ModelConfiguration(baseURL: Self.base, model: "m", api: api))
+            XCTAssertEqual(limited.maxOutputTokens, ModelSetupProbe.replyLimit)
+            XCTAssertEqual(limited.api, api)
+        }
+        let account = ModelConfiguration(baseURL: Self.base, model: "m", account: ModelAccountRoute(kind: .chatGPT, providerID: UUID()),
+                                         api: .anthropicMessages)
+        XCTAssertNil(ModelSetupProbe.limited(account).maxOutputTokens, "an account always speaks Responses")
+        let client = FakeModels(["m": Self.pass])
+        let request = ModelSetupRequest(configuration: { ModelConfiguration(baseURL: Self.base, model: $0, api: .anthropicMessages) },
+                                        apiKey: Self.key, typed: "m", familyTokens: [], custom: false)
+        _ = try await ModelSetupProbe.run(request, client: client, lister: { [] }, accepts: Self.accepts)
+        XCTAssertEqual(client.calls.map(\.maxOutputTokens), [ModelSetupProbe.replyLimit])
+    }
+
+    private func draft(_ save: ModelSetupSave) -> ModelProviderDraft {
+        ModelProviderDraft(name: "Relay", baseURL: Self.base, sessionHeader: nil, keyRequired: true, hasNewKey: true,
+                           model: nil, tested: true, probe: save)
+    }
+
+    /// Android connect after testAndSave: the list just read, the model that passed (also the main model, after the
+    /// consent), no typed name for a listed one, and not "saved without a test".
+    func testASaveAfterTheProbeKeepsTheListAndMakesThePassedModelMain() throws {
+        let listed = Self.models("a", "b")
+        let save = ModelSetupSave(models: listed, main: "b", verified: ["b"], typed: nil,
+                                  rejected: [Self.rejected("a", .failed(.notFound))])
+        let empty = ModelProvidersDocument()
+        XCTAssertEqual(draft(save).mainModel, "b")
+        XCTAssertEqual(empty.consentRequirement(forAdding: draft(save)), .firstTime)
+        XCTAssertThrowsError(try empty.addingProvider(draft(save), consentedAt: nil), "no main model without the consent")
+        let added = try empty.addingProvider(draft(save), consentedAt: Date())
+        XCTAssertTrue(added.becameMain)
+        XCTAssertEqual(added.provider.models, listed)
+        XCTAssertEqual(added.provider.verifiedModels, ["b"])
+        XCTAssertEqual(added.provider.typedModels, [])
+        XCTAssertFalse(added.provider.savedUntested)
+        XCTAssertEqual(added.document.roles.main, ModelRef(providerID: added.provider.id, model: "b"))
+        XCTAssertEqual(try ModelProvidersDocument.decoded(from: added.document.encoded()), added.document)
+        // Saved again: the same provider gets the new list and keeps what passed before.
+        let again = try added.document.addingProvider(draft(ModelSetupSave(models: Self.models("c"), main: "c", verified: ["c"],
+                                                                           typed: nil, rejected: [])), consentedAt: nil)
+        XCTAssertTrue(again.updatedExisting)
+        XCTAssertEqual(again.provider.models?.map(\.id), ["c"])
+        XCTAssertEqual(again.provider.verifiedModels, ["b", "c"])
+        XCTAssertEqual(again.document.roles.main?.model, "b", "a main model already chosen stays")
+    }
+
+    func testASaveWhereNoModelPassedChoosesNoMainModel() throws {
+        let none = ModelSetupSave(models: Self.models("a"), main: nil, verified: [], typed: nil, rejected: [Self.rejected("a", .noToolCall)])
+        XCTAssertNil(draft(none).mainModel)
+        XCTAssertNil(ModelProvidersDocument().consentRequirement(forAdding: draft(none)), "nothing becomes main, so nothing to agree to yet")
+        let added = try ModelProvidersDocument().addingProvider(draft(none), consentedAt: nil)
+        XCTAssertFalse(added.becameMain)
+        XCTAssertNil(added.document.roles.main)
+        XCTAssertEqual(added.provider.models?.map(\.id), ["a"])
+        XCTAssertFalse(added.provider.savedUntested)
+        // A typed name that only answered in words: verified and typed, not the main model.
+        let words = ModelSetupSave(models: [], main: nil, verified: ["mine"], typed: "mine", rejected: [])
+        let typed = try ModelProvidersDocument().addingProvider(draft(words), consentedAt: nil)
+        XCTAssertNil(typed.document.roles.main)
+        XCTAssertEqual(typed.provider.models, [], "it lists none")
+        XCTAssertEqual(typed.provider.typedModels, ["mine"])
+        XCTAssertEqual(typed.provider.verifiedModels, ["mine"])
+        XCTAssertFalse(typed.provider.savedUntested)
+        // The single connection test's save is unchanged: the typed model, verified when tested.
+        let single = ModelProviderDraft(name: "Relay", baseURL: Self.base, sessionHeader: nil, keyRequired: true, hasNewKey: true,
+                                        model: "x", tested: true)
+        XCTAssertNil(single.probe)
+        XCTAssertEqual(single.mainModel, "x")
+        let untested = ModelProviderDraft(name: "Relay", baseURL: Self.base, sessionHeader: nil, keyRequired: true, hasNewKey: true,
+                                          model: "x", tested: false)
+        XCTAssertNil(untested.mainModel)
+        XCTAssertTrue(try ModelProvidersDocument().addingProvider(untested, consentedAt: nil).provider.savedUntested)
+    }
 }

@@ -1,8 +1,8 @@
 import Foundation
 
 /// What the add-provider form saves (Android AddForm with
-/// ProviderStore.connect). Phase 1 lists no models, so the model is the one
-/// the user typed.
+/// ProviderStore.connect): a typed model with the single connection test, or
+/// what "測試並儲存" listed and tried (ModelSetupProbe).
 public struct ModelProviderDraft: Equatable, Sendable {
     /// The preset's name, or the custom name (the host when left blank).
     public let name: String
@@ -21,13 +21,24 @@ public struct ModelProviderDraft: Equatable, Sendable {
     public let tested: Bool
     /// The interface: the preset's, or the one chosen under 「介面」 (Android AddForm.kind).
     public let kind: ModelProviderKind
+    /// What "測試並儲存" found (ModelSetupProbe): the list, the models that
+    /// answered, a typed one the list lacks, the one that passed. Nil for the
+    /// single connection test or a save without a test, which save `model`.
+    public let probe: ModelSetupSave?
 
     public init(name: String, baseURL: URL, sessionHeader: String?, keyRequired: Bool, hasNewKey: Bool,
-                model: String?, tested: Bool, kind: ModelProviderKind = .openAICompatible) {
+                model: String?, tested: Bool, kind: ModelProviderKind = .openAICompatible, probe: ModelSetupSave? = nil) {
         self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         self.baseURL = baseURL; self.sessionHeader = sessionHeader
         self.keyRequired = keyRequired; self.hasNewKey = hasNewKey; self.model = model; self.tested = tested
-        self.kind = kind
+        self.kind = kind; self.probe = probe
+    }
+
+    /// The model this save makes the main one while none is chosen: the one
+    /// that called the probe's tool, or a model that passed the connection test.
+    public var mainModel: String? {
+        if let probe { return probe.main }
+        return tested ? model : nil
     }
 }
 
@@ -70,7 +81,7 @@ extension ModelProvidersDocument {
     /// untested save (saveWithoutTest) never does: the model is chosen in the
     /// picker, which tests it first.
     public func additionBecomesMain(_ draft: ModelProviderDraft) -> Bool {
-        roles.main == nil && draft.model != nil && draft.tested
+        roles.main == nil && draft.mainModel != nil
     }
 
     /// The AI-sharing consent (App Review 5.1.2(i)) this save needs first; nil
@@ -101,9 +112,10 @@ extension ModelProvidersDocument {
     /// Android ProviderStore.connect: the same provider is updated (a typed
     /// key replaces its key, a blank one keeps it); otherwise a new provider is
     /// added. The typed model is remembered as typed (Android markTyped), and
-    /// as verified when it answered the test; a tested model becomes the main
-    /// model only while none is chosen, and then only with the user's consent
-    /// (`consentedAt`).
+    /// as verified when it answered the test; after "測試並儲存" the provider
+    /// keeps the list it read, the models that answered and a typed one the
+    /// list lacks. A tested model becomes the main model only while none is
+    /// chosen, and then only with the user's consent (`consentedAt`).
     public func addingProvider(_ draft: ModelProviderDraft, consentedAt: Date?,
                                newProviderID: UUID = UUID(), newAccount: UUID = UUID()) throws -> ModelProviderAddition {
         if let model = draft.model, !ModelProviderAddress.isModelName(model) { throw ModelProvidersError.invalidDocument }
@@ -121,7 +133,12 @@ extension ModelProvidersDocument {
             throw ModelProvidersError.missingKey
         }
         provider.sessionHeader = draft.sessionHeader
-        if let model = draft.model {
+        if let probe = draft.probe {
+            // Android connect after testAndSave: the list just read, the models that answered, a typed one it lacks.
+            provider.models = Array(probe.models.prefix(Self.maximumListedModels))
+            provider.verifiedModels.formUnion(probe.verified)
+            if let typed = probe.typed { provider.typedModels.insert(typed) }
+        } else if let model = draft.model {
             provider.typedModels.insert(model)
             if draft.tested { provider.verifiedModels.insert(model) }
         }
@@ -130,7 +147,7 @@ extension ModelProvidersDocument {
         if let index = next.providers.firstIndex(where: { $0.id == provider.id }) { next.providers[index] = provider }
         else { next.providers.append(provider) }
         let becameMain = additionBecomesMain(draft)
-        if becameMain, let model = draft.model {
+        if becameMain, let model = draft.mainModel {
             try next.adoptMain(ModelRef(providerID: provider.id, model: model), consentedAt: consentedAt)
         }
         try next.validate()

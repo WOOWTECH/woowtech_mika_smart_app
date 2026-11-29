@@ -185,14 +185,17 @@ public enum ModelSetupResult: Equatable, Sendable {
 /// whole reply consists of (MCPConversationRunner). So the test call offers
 /// get_time that way and passes only when the reply is that command (the App
 /// checks it with MCPConversationEntry.command(in:)): a pass means the model
-/// works with the format tasks use. No reply limit on chat/completions or
-/// Responses, as on Android: a reasoning model cut short would fail the test.
-/// Test calls are not metered.
+/// works with the format tasks use. As on Android, chat/completions and
+/// Responses get no reply limit (a reasoning model cut short would fail the
+/// test), and Messages and generateContent, which count thinking in theirs,
+/// get room for one tool call after it. Test calls are not metered.
 public enum ModelSetupProbe {
     /// Android PROBE_TIMEOUT_MS.
     public static let timeoutSeconds = 20
     /// Android PROBE_CANDIDATES: the first one tried and two more after it.
     public static let maximumCandidates = 3
+    /// Android PROBE_MAX_TOKENS, for the interfaces that need a reply limit.
+    public static let replyLimit = 1024
     /// The test tool's command, exactly as a passing reply holds it.
     public static let command = #"{"action":"call_tool","name":"get_time","arguments":{}}"#
 
@@ -207,6 +210,15 @@ public enum ModelSetupProbe {
         """),
         ModelMessage(role: "user", content: "What time is it? Use the get_time tool."),
     ]
+
+    /// Android buildModel's reply limit: only Messages (where one is required)
+    /// and generateContent get one.
+    static func limited(_ configuration: ModelConfiguration) -> ModelConfiguration {
+        switch configuration.api {
+        case .anthropicMessages, .geminiGenerateContent: return configuration.withMaxOutputTokens(replyLimit)
+        case .chatCompletions, .responses: return configuration
+        }
+    }
 
     /// Whether a command (the reply without its code fence) calls the test tool.
     public static func callsTestTool(_ command: String) -> Bool {
@@ -224,7 +236,7 @@ public enum ModelSetupProbe {
     public static func probe(configuration: ModelConfiguration, apiKey: String, client: any ChatModelClient,
                              accepts: @escaping @Sendable (String) -> Bool,
                              timeoutNanoseconds: UInt64 = UInt64(timeoutSeconds) * 1_000_000_000) async throws -> ModelProbeOutcome {
-        let messages = Self.messages
+        let messages = Self.messages, configuration = limited(configuration)
         do {
             let reply = try await ModelProbeDeadline.run(nanoseconds: timeoutNanoseconds) {
                 // Not usage: Android does not meter its test call either.
