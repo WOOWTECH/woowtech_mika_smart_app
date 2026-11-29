@@ -1,3 +1,4 @@
+import AssistantBrowser
 import AssistantPersistence
 import Foundation
 import UniformTypeIdentifiers
@@ -111,6 +112,11 @@ enum ChatAttachmentLines {
     /// The archive and sidebar title, like Android's AttachmentMessage.plain: the first
     /// message without its attachment lines, or the label when it was only attachments.
     static func title(of record: ArchivedConversation, localizer: AppLocalizer) -> String {
+        // A question asked on a browser page goes by its words, not the page's block (b6).
+        if record.customTitle == nil, let first = record.turns.first, first.attachments.isEmpty,
+           ChatWebPageAttachment.has(first.userText) {
+            return String(ChatWebPageAttachment.shownWords(first.userText).prefix(60))
+        }
         guard record.customTitle == nil, let first = record.turns.first, !first.attachments.isEmpty else {
             return record.title
         }

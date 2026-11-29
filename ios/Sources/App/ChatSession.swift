@@ -293,7 +293,8 @@ final class ChatSession: ObservableObject {
     }
     /// Android `ChatCopy.plainTitle`: a message as a title.
     static func botPlainTitle(_ text: String, attachments: [ChatAttachmentItem], localizer: AppLocalizer) -> String {
-        let words = ConversationQuote.parse(ChatAttachmentLines.displayText(text, items: attachments)).words
+        // A question asked on a browser page goes by its words, not the page's block (b6).
+        let words = ConversationQuote.parse(ChatAttachmentLines.displayText(ChatWebPageAttachment.shownWords(text), items: attachments)).words
         let line = words.components(separatedBy: .newlines).lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
         return line.isEmpty && !attachments.isEmpty ? ChatAttachmentLines.label(for: attachments, localizer: localizer) : line
     }
@@ -829,7 +830,8 @@ final class ChatSession: ObservableObject {
     /// quote and attachment lines.
     func plainText(of entry: ChatEntry) -> String {
         let text = entry.role == "assistant" ? assistantQuoteText(entry.content)
-            : ConversationQuote.parse(ChatAttachmentLines.displayText(entry.content, items: entry.attachments)).words
+            : ConversationQuote.parse(ChatAttachmentLines.displayText(ChatWebPageAttachment.shownWords(entry.content),
+                                                                      items: entry.attachments)).words
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -1996,15 +1998,100 @@ final class ChatSession: ObservableObject {
     }
 
     /// Runs the web task a reply asked for. Like Android there is no overall
-    /// time limit.
-    private func runWebTask(entry: ChatWebCommand, raw: String, conversation: [ModelMessage], request: String,
+    /// time limit. A question asked on a browser page has no entry and works on
+    /// the page the browser lent (`borrowed`, b6).
+    private func runWebTask(entry: ChatWebCommand?, raw: String, conversation: [ModelMessage], request: String,
                             client: any ChatModelClient, configuration: ModelConfiguration, key: String,
-                            environment: ChatWebTaskEnvironment, requestID id: UUID) async -> ChatWebTaskResult {
+                            environment: ChatWebTaskEnvironment, requestID id: UUID,
+                            borrowed: ChatWebTaskTab? = nil) async -> ChatWebTaskResult {
         deadline?.cancel(); deadline = nil
         replyPreview = nil
-        let task = ChatWebTaskSession(client: client, configuration: configuration, apiKey: key, environment: environment)
+        let task = ChatWebTaskSession(client: client, configuration: configuration, apiKey: key, environment: environment,
+                                      borrowed: borrowed)
         webTask = task
         return await task.run(conversation: conversation, entry: entry, entryRaw: raw, request: request)
+    }
+
+    // MARK: Questions asked on a browser page (b6)
+
+    /// Why a question asked on a browser page did not start.
+    enum PageAskRefusal: Equatable {
+        /// A reply runs or is not saved yet; only one request runs at a time here.
+        case busy
+        case noModel
+        /// The main model's provider was never agreed to (App Review 5.1.2(i)).
+        case needsConsent
+        /// No browser for web tasks, or this conversation changed or is not saved.
+        case unavailable
+    }
+
+    /// Android PageChat.send: the words (with the selected text) go out as one
+    /// message naming the page (ChatWebPageAttachment) in this conversation, and
+    /// the turn runs as a web task on that page, which the browser lends to it
+    /// (ChatWebTaskEnvironment.borrowPage). Nothing else is offered in this turn:
+    /// no MCP, skill or memory tool. The composer's own draft, quote and
+    /// attachments stay where they are. Nil when it started.
+    func askFromPage(_ page: ChatWebPageAttachment.Page, words: String) -> PageAskRefusal? {
+        guard !isSubmitting, !isAddingAttachments, replyPreview == nil, pendingArchiveSave == nil else { return .busy }
+        guard let savedSettings, hasStoredKey else { return .noModel }
+        guard !mainNeedsConsent else { return .needsConsent }
+        guard let environment = webTaskEnvironment?() else { return .unavailable }
+        if let archive, !entries.isEmpty,
+           !archive.state.conversations.contains(where: { $0.id.uuidString == conversationID }) { return .unavailable }
+        let key: String
+        do { key = try repository.key(for: savedSettings) } catch { hasStoredKey = false; return .noModel }
+        let prompt = ChatWebPageAttachment.compose(page, words: words)
+        // Language checks and memory follow the words typed (Android AttachedPage.words); a selection alone is the goal.
+        let utterance = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        let goal = utterance.isEmpty ? ChatWebPageAttachment.shownWords(prompt) : utterance
+        learning.cancelLearning()
+        let context = Self.withLocalTime(learning.contextMessages(for: goal))
+        guard let window = try? ChatContextWindow(history: Self.modelHistory(entries), context: context, prompt: prompt) else {
+            return .unavailable
+        }
+        learning.clearSkillNotes()
+        let learningGeneration = learning.generation
+        let configuration = savedSettings.configuration(conversation: conversationID)
+        let light: (configuration: ModelConfiguration, key: String)
+        if let lightSettings = try? repository.roleSettings(.light), let lightKey = try? repository.key(for: lightSettings) {
+            light = (lightSettings.configuration(conversation: conversationID), lightKey)
+        } else {
+            light = (configuration, key)
+        }
+        // As send(mcp:) starts a turn: the question shows at once and is saved with how the turn ends.
+        let archiveID = UUID(uuidString: conversationID)!
+        let id = UUID()
+        requestID = id
+        let userEntry = ChatEntry(role: "user", content: prompt)
+        entries.append(userEntry)
+        pendingTurn = PendingTurn(requestID: id, user: userEntry, archiveID: archiveID, destination: archiveDestination,
+                                  prior: archive?.state.conversations.first { $0.id == archiveID })
+        requestStartedAt = Date()
+        replyPreview = nil
+        isSubmitting = true
+        isMCPRun = false; mcpReached = false; mcpRequestCatalog = nil; mcpActivity = nil
+        mcpSteps = []; mcpStepOwners = [:]; mcpUnavailableServers = []; mcpOmitted = 0; mcpSentCount = 0
+        chatError = nil; chatNotice = nil
+        let client = client
+        let conversation = conversationID
+        request = Task { [weak self] in
+            guard let self else { return }
+            let result = await self.runWebTask(entry: nil, raw: "", conversation: window.messages, request: utterance,
+                                               client: client, configuration: configuration, key: key,
+                                               environment: environment, requestID: id,
+                                               borrowed: environment.borrowPage?(conversation, id))
+            guard self.requestID == id else { return }
+            let reply = ChatWebTaskTranscript.text(for: result, localizer: AppLocalizer(language: self.interfaceLanguage()))
+            guard !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                self.failTurn(id: id, reason: "模型回傳空白內容，請重試。")
+                return
+            }
+            self.completeTurn(id: id, assistant: ChatEntry(role: "assistant", content: reply))
+            // Skills are learned from it like any web task (Play's RunLearning); it is not organized into memory.
+            self.learnFromWebTask(result, goal: goal, generation: learningGeneration,
+                                  client: client, configuration: light.configuration, key: light.key)
+        }
+        return nil
     }
 
     /// The scene changed: a web task pauses in the background and goes on

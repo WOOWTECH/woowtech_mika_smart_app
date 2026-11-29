@@ -8,6 +8,9 @@ import Foundation
     public private(set) var isPaused = false
     /// Changes on every pause; a step that saw it change is done again.
     public private(set) var mark = 0
+    /// The person touched the page the task borrowed (Android TaskGate.onUserOnPage): the next step waits until they tap
+    /// 繼續. A step under way is not done again.
+    public private(set) var isHeldForUser = false
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     public init() {}
 
@@ -19,16 +22,27 @@ import Foundation
     public func resume() {
         guard isPaused else { return }
         isPaused = false
-        releaseWaiters()
+        if !isHeldForUser { releaseWaiters() }
     }
+
+    public func holdForUser() { isHeldForUser = true }
+
+    /// 繼續.
+    public func releaseUser() {
+        guard isHeldForUser else { return }
+        isHeldForUser = false
+        if !isPaused { releaseWaiters() }
+    }
+
+    private var waits: Bool { isPaused || isHeldForUser }
 
     /// Returns at once when not paused; cancellation also ends the wait.
     public func waitWhilePaused() async {
-        while isPaused && !Task.isCancelled {
+        while waits && !Task.isCancelled {
             let id = UUID()
             await withTaskCancellationHandler {
                 await withCheckedContinuation { continuation in
-                    if isPaused && !Task.isCancelled { waiters[id] = continuation } else { continuation.resume() }
+                    if waits && !Task.isCancelled { waiters[id] = continuation } else { continuation.resume() }
                 }
             } onCancel: {
                 Task { @MainActor [weak self] in self?.waiters.removeValue(forKey: id)?.resume() }
@@ -78,11 +92,17 @@ public enum ChatWebTaskPrompts {
         """
     }
 
+    /// The tab of a task asked on a browser page (b6): the page itself, lent by the browser.
+    static let borrowedPageNote = """
+    The task tab is the page the user is looking at in the app's browser (the page named at the start of their message), with their sign-ins and anything they already filled in. Read it with web_read_page without a url; do not open its address again, which would reload it and lose what they entered. The user sees the page while you work; when they touch it, the task waits until they tap Continue.
+    """
+
     /// The web task's own instructions, then Play's identity line and safety
     /// rules (AISafetyRules), like every other model request.
-    public static func taskInstructions(searchTemplate: String) -> String {
+    public static func taskInstructions(searchTemplate: String, borrowedPage: Bool = false) -> String {
+        let tab = borrowedPage ? borrowedPageNote : "The task tab is shown to the user in a small preview."
         return AISafetyRules.appended(to: """
-        You are carrying out the user's request in the app's built-in browser. The task tab is shown to the user in a small preview. Return exactly ONE JSON object per reply, with no Markdown fences or other text. Commands:
+        You are carrying out the user's request in the app's built-in browser. \(tab) Return exactly ONE JSON object per reply, with no Markdown fences or other text. Commands:
         {"action":"web_navigate","url":"https://…"} opens an https page.
         {"action":"web_read_page"} reads the current page's text: the whole page, not only what is on screen. Optional keys: "url" opens that page first; "offset" continues a long page from nextOffset; "maxChars" (1000-30000, default 12000).
         {"action":"web_open_link","linkID":3} opens a link from the latest page read and reads it.
@@ -141,8 +161,10 @@ public enum ChatWebTaskPrompts {
         public var fixtureOrigin: URL?
         public var maximumContextCharacters = 120_000
         public var outputTokens = 4096
-        public init(searchTemplate: String, fixtureOrigin: URL? = nil) {
-            self.searchTemplate = searchTemplate; self.fixtureOrigin = fixtureOrigin
+        /// The task works on the page the person asked on (b6), lent by the browser.
+        public var borrowedPage = false
+        public init(searchTemplate: String, fixtureOrigin: URL? = nil, borrowedPage: Bool = false) {
+            self.searchTemplate = searchTemplate; self.fixtureOrigin = fixtureOrigin; self.borrowedPage = borrowedPage
         }
     }
 
@@ -224,14 +246,16 @@ public enum ChatWebTaskPrompts {
     /// `conversation` is the chat's own model input (history, references and
     /// the user's message); `entryRaw` is the reply that started the task.
     /// `request` is the user's own words, which the answer's language follows
-    /// (the conversation's last user message when nil).
-    public func run(conversation: [ModelMessage], entry: ChatWebCommand, entryRaw: String,
+    /// (the conversation's last user message when nil). A task asked on a
+    /// browser page has no entry: the model picks its first command (b6).
+    public func run(conversation: [ModelMessage], entry: ChatWebCommand?, entryRaw: String,
                     request: String? = nil) async -> ChatWebTaskResult {
         // Text only: photos the chat reply already saw are not sent on every step.
-        let base = [ModelMessage(role: "system", content: ChatWebTaskPrompts.taskInstructions(searchTemplate: settings.searchTemplate))]
+        let base = [ModelMessage(role: "system", content: ChatWebTaskPrompts.taskInstructions(
+            searchTemplate: settings.searchTemplate, borrowedPage: settings.borrowedPage))]
             + conversation.filter { $0.role != "system" }.map { ModelMessage(role: $0.role, content: $0.content) }
         let request = request ?? conversation.last(where: { $0.role == "user" })?.content ?? ""
-        var next: (command: ChatWebCommand, raw: String)? = (entry, entryRaw)
+        var next: (command: ChatWebCommand, raw: String)? = entry.map { ($0, entryRaw) }
         var invalidInARow = 0, invalidTotal = 0
         var languageNudged = false
         do {
@@ -492,6 +516,14 @@ public enum ChatWebTaskPrompts {
             return failed(kind, nil, site: site, code: "unknown_ref")
         }
         guard control.enabled else { return failed(kind, nil, site: site, code: "control_disabled") }
+        // The person touched the borrowed page (b6): nothing is tapped, typed or chosen until they tap 繼續, and then
+        // not on the controls read before, which they may have changed (Android TaskGate.pass). No OK is used up.
+        if pause.isHeldForUser {
+            await pause.waitWhilePaused()
+            try Task.checkCancellation()
+            latestControls = nil
+            return failed(kind, nil, site: site, code: "stale_snapshot")
+        }
         // A tap is judged by the control's label; Enter submits the field's form.
         let spending: ChatWebSpending.Action?
         switch action {
@@ -532,6 +564,9 @@ public enum ChatWebTaskPrompts {
         case .allow:
             if case .type(_, _, false) = action {} else { consent.noteOtherAction() }
         }
+        // Touched while the money rule ran: wait for 繼續 before the action.
+        await pause.waitWhilePaused()
+        try Task.checkCancellation()
         onActivity?(.acting(site: site))
         latestControls = nil
         let result: ChatWebActResult

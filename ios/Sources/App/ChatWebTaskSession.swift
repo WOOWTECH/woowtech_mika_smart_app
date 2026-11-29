@@ -20,6 +20,9 @@ struct ChatWebTaskEnvironment {
     var skipsPacing = false
     /// The browser's downloads, for a page the person took over.
     var downloads: BrowserDownloadManager?
+    /// The page a question was asked on (b6): the browser lends it to task `run`
+    /// of `conversation` while it still shows it (BrowserWorkspace.borrowPage).
+    var borrowPage: ((_ conversation: String, _ run: UUID) -> ChatWebTaskTab?)?
 }
 
 /// One running web task from chat: the tab, the runner, and what the task
@@ -56,14 +59,23 @@ struct ChatWebTaskEnvironment {
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     #endif
 
+    /// The person touched the page the browser lent (b6): the task waits for 繼續.
+    @Published private(set) var isHeldForUser = false
+    /// The page is the browser's, lent and still shown there (b6): the chat does
+    /// not show it in its small view until the task keeps it.
+    @Published private(set) var showsInBrowser = false
+
+    /// `borrowed` is the browser page a question was asked on (b6); without it
+    /// the task opens pages in a tab of its own.
     init(client: any ChatModelClient, configuration: ModelConfiguration, apiKey: String,
-         environment: ChatWebTaskEnvironment) {
-        tab = ChatWebTaskTab(dataStore: environment.dataStore, fixtureOrigin: environment.fixtureOrigin)
+         environment: ChatWebTaskEnvironment, borrowed: ChatWebTaskTab? = nil) {
+        tab = borrowed ?? ChatWebTaskTab(dataStore: environment.dataStore, fixtureOrigin: environment.fixtureOrigin)
         tab.onSignInObserved = environment.onSignInObserved
         tab.downloads = environment.downloads
         let skips = environment.skipsPacing
         runner = ChatWebTaskRunner(client: client, executor: tab, configuration: configuration, apiKey: apiKey,
-                                   settings: .init(searchTemplate: environment.searchTemplate, fixtureOrigin: environment.fixtureOrigin),
+                                   settings: .init(searchTemplate: environment.searchTemplate, fixtureOrigin: environment.fixtureOrigin,
+                                                   borrowedPage: borrowed != nil),
                                    pause: pause,
                                    sleep: { seconds in
                                        guard !skips else { return }
@@ -74,6 +86,40 @@ struct ChatWebTaskEnvironment {
         runner.confirm = { [weak self] request in await self?.askConsent(request) ?? false }
         runner.handOver = { [weak self] request in await self?.waitForHandover(request) ?? .noAnswer }
         runner.ask = { [weak self] prompt, options in await self?.waitForAnswer(prompt, options) ?? nil }
+        if borrowed != nil {
+            showsInBrowser = tab.ownership == .lent
+            tab.onOwnershipChange = { [weak self] in
+                guard let self else { return }
+                self.showsInBrowser = self.tab.ownership == .lent
+                if self.tab.ownership != .lent { self.resumeFromUser() }
+            }
+            tab.onTouched = { [weak self] in self?.holdForUser() }
+        }
+    }
+
+    /// Android TaskGate.onUserOnPage: the person touched the lent page, so the
+    /// task stops before its next step on it and the page is theirs (their own
+    /// forms may load) until they tap 繼續. A page they took over is theirs already.
+    func holdForUser() {
+        guard phase != .finished, tab.ownership == .lent, !isUserControlled, !isHeldForUser else { return }
+        isHeldForUser = true; tab.userControlled = true
+        pause.holdForUser()
+    }
+
+    /// 繼續.
+    func resumeFromUser() {
+        guard isHeldForUser else { return }
+        isHeldForUser = false
+        if !isUserControlled { tab.userControlled = false }
+        pause.releaseUser()
+    }
+
+    /// Where the task is, for the browser page it works on (b6).
+    var pageState: BrowserPageTaskState {
+        if phase == .finished { return .finished }
+        if isHeldForUser { return .pausedForUser }
+        if waitsForUser { return .waitingForYou }
+        return phase == .paused ? .held : .running
     }
 
     /// Like Android: the page waits 15 minutes for the user (Takeover.kt).
@@ -115,14 +161,15 @@ struct ChatWebTaskEnvironment {
     func takeOver() {
         guard pendingHandover != nil else { return }
         isUserControlled = true; tab.userControlled = true
-        showsPreview = true; isExpanded = true
+        // A page lent by the browser is in front of the person there already (Android WebStack.showForTakeover).
+        if !showsInBrowser { showsPreview = true; isExpanded = true }
     }
 
     /// 處理好了, 我自己做完了 or 跳過.
     func endHandover(_ outcome: ChatWebHandover.Outcome) {
         let continuation = handoverContinuation
         handoverContinuation = nil; waitToken = nil; pendingHandover = nil
-        isUserControlled = false; tab.userControlled = false
+        isUserControlled = false; tab.userControlled = isHeldForUser
         if outcome != .noAnswer { isExpanded = false }
         continuation?.resume(returning: outcome)
     }
@@ -165,8 +212,9 @@ struct ChatWebTaskEnvironment {
     }
 
     /// Runs to the end. Stopping ends only this task's own work, so the chat
-    /// can still write the stopped round into the conversation.
-    func run(conversation: [ModelMessage], entry: ChatWebCommand, entryRaw: String, request: String) async -> ChatWebTaskResult {
+    /// can still write the stopped round into the conversation. A task asked on
+    /// a browser page has no entry command (b6).
+    func run(conversation: [ModelMessage], entry: ChatWebCommand?, entryRaw: String, request: String) async -> ChatWebTaskResult {
         let task = Task { @MainActor [runner] in
             await runner.run(conversation: conversation, entry: entry, entryRaw: entryRaw, request: request)
         }
@@ -201,8 +249,11 @@ struct ChatWebTaskEnvironment {
 
     private func finish() {
         phase = .finished
-        pause.resume()
+        isHeldForUser = false
+        pause.resume(); pause.releaseUser()
         endBackgroundTime()
+        // The browser's page goes back at once, as the task left it (b6).
+        tab.returnPage()
     }
 
     /// Asks iOS for a little time so the step under way can end cleanly.

@@ -61,6 +61,17 @@ public enum ChatWebTaskPolicy {
         return .allow(url)
     }
 
+    /// A page the person is looking at may be lent to a task asked on it (b6)
+    /// when the task could have opened it itself: a public HTTPS page, sign-in
+    /// pages included; never a local or private-network page, an address with
+    /// credentials or an account action such as logging out.
+    public static func lendable(_ url: URL, fixtureOrigin: URL? = nil) -> Bool {
+        switch evaluate(url, fixtureOrigin: fixtureOrigin) {
+        case .allow, .signIn: return true
+        case .block: return false
+        }
+    }
+
     /// The address to keep or show: no fragment or user information, and no
     /// query at all when it carries something that looks like a secret.
     public static func displayURL(_ url: URL) -> URL {
