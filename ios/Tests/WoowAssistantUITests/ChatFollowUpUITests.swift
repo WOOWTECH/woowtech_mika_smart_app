@@ -55,6 +55,9 @@ final class ChatFollowUpUITests: XCTestCase {
                                "-UITestMode", "-UITestNamespace", namespace, "-UITestTranscriptFixture", "-UITestResetStorage"]
         app.launchEnvironment = [:]
         app.launch()
+        // Like Android, the Bot app opens on its inbox; 返回對話 shows the chat.
+        let back = app.buttons["bot.history.back"].firstMatch
+        if back.waitForExistence(timeout: 20) { back.tap() }
         XCTAssertTrue(chatDraftControl(in: app).waitForExistence(timeout: 20))
     }
 
