@@ -165,8 +165,8 @@ android {
             dimension = "brand"
             // Play edition lives beside the direct-download app instead of replacing its data or signature.
             applicationId = "io.woowtech.assistant"
-            versionCode = 7
-            versionName = "${defaultConfig.versionName}-play.7"
+            versionCode = 8
+            versionName = "${defaultConfig.versionName}-play.8"
             buildConfigField("boolean", "BETA", "false")
             buildConfigField("boolean", "PLAY_EDITION", "true")
             // woowtechbot, with this edition's own Firebase client from WOOWTECHBOT_FIREBASE_PROPERTIES when it is supplied
@@ -189,8 +189,8 @@ android {
         create("apporoplay") {
             dimension = "brand"
             applicationId = "com.apporo.assistant.play"
-            versionCode = 3
-            versionName = "${defaultConfig.versionName}-play.3"
+            versionCode = 4
+            versionName = "${defaultConfig.versionName}-play.4"
             buildConfigField("boolean", "BETA", "false")
             buildConfigField("boolean", "PLAY_EDITION", "true")
             // woowtechbot, with this edition's own Firebase client from APPORO_PLAY_FIREBASE_PROPERTIES when it is supplied
