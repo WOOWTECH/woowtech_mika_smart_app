@@ -1219,6 +1219,29 @@ enum AppText: Equatable {
     case mcpDiagnosticOther
     case mcpDiagnosticOutcomeUnknown
     case mcpResultsTransient
+    case modelReasoningTitle(value: String)
+    case modelReasoningNote
+    case modelReasoningUnknown
+    case modelReasoningUnavailable
+    case modelReasoningInherit
+    case modelReasoningDefault
+    case modelReasoningNone
+    case modelReasoningMinimal
+    case modelReasoningLow
+    case modelReasoningMedium
+    case modelReasoningHigh
+    case modelReasoningXhigh
+    case modelReasoningMax
+    case modelContextTitle
+    case modelContextNote
+    case modelContextWindow
+    case modelContextTrigger
+    case modelContextAuto(tokens: Int)
+    case modelContextInteger
+    case modelContextRange(low: Int, high: Int)
+    case modelContextEffective(window: Int, trigger: Int)
+    case modelContextSaveFailed
+    case commonReset
 
     var key: String {
         switch self {
@@ -2438,6 +2461,29 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "mcp.diagnostic.other"
         case .mcpDiagnosticOutcomeUnknown: return "mcp.diagnostic.outcomeUnknown"
         case .mcpResultsTransient: return "mcp.results.transient"
+        case .modelReasoningTitle: return "model.reasoning.title"
+        case .modelReasoningNote: return "model.reasoning.note"
+        case .modelReasoningUnknown: return "model.reasoning.unknown"
+        case .modelReasoningUnavailable: return "model.reasoning.unavailable"
+        case .modelReasoningInherit: return "model.reasoning.inherit"
+        case .modelReasoningDefault: return "model.reasoning.default"
+        case .modelReasoningNone: return "model.reasoning.none"
+        case .modelReasoningMinimal: return "model.reasoning.minimal"
+        case .modelReasoningLow: return "model.reasoning.low"
+        case .modelReasoningMedium: return "model.reasoning.medium"
+        case .modelReasoningHigh: return "model.reasoning.high"
+        case .modelReasoningXhigh: return "model.reasoning.xhigh"
+        case .modelReasoningMax: return "model.reasoning.max"
+        case .modelContextTitle: return "model.context.title"
+        case .modelContextNote: return "model.context.note"
+        case .modelContextWindow: return "model.context.window"
+        case .modelContextTrigger: return "model.context.trigger"
+        case .modelContextAuto: return "model.context.auto"
+        case .modelContextInteger: return "model.context.integer"
+        case .modelContextRange: return "model.context.range"
+        case .modelContextEffective: return "model.context.effective"
+        case .modelContextSaveFailed: return "model.context.saveFailed"
+        case .commonReset: return "common.reset"
         }
     }
 
@@ -2575,6 +2621,10 @@ enum AppText: Equatable {
         case .documentProtectedCells(let count): return [Int64(count)]
         case .mcpDiagnosticHTTP(let code): return [Int64(code)]
         case .mcpDiagnosticRPC(let code): return [Int64(code)]
+        case .modelReasoningTitle(let value): return [value]
+        case .modelContextAuto(let tokens): return [Int64(tokens)]
+        case .modelContextRange(let low, let high): return [Int64(low), Int64(high)]
+        case .modelContextEffective(let window, let trigger): return [Int64(window), Int64(trigger)]
         default: return []
         }
     }
@@ -3798,6 +3848,29 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "MCP 呼叫異常"
         case .mcpDiagnosticOutcomeUnknown: return "是否已套用變更未知。若操作會修改資料，請勿重送；請先以唯讀操作確認。"
         case .mcpResultsTransient: return "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。"
+        case .modelReasoningTitle: return "思考強度 · %1$@"
+        case .modelReasoningNote: return "提高強度可能有助於複雜任務，也可能增加等待時間和用量。「預設」由服務商決定。"
+        case .modelReasoningUnknown: return "服務商未說明可用檔位。不支援的選擇可能導致任務失敗，遇到這種情況請改回「預設」。"
+        case .modelReasoningUnavailable: return "服務商已不再列出儲存的檔位，請改回「預設」或選擇其他檔位。"
+        case .modelReasoningInherit: return "思考強度也跟隨主模型。要單獨設定，請為此用途選擇具體模型。"
+        case .modelReasoningDefault: return "預設"
+        case .modelReasoningNone: return "不思考"
+        case .modelReasoningMinimal: return "極低"
+        case .modelReasoningLow: return "低"
+        case .modelReasoningMedium: return "中"
+        case .modelReasoningHigh: return "高"
+        case .modelReasoningXhigh: return "很高"
+        case .modelReasoningMax: return "最高"
+        case .modelContextTitle: return "上下文與壓縮"
+        case .modelContextNote: return "留空使用自動值。同一服務商的同一模型在各用途中共用這份設定，下次任務生效。"
+        case .modelContextWindow: return "上下文視窗（token）"
+        case .modelContextTrigger: return "壓縮觸發點（token）"
+        case .modelContextAuto: return "自動 · %1$lld"
+        case .modelContextInteger: return "請輸入正整數。"
+        case .modelContextRange: return "可填 %1$lld–%2$lld 個 token"
+        case .modelContextEffective: return "生效視窗 %1$lld · 觸發點 %2$lld 個 token"
+        case .modelContextSaveFailed: return "未能儲存設定，請重新開啟模型再試。"
+        case .commonReset: return "重置"
         }
     }
 }

@@ -455,6 +455,9 @@ final class ChatSession: ObservableObject {
     /// The servers this request connected, while it runs.
     private var mcpRequestCatalog: MCPChatCatalog?
     private var mcpSentCount = 0
+    /// b10: the last compression of this conversation's history (Android
+    /// ContextCompressor's view); the next requests append to it.
+    private var contextCompaction: (conversationID: String, value: ChatContextCompaction)?
 
     #if DEBUG
     #endif
@@ -1150,16 +1153,22 @@ final class ChatSession: ObservableObject {
             chatError = (learning.error ?? "無法讀取學習資料，請重新讀取後再試。") + "草稿已保留。"
             return
         }
+        // b10 上下文與壓縮: the main model's own lines, and Android's compression of older turns.
         let window: ChatContextWindow
         do {
+            let overhead = contextOverheadTokens(mcpInstructions: mcpRequestCatalog?.instructions, attachments: attachmentsAtStart,
+                                                 promptBytes: prompt.utf8.count, contextBytes: context.reduce(0) { $0 + $1.content.utf8.count })
             window = try ChatContextWindow(
                 history: Self.modelHistory(entries),
-                context: context, prompt: prompt)
+                context: context, prompt: prompt,
+                budget: ChatContextBudget(limits: mainContextLimits(), overheadTokens: overhead),
+                previous: contextCompaction?.conversationID == conversationID ? contextCompaction?.value : nil)
         } catch {
             chatError = ((error as? ChatContextWindowError)?.errorDescription ?? "無法準備本次對話。")
                 + "草稿已保留。"
             return
         }
+        contextCompaction = window.compaction.map { (conversationID, $0) }
         let messages = window.messages
         learning.clearSkillNotes()
         let learningGeneration = learning.generation

@@ -14,8 +14,9 @@ errors and any later re-selection. It must not treat the data as authorization.
 - `ModelMessage(userText:attachment:)` is transient and refuses generic Codable
   encoding, to avoid accidentally placing bytes in an archive. The request
   serializer accepts at most one attachment, only on the final user message;
-  it rejects replay in history. Attachment requests have at most 32 messages
-  and at most 8 MiB of actual encoded JSON. Plain text requests keep their
+  it rejects replay in history. Attachment requests have at most 8 MiB of
+  actual encoded JSON (since 2026-11-29 no message count limit: the chat's
+  history follows the model's own budget). Plain text requests keep their
   existing shape and limits.
 - Images require a host declaration of `.supported` for the exact configured
   service and model. `.unknown` is the default and both unknown and unsupported

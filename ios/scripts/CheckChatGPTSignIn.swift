@@ -924,7 +924,8 @@ struct DERReader {
         let listed = ChatGPTSignIn.listedModels(Data(table.utf8)) ?? []
         try check(listed.map(\.id) == ["gpt-5.1", "gpt-5.1-mini"], "listed models keep the server's order, drop hidden and duplicates")
         try check(listed.first == ChatGPTListedModel(id: "gpt-5.1", displayName: "GPT-5.1", vision: true, contextTokens: 272000,
-                                                     reasoningEfforts: ["low", "medium", "high"]), "the slug, label, image input, context and efforts")
+                                                     reasoningEfforts: ["low", "medium", "high"], reasoning: true),
+                  "the slug, label, image input, context and efforts")
         try check(listed.last?.vision == false && listed.last?.contextTokens == nil && listed.last?.reasoningEfforts == ["low", "high"],
                   "text only, no context given, efforts listed once")
         try check(ChatGPTSignIn.listedModels(Data(#"{"data":[{"id":"x"}]}"#.utf8)) == [ChatGPTListedModel(id: "x", displayName: "", vision: nil,

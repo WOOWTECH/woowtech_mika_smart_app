@@ -6,19 +6,23 @@ import Foundation
 enum OpenAIChatRequest {
     static let maximumAttachmentRequestBytes = 8 * 1024 * 1024
 
+    /// `reasoningEffort`: the role's thinking level (Android OpenAiCompatModel's
+    /// `reasoning_effort`); nil sends none and the provider's default applies.
     static func body(model: String, messages: [ModelMessage], stream: Bool,
-                     maxOutputTokens: Int?, vision: ModelVisionCapability, includeUsage: Bool = false) throws -> Data {
+                     maxOutputTokens: Int?, vision: ModelVisionCapability, includeUsage: Bool = false,
+                     reasoningEffort: String? = nil) throws -> Data {
         let attached = messages.filter { !$0.attachments.isEmpty }
         guard attached.count <= 1 else { throw ModelAttachmentError.multipleAttachments }
         if let message = attached.first {
             // Only this turn's prompt carries attachments. Tool loops append their own
             // assistant and result messages after it; the host never re-attaches files
-            // to earlier turns, which are rebuilt from archived text alone.
+            // to earlier turns, which are rebuilt from archived text alone. No message
+            // count limit: the chat's history follows the model's own budget (owner,
+            // 11/29), and the byte budget below bounds the request.
             guard message.role == "user" else { throw ModelAttachmentError.attachmentNotCurrentUserMessage }
             guard message.attachments.count <= ModelAttachment.maximumPerMessage else {
                 throw ModelAttachmentError.multipleAttachments
             }
-            guard messages.count <= 32 else { throw ModelAttachmentError.requestTooLarge }
             if message.attachments.contains(where: \.isImage) {
                 switch vision {
                 case .unknown: throw ModelAttachmentError.visionUnknown
@@ -38,7 +42,8 @@ enum OpenAIChatRequest {
         }
         let data = try JSONEncoder().encode(Body(model: model, messages: messages.map(WireMessage.init),
                                                   stream: stream, max_tokens: maxOutputTokens,
-                                                  stream_options: stream && includeUsage ? StreamOptions(include_usage: true) : nil))
+                                                  stream_options: stream && includeUsage ? StreamOptions(include_usage: true) : nil,
+                                                  reasoning_effort: reasoningEffort))
         if !attached.isEmpty && data.count > maximumAttachmentRequestBytes {
             throw ModelAttachmentError.requestTooLarge
         }
@@ -53,6 +58,8 @@ enum OpenAIChatRequest {
         let max_tokens: Int?
         /// Nil is not encoded at all.
         let stream_options: StreamOptions?
+        /// Nil is not encoded: the provider decides how much the model thinks.
+        let reasoning_effort: String?
     }
     private struct StreamOptions: Encodable { let include_usage: Bool }
     private struct WireMessage: Encodable {

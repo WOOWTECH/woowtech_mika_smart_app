@@ -128,9 +128,9 @@ private struct LegacyBody: Encodable { let model: String; let messages: [LegacyM
             _ = try OpenAIChatRequest.body(model: "m", messages: [.init(userText: "a", attachments: [text, picture])],
                                            stream: false, maxOutputTokens: 1, vision: .unknown)
         }
-        try fails(.requestTooLarge, "message count bound") {
-            _ = try OpenAIChatRequest.body(model: "m", messages: Array(repeating: .init(role: "user", content: ""), count: 32) + [.init(userText: "a", attachment: text)], stream: false, maxOutputTokens: 1, vision: .unknown)
-        }
+        // No message count bound: the chat's history follows the model's own budget (owner, 11/29).
+        let long = try object(OpenAIChatRequest.body(model: "m", messages: Array(repeating: .init(role: "user", content: ""), count: 64) + [.init(userText: "a", attachment: text)], stream: false, maxOutputTokens: 1, vision: .unknown))
+        try check((long["messages"] as? [Any])?.count == 65, "a long history still carries the attachment")
         try fails(.requestTooLarge, "raw request budget") {
             _ = try OpenAIChatRequest.body(model: "m", messages: [.init(userText: String(repeating: "x", count: OpenAIChatRequest.maximumAttachmentRequestBytes), attachment: text)], stream: false, maxOutputTokens: 1, vision: .unknown)
         }

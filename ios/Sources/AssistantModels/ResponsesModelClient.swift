@@ -277,14 +277,15 @@ enum ResponsesRequest {
     static let maximumAttachmentRequestBytes = OpenAIChatRequest.maximumAttachmentRequestBytes
 
     /// Attachments follow OpenAIChatRequest's rules: only this turn's prompt carries them, at
-    /// most nine, and an image only for a model known to see images.
-    static func body(model: String, messages: [ModelMessage], vision: ModelVisionCapability) throws -> Data {
+    /// most nine, and an image only for a model known to see images. `reasoningEffort` is the
+    /// role's thinking level (Play ResponsesModel's `reasoning.effort`); nil sends none.
+    static func body(model: String, messages: [ModelMessage], vision: ModelVisionCapability,
+                     reasoningEffort: String? = nil) throws -> Data {
         let attached = messages.filter { !$0.attachments.isEmpty }
         guard attached.count <= 1 else { throw ModelAttachmentError.multipleAttachments }
         if let message = attached.first {
             guard message.role == "user" else { throw ModelAttachmentError.attachmentNotCurrentUserMessage }
             guard message.attachments.count <= ModelAttachment.maximumPerMessage else { throw ModelAttachmentError.multipleAttachments }
-            guard messages.count <= 32 else { throw ModelAttachmentError.requestTooLarge }
             if message.attachments.contains(where: \.isImage) {
                 switch vision {
                 case .unknown: throw ModelAttachmentError.visionUnknown
@@ -333,6 +334,7 @@ enum ResponsesRequest {
         }
         var body: [String: Any] = ["model": model, "input": input, "store": false, "stream": true]
         if !instructions.isEmpty { body["instructions"] = instructions.joined(separator: "\n\n") }
+        if let reasoningEffort { body["reasoning"] = ["effort": reasoningEffort] }
         let data = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes])
         if !attached.isEmpty && data.count > maximumAttachmentRequestBytes { throw ModelAttachmentError.requestTooLarge }
         return data
