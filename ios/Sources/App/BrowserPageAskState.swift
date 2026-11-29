@@ -20,9 +20,6 @@ struct BrowserPageAskHost {
 /// the page's block (ChatWebPageAttachment) and lends the page to its task
 /// (BrowserPageLoans). Main actor only.
 @MainActor final class BrowserPageAskState: ObservableObject {
-    /// 問這一頁 in this edition: on in the Bot app, off in the App Store app until its privacy policy says so.
-    static var isEnabled: Bool { true }
-
     struct Picked: Equatable {
         let id: String
         let title: String

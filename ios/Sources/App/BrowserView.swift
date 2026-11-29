@@ -370,7 +370,7 @@ struct BrowserView: View {
     /// The woowtechbot UI with 問這一頁 on (AppEditionFeatures.askThisPage); otherwise the browser is as before.
     private var pageAskActive: Bool {
         #if WOOWTECHBOT
-        return askHost != nil && BrowserPageAskState.isEnabled
+        return askHost != nil && AppEditionFeatures.askThisPage
         #else
         return false
         #endif
