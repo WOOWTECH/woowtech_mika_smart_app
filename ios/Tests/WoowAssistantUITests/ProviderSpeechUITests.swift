@@ -75,7 +75,16 @@ final class ProviderSpeechUITests: XCTestCase {
         agreeToModelConsent(in: app)
         waitSelected(row("whisper-fixture"))
         app.navigationBars["語音轉文字"].buttons.firstMatch.tap()
-        deleteModelProvider(provider, in: app)
+        // The Bot app confirms in its own dialog, not a system alert.
+        openModelProvider(provider, in: app)
+        let delete = app.buttons["provider.delete"]
+        revealLearningElement(delete, in: app)
+        delete.tap()
+        tap("provider.delete.confirm")
+        XCTAssertTrue(app.navigationBars["模型"].waitForExistence(timeout: 10))
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
+                                             object: app.buttons["models.provider." + provider])
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed)
         let speechRow = app.buttons["settings.voice.open"]
         revealLearningElement(speechRow, in: app)
         XCTAssertTrue(speechRow.label.contains("未設定"), speechRow.label)
