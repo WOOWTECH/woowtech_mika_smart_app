@@ -101,12 +101,13 @@ About 頁的資料說明句（MikaAboutInfo `dataNote`，老闆 11/29 定的那�
 woowtech agent 0.3.0 adds woowtechbot, WOOW TECH's own bot service, next to the on-device assistant.
 
 To review the woowtechbot part (a demo service and account are in the private review fields):
-1. On the inbox screen, tap ⇄ (Services), then "Add woowtechbot service". Enter the demo service address.
-2. The service's own sign-in page opens. Sign in with the demo account, or paste the demo pairing link (Pair › Paste).
-   A QR image is attached in case you prefer to scan it with the camera.
+1. On the inbox screen (the first screen), tap ＋ › "Add woowtechbot service" (or ⇄ › "Add woowtechbot service"), enter
+   a name and the demo service address, and confirm.
+2. The service's own sign-in page opens. Sign in with the demo account. To pair instead, tap "…" › "Scan pairing QR" and
+   either scan the attached QR image or paste the demo pairing link under "Or paste pairing link".
 3. The bot list opens. Choose "Demo bot" and send a message; it replies within a few seconds.
 4. Ask the demo bot for "sample file", then tap Download: the file is kept in Files › On My iPhone › woowtech agent.
-5. ⇄ switches between the on-device assistant and the service; "…" on a service signs out or removes it.
+5. ⇄ switches between the on-device assistant and the service; "…" › "Log out of service" or "Remove service" ends it.
 
 Notes: push notifications are not part of this version. The service page is the service's own website; the app adds no
 JavaScript bridge and gives the page no device access. The camera is used only to scan a pairing QR or attach a photo in chat.
