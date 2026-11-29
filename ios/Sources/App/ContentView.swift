@@ -323,7 +323,12 @@ struct ContentView: View {
             // The chat has its own header (back, name capsule, menu); the other sections keep the system bar.
             .toolbar(selection == .chat ? .hidden : .visible, for: .navigationBar)
             #endif
-            .safeAreaInset(edge: .bottom, spacing: 0) { fixtureObservation }
+            #if DEBUG
+            // Test observations only. In a release build this inset was empty, and an empty inset took the
+            // whole height: the root sections other than the chat (settings, about) got none, so their scroll
+            // views kept any drag instead of springing back (iPad and iPhone, 11/29).
+            .safeAreaInset(edge: .bottom, spacing: 0) { fixtureObservation.fixedSize(horizontal: false, vertical: true) }
+            #endif
           }
           .id(notificationNavigationID)
           .accessibilityHidden(historyOverlay)
