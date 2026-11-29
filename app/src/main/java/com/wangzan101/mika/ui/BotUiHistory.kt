@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.R
 import com.wangzan101.mika.chat.BotUiProfile
 import com.wangzan101.mika.chat.ConversationStore
@@ -89,6 +90,7 @@ internal fun BotUiHistoryHost(
     onPlans: () -> Unit, onMemory: () -> Unit, onBrowser: () -> Unit,
     onMcpServers: () -> Unit, onComputerAccess: () -> Unit, onScreens: () -> Unit,
     onSettings: () -> Unit, onAbout: () -> Unit,
+    onBotServices: () -> Unit = {}, onBotNotifications: () -> Unit = {}, onBotAddService: () -> Unit = onBotServices,
     onBotFiles: (() -> Unit)? = null,
     reopen: Boolean, onReopened: () -> Unit, externalOpenRevision: Int,
     check: Prerequisites.Check, onModels: () -> Unit, onSkills: () -> Unit, onWebLogins: () -> Unit,
@@ -188,23 +190,35 @@ internal fun BotUiHistoryHost(
         val listSide = Adaptive.side(if (docked) Adaptive.DockWidth else windowWidth(), 8.dp)
         val extra = listSide - 8.dp
         Column(modifier.background(c.bg).windowInsetsPadding(WindowInsets.safeDrawing).imePadding().testTag("bot_ui_history")) {
-            // Top row: 40 dp round buttons, 16 dp from the left edge and 8 dp from the right edge, as on the website (each circle
-            // sits in a 48 dp target, hence the smaller paddings). The Play edition has no services, so no ⇄ and no 🔔.
+            // Top row: 40 dp round buttons, 16 dp from the left edge with 12 dp between, 22 dp between the right two and 8 dp
+            // from the right edge, as on the website (each circle sits in a 48 dp target, hence the smaller paddings).
+            // WOOWTECH Play (owner 2026-11-29): the services ⇄, bot notifications 🔔 and "add service" come with woowtechbot
+            // (BuildConfig.WOOWTECHBOT_ENABLED); without it the row is ⚙ and ＋ only.
             Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    BotUiRoundButton(MikaIcons.Gear, stringResource(R.string.settings_title)) { accountMenu = !accountMenu }
-                    BotUiPopover(accountMenu, { accountMenu = false }, PopoverPlacement.BelowStart, minWidth = 220.dp) {
-                        BotUiPopoverItem(MikaIcons.Gear, stringResource(R.string.settings_title), onClick = { accountMenu = false; leave(onSettings) })
-                        BotUiPopoverDivider()
-                        BotUiPopoverItem(MikaIcons.Info, AboutCopy.TITLE, onClick = { accountMenu = false; leave(onAbout) })
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box {
+                        BotUiRoundButton(MikaIcons.Gear, stringResource(R.string.settings_title)) { accountMenu = !accountMenu }
+                        BotUiPopover(accountMenu, { accountMenu = false }, PopoverPlacement.BelowStart, minWidth = 220.dp) {
+                            BotUiPopoverItem(MikaIcons.Gear, stringResource(R.string.settings_title), onClick = { accountMenu = false; leave(onSettings) })
+                            BotUiPopoverDivider()
+                            BotUiPopoverItem(MikaIcons.Info, AboutCopy.TITLE, onClick = { accountMenu = false; leave(onAbout) })
+                        }
                     }
+                    if (BuildConfig.WOOWTECHBOT_ENABLED) BotUiRoundButton(MikaIcons.WorkspaceSwitch, stringResource(R.string.bot_ui_services)) { onBotServices() }
                 }
                 Spacer(Modifier.weight(1f))
-                Box {
-                    BotUiRoundButton(MikaIcons.Plus, stringResource(R.string.chat_new)) { newMenu = !newMenu }
-                    BotUiPopover(newMenu, { newMenu = false }, PopoverPlacement.BelowEnd, minWidth = 220.dp) {
-                        BotUiPopoverItem(MikaIcons.New, stringResource(R.string.chat_new), enabled = vm.canSwitch(),
-                            onClick = { newMenu = false; vm.newConversation(); open = false })
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (BuildConfig.WOOWTECHBOT_ENABLED) BotUiRoundButton(MikaIcons.Bell, stringResource(R.string.bot_ui_notifications)) { onBotNotifications() }
+                    Box {
+                        BotUiRoundButton(MikaIcons.Plus, stringResource(R.string.chat_new)) { newMenu = !newMenu }
+                        BotUiPopover(newMenu, { newMenu = false }, PopoverPlacement.BelowEnd, minWidth = 220.dp) {
+                            BotUiPopoverItem(MikaIcons.New, stringResource(R.string.chat_new), enabled = vm.canSwitch(),
+                                onClick = { newMenu = false; vm.newConversation(); open = false })
+                            if (BuildConfig.WOOWTECHBOT_ENABLED) {
+                                BotUiPopoverDivider()
+                                BotUiPopoverItem(MikaIcons.Link, stringResource(R.string.bot_services_add), onClick = { newMenu = false; onBotAddService() })
+                            }
+                        }
                     }
                 }
             }

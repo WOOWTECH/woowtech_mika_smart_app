@@ -56,21 +56,72 @@ jobs:
         run: python3 .github/scripts/prepare-compiler-repository.py
       - name: Brand layer tests
         run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :core:test --tests "com.wangzan101.mika.core.brand.*" --stacktrace
+      # woowtechbot push (owner 2026-11-29): each Play edition's own Firebase client, from repository secrets and only outside
+      # pull requests. Pull-request builds get none and have push off. Outside pull requests a missing one fails the build
+      # rather than produce an edition whose bot notifications can never turn on. The secrets hold the properties that
+      # tools/woowtechbot/firebase_config.py writes for io.woowtech.assistant and com.apporo.assistant.play; they are not
+      # the direct edition's WOOWTECHBOT_FIREBASE_CLIENT_PROPERTIES (io.woowtech.agent), which the build would refuse.
+      - name: Configure the Play editions' Firebase clients
+        env:
+          WOOWTECH_FIREBASE: ${{ github.event_name != 'pull_request' && secrets.WOOWTECHBOT_PLAY_FIREBASE_CLIENT_PROPERTIES || '' }}
+          APPORO_FIREBASE: ${{ github.event_name != 'pull_request' && secrets.APPORO_PLAY_FIREBASE_CLIENT_PROPERTIES || '' }}
+        run: |
+          python3 - <<'PYCODE'
+          import os
+          from pathlib import Path
+          for secret, variable, name in (("WOOWTECH_FIREBASE", "WOOWTECHBOT_FIREBASE_PROPERTIES", "woowtech-play-firebase.properties"),
+                                         ("APPORO_FIREBASE", "APPORO_PLAY_FIREBASE_PROPERTIES", "apporo-play-firebase.properties")):
+              config = os.environ.get(secret, "")
+              if not config:
+                  if os.environ["GITHUB_EVENT_NAME"] != "pull_request":
+                      raise SystemExit(variable + ": Firebase client configuration required outside pull requests")
+                  continue
+              path = Path(os.environ["RUNNER_TEMP"]) / name
+              path.touch(mode=0o600)
+              path.write_text(config)
+              with open(os.environ["GITHUB_ENV"], "a") as out:
+                  out.write(variable + "=" + str(path) + "\n")
+          PYCODE
       - name: Build woowtech release (unsigned) and debug
-        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechRelease :app:assembleWoowtechDebug --stacktrace
+        # The Kotlin daemon gets 3 GB (as on main): both variants compile cold in one run.
+        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechRelease :app:assembleWoowtechDebug -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       # The Play edition goes to Google Play as an App Bundle. It is built here unsigned, from the same commit as the APKs,
       # and signed with the upload key on the release machine (that machine may not have the disk space for a build).
       - name: Build woowtech release bundle (unsigned)
-        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:bundleWoowtechRelease --stacktrace
+        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:bundleWoowtechRelease -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+      # The Apporo Play edition shares the code, woowtechbot included (owner 2026-11-29): its release APK and bundle, unsigned.
+      - name: Build apporoplay release and bundle (unsigned)
+        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleApporoplayRelease :app:bundleApporoplayRelease -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - name: Brand checks (APK)
         run: |
           for apk in app/build/outputs/apk/woowtech/release/*.apk; do
             sh woowtech/tools/brand-check.sh apk "$apk"
           done
+      # For the Play Console's permission and Data safety declarations: what each release APK requests and declares after
+      # manifest merging (libraries included). Informational; it never fails the build.
+      - name: Permissions and components (APK)
+        run: |
+          aapt2=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)
+          for apk in app/build/outputs/apk/woowtech/release/*universal*.apk app/build/outputs/apk/apporoplay/release/*universal*.apk; do
+            echo "== $apk"
+            "$aapt2" dump permissions "$apk" || true
+            "$aapt2" dump xmltree "$apk" --file AndroidManifest.xml | python3 -c '
+          import re, sys
+          tag = None
+          for line in sys.stdin:
+              m = re.match(r"\s*E: (activity|activity-alias|service|receiver|provider) ", line)
+              if m:
+                  tag = m.group(1); continue
+              if tag and ":name(" in line:
+                  print("  " + tag + " " + re.search(r"=\"([^\"]*)\"", line).group(1)); tag = None
+          ' || true
+          done
       - name: Checksums
         run: |
           cd app/build/outputs/apk/woowtech && find . -name '*.apk' -exec sha256sum {} + | tee SHA256SUMS.txt
           cd ../../bundle/woowtechRelease && sha256sum *.aab | tee SHA256SUMS.txt
+          cd ../../apk/apporoplay && find . -name '*.apk' -exec sha256sum {} + | tee SHA256SUMS.txt
+          cd ../../bundle/apporoplayRelease && sha256sum *.aab | tee SHA256SUMS.txt
       - uses: actions/upload-artifact@v7
         with:
           name: woowtech-apk-${{ github.sha }}
@@ -79,6 +130,15 @@ jobs:
             app/build/outputs/apk/woowtech/SHA256SUMS.txt
             app/build/outputs/bundle/woowtechRelease/*.aab
             app/build/outputs/bundle/woowtechRelease/SHA256SUMS.txt
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apporoplay-apk-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/apporoplay/**/*.apk
+            app/build/outputs/apk/apporoplay/SHA256SUMS.txt
+            app/build/outputs/bundle/apporoplayRelease/*.aab
+            app/build/outputs/bundle/apporoplayRelease/SHA256SUMS.txt
           retention-days: 14
       - name: Upload reports
         if: failure()

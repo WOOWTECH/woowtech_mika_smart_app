@@ -117,6 +117,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         conversationRequests.restore(intent, savedInstanceState)
+        // woowtechbot (owner 2026-11-29: in both Play editions): a bot notification's tap, and the launcher reopening the bot
+        // page the user left. Each returns at once unless BuildConfig.WOOWTECHBOT_ENABLED.
+        com.wangzan101.mika.woowbot.push.BotPushTapEntry.handle(this, intent)
+        // A recreated history keeps its old launch intent; a launch after that arrives through onNewIntent.
+        if (savedInstanceState == null) com.wangzan101.mika.woowbot.BotResumeEntry.handle(this, intent)
         monitor = SystemStatusMonitor(this)
         val store = ProviderStore.get(this)
         setContent {
@@ -136,6 +141,8 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         conversationRequests.receive(intent)
+        com.wangzan101.mika.woowbot.push.BotPushTapEntry.handle(this, intent)
+        com.wangzan101.mika.woowbot.BotResumeEntry.handle(this, intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -297,6 +304,8 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
         modelSetupDone = onboardingState.modelSetupDone(),
         phoneNeeded = false,
         phoneGuideSeen = true,
+        botServicesSaved = BuildConfig.WOOWTECHBOT_ENABLED &&
+            com.wangzan101.mika.woowbot.BotServices.registry(context).state.value.services.isNotEmpty(),
     )
     fun goOnboarding(step: OnboardingStep?) {
         onboarding = step
@@ -360,6 +369,9 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
                 reopen = nav.reopenDrawer,
                 onReopened = nav::drawerReopened,
                 externalOpenRevision = conversationOpenRevision,
+                onBotServices = { context.startActivity(com.wangzan101.mika.woowbot.BotServicesActivity.intent(context)) },
+                onBotAddService = { context.startActivity(com.wangzan101.mika.woowbot.BotServicesActivity.intent(context).putExtra(com.wangzan101.mika.woowbot.BotServicesActivity.EXTRA_ADD, true)) },
+                onBotNotifications = { context.startActivity(Intent(context, com.wangzan101.mika.woowbot.push.BotPushSettingsActivity::class.java)) },
                 onBotModels = { nav.pushFromDrawer(Route.Models) },
                 onBotSkills = { memorySegment = Segment.Skills; nav.pushFromDrawer(Route.Memory) },
                 onBotWebLogins = { nav.pushFromDrawer(Route.WebLogins) },
