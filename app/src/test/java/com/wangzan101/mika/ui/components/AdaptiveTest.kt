@@ -32,8 +32,9 @@ class AdaptiveTest {
     }
 
     @Test fun botPanelDocksWhileTheChatKeeps400() {
-        // Owner 2026-11-29, computed as on iOS: the window less a docked inbox (280) and the panel (320) leaves the chat at least
-        // 400, or the panel floats over the chat from 768, or below that covers it. The hairlines are not counted.
+        // Owner 2026-11-29, computed as on iOS: below 768 the panel covers the chat; from 768 it docks when the window less a
+        // docked inbox (280) and the panel (320) leaves the chat at least 400, and floats over the chat otherwise. The
+        // hairlines are not counted.
         assertEquals(PanelMode.Docked, Adaptive.panel(1000.dp, inboxDocked = true))
         assertEquals(PanelMode.Floating, Adaptive.panel(999.dp, inboxDocked = true))
         assertEquals(PanelMode.Docked, Adaptive.panel(1280.dp, inboxDocked = true)) // Pixel Tablet, landscape
@@ -41,9 +42,9 @@ class AdaptiveTest {
         assertEquals(PanelMode.Floating, Adaptive.panel(810.dp, inboxDocked = true)) // iPad, portrait
         assertEquals(PanelMode.Floating, Adaptive.panel(800.dp, inboxDocked = true)) // Pixel Tablet portrait, POCO landscape
         assertEquals(PanelMode.FullScreen, Adaptive.panel(411.dp, inboxDocked = false)) // a phone in portrait
-        // Without a docked inbox (below 768) the chat keeps 400 from a 720 window, so a 744 window docks the panel.
-        assertEquals(PanelMode.Docked, Adaptive.panel(744.dp, inboxDocked = false))
-        assertEquals(PanelMode.FullScreen, Adaptive.panel(719.dp, inboxDocked = false))
+        // Below 768 the panel always covers the chat, as on the site's phone layout, even where 400 would be left (iPad mini, 744).
+        assertEquals(PanelMode.FullScreen, Adaptive.panel(744.dp, inboxDocked = false))
+        assertEquals(PanelMode.FullScreen, Adaptive.panel(767.dp, inboxDocked = false))
         assertEquals(320.dp, Adaptive.PanelWidth)
     }
 

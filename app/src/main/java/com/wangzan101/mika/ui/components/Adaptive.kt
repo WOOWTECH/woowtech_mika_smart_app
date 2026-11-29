@@ -37,9 +37,9 @@ object Adaptive {
 
     /**
      * The bot panel opened from the chat header is woowtechbot's simple-mode panel, 320 wide (owner 2026-11-29, computed as on
-     * iOS). It docks at the end edge while the chat keeps at least [PanelChatMin] beside it, a docked inbox taking its
-     * [DockWidth] first (the hairlines are not counted); otherwise it floats over the chat from [DockMin] up, and below that it
-     * covers the chat.
+     * iOS). Below [DockMin] it covers the chat, as the site's phone layout does and as the inbox is a page there. From
+     * [DockMin] up it docks at the end edge while the chat keeps at least [PanelChatMin] beside it, a docked inbox taking its
+     * [DockWidth] first (the hairlines are not counted); otherwise it floats over the chat.
      */
     val PanelWidth = 320.dp
     val PanelChatMin = 400.dp
@@ -50,9 +50,9 @@ object Adaptive {
     fun docked(window: Dp): Boolean = window >= DockMin
 
     fun panel(window: Dp, inboxDocked: Boolean): PanelMode = when {
+        window < DockMin -> PanelMode.FullScreen
         window - (if (inboxDocked) DockWidth else 0.dp) - PanelWidth >= PanelChatMin -> PanelMode.Docked
-        window >= DockMin -> PanelMode.Floating
-        else -> PanelMode.FullScreen
+        else -> PanelMode.Floating
     }
 
     fun sheetWindow(window: Dp): Boolean = window >= SheetWindowMin
