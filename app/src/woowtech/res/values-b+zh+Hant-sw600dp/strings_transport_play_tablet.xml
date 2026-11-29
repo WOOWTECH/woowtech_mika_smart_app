@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WOOWTECH Play edition: strings_transport_play.xml 的平板用語（「這台裝置」，owner 2026-11-28）。 -->
+<resources>
+    <string name="model_self_hosted_note">127.0.0.1 是這台裝置；其他裝置上的服務請使用 HTTPS 網址。</string>
+</resources>
