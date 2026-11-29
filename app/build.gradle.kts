@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -141,7 +142,7 @@ val botFirebaseKeys = listOf("google_app_id", "google_api_key", "gcm_defaultSend
  * pull-request builds do.
  */
 fun botFirebase(variable: String, applicationId: String): Properties? = System.getenv(variable)?.let { path ->
-    Properties().apply { java.io.File(path).inputStream().use { load(it) } }.also {
+    Properties().apply { File(path).inputStream().use { load(it) } }.also {
         require(it.getProperty("applicationId") == applicationId) { "Firebase config in $variable must belong to $applicationId" }
         for (key in botFirebaseKeys) require(!it.getProperty(key).isNullOrBlank()) { "Missing Firebase client property in $variable: $key" }
     }
