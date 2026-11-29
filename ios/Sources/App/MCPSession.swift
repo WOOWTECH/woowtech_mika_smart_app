@@ -13,6 +13,12 @@ protocol MCPDiscovering: MCPConversationExecuting {
     func listTools() async throws -> [MCPTool]
     func listResources() async throws -> [MCPResource]
     func cancel() async
+    /// b15: `handler` runs when the connection ends by itself (an SSE server's event stream).
+    func observeStreamEnd(_ handler: @escaping @Sendable () -> Void) async
+}
+
+extension MCPDiscovering {
+    func observeStreamEnd(_ handler: @escaping @Sendable () -> Void) async {}
 }
 
 extension MCPClient: MCPDiscovering {}
@@ -645,10 +651,15 @@ final class MCPSession: ObservableObject {
         let id = UUID()
         requestID = id
         connectionEpoch += 1
+        let epoch = connectionEpoch
         client = connection
         phase = .connecting
         let task = Task { [weak self] () -> Bool in
             do {
+                // b15: an SSE stream that ends later is like a call that failed: the next chat connects again.
+                await connection.observeStreamEnd { [weak self] in
+                    Task { @MainActor in self?.streamEnded(epoch: epoch) }
+                }
                 let info = try await connection.initialize()
                 try Task.checkCancellation()
                 guard self?.requestID == id else { return false }
@@ -744,6 +755,12 @@ final class MCPSession: ObservableObject {
         stopWork(notify: false)
         clearCatalog()
         phase = hasStoredEndpoint ? .saved : .notConfigured
+    }
+
+    /// b15: the server's event stream ended on the connection a chat would use.
+    private func streamEnded(epoch: Int) {
+        guard connectionEpoch == epoch else { return }
+        connectionFailed()
     }
 
     /// The app went to the background. iOS stops the network work there, so

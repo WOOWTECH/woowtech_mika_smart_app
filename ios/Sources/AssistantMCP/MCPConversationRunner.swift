@@ -151,6 +151,9 @@ public struct MCPConversationRunner: Sendable {
         var mutatedLocally = entry?.mutatedLocally ?? false
         var refusedLocally = entry?.refusedLocally ?? false
         var hostToolCalls = 0
+        // b17, Android AgentLoop: the last state-changing call's result was not read; checked once before the answer.
+        var unreadChange = false
+        var resultReadNudged = false
         func stopped(_ reason: MCPConversationStopReason, answer: String? = nil) -> MCPConversationResult {
             MCPConversationResult(answer: answer, steps: steps, modelCallCount: modelCalls, stopReason: reason)
         }
@@ -193,7 +196,16 @@ public struct MCPConversationRunner: Sendable {
                 }
                 continue
             }
-            if case .finish(let answer) = command { return stopped(.finished, answer: answer) }
+            if case .finish(let answer) = command {
+                // Android's product path reminds the model once, then takes the next answer as it is.
+                if unreadChange, !resultReadNudged, call < limits.maximumModelCalls {
+                    resultReadNudged = true
+                    messages.append(ModelMessage(role: "assistant", content: raw))
+                    messages.append(ModelMessage(role: "user", content: Self.unreadChangeFeedback))
+                    continue
+                }
+                return stopped(.finished, answer: answer)
+            }
             if case .handoff(let offer) = command {
                 // Nothing of the next step runs here; the host starts it.
                 let request = MCPConversationHandoffRequest(offer: offer, command: raw,
@@ -344,6 +356,12 @@ public struct MCPConversationRunner: Sendable {
             let step = MCPConversationStep(proposal: proposal, result: Self.kept(result, encode: { try json($0) }),
                 isError: isError, diagnostic: executionDiagnostic)
             steps.append(step)
+            if let risk = executor.risk(of: proposal.action) {
+                // Android ActionExecutor and EvidenceLedger: a call that changes state and succeeded leaves its result
+                // unread unless it carried text; any later result with text reads it.
+                let readable = Self.readable(result, action: proposal.action)
+                if risk.changesState && !isError { unreadChange = !readable } else if readable { unreadChange = false }
+            }
             await onEvent(.completed(step)); try check()
             messages.append(ModelMessage(role: "assistant", content: raw))
             results.append((index: messages.count, fingerprint: fingerprint))
@@ -424,6 +442,11 @@ public struct MCPConversationRunner: Sendable {
     The last command repeats an identical earlier call, so it was not run again; its actual result
     is above. Choose a different call, or finish with what the results show.
     """
+    /// Android AgentLoop's operation_result notice, for MCP calls instead of the screen.
+    static let unreadChangeFeedback = """
+    The result of the last action has not been read yet. Confirm the actual state first, for example with a selected
+    tool or resource that reads it, then answer; if it cannot be read, say so plainly.
+    """
     static let omittedResult = """
     {"omitted":true,"note":"This earlier result was left out to keep the conversation small. Call the tool again with narrower arguments if you still need it."}
     """
@@ -459,6 +482,27 @@ public struct MCPConversationRunner: Sendable {
         }
         return .object(["isError": .bool(true),
                         "content": .array([.object(["type": .string("text"), "text": .string(text)])])])
+    }
+
+    /// Whether Android's McpResult.text for the result is not blank, so its evidence ledger keeps it as read
+    /// (mcpToolResult: text, resource text or URI and images, else structuredContent; a resource read always is).
+    static func readable(_ result: JSONValue, action: MCPConversationAction) -> Bool {
+        if case .readResource = action { return true }
+        var parts: [String] = []
+        if case .array(let items)? = result["content"] {
+            for item in items {
+                switch item["type"]?.stringValue {
+                case "text": if let text = item["text"]?.stringValue { parts.append(text) }
+                case "resource":
+                    if let text = item["resource"]?["text"]?.stringValue ?? item["resource"]?["uri"]?.stringValue { parts.append(text) }
+                case "image": parts.append("[image]")
+                default: break
+                }
+            }
+        }
+        let text = parts.joined(separator: "\n")
+        if !text.isEmpty { return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return result["structuredContent"] != nil
     }
 
     /// The text parts of a tool result, like Android's McpResult.text.

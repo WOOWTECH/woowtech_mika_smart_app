@@ -1219,6 +1219,10 @@ enum AppText: Equatable {
     case mcpDiagnosticOther
     case mcpDiagnosticOutcomeUnknown
     case mcpResultsTransient
+    case mcpTransportHTTP
+    case mcpTransportSSE
+    case mcpTransportLegacySSE
+    case mcpTrustAnnotations
 
     var key: String {
         switch self {
@@ -2438,6 +2442,10 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "mcp.diagnostic.other"
         case .mcpDiagnosticOutcomeUnknown: return "mcp.diagnostic.outcomeUnknown"
         case .mcpResultsTransient: return "mcp.results.transient"
+        case .mcpTransportHTTP: return "mcp.transport.http"
+        case .mcpTransportSSE: return "mcp.transport.sse"
+        case .mcpTransportLegacySSE: return "mcp.transport.legacySSE"
+        case .mcpTrustAnnotations: return "mcp.trustAnnotations"
         }
     }
 
@@ -3798,6 +3806,10 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "MCP 呼叫異常"
         case .mcpDiagnosticOutcomeUnknown: return "是否已套用變更未知。若操作會修改資料，請勿重送；請先以唯讀操作確認。"
         case .mcpResultsTransient: return "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。"
+        case .mcpTransportHTTP: return "HTTP"
+        case .mcpTransportSSE: return "SSE"
+        case .mcpTransportLegacySSE: return "使用舊版 HTTP+SSE 傳輸（2024-11-05）"
+        case .mcpTrustAnnotations: return "信任伺服器的唯讀註解"
         }
     }
 }

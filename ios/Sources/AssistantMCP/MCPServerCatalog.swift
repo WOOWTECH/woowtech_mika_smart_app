@@ -76,10 +76,16 @@ public struct MCPServerOffer: Sendable {
     public let tools: [MCPTool]
     public let resources: [MCPResource]
     public let executor: any MCPConversationExecuting
+    /// b15: named in each tool's description, like Android's McpProvenance ("transport: SSE").
+    public let transport: MCPTransportKind
+    /// b17: whether the server's read-only hints count (MCPToolRisk).
+    public let trust: MCPServerTrust
 
     public init(key: String, name: String, tools: [MCPTool], resources: [MCPResource],
-                executor: any MCPConversationExecuting) {
+                executor: any MCPConversationExecuting, transport: MCPTransportKind = .streamableHTTP,
+                trust: MCPServerTrust = .restricted) {
         self.key = key; self.name = name; self.tools = tools; self.resources = resources; self.executor = executor
+        self.transport = transport; self.trust = trust
     }
 }
 
@@ -106,6 +112,8 @@ public struct MCPCombinedCatalog: MCPConversationExecuting {
     private let resourceRoutes: [String: Route]
     private let executors: [any MCPConversationExecuting]
     private let serverNames: [String]
+    /// Each offered tool's risk, from its server's hints and trust (Android mcpApprovalRisk).
+    private let toolRisks: [String: MCPToolRisk]
 
     private struct Route: Sendable {
         let server: Int
@@ -127,6 +135,7 @@ public struct MCPCombinedCatalog: MCPConversationExecuting {
         for server in servers { for uri in Set(server.resources.map(\.uri)) { uriCounts[uri, default: 0] += 1 } }
         var tools: [MCPTool] = [], resources: [MCPResource] = []
         var toolRoutes: [String: Route] = [:], resourceRoutes: [String: Route] = [:]
+        var toolRisks: [String: MCPToolRisk] = [:]
         var omitted = 0
         // The runner encodes {"resources":[...],"tools":[...]}; track that size exactly.
         var size = Self.encodedSize(CatalogShape(tools: [], resources: [])) ?? Self.maximumCatalogBytes
@@ -146,12 +155,14 @@ public struct MCPCombinedCatalog: MCPConversationExecuting {
         for (index, server) in servers.enumerated() {
             let names = MCPToolNaming.names(server: keys[index], tools: server.tools.map(\.name))
             for (tool, name) in zip(server.tools, names) {
-                let offered = MCPTool(name: name, description: Self.described(tool.description, server: server.name),
-                                      inputSchema: tool.inputSchema)
+                let offered = MCPTool(name: name, description: Self.described(tool.description, server: server.name,
+                                                                              transport: server.transport),
+                                      inputSchema: tool.inputSchema, annotations: tool.annotations)
                 guard tools.count < Self.maximumTools, toolRoutes[name] == nil, let bytes = Self.encodedSize(offered),
                       size + bytes + (tools.isEmpty ? 0 : 1) <= Self.maximumCatalogBytes else { omitted += 1; continue }
                 size += bytes + (tools.isEmpty ? 0 : 1)
                 toolRoutes[name] = Route(server: index, target: tool.name)
+                toolRisks[name] = MCPToolRisk(tool.annotations, trust: server.trust)
                 tools.append(offered)
             }
         }
@@ -160,6 +171,7 @@ public struct MCPCombinedCatalog: MCPConversationExecuting {
         self.omitted = omitted
         self.toolRoutes = toolRoutes
         self.resourceRoutes = resourceRoutes
+        self.toolRisks = toolRisks
         executors = servers.map(\.executor)
         serverNames = servers.map(\.name)
     }
@@ -172,6 +184,14 @@ public struct MCPCombinedCatalog: MCPConversationExecuting {
     /// The server's name and its own URI for a resource the model read.
     public func owner(ofResource uri: String) -> (server: String, uri: String)? {
         resourceRoutes[uri].map { (serverNames[$0.server], $0.target) }
+    }
+
+    /// b17: Android's risk for an offered tool; a resource read is a read (Android's resource_read tool).
+    public func risk(of action: MCPConversationAction) -> MCPToolRisk? {
+        switch action {
+        case .callTool(let name, _): return toolRisks[name]
+        case .readResource(let uri): return resourceRoutes[uri] == nil ? nil : .read
+        }
     }
 
     public func serverName(of action: MCPConversationAction) -> String? {
@@ -217,12 +237,13 @@ public struct MCPCombinedCatalog: MCPConversationExecuting {
         """
     }
 
-    /// Android McpProvenance.describe: the server's name first, then the description.
-    static func described(_ description: String?, server: String) -> String {
+    /// Android McpProvenance.describe: the server's name and transport first, then the description.
+    static func described(_ description: String?, server: String, transport: MCPTransportKind = .streamableHTTP) -> String {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.withoutEscapingSlashes]
         let name = server.isEmpty ? "MCP server" : String(server.prefix(200))
         let quoted = (try? encoder.encode(name)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
-        let lead = "Configured MCP server: " + quoted + "; transport: HTTP.\n"
+        // Android McpTransport.name: HTTP or SSE.
+        let lead = "Configured MCP server: " + quoted + "; transport: " + (transport == .legacySSE ? "SSE" : "HTTP") + ".\n"
         var room = maximumDescriptionBytes - lead.utf8.count
         var body = ""
         for character in description ?? "" {

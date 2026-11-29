@@ -38,7 +38,8 @@ final class MCPServers: ObservableObject {
     var onConnectionChange: (() -> Void)?
     let allowsNetwork: Bool
     private let directory: MCPServerDirectory?
-    private let makeSession: @MainActor (MCPSettingsStore) -> MCPSession
+    /// A session for a record and its items; the record's transport picks its client (b15).
+    private let makeSession: @MainActor (MCPServerRecord, MCPSettingsStore) -> MCPSession
 
     /// Android McpServerStore.CONNECT_BUDGET_MS: a request waits at most this
     /// long for all servers together; a later one is left out of that request.
@@ -51,7 +52,7 @@ final class MCPServers: ObservableObject {
         do { directory = try MCPSettingsStore.makeDefault() }
         catch { directory = nil; failure = Self.settingsMessage(error) }
         let network: Bool
-        let factory: @Sendable (URL, MCPCredential?) -> any MCPDiscovering
+        let factory: @Sendable (URL, MCPCredential?, MCPTransportKind) -> any MCPDiscovering
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         let fixture = arguments.contains("-UITestMode")
@@ -59,18 +60,21 @@ final class MCPServers: ObservableObject {
         if fixture {
             // The fixture never receives the access token or sign-in.
             network = true
-            factory = { endpoint, _ in UITestMCPFixture(endpoint: endpoint) }
+            factory = { endpoint, _, _ in UITestMCPFixture(endpoint: endpoint) }
         } else {
             network = MCPSettingsStore.networkAllowed()
-            factory = { MCPClient(endpoint: $0, credential: $1) }
+            factory = { MCPClient(endpoint: $0, credential: $1, transport: $2) }
         }
         #else
         network = MCPSettingsStore.networkAllowed()
-        factory = { MCPClient(endpoint: $0, credential: $1) }
+        factory = { MCPClient(endpoint: $0, credential: $1, transport: $2) }
         #endif
         allowsNetwork = network
         self.directory = directory
-        makeSession = { MCPSession(repository: $0, allowsNetwork: network, tokenClientFactory: factory) }
+        makeSession = { record, store in
+            let transport = record.transportKind
+            return MCPSession(repository: store, allowsNetwork: network, tokenClientFactory: { factory($0, $1, transport) })
+        }
         errorText = failure
         load()
     }
@@ -80,7 +84,7 @@ final class MCPServers: ObservableObject {
          clientFactory: @escaping @Sendable (URL) -> any MCPDiscovering) {
         self.directory = directory
         self.allowsNetwork = allowsNetwork
-        makeSession = { MCPSession(repository: $0, allowsNetwork: allowsNetwork, clientFactory: clientFactory) }
+        makeSession = { MCPSession(repository: $1, allowsNetwork: allowsNetwork, clientFactory: clientFactory) }
         load()
     }
 
@@ -89,7 +93,7 @@ final class MCPServers: ObservableObject {
     init(sessions: [(MCPServerRecord, MCPSession)]) {
         directory = nil
         allowsNetwork = sessions.allSatisfy { $0.1.allowsNetwork }
-        makeSession = { MCPSession(repository: $0, allowsNetwork: false) }
+        makeSession = { MCPSession(repository: $1, allowsNetwork: false) }
         servers = sessions.map { Server(record: $0.0, session: $0.1) }
         servers.forEach(wire)
     }
@@ -109,7 +113,7 @@ final class MCPServers: ObservableObject {
     private func load() {
         guard let directory else { return }
         do {
-            servers = try directory.load().map { Server(record: $0, session: makeSession(directory.store(for: $0))) }
+            servers = try directory.load().map { Server(record: $0, session: makeSession($0, directory.store(for: $0))) }
             servers.forEach(wire)
         } catch { errorText = Self.settingsMessage(error) }
     }
@@ -124,7 +128,8 @@ final class MCPServers: ObservableObject {
     /// fixed token. The form keeps what is typed itself, so nothing typed is
     /// published here.
     @discardableResult func add(name: String, endpoint: String, auth: MCPAuthMode? = nil, token: String,
-                                allowLocalHTTP: Bool = false) -> UUID? {
+                                allowLocalHTTP: Bool = false, transport: MCPTransportKind = .streamableHTTP,
+                                trust: MCPServerTrust = .restricted) -> UUID? {
         guard let directory else { return nil }
         errorText = nil; noticeText = nil
         let typed = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -135,8 +140,10 @@ final class MCPServers: ObservableObject {
             if auth == .token, token.isEmpty { throw MCPSettingsError.invalidToken }
             let oauth = auth == .oauth ? try JSONEncoder().encode(MCPOAuthSession()) : nil
             let record = try directory.add(name: name, endpoint: endpoint, token: token.isEmpty ? nil : token,
-                                           oauth: oauth, allowLocalHTTP: allowLocalHTTP, to: servers.map(\.record))
-            let server = Server(record: record, session: makeSession(directory.store(for: record)))
+                                           oauth: oauth, allowLocalHTTP: allowLocalHTTP,
+                                           transport: MCPServerRecord.saved(transport), trust: MCPServerRecord.saved(trust),
+                                           to: servers.map(\.record))
+            let server = Server(record: record, session: makeSession(record, directory.store(for: record)))
             wire(server)
             servers.append(server)
             noticeText = .mcpServerAdded
@@ -170,20 +177,51 @@ final class MCPServers: ObservableObject {
     /// b16: 允許本機／區域網路 HTTP. The server's store reads its endpoint under the new rule, so it gets a new
     /// session; turning it off while the saved endpoint is plain HTTP leaves that endpoint unusable until changed.
     @discardableResult func setAllowLocalHTTP(id: UUID, _ allowed: Bool) -> Bool {
-        guard let directory, let index = servers.firstIndex(where: { $0.id == id }),
+        guard let index = servers.firstIndex(where: { $0.id == id }),
               (servers[index].record.allowLocalHTTP == true) != allowed else { return true }
+        var record = servers[index].record
+        record.allowLocalHTTP = allowed ? true : nil
+        return replaceSession(at: index, with: record)
+    }
+
+    /// b15: the server's transport (Android's HTTP / SSE). Its client changes with it, so it gets a new session.
+    @discardableResult func setTransport(id: UUID, _ transport: MCPTransportKind) -> Bool {
+        guard let index = servers.firstIndex(where: { $0.id == id }),
+              servers[index].record.transportKind != transport else { return true }
+        var record = servers[index].record
+        record.transport = MCPServerRecord.saved(transport)
+        return replaceSession(at: index, with: record)
+    }
+
+    /// Saves a record whose change needs another session, after closing the old one.
+    private func replaceSession(at index: Int, with record: MCPServerRecord) -> Bool {
+        guard let directory else { return true }
         let old = servers[index]
         guard !old.session.isBusy, !old.session.isSigningIn else { return false }
         errorText = nil; noticeText = nil
-        var record = old.record
-        record.allowLocalHTTP = allowed ? true : nil
         do {
             try save(replacing: record)
             old.session.disconnect()
             onConnectionChange?()
-            let server = Server(record: record, session: makeSession(directory.store(for: record)))
+            let server = Server(record: record, session: makeSession(record, directory.store(for: record)))
             wire(server)
             servers[index] = server
+            return true
+        } catch {
+            errorText = Self.settingsMessage(error)
+            return false
+        }
+    }
+
+    /// b17: 信任伺服器的唯讀註解. It only changes how the next chat request classifies the server's tools, so the
+    /// connection stays, as on Android, where a task reads the server's trust when it connects.
+    @discardableResult func setTrust(id: UUID, _ trust: MCPServerTrust) -> Bool {
+        guard let server = server(id: id), server.record.serverTrust != trust else { return true }
+        errorText = nil; noticeText = nil
+        var record = server.record
+        record.trust = MCPServerRecord.saved(trust)
+        do {
+            try save(replacing: record)
             return true
         } catch {
             errorText = Self.settingsMessage(error)
@@ -278,7 +316,8 @@ final class MCPServers: ObservableObject {
                     await MainActor.run { session.allows(action, epoch: epoch) }
                 }
                 offers.append(MCPServerOffer(key: server.record.key, name: server.record.name,
-                                             tools: connection.1, resources: connection.2, executor: executor))
+                                             tools: connection.1, resources: connection.2, executor: executor,
+                                             transport: server.record.transportKind, trust: server.record.serverTrust))
                 connected.append((session, epoch))
             case .nothingSelected?: break
             case .unavailable?, nil: unavailable.append(server.record.name)
@@ -294,6 +333,18 @@ final class MCPServers: ObservableObject {
         guard let error = error as? MCPSettingsError else { return .mcpSettingsError }
         return AppLocalizer.mcpSettingsError(error)
     }
+}
+
+extension MCPServerRecord {
+    /// b15: the saved transport; nil (saved before it existed) or anything unknown is Streamable HTTP, as Android
+    /// reads McpServerConfig.transport.
+    var transportKind: MCPTransportKind { transport.flatMap(MCPTransportKind.init(rawValue:)) ?? .streamableHTTP }
+    /// b17: 信任伺服器的唯讀註解; nil or anything else is restricted, as Android reads McpServerConfig.trust.
+    var serverTrust: MCPServerTrust { trust.flatMap(MCPServerTrust.init(rawValue:)) ?? .restricted }
+
+    /// What a record keeps: nothing for the defaults, so a list without these choices stays as it was.
+    static func saved(_ transport: MCPTransportKind) -> String? { transport == .streamableHTTP ? nil : transport.rawValue }
+    static func saved(_ trust: MCPServerTrust) -> String? { trust == .restricted ? nil : trust.rawValue }
 }
 
 /// One server's executor for one chat request. A call goes ahead only on the

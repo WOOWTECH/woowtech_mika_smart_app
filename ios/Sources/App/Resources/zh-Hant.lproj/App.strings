@@ -1200,3 +1200,7 @@
 "mcp.diagnostic.other" = "MCP 呼叫異常";
 "mcp.diagnostic.outcomeUnknown" = "是否已套用變更未知。若操作會修改資料，請勿重送；請先以唯讀操作確認。";
 "mcp.results.transient" = "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。";
+"mcp.transport.http" = "HTTP";
+"mcp.transport.sse" = "SSE";
+"mcp.transport.legacySSE" = "使用舊版 HTTP+SSE 傳輸（2024-11-05）";
+"mcp.trustAnnotations" = "信任伺服器的唯讀註解";

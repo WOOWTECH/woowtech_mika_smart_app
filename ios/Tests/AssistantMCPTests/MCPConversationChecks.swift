@@ -411,7 +411,9 @@ enum MCPConversationChecks {
         let client = MCPClient(endpoint: url, configuration: MCPProtocolFixture.configuration())
         _ = try await client.initialize()
         let listed = try await client.listTools()
-        try c.expect(listed == [tool], "tool description and schema discovered unchanged")
+        var hinted = tool
+        hinted.annotations = MCPToolAnnotations(readOnlyHint: true)
+        try c.expect(listed == [hinted], "tool description, schema and hints discovered unchanged")
         let before = scenario.records.count
         let denied = try await MCPClientChecks.expectError(.toolNotAllowed) {
             _ = try await client.callReadOnlyTool(name: tool.name, arguments: args, allowlist: [])
