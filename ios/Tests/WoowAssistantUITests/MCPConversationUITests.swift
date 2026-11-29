@@ -23,7 +23,7 @@ final class MCPConversationUITests: XCTestCase {
     private func connectFixture() {
         navigateMikaSection("tools", in: app)
         openMCPServer(0, in: app)
-        testMCPServerInDialog(in: app)
+        saveAndTestMCPServer(in: app)
         XCTAssertEqual(mcpDialogField("mcp.dialog.allowlist", in: app).value as? String ?? "", "")
         saveMCPDialog(in: app)
         navigateMikaSection("chat", in: app)
@@ -319,7 +319,7 @@ final class MCPConversationUITests: XCTestCase {
         XCTAssertFalse((mcpDialogField("mcp.dialog.url", in: app).value as? String ?? "").isEmpty, "the endpoint moved with the server")
         XCTAssertEqual(mcpDialogField("mcp.dialog.token", in: app).placeholderValue, "已儲存存取權杖；不顯示內容。",
                        "the access token moved with the server")
-        testMCPServerInDialog(in: app)
+        saveAndTestMCPServer(in: app)
         saveMCPDialog(in: app)
     }
 

@@ -18,7 +18,7 @@ func mcpDialogField(_ identifier: String, in app: XCUIApplication) -> XCUIElemen
 }
 
 /// 儲存並測試 saves, connects and reads the catalog; the dialog stays open and answers on one line (`OK: <name> · <tools>`).
-func testMCPServerInDialog(in app: XCUIApplication, expecting prefix: String = "OK:",
+func saveAndTestMCPServer(in app: XCUIApplication, expecting prefix: String = "OK:",
                            file: StaticString = #filePath, line: UInt = #line) {
     let button = app.buttons["mcp.dialog.saveTest"]
     XCTAssertTrue(button.waitForExistence(timeout: 5), file: file, line: line)

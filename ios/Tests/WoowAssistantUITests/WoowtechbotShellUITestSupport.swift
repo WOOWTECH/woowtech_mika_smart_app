@@ -51,7 +51,7 @@ func tapNewConversation(in app: XCUIApplication, file: StaticString = #filePath,
     XCTAssertTrue(tapExpecting(more, row), file: file, line: line)
     XCTAssertTrue(becomesHittable(row, timeout: 5), file: file, line: line)
     row.tap()
-    XCTAssertFalse(row.waitForExistence(timeout: 1) && row.isHittable, "The chat menu stayed open", file: file, line: line)
+    XCTAssertTrue(row.waitForNonExistence(timeout: 5), "The chat menu stayed open", file: file, line: line)
 }
 
 /// The old chat bar's status line said 模型已設定 or 尚未設定模型. The bot panel's 模型 row shows the same condition (a saved

@@ -113,7 +113,7 @@ final class MCPLearningUITests: XCTestCase {
     private func connectFixture() {
         navigate("tools")
         openMCPServer(0, in: app)
-        testMCPServerInDialog(in: app)
+        saveAndTestMCPServer(in: app)
         XCTAssertEqual(mcpDialogField("mcp.dialog.allowlist", in: app).value as? String ?? "", "")
         saveMCPDialog(in: app)
         XCTAssertFalse(app.staticTexts["mcp.error"].firstMatch.exists)

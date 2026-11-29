@@ -50,7 +50,7 @@ final class AppLanguageUITests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 5) && back.isHittable)
         back.tap()
         navigateMikaSection("chat", in: app)
-        XCTAssertEqual(app.buttons["chat.menu"].label, "Inbox")
+        if !inboxStaysBesideChat(in: app) { XCTAssertEqual(app.buttons["chat.menu"].label, "Inbox") }
     }
 
     /// Owner, 2026-11-13: a language without a translation shows English.
