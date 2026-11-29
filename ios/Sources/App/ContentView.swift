@@ -10,11 +10,11 @@ import AssistantDocuments
 struct ContentView: View {
     @State private var selection: AppSection = .chat
     @State private var browserReturnSection: AppSection = .chat
-    #if WOOWTECHBOT
-    @State private var showsDrawer = true
     /// A page opened from the chat itself (看看 under a learned skill, 去設定 in a notice): Back returns to the
     /// chat, as Android's back stack does; pages opened from History return to History.
     @State private var returnsToChat = false
+    #if WOOWTECHBOT
+    @State private var showsDrawer = true
     /// Android keeps the history's search words and place while it is closed and opened again.
     @State private var botHistorySearch = ""
     @State private var botHistoryScroll: String?
