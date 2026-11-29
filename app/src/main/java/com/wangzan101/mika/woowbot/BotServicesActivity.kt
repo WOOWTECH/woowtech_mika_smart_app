@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -49,6 +50,7 @@ import com.wangzan101.mika.ui.BotUiSectionLabel
 import com.wangzan101.mika.ui.BotUiSettingsRow
 import com.wangzan101.mika.ui.BotUiSheet
 import com.wangzan101.mika.ui.BotUiTextField
+import com.wangzan101.mika.ui.components.Adaptive
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.appearanceDark
@@ -146,6 +148,8 @@ private fun AddServiceDialog(registry: BotServiceRegistry, onDone: () -> Unit) {
     val c = MikaTheme.colors
     AlertDialog(
         onDismissRequest = onDone,
+        // At most 420 dp wide on a tablet, like every dialog (iOS parity k8); it sat almost as wide as the 580 dp sheet behind it.
+        modifier = Modifier.widthIn(max = Adaptive.DialogMax),
         title = { Text(stringResource(R.string.bot_services_add), fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

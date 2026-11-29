@@ -85,6 +85,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.wangzan101.mika.R
 import com.wangzan101.mika.chat.BotUiProfile
 import com.wangzan101.mika.chat.ConversationStore
+import com.wangzan101.mika.ui.components.contentColumn
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import kotlinx.coroutines.Dispatchers
@@ -125,7 +126,10 @@ internal fun BotUiChatHeader(vm: ChatViewModel, ui: ChatUi, subtitle: String?, o
     val c = MikaTheme.colors
     Column(Modifier.fillMaxWidth().background(c.bg).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            BotUiRoundButton(MikaIcons.Back, stringResource(R.string.bot_ui_history), onClick = onHistory)
+            // WOOWTECH fork: while the inbox is docked beside the chat (wide window) its button would reopen what is already
+            // shown; an empty 48 dp space keeps the name capsule centred.
+            if (LocalBotUiInboxDocked.current) Spacer(Modifier.size(48.dp))
+            else BotUiRoundButton(MikaIcons.Back, stringResource(R.string.bot_ui_history), onClick = onHistory)
             // `.conversation-title`: a 40 dp pill on the control colour that hugs its content and sits in the middle,
             // 24 dp identity tile, 14 sp / 600 name.
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -205,7 +209,8 @@ internal fun BotUiProfileEditor(store: ConversationStore, id: String, fallback: 
                 }
                 BotUiCircleButton(MikaIcons.Close, stringResource(R.string.bot_ui_close)) { if (!busy) onClose() }
             }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+            // The content is a centred column at most 720 dp wide on a tablet; ✓ and ✕ stay at the edge (iPad parity Q23).
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).contentColumn()
                 .padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 // `.avatar-large`: 68 dp tile, radius 28 %, with a 23 dp pencil badge 4 dp outside its corner.
                 Box(Modifier.size(68.dp).testTag("bot_ui_avatar_button").selectable(selected = open, enabled = editable, role = Role.Button) { open = !open }
