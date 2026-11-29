@@ -30,12 +30,55 @@ TESTS = [
     'com.wangzan101.mika.woowbot.BotPanelDeviceTest',
     # Owner 2026-11-29: the chat and settings pages like woowtechbot's site, dark and light (screenshots need --shots).
     'com.wangzan101.mika.woowbot.BotChatSettingsDeviceTest',
+    'com.wangzan101.mika.ui.BotUiConversationDeviceTest',
 ]
 # The download test page runs on this host; the emulator reaches it as 10.0.2.2 (a LAN address for the app).
 FIXTURE_PORT = 8766
 SERIAL = 'emulator-5554'
 # am instrument -r status codes per test.
 STATUS = {'0': 'passed', '-1': 'error', '-2': 'failed', '-3': 'ignored', '-4': 'skipped (assumption)'}
+
+
+def parse_instrumentation(out, selectors):
+    """Require each requested class/method and every reported test to finish successfully."""
+    tests = {}
+    started = set()
+    current = {}
+    expected_count = None
+    for line in out.splitlines():
+        m = re.match(r'INSTRUMENTATION_STATUS: (class|test|numtests)=(.*)', line)
+        if m:
+            if m.group(1) == 'numtests' and m.group(2).isdigit():
+                expected_count = int(m.group(2))
+            else:
+                current[m.group(1)] = m.group(2)
+        m = re.match(r'INSTRUMENTATION_STATUS_CODE: (-?\d+)', line)
+        if m and 'class' in current and 'test' in current:
+            name = current['class'] + '#' + current['test']
+            if m.group(1) == '1':
+                started.add(name)
+            else:
+                result = STATUS.get(m.group(1), 'unknown status ' + m.group(1))
+                # Never allow a later status to conceal a failure or skip.
+                if tests.get(name, 'passed') == 'passed':
+                    tests[name] = result
+            current = {}
+    missing = [s for s in selectors if not any(
+        name == s if '#' in s else name.startswith(s + '#') for name in tests
+    )]
+    problems = []
+    if 'INSTRUMENTATION_CODE: -1' not in out or 'FAILURES!!!' in out:
+        problems.append('instrumentation did not finish successfully')
+    if missing:
+        problems.append('missing requested tests: ' + ', '.join(missing))
+    if started - tests.keys():
+        problems.append('tests without a final result: ' + ', '.join(sorted(started - tests.keys())))
+    if expected_count is not None and len(tests) != expected_count:
+        problems.append(f'expected {expected_count} test results, got {len(tests)}')
+    if not tests:
+        problems.append('no test results')
+    problems.extend(f'{name}: {result}' for name, result in tests.items() if result != 'passed')
+    return tests, problems
 
 
 def main():
@@ -145,16 +188,8 @@ def main():
                       timeout=1500, check=False)
         finally:
             fixture.terminate()
-        current = {}
-        for line in out.splitlines():
-            m = re.match(r'INSTRUMENTATION_STATUS: (class|test)=(.*)', line)
-            if m:
-                current[m.group(1)] = m.group(2)
-            m = re.match(r'INSTRUMENTATION_STATUS_CODE: (-?\d+)', line)
-            if m and m.group(1) != '1' and 'test' in current:
-                name = current.get('class', '?').rsplit('.', 1)[-1] + '.' + current['test']
-                summary['tests'][name] = STATUS.get(m.group(1), m.group(1))
-        summary['instrumentation_ok'] = 'INSTRUMENTATION_CODE: -1' in out and 'FAILURES!!!' not in out
+        summary['tests'], summary['problems'] = parse_instrumentation(out, [s.strip() for s in args.tests.split(',') if s.strip()])
+        summary['instrumentation_ok'] = not summary['problems']
         if args.shots:
             (args.out / 'shots').mkdir(exist_ok=True)
             run('shots-pull.txt', [adb, '-s', SERIAL, 'pull', f'/sdcard/Android/data/{target}/files/tablet-shots/.', str(args.out / 'shots')],
@@ -173,17 +208,16 @@ def main():
             pass
         save('summary.json', json.dumps(summary, indent=2))
 
-    results = summary['tests'].values()
-    passed = sum(1 for r in results if r == 'passed')
-    bad = [n for n, r in summary['tests'].items() if r in ('failed', 'error')]
     lines = [f'### woowtechbot device tests, API {args.api}', f'WebView: {", ".join(summary["webview"]) or "unknown"}', '',
              '| Test | Result |', '| --- | --- |'] + [f'| {n} | {r} |' for n, r in summary['tests'].items()]
+    if summary['problems']:
+        lines += ['', 'Problems:'] + [f'- {problem}' for problem in summary['problems']]
     if os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as step:
             step.write('\n'.join(lines) + '\n')
     print('\n'.join(lines))
-    if bad or not passed or not summary['instrumentation_ok']:
-        raise SystemExit(f'device tests failed: {bad or "instrumentation did not finish"}')
+    if summary['problems']:
+        raise SystemExit('device tests failed: ' + '; '.join(summary['problems']))
 
 
 if __name__ == '__main__':

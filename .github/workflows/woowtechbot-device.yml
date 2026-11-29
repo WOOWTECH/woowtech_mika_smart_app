@@ -7,12 +7,13 @@ on:
     paths:
       - "app/src/main/java/com/wangzan101/mika/woowbot/**"
       - "app/src/main/java/com/wangzan101/mika/ui/MainActivity.kt"
-      - "app/src/main/java/com/wangzan101/mika/ui/BotUi*.kt"
-      - "app/src/main/java/com/wangzan101/mika/ui/components/Adaptive.kt"
+      - "app/src/main/java/com/wangzan101/mika/ui/**"
+      - "app/src/main/res/**"
       - "app/src/woowtech/**"
       - "app/src/androidTest/java/com/wangzan101/mika/woowbot/**"
+      - "app/src/androidTest/java/com/wangzan101/mika/ui/BotUiConversationDeviceTest.kt"
       - "core/src/main/kotlin/com/wangzan101/mika/core/woowbot/**"
-      - "woowtech/tools/woowtechbot-device-test.py"
+      - "woowtech/tools/woowtechbot-device-test*.py"
       - ".github/workflows/woowtechbot-device.yml"
   workflow_dispatch:
 
@@ -30,6 +31,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - name: Check device test result validation
+        run: python3 woowtech/tools/woowtechbot-device-test-validation.py
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

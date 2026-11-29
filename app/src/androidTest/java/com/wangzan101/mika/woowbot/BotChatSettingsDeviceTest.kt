@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -67,6 +68,7 @@ class BotChatSettingsDeviceTest {
     private var language = AppLanguage.System
     private val main = "chat-qa-main"
     private val other = "chat-qa-other"
+    private val longMessage = "chat-qa-long"
 
     @Before fun setUp() {
         assumeTrue(BuildConfig.WOOWTECHBOT_ENABLED)
@@ -120,7 +122,7 @@ class BotChatSettingsDeviceTest {
         flags.setThemeMode(theme)
         instrumentation.runOnMainSync { runCatching { AppLanguage.set(context, language) } }
         service?.let { s -> runCatching { BotServices.registry(context).remove(s.id) } }
-        listOf(main, other).forEach { id -> runCatching { app.conversations.delete(id) } }
+        listOf(main, other, longMessage).forEach { id -> runCatching { app.conversations.delete(id) } }
     }
 
     private fun settle() {
@@ -167,6 +169,18 @@ class BotChatSettingsDeviceTest {
             runCatching { compose.onAllNodes(isRoot()).printToLog("ChatSettings") }
             throw t
         }
+    }
+
+    @Test fun longUserMessageCanBeExpandedAndCollapsed() {
+        val words = (1..9).joinToString("\n") { "第 ${it} 行測試訊息" }
+        app.conversations.append(longMessage, Turn(words, "收到", "succeeded"))
+        instrumentation.runOnMainSync { app.chat.openConversation(longMessage) }
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        toChat()
+        awaitTag("bot_ui_show_full")
+        compose.onNodeWithTag("bot_ui_show_full").assertTextEquals(str(R.string.bot_ui_show_full)).performClick()
+        compose.onNodeWithTag("bot_ui_show_full").performScrollTo().assertTextEquals(str(R.string.bot_ui_show_less)).performClick()
+        compose.onNodeWithTag("bot_ui_show_full").assertTextEquals(str(R.string.bot_ui_show_full))
     }
 
     private fun walk() {

@@ -140,6 +140,18 @@ class BotUiConversationDeviceTest {
         assertEquals("Alpha", store.title("a"))
     }
 
+    @Test fun headerRenamePersistsOnlyForTheCurrentConversation() {
+        compose.setContent { Content() }
+        compose.onNodeWithTag("bot_ui_rename").performClick()
+        compose.onNodeWithTag("bot_ui_rename_field").performTextReplacement("Renamed Alpha")
+        compose.onNodeWithTag("bot_ui_rename_field").performImeAction()
+        compose.waitUntil(5_000) { store.title("a") == "Renamed Alpha" }
+        assertEquals("Renamed Alpha", ConversationStore(dir).title("a"))
+        assertEquals("Beta", ConversationStore(dir).title("b"))
+        compose.runOnUiThread { vm.openConversation("b") }
+        compose.onNodeWithTag("bot_ui_name_capsule").assertTextContains("Beta")
+    }
+
     @Test fun uploadedImageIsLocallyCroppedAndPersistsWithoutProviderAccess() {
         dir.mkdirs()
         val source = File(dir, "source.jpg")
