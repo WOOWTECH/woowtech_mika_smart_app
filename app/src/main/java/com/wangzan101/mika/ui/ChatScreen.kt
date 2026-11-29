@@ -158,6 +158,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.geometry.Size
@@ -255,6 +256,13 @@ fun ChatScreen(
         previousConversation = ui.conversationId
         if (changedConversation) followingTail = true
         if (!firstEntry && !changedConversation && !followingTail) return@LaunchedEffect
+        // WOOWTECH fork: this runs before the frame's layout, when the list still holds the previous conversation, or nothing
+        // yet if the chat opens with its conversation already loaded (the app opening on the inbox, then 返回對話). Wait for a
+        // layout of this content, so the chat starts at its latest message as woowtechbot's does.
+        if (botUi) {
+            withFrameNanos { }
+            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
+        }
         val count = listState.layoutInfo.totalItemsCount
         if (count > 0) {
             if (firstEntry || changedConversation || reduceMotion) listState.scrollToItem(count - 1)
@@ -286,6 +294,14 @@ fun ChatScreen(
     // 已结束各轮的运行小结:每轮结束那一行写这一轮的 token,顶栏闲着时写这个对话合起来的
     val endedRuns = ui.exchanges.filter { !it.status.isActive() }.mapNotNull { it.runId }
     val runMetrics = rememberRunMetrics(endedRuns)
+    // WOOWTECH fork (spec §2.2, §2.6): the day lines and the "工作了 X" chips come with the run records, a moment after the chat
+    // is laid out, and grow it above its end; a chat that follows its end goes back there.
+    if (botUi) LaunchedEffect(runMetrics) {
+        if (runMetrics.isEmpty() || !followingTail) return@LaunchedEffect
+        withFrameNanos { }
+        val count = listState.layoutInfo.totalItemsCount
+        if (count > 0 && followingTail && !listState.isScrollInProgress) listState.scrollToItem(count - 1)
+    }
 
     val c = MikaTheme.colors
     // WOOWTECH fork: woowtechbot's composer has no blur, so nothing records the chat behind it.
