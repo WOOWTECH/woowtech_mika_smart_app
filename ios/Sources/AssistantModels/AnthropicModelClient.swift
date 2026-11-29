@@ -1,32 +1,45 @@
 import Foundation
 
 /// Anthropic Messages (Android core/model/AnthropicModel.kt) for the Anthropic preset and a custom
-/// service of that kind. Not written yet: every call ends with invalidConfiguration before anything
-/// is sent, as ModelProviderClient does for an interface it has no client for.
+/// service of that kind: AnthropicMessages builds the request and reads its events, and
+/// ModelEventStreamClient makes the exchange with ResponsesModelClient's behavior. Meters every call
+/// exactly once, like HTTPChatModelClient.
 public struct AnthropicModelClient: StructuredStreamingChatModelClient, ReferenceDispatchBoundStreamingChatModelClient {
-    private let usageSink: (any ModelUsageSink)?
+    private let client: ModelEventStreamClient<AnthropicMessages.Wire>
 
     public init(usageSink: (any ModelUsageSink)? = nil) {
-        self.usageSink = usageSink
+        self.init(session: ModelEventStream.session(), usageSink: usageSink)
+    }
+
+    public init(session: URLSession, usageSink: (any ModelUsageSink)? = nil) {
+        client = ModelEventStreamClient(session: session, usageSink: usageSink)
+    }
+
+    /// Shorter deadlines let tests exercise timeouts; never more than 10 minutes.
+    init(session: URLSession, timeoutNanoseconds: UInt64, usageSink: (any ModelUsageSink)? = nil,
+         observeHTTPFailure: @escaping @Sendable (ModelHTTPFailureDiagnostic) -> Void = { $0.log() }) {
+        client = ModelEventStreamClient(session: session, timeoutNanoseconds: timeoutNanoseconds, usageSink: usageSink,
+                                        observeHTTPFailure: observeHTTPFailure)
     }
 
     public func complete(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String) async throws -> String {
-        throw HTTPChatModelError.invalidConfiguration
+        try await client.complete(messages: messages, configuration: configuration, apiKey: apiKey, onDispatch: {})
     }
 
     public func complete(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String,
                          onDispatch: @escaping @Sendable () -> Void) async throws -> String {
-        throw HTTPChatModelError.invalidConfiguration
+        try await client.complete(messages: messages, configuration: configuration, apiKey: apiKey, onDispatch: onDispatch)
     }
 
+    /// Yields text deltas, like HTTPChatModelClient.stream.
     public func stream(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String) -> AsyncThrowingStream<String, Error> {
-        ModelProviderClient.refused()
+        client.stream(messages: messages, configuration: configuration, apiKey: apiKey, onDispatch: {}, onProducerFinished: {})
     }
 
     public func stream(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String,
                        onDispatch: @escaping @Sendable () -> Void,
                        onProducerFinished: @escaping @Sendable () -> Void) -> AsyncThrowingStream<String, Error> {
-        onProducerFinished()
-        return ModelProviderClient.refused()
+        client.stream(messages: messages, configuration: configuration, apiKey: apiKey,
+                      onDispatch: onDispatch, onProducerFinished: onProducerFinished)
     }
 }

@@ -19,7 +19,8 @@ enum GeminiGenerateContent {
             }
             var request = try GeminiGenerateContent.urlRequest(configuration: configuration, model: model, apiKey: apiKey)
             request.httpBody = try GeminiGenerateContent.body(model: model, messages: messages, vision: configuration.vision,
-                                                              maxOutputTokens: configuration.maxOutputTokens, reasoningEffort: nil)
+                                                              maxOutputTokens: configuration.maxOutputTokens,
+                                                              reasoningEffort: configuration.reasoningEffort)
             return request
         }
 

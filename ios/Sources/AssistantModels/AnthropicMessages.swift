@@ -22,7 +22,8 @@ enum AnthropicMessages {
             guard !model.isEmpty else { throw HTTPChatModelError.invalidConfiguration }
             var request = try AnthropicMessages.urlRequest(configuration: configuration, apiKey: apiKey)
             request.httpBody = try AnthropicMessages.body(model: model, messages: messages, vision: configuration.vision,
-                                                          reasoningEffort: nil, thinkingTypes: nil)
+                                                          reasoningEffort: configuration.reasoningEffort,
+                                                          thinkingTypes: configuration.thinkingTypes)
             return request
         }
 

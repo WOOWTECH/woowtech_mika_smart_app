@@ -21,7 +21,9 @@ public enum ModelCatalog {
         init(id: String) { self.id = id }
 
         var listed: ListedModel {
-            ListedModel(id: id, contextTokens: contextTokens, vision: vision, tools: tools)
+            ListedModel(id: id, contextTokens: contextTokens, vision: vision, tools: tools,
+                        displayName: displayName.isEmpty ? nil : displayName, chat: chat, reasoning: reasoning,
+                        reasoningEfforts: reasoningEfforts, thinkingTypes: thinkingTypes)
         }
     }
 
@@ -33,6 +35,19 @@ public enum ModelCatalog {
     static let chatTypes: Set<String> = ["chat", "llm", "language", "text", "vlm", "code"]
     static let otherTypes: Set<String> = ["embedding", "embeddings", "rerank", "reranker", "image", "images", "video", "audio",
                                           "tts", "stt", "asr", "speech", "transcription", "moderation"]
+
+    /// The list of a provider's interface (Play ProviderStore.listAvailable): Messages and generateContent
+    /// list their own way, Responses at `{base}/models` with the key; chat/completions keeps AccountModelList's
+    /// reading. `headers`: the provider's session header.
+    public static func fetch(api: ModelAPI, base: URL, apiKey: String, headers: [String: String] = [:],
+                             http: any AccountHTTP = URLSessionAccountHTTP.shared) async throws -> [ListedModel] {
+        switch api {
+        case .anthropicMessages: return try await anthropic(base: base, apiKey: apiKey, headers: headers, http: http)
+        case .geminiGenerateContent: return try await gemini(base: base, apiKey: apiKey, headers: headers, http: http)
+        case .responses: return try await openAI(base: base, apiKey: apiKey, headers: headers, http: http)
+        case .chatCompletions: return try await AccountModelList.fetch(base: base, accessToken: apiKey, headers: headers, http: http)
+        }
+    }
 
     public static func anthropic(base: URL, apiKey: String, headers: [String: String] = [:],
                                  http: any AccountHTTP = URLSessionAccountHTTP.shared) async throws -> [ListedModel] {
