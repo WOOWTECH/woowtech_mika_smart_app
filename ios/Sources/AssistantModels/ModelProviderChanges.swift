@@ -19,12 +19,15 @@ public struct ModelProviderDraft: Equatable, Sendable {
     public let model: String?
     /// The model answered the connection test ("測試並儲存").
     public let tested: Bool
+    /// The interface: the preset's, or the one chosen under 「介面」 (Android AddForm.kind).
+    public let kind: ModelProviderKind
 
     public init(name: String, baseURL: URL, sessionHeader: String?, keyRequired: Bool, hasNewKey: Bool,
-                model: String?, tested: Bool) {
+                model: String?, tested: Bool, kind: ModelProviderKind = .openAICompatible) {
         self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         self.baseURL = baseURL; self.sessionHeader = sessionHeader
         self.keyRequired = keyRequired; self.hasNewKey = hasNewKey; self.model = model; self.tested = tested
+        self.kind = kind
     }
 }
 
@@ -51,12 +54,14 @@ public struct ModelKeyChange: Equatable, Sendable {
 }
 
 extension ModelProvidersDocument {
-    /// Android's same provider (ModelOptions.sameProvider): the same kind,
-    /// address and name. One address under two names is two providers, for
-    /// example two keys for one relay.
-    public func sameProvider(name: String, baseURL: URL) -> ModelProvider? {
+    /// Android's same provider (ProviderStore.findOrAddProvider): the same
+    /// kind, address, name and key source. One address under two names is two
+    /// providers, for example two keys for one relay, and a signed-in key
+    /// (OpenRouter's) is another provider than a typed one.
+    public func sameProvider(name: String, baseURL: URL, kind: ModelProviderKind = .openAICompatible,
+                             signIn: ModelKeySource? = nil) -> ModelProvider? {
         let address = ModelProviderAddress.normalized(baseURL)
-        return providers.first { $0.kind == .openAICompatible && $0.name == name
+        return providers.first { $0.kind == kind && $0.signIn == signIn && $0.name == name
             && address != nil && ModelProviderAddress.normalized($0.baseURL) == address }
     }
 
@@ -73,7 +78,8 @@ extension ModelProvidersDocument {
     /// is the one last agreed to.
     public func consentRequirement(forAdding draft: ModelProviderDraft) -> ModelConsentRequirement? {
         guard additionBecomesMain(draft) else { return nil }
-        let requirement = consentRequirement(forProvider: sameProvider(name: draft.name, baseURL: draft.baseURL)?.id)
+        let requirement = consentRequirement(forProvider: sameProvider(name: draft.name, baseURL: draft.baseURL,
+                                                                      kind: draft.kind)?.id)
         return requirement == .alreadyGiven ? nil : requirement
     }
 
@@ -103,8 +109,9 @@ extension ModelProvidersDocument {
         if let model = draft.model, !ModelProviderAddress.isModelName(model) { throw ModelProvidersError.invalidDocument }
         guard ModelProviderAddress.isValid(draft.baseURL) else { throw ModelProvidersError.invalidDocument }
         var next = self
-        let found = sameProvider(name: draft.name, baseURL: draft.baseURL)
-        var provider = found ?? ModelProvider(id: newProviderID, name: draft.name, baseURL: draft.baseURL, credentialAccount: nil)
+        let found = sameProvider(name: draft.name, baseURL: draft.baseURL, kind: draft.kind)
+        var provider = found ?? ModelProvider(id: newProviderID, name: draft.name, kind: draft.kind, baseURL: draft.baseURL,
+                                              credentialAccount: nil)
         if found == nil, providers.count >= Self.maximumProviders { throw ModelProvidersError.tooManyProviders }
         var retired: [UUID] = []
         if draft.hasNewKey {

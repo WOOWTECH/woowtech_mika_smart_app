@@ -63,29 +63,30 @@ struct MikaModelSettingsDetailView: View {
     /// 下一步 of the first-launch flow; nil in Settings.
     var onboardingNext: (() -> Void)? = nil
     @ObservedObject private var voice = VoicePreferences.shared
-    @ObservedObject private var signIn = ModelAccountSignIn.shared
-    @StateObject private var tester = ModelConnectionTester()
-    @State private var signInSheet: ModelAccountSheetTarget?
-    @State private var openedProvider: ModelProviderRoute?
-    @State private var form = ModelProviderFormInput()
-    @State private var formOpen = false
-    @State private var showsKey = false
-    @State private var confirmsUntested = false
-    @State private var consent: ModelConsentRequest?
-    @State private var declinedName: String?
+    @ObservedObject var signIn = ModelAccountSignIn.shared
+    // The add form (ModelAddProviderForm.swift) shares these with the page.
+    @StateObject var tester = ModelConnectionTester()
+    @State var signInSheet: ModelAccountSheetTarget?
+    @State var openedProvider: ModelProviderRoute?
+    @State var form = ModelProviderFormInput()
+    @State var formOpen = false
+    @State var showsKey = false
+    @State var confirmsUntested = false
+    @State var consent: ModelConsentRequest?
+    @State var declinedName: String?
     @State private var pageVisible = false
     @State private var deviceRecognition = VoiceSettingsView.deviceRecognitionAvailable()
-    @FocusState private var field: Field?
+    @FocusState var field: Field?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
 
-    private enum Field: Hashable { case baseURL, name, key, model }
-    private enum SaveKind { case tested, untested }
-    private var palette: MikaSettingsPalette { MikaSettingsPalette(scheme: colorScheme) }
-    private var localizer: AppLocalizer { AppLocalizer(language: languages.resolved) }
-    private var providers: [ModelProvider] { session.providerDocument.providers }
+    enum Field: Hashable { case baseURL, name, key, model }
+    enum SaveKind { case tested, untested }
+    var palette: MikaSettingsPalette { MikaSettingsPalette(scheme: colorScheme) }
+    var localizer: AppLocalizer { AppLocalizer(language: languages.resolved) }
+    var providers: [ModelProvider] { session.providerDocument.providers }
     private var showsForm: Bool { formOpen || providers.isEmpty }
-    private var onboarding: Bool { onboardingNext != nil }
+    var onboarding: Bool { onboardingNext != nil }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -197,10 +198,12 @@ struct MikaModelSettingsDetailView: View {
             MikaSettingsCard {
                 VStack(spacing: 0) {
                     mainRoleRow
+                    roleOptions(.main)
                     // Android lists vision and light on the first launch too; speech to text waits for Settings.
                     ForEach(ModelSideRole.allCases, id: \.self) { role in
                         Divider().padding(.leading, 70)
                         sideRoleRow(role)
+                        roleOptions(ModelRole(role))
                     }
                     if !onboarding {
                         Divider().padding(.leading, 70)
@@ -439,253 +442,6 @@ struct MikaModelSettingsDetailView: View {
         if let declinedName { return localizer.text(.modelNotSavedDeclined(name: declinedName)) }
         if let notice = session.providerNotice { return localizer.text(notice) }
         return session.settingsNotice.map(localizer.modelSettingsDisplayMessage)
-    }
-
-    // MARK: Add provider (Android AddProviderForm)
-
-    private var addProviderForm: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                MikaSettingsGroupLabel(title: localizer.text(.modelsAddProvider))
-                Spacer()
-                if !providers.isEmpty {
-                    Button(localizer.text(.commonCancel)) { closeForm() }
-                        .font(.subheadline)
-                        .accessibilityIdentifier("setup.cancel")
-                }
-            }
-            .padding(.top, 8)
-            ModelAccountSignInGroup(signIn: signIn, document: session.providerDocument, localizer: localizer,
-                                    open: { kind in signIn.clearFailure(kind); signInSheet = ModelAccountSheetTarget(kind: kind) },
-                                    openProvider: { openedProvider = ModelProviderRoute(id: $0) })
-            Text(verbatim: localizer.text(.signinKeyGroup))
-                .font(.footnote).foregroundStyle(palette.hint)
-                .padding(.bottom, 8)
-            ModelChipFlow(spacing: 8) {
-                ForEach(ModelProviderPresets.all, id: \.name) { preset in
-                    presetChip(title: preset.name, selected: form.preset == preset.name, id: preset.name) {
-                        selectPreset(preset.name)
-                    }
-                }
-                presetChip(title: localizer.text(.presetCustom), selected: form.isCustom, id: "custom") {
-                    selectPreset(nil)
-                }
-            }
-            .padding(.bottom, 12)
-            MikaSettingsCard { formFields }
-            formHints
-            formButtons
-        }
-    }
-
-    private func presetChip(title: String, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(verbatim: title)
-                .scaledFont(size: 14, weight: .medium)
-                .foregroundStyle(selected ? Color.white : palette.ink)
-                .padding(.horizontal, 14).frame(minHeight: 34)
-                .background(selected ? Color.accentColor : palette.fill, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("setup.preset." + id)
-    }
-
-    /// Android selectPreset: another chip keeps the typed key.
-    private func selectPreset(_ name: String?) {
-        guard form.preset != name else { return }
-        form = ModelProviderFormInput(preset: name, key: form.key)
-    }
-
-    private var formFields: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if form.isCustom {
-                fieldLabel(.modelBaseURL)
-                TextField("https://…", text: $form.baseURL)
-                    .keyboardType(.URL)
-                    .focused($field, equals: .baseURL)
-                    .accessibilityIdentifier("settings.baseURL")
-                fieldLabel(.modelProviderName)
-                TextField(form.urlProblem == nil && !form.defaultName.isEmpty ? form.defaultName : localizer.text(.modelProviderNameHint),
-                          text: $form.name)
-                    .focused($field, equals: .name)
-                    .accessibilityIdentifier("setup.name")
-            }
-            HStack {
-                fieldLabel(.modelAPIKey)
-                Spacer()
-                Button(localizer.text(showsKey ? .commonHide : .commonShow)) { showsKey.toggle() }
-                    .font(.footnote)
-                    .accessibilityIdentifier("setup.showKey")
-            }
-            keyField
-            fieldLabel(.modelManualName)
-            TextField(localizer.text(form.modelExample), text: $form.model)
-                .keyboardType(.URL)
-                .focused($field, equals: .model)
-                .accessibilityIdentifier("settings.model")
-        }
-        .textFieldStyle(.roundedBorder)
-        .padding(16)
-    }
-
-    @ViewBuilder private var keyField: some View {
-        let placeholder = localizer.text(form.keyRequired ? .modelKeyHint : .modelKeyOptional)
-        if showsKey {
-            TextField(placeholder, text: $form.key)
-                .focused($field, equals: .key)
-                .privacySensitive()
-                .accessibilityIdentifier("settings.apiKey")
-        } else {
-            SecureField(placeholder, text: $form.key)
-                .focused($field, equals: .key)
-                .privacySensitive()
-                .accessibilityIdentifier("settings.apiKey")
-        }
-    }
-
-    private func fieldLabel(_ text: AppText) -> some View {
-        Text(verbatim: localizer.text(text)).font(.subheadline).foregroundStyle(palette.ink)
-    }
-
-    @ViewBuilder private var formHints: some View {
-        if let problem = form.urlProblem {
-            hint(localizer.text(problem), color: palette.bad, id: "setup.urlProblem")
-        } else if form.isUnencrypted {
-            hint(localizer.text(.modelURLUnencrypted), color: palette.warn, id: "setup.urlUnencrypted")
-        }
-        if let problem = form.keyProblem {
-            hint(localizer.text(problem), color: palette.bad, id: "setup.keyProblem")
-        }
-        if let preset = form.suggestedPreset {
-            hint(localizer.text(.modelPresetMatch(name: preset.name)), color: palette.warn, id: "setup.presetHint")
-            Button(localizer.text(.modelUsePreset(name: preset.name))) { selectPreset(preset.name) }
-                .font(.footnote.weight(.medium))
-                .padding(.horizontal, 16).padding(.top, 4)
-                .accessibilityIdentifier("setup.usePreset")
-        }
-    }
-
-    private func hint(_ text: String, color: Color, id: String) -> some View {
-        Text(verbatim: text)
-            .font(.footnote).foregroundStyle(color)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 16).padding(.top, 8)
-            .accessibilityIdentifier(id)
-    }
-
-    private var testing: Bool { tester.state == .testing }
-
-    private var formButtons: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button(action: startTest) {
-                Text(verbatim: localizer.text(testing ? .modelTesting : .modelTestSave)).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(!form.canTest || testing || session.isSubmitting)
-            .accessibilityIdentifier("setup.test")
-            if case .failed(let failure) = tester.state {
-                Text(verbatim: localizer.text(.modelFailed(reason: localizer.text(failure.reason))))
-                    .font(.footnote).foregroundStyle(palette.bad)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 16)
-                    .accessibilityIdentifier("setup.testFailed")
-            }
-            // Android: a real action, a button rather than a line of small print.
-            Button { field = nil; confirmsUntested = true } label: {
-                Text(verbatim: localizer.text(.modelSaveUntested)).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .disabled(!form.canSaveUntested || testing || session.isSubmitting)
-            .accessibilityIdentifier("settings.save")
-            Text(verbatim: localizer.text(.modelTestNote))
-                .font(.footnote).foregroundStyle(palette.hint)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16)
-        }
-        .padding(.top, 12)
-    }
-
-    private func startTest() {
-        field = nil
-        declinedName = nil
-        guard let configuration = form.testConfiguration else { return }
-        tester.start(client: session.connectionTestClient, configuration: configuration, apiKey: form.trimmedKey)
-    }
-
-    private func testPassed() { requestSave(.tested) }
-
-    /// Saves after the consent when this save makes the first main model
-    /// (App Review 5.1.2(i)); declining saves nothing.
-    private func requestSave(_ kind: SaveKind) {
-        declinedName = nil
-        let snapshot = form
-        guard let draft = snapshot.draft(tested: kind == .tested) else { return }
-        guard session.providerDocument.consentRequirement(forAdding: draft) != nil else {
-            save(snapshot, kind: kind, consented: false)
-            return
-        }
-        consent = ModelConsentRequest(
-            prompt: ModelConsentPrompt(name: draft.name, baseURL: draft.baseURL, purpose: .save),
-            agree: { save(snapshot, kind: kind, consented: true) },
-            decline: { tester.reset(); declinedName = draft.name })
-    }
-
-    private func save(_ snapshot: ModelProviderFormInput, kind: SaveKind, consented: Bool) {
-        let saved = session.addProvider(
-            name: snapshot.providerName, baseURL: snapshot.address?.absoluteString ?? snapshot.baseURL,
-            sessionHeader: snapshot.sessionHeader, keyRequired: snapshot.keyRequired, key: snapshot.trimmedKey,
-            model: snapshot.trimmedModel.isEmpty ? nil : snapshot.trimmedModel, tested: kind == .tested, consented: consented)
-        tester.reset()
-        declinedName = nil
-        // Android: a saved provider clears and folds the form, and its models are listed.
-        if saved {
-            form = ModelProviderFormInput(); formOpen = false; showsKey = false; field = nil
-            signIn.ensureListed(session: session)
-        }
-    }
-
-    private func closeForm() {
-        tester.reset()
-        form = ModelProviderFormInput()
-        formOpen = false; showsKey = false; field = nil; declinedName = nil
-    }
-
-    // MARK: Account sign-ins
-
-    /// Android SignInSheetActions.useApiKey: the xAI preset in the key form.
-    private func useXAIKey() {
-        signInSheet = nil
-        form = ModelProviderFormInput(preset: "xAI", key: form.key)
-        formOpen = true
-    }
-
-    /// A finished sign-in opens its provider. With no main model yet its first
-    /// model becomes the main one (Android signInWithChatGpt and
-    /// signInWithAccount), after the consent when it is needed.
-    private func signInSheetClosed() {
-        guard let finished = signIn.finished else { return }
-        signIn.finished = nil
-        let route = ModelProviderRoute(id: finished.providerID)
-        let document = session.providerDocument
-        guard document.roles.main == nil, let provider = document.provider(id: finished.providerID),
-              let model = document.defaultModel(of: provider.id) else {
-            openedProvider = route
-            return
-        }
-        let ref = ModelRef(providerID: provider.id, model: model)
-        guard document.consentRequirement(forMain: ref) != nil else {
-            session.chooseMainModel(providerID: provider.id, model: model, typed: false, verified: false, consented: false)
-            openedProvider = route
-            return
-        }
-        consent = ModelConsentRequest(
-            prompt: ModelConsentPrompt(provider: provider, purpose: .save),
-            agree: {
-                session.chooseMainModel(providerID: provider.id, model: model, typed: false, verified: false, consented: true)
-                openedProvider = route
-            },
-            decline: { openedProvider = route })
     }
 }
 
@@ -2014,7 +1770,7 @@ extension ModelProvidersDocument {
 
 /// Android FlowRow for the preset chips: as many per line as fit. Not lazy,
 /// so every chip is in the accessibility tree.
-private struct ModelChipFlow: Layout {
+struct ModelChipFlow: Layout {
     var spacing: CGFloat = 8
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

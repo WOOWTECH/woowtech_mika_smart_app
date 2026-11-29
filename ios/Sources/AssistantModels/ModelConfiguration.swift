@@ -1,6 +1,19 @@
 import CryptoKit
 import Foundation
 
+/// The interface a request speaks (Android ModelProtocol): ModelProviderClient
+/// picks the client by it.
+public enum ModelAPI: String, Codable, Sendable, CaseIterable {
+    /// OpenAI Chat Completions, HTTPChatModelClient.
+    case chatCompletions
+    /// Anthropic Messages, AnthropicModelClient.
+    case anthropicMessages
+    /// Gemini generateContent, GeminiModelClient.
+    case geminiGenerateContent
+    /// OpenAI Responses, ResponsesModelClient: the account sign-ins and the OpenAI preset.
+    case responses
+}
+
 public struct ModelConfiguration: Sendable {
     public let baseURL: URL
     public let model: String
@@ -20,10 +33,28 @@ public struct ModelConfiguration: Sendable {
     /// ModelProviderClient then calls Responses with that account's token and
     /// ignores the API key. Nil for an API-key provider.
     public let account: ModelAccountRoute?
+    /// The interface the provider's kind speaks (ModelProviderKind.api). An
+    /// account route always speaks Responses, whatever was passed, so an
+    /// account's token never reaches another interface.
+    public let api: ModelAPI
+    /// The role's 思考強度 (Android ClientSetup.reasoningEffort): nil sends
+    /// none, "none" turns thinking off where the interface can.
+    public let reasoningEffort: String?
+    /// The thinking types the model's list says it accepts (Android
+    /// ListedModel.thinkingTypes); nil when the list did not say.
+    public let thinkingTypes: [String]?
+    /// The provider the request goes to; nil for a request built without one
+    /// (fixtures, the single v1 record).
+    public let providerID: UUID?
+    /// What the usage ledger files the request under (Android UsageSource);
+    /// ModelUsageMeter hands it on with every event.
+    public let usageSource: ModelUsageSource?
 
     public init(baseURL: URL, model: String, maxOutputTokens: Int? = nil,
                 vision: ModelVisionCapability = .unknown, requiresKey: Bool = true,
-                sessionHeader: ModelSessionHeader? = nil, account: ModelAccountRoute? = nil) {
+                sessionHeader: ModelSessionHeader? = nil, account: ModelAccountRoute? = nil,
+                api: ModelAPI = .chatCompletions, reasoningEffort: String? = nil, thinkingTypes: [String]? = nil,
+                providerID: UUID? = nil, usageSource: ModelUsageSource? = nil) {
         self.baseURL = baseURL
         self.model = model
         self.maxOutputTokens = maxOutputTokens
@@ -31,12 +62,20 @@ public struct ModelConfiguration: Sendable {
         self.requiresKey = requiresKey
         self.sessionHeader = sessionHeader
         self.account = account
+        self.api = account == nil ? api : .responses
+        self.reasoningEffort = reasoningEffort
+        self.thinkingTypes = thinkingTypes
+        self.providerID = providerID
+        self.usageSource = usageSource
     }
 
-    /// The same destination, key rule, session header and account with another output limit.
+    /// The same destination, key rule, session header, account, interface,
+    /// reasoning and usage source with another output limit.
     public func withMaxOutputTokens(_ tokens: Int) -> ModelConfiguration {
         ModelConfiguration(baseURL: baseURL, model: model, maxOutputTokens: tokens, vision: vision,
-                           requiresKey: requiresKey, sessionHeader: sessionHeader, account: account)
+                           requiresKey: requiresKey, sessionHeader: sessionHeader, account: account,
+                           api: api, reasoningEffort: reasoningEffort, thinkingTypes: thinkingTypes,
+                           providerID: providerID, usageSource: usageSource)
     }
 }
 

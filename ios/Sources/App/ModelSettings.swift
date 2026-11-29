@@ -36,7 +36,8 @@ struct SavedModelSettings: Codable {
         }
         return ModelConfiguration(baseURL: baseURL, model: model,
                                   vision: seesImages.map { $0 ? .supported : .unsupported } ?? .unknown,
-                                  requiresKey: requiresKey, sessionHeader: header, account: accountRoute)
+                                  requiresKey: requiresKey, sessionHeader: header, account: accountRoute,
+                                  api: providerKind?.api ?? .chatCompletions, providerID: providerID)
     }
 
     /// The signed-in account the main model's requests use; nil for a key.

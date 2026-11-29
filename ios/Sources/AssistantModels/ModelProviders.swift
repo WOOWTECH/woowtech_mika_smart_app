@@ -1,11 +1,18 @@
 import Foundation
 
-/// How iOS talks to a provider. API-key providers speak OpenAI-compatible
-/// chat/completions; the two account sign-ins speak their own Responses
-/// interface (Android Kind.ChatGpt and Kind.Xai). A document saved before the
-/// sign-ins existed holds only openAICompatible and reads unchanged.
+/// How iOS talks to a provider (Android ProviderConfig.Kind). API-key
+/// providers speak OpenAI-compatible chat/completions, Anthropic Messages,
+/// Gemini generateContent or OpenAI Responses; the two account sign-ins speak
+/// their own Responses interface (Android Kind.ChatGpt and Kind.Xai). A
+/// document saved before a kind existed never holds it and reads unchanged.
 public enum ModelProviderKind: String, Codable, Sendable {
     case openAICompatible
+    /// An Anthropic Messages API key (Android Kind.Anthropic).
+    case anthropic
+    /// A Gemini generateContent API key (Android Kind.Gemini).
+    case gemini
+    /// An OpenAI Responses API key (Android Kind.OpenAiResponses): the OpenAI preset.
+    case openAIResponses
     /// Signed in with a ChatGPT account: the credential is the whole sign-in
     /// (ChatGPTSession) in the provider's Keychain item, never an API key.
     case chatGPTAccount
@@ -15,24 +22,73 @@ public enum ModelProviderKind: String, Codable, Sendable {
     /// The sign-in behind this provider; nil for an API-key provider.
     public var account: ModelAccountKind? {
         switch self {
-        case .openAICompatible: return nil
+        case .openAICompatible, .anthropic, .gemini, .openAIResponses: return nil
         case .chatGPTAccount: return .chatGPT
         case .xaiAccount: return .xai
+        }
+    }
+
+    /// The interface its requests speak (Android Kind.protocol): both account
+    /// sign-ins speak Responses.
+    public var api: ModelAPI {
+        switch self {
+        case .openAICompatible: return .chatCompletions
+        case .anthropic: return .anthropicMessages
+        case .gemini: return .geminiGenerateContent
+        case .openAIResponses, .chatGPTAccount, .xaiAccount: return .responses
         }
     }
 }
 
 /// One entry of a provider's model list, keeping only the parsed fields
-/// (OpenRouter lists hundreds). Nil means the list did not say.
+/// (OpenRouter lists hundreds). Nil means the list did not say, and is not
+/// written, so a list saved before a field existed reads and writes unchanged.
 public struct ListedModel: Codable, Equatable, Sendable {
     public let id: String
     public let contextTokens: Int?
     public let vision: Bool?
     public let tools: Bool?
+    /// The list's own name for it (Android ListedModel.displayName).
+    public let displayName: String?
+    /// Whether the list says it is a chat model (Android ListedModel.chat):
+    /// false for embedding, speech, image and other models.
+    public let chat: Bool?
+    /// Whether the list says it reasons (Android ListedModel.reasoning).
+    public let reasoning: Bool?
+    /// The 思考強度 levels the list gives, in its order (Android
+    /// ListedModel.reasoningEfforts); empty means it has none to choose.
+    public let reasoningEfforts: [String]?
+    /// The thinking types the list says it accepts (Android
+    /// ListedModel.thinkingTypes: Anthropic's adaptive, enabled, disabled).
+    public let thinkingTypes: [String]?
 
-    public init(id: String, contextTokens: Int? = nil, vision: Bool? = nil, tools: Bool? = nil) {
+    public init(id: String, contextTokens: Int? = nil, vision: Bool? = nil, tools: Bool? = nil,
+                displayName: String? = nil, chat: Bool? = nil, reasoning: Bool? = nil,
+                reasoningEfforts: [String]? = nil, thinkingTypes: [String]? = nil) {
         self.id = id; self.contextTokens = contextTokens; self.vision = vision; self.tools = tools
+        self.displayName = displayName; self.chat = chat; self.reasoning = reasoning
+        self.reasoningEfforts = reasoningEfforts; self.thinkingTypes = thinkingTypes
     }
+}
+
+/// A model's 上下文與壓縮 settings (Android ModelContextSettings): nil is the
+/// automatic value.
+public struct ModelContextSettings: Codable, Equatable, Sendable {
+    /// The context window, in tokens.
+    public var windowTokens: Int?
+    /// Where compression starts, in tokens.
+    public var triggerTokens: Int?
+
+    public init(windowTokens: Int? = nil, triggerTokens: Int? = nil) {
+        self.windowTokens = windowTokens; self.triggerTokens = triggerTokens
+    }
+}
+
+/// Where an API-key provider's key came from when the user did not type it
+/// (Android Provider.signIn): OpenRouter's sign-in hands over a key of the
+/// user's own. Nil is a typed key.
+public enum ModelKeySource: String, Codable, Sendable {
+    case openRouter
 }
 
 /// One connected provider, as on Android (settings/ProviderStore.kt Provider).
@@ -61,15 +117,23 @@ public struct ModelProvider: Codable, Equatable, Identifiable, Sendable {
     public var savedUntested: Bool
     /// The user's "能看圖" answer per model name; it outranks the list.
     public var visionOverrides: [String: Bool]
+    /// The user's 上下文與壓縮 settings per model name (Android
+    /// Provider.contextSettings); a model without an entry is automatic.
+    public var contextSettings: [String: ModelContextSettings]
+    /// Where the key came from when the user did not type it (Android
+    /// Provider.signIn); nil for a typed key.
+    public var signIn: ModelKeySource?
 
     public init(id: UUID = UUID(), name: String, kind: ModelProviderKind = .openAICompatible, baseURL: URL,
                 credentialAccount: UUID?, models: [ListedModel]? = nil, sessionHeader: String? = nil,
                 verifiedModels: Set<String> = [], typedModels: Set<String> = [], savedUntested: Bool = false,
-                visionOverrides: [String: Bool] = [:]) {
+                visionOverrides: [String: Bool] = [:], contextSettings: [String: ModelContextSettings] = [:],
+                signIn: ModelKeySource? = nil) {
         self.id = id; self.name = name; self.kind = kind; self.baseURL = baseURL
         self.credentialAccount = credentialAccount; self.models = models; self.sessionHeader = sessionHeader
         self.verifiedModels = verifiedModels; self.typedModels = typedModels
         self.savedUntested = savedUntested; self.visionOverrides = visionOverrides
+        self.contextSettings = contextSettings; self.signIn = signIn
     }
 
     /// scheme://host[:port]: where content and the key go.
@@ -82,7 +146,7 @@ public struct ModelProvider: Codable, Equatable, Identifiable, Sendable {
     }
 
     func validate() throws {
-        let named = verifiedModels.union(typedModels).union(visionOverrides.keys)
+        let named = verifiedModels.union(typedModels).union(visionOverrides.keys).union(contextSettings.keys)
         // An account's tokens only ever go to its own interface, and its sign-in has an item.
         if let account = kind.account {
             guard ModelProviderAddress.normalized(baseURL) == ModelProviderAddress.normalized(account.apiBase),
@@ -95,15 +159,16 @@ public struct ModelProvider: Codable, Equatable, Identifiable, Sendable {
               sessionHeader.map({ ModelSessionHeader.isAllowed(name: $0, value: "-") }) ?? true,
               (models?.count ?? 0) <= ModelProvidersDocument.maximumListedModels,
               models?.allSatisfy({ ModelProviderAddress.isModelName($0.id) && ($0.contextTokens ?? 1) > 0 }) ?? true,
-              [verifiedModels.count, typedModels.count, visionOverrides.count]
+              [verifiedModels.count, typedModels.count, visionOverrides.count, contextSettings.count]
                   .allSatisfy({ $0 <= ModelProvidersDocument.maximumNamedModels }),
-              named.allSatisfy(ModelProviderAddress.isModelName)
+              named.allSatisfy(ModelProviderAddress.isModelName),
+              contextSettings.values.allSatisfy({ ($0.windowTokens ?? 1) > 0 && ($0.triggerTokens ?? 1) > 0 })
         else { throw ModelProvidersError.invalidDocument }
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, kind, baseURL, credentialAccount, models, sessionHeader
-        case verifiedModels, typedModels, savedUntested, visionOverrides
+        case verifiedModels, typedModels, savedUntested, visionOverrides, contextSettings, signIn
     }
 
     public init(from decoder: Decoder) throws {
@@ -117,7 +182,9 @@ public struct ModelProvider: Codable, Equatable, Identifiable, Sendable {
                   verifiedModels: Set(try c.decodeIfPresent([String].self, forKey: .verifiedModels) ?? []),
                   typedModels: Set(try c.decodeIfPresent([String].self, forKey: .typedModels) ?? []),
                   savedUntested: try c.decodeIfPresent(Bool.self, forKey: .savedUntested) ?? false,
-                  visionOverrides: try c.decodeIfPresent([String: Bool].self, forKey: .visionOverrides) ?? [:])
+                  visionOverrides: try c.decodeIfPresent([String: Bool].self, forKey: .visionOverrides) ?? [:],
+                  contextSettings: try c.decodeIfPresent([String: ModelContextSettings].self, forKey: .contextSettings) ?? [:],
+                  signIn: try c.decodeIfPresent(ModelKeySource.self, forKey: .signIn))
     }
 
     /// Sets are written sorted and empty fields left out, so the same
@@ -133,6 +200,8 @@ public struct ModelProvider: Codable, Equatable, Identifiable, Sendable {
         if !typedModels.isEmpty { try c.encode(typedModels.sorted(), forKey: .typedModels) }
         if savedUntested { try c.encode(true, forKey: .savedUntested) }
         if !visionOverrides.isEmpty { try c.encode(visionOverrides, forKey: .visionOverrides) }
+        if !contextSettings.isEmpty { try c.encode(contextSettings, forKey: .contextSettings) }
+        try c.encodeIfPresent(signIn, forKey: .signIn)
     }
 }
 
@@ -178,31 +247,83 @@ public enum ModelRoleChoice: Codable, Equatable, Sendable {
     }
 }
 
+/// The three roles (Android ModelRole); vision and light are also ModelSideRole.
+public enum ModelRole: String, Codable, CaseIterable, Sendable {
+    case main, vision, light
+
+    public init(_ role: ModelSideRole) {
+        switch role {
+        case .vision: self = .vision
+        case .light: self = .light
+        }
+    }
+}
+
 /// Which model each role uses (Android RoleChoices): the main model is a
 /// concrete model or not chosen yet; vision is off until chosen; the light
 /// model follows the main one and can never be off.
 public struct ModelRoles: Codable, Equatable, Sendable {
-    public var main: ModelRef?
-    public var vision: ModelRoleChoice
-    public var light: ModelRoleChoice
+    // Android RoleChoices.with: another choice for a role forgets that role's 思考強度.
+    public var main: ModelRef? { didSet { if main != oldValue { reasoningEfforts[.main] = nil } } }
+    public var vision: ModelRoleChoice { didSet { if vision != oldValue { reasoningEfforts[.vision] = nil } } }
+    public var light: ModelRoleChoice { didSet { if light != oldValue { reasoningEfforts[.light] = nil } } }
+    /// Each role's 思考強度 (Android RoleChoices.reasoningEfforts): one model
+    /// can have another level in another role. Read it with reasoningEffort(_:).
+    public var reasoningEfforts: [ModelRole: String]
 
-    public init(main: ModelRef? = nil, vision: ModelRoleChoice = .off, light: ModelRoleChoice = .sameAsMain) {
-        self.main = main; self.vision = vision; self.light = light
+    public init(main: ModelRef? = nil, vision: ModelRoleChoice = .off, light: ModelRoleChoice = .sameAsMain,
+                reasoningEfforts: [ModelRole: String] = [:]) {
+        self.main = main; self.vision = vision; self.light = light; self.reasoningEfforts = reasoningEfforts
     }
 
-    private enum CodingKeys: String, CodingKey { case main, vision, light }
+    /// Android RoleChoices.reasoningEffort: a chosen model's own level, the
+    /// main model's for 用主模型, and none for 不用 or while no main model is chosen.
+    public func reasoningEffort(_ role: ModelRole) -> String? {
+        let choice: ModelRoleChoice?
+        switch role {
+        case .main: choice = main.map(ModelRoleChoice.model)
+        case .vision: choice = vision
+        case .light: choice = light
+        }
+        switch choice {
+        case .model(_)?: return reasoningEfforts[role]
+        case .sameAsMain?: return main == nil ? nil : reasoningEfforts[.main]
+        case .off?, nil: return nil
+        }
+    }
+
+    /// A level as the model lists write them (none, low, xhigh…): 1–32 ASCII
+    /// letters, digits, "-" or "_".
+    static func isEffort(_ level: String) -> Bool {
+        (1...32).contains(level.utf8.count) && level.utf8.allSatisfy { byte in
+            (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte) || byte == 45 || byte == 95
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case main, vision, light, reasoningEfforts }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Keyed by the role's name; a role or a level this build cannot read is left out.
+        var levels: [ModelRole: String] = [:]
+        for (name, level) in try c.decodeIfPresent([String: String].self, forKey: .reasoningEfforts) ?? [:] {
+            if let role = ModelRole(rawValue: name), Self.isEffort(level) { levels[role] = level }
+        }
         self.init(main: try c.decodeIfPresent(ModelRef.self, forKey: .main),
                   vision: try c.decodeIfPresent(ModelRoleChoice.self, forKey: .vision) ?? .off,
-                  light: try c.decodeIfPresent(ModelRoleChoice.self, forKey: .light) ?? .sameAsMain)
+                  light: try c.decodeIfPresent(ModelRoleChoice.self, forKey: .light) ?? .sameAsMain,
+                  reasoningEfforts: levels)
     }
 
+    /// No levels, nothing written: a document without them reads and writes unchanged.
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(main, forKey: .main)
         try c.encode(vision, forKey: .vision); try c.encode(light, forKey: .light)
+        if !reasoningEfforts.isEmpty {
+            try c.encode(Dictionary(uniqueKeysWithValues: reasoningEfforts.map { ($0.key.rawValue, $0.value) }),
+                         forKey: .reasoningEfforts)
+        }
     }
 }
 
@@ -313,6 +434,7 @@ public struct ModelProvidersDocument: Codable, Equatable, Sendable {
         var choices = [roles.vision, roles.light]
         if let main = roles.main { choices.append(.model(main)) }
         guard roles.light != .off,
+              roles.reasoningEfforts.values.allSatisfy(ModelRoles.isEffort),
               choices.allSatisfy({ choice in
                   if case .model(let ref) = choice { return exists(ref) }
                   return true
@@ -553,10 +675,15 @@ public struct ModelAccessIdentity: Hashable, Sendable {
 public struct ModelProviderPreset: Equatable, Sendable {
     public let name: String
     public let baseURL: URL
+    /// The interface it speaks (Android ProviderPreset.kind).
+    public let kind: ModelProviderKind
     public let sessionHeader: String?
     /// Android ProviderPresets caps(vision): what a model of this provider is
     /// taken to do when neither its list nor the person says.
     public let seesImages: Bool
+    /// Android ProviderPresets caps(context): the context window a model of
+    /// this provider is taken to have when its list does not say.
+    public let contextTokens: Int?
 }
 
 public enum ModelProviderPresets {
@@ -567,9 +694,9 @@ public enum ModelProviderPresets {
         preset("Requesty", "https://router.requesty.ai/v1"),
         // Rejects a request without its conversation's session (HTTP 400).
         preset("OpenCode Go", "https://opencode.ai/zen/go/v1", sessionHeader: "x-opencode-session"),
-        preset("xAI", "https://api.x.ai/v1", seesImages: true),
-        preset("Mistral", "https://api.mistral.ai/v1", seesImages: true),
-        preset("Groq", "https://api.groq.com/openai/v1"),
+        preset("xAI", "https://api.x.ai/v1", seesImages: true, contextTokens: 256_000),
+        preset("Mistral", "https://api.mistral.ai/v1", seesImages: true, contextTokens: 128_000),
+        preset("Groq", "https://api.groq.com/openai/v1", contextTokens: 128_000),
     ]
 
     /// Services whose chips come with their own adapters, named already
@@ -584,9 +711,12 @@ public enum ModelProviderPresets {
         ("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
     ]
 
-    private static func preset(_ name: String, _ address: String, sessionHeader: String? = nil,
-                               seesImages: Bool = false) -> ModelProviderPreset {
-        ModelProviderPreset(name: name, baseURL: URL(string: address)!, sessionHeader: sessionHeader, seesImages: seesImages)
+    /// Android caps(): 64K of context unless the preset says more.
+    private static func preset(_ name: String, _ address: String, kind: ModelProviderKind = .openAICompatible,
+                               sessionHeader: String? = nil, seesImages: Bool = false,
+                               contextTokens: Int = 64_000) -> ModelProviderPreset {
+        ModelProviderPreset(name: name, baseURL: URL(string: address)!, kind: kind, sessionHeader: sessionHeader,
+                            seesImages: seesImages, contextTokens: contextTokens)
     }
 
     /// Android ModelOptions.seesImages: what the person said about this model,
