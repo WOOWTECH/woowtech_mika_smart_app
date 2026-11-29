@@ -232,8 +232,11 @@ struct BotConversationList: View {
             }
             Spacer(minLength: 0)
             HStack(spacing: 14) {
-                BotRoundButton(symbol: "bell", label: t("通知", "Notifications"), identifier: "bot.history.notifications") {
-                    popover = nil; select(.notifications)
+                // 🔔 only where bot push is on: the App Store app waits for the push relay (AppEditionFeatures.botPush).
+                if AppEditionFeatures.botPush {
+                    BotRoundButton(symbol: "bell", label: t("通知", "Notifications"), identifier: "bot.history.notifications") {
+                        popover = nil; select(.notifications)
+                    }
                 }
                 BotRoundButton(symbol: "plus", label: t("新對話", "New chat"), identifier: "bot.history.new") { toggle(.new) }
                     .botPopoverAnchor(BotHistoryPopover.new.anchorID)

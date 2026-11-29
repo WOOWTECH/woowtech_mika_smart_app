@@ -26,15 +26,17 @@
     notifications: '<path d="M5 9a7 7 0 0 1 14 0c0 7 2 7 2 9H3c0-2 2-2 2-9M10 22h4"/>'
   };
   const slots = () => document.querySelectorAll('[data-look="app"] [data-sidebar-top-slot]');
+  // The App Store app adds no 🔔 while its bot push is off (config.actions); an older configuration means both.
+  const actions = () => config.actions || ['services', 'notifications'];
   function complete(controls) {
-    return controls && ['services', 'notifications'].every(action =>
+    return controls && controls.querySelectorAll('a').length === actions().length && actions().every(action =>
       controls.querySelector('a[href="woowtech-ui://' + action + '"]'));
   }
   function attach() {
     for (const slot of slots()) {
       const previous = slot.querySelector(':scope > .woow-workspace-controls');
       if (complete(previous)) {
-        for (const action of ['services', 'notifications']) {
+        for (const action of actions()) {
           const button = previous.querySelector('a[href="woowtech-ui://' + action + '"]');
           if (button.getAttribute('aria-label') !== config[action]) button.setAttribute('aria-label', config[action]);
         }
@@ -42,7 +44,7 @@
       }
       if (previous) previous.remove();
       const controls = document.createElement('div'); controls.className = 'woow-workspace-controls';
-      for (const action of ['services', 'notifications']) {
+      for (const action of actions()) {
         const button = document.createElement('a');
         button.href = 'woowtech-ui://' + action;
         button.setAttribute('role', 'button');

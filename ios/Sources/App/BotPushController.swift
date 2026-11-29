@@ -139,7 +139,9 @@ enum BotPushStatus {
 
     /// Synchronously revoke cached eligibility before an asynchronous retry.
     func invalidate() { epoch = UUID(); authorized = [:] }
+    /// Nothing registers, checks or unregisters while bot push is off (the App Store app until the push relay is live).
     func schedule() {
+        guard AppEditionFeatures.botPush else { return }
         invalidate(); needsRefresh = true
         guard worker == nil, !retiring else { return }
         worker = Task { [weak self] in
@@ -341,7 +343,7 @@ enum BotPushStatus {
     /// asks for a sign-in itself. The target holds IDs only and authorizes nothing, so only local checks run: the
     /// service still exists and is on, the target is well formed (BotNotificationTarget), and each event opens once.
     func open(_ info: [AnyHashable: Any]) async {
-        guard let target = Self.target(info),
+        guard AppEditionFeatures.botPush, let target = Self.target(info),
               workspace.services.contains(where: { $0.id == target.serviceID && $0.enabled }) else { return }
         // A tap that started the app opens its conversation, not the service shown when the app was last closed.
         workspace.suppressResume()
