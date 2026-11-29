@@ -6,10 +6,9 @@ import Speech
 #endif
 
 /// Android SpeechModelScreen (Play edition): a short explanation, then the
-/// built-in recognizer with its state, and 不用. Only choices backed by the
-/// device driver are offered; provider models need a provider inventory first.
-/// With provider speech on (b12, the Bot app), one group per provider that
-/// can transcribe follows, as on the direct-download edition.
+/// built-in recognizer with its state, and 不用. With provider speech on (b12,
+/// the Bot app), one group per provider that can transcribe follows, as on the
+/// direct-download edition; otherwise the page offers only those two.
 @MainActor
 struct VoiceSettingsView: View {
     @ObservedObject var session: ChatSession
