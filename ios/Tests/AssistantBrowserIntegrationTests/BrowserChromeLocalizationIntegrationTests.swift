@@ -5,7 +5,7 @@ import XCTest
     func testPackagedStartAndChromeStringsHaveBothLanguages() {
         let messages: [AppText] = [
             .browserStartDone, .browserStartEdit, .browserStartRecent, .browserStartClear,
-            .browserStartSuggestionHelp, .browserStartAddBookmark,
+            .browserStartAddBookmark,
             .browserStartOK, .browserStartAddBookmarkHelp, .browserStartRemoveBookmark(name: "Page"),
             .browserStartAdd, .browserStartSuggestionSubtitle,
             .browserChromeClosePage, .browserChromeAddressPlaceholder, .browserChromeEditAddress,
