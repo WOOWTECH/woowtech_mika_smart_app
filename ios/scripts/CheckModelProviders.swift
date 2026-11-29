@@ -453,6 +453,49 @@ private final class Environment {
         try check(draft?.name == "api.x.ai" && draft?.keyRequired == false && draft?.hasNewKey == true && draft?.model == "local"
                   && draft?.tested == true, "the draft the form saves")
         try check(ModelProviderFormInput(preset: "Groq").draft(tested: false)?.hasNewKey == false, "no key typed: none to write")
+        try kindsAndSelfHosted()
+    }
+
+    /// b5: 自訂's 「介面」, the presets with their own interfaces, and the services on the user's own machine.
+    static func kindsAndSelfHosted() throws {
+        var form = ModelProviderFormInput.selecting("Anthropic", key: "k")
+        try check(form.providerKind == .anthropic && form.address?.absoluteString == "https://api.anthropic.com" && form.keyRequired
+                  && !form.urlEditable && form.modelExample == .modelExampleAnthropic, "the Anthropic preset")
+        form.model = "claude-x"
+        try check(form.draft(tested: true)?.kind == .anthropic && form.testConfiguration?.api == .anthropicMessages,
+                  "its draft and test speak Anthropic Messages")
+        form = ModelProviderFormInput.selecting("OpenAI", key: "k")
+        try check(form.providerKind == .openAIResponses && form.modelExample == .modelExampleOpenAI
+                  && ModelProviderFormInput.selecting("Gemini", key: "").modelExample == .modelExampleGemini, "OpenAI and Gemini")
+        form = ModelProviderFormInput.selecting("Ollama", key: "")
+        try check(form.isSelfHosted && form.urlEditable && !form.keyRequired && form.baseURL == "http://127.0.0.1:11434/v1"
+                  && form.address?.absoluteString == "http://127.0.0.1:11434/v1" && form.providerName == "Ollama"
+                  && form.urlProblem == nil && form.isUnencrypted && form.canSaveUntested, "Ollama starts at its local port, no key")
+        form.baseURL = "http://192.168.1.20:11434/v1"
+        try check(form.address?.absoluteString == "http://192.168.1.20:11434/v1" && form.providerName == "Ollama",
+                  "and moves to the computer's address")
+        form.baseURL = "http://model.example.invalid/v1"
+        try check(form.urlProblem == .modelURLLocalOnly && !form.canSaveUntested, "but never to a public host over HTTP")
+        form = ModelProviderFormInput.selecting("LM Studio", key: "k")
+        try check(form.baseURL == "http://127.0.0.1:1234/v1" && form.draft(tested: false)?.keyRequired == false
+                  && ModelProviderFormInput.selecting("OpenRouter", key: "k").baseURL.isEmpty, "LM Studio, and a hosted preset has no typed address")
+        form = ModelProviderFormInput.selecting(nil, key: "k")
+        form.baseURL = "https://api.anthropic.com"
+        try check(form.suggestedPreset?.name == "Anthropic" && form.presetKindMismatch && form.modelExample == .modelExampleAnthropic,
+                  "Anthropic's own address with 「介面」 left at OpenAI 相容: suggestion and mismatch")
+        form.kind = .anthropic
+        try check(form.keyRequired && !form.presetKindMismatch && form.draft(tested: false)?.kind == .anthropic
+                  && form.testConfiguration == nil, "with Anthropic chosen it matches, and a key is needed")
+        form.kind = .gemini
+        form.baseURL = "https://api.anthropic.com/v1"
+        try check(form.suggestedPreset?.name == "Anthropic" && !form.presetKindMismatch && form.modelExample == .modelExampleAnthropic,
+                  "another path on that host: a suggestion without the mismatch")
+        form.baseURL = "http://127.0.0.1:11434/v1"
+        try check(form.suggestedPreset == nil && !form.presetKindMismatch && form.modelExample == .modelExampleGemini,
+                  "a local service is never suggested; the example follows 「介面」")
+        try check(ModelProviderKind.withAPIKey.compactMap(\.labelText) == [.modelsOpenAICompat, .modelsKindAnthropic, .modelsKindGemini,
+                                                                          .modelsKindResponses]
+                  && ModelProviderKind.chatGPTAccount.labelText == nil, "「介面」 labels")
     }
 
     static func sample() -> ModelProvidersDocument {
@@ -531,11 +574,13 @@ private final class Environment {
     static func presetsAndImportDecisions() throws {
         let go = ModelProviderPresets.preset(at: URL(string: "https://OpenCode.ai:443/zen/go/v1/")!)
         try check(go?.name == "OpenCode Go" && go?.sessionHeader == "x-opencode-session", "OpenCode Go preset carries its session header")
-        try check(ModelProviderPresets.all.map(\.name) == ["OpenRouter", "Requesty", "OpenCode Go", "xAI", "Mistral", "Groq"],
-                  "phase 1 presets")
+        try check(ModelProviderPresets.all.map(\.name) == ["OpenRouter", "Requesty", "OpenCode Go", "Anthropic", "Gemini", "OpenAI",
+                                                           "xAI", "Mistral", "Groq", "Ollama", "LM Studio"],
+                  "Android's presets in its order (b5)")
         try check(ModelProviderPresets.all.allSatisfy { $0.name == "OpenCode Go" || $0.sessionHeader == nil }, "only OpenCode Go sends a session header")
         try check(ModelProviderPresets.displayName(for: URL(string: "https://api.anthropic.com/v1")!) == "Anthropic"
-                  && ModelProviderPresets.preset(at: URL(string: "https://api.anthropic.com/v1")!) == nil, "named but not yet a chip")
+                  && ModelProviderPresets.preset(at: URL(string: "https://api.anthropic.com/v1")!) == nil,
+                  "Anthropic's OpenAI-compatible address is named but is not the preset")
         try check(ModelProviderPresets.displayName(for: URL(string: "https://llm.example.invalid:8443/v1")!) == "llm.example.invalid",
                   "unknown address is named by host")
         let account = UUID()

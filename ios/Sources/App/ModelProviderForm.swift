@@ -1,21 +1,30 @@
 import AssistantModels
 import Foundation
 
-/// Android AddForm for iOS phase 1: the six OpenAI-compatible presets and
-/// 自訂 (OpenAI-compatible, HTTPS only). Phase 1 lists no models, so the typed
+/// Android AddForm: a preset, or 自訂 with its 「介面」 and address. The typed
 /// model is what "測試並儲存" tries and what is saved.
 struct ModelProviderFormInput: Equatable {
     /// A preset's name; nil is 自訂.
     var preset: String? = ModelProviderPresets.all.first?.name
-    /// 自訂 only.
+    /// 自訂, and a service on the user's own machine (prefilled with its local port).
     var baseURL = ""
     /// 自訂 only; blank uses the host.
     var name = ""
     var key = ""
     var model = ""
+    /// 自訂's 「介面」 (Android AddForm.kind); a preset speaks its own (providerKind).
+    var kind: ModelProviderKind = .openAICompatible
 
     /// Android setName: at most 32 characters.
     static let maximumNameLength = 32
+
+    /// Android selectPreset (AddForm.of keeping the key): a service on the
+    /// user's own machine starts from its local default address.
+    static func selecting(_ preset: String?, key: String) -> ModelProviderFormInput {
+        var input = ModelProviderFormInput(preset: preset, key: key)
+        if let entry = input.presetEntry, entry.selfHosted { input.baseURL = entry.baseURL.absoluteString }
+        return input
+    }
 
     var isCustom: Bool { preset == nil }
 
@@ -23,15 +32,24 @@ struct ModelProviderFormInput: Equatable {
         preset.flatMap { name in ModelProviderPresets.all.first { $0.name == name } }
     }
 
+    /// Android AddForm.isSelfHosted: Ollama, LM Studio.
+    var isSelfHosted: Bool { presetEntry?.selfHosted == true }
+
+    /// Android AddForm.urlEditable: 自訂, and a service on the user's own machine.
+    var urlEditable: Bool { isCustom || isSelfHosted }
+
+    /// The interface the saved provider speaks: the preset's, or the chosen 「介面」.
+    var providerKind: ModelProviderKind { presetEntry?.kind ?? kind }
+
     /// The address to save: the preset's, or the typed one when it can hold a key.
     var address: URL? {
-        if let presetEntry { return presetEntry.baseURL }
+        if let presetEntry, !presetEntry.selfHosted { return presetEntry.baseURL }
         return try? ModelSettingsRepository.validatedAddress(baseURL)
     }
 
     /// Shown under a typed address that cannot be saved.
     var urlProblem: AppText? {
-        guard isCustom else { return nil }
+        guard urlEditable else { return nil }
         let raw = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return nil }
         let lower = raw.lowercased()
@@ -46,11 +64,12 @@ struct ModelProviderFormInput: Equatable {
 
     /// Android model_url_unencrypted: a local HTTP address that can be saved still says it is not encrypted.
     var isUnencrypted: Bool {
-        isCustom && urlProblem == nil && baseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("http://")
+        urlEditable && urlProblem == nil && baseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("http://")
     }
 
-    /// Android AddForm.keyRequired: only 自訂 may go without a key.
-    var keyRequired: Bool { !isCustom }
+    /// Android AddForm.keyRequired: a service on the user's own machine and an
+    /// OpenAI-compatible 自訂 (usually a local service) may go without a key.
+    var keyRequired: Bool { !isSelfHosted && !(isCustom && kind == .openAICompatible) }
 
     var trimmedKey: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -85,9 +104,24 @@ struct ModelProviderFormInput: Equatable {
         isCustom ? address.flatMap(ModelProviderPresets.preset(forHost:)) : nil
     }
 
-    /// The model name example: xAI's own, otherwise Android's OpenAI-compatible one.
+    /// Android presetKindMismatch: the address is that preset's own, but 「介面」
+    /// says another interface, so the calls cannot work.
+    var presetKindMismatch: Bool {
+        guard let suggestedPreset, let address else { return false }
+        return ModelProviderPresets.preset(at: address) == suggestedPreset && kind != suggestedPreset.kind
+    }
+
+    /// Android ModelSetupCopy.modelExample by ProviderPresets.exampleKind: the
+    /// preset's interface, or the chosen one; xAI's key names its own models.
     var modelExample: AppText {
-        (presetEntry ?? suggestedPreset)?.name == "xAI" ? .modelExampleGrok : .modelExampleCompat
+        let preset = presetEntry ?? suggestedPreset
+        if preset?.baseURL.host?.lowercased() == "api.x.ai" { return .modelExampleGrok }
+        switch preset?.kind ?? kind {
+        case .anthropic: return .modelExampleAnthropic
+        case .gemini: return .modelExampleGemini
+        case .openAIResponses: return .modelExampleOpenAI
+        case .openAICompatible, .chatGPTAccount, .xaiAccount: return .modelExampleCompat
+        }
     }
 
     /// Android canSaveUntested: a valid address, a key where one is needed.
@@ -103,7 +137,7 @@ struct ModelProviderFormInput: Equatable {
         guard let address else { return nil }
         return ModelProviderDraft(name: providerName, baseURL: address, sessionHeader: sessionHeader,
                                   keyRequired: keyRequired, hasNewKey: !trimmedKey.isEmpty,
-                                  model: trimmedModel.isEmpty ? nil : trimmedModel, tested: tested)
+                                  model: trimmedModel.isEmpty ? nil : trimmedModel, tested: tested, kind: providerKind)
     }
 
     /// The connection test's request: the typed address, model and key, and a
@@ -111,7 +145,21 @@ struct ModelProviderFormInput: Equatable {
     var testConfiguration: ModelConfiguration? {
         guard canTest, let address else { return nil }
         return ModelConfiguration(baseURL: address, model: trimmedModel, requiresKey: keyRequired || !trimmedKey.isEmpty,
-                                  sessionHeader: sessionHeader.flatMap(ModelSessionHeader.fresh(name:)))
+                                  sessionHeader: sessionHeader.flatMap(ModelSessionHeader.fresh(name:)), api: providerKind.api)
+    }
+}
+
+extension ModelProviderKind {
+    /// Android ModelsCopy.kindLabel for the interfaces a key can use; nil for
+    /// the account sign-ins, whose page names the account instead.
+    var labelText: AppText? {
+        switch self {
+        case .openAICompatible: return .modelsOpenAICompat
+        case .anthropic: return .modelsKindAnthropic
+        case .gemini: return .modelsKindGemini
+        case .openAIResponses: return .modelsKindResponses
+        case .chatGPTAccount, .xaiAccount: return nil
+        }
     }
 }
 

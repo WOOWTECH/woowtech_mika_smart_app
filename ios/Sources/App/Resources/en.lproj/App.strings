@@ -1200,3 +1200,11 @@
 "mcp.diagnostic.other" = "MCP call error";
 "mcp.diagnostic.outcomeUnknown" = "Whether changes were applied is unknown. Do not resend an operation that changes data; check with a read-only operation first.";
 "mcp.results.transient" = "These records cover this submission only. They reset on the next submission and are not saved with the conversation.";
+"model.exampleAnthropic" = "e.g. claude-sonnet-4-5";
+"model.exampleGemini" = "e.g. gemini-flash-latest";
+"model.exampleOpenAI" = "e.g. gpt-5-mini";
+"model.presetMatchKindMismatch" = "This is %1$@’s official address. Its preset fills in the address and interface type for you. The interface type doesn’t match either: %2$@ uses the %3$@ interface, but %4$@ is selected.";
+"model.selfHostedNote" = "127.0.0.1 is this device. If the server runs on your computer, replace it with the computer’s local network address and let the server accept connections from the network, not only from itself.";
+"models.kindAnthropic" = "Anthropic";
+"models.kindGemini" = "Gemini";
+"models.kindResponses" = "OpenAI Responses";

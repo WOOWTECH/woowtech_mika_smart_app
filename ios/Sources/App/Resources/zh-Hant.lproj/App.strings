@@ -1200,3 +1200,11 @@
 "mcp.diagnostic.other" = "MCP 呼叫異常";
 "mcp.diagnostic.outcomeUnknown" = "是否已套用變更未知。若操作會修改資料，請勿重送；請先以唯讀操作確認。";
 "mcp.results.transient" = "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。";
+"model.exampleAnthropic" = "例如 claude-sonnet-4-5";
+"model.exampleGemini" = "例如 gemini-flash-latest";
+"model.exampleOpenAI" = "例如 gpt-5-mini";
+"model.presetMatchKindMismatch" = "這是「%1$@」的官方網址，用它的預設更省事：網址和介面型別都已填好。介面型別也對不上：「%2$@」用的是 %3$@ 介面，這裡選的是 %4$@。";
+"model.selfHostedNote" = "127.0.0.1 是這台裝置自己。服務跑在電腦上時，把它換成電腦的區域網路 IP 位址，並讓服務接受區域網路的連線（不只本機）。";
+"models.kindAnthropic" = "Anthropic";
+"models.kindGemini" = "Gemini";
+"models.kindResponses" = "OpenAI Responses";

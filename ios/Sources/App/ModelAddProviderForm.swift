@@ -27,7 +27,7 @@ extension MikaModelSettingsDetailView {
                 .font(.footnote).foregroundStyle(palette.hint)
                 .padding(.bottom, 8)
             ModelChipFlow(spacing: 8) {
-                ForEach(ModelProviderPresets.all, id: \.name) { preset in
+                ForEach(Self.offeredPresets, id: \.name) { preset in
                     presetChip(title: preset.name, selected: form.preset == preset.name, id: preset.name) {
                         selectPreset(preset.name)
                     }
@@ -56,20 +56,62 @@ extension MikaModelSettingsDetailView {
         .accessibilityIdentifier("setup.preset." + id)
     }
 
+    /// The chips the form offers: Android's whole list in the woowtechbot apps (b5); the other
+    /// edition keeps its six OpenAI-compatible ones and no 「介面」.
+    private static var offeredPresets: [ModelProviderPreset] {
+        #if WOOWTECHBOT
+        return ModelProviderPresets.all
+        #else
+        return ModelProviderPresets.all.filter { $0.kind == .openAICompatible && !$0.selfHosted }
+        #endif
+    }
+
+    /// Android kindLabel; every interface 「介面」 offers has one.
+    private func kindName(_ kind: ModelProviderKind) -> String {
+        kind.labelText.map { localizer.text($0) } ?? ""
+    }
+
+    /// Android's small SelectChip under 「介面」.
+    private func kindChip(_ kind: ModelProviderKind) -> some View {
+        let selected = form.kind == kind
+        return Button { form.kind = kind } label: {
+            Text(verbatim: kindName(kind))
+                .scaledFont(size: 13, weight: .medium)
+                .foregroundStyle(selected ? Color.white : palette.ink)
+                .padding(.horizontal, 12).frame(minHeight: 30)
+                .background(selected ? Color.accentColor : palette.fill, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("setup.kind." + kind.rawValue)
+    }
+
     /// Android selectPreset: another chip keeps the typed key.
     private func selectPreset(_ name: String?) {
         guard form.preset != name else { return }
-        form = ModelProviderFormInput(preset: name, key: form.key)
+        form = ModelProviderFormInput.selecting(name, key: form.key)
     }
 
     private var formFields: some View {
         VStack(alignment: .leading, spacing: 12) {
+            #if WOOWTECHBOT
             if form.isCustom {
+                // Android: 自訂 says which interface its key speaks; four wrap onto a second line when needed.
+                fieldLabel(.modelKind)
+                ModelChipFlow(spacing: 6) {
+                    ForEach(ModelProviderKind.withAPIKey, id: \.self) { kind in kindChip(kind) }
+                }
+            }
+            #endif
+            // Android urlEditable: 自訂, and a service on the user's own machine (its local port filled in).
+            if form.urlEditable {
                 fieldLabel(.modelBaseURL)
                 TextField("https://…", text: $form.baseURL)
                     .keyboardType(.URL)
                     .focused($field, equals: .baseURL)
                     .accessibilityIdentifier("settings.baseURL")
+            }
+            if form.isCustom {
                 fieldLabel(.modelProviderName)
                 TextField(form.urlProblem == nil && !form.defaultName.isEmpty ? form.defaultName : localizer.text(.modelProviderNameHint),
                           text: $form.name)
@@ -122,12 +164,20 @@ extension MikaModelSettingsDetailView {
         if let problem = form.keyProblem {
             hint(localizer.text(problem), color: palette.bad, id: "setup.keyProblem")
         }
-        if let preset = form.suggestedPreset {
-            hint(localizer.text(.modelPresetMatch(name: preset.name)), color: palette.warn, id: "setup.presetHint")
+        if let preset = form.suggestedPreset, Self.offeredPresets.contains(preset) {
+            // Android PresetSuggestion: the preset's own address with another 「介面」 says that too.
+            hint(localizer.text(form.presetKindMismatch
+                                ? .modelPresetMatchKindMismatch(name: preset.name, preset: preset.name,
+                                                                presetKind: kindName(preset.kind), chosenKind: kindName(form.kind))
+                                : .modelPresetMatch(name: preset.name)),
+                 color: palette.warn, id: "setup.presetHint")
             Button(localizer.text(.modelUsePreset(name: preset.name))) { selectPreset(preset.name) }
                 .font(.footnote.weight(.medium))
                 .padding(.horizontal, 16).padding(.top, 4)
                 .accessibilityIdentifier("setup.usePreset")
+        }
+        if form.isSelfHosted {
+            hint(localizer.text(.modelSelfHostedNote), color: palette.hint, id: "setup.selfHostedNote")
         }
     }
 
@@ -200,7 +250,8 @@ extension MikaModelSettingsDetailView {
         let saved = session.addProvider(
             name: snapshot.providerName, baseURL: snapshot.address?.absoluteString ?? snapshot.baseURL,
             sessionHeader: snapshot.sessionHeader, keyRequired: snapshot.keyRequired, key: snapshot.trimmedKey,
-            model: snapshot.trimmedModel.isEmpty ? nil : snapshot.trimmedModel, tested: kind == .tested, consented: consented)
+            model: snapshot.trimmedModel.isEmpty ? nil : snapshot.trimmedModel, tested: kind == .tested, consented: consented,
+            kind: snapshot.providerKind)
         tester.reset()
         declinedName = nil
         // Android: a saved provider clears and folds the form, and its models are listed.
