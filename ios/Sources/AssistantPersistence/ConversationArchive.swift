@@ -82,9 +82,13 @@ public struct ArchivedConversationTurn: Codable, Equatable, Sendable {
     /// Names and locations of the files the user attached, never their bytes.
     public let attachments: [ArchivedAttachment]
     public let outcome: Outcome?
+    /// The turn's elapsed time and tokens (the line above its answer); nil for turns saved before them, and for one
+    /// saved while its reply was still arriving.
+    public let metrics: ArchivedTurnMetrics?
 
     public init(userID: UUID = UUID(), assistantID: UUID = UUID(), userText: String, assistantText: String,
-                pdf: ArchivedPDFAnswer? = nil, attachments: [ArchivedAttachment] = [], outcome: Outcome? = nil) throws {
+                pdf: ArchivedPDFAnswer? = nil, attachments: [ArchivedAttachment] = [], outcome: Outcome? = nil,
+                metrics: ArchivedTurnMetrics? = nil) throws {
         guard userID != assistantID,
               [userText, assistantText].allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                   && $0.utf8.count <= ConversationArchive.maximumMessageBytes }),
@@ -96,16 +100,18 @@ public struct ArchivedConversationTurn: Codable, Equatable, Sendable {
         self.pdf = pdf
         self.attachments = attachments
         self.outcome = outcome
+        self.metrics = metrics
     }
 
-    private enum CodingKeys: String, CodingKey { case userID, assistantID, userText, assistantText, pdf, attachments, outcome }
+    private enum CodingKeys: String, CodingKey { case userID, assistantID, userText, assistantText, pdf, attachments, outcome, metrics }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(userID: c.decode(UUID.self, forKey: .userID), assistantID: c.decode(UUID.self, forKey: .assistantID),
                       userText: c.decode(String.self, forKey: .userText), assistantText: c.decode(String.self, forKey: .assistantText),
                       pdf: c.decodeIfPresent(ArchivedPDFAnswer.self, forKey: .pdf),
                       attachments: c.decodeIfPresent([ArchivedAttachment].self, forKey: .attachments) ?? [],
-                      outcome: c.decodeIfPresent(Outcome.self, forKey: .outcome))
+                      outcome: c.decodeIfPresent(Outcome.self, forKey: .outcome),
+                      metrics: c.decodeIfPresent(ArchivedTurnMetrics.self, forKey: .metrics))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -116,6 +122,7 @@ public struct ArchivedConversationTurn: Codable, Equatable, Sendable {
         // Rows without attachments keep exactly their previous encoding.
         if !attachments.isEmpty { try c.encode(attachments, forKey: .attachments) }
         try c.encodeIfPresent(outcome, forKey: .outcome)
+        try c.encodeIfPresent(metrics, forKey: .metrics)
     }
 }
 
@@ -230,8 +237,9 @@ public struct ConversationArchive: Codable, Equatable, Sendable {
     public private(set) var conversations: [ArchivedConversation] = []
     // Keep archives without user metadata readable by the v2 app. A title
     // needs v3; a pin needs v4 because the v3 reader ignores unknown row keys.
-    // Branch provenance requires v5; failed and cancelled turns require v6.
-    // Never downgrade after metadata is removed.
+    // Branch provenance requires v5; failed and cancelled turns require v6;
+    // a turn's elapsed time and tokens require v7. Never downgrade after
+    // metadata is removed.
     private var writeVersion = 2
     public init() {}
 
@@ -288,6 +296,7 @@ public struct ConversationArchive: Codable, Equatable, Sendable {
             next.conversations.append(record)
         }
         if record.turns.contains(where: { $0.outcome != nil }) { next.writeVersion = max(next.writeVersion, 6) }
+        if record.turns.contains(where: { $0.metrics != nil }) { next.writeVersion = max(next.writeVersion, 7) }
         let evicted = try next.makeRoom(keeping: [record.id])
         self = next
         return evicted
@@ -364,6 +373,7 @@ public struct ConversationArchive: Codable, Equatable, Sendable {
         next.conversations.append(row)
         next.writeVersion = max(next.writeVersion, 5)
         if row.turns.contains(where: { $0.outcome != nil }) { next.writeVersion = max(next.writeVersion, 6) }
+        if row.turns.contains(where: { $0.metrics != nil }) { next.writeVersion = max(next.writeVersion, 7) }
         _ = try next.makeRoom(keeping: [plan.source.id, row.id])
         self = next
     }
@@ -374,11 +384,12 @@ public struct ConversationArchive: Codable, Equatable, Sendable {
     }
 
     private func validate() throws {
-        guard (2...6).contains(writeVersion),
+        guard (2...7).contains(writeVersion),
               (writeVersion >= 3 || conversations.allSatisfy({ $0.customTitle == nil })),
               (writeVersion >= 4 || conversations.allSatisfy({ $0.pinnedAt == nil })),
               (writeVersion >= 5 || conversations.allSatisfy({ $0.branchOrigin == nil })),
-              (writeVersion >= 6 || conversations.allSatisfy({ $0.turns.allSatisfy { $0.outcome == nil } }))
+              (writeVersion >= 6 || conversations.allSatisfy({ $0.turns.allSatisfy { $0.outcome == nil } })),
+              (writeVersion >= 7 || conversations.allSatisfy({ $0.turns.allSatisfy { $0.metrics == nil } }))
         else { throw ConversationArchiveError.invalidData }
         guard conversations.count <= Self.maximumConversations else { throw ConversationArchiveError.full }
         guard Set(conversations.map(\.id)).count == conversations.count else { throw ConversationArchiveError.invalidData }
@@ -397,7 +408,7 @@ public struct ConversationArchive: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let storedVersion = try c.decode(Int.self, forKey: .version)
-        guard (1...6).contains(storedVersion) else { throw ConversationArchiveError.invalidData }
+        guard (1...7).contains(storedVersion) else { throw ConversationArchiveError.invalidData }
         writeVersion = max(2, storedVersion)
         conversations = try c.decode([ArchivedConversation].self, forKey: .conversations)
         guard storedVersion != 1 || conversations.allSatisfy({ $0.turns.allSatisfy { $0.pdf == nil } })
@@ -405,7 +416,8 @@ public struct ConversationArchive: Codable, Equatable, Sendable {
         guard (storedVersion >= 3 || conversations.allSatisfy({ $0.customTitle == nil })),
               (storedVersion >= 4 || conversations.allSatisfy({ $0.pinnedAt == nil })),
               (storedVersion >= 5 || conversations.allSatisfy({ $0.branchOrigin == nil })),
-              (storedVersion >= 6 || conversations.allSatisfy({ $0.turns.allSatisfy { $0.outcome == nil } }))
+              (storedVersion >= 6 || conversations.allSatisfy({ $0.turns.allSatisfy { $0.outcome == nil } })),
+              (storedVersion >= 7 || conversations.allSatisfy({ $0.turns.allSatisfy { $0.metrics == nil } }))
         else { throw ConversationArchiveError.invalidData }
         try validate()
     }
