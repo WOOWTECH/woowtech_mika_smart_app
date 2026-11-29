@@ -157,7 +157,8 @@ struct BotDetailPanel: View {
                             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).padding(.horizontal, 14)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityIdentifier("bot.panel.ask.\(index)")
+                    .buttonStyle(.plain).disabled(!canAsk).opacity(canAsk ? 1 : 0.45)
+                    .accessibilityIdentifier("bot.panel.ask.\(index)")
                 }
             }
             .background(palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -166,6 +167,9 @@ struct BotDetailPanel: View {
             row(symbol: "doc.text", title: t("檔案", "Files"), chevron: true, identifier: "bot.panel.files") { openPage(.files) }
         }
     }
+
+    /// Android #22: not while a reply runs or attachments are being added, so a line is never sent into a running task.
+    private var canAsk: Bool { !chat.isSubmitting && !chat.isAddingAttachments }
 
     /// The local assistant's own six examples (the chat's empty page has the same ones).
     private var examples: [String] {
@@ -208,8 +212,8 @@ struct BotDetailPanel: View {
             row(symbol: "square.and.pencil", title: t("新對話", "New chat"), enabled: chat.canSwitchBotConversation,
                 identifier: "bot.panel.new", action: newConversation)
         }
-        let listing = index
-        let all = (listing.currentUnsaved.map { [$0] } ?? []) + listing.listed
+        // Android #22: not the open chat before its first save; 新對話 above already stands for it.
+        let all = index.listed
         // The site: the first five, and the open one wherever it is.
         let shown = showsAll || !query.isEmpty ? all
             : all.enumerated().filter { $0.offset < Self.shownConversations || $0.element.id == chat.conversationID }.map(\.element)
