@@ -71,6 +71,18 @@ public enum ModelUsageScope {
     }
 }
 
+/// The provider a metered request was for (Android UsageSource; the model and
+/// the purpose are the event's own fields): its id and the name it had then,
+/// so a provider removed later still has a name in the ledger.
+public struct ModelUsageSource: Codable, Hashable, Sendable {
+    public let providerID: String
+    public let providerName: String
+
+    public init(providerID: String, providerName: String) {
+        self.providerID = providerID; self.providerName = providerName
+    }
+}
+
 /// One request as the transport saw it; no text, key, header or body.
 public struct ModelUsageEvent: Sendable, Equatable {
     public let baseURL: URL
@@ -81,11 +93,13 @@ public struct ModelUsageEvent: Sendable, Equatable {
     /// False only when the request was never handed to URLSession.
     public let dispatched: Bool
     public let at: Date
+    /// The configuration's usageSource; nil when the request was built without one.
+    public let source: ModelUsageSource?
 
     public init(baseURL: URL, model: String, purpose: ModelUsagePurpose, usage: ModelTokenUsage?,
-                dispatched: Bool, at: Date) {
+                dispatched: Bool, at: Date, source: ModelUsageSource? = nil) {
         self.baseURL = baseURL; self.model = model; self.purpose = purpose
-        self.usage = usage; self.dispatched = dispatched; self.at = at
+        self.usage = usage; self.dispatched = dispatched; self.at = at; self.source = source
     }
 }
 
@@ -103,6 +117,7 @@ final class ModelUsageMeter: @unchecked Sendable {
     private let baseURL: URL
     private let model: String
     private let purpose: ModelUsagePurpose
+    private let source: ModelUsageSource?
     private let lock = NSLock()
     private var handed = false
     private var reported = false
@@ -114,6 +129,7 @@ final class ModelUsageMeter: @unchecked Sendable {
         purpose = ModelUsageScope.purpose
         baseURL = configuration.baseURL
         model = configuration.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        source = configuration.usageSource
     }
 
     /// The request is being handed to URLSession.
@@ -126,13 +142,15 @@ final class ModelUsageMeter: @unchecked Sendable {
     func succeeded(_ usage: ModelTokenUsage?) {
         guard finish() != nil else { return }
         tally?.record(usage)
-        sink?.record(.init(baseURL: baseURL, model: model, purpose: purpose, usage: usage, dispatched: true, at: Date()))
+        sink?.record(.init(baseURL: baseURL, model: model, purpose: purpose, usage: usage, dispatched: true, at: Date(),
+                           source: source))
     }
 
     /// Failed, cut, timed out or cancelled: only the sink, without usage.
     func failed() {
         guard let dispatched = finish() else { return }
-        sink?.record(.init(baseURL: baseURL, model: model, purpose: purpose, usage: nil, dispatched: dispatched, at: Date()))
+        sink?.record(.init(baseURL: baseURL, model: model, purpose: purpose, usage: nil, dispatched: dispatched, at: Date(),
+                           source: source))
     }
 
     /// Whether the request was handed over; nil after the first outcome.

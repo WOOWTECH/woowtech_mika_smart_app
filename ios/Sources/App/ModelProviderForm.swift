@@ -140,6 +140,7 @@ extension ModelProvider {
     /// test goes to its Responses with the account's token, never a key.
     func testConfiguration(model: String) -> ModelConfiguration {
         ModelConfiguration(baseURL: baseURL, model: model, requiresKey: credentialAccount != nil,
-                           sessionHeader: sessionHeader.flatMap(ModelSessionHeader.fresh(name:)), account: accountRoute)
+                           sessionHeader: sessionHeader.flatMap(ModelSessionHeader.fresh(name:)), account: accountRoute,
+                           api: kind.api, providerID: id)
     }
 }
