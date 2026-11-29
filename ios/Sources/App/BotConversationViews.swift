@@ -53,7 +53,7 @@ private struct BotServicesRequest: Identifiable {
     let adding: Bool
 }
 
-private struct BotHistoryRow: Identifiable {
+struct BotHistoryRow: Identifiable {
     let id: String
     let title: String
     let excerpt: String
@@ -62,6 +62,81 @@ private struct BotHistoryRow: Identifiable {
     let record: ArchivedConversation?
     /// The open conversation before anything is saved: a selected-looking row with only its title (no time, preview or "…").
     var isCurrentUnsaved = false
+}
+
+/// The inbox's conversations (saved, unsaved with something typed, and the open one before its first save) in the inbox's
+/// order, also listed by the bot panel's 對話 section.
+@MainActor struct BotConversationIndex {
+    let chat: ChatSession
+    let archive: ConversationArchiveStore
+    let workspace: BotWorkspaceStore
+    /// Trimmed; blank is no search.
+    let query: String
+    let english: Bool
+    private func t(_ zh: String, _ en: String) -> String { english ? en : zh }
+
+    /// Saved chats whose name or messages match (Android: the title and every text of the conversation).
+    var records: [ArchivedConversation] {
+        archive.drawerConversations.filter { row in
+            query.isEmpty || row.title.localizedCaseInsensitiveContains(query) ||
+                row.turns.contains { $0.userText.localizedCaseInsensitiveContains(query) || $0.assistantText.localizedCaseInsensitiveContains(query) }
+        }
+    }
+    func draftText(_ id: String) -> String { id == chat.conversationID ? chat.draft : workspace.presentation(id).draft }
+    /// Android: unsaved chats with words typed, a name, or attachments or a quote left waiting (also a custom icon here).
+    var drafts: [String] {
+        let parked = chat.parkedBotConversationIDs
+        return Set(workspace.state.chats.keys).union(parked).filter { id in
+            guard !archive.conversations.contains(where: { $0.id.uuidString == id }) else { return false }
+            let presentation = workspace.presentation(id)
+            let typed = !draftText(id).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            guard typed || presentation.title != nil || !presentation.avatar.isDefault || parked.contains(id) else { return false }
+            return query.isEmpty || draftText(id).localizedCaseInsensitiveContains(query) || draftTitle(id).localizedCaseInsensitiveContains(query)
+        }.sorted { workspace.presentation($0).shownAt > workspace.presentation($1).shownAt }
+    }
+    /// Android: the name, or the first line of what was typed (80 characters), or 新對話.
+    func draftTitle(_ id: String) -> String {
+        if let title = workspace.presentation(id).title { return title }
+        let line = draftText(id).components(separatedBy: .newlines).lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+        return line.map { String($0.prefix(80)) } ?? t("新對話", "New chat")
+    }
+    /// Android `ChatCopy.plainTitle` of the first message, unless the chat was named.
+    func savedTitle(_ record: ArchivedConversation) -> String {
+        chat.botDisplayTitle(record.id.uuidString, workspace: workspace) ?? record.title
+    }
+    /// The open conversation before its first save, also while its first reply runs: a selected-looking row with only
+    /// its title (no time, preview or "…"), the first message's first line or 新對話.
+    var currentUnsaved: BotHistoryRow? {
+        guard query.isEmpty, !archive.conversations.contains(where: { $0.id.uuidString == chat.conversationID }),
+              !drafts.contains(chat.conversationID) else { return nil }
+        let title = chat.botFirstMessageTitle
+        var row = BotHistoryRow(id: chat.conversationID, title: title.isEmpty ? t("新對話", "New chat") : title, excerpt: "",
+                                date: Date(), pinnedAt: nil, record: nil)
+        row.isCurrentUnsaved = true
+        return row
+    }
+    func draftRow(_ id: String) -> BotHistoryRow {
+        let presentation = workspace.presentation(id)
+        return .init(id: id, title: draftTitle(id), excerpt: draftText(id), date: presentation.shownAt, pinnedAt: presentation.pinnedAt, record: nil)
+    }
+    /// Saved and unsaved chats (not the open one before its first save): running first, then pinned (newest pin first),
+    /// then by last activity. Android's preview is the conversation's last text, never the draft.
+    var listed: [BotHistoryRow] {
+        let saved = records.map { record -> BotHistoryRow in
+            let last = record.turns.reversed().lazy.flatMap { [$0.assistantText, $0.userText] }
+                .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
+            return .init(id: record.id.uuidString, title: savedTitle(record), excerpt: last,
+                         date: record.updatedAt, pinnedAt: record.pinnedAt, record: record)
+        }
+        return (drafts.map(draftRow) + saved).sorted { left, right in
+            let leftRunning = isRunning(left), rightRunning = isRunning(right)
+            if leftRunning != rightRunning { return leftRunning }
+            if (left.pinnedAt != nil) != (right.pinnedAt != nil) { return left.pinnedAt != nil }
+            if let a = left.pinnedAt, let b = right.pinnedAt, a != b { return a > b }
+            return left.date > right.date
+        }
+    }
+    func isRunning(_ row: BotHistoryRow) -> Bool { row.id == chat.conversationID && chat.isSubmitting }
 }
 
 /// Android `BotUiHistoryHost`, since 11/28 woowtechbot's own list (owner, preview 10): four round controls on top, the
@@ -96,68 +171,15 @@ struct BotConversationList: View {
 
     /// Android trims the query; blank is no search.
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// Saved chats whose name or messages match (Android: the title and every text of the conversation).
-    private var records: [ArchivedConversation] {
-        archive.drawerConversations.filter { row in
-            query.isEmpty || row.title.localizedCaseInsensitiveContains(query) ||
-                row.turns.contains { $0.userText.localizedCaseInsensitiveContains(query) || $0.assistantText.localizedCaseInsensitiveContains(query) }
-        }
+    /// The rows, shared with the bot panel's 對話 list.
+    private var index: BotConversationIndex {
+        BotConversationIndex(chat: chat, archive: archive, workspace: workspace, query: query, english: english)
     }
-    private func draftText(_ id: String) -> String { id == chat.conversationID ? chat.draft : workspace.presentation(id).draft }
-    /// Android: unsaved chats with words typed, a name, or attachments or a quote left waiting (also a custom icon here).
-    private var drafts: [String] {
-        let parked = chat.parkedBotConversationIDs
-        return Set(workspace.state.chats.keys).union(parked).filter { id in
-            guard !archive.conversations.contains(where: { $0.id.uuidString == id }) else { return false }
-            let presentation = workspace.presentation(id)
-            let typed = !draftText(id).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            guard typed || presentation.title != nil || !presentation.avatar.isDefault || parked.contains(id) else { return false }
-            return query.isEmpty || draftText(id).localizedCaseInsensitiveContains(query) || draftTitle(id).localizedCaseInsensitiveContains(query)
-        }.sorted { workspace.presentation($0).shownAt > workspace.presentation($1).shownAt }
-    }
-    /// Android: the name, or the first line of what was typed (80 characters), or 新對話.
-    private func draftTitle(_ id: String) -> String {
-        if let title = workspace.presentation(id).title { return title }
-        let line = draftText(id).components(separatedBy: .newlines).lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
-        return line.map { String($0.prefix(80)) } ?? t("新對話", "New chat")
-    }
-    /// Android `ChatCopy.plainTitle` of the first message, unless the chat was named.
-    private func savedTitle(_ record: ArchivedConversation) -> String {
-        chat.botDisplayTitle(record.id.uuidString, workspace: workspace) ?? record.title
-    }
-    /// The open conversation before its first save, also while its first reply runs: a selected-looking row with only
-    /// its title (no time, preview or "…"), the first message's first line or 新對話.
-    private var currentUnsaved: BotHistoryRow? {
-        guard query.isEmpty, !archive.conversations.contains(where: { $0.id.uuidString == chat.conversationID }),
-              !drafts.contains(chat.conversationID) else { return nil }
-        let title = chat.botFirstMessageTitle
-        var row = BotHistoryRow(id: chat.conversationID, title: title.isEmpty ? t("新對話", "New chat") : title, excerpt: "",
-                                date: Date(), pinnedAt: nil, record: nil)
-        row.isCurrentUnsaved = true
-        return row
-    }
-    private func draftRow(_ id: String) -> BotHistoryRow {
-        let presentation = workspace.presentation(id)
-        return .init(id: id, title: draftTitle(id), excerpt: draftText(id), date: presentation.shownAt, pinnedAt: presentation.pinnedAt, record: nil)
-    }
-    /// Saved and unsaved chats (not the open one before its first save): running first, then pinned (newest pin first),
-    /// then by last activity. Android's preview is the conversation's last text, never the draft.
-    private var listed: [BotHistoryRow] {
-        let saved = records.map { record -> BotHistoryRow in
-            let last = record.turns.reversed().lazy.flatMap { [$0.assistantText, $0.userText] }
-                .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
-            return .init(id: record.id.uuidString, title: savedTitle(record), excerpt: last,
-                         date: record.updatedAt, pinnedAt: record.pinnedAt, record: record)
-        }
-        return (drafts.map(draftRow) + saved).sorted { left, right in
-            let leftRunning = isRunning(left), rightRunning = isRunning(right)
-            if leftRunning != rightRunning { return leftRunning }
-            if (left.pinnedAt != nil) != (right.pinnedAt != nil) { return left.pinnedAt != nil }
-            if let a = left.pinnedAt, let b = right.pinnedAt, a != b { return a > b }
-            return left.date > right.date
-        }
-    }
-    private func isRunning(_ row: BotHistoryRow) -> Bool { row.id == chat.conversationID && chat.isSubmitting }
+    private var currentUnsaved: BotHistoryRow? { index.currentUnsaved }
+    private var listed: [BotHistoryRow] { index.listed }
+    private func isRunning(_ row: BotHistoryRow) -> Bool { index.isRunning(row) }
+    private func savedTitle(_ record: ArchivedConversation) -> String { index.savedTitle(record) }
+    private func draftTitle(_ id: String) -> String { index.draftTitle(id) }
 
     var body: some View {
         VStack(spacing: 0) {

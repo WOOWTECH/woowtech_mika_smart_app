@@ -21,6 +21,8 @@ struct ContentView: View {
     @StateObject private var botWorkspace = BotWorkspaceStore.shared
     @State private var botSheet: BotChatSheet?
     @State private var botPage: BotChatPage?
+    /// The website's bot panel, opened from the chat's name capsule (owner 11/29).
+    @State private var botPanelOpen = false
     @State private var botChatMenu: BotChatMenu?
     @State private var botChatMenuFrame: CGRect?
     @State private var botDraftSave: Task<Void, Never>?
@@ -107,6 +109,17 @@ struct ContentView: View {
                 }
             case .search: BotConversationSearch(chat: session, localizer: localizer) { botPage = nil }
             case .files: BotConversationFiles(chat: session, localizer: localizer) { botPage = nil }
+            case .model:
+                // The panel's 模型 row opens the model page itself, as the site's row picks the model in place.
+                NavigationStack {
+                    MikaModelSettingsDetailView(session: session, languages: languages)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button { botPage = nil } label: { Image(systemName: "xmark") }
+                                    .accessibilityLabel(botText("關閉", "Close")).accessibilityIdentifier("bot.model.close")
+                            }
+                        }
+                }
             }
         }
         .sheet(item: $botSheet) { sheet in
@@ -339,6 +352,13 @@ struct ContentView: View {
                       .onTapGesture { historyPopoverDismissals &+= 1; historyPopoverOpen = false }
                       .accessibilityHidden(true)
               }
+          }
+          .overlay(alignment: .trailing) { botPanelOverlay }
+          #endif
+          #if WOOWTECHBOT
+          if botPanelMode == .docked, let archive = session.archive {
+              botPanel(.docked, archive: archive).frame(width: Self.botPanelWidth)
+                  .transition(.move(edge: .trailing).combined(with: .opacity))
           }
           #endif
           }
@@ -601,7 +621,8 @@ struct ContentView: View {
                     .accessibilityFocused($menuHasVoiceOverFocus)
             }
             ZStack {
-                Button { botChatMenu = nil; botPage = .edit } label: {
+                // The site's chat head pill toggles the bot panel; 名稱與圖示 in the ⋯ menu still opens the editor.
+                Button { botChatMenu = nil; withAnimation(.easeOut(duration: 0.18)) { botPanelOpen.toggle() } } label: {
                     HStack(spacing: 8) {
                         BotAvatar(avatar: botWorkspace.presentation(session.conversationID).avatar).frame(width: 24, height: 24)
                         Text(botCurrentTitle).scaledFont(size: 14, weight: .semibold).foregroundStyle(palette.ink).lineLimit(1)
@@ -643,6 +664,67 @@ struct ContentView: View {
         case .about: selection = .about
         }
         browserReturnSection = .chat; returnsToChat = false; showsDrawer = false
+    }
+
+    /// The site's simple panel is 320 wide.
+    private static let botPanelWidth: CGFloat = 320
+    /// Android #21: the panel docks only when the chat keeps this much; narrower, it floats over the chat's right edge.
+    private static let botPanelChatMinimum: CGFloat = 400
+    private var botPanelMode: BotPanelMode? {
+        guard botPanelOpen, selection == .chat else { return nil }
+        guard windowWidth >= Self.pinnedHistoryWidth else { return .cover }
+        let chatWidth = windowWidth - (historyPinned ? Self.pinnedHistoryColumn : 0) - Self.botPanelWidth
+        return chatWidth >= Self.botPanelChatMinimum ? .docked : .floating
+    }
+    /// Floating over the chat (a tap on the chat closes it) or covering it.
+    @ViewBuilder private var botPanelOverlay: some View {
+        if let mode = botPanelMode, mode != .docked, let archive = session.archive {
+            ZStack(alignment: .trailing) {
+                if mode == .floating {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { closeBotPanel() }.accessibilityHidden(true)
+                }
+                botPanel(mode, archive: archive).frame(maxWidth: mode == .floating ? Self.botPanelWidth : .infinity)
+            }
+            .transition(.move(edge: .trailing).combined(with: .opacity))
+        }
+    }
+    private func closeBotPanel() { withAnimation(.easeOut(duration: 0.18)) { botPanelOpen = false } }
+    private func botPanel(_ mode: BotPanelMode, archive: ConversationArchiveStore) -> some View {
+        // Docked, the panel stays while another chat is chosen, as on the site; over the chat it closes.
+        let leave = { if mode != .docked { closeBotPanel() } }
+        return BotDetailPanel(chat: session, archive: archive, learning: session.learning, workspace: botWorkspace, localizer: localizer,
+                              mode: mode, mcpServerCount: mcpServers.servers.count,
+                              close: closeBotPanel,
+                              openEditor: { botPage = .edit },
+                              openSettings: { botPanelSection(.settings) },
+                              openModel: { botPage = .model },
+                              openPage: { botPage = $0 },
+                              openSection: { botPanelSection($0) },
+                              newConversation: { requestNewConversation(); leave() },
+                              select: { id in
+                                  if id == session.conversationID || session.switchBotConversation(to: UUID(uuidString: id), workspace: botWorkspace) { leave() }
+                              },
+                              ask: { text in
+                                  // The site sends a 試著問問 line at once. A draft of the user's own is kept when it cannot be sent.
+                                  let previous = session.draft
+                                  session.draft = text
+                                  if session.canAttemptSend { session.attemptSend(mcp: mcpServers) }
+                                  else if !previous.isEmpty { session.draft = previous }
+                                  leave()
+                              })
+    }
+    /// From the panel, Back returns to the chat (where the panel still is), not to the history.
+    private func botPanelSection(_ destination: BotLocalDestination) {
+        switch destination {
+        case .files: botPage = .files; return
+        case .notifications: botSheet = .notifications; return
+        case .tools: selection = .tools
+        case .memory: selection = .memory
+        case .browser: selection = .browser
+        case .settings: selection = .settings
+        case .about: selection = .about
+        }
+        browserReturnSection = .chat; returnsToChat = true; showsDrawer = false
     }
     #endif
 

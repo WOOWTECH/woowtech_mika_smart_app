@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// Pages that open over the chat: name and icon, find in conversation, files. Notifications are a bottom sheet instead.
-enum BotChatPage: String, Identifiable { case edit, search, files; var id: String { rawValue } }
+enum BotChatPage: String, Identifiable { case edit, search, files, model; var id: String { rawValue } }
 enum BotChatSheet: String, Identifiable { case notifications; var id: String { rawValue } }
 
 /// The chat header's "…" popover.
