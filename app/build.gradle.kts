@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -26,6 +28,11 @@ android {
         buildConfigField("boolean", "BETA", "true")
         // Google Play editions (woowtech, apporoplay) turn on the Play restrictions in shared code
         buildConfigField("boolean", "PLAY_EDITION", "false")
+        // woowtechbot services, their web pages, bot notifications (push) and pairing; both Play editions turn it on
+        // (owner 2026-11-29). WOOWTECHBOT_FIREBASE_PACKAGE is the one package whose own Firebase client the build may carry.
+        buildConfigField("boolean", "WOOWTECHBOT_ENABLED", "false")
+        buildConfigField("boolean", "BOT_VIEWPORT_DIAGNOSTICS", "false")
+        buildConfigField("String", "WOOWTECHBOT_FIREBASE_PACKAGE", "\"\"")
     }
 
     // 沙箱程序只有 arm64 版本(jniLibs/arm64-v8a);APK 不限 ABI,别的设备照常安装、显示「此设备不支持沙箱」。
@@ -126,6 +133,19 @@ val woowtechBrandRes = extra["woowtechBrandRes"] as java.io.File
 val woowtechSigning = extra["woowtechSigning"] as java.util.Properties?
 val apporoplayBrandRes = extra["apporoplayBrandRes"] as java.io.File
 val apporoplaySigning = extra["apporoplaySigning"] as java.util.Properties?
+val botFirebaseKeys = listOf("google_app_id", "google_api_key", "gcm_defaultSenderId", "project_id")
+/**
+ * woowtechbot push (owner 2026-11-29): each Play edition's own Firebase client configuration, a properties file (absolute
+ * path) named by the environment variable [variable], never borrowed from another product: its applicationId must be
+ * [applicationId], so the direct edition's io.woowtech.agent client is refused. Without it the build has push off, as
+ * pull-request builds do.
+ */
+fun botFirebase(variable: String, applicationId: String): Properties? = System.getenv(variable)?.let { path ->
+    Properties().apply { java.io.File(path).inputStream().use { load(it) } }.also {
+        require(it.getProperty("applicationId") == applicationId) { "Firebase config in $variable must belong to $applicationId" }
+        for (key in botFirebaseKeys) require(!it.getProperty(key).isNullOrBlank()) { "Missing Firebase client property in $variable: $key" }
+    }
+}
 android {
     // upstream:上游原样,单测与金样的基准;woowtech:发行用的渥屋助理
     flavorDimensions += "brand"
@@ -149,6 +169,13 @@ android {
             versionName = "${defaultConfig.versionName}-play.7"
             buildConfigField("boolean", "BETA", "false")
             buildConfigField("boolean", "PLAY_EDITION", "true")
+            // woowtechbot, with this edition's own Firebase client from WOOWTECHBOT_FIREBASE_PROPERTIES when it is supplied
+            buildConfigField("boolean", "WOOWTECHBOT_ENABLED", "true")
+            buildConfigField("boolean", "BOT_VIEWPORT_DIAGNOSTICS", (providers.gradleProperty("botViewportDiagnostics").orNull == "true").toString())
+            buildConfigField("String", "WOOWTECHBOT_FIREBASE_PACKAGE", "\"io.woowtech.assistant\"")
+            botFirebase("WOOWTECHBOT_FIREBASE_PROPERTIES", "io.woowtech.assistant")?.let { config ->
+                for (key in botFirebaseKeys) resValue("string", key, config.getProperty(key))
+            }
             // 只出有正式文案的语言(和 brand.properties 的 ui.languages、res/xml/locales_config.xml 一致)。
             // zh-rTW 不是另一种界面语言:AndroidX、Material、Play 服务的繁体译文在 values-zh-rTW,只留 b+zh+Hant 会滤掉它们,
             // 读屏在繁体界面念英文(Close navigation menu)。香港、澳门的手机也用这份;zh-rHK 不收,Compose UI 那份是粤语口语(「閂」「揀咗」)。
@@ -166,6 +193,13 @@ android {
             versionName = "${defaultConfig.versionName}-play.3"
             buildConfigField("boolean", "BETA", "false")
             buildConfigField("boolean", "PLAY_EDITION", "true")
+            // woowtechbot, with this edition's own Firebase client from APPORO_PLAY_FIREBASE_PROPERTIES when it is supplied
+            buildConfigField("boolean", "WOOWTECHBOT_ENABLED", "true")
+            buildConfigField("boolean", "BOT_VIEWPORT_DIAGNOSTICS", (providers.gradleProperty("botViewportDiagnostics").orNull == "true").toString())
+            buildConfigField("String", "WOOWTECHBOT_FIREBASE_PACKAGE", "\"com.apporo.assistant.play\"")
+            botFirebase("APPORO_PLAY_FIREBASE_PROPERTIES", "com.apporo.assistant.play")?.let { config ->
+                for (key in botFirebaseKeys) resValue("string", key, config.getProperty(key))
+            }
             // Same languages as woowtech (see the comment there), including --exclude-configs zh in onVariants.
             resourceConfigurations += listOf("en", "b+zh+Hant", "zh-rTW")
         }
@@ -182,6 +216,9 @@ android {
         sourceSets.getByName(name).assets.srcDir("src/nonplay/assets")
         sourceSets.getByName(name).jniLibs.srcDir("src/nonplay/jniLibs")
     }
+    // woowtechbot's Google Play services parts (FCM, the pairing QR scanner), for both Play editions (owner 2026-11-29).
+    // Shared code loads them by name, so the other flavors build without these libraries.
+    for (name in listOf("woowtech", "apporoplay")) sourceSets.getByName(name).java.srcDir("src/playbot/java")
     if (woowtechSigning != null) {
         productFlavors.getByName("woowtech").signingConfig = signingConfigs.create("woowtech") {
             storeFile = file(woowtechSigning.getProperty("storeFile"))
@@ -206,6 +243,11 @@ dependencies {
     add("upstreamImplementation", libs.mlkit.text.recognition.chinese)
     add("apporoImplementation", libs.mlkit.text.recognition)
     add("apporoImplementation", libs.mlkit.text.recognition.chinese)
+    // woowtechbot push and pairing QR scanning in the Play editions, the same versions as the direct edition's
+    for (flavor in listOf("woowtech", "apporoplay")) {
+        add("${flavor}Implementation", "com.google.firebase:firebase-messaging:26.0.2")
+        add("${flavor}Implementation", "com.google.android.gms:play-services-code-scanner:16.1.0")
+    }
 }
 androidComponents {
     // 上游的单测、金样、仪器测试按 Mika 的品牌和包名写:只在 upstream 上跑

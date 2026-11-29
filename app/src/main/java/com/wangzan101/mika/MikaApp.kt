@@ -316,6 +316,8 @@ class MikaApp : Application(), WebOwner, SandboxOwner, TaskEnvironment.Owner, Ph
 
     override fun onCreate() {
         super.onCreate()
+        // woowtechbot (owner 2026-11-29: in both Play editions): bot notifications' runtime; push enrols only after opt-in
+        if (BuildConfig.WOOWTECHBOT_ENABLED) com.wangzan101.mika.woowbot.push.BotPushBootstrap.install(this)
         AppLanguage.initializeBrandDefault(this)
         // 界面以外的文字(通知、服务、悬浮胶囊)按 App 语言取
         AppLanguage.applyDefaultLocale(this)

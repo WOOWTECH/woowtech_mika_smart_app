@@ -1,0 +1,30 @@
+<resources>
+    <string name="bot_push_channel_action">Bot requests</string>
+    <string name="bot_push_channel_done">Bot completions</string>
+    <string name="bot_push_title">WOOWTECH Bot</string>
+    <string name="bot_push_action">A bot needs your attention. Open to review.</string>
+    <string name="bot_push_done">A bot has finished. Open to review.</string>
+    <string name="bot_push_prefix_failed">Couldn\'t finish: %1$s</string>
+    <string name="bot_push_prefix_action">Needs you: %1$s</string>
+    <string name="bot_push_failed">A bot couldn\'t finish. Open to review.</string>
+    <string name="bot_push_settings_title">Bot notifications</string>
+    <string name="bot_push_settings_privacy">Notifications show which bot replied and the start of its reply. The phone reads them from the service itself; they never pass through the push service.</string>
+    <string name="bot_push_not_configured">Notifications are unavailable in this build. This app’s own Firebase configuration has not been supplied.</string>
+    <string name="bot_push_server_not_ready">Push delivery is not ready: the paired service registration integration is not available yet.</string>
+    <string name="bot_push_enable">Allow bot notifications</string>
+    <string name="bot_push_disable">Turn off bot notifications</string>
+    <string name="bot_push_system_settings">Android notification settings</string>
+    <string name="bot_push_back">Back</string>
+    <string name="bot_push_off">Bot notifications are off.</string>
+    <string name="bot_push_permission_required">Allow notifications in Android settings to continue.</string>
+    <string name="bot_push_no_services">No paired service is enabled for notifications.</string>
+    <string name="bot_push_pending">Notification registration or removal is pending.</string>
+    <string name="bot_push_registered">Registration acknowledged. Delivery has not been verified.</string>
+    <string name="bot_push_retry_required">Could not finish checking or updating notification registrations. Existing records are retained. Check your connection and retry.</string>
+    <string name="bot_push_retry">Retry registration check</string>
+    <string name="bot_push_discovery_checking">Checking service connection…</string>
+    <string name="bot_push_discovery_ready">Service identity and push capability confirmed. This is not delivery confirmation.</string>
+    <string name="bot_push_discovery_sign_in">Service sign-in could not be read. Open the service to check its connection.</string>
+    <string name="bot_push_discovery_changed">Service identity changed during the check. Retry when the connection is stable.</string>
+    <string name="bot_push_discovery_unavailable">Could not verify this service. Existing registration records are retained.</string>
+</resources>
