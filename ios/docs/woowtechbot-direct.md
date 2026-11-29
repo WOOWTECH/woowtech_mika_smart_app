@@ -286,6 +286,15 @@ site's first button, and the same look; below 768px they keep the mobile 40px
 card buttons. Checked in the iOS 27 simulator's WebKit with Android's desktop
 fixture in both skins (the previous script measured 5px, 0px and the card look).
 
+The app follows the website's breakpoint for its own history too (owner 2026-11-29,
+"手機版本也要跟 woowtechbot 一樣有側邊欄跟對話視窗並存"): from a 768-point window the
+history page stays open on the left of the chat, 280 points wide like the site's
+sidebar, and narrower windows (a phone held upright, an iPad mini upright) keep the
+single page. In the column the history has no 返回對話, the chat header has no back
+button, and a tap on the chat closes a popover of the column. The first rule
+(2026-11-28) pinned it only from 1100 points, which left upright iPads and the
+10.2-inch iPad in landscape (1080) without it.
+
 ## Native sub-screens aligned to woowtechbot (Android `feat/woow-native-subpages-alignment`) on 2026-11-27
 
 The Android line measured the real woowtechbot website (phone Midnight tokens, popover and sheet geometry) and rebuilt its native

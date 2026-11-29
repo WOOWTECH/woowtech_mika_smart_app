@@ -25,12 +25,12 @@ struct ContentView: View {
     @State private var botChatMenuFrame: CGRect?
     @State private var botDraftSave: Task<Void, Never>?
     @State private var botRestored = false
-    /// Owner 11/28 (tablets): from this window width the history page stays open on the left of the chat, as it is on a
-    /// phone. Landscape iPads are 1133 points and up; portrait ones end at 1032, and Split View halves and two-thirds
-    /// stay below.
-    private static let pinnedHistoryWidth: CGFloat = 1100
-    /// The history column's width beside the chat (Android's tablet preview).
-    private static let pinnedHistoryColumn: CGFloat = 360
+    /// Owner 11/29 ("手機版本也要跟 woowtechbot 一樣有側邊欄跟對話視窗並存"): from the width where the website shows its
+    /// desktop sidebar the history page stays open on the left of the chat, as the site's sidebar does; narrower
+    /// windows (a phone held upright, an iPad mini upright at 744) keep the single page, as the site does.
+    private static let pinnedHistoryWidth: CGFloat = 768
+    /// The history column's width beside the chat: the website's desktop sidebar.
+    private static let pinnedHistoryColumn: CGFloat = 280
     @State private var windowWidth: CGFloat = 0
     /// A popover of the pinned history is open: a tap on the chat closes it, as one anywhere does on a phone.
     @State private var historyPopoverOpen = false
