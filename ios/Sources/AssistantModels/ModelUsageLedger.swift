@@ -258,12 +258,13 @@ public final class ModelUsageLedger: @unchecked Sendable {
     }
 }
 
-/// The transport's sink (ModelProviderClient's `usageSink`): every metered request of every client lands here.
+/// The transport's sink (ModelProviderClient's `usageSink`): every metered request of every client lands here,
+/// under the provider its configuration names (ModelConfiguration.usageSource).
 extension ModelUsageLedger: ModelUsageSink {
     public func record(_ event: ModelUsageEvent) {
         // A request without a provider (the single setting before its import) is kept under its host.
         let host = event.baseURL.host ?? event.baseURL.absoluteString
-        record(providerID: host, providerName: host, model: event.model, purpose: event.purpose,
-               usage: event.usage, dispatched: event.dispatched, at: event.at)
+        record(providerID: event.source?.providerID ?? host, providerName: event.source?.providerName ?? host,
+               model: event.model, purpose: event.purpose, usage: event.usage, dispatched: event.dispatched, at: event.at)
     }
 }

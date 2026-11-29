@@ -154,12 +154,29 @@ final class ModelUsageLedgerTests: XCTestCase {
                                             counts: ModelUsageCounts(input: 5, output: 1, calls: 1))])
     }
 
-    func testTheSinkKeepsARequestWithoutAProviderUnderItsHost() {
+    func testTheSinkFilesARequestUnderItsProviderOrElseItsHost() {
+        let ledger = makeLedger(), address = URL(string: "https://openrouter.ai/api/v1")!
+        ledger.record(ModelUsageEvent(baseURL: address, model: "m1", purpose: .chat, usage: usage(3, 4), dispatched: true,
+                                      at: clock.now, source: ModelUsageSource(providerID: "p1", providerName: "OpenRouter")))
+        ledger.record(ModelUsageEvent(baseURL: address, model: "m1", purpose: .chat, usage: usage(5, 6), dispatched: true, at: clock.now))
+        XCTAssertEqual(counts(ledger, hour: 1_000), ModelUsageCounts(input: 3, output: 4, calls: 1))
+        XCTAssertEqual(counts(ledger, hour: 1_000, provider: "openrouter.ai"), ModelUsageCounts(input: 5, output: 6, calls: 1))
+        XCTAssertEqual(ledger.snapshot().providerNames, ["p1": "OpenRouter", "openrouter.ai": "openrouter.ai"])
+    }
+
+    /// The real transport: a metered request through HTTPChatModelClient lands under the configuration's source.
+    func testAMeteredRequestReachesTheLedgerWithItsSource() async throws {
         let ledger = makeLedger()
-        ledger.record(ModelUsageEvent(baseURL: URL(string: "https://openrouter.ai/api/v1")!, model: "m1", purpose: .chat,
-                                      usage: usage(3, 4), dispatched: true, at: clock.now))
-        XCTAssertEqual(counts(ledger, hour: 1_000, provider: "openrouter.ai"), ModelUsageCounts(input: 3, output: 4, calls: 1))
-        XCTAssertEqual(ledger.snapshot().providerNames, ["openrouter.ai": "openrouter.ai"])
+        let body = #"{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":12,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":4}}}"#
+        let base = ModelProtocolFixture.register(.init(chunks: [Data(body.utf8)]))
+        defer { ModelProtocolFixture.remove(base) }
+        let client = HTTPChatModelClient(session: ModelProtocolFixture.session(), usageSink: ledger)
+        let configuration = ModelConfiguration(baseURL: base, model: "m1",
+                                               usageSource: ModelUsageSource(providerID: "p1", providerName: "甲"))
+        _ = try await client.complete(messages: [ModelMessage(role: "user", content: "hi")], configuration: configuration, apiKey: "k")
+        let rows = ledger.snapshot().rows
+        XCTAssertEqual(rows.map(\.key.providerID), ["p1"])
+        XCTAssertEqual(rows.first?.counts, ModelUsageCounts(input: 12, output: 3, cached: 4, calls: 1))
     }
 
     func testAMemoryLedgerNeverWrites() throws {

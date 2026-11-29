@@ -511,7 +511,7 @@ final class ChatSession: ObservableObject {
         precondition(!(arguments.contains("-UITestMode") && arguments.contains("-LiveModelUITest")), "Choose one UI test mode")
         if arguments.contains("-LiveModelUITest") {
             repository = LiveModelUITestSupport.repository(arguments: arguments)
-            client = Self.providerClient(repository)
+            client = Self.providerClient(repository, usage: usageLedger)
             isUITestMode = false
             do {
                 if arguments.contains("-LiveModelUITestCleanup") {
@@ -528,12 +528,12 @@ final class ChatSession: ObservableObject {
             isUITestMode = true
         } else {
             repository = Self.liveRepository()
-            client = Self.providerClient(repository)
+            client = Self.providerClient(repository, usage: usageLedger)
             isUITestMode = false
         }
         #else
         repository = Self.liveRepository()
-        client = Self.providerClient(repository)
+        client = Self.providerClient(repository, usage: usageLedger)
         isUITestMode = false
         #endif
         loadSettings()
@@ -2406,8 +2406,9 @@ final class ChatSession: ObservableObject {
 
     /// The client each provider's kind chooses: chat/completions with the key
     /// for API-key providers, Responses with the account's token for a sign-in.
-    private static func providerClient(_ repository: ModelSettingsRepository) -> any ChatModelClient {
-        ModelProviderClient(accounts: ModelAccountTokens(repository: repository))
+    /// Every request it makes lands in the Token usage ledger.
+    private static func providerClient(_ repository: ModelSettingsRepository, usage: ModelUsageLedger) -> any ChatModelClient {
+        ModelProviderClient(accounts: ModelAccountTokens(repository: repository), usageSink: usage)
     }
 
     /// Application Support/TokenUsage/<scope>/usage-v1.json, in the conversation archive's scope ("personal", or an
