@@ -21,6 +21,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -295,10 +296,18 @@ internal fun BotUiHistoryHost(
     }
     if (docked) {
         BackHandler { context.findActivity()?.moveTaskToBack(true) }
+        // Each column keeps the insets of its own edges only: a phone in landscape has its cutout or navigation bar at a side.
+        // The inbox grows by its start inset so its content stays Adaptive.DockWidth wide; the chat, which pads only its top
+        // and bottom, keeps clear of whatever sits at its end edge.
+        val startInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Start).asPaddingValues()
+            .calculateStartPadding(LocalLayoutDirection.current)
         Row(Modifier.fillMaxSize()) {
-            inbox(Modifier.width(Adaptive.DockWidth).fillMaxHeight())
+            inbox(Modifier.width(Adaptive.DockWidth + startInset).fillMaxHeight()
+                .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End)))
             Box(Modifier.width(1.dp).fillMaxHeight().background(c.hair))
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+            Box(Modifier.weight(1f).fillMaxHeight().background(c.bg)
+                .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))) {
                 CompositionLocalProvider(LocalBotUiInboxDocked provides true) { content { } }
             }
         }

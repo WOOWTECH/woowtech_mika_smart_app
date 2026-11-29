@@ -38,9 +38,10 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * Owner 2026-11-28: tablets follow the iPad rules. On a tablet emulator (the workflow's Pixel Tablet run) this checks that the
- * inbox docks beside the chat in landscape and not in portrait, and saves screenshots of the inbox, the services sheet, a
- * dialog, portrait and the settings page for the owner (pulled from files/tablet-shots into the run's evidence).
+ * Owner 2026-11-28: tablets follow the iPad rules; 2026-11-29: the inbox docks like woowtechbot's site, from a 768 dp window and
+ * 280 dp wide. On a tablet emulator (the workflow's Pixel Tablet run, 1280 x 800 dp) this checks that the inbox docks beside
+ * the chat in landscape and in portrait, and saves screenshots of the inbox, the services sheet, a dialog, portrait and the
+ * settings page for the owner (pulled from files/tablet-shots into the run's evidence).
  *
  * The compose test clock only moves while the test synchronises, so every step waits for what it expects through the compose
  * rule (a plain sleep left a click's dialog unshown and the sheet's exit motion unplayed). Only resumed activities count as
@@ -115,7 +116,7 @@ class BotTabletLayoutDeviceTest {
     private fun awaitText(text: String) =
         compose.waitUntil(20_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
 
-    @Test fun inboxDocksInLandscapeAndTheOtherPagesFollowTheTabletRules() {
+    @Test fun inboxDocksInBothOrientationsAndTheOtherPagesFollowTheTabletRules() {
         try {
             walk()
         } catch (t: Throwable) {
@@ -131,13 +132,7 @@ class BotTabletLayoutDeviceTest {
         rotate(UiAutomation.ROTATION_FREEZE_0)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         awaitTag("bot_ui_history")
-        val landscape = windowWidthDp()
-        if (landscape >= Adaptive.DockMin.value) {
-            // Docked: the 360 dp inbox and the chat's composer are on screen together.
-            compose.onNodeWithTag("bot_ui_history").assertIsDisplayed().assertWidthIsEqualTo(Adaptive.DockWidth)
-            awaitTag("composer-field")
-            compose.onNodeWithTag("composer-field").assertIsDisplayed()
-        }
+        assertDocked("landscape")
         shot("1-landscape-inbox-and-chat")
 
         // The services sheet (⇄) is a centred window on a tablet, not a full-screen sheet.
@@ -156,26 +151,29 @@ class BotTabletLayoutDeviceTest {
         compose.onNodeWithContentDescription(context.getString(R.string.bot_ui_close)).performClick()
         awaitTag("bot_ui_history")
 
-        // Portrait: no longer docked; coming from docked the chat shows, not the inbox.
+        // Portrait (800 dp) is past the 768 dp threshold too: the inbox stays docked beside the chat.
         rotate(UiAutomation.ROTATION_FREEZE_90)
-        awaitTag("composer-field")
-        val portrait = windowWidthDp()
-        assertTrue("portrait $portrait dp should be narrower than the dock threshold", portrait < Adaptive.DockMin.value)
-        assertTrue("the inbox should not stay on screen in portrait", compose.onAllNodesWithTag("bot_ui_history").fetchSemanticsNodes().isEmpty())
-        shot("4-portrait-chat")
-
-        // The inbox page in portrait, then settings from its gear: a centred 720 dp column.
-        compose.onNodeWithContentDescription(context.getString(R.string.bot_ui_history)).performClick()
         awaitTag("bot_ui_history")
+        assertDocked("portrait")
         awaitText(samples.first().second)
-        shot("5-portrait-inbox")
-        // The gear's menu, then its Settings item.
+        shot("4-portrait-inbox-and-chat")
+
+        // Settings from the docked inbox's gear menu: a centred 720 dp column.
         compose.onNodeWithContentDescription(context.getString(R.string.settings_title)).performClick()
         awaitText(context.getString(R.string.settings_title))
         compose.onNodeWithText(context.getString(R.string.settings_title)).performClick()
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("bot_ui_history").fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() }
-        shot("6-portrait-settings")
+        shot("5-portrait-settings")
         rotate(UiAutomation.ROTATION_FREEZE_0)
-        shot("7-landscape-settings")
+        shot("6-landscape-settings")
+    }
+
+    // Docked: the 280 dp inbox and the chat's composer are on screen together.
+    private fun assertDocked(orientation: String) {
+        val width = windowWidthDp()
+        assertTrue("$orientation $width dp should reach the dock threshold", width >= Adaptive.DockMin.value)
+        compose.onNodeWithTag("bot_ui_history").assertIsDisplayed().assertWidthIsEqualTo(Adaptive.DockWidth)
+        awaitTag("composer-field")
+        compose.onNodeWithTag("composer-field").assertIsDisplayed()
     }
 }
