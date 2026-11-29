@@ -98,8 +98,8 @@ struct ChatWebTaskEnvironment {
     }
 
     /// Android TaskGate.onUserOnPage: the person touched the lent page, so the
-    /// task stops before its next step on it and the page is theirs (their own
-    /// forms may load) until they tap 繼續. A page they took over is theirs already.
+    /// task stops before its next step and the page is theirs (their own forms
+    /// may load) until they tap 繼續. A page they took over is theirs already.
     func holdForUser() {
         guard phase != .finished, tab.ownership == .lent, !isUserControlled, !isHeldForUser else { return }
         isHeldForUser = true; tab.userControlled = true

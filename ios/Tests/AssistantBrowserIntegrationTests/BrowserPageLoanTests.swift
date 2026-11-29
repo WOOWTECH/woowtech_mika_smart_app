@@ -4,6 +4,7 @@ import UIKit
 import WebKit
 import AssistantBrowser
 import AssistantModels
+import AssistantPersistence
 @testable import WoowAssistant
 
 /// 問這一頁 (b6) on real, locally rendered WebKit documents: the browser lends
@@ -128,9 +129,8 @@ final class BrowserPageLoanTests: XCTestCase {
         let work = Task { @MainActor in
             await task.run(conversation: [ModelMessage(role: "user", content: asked)], entry: nil, entryRaw: "", request: "幫我存起來")
         }
-        try await waitUntil { model.calls >= 1 }
         try await Task.sleep(nanoseconds: 500_000_000)
-        XCTAssertEqual(model.calls, 1, "The task's next step on the page waits while the person has it")
+        XCTAssertEqual(model.calls, 0, "The task's next step waits while the person has the page")
         let waiting = try await javascript("document.getElementById('result').textContent", in: browser.webView)
         XCTAssertEqual(waiting, "NOT SAVED", "Nothing is done on the page meanwhile")
         task.resumeFromUser()
@@ -187,9 +187,18 @@ final class BrowserPageLoanTests: XCTestCase {
         }
     }
 
+    /// The library's keys in memory: the unsigned simulator host has no Keychain of its own to keep them.
+    private final class MemoryKeys: LearningKeyStore {
+        private var values: [String: Data] = [:]
+        func read(id: String) throws -> Data? { values[id] }
+        func insert(_ key: Data, id: String) throws { values[id] = key }
+        func remove(id: String) throws { values.removeValue(forKey: id) }
+        func removeAll(except id: String) throws { values = values.filter { $0.key == id } }
+    }
+
     @MainActor private final class Host {
-        let namespace = UUID()
         let storeID = UUID()
+        private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("PageLoan-" + UUID().uuidString, isDirectory: true)
         let url = URL(string: "https://research.example.invalid/page-ask")!
         private var storedStore: WKWebsiteDataStore?
         var store: WKWebsiteDataStore { storedStore! }
@@ -202,7 +211,9 @@ final class BrowserPageLoanTests: XCTestCase {
         init() throws {
             let dataStore = WKWebsiteDataStore(forIdentifier: storeID)
             storedStore = dataStore
-            workspace = BrowserWorkspace(dataStore: dataStore, arguments: ["-UITestMode", "-UITestNamespace", namespace.uuidString])
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            workspace = BrowserWorkspace(dataStore: dataStore,
+                                         vault: EncryptedLearningFile(url: folder.appendingPathComponent("library.vault"), keys: MemoryKeys()))
             guard workspace?.available == true else { throw FixtureFailure.unavailableStorage }
             XCTAssertNotEqual(UIApplication.shared.applicationState, .background)
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -260,16 +271,10 @@ final class BrowserPageLoanTests: XCTestCase {
             }
             storedStore = nil
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { continuation.resume() } }
-            for identifier in [storeID, namespace] {
-                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                    WKWebsiteDataStore.remove(forIdentifier: identifier) { _ in continuation.resume() }
-                }
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                WKWebsiteDataStore.remove(forIdentifier: storeID) { _ in continuation.resume() }
             }
-            let scope = "test-" + namespace.uuidString
-            if let root = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) {
-                try? FileManager.default.removeItem(at: root.appendingPathComponent("BrowserLibrary/" + scope, isDirectory: true))
-            }
-            try? LearningKeychainStore(service: "io.woowtech.assistant.browser.library." + scope).removeAll(except: "unused-fixture-key")
+            try? FileManager.default.removeItem(at: folder)
         }
     }
 

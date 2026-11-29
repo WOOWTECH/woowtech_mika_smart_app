@@ -261,19 +261,16 @@ import AssistantModels
         let work = Task { @MainActor in
             await runner.run(conversation: [ModelMessage(role: "user", content: "套用折扣碼")], entry: nil, entryRaw: "", request: "套用折扣碼")
         }
-        // The tap waits while the person has the page.
-        for _ in 0..<2_000 {
-            if await model.requests.count >= 2 { break }
-            try await Task.sleep(nanoseconds: 2_000_000)
-        }
+        // The task holds while the person has the page: no model call, no tap.
+        try await waitUntil("the touch") { pause.isHeldForUser && observes == 1 }
         try await Task.sleep(nanoseconds: 50_000_000)
         let waiting = await model.requests.count
-        try check(waiting == 2 && tab.acted.isEmpty, "a touch holds the tap until 繼續")
+        try check(waiting == 1 && tab.acted.isEmpty, "a touch holds the task until 繼續")
         pause.releaseUser()
         let result = await work.value
         let requests = await model.requests
         try check(requests[2].last?.content.contains("stale_snapshot") == true, "after 繼續 the task looks at the page again first")
-        try check(tab.acted.count == 1 && result.status == .succeeded, "then it does the tap on what it saw anew")
+        try check(observes == 2 && tab.acted.count == 1 && result.status == .succeeded, "then it does the tap on what it saw anew")
     }
 
     static func waitUntil(_ name: String, _ condition: () -> Bool) async throws {

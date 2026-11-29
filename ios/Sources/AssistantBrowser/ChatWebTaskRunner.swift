@@ -8,9 +8,11 @@ import Foundation
     public private(set) var isPaused = false
     /// Changes on every pause; a step that saw it change is done again.
     public private(set) var mark = 0
-    /// The person touched the page the task borrowed (Android TaskGate.onUserOnPage): the next step waits until they tap
-    /// 繼續. A step under way is not done again.
+    /// The person touched the page the task borrowed (Android TaskGate.onUserOnPage): the task's next step, a model
+    /// call too, waits until they tap 繼續. A step under way is not done again.
     public private(set) var isHeldForUser = false
+    /// Counts the person's touches; an action after one first looks at the page again.
+    public private(set) var touches = 0
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     public init() {}
 
@@ -25,7 +27,7 @@ import Foundation
         if !isHeldForUser { releaseWaiters() }
     }
 
-    public func holdForUser() { isHeldForUser = true }
+    public func holdForUser() { isHeldForUser = true; touches += 1 }
 
     /// 繼續.
     public func releaseUser() {
@@ -202,6 +204,8 @@ public enum ChatWebTaskPrompts {
     private var failuresInARow = 0
     private var modelCalls = 0
     private var latestControls: ChatWebControls?
+    /// The person's touches when latestControls were read (b6).
+    private var controlsTouches = 0
     private var consent = ChatWebConsentGate()
     private var outwardPacing = ChatWebOutwardPacing()
     private var actionCount = 0
@@ -440,10 +444,11 @@ public enum ChatWebTaskPrompts {
             return success(["ok": true, "met": met], untrusted: false, advanced: met)
         case .observe:
             onActivity?(.reading(site: currentSite))
+            let touches = pause.touches
             let controls: ChatWebControls
             do { controls = try await perform { [executor] in try await executor.observe() } }
             catch let failure as ChatWebExecutionError { return failed(.observe, failure, site: currentSite) }
-            latestControls = controls
+            latestControls = controls; controlsTouches = touches
             record(.observe, site: ChatWebTaskPolicy.site(of: controls.url), title: "", url: controls.url, succeeded: true)
             let list: [[String: Any]] = controls.controls.map { control in
                 var item: [String: Any] = ["ref": control.ref, "kind": control.kind, "label": control.label]
@@ -517,8 +522,8 @@ public enum ChatWebTaskPrompts {
         }
         guard control.enabled else { return failed(kind, nil, site: site, code: "control_disabled") }
         // The person touched the borrowed page (b6): nothing is tapped, typed or chosen until they tap 繼續, and then
-        // not on the controls read before, which they may have changed (Android TaskGate.pass). No OK is used up.
-        if pause.isHeldForUser {
+        // not on controls read before they did, which they may have changed (Android TaskGate.pass). No OK is used up.
+        if pause.isHeldForUser || pause.touches != controlsTouches {
             await pause.waitWhilePaused()
             try Task.checkCancellation()
             latestControls = nil
