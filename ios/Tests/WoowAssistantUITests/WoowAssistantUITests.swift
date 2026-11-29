@@ -29,18 +29,21 @@ final class WoowAssistantUITests: XCTestCase {
         let window = app.windows.firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 10))
         try XCTSkipUnless(window.frame.width > 600, "Requires the native iPad layout")
-        XCTAssertTrue(app.buttons["chat.menu"].isHittable)
-
-        app.buttons["chat.menu"].tap()
-        XCTAssertTrue(app.buttons["drawer.close"].waitForExistence(timeout: 10))
-        // Like the Play build's drawer: 新對話, the sections, then 設定 and 關於.
-        XCTAssertTrue(app.buttons["drawer.newConversation"].isHittable)
-        for route in ["memory", "tools", "browser", "settings", "about"] {
-            XCTAssertTrue(app.buttons["navigation.\(route)"].isHittable, "navigation.\(route)")
+        // From 768 points the woowtechbot inbox stays beside the chat (owner 11/29): ⚙ › 設定／關於, ＋ › 新對話, and the
+        // shortcuts popover with the sections.
+        XCTAssertTrue(inboxShownMarker(in: app).isHittable)
+        XCTAssertTrue(chatShownMarker(in: app).isHittable)
+        app.buttons["bot.history.shortcuts"].tap()
+        for route in ["memory", "tools", "browser"] {
+            XCTAssertTrue(app.buttons["bot.tool.\(route)"].waitForExistence(timeout: 10), "bot.tool.\(route)")
         }
-        attachScreenshot("01-drawer", in: app)
-        app.buttons["drawer.close"].tap()
-        XCTAssertTrue(app.buttons["chat.menu"].waitForExistence(timeout: 10))
+        attachScreenshot("01-inbox", in: app)
+        app.buttons["bot.history.shortcuts"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.buttons["bot.history.settings"].tap()
+        XCTAssertTrue(app.buttons["bot.popover.settings"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["bot.popover.about"].exists)
+        app.buttons["bot.history.settings"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["bot.popover.about"].waitForNonExistence(timeout: 5))
 
         openSection("settings", in: app)
         openModelSettings(in: app)
@@ -67,7 +70,7 @@ final class WoowAssistantUITests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["section.back"].isHittable)
         app.buttons["section.back"].tap()
-        XCTAssertTrue(app.buttons["chat.menu"].waitForExistence(timeout: 10))
+        XCTAssertTrue(chatShownMarker(in: app).waitForExistence(timeout: 10))
 
         openSection("memory", in: app)
         XCTAssertTrue(app.staticTexts["memory.empty"].waitForExistence(timeout: 10))
@@ -89,12 +92,13 @@ final class WoowAssistantUITests: XCTestCase {
         attachScreenshot("09-sign-ins-from-memory", in: app)
         app.buttons["signIns.close"].tap()
         XCTAssertTrue(app.staticTexts["browser.status"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.buttons["section.back"].label, "返回記憶")
+        // The woowtechbot back control is an ink arrow named 返回 (Android's page back).
+        XCTAssertEqual(app.buttons["section.back"].label, "返回")
         app.buttons["section.back"].tap()
         XCTAssertTrue(app.staticTexts["memory.status"].waitForExistence(timeout: 10))
         attachScreenshot("10-memory-return-from-browser", in: app)
         app.buttons["section.back"].tap()
-        XCTAssertTrue(app.buttons["chat.menu"].waitForExistence(timeout: 10))
+        XCTAssertTrue(chatShownMarker(in: app).waitForExistence(timeout: 10))
 
         openSection("browser", in: app)
         XCTAssertTrue(app.textFields["browser.address"].waitForExistence(timeout: 10))
@@ -102,12 +106,12 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertFalse(app.buttons["browser.library"].exists, "Like the Play build, favorites and recent pages are on the start page.")
         attachScreenshot("11-browser-start-page", in: app)
         app.buttons["section.back"].tap()
-        XCTAssertTrue(app.buttons["chat.menu"].waitForExistence(timeout: 10))
+        XCTAssertTrue(chatShownMarker(in: app).waitForExistence(timeout: 10))
 
         openSection("tools", in: app)
         XCTAssertTrue(app.staticTexts["mcp.status"].waitForExistence(timeout: 10))
         app.buttons["section.back"].tap()
-        XCTAssertTrue(app.buttons["chat.menu"].waitForExistence(timeout: 10))
+        XCTAssertTrue(chatShownMarker(in: app).waitForExistence(timeout: 10))
         attachScreenshot("13-chat-after-all-returns", in: app)
     }
 
@@ -116,21 +120,26 @@ final class WoowAssistantUITests: XCTestCase {
         let excluded = NSPredicate(format: "label MATCHES[c] %@", ".*(手機操作|手機控制|App 操作|螢幕錄影|無障礙控制|ADB|USB helper).*")
         for section in sections {
             openSection(section, in: app)
-            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "navigation.")).firstMatch.exists,
-                           "Routes belong to the drawer, not a persistent bottom bar.")
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bot.tool.")).firstMatch.exists,
+                           "Routes belong to the inbox's shortcuts, not a persistent bottom bar.")
             if section == "chat" { XCTAssertTrue(app.buttons["chat.menu"].exists) }
             else { XCTAssertTrue(app.buttons["section.back"].exists) }
             XCTAssertEqual(app.descendants(matching: .any).matching(excluded).count, 0)
         }
         openSection("chat", in: app)
-        XCTAssertEqual(app.buttons["chat.menu"].label, "選單")
-        XCTAssertEqual(app.buttons["chat.newConversation"].label, "新對話")
+        XCTAssertEqual(app.buttons["chat.menu"].label, "收件匣")
+        XCTAssertEqual(chatShownMarker(in: app).label, "對話選單")
         app.buttons["chat.menu"].tap()
-        XCTAssertEqual(app.buttons["drawer.close"].label, "關閉選單")
-        // Like Play's drawer: 新對話 takes the place of a Chat row; the rest are routes.
-        XCTAssertTrue(app.buttons["drawer.newConversation"].exists)
-        for section in sections where section != "chat" { XCTAssertTrue(app.buttons["navigation.\(section)"].exists) }
-        app.buttons["drawer.close"].tap()
+        // Like the woowtechbot website's list: 返回對話, 新對話 under ＋, 設定 under ⚙ and the tools in the shortcuts popover.
+        XCTAssertEqual(app.buttons["bot.history.back"].label, "返回對話")
+        XCTAssertEqual(app.buttons["bot.history.new"].label, "新對話")
+        XCTAssertEqual(app.buttons["bot.history.settings"].label, "設定")
+        app.buttons["bot.history.shortcuts"].tap()
+        for section in sections where section != "chat" && section != "settings" {
+            XCTAssertTrue(app.buttons["bot.tool.\(section)"].waitForExistence(timeout: 5), section)
+        }
+        app.buttons["bot.tool.memory"].tap()
+        XCTAssertTrue(app.buttons["section.back"].waitForExistence(timeout: 10))
         openSection("chat", in: app)
     }
 
@@ -162,7 +171,8 @@ final class WoowAssistantUITests: XCTestCase {
         }
         XCTAssertTrue(app.buttons["section.back"].isHittable)
         app.buttons["section.back"].tap()
-        XCTAssertTrue(app.buttons["chat.menu"].waitForExistence(timeout: 10))
+        // Settings opened from the inbox returns there.
+        XCTAssertTrue(inboxShownMarker(in: app).waitForExistence(timeout: 10))
     }
 
     func testSettingsStatusCardAddsTheMissingModel() {
@@ -242,8 +252,9 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertEqual(later.label, "稍後再說")
         waitUntilHittable(later)
         later.tap()
-        waitUntilHittable(app.buttons["chat.menu"])
-        XCTAssertEqual(app.staticTexts["chat.status"].label, "尚未設定模型")
+        // The woowtechbot app shows its inbox first; the chat is one tap away.
+        enterChat(in: app)
+        assertChatModelConfigured(false, in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].exists)
         attachScreenshot("onboarding-later-chat", in: app)
 
@@ -263,12 +274,19 @@ final class WoowAssistantUITests: XCTestCase {
         let dismiss = app.buttons["chat.dismissKeyboard"]
         if dismiss.exists { dismiss.tap() }
         app.buttons["chat.menu"].tap()
-        let about = app.buttons["navigation.about"]
+        let gear = app.buttons["bot.history.settings"]
+        XCTAssertTrue(gear.waitForExistence(timeout: 10))
+        gear.tap()
+        let about = app.buttons["bot.popover.about"]
         XCTAssertTrue(about.waitForExistence(timeout: 10))
         XCTAssertEqual(about.label, "關於渥屋助理")
         about.tap()
         XCTAssertTrue(app.staticTexts["settings.about.appName"].waitForExistence(timeout: 10))
         app.buttons["section.back"].tap()
+        // Opened from the inbox, About returns there.
+        let back = app.buttons["bot.history.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        back.tap()
         XCTAssertTrue(draft.waitForExistence(timeout: 10))
         XCTAssertEqual(draft.value as? String, "保留草稿")
     }
@@ -391,17 +409,19 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["設定"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["settings.advanced"].exists)
 
+        // Settings opened from the inbox returns there; its shortcuts still reach memory and MCP.
         app.buttons["section.back"].tap()
-        XCTAssertTrue(app.buttons["chat.menu"].waitForExistence(timeout: 10))
-        app.buttons["chat.menu"].tap()
-        XCTAssertTrue(app.buttons["navigation.memory"].exists)
-        XCTAssertTrue(app.buttons["navigation.tools"].exists)
+        XCTAssertTrue(inboxShownMarker(in: app).waitForExistence(timeout: 10))
+        app.buttons["bot.history.shortcuts"].tap()
+        XCTAssertTrue(app.buttons["bot.tool.memory"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["bot.tool.tools"].exists)
     }
 
     func testUnconfiguredSendExplainsMissingModelAndDraftSurvivesNavigation() {
         let app = launchApp()
-        XCTAssertEqual(app.staticTexts["chat.status"].label, "尚未設定模型")
-        XCTAssertFalse(app.buttons["chat.send"].isEnabled, "An empty draft has nothing to send.")
+        assertChatModelConfigured(false, in: app)
+        // The woowtechbot composer has no Send button until there is something to send.
+        XCTAssertFalse(app.buttons["chat.send"].exists && app.buttons["chat.send"].isEnabled, "An empty draft has nothing to send.")
         let draft = chatDraftControl(in: app)
         waitUntilHittable(draft)
         draft.tap()
@@ -679,22 +699,20 @@ final class WoowAssistantUITests: XCTestCase {
         openSection("chat", in: app)
         send("Hello fixture 17", in: app)
         assertReply("測試回覆：Hello fixture 17", in: app)
-        // Like Play, the drawer lists the saved chat; its note says it is kept encrypted here.
+        // Like the woowtechbot website's list, the inbox lists the saved chat.
         app.buttons["chat.menu"].tap()
-        let boundary = app.staticTexts["drawer.recent.boundary"]
-        XCTAssertTrue(boundary.waitForExistence(timeout: 10))
-        XCTAssertTrue(boundary.label.contains("此裝置已加密保存"), boundary.label)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@",
-                                                       "drawer.recent.row.", "Hello fixture 17")).firstMatch
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@",
+                                                       "bot.chat.", "Hello fixture 17")).firstMatch
             .waitForExistence(timeout: 10))
-        app.buttons["drawer.close"].tap()
+        app.buttons["bot.history.back"].tap()
         assertDraft("", in: app)
         attachScreenshot("fixture-reply", in: app)
 
         app.terminate()
         let relaunched = launchApp(resetStorage: false)
-        XCTAssertEqual(relaunched.staticTexts["chat.status"].label, "模型已設定")
-        XCTAssertFalse(relaunched.staticTexts["chat.message.1.assistant"].exists)
+        assertChatModelConfigured(true, in: relaunched)
+        // The woowtechbot app reopens the chat shown last (Android Direct).
+        XCTAssertTrue(relaunched.staticTexts["chat.message.1.assistant"].waitForExistence(timeout: 10))
         assertDraft("", in: relaunched)
     }
 
@@ -999,8 +1017,8 @@ final class WoowAssistantUITests: XCTestCase {
         returnFromModelSettings(in: app)
         app.terminate()
         let relaunched = launchApp(resetStorage: false)
-        XCTAssertEqual(relaunched.staticTexts["chat.status"].label, "尚未設定模型")
-        XCTAssertFalse(relaunched.buttons["chat.send"].isEnabled)
+        assertChatModelConfigured(false, in: relaunched)
+        XCTAssertFalse(relaunched.buttons["chat.send"].exists && relaunched.buttons["chat.send"].isEnabled)
     }
 
     func testRemovingConfigurationKeepsDraftAndExplainsMissingModel() {
@@ -1009,7 +1027,8 @@ final class WoowAssistantUITests: XCTestCase {
         configure(in: app)
         // Like the Play build, a provider is removed with its key from its own page.
         deleteModelProvider("model.example.invalid", in: app)
-        XCTAssertTrue(app.staticTexts["settings.notice"].label.contains("已刪除"))
+        // Android: deleting a provider says nothing (Q7).
+        XCTAssertFalse(app.staticTexts["settings.notice"].exists)
         returnFromModelSettings(in: app)
         openSection("chat", in: app)
         assertDraft("Draft after key removal", in: app)
@@ -1029,7 +1048,7 @@ final class WoowAssistantUITests: XCTestCase {
         assertDraft("Draft after key removal", in: app)
         app.terminate()
         let relaunched = launchApp(resetStorage: false)
-        XCTAssertEqual(relaunched.staticTexts["chat.status"].label, "尚未設定模型")
+        assertChatModelConfigured(false, in: relaunched)
     }
 
     /// Like Android's MCP 伺服器 page: a server is added with a name and an HTTPS
@@ -1133,7 +1152,7 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertEqual(status.label, "尚未設定 MCP")
         app.terminate()
         let relaunched = launchApp(resetStorage: false)
-        XCTAssertEqual(relaunched.staticTexts["chat.status"].label, "模型已設定")
+        assertChatModelConfigured(true, in: relaunched)
         openSection("tools", in: relaunched)
         XCTAssertEqual(relaunched.staticTexts["mcp.status"].label, "尚未設定 MCP")
     }
@@ -1182,7 +1201,7 @@ final class WoowAssistantUITests: XCTestCase {
         app.launch()
         // The first launch on a freshly created iPad simulator showed no chat
         // within 10 s (run 43628091777); later launches take a few seconds.
-        XCTAssertTrue(app.staticTexts["chat.status"].waitForExistence(timeout: 30))
+        enterChat(in: app, timeout: 30)
         XCTAssertTrue(app.staticTexts["uitest.banner"].exists)
         attachScreenshot("launch", in: app)
         return app
@@ -1391,8 +1410,10 @@ final class WoowAssistantUITests: XCTestCase {
     private func assertDraft(_ expected: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let field = chatDraftControl(in: app)
         XCTAssertTrue(field.waitForExistence(timeout: 5), file: file, line: line)
-        let expectedValue = expected.isEmpty ? "輸入訊息" : expected
-        let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@ OR value == %@", expected, expectedValue), object: field)
+        // An empty woowtechbot composer reads its prompt: 想讓渥屋助理做什麼？ in a new chat, 繼續說點什麼… after a turn.
+        let matches = XCTNSPredicateExpectation(predicate: expected.isEmpty
+            ? NSPredicate(format: "value == '' OR value == %@ OR value == %@", "想讓渥屋助理做什麼？", "繼續說點什麼…")
+            : NSPredicate(format: "value == %@", expected), object: field)
         XCTAssertEqual(XCTWaiter.wait(for: [matches], timeout: 5), .completed, file: file, line: line)
     }
 }

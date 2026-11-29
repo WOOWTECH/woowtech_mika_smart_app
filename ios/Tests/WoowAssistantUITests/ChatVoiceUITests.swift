@@ -44,11 +44,21 @@ final class ChatVoiceUITests: XCTestCase {
         compose("Retained draft")
         voice().press(forDuration: 1.1)
         observation(contains: "finish=1")
-        tap("chat.newConversation")
+        tapNewConversation(in: app)
         observation(contains: "cancel=1")
         tap("voice.fixture.emit")
         observation(contains: "emit=1")
-        XCTAssertEqual(draft().value as? String, "Retained draft")
+        // The woowtechbot shell keeps a draft with its own conversation (Android): the new chat starts empty, and the late
+        // result reaches neither chat.
+        XCTAssertNotEqual(draft().value as? String, "Retained draft")
+        XCTAssertFalse((draft().value as? String ?? "").contains("fixture voice"))
+        XCTAssertFalse(app.descendants(matching: .any)["chat.message.0.user"].exists)
+        openInbox(in: app)
+        let earlier = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                                                       "bot.draft.", "Retained draft")).firstMatch
+        XCTAssertTrue(earlier.waitForExistence(timeout: 10))
+        XCTAssertTrue(tapExpecting(earlier, chatShownMarker(in: app)))
+        waitValue(draft(), "Retained draft")
         XCTAssertFalse(app.descendants(matching: .any)["chat.message.0.user"].exists)
     }
 
@@ -98,8 +108,7 @@ final class ChatVoiceUITests: XCTestCase {
 
     func testVoiceSettingOffAndDeviceChoiceControlActualComposer() {
         launch()
-        tap("chat.menu")
-        tap("navigation.settings")
+        navigateMikaSection("settings", in: app)
         openModelSettings(in: app)
         revealLearningElement(app.buttons["settings.voice.open"], in: app)
         tap("settings.voice.open")
@@ -111,7 +120,7 @@ final class ChatVoiceUITests: XCTestCase {
         tap("settings.voice.off")
         voiceSettings.buttons.firstMatch.tap()
         returnFromModelSettings(in: app)
-        tap("section.back")
+        navigateMikaSection("chat", in: app)
         let mic = app.buttons["chat.voice"].firstMatch
         XCTAssertTrue(mic.waitForExistence(timeout: 10))
         XCTAssertFalse(mic.isEnabled)
@@ -120,11 +129,11 @@ final class ChatVoiceUITests: XCTestCase {
         app.terminate()
         app.launchArguments.removeAll { $0 == "-UITestResetStorage" }
         app.launch()
+        enterChat(in: app)
         XCTAssertTrue(app.staticTexts["voice.fixture.observation"].waitForExistence(timeout: 10))
         XCTAssertTrue(mic.waitForExistence(timeout: 10))
         XCTAssertFalse(mic.isEnabled, "off choice survives application restart")
-        tap("chat.menu")
-        tap("navigation.settings")
+        navigateMikaSection("settings", in: app)
         openModelSettings(in: app)
         revealLearningElement(app.buttons["settings.voice.open"], in: app)
         tap("settings.voice.open")
@@ -132,7 +141,7 @@ final class ChatVoiceUITests: XCTestCase {
         tap("settings.voice.system")
         voiceSettings.buttons.firstMatch.tap()
         returnFromModelSettings(in: app)
-        tap("section.back")
+        navigateMikaSection("chat", in: app)
         XCTAssertTrue(voice().isEnabled)
         voice().press(forDuration: 1.1)
         observation(contains: "finish=1")
@@ -147,7 +156,7 @@ final class ChatVoiceUITests: XCTestCase {
                                "-UITestResetStorage", "-UITestVoiceFixture", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].waitForExistence(timeout: 15))
+        enterChat(in: app)
         XCTAssertTrue(app.staticTexts["voice.fixture.observation"].waitForExistence(timeout: 10))
         observation(contains: "start=0")
     }
@@ -162,11 +171,12 @@ final class ChatVoiceUITests: XCTestCase {
         XCTAssertTrue(button.waitForExistence(timeout: 10) && button.isHittable, identifier)
         button.tap()
     }
+    /// The woowtechbot composer shows the microphone with a draft only while it is being edited (Android Direct: the mic
+    /// when there is nothing to send, or while typing), so the keyboard stays up.
     private func compose(_ text: String) {
         let field = draft()
         XCTAssertTrue(field.waitForExistence(timeout: 10) && field.isHittable)
         field.tap(); field.typeText(text)
-        tap("chat.dismissKeyboard")
         waitValue(field, text)
     }
     private func observation(contains text: String) {

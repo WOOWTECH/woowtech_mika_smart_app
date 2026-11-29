@@ -97,12 +97,12 @@ final class BrowserLearningUITests: XCTestCase {
         tap("skills.document.close")
         tap("skills.approve.\(name)", scroll: true)
         XCTAssertTrue(app.staticTexts["memory.pending.empty"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["memory.error"].exists)
+        assertNoMemoryProblem(in: app)
         select("skills")
         assertTrialSkill(name)
 
         launch(reset: false)
-        waitForLabel(app.staticTexts["chat.status"], "模型已設定")
+        assertChatModelConfigured(true, in: app)
         openMemory()
         select("skills")
         assertTrialSkill(name)
@@ -131,7 +131,7 @@ final class BrowserLearningUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["browser.learning"].exists)
         tap("browser.research.close")
         navigateMikaSection("chat", in: app)
-        waitForLabel(app.staticTexts["chat.status"], "尚未設定模型")
+        assertChatModelConfigured(false, in: app)
         // Like the Play build, leaving the browser closes the page (nothing was
         // running), so coming back shows the start page.
         navigateMikaSection("browser", in: app)
@@ -170,7 +170,8 @@ final class BrowserLearningUITests: XCTestCase {
         // Like the Play build, a provider is removed with its key from its own page.
         deleteModelProvider("model.example.invalid", in: app)
         XCTAssertTrue(app.buttons["models.role.main"].label.contains("未設定"))
-        XCTAssertTrue(app.staticTexts["settings.notice"].label.contains("已刪除"))
+        // Android: deleting a provider says nothing (Q7).
+        XCTAssertFalse(app.staticTexts["settings.notice"].exists)
         XCTAssertFalse(app.staticTexts["settings.error"].exists)
         returnFromModelSettings(in: app)
 
@@ -201,7 +202,7 @@ final class BrowserLearningUITests: XCTestCase {
         let routes = app.buttons["memory.routes"]
         reveal(routes)
         XCTAssertTrue(routes.label.contains("記住的操作路線"), routes.label)
-        XCTAssertFalse(app.staticTexts["memory.error"].exists)
+        assertNoMemoryProblem(in: app)
 
         // The stopped research no longer held the page when Memory opened, so,
         // like Play, leaving closed it: coming back shows the start page, and
@@ -221,7 +222,7 @@ final class BrowserLearningUITests: XCTestCase {
                                "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding"]
         if reset { app.launchArguments.append("-UITestResetStorage") }
         app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].waitForExistence(timeout: 10))
+        enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].exists)
     }
 
@@ -237,7 +238,9 @@ final class BrowserLearningUITests: XCTestCase {
         enter("fixture-only-not-a-real-key\n", into: key)
         tap("setup.test", scroll: true)
         agreeToModelConsent(in: app)
-        XCTAssertTrue(app.staticTexts["settings.notice"].waitForExistence(timeout: 5))
+        // Android: a save whose test passed says nothing; the form folds (Q7).
+        XCTAssertTrue(app.buttons["setup.test"].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["settings.notice"].exists)
         XCTAssertFalse(app.staticTexts["settings.error"].exists)
         returnFromModelSettings(in: app)
     }
@@ -322,7 +325,7 @@ final class BrowserLearningUITests: XCTestCase {
         let enabled = app.switches["skills.enabled.\(name)"]
         reveal(enabled)
         XCTAssertEqual(enabled.value as? String, "1")
-        XCTAssertFalse(app.staticTexts["memory.error"].exists)
+        assertNoMemoryProblem(in: app)
     }
 
     private func enter(_ text: String, into field: XCUIElement) {

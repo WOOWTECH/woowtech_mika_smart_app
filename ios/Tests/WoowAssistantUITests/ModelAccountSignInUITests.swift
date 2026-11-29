@@ -103,7 +103,7 @@ final class ModelAccountSignInUITests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode", "-UITestNamespace", namespace,
                                "-WoowSkipOnboarding", "-UITestResetStorage", "-UITestAccountSignIn"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].waitForExistence(timeout: 30))
+        enterChat(in: app)
         return app
     }
 

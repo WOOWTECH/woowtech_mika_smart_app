@@ -117,6 +117,7 @@ final class DocumentExportUITests: XCTestCase {
                                "-UITestNamespace", namespace, "-UITestResetStorage", "-UITestMCPFixture", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
+        enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.waitForExistence(timeout: 15))
     }
 

@@ -36,7 +36,7 @@ final class MCPLearningUITests: XCTestCase {
         send(prompt)
         // Neither the remote call nor the local memory_save needs a tap.
         assertLabel(app.staticTexts["chat.message.1.assistant"].firstMatch, "MCP 記憶流程已完成。")
-        assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        waitForReplyRunning(false, in: app)
         XCTAssertFalse(app.staticTexts["chat.error"].firstMatch.exists)
         assertLabel(app.staticTexts["chat.memoryReceipt"].firstMatch, memoryReceipt)
         assertLabel(app.staticTexts["chat.memoryNote.0"].firstMatch, "記住了：Prefer jasmine tea")
@@ -44,7 +44,7 @@ final class MCPLearningUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["chat.profileReceipt"].firstMatch.exists)
         assertActivity(attempts: 1, results: 1, modelCalls: 3, failure: "none")
         let draft = chatDraftControl(in: app).value as? String ?? ""
-        XCTAssertTrue(draft.isEmpty || draft == "輸入訊息")
+        XCTAssertTrue(draft.isEmpty || draft == "想讓渥屋助理做什麼？")
         tap("chat.mcpResults")
         let result = app.staticTexts["mcp.result.0"].firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 5))
@@ -83,7 +83,7 @@ final class MCPLearningUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["chat.memoryNote.0"].firstMatch.exists)
         assertActivity(attempts: 1, results: 1, modelCalls: 3, failure: "none")
         let draft = chatDraftControl(in: app).value as? String ?? ""
-        XCTAssertTrue(["", "輸入訊息", "繼續說點什麼…"].contains(draft), "the sent draft is cleared")
+        XCTAssertTrue(["", "想讓渥屋助理做什麼？", "繼續說點什麼…"].contains(draft), "the sent draft is cleared")
         tap("chat.mcpResults")
         let result = app.staticTexts["mcp.result.0"].firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 5))
@@ -103,9 +103,9 @@ final class MCPLearningUITests: XCTestCase {
         if reset { app.launchArguments.append("-UITestResetStorage") }
         app.launchEnvironment = [:]
         app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].firstMatch.waitForExistence(timeout: 15))
+        enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)
-        assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        assertChatModelConfigured(true, in: app)
     }
 
     /// Like Android there is no per-chat switch: the saved server is used in every chat.
@@ -159,7 +159,7 @@ final class MCPLearningUITests: XCTestCase {
     private func openMemory() {
         navigate("memory")
         XCTAssertFalse(app.staticTexts["memory.unavailable"].firstMatch.exists)
-        XCTAssertFalse(app.staticTexts["memory.error"].firstMatch.exists)
+        assertNoMemoryProblem(in: app)
         selectSegment("memories")
         let searchField = app.textFields["memory.search"].firstMatch
         let query = searchField.exists ? searchField.value as? String ?? "" : ""
@@ -182,7 +182,7 @@ final class MCPLearningUITests: XCTestCase {
         let item = memoryItems.matching(NSPredicate(format: "label == %@", text)).firstMatch
         assertReadable(item, equals: text)
         XCTAssertEqual(memoryItems.count, 1)
-        XCTAssertFalse(app.staticTexts["memory.error"].firstMatch.exists)
+        assertNoMemoryProblem(in: app)
     }
 
     private func assertEmptyMemories() {

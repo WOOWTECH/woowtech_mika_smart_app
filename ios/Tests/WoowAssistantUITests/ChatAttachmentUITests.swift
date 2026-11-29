@@ -47,7 +47,7 @@ final class ChatAttachmentUITests: XCTestCase {
     private func exerciseSettingsAndChatDone(largeText: Bool = false, requiresSoftwareKeyboard: Bool = true) {
         launch(transcriptFixture: true,
                preferredContentSizeCategory: largeText ? "UICTContentSizeCategoryAccessibilityXXXL" : nil)
-        assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        waitForReplyRunning(false, in: app)
         XCTAssertFalse(app.keyboards.firstMatch.exists)
 
         func exerciseKeyboard(_ field: XCUIElement, phase: String, doneID: String, doneLabel: String, scroll: Bool) {
@@ -111,7 +111,7 @@ final class ChatAttachmentUITests: XCTestCase {
         returnFromModelSettings(in: app)
         navigate("chat")
         exerciseKeyboard(chatDraftControl(in: app), phase: "chat", doneID: "chat.dismissKeyboard", doneLabel: "完成", scroll: false)
-        assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        waitForReplyRunning(false, in: app)
         print("KEYBOARD_WARNING_PROBE completed settingsDone=1 chatDone=1 epoch=\(Date().timeIntervalSince1970)")
     }
 
@@ -200,7 +200,6 @@ final class ChatAttachmentUITests: XCTestCase {
         let draft = chatDraftControl(in: app)
         let words = "Keep this unsent draft"
         write(words, field: draft, scroll: false)
-        let status = app.staticTexts["chat.status"].firstMatch.label
 
         // Start with the keyboard up, then reopen the file after viewing the photo.
         // Reopening also catches accidental cleanup when the first sheet dismissed.
@@ -236,7 +235,6 @@ final class ChatAttachmentUITests: XCTestCase {
             XCTAssertFalse(app.buttons["chat.cancel"].firstMatch.exists)
             XCTAssertFalse(identifiedText("chat.attach.notice").exists)
             XCTAssertFalse(app.staticTexts["chat.error"].firstMatch.exists)
-            XCTAssertEqual(app.staticTexts["chat.status"].firstMatch.label, status)
         }
     }
 
@@ -314,7 +312,7 @@ final class ChatAttachmentUITests: XCTestCase {
     /// DEBUG-only synthetic model settings and consent skip unrelated model setup UI.
     func testSixEntryTranscriptAcceptsFourthTurnWithKeyboardAttachmentsAndMemory() {
         launch(attachments: true, transcriptFixture: true)
-        assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        waitForReplyRunning(false, in: app)
         addFixtureAttachments()
         let files = sendFixtureTurn("Boundary files", userIndex: 0)
         assertContains(files, "收到附件 1 個（圖片 0）")
@@ -433,7 +431,7 @@ final class ChatAttachmentUITests: XCTestCase {
     private func completedFixtureReply(userIndex: Int, containing expected: String, replyTimeout: TimeInterval = 15) -> XCUIElement {
         let reply = identifiedText("chat.message.\(userIndex + 1).assistant")
         assertContains(reply, expected, timeout: replyTimeout)
-        assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        waitForReplyRunning(false, in: app)
         XCTAssertFalse(app.buttons["chat.cancel"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["chat.error"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["chat.archiveNotice"].firstMatch.exists)
@@ -479,17 +477,18 @@ final class ChatAttachmentUITests: XCTestCase {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", preferredContentSizeCategory]
         }
         app.launchEnvironment = [:]; app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].firstMatch.waitForExistence(timeout: 15))
+        enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)
     }
-    /// The sidebar titles an attachment-only first message like Android, never by its 附件 lines.
+    /// The inbox titles an attachment-only first message like Android, never by its 附件 lines. A row's label starts with
+    /// its title, then its time and preview.
     private func assertRecentTitle(_ title: String) {
         tap("chat.menu")
-        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@",
-                                                   "drawer.recent.row.", title)).firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@",
+                                                   "bot.chat.", title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), title)
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@",
-                                                        "drawer.recent.row.", "附件:")).firstMatch.exists)
+                                                        "bot.chat.", "附件:")).firstMatch.exists)
     }
     /// Taps the switch itself, as the other settings tests do; the row's middle is its label.
     /// A tap that lands while the reveal scroll settles can be lost, so a switch still off gets one more.
@@ -519,10 +518,12 @@ final class ChatAttachmentUITests: XCTestCase {
         revealLearningElement(key, in: app); ready(key); key.tap(); prepareKeyboard(); key.typeText("fixture-key")
         tap("settings.dismissKeyboard"); tap("setup.test", scroll: true)
         agreeToModelConsent(in: app)
-        XCTAssertTrue(app.staticTexts["settings.notice"].firstMatch.waitForExistence(timeout: 5))
+        // Android: a save whose test passed says nothing; the form folds (Q7).
+        XCTAssertTrue(app.buttons["setup.test"].firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["settings.notice"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["settings.error"].firstMatch.exists)
         returnFromModelSettings(in: app)
-        navigate("chat"); assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        navigate("chat"); assertChatModelConfigured(true, in: app)
     }
     private func dismissSettingsKeyboard() {
         XCTAssertTrue(app.keyboards.firstMatch.exists)

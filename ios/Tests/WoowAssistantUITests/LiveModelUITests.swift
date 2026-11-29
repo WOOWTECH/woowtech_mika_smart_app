@@ -23,8 +23,8 @@ final class LiveModelUITests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-LiveModelUITest", "-LiveModelUITestNamespace", namespace, "-LiveModelUITestCleanup", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["chat.status"].label, "尚未設定模型", "Isolated live credential cleanup failed.")
+        enterChat(in: app)
+        XCTAssertFalse(chatModelIsConfigured(in: app), "Isolated live credential cleanup failed.")
         app.terminate()
     }
 
@@ -42,10 +42,11 @@ final class LiveModelUITests: XCTestCase {
         enterDraft("What token did I ask you to remember? Reply with that token only.", in: app)
         app.buttons["chat.send"].tap()
         assertReply(marker, messageIndex: 3, in: app)
+        // The woowtechbot inbox lists the saved chat (it has no separate note on where chats are kept).
         app.buttons["chat.menu"].tap()
-        XCTAssertTrue(app.staticTexts["drawer.recent.boundary"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["drawer.recent.boundary"].label.contains("此裝置已加密保存"))
-        app.buttons["drawer.close"].tap()
+        XCTAssertTrue(inboxShownMarker(in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bot.chat.")).firstMatch.exists)
+        app.buttons["bot.history.back"].tap()
         XCTAssertFalse(app.staticTexts["uitest.banner"].exists)
     }
 
@@ -105,7 +106,7 @@ final class LiveModelUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [disabled], timeout: 5), .completed)
         XCTAssertFalse(app.staticTexts["memory.error"].exists, "The App reported a memory settings write error.")
         navigate(to: "chat", in: app)
-        app.buttons["chat.newConversation"].tap()
+        tapNewConversation(in: app)
         enterDraft("What is my favorite color? If no preference is provided in this conversation, reply with exactly UNKNOWN and nothing else.", in: app)
         app.buttons["chat.send"].tap()
         assertReply("UNKNOWN", messageIndex: 1, in: app)
@@ -281,7 +282,7 @@ final class LiveModelUITests: XCTestCase {
         app.buttons["skills.document.close"].tap()
         tapLearningButton("skills.approve.\(name)", in: app)
         XCTAssertTrue(app.staticTexts["memory.pending.empty"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["memory.error"].exists)
+        assertNoMemoryProblem(in: app)
         selectLearningSegment("skills", in: app)
         assertLiveTrialSkill(name, in: app)
         tapLearningButton("skills.fullText.\(name)", in: app)
@@ -303,7 +304,7 @@ final class LiveModelUITests: XCTestCase {
         app.buttons["skills.document.close"].tap()
         selectLearningSegment("pending", in: app)
         XCTAssertTrue(app.staticTexts["memory.pending.empty"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["memory.error"].exists)
+        assertNoMemoryProblem(in: app)
     }
 
     /// Like the Play build, profile_edit applies with no review; the profile
@@ -356,7 +357,7 @@ final class LiveModelUITests: XCTestCase {
         func openMemory(in application: XCUIApplication) {
             navigate(to: "memory", in: application)
             XCTAssertFalse(application.staticTexts["memory.unavailable"].firstMatch.exists)
-            XCTAssertFalse(application.staticTexts["memory.error"].firstMatch.exists)
+            assertNoMemoryProblem(in: application)
             let segment = application.buttons["memory.segment.memories"].firstMatch
             waitUntilHittable(segment)
             if segment.value as? String != "已選取" { segment.tap() }
@@ -499,7 +500,7 @@ final class LiveModelUITests: XCTestCase {
         let enabled = app.switches["skills.enabled.\(name)"]
         revealLearningElement(enabled, in: app)
         XCTAssertEqual(enabled.value as? String, "1")
-        XCTAssertFalse(app.staticTexts["memory.error"].exists)
+        assertNoMemoryProblem(in: app)
     }
 
     private func launchLiveApp(transportFailure: Bool = false) throws -> XCUIApplication {
@@ -519,8 +520,8 @@ final class LiveModelUITests: XCTestCase {
         ]
         launched = true
         app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].waitForExistence(timeout: 10))
-        if app.staticTexts["chat.status"].label != "模型已設定" {
+        enterChat(in: app)
+        if !chatModelIsConfigured(in: app) {
             navigate(to: "settings", in: app)
             openModelSettings(in: app)
             // App-owned fixed category/OSStatus only, never provider data or credentials.
@@ -528,7 +529,7 @@ final class LiveModelUITests: XCTestCase {
             XCTFail("Live bootstrap did not finish: " + diagnosis)
             throw LiveTestSetupError.missingConfiguration
         }
-        XCTAssertEqual(app.staticTexts["chat.status"].label, "模型已設定", "Live bootstrap did not finish.")
+        XCTAssertTrue(chatModelIsConfigured(in: app), "Live bootstrap did not finish.")
         return app
     }
 

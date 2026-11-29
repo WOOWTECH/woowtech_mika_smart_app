@@ -106,7 +106,7 @@ final class BrowserInteractionUITests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
                                "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].waitForExistence(timeout: 15))
+        enterChat(in: app)
         navigateMikaSection("browser", in: app)
         // Return submits once; the field then folds into the page's address pill.
         focusBrowserAddress(in: app).typeText(fixtureURL + "\n")

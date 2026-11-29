@@ -113,8 +113,9 @@ final class MemoryUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["signIns.empty"].waitForExistence(timeout: 30))
         app.buttons["signIns.close"].tap()
         XCTAssertTrue(app.staticTexts["browser.status"].waitForExistence(timeout: 10))
+        // The woowtechbot back control is an ink arrow named 返回 (Android's page back); it still returns to Memory.
         let back = app.buttons["section.back"]
-        XCTAssertEqual(back.label, "返回記憶")
+        XCTAssertEqual(back.label, "返回")
         back.tap()
         XCTAssertTrue(app.staticTexts["memory.status"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["browser.status"].isHittable)
@@ -125,7 +126,7 @@ final class MemoryUITests: XCTestCase {
         navigateMikaSection("settings", in: app)
         XCTAssertTrue(app.staticTexts["settings.status"].waitForExistence(timeout: 10))
         navigateMikaSection("browser", in: app)
-        XCTAssertEqual(app.buttons["section.back"].label, "返回對話")
+        XCTAssertEqual(app.buttons["section.back"].label, "返回")
     }
 
     func testOversizedMemoryIsRejectedAndCorrectedTextPersists() {
@@ -134,7 +135,7 @@ final class MemoryUITests: XCTestCase {
         tap("memory.add", scroll: true)
         XCTAssertFalse(app.buttons["memory.editor.save"].firstMatch.isEnabled)
         let invalid = String(repeating: "a", count: 201)
-        let content = app.textViews["memory.editor.content"].firstMatch
+        let content = app.descendants(matching: .any)["memory.editor.content"].firstMatch
         waitUntilHittable(content)
         content.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -152,15 +153,24 @@ final class MemoryUITests: XCTestCase {
         }
         XCTAssertEqual(content.value as? String, invalid)
         tap("memory.editor.save")
-        XCTAssertTrue(app.staticTexts["memory.editor.error"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.textViews["memory.editor.content"].firstMatch.value as? String, invalid)
-        replaceEditor("memory", text: "Prefer green tea")
+        // The woowtechbot dialog always answers 儲存: it closes and says why nothing was saved (Android EditDialog).
+        let notice = app.staticTexts["memory.notice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        tap("memory.notice.done")
+        waitForAbsence(notice)
+        XCTAssertFalse(memory(invalid).exists)
+        tap("memory.add", scroll: true)
+        let corrected = app.descendants(matching: .any)["memory.editor.content"].firstMatch
+        waitUntilHittable(corrected)
+        corrected.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        corrected.typeText("Prefer green tea")
         assertKeyboardDoneDismisses("memory.editor.done", in: app)
-        XCTAssertEqual(content.value as? String, "Prefer green tea")
-        reveal(app.textFields["memory.editor.keywords"].firstMatch)
-        enter("tea", into: app.textFields["memory.editor.keywords"].firstMatch)
+        XCTAssertEqual(corrected.value as? String, "Prefer green tea")
+        reveal(app.descendants(matching: .any)["memory.editor.keywords"].firstMatch)
+        enter("tea", into: app.descendants(matching: .any)["memory.editor.keywords"].firstMatch)
         assertKeyboardDoneDismisses("memory.editor.done", in: app)
-        XCTAssertEqual(app.textFields["memory.editor.keywords"].firstMatch.value as? String, "tea")
+        XCTAssertEqual(app.descendants(matching: .any)["memory.editor.keywords"].firstMatch.value as? String, "tea")
         saveMemoryEditor()
         XCTAssertTrue(memory("Prefer green tea").waitForExistence(timeout: 5))
         launch(reset: false)
@@ -218,13 +228,13 @@ final class MemoryUITests: XCTestCase {
         openMemory()
         select("skills")
         tap("skills.import", scroll: true)
-        enter("not a skill document", into: app.textViews["skills.editor.markdown"].firstMatch)
+        enter("not a skill document", into: app.descendants(matching: .any)["skills.editor.markdown"].firstMatch)
         tap("skills.editor.save")
         XCTAssertTrue(app.staticTexts["skills.editor.error"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.textViews["skills.editor.markdown"].firstMatch.value as? String, "not a skill document")
+        XCTAssertEqual(app.descendants(matching: .any)["skills.editor.markdown"].firstMatch.value as? String, "not a skill document")
         replaceEditor("skills", text: markdown(version: "VersionOne"))
         assertKeyboardDoneDismisses("skills.editor.done", in: app)
-        XCTAssertEqual(app.textViews["skills.editor.markdown"].firstMatch.value as? String, markdown(version: "VersionOne"))
+        XCTAssertEqual(app.descendants(matching: .any)["skills.editor.markdown"].firstMatch.value as? String, markdown(version: "VersionOne"))
         saveSkillEditor()
         XCTAssertTrue(app.staticTexts["skills.draft.notes-test"].firstMatch.exists)
         select("skills")
@@ -347,7 +357,7 @@ final class MemoryUITests: XCTestCase {
         select("pending")
         XCTAssertTrue(app.staticTexts["memory.pending.empty"].firstMatch.exists)
         launch(reset: false)
-        XCTAssertEqual(app.staticTexts["chat.status"].firstMatch.label, "模型已設定")
+        assertChatModelConfigured(true, in: app)
         openMemory()
         XCTAssertTrue(app.staticTexts["memory.empty"].firstMatch.exists)
     }
@@ -358,7 +368,7 @@ final class MemoryUITests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding"]
         if reset { app.launchArguments.append("-UITestResetStorage") }
         app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].firstMatch.waitForExistence(timeout: 10))
+        enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)
     }
 
@@ -380,7 +390,7 @@ final class MemoryUITests: XCTestCase {
             waitUntilHittable(kind)
             kind.tap()
         }
-        let content = app.textViews["memory.editor.content"].firstMatch
+        let content = app.descendants(matching: .any)["memory.editor.content"].firstMatch
         waitUntilHittable(content)
         content.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -406,7 +416,7 @@ final class MemoryUITests: XCTestCase {
             // intentionally rejects a lone content-word hit without it.
             tap("memory.editor.done")
             waitForAbsence(app.keyboards.firstMatch)
-            let field = app.textFields["memory.editor.keywords"].firstMatch
+            let field = app.descendants(matching: .any)["memory.editor.keywords"].firstMatch
             reveal(field)
             enter(keywords, into: field)
             XCTAssertEqual(field.value as? String, keywords)
@@ -427,7 +437,7 @@ final class MemoryUITests: XCTestCase {
     private func importSkill(version: String) {
         select("skills")
         tap("skills.import", scroll: true)
-        enter(markdown(version: version), into: app.textViews["skills.editor.markdown"].firstMatch)
+        enter(markdown(version: version), into: app.descendants(matching: .any)["skills.editor.markdown"].firstMatch)
         saveSkillEditor()
     }
 
@@ -462,18 +472,15 @@ final class MemoryUITests: XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "memory.item.", content)).firstMatch
     }
 
+    /// The woowtechbot dialogs have no 清空 (q7): the caret goes to the end of the text, which is then deleted.
     private func replaceEditor(_ prefix: String, text: String) {
         let id = prefix == "memory" ? "memory.editor.content" : "skills.editor.markdown"
-        let editor = app.textViews[id].firstMatch
-        let clear = app.buttons["\(prefix).editor.clear"].firstMatch
-        // After failed validation the SE editor remains keyboard-focused, but
-        // XCTest may not report its resized TextView as hittable. The visible
-        // native toolbar already belongs to this editor; no second tap is needed.
-        if !clear.exists || !clear.isHittable {
-            waitUntilHittable(editor)
-            editor.tap()
-        }
-        tap("\(prefix).editor.clear")
+        let editor = app.descendants(matching: .any)[id].firstMatch
+        waitUntilHittable(editor)
+        editor.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.98)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let current = editor.value as? String ?? ""
+        editor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 4))
         XCTAssertEqual(editor.value as? String, "")
         if prefix == "memory" {
             // 776 SE recording: clear left an empty focused editor, but one
@@ -621,7 +628,7 @@ final class MemoryUITests: XCTestCase {
         target.tap()
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
-        XCTAssertFalse(app.staticTexts["memory.error"].firstMatch.exists, "Memory settings could not be persisted.")
+        assertNoMemoryProblem(in: app)
     }
 
     private func waitForAbsence(_ element: XCUIElement) {

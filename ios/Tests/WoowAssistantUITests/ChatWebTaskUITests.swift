@@ -140,6 +140,7 @@ final class ChatWebTaskUITests: XCTestCase {
                                "-UITestMode", "-UITestNamespace", namespace, "-UITestResetStorage", "-UITestChatWeb", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
+        enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertTrue(chatDraftControl(in: app).waitForExistence(timeout: 15))
     }

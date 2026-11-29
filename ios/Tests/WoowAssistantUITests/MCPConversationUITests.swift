@@ -39,6 +39,7 @@ final class MCPConversationUITests: XCTestCase {
             "-UITestMode", "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"] + fixtures
         app.launchEnvironment = [:]
         app.launch()
+        enterChat(in: app)
         XCTAssertTrue(chatDraftControl(in: app).waitForExistence(timeout: 15))
     }
 
@@ -109,7 +110,7 @@ final class MCPConversationUITests: XCTestCase {
         send("[fixture:mcp] hello")
         assertAnswer("FIXTURE_CALL_1: hello")
         let draft = chatDraftControl(in: app).value as? String ?? ""
-        XCTAssertTrue(["", "輸入訊息", "繼續說點什麼…"].contains(draft), "the sent draft is cleared")
+        XCTAssertTrue(["", "想讓渥屋助理做什麼？", "繼續說點什麼…"].contains(draft), "the sent draft is cleared")
         assertAudit(attempts: 1, results: 1)
         app.buttons["chat.mcpResults"].tap()
         let result = app.staticTexts["mcp.result.0"]

@@ -100,12 +100,13 @@ final class NotificationUITests: XCTestCase {
         // screen, not merely change the selected section underneath it.
         springboard.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: banner.frame.midX, dy: banner.frame.midY)).tap()
+        // The woowtechbot shell: the chat in front, the inbox closed.
         try wait("Opening the notification must reveal the root conversation.", seconds: 10) {
             self.app.state == .runningForeground
-                && self.app.staticTexts["chat.status"].exists
+                && chatShownMarker(in: self.app).exists && chatShownMarker(in: self.app).isHittable
                 && !self.app.navigationBars["通知"].exists
                 && self.app.buttons["chat.menu"].exists
-                && !self.app.descendants(matching: .any)["drawer.panel"].exists
+                && !self.app.buttons["bot.history.back"].exists
         }
         print("NOTIFICATION_SETTINGS actualBannerTap=1 rootChatVisible=1")
 
@@ -153,7 +154,7 @@ final class NotificationUITests: XCTestCase {
         if reset { app.launchArguments.append("-UITestResetStorage") }
         app.launchEnvironment = [:]
         app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].waitForExistence(timeout: 15))
+        enterChat(in: app)
     }
 
     private func openSettings() throws {

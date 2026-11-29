@@ -136,7 +136,7 @@ final class MemoryToolUITests: XCTestCase {
         XCTAssertFalse(error.exists)
         XCTAssertTrue(answer.exists)
         XCTAssertEqual(answer.label, "記憶工具已完成。")
-        assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        waitForReplyRunning(false, in: app)
         assertLabel(app.staticTexts["chat.memoryReceipt"].firstMatch, receiptText)
         assertLabel(app.staticTexts["chat.memoryNote.0"].firstMatch, note)
         XCTAssertFalse(app.staticTexts["chat.memoryNote.1"].firstMatch.exists)
@@ -155,7 +155,7 @@ final class MemoryToolUITests: XCTestCase {
     private func openMemory() {
         navigate("memory")
         XCTAssertFalse(app.staticTexts["memory.unavailable"].firstMatch.exists)
-        XCTAssertFalse(app.staticTexts["memory.error"].firstMatch.exists)
+        assertNoMemoryProblem(in: app)
         selectSegment("memories")
         let searchField = app.textFields["memory.search"].firstMatch
         let searchValue = searchField.exists ? searchField.value as? String ?? "" : ""
@@ -184,7 +184,7 @@ final class MemoryToolUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, keywords)
         tap("memory.editor.save")
         absent(app.buttons["memory.editor.save"].firstMatch)
-        XCTAssertFalse(app.staticTexts["memory.error"].firstMatch.exists)
+        assertNoMemoryProblem(in: app)
         assertSingleMemory(text)
     }
 
@@ -198,7 +198,7 @@ final class MemoryToolUITests: XCTestCase {
         assertReadable(item, equals: text)
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "memory.item.")).count, 1)
         XCTAssertTrue(item.identifier.hasPrefix("memory.item."))
-        XCTAssertFalse(app.staticTexts["memory.error"].firstMatch.exists)
+        assertNoMemoryProblem(in: app)
     }
 
     private func assertEmptyMemories() {
@@ -218,9 +218,9 @@ final class MemoryToolUITests: XCTestCase {
         if reset { app.launchArguments.append("-UITestResetStorage") }
         app.launchEnvironment = [:]
         app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].firstMatch.waitForExistence(timeout: 15))
+        enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)
-        if !reset { assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定") }
+        if !reset { assertChatModelConfigured(true, in: app) }
     }
 
     private func configureModel() {
@@ -244,7 +244,7 @@ final class MemoryToolUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["settings.error"].firstMatch.exists)
         returnFromModelSettings(in: app)
         navigate("chat")
-        assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        assertChatModelConfigured(true, in: app)
     }
 
     private func navigate(_ section: String) {
