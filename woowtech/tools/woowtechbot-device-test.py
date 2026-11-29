@@ -28,6 +28,8 @@ TESTS = [
     'com.wangzan101.mika.woowbot.BotPhoneLandscapeDeviceTest',
     # Owner 2026-11-29: the bot panel from the chat header, full screen in portrait and floating in landscape (also on the tablet).
     'com.wangzan101.mika.woowbot.BotPanelDeviceTest',
+    # Owner 2026-11-29: the chat and settings pages like woowtechbot's site, dark and light (screenshots need --shots).
+    'com.wangzan101.mika.woowbot.BotChatSettingsDeviceTest',
 ]
 # The download test page runs on this host; the emulator reaches it as 10.0.2.2 (a LAN address for the app).
 FIXTURE_PORT = 8766

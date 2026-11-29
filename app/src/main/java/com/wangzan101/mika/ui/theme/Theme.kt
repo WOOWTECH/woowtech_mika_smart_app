@@ -15,6 +15,9 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -102,15 +105,36 @@ fun MikaTheme(dark: Boolean = appearanceDark(), reduceMotion: Boolean = false, c
     } else {
         LayoutDirection.Ltr
     }
+    // WOOWTECH fork (owner 2026-11-29): the brand's Latin font (Geist on woowtech, as woowtechbot's site) for every text that
+    // takes its style from the theme; Chinese falls back to the system font. Other flavors have none and keep Material's.
+    val typography = remember { MikaType.font?.let(::typographyIn) ?: Typography() }
     CompositionLocalProvider(
         LocalLayoutDirection provides layoutDirection,
         LocalMikaColors provides colors,
         LocalReduceMotion provides reduceMotion,
     ) {
-        MaterialTheme(colorScheme = scheme, shapes = shapes) {
-            CompositionLocalProvider(LocalContentColor provides colors.ink, content = content)
+        MaterialTheme(colorScheme = scheme, shapes = shapes, typography = typography) {
+            CompositionLocalProvider(
+                LocalContentColor provides colors.ink,
+                LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = MikaType.font ?: LocalTextStyle.current.fontFamily),
+                content = content,
+            )
         }
     }
+}
+
+/** Material's type scale with every style in [font]. */
+private fun typographyIn(font: FontFamily): Typography = Typography().let { t ->
+    Typography(
+        displayLarge = t.displayLarge.copy(fontFamily = font), displayMedium = t.displayMedium.copy(fontFamily = font),
+        displaySmall = t.displaySmall.copy(fontFamily = font), headlineLarge = t.headlineLarge.copy(fontFamily = font),
+        headlineMedium = t.headlineMedium.copy(fontFamily = font), headlineSmall = t.headlineSmall.copy(fontFamily = font),
+        titleLarge = t.titleLarge.copy(fontFamily = font), titleMedium = t.titleMedium.copy(fontFamily = font),
+        titleSmall = t.titleSmall.copy(fontFamily = font), bodyLarge = t.bodyLarge.copy(fontFamily = font),
+        bodyMedium = t.bodyMedium.copy(fontFamily = font), bodySmall = t.bodySmall.copy(fontFamily = font),
+        labelLarge = t.labelLarge.copy(fontFamily = font), labelMedium = t.labelMedium.copy(fontFamily = font),
+        labelSmall = t.labelSmall.copy(fontFamily = font),
+    )
 }
 
 private fun scheme(c: MikaColors): ColorScheme {

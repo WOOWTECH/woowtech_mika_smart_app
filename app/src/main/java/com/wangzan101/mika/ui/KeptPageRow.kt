@@ -20,6 +20,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -57,13 +58,35 @@ sealed interface KeptRow {
 internal fun LazyListScope.keptPageRow(index: Int, ex: Exchange, live: KeptPage?, onClose: () -> Unit) {
     val row = KeptRow.of(ex, live) ?: return
     item("k$index") {
+        // WOOWTECH fork (spec §2.10): woowtechbot's information card for the kept page; the list spaces it.
+        val site = botUiEnabled(LocalContext.current)
         when (row) {
-            is KeptRow.Live -> KeptLine(row.page, onClose)
+            is KeptRow.Live -> if (site) BotUiKeptLine(row.page, onClose) else KeptLine(row.page, onClose)
             is KeptRow.Closed -> Text(
-                KeptPageCopy.closedNote(row.reason), Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 10.dp).testTag("kept-closed"),
+                KeptPageCopy.closedNote(row.reason),
+                Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = if (site) 0.dp else 10.dp).testTag("kept-closed"),
                 style = MikaType.Hint, color = MikaTheme.colors.ink3,
             )
         }
+    }
+}
+
+/** WOOWTECH fork: the kept page as woowtechbot's routine-style card: a globe, its title, then the site and time left, and 關閉. */
+@Composable
+private fun BotUiKeptLine(page: KeptPage, onClose: () -> Unit) {
+    val c = MikaTheme.colors
+    val now by produceState(System.currentTimeMillis(), page.id) {
+        while (true) {
+            delay(TICK_MS)
+            value = System.currentTimeMillis()
+        }
+    }
+    BotUiInfoCard(MikaIcons.Globe, c.ok, stringResource(R.string.kept_row_title), Modifier.testTag("kept-row")) {
+        Text(
+            stringResource(R.string.kept_row_detail, page.host, KeptPageCopy.closesIn(page.closesAt - now)), Modifier.weight(1f),
+            style = BotUiType.Small12, color = c.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        BotUiInfoAction(stringResource(R.string.kept_row_close), onClose, Modifier.testTag("kept-close"))
     }
 }
 

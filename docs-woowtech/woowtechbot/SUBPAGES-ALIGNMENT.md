@@ -104,6 +104,7 @@ Unit tests: `BotUiProfileTest` 7, `BotUiHistoryTest` 3, all pass. CI on the pull
 
 ## Not matched on purpose
 
-- The website uses Geist; this app keeps the system font. Icons are this app's own 1.7 px stroke set, scaled to 16 dp.
+- The website uses Geist; this app kept the system font until 2026-11-29, when the owner chose to bundle Geist for Latin text and
+  digits (the chat and settings alignment; Chinese stays on the system font). Icons are this app's own 1.7 px stroke set, scaled to 16 dp.
 - Remote pages (bot list, chat, settings inside the WebView) are the website itself and are not changed.
 - Light mode on the phone website uses desktop tokens, so the native light popover is white with 12 dp corners, not a scaled-down dark one.

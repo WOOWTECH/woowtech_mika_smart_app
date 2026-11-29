@@ -691,6 +691,13 @@ fun PhoneHelperSection(status: BuiltinShellStatus, onRepair: () -> Unit, onUnpai
 /** 任务要用手机而手机操作没准备好时,任务卡片下面的一行。 */
 @Composable
 fun PhoneSetupLine(onOpen: () -> Unit) {
+    // WOOWTECH fork (spec §2.10): woowtechbot's routine-style card in its look: the phone in the warning colour, the line, 去設定.
+    if (botUiEnabled(androidx.compose.ui.platform.LocalContext.current)) {
+        BotUiInfoCard(MikaIcons.Phone, MikaTheme.colors.warn, PhoneSetupCopy.DEGRADED_LINE, titleStyle = BotUiType.Body13) {
+            BotUiInfoAction(PhoneSetupCopy.DEGRADED_ACTION, onOpen, Modifier.testTag("phone-setup-open"), accent = true)
+        }
+        return
+    }
     val shape = MikaShapes.Card
     Row(
         Modifier.fillMaxWidth().padding(bottom = 12.dp).cardSurface(MikaTheme.colors, shape)
