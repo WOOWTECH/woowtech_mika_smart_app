@@ -5,17 +5,49 @@ public enum BrowserSignInState: String, Equatable, Sendable {
     case signedIn, signedOut, unknown
 }
 
-/// A site the person signed in to in the built-in browser: Play's SiteRegistry
-/// entry for the person's own browsing. [signedIn] is what the last look at a
+/// A site in Play's SiteRegistry: one the person signed in to in the built-in
+/// browser, or one a web task opened (b13). [signedIn] is what the last look at a
 /// page on it showed; the entry stays when it later looks signed out.
 public struct BrowserSignInSite: Codable, Equatable, Sendable, Identifiable {
     public let host: String
     public var lastVisit: Date
     public var signedIn: Bool
+    /// Play's SiteEntry.challengedAtMs and challenge: when a web task last met a
+    /// human check or an access block here, and which.
+    public var challengedAt: Date?
+    public var challenge: BrowserSiteChallenge?
+    /// How the site came to be listed; empty for a site listed before b13.
+    public var sources: Set<BrowserSiteSource>
     public var id: String { host }
 
-    public init(host: String, lastVisit: Date, signedIn: Bool) {
+    public init(host: String, lastVisit: Date, signedIn: Bool, challengedAt: Date? = nil,
+                challenge: BrowserSiteChallenge? = nil, sources: Set<BrowserSiteSource> = []) {
         self.host = host; self.lastVisit = lastVisit; self.signedIn = signedIn
+        self.challengedAt = challengedAt; self.challenge = challenge; self.sources = sources
+    }
+
+    private enum CodingKeys: String, CodingKey { case host, lastVisit, signedIn, challengedAt, challenge, sources }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        host = try values.decode(String.self, forKey: .host)
+        lastVisit = try values.decode(Date.self, forKey: .lastVisit)
+        signedIn = try values.decode(Bool.self, forKey: .signedIn)
+        challengedAt = try values.decodeIfPresent(Date.self, forKey: .challengedAt)
+        // A kind or a source a newer build wrote is left out instead of failing the library.
+        challenge = try values.decodeIfPresent(String.self, forKey: .challenge).flatMap(BrowserSiteChallenge.init(rawValue:))
+        sources = Set((try values.decodeIfPresent([String].self, forKey: .sources) ?? []).compactMap(BrowserSiteSource.init(rawValue:)))
+    }
+
+    /// The new fields are written only when set, so a site listed before b13 saves as it was.
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(host, forKey: .host)
+        try values.encode(lastVisit, forKey: .lastVisit)
+        try values.encode(signedIn, forKey: .signedIn)
+        try values.encodeIfPresent(challengedAt, forKey: .challengedAt)
+        try values.encodeIfPresent(challenge?.rawValue, forKey: .challenge)
+        if !sources.isEmpty { try values.encode(sources.map(\.rawValue).sorted(), forKey: .sources) }
     }
 
     /// Lowercased host without www. or a trailing dot; nil when it does not
