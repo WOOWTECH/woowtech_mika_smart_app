@@ -72,4 +72,12 @@
     <string name="bot_ui_expression_sleeping">Sleeping</string>
     <string name="bot_ui_expression_doubtful">Doubtful</string>
     <string name="bot_ui_expression_proud">Proud</string>
+    <string name="bot_ui_panel_details">Details</string>
+    <string name="bot_ui_panel_library">Library</string>
+    <string name="bot_ui_panel_computer">Computer</string>
+    <string name="bot_ui_panel_conversations">Conversations</string>
+    <string name="bot_ui_panel_more">More</string>
+    <string name="bot_ui_panel_try">Try asking</string>
+    <string name="bot_ui_panel_this_chat">This conversation</string>
+    <string name="bot_ui_panel_computer_note">This assistant runs right here on this phone, not on a computer. It uses the website sign-ins and MCP servers below.</string>
 </resources>

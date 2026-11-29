@@ -541,12 +541,17 @@ fun ChatWithDrawer(
     onReopened: () -> Unit = {},
     /** A notification/deep-link request should reveal the conversation beneath an open drawer. */
     externalOpenRevision: Int = 0,
+    /** WOOWTECH bot panel (owner 2026-11-29): its model, skills and website sign-ins rows; the parent owns these destinations. */
+    onBotModels: () -> Unit = onSettings,
+    onBotSkills: () -> Unit = onMemory,
+    onBotWebLogins: () -> Unit = onMemory,
     content: @Composable (openDrawer: () -> Unit) -> Unit,
 ) {
     if (botUiEnabled(LocalContext.current)) {
         BotUiHistoryHost(vm, conversations, conversationChanges, onPlans, onMemory, onBrowser,
             onMcpServers, onComputerAccess, onScreens, onSettings, onAbout,
-            reopen = reopen, onReopened = onReopened, externalOpenRevision = externalOpenRevision, content = content)
+            reopen = reopen, onReopened = onReopened, externalOpenRevision = externalOpenRevision,
+            check = check, onModels = onBotModels, onSkills = onBotSkills, onWebLogins = onBotWebLogins, content = content)
         return
     }
     val drawer = rememberDrawerState(DrawerValue.Closed)

@@ -28,19 +28,38 @@ object Adaptive {
     val SheetWindowMin = 600.dp
 
     /**
-     * From this window width up the inbox stays docked beside the chat. Every iPad in landscape is at least 1133 pt wide
-     * and the 12.9/13-inch iPad Pro is 1024/1032 pt in portrait; Android tablets are about 800–930 dp in portrait.
+     * From this window width up the inbox stays docked beside the chat, as woowtechbot's site shows its sidebar from its md
+     * breakpoint (min-width: 48rem, 768 px) at its default width of 280 (owner 2026-11-29, iOS the same). A phone in
+     * landscape (POCO 800 dp) and a tablet either way dock; a phone in portrait keeps one page at a time.
      */
-    val DockMin = 1100.dp
-    val DockWidth = 360.dp
+    val DockMin = 768.dp
+    val DockWidth = 280.dp
+
+    /**
+     * The bot panel opened from the chat header is woowtechbot's simple-mode panel, 320 wide (owner 2026-11-29, computed as on
+     * iOS). Below [DockMin] it covers the chat, as the site's phone layout does and as the inbox is a page there. From
+     * [DockMin] up it docks at the end edge while the chat keeps at least [PanelChatMin] beside it, a docked inbox taking its
+     * [DockWidth] first (the hairlines are not counted); otherwise it floats over the chat.
+     */
+    val PanelWidth = 320.dp
+    val PanelChatMin = 400.dp
 
     /** Side padding that keeps a full-width list's content at most [ContentMax] wide and centred, never less than [base]. */
     fun side(available: Dp, base: Dp): Dp = maxOf(base, (available - ContentMax) / 2)
 
     fun docked(window: Dp): Boolean = window >= DockMin
 
+    fun panel(window: Dp, inboxDocked: Boolean): PanelMode = when {
+        window < DockMin -> PanelMode.FullScreen
+        window - (if (inboxDocked) DockWidth else 0.dp) - PanelWidth >= PanelChatMin -> PanelMode.Docked
+        else -> PanelMode.Floating
+    }
+
     fun sheetWindow(window: Dp): Boolean = window >= SheetWindowMin
 }
+
+/** Where the bot panel shows ([Adaptive.panel]): beside the chat, over it from the end edge, or instead of it. */
+enum class PanelMode { Docked, Floating, FullScreen }
 
 /** The window's width (Configuration.screenWidthDp is the app window, so split screen counts, not the display). */
 @Composable
