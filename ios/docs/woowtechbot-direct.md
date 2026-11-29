@@ -278,6 +278,14 @@ a coordinate tap switches the push toggle, saves it and shows "Push is off".
 Not verified: real woowtechbot pages, real camera QR, authenticated pairing,
 push delivery, the Android sub-page popovers (still in progress on Android).
 
+From 768px the website shows its desktop sidebar, whose own round buttons right
+of the slot are 36px, 8px apart, on `--color-composer` with a 1px inset ring of
+`--color-inset` and 90 % ink. On 2026-11-29 (Android PR #76, seen on POCO in
+landscape) the injected controls follow them there: 8px apart, 8px from the
+site's first button, and the same look; below 768px they keep the mobile 40px
+card buttons. Checked in the iOS 27 simulator's WebKit with Android's desktop
+fixture in both skins (the previous script measured 5px, 0px and the card look).
+
 ## Native sub-screens aligned to woowtechbot (Android `feat/woow-native-subpages-alignment`) on 2026-11-27
 
 The Android line measured the real woowtechbot website (phone Midnight tokens, popover and sheet geometry) and rebuilt its native

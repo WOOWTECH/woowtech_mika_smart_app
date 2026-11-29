@@ -15,7 +15,10 @@
     .woow-workspace-controls a{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:40px;height:40px;border-radius:50%;border:1px solid var(--color-hairline);background:var(--color-card);color:var(--color-ink);text-decoration:none}
     .woow-workspace-controls a:focus-visible{outline:2px solid var(--color-accent,#7fc0ff);outline-offset:3px}
     .woow-workspace-controls svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-    @media(min-width:768px){.woow-workspace-controls{padding:0;gap:5px;justify-content:flex-end}.woow-workspace-controls a{width:36px;height:36px}}
+    /* Desktop sidebar (768px+): the site's own round buttons right of the slot are 36px, 8px apart, on the composer colour
+       with a 1px inset ring of the inset colour and 90 % ink; ours look the same and keep 8px from the first of them
+       (Android saw it on POCO in landscape, 2026-11-29; Android PR #76). */
+    @media(min-width:768px){.woow-workspace-controls{padding:0;gap:8px;justify-content:flex-end;margin-right:8px}.woow-workspace-controls a{width:36px;height:36px;border:0;background:var(--color-composer,var(--color-card));box-shadow:inset 0 0 0 1px var(--color-inset,var(--color-hairline));color:color-mix(in oklab,var(--color-ink) 90%,transparent)}}
   `;
   document.head.append(style);
   const glyphs = {
