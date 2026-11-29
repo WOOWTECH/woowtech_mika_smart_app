@@ -165,8 +165,11 @@ struct ChatWebTaskCard: View {
             if let request = task.pendingConsent { consent(request) }
             if let handover = task.pendingHandover { handoverBox(handover) }
             if let question = task.pendingQuestion { questionBox(question.prompt, question.options) }
-            Text(verbatim: localizer.text(.chatWebForegroundNote))
-                .font(.caption2).foregroundStyle(colors.secondaryInk)
+            // The note is about the chat's small view; on the page itself the page is right there.
+            if !onPage {
+                Text(verbatim: localizer.text(.chatWebForegroundNote))
+                    .font(.caption2).foregroundStyle(colors.secondaryInk)
+            }
             buttons
         }
         .padding(14)
