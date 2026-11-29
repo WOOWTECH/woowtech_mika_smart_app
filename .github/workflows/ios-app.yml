@@ -108,7 +108,7 @@ jobs:
           python3 scripts/check_ui_test_language.py
           swiftc Sources/App/AppLanguage.swift Sources/App/MemoryDataLocalization.swift scripts/CheckMemoryDataLocalization.swift -o build/CheckMemoryDataLocalization
           build/CheckMemoryDataLocalization
-          swiftc -DDEBUG -parse-as-library Sources/App/MCPSettings.swift scripts/MCPSettingsChecks.swift -o build/MCPSettingsChecks
+          swiftc -DDEBUG -parse-as-library Sources/App/MCPSettings.swift Sources/AssistantModels/LocalNetworkAddress.swift scripts/MCPSettingsChecks.swift -o build/MCPSettingsChecks
           build/MCPSettingsChecks
       - name: Test synthetic provider speech standalone gates
         run: bash scripts/check_provider_speech_ci.sh
@@ -370,7 +370,7 @@ jobs:
           build/CheckMemoryDataLocalization
       - name: Test App MCP credential isolation
         run: |
-          swiftc -DDEBUG -parse-as-library Sources/App/MCPSettings.swift scripts/MCPSettingsChecks.swift -o build/MCPSettingsChecks
+          swiftc -DDEBUG -parse-as-library Sources/App/MCPSettings.swift Sources/AssistantModels/LocalNetworkAddress.swift scripts/MCPSettingsChecks.swift -o build/MCPSettingsChecks
           build/MCPSettingsChecks
       - name: Install XcodeGen
         run: |

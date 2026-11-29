@@ -1,4 +1,6 @@
+#if canImport(AssistantModels)
 import AssistantModels
+#endif
 import Foundation
 import Security
 
