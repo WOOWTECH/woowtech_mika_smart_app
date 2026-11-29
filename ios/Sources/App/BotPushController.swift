@@ -86,14 +86,17 @@ enum BotPushStatus {
     }
 
     /// This build carries the app's own Firebase settings (Android `controller.configured`), checked without starting
-    /// Firebase: the switch row says so before the person opts in.
+    /// Firebase: the switch row says so before the person opts in. Each app names its own Firebase iOS app in
+    /// `WoowFirebaseAppID` (project.yml's WOOW_FIREBASE_APP_ID); without one, or with another app's configuration,
+    /// Firebase is never configured.
     static let isConfigurable: Bool = firebaseOptions() != nil
     private static func firebaseOptions() -> FirebaseOptions? {
-        guard let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
+        guard let appID = Bundle.main.object(forInfoDictionaryKey: "WoowFirebaseAppID") as? String,
+              !appID.isEmpty, !appID.hasPrefix("$("),
+              let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
               let options = FirebaseOptions(contentsOfFile: path),
               options.projectID == "woowtech-assistant", options.gcmSenderID == "795023111689",
-              options.bundleID == "io.woowtech.assistant.bot",
-              options.googleAppID == "1:795023111689:ios:289442214db27c7f442ad8",
+              options.googleAppID == appID,
               Bundle.main.bundleIdentifier == options.bundleID else { return nil }
         return options
     }
