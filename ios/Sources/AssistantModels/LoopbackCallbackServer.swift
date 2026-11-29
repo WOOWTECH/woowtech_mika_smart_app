@@ -35,7 +35,12 @@ public final class LoopbackCallbackServer: @unchecked Sendable {
 
     /// The port this listener was given; it never changes, also across `reopen()`.
     public var port: UInt16 { queue.sync { boundPort } }
-    public var redirectURI: String { "http://\(Self.host):\(port)\(Self.path)" }
+    public var redirectURI: String { redirectURI(host: Self.host) }
+
+    /// The callback address written with `host` (Android redirectUri(host)): 127.0.0.1, or `localhost`,
+    /// the only loopback name some services take (OpenRouter). Both reach this listener: a browser
+    /// that tries ::1 for `localhost` first is refused there and goes on to 127.0.0.1.
+    public func redirectURI(host: String) -> String { "http://\(host):\(port)\(Self.path)" }
     /// False once the system took the socket away; then `reopen()`.
     public var isListening: Bool { queue.sync { listener != nil && !listenerFailed && !closed } }
 
