@@ -121,7 +121,8 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
         guard let route = configuration.account else { throw HTTPChatModelError.invalidConfiguration }
         let model = configuration.model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !model.isEmpty else { throw HTTPChatModelError.invalidConfiguration }
-        let body = try ResponsesRequest.body(model: model, messages: messages, vision: configuration.vision)
+        let body = try ResponsesRequest.body(model: model, messages: messages, vision: configuration.vision,
+                                             reasoningEffort: configuration.reasoningEffort)
         var rejected: String?
         for attempt in 0..<2 {
             try Task.checkCancellation()

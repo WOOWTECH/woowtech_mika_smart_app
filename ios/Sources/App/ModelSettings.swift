@@ -19,6 +19,10 @@ struct SavedModelSettings: Codable {
     /// The main model's provider kind; nil in a single record. An account
     /// sign-in's requests carry its account route instead of a key.
     var providerKind: ModelProviderKind? = nil
+    /// b9 思考強度: the role's level, and the thinking types its model's list
+    /// accepts (Android ClientSetup); nil in a single record.
+    var reasoningEffort: String? = nil
+    var thinkingTypes: [String]? = nil
 
     // Exactly the v1 record's keys; the provider never enters that record.
     private enum CodingKeys: String, CodingKey { case baseURL, model, credentialAccount, seesImages }
@@ -37,7 +41,8 @@ struct SavedModelSettings: Codable {
         return ModelConfiguration(baseURL: baseURL, model: model,
                                   vision: seesImages.map { $0 ? .supported : .unsupported } ?? .unknown,
                                   requiresKey: requiresKey, sessionHeader: header, account: accountRoute,
-                                  api: providerKind?.api ?? .chatCompletions, providerID: providerID)
+                                  api: providerKind?.api ?? .chatCompletions, reasoningEffort: reasoningEffort,
+                                  thinkingTypes: thinkingTypes, providerID: providerID)
     }
 
     /// The signed-in account the main model's requests use; nil for a key.
@@ -628,7 +633,15 @@ final class ModelSettingsRepository {
 
     private static func main(in document: ModelProvidersDocument?) -> SavedModelSettings? {
         guard let document, let main = document.roles.main else { return nil }
-        return settings(for: main, in: document)
+        return settings(for: .main, main, in: document)
+    }
+
+    /// A role's record: its model's, with the role's 思考強度 (Android modelFor(role)).
+    private static func settings(for role: ModelRole, _ ref: ModelRef, in document: ModelProvidersDocument) -> SavedModelSettings? {
+        guard var record = settings(for: ref, in: document) else { return nil }
+        record.reasoningEffort = document.roles.reasoningEffort(role)
+        record.thinkingTypes = document.provider(id: ref.providerID)?.models?.first { $0.id == ref.model }?.thinkingTypes
+        return record
     }
 
     /// One model's address, Keychain item and "能看圖" answer.
@@ -641,14 +654,39 @@ final class ModelSettingsRepository {
     }
 
     /// The vision or light role's own model (Android modelFor(role)); nil
-    /// when the role uses the main model, is off, or its provider was never
-    /// agreed to, so the caller keeps the main model or sends no picture.
+    /// when the role uses the main model with its level, is off, or its provider
+    /// was never agreed to, so the caller keeps the main model or sends no picture.
     func roleSettings(_ role: ModelSideRole) throws -> SavedModelSettings? {
         guard providers != nil else { return nil }
         return try Self.withSpeechDispatchLock {
-            guard let document = try documentLocked(), let ref = document.resolvedModel(for: role),
-                  ref != document.roles.main else { return nil }
-            return Self.settings(for: ref, in: document)
+            guard let document = try documentLocked(), let ref = document.resolvedModel(for: role) else { return nil }
+            let own = ModelRole(role)
+            // The main model chosen again for this role keeps a 思考強度 of its own.
+            guard ref != document.roles.main || document.roles.reasoningEffort(own) != document.roles.reasoningEffort(.main) else {
+                return nil
+            }
+            return Self.settings(for: own, ref, in: document)
+        }
+    }
+
+    /// b9 思考強度 for one role (Android ProviderStore.setReasoningEffort); the
+    /// main model's record after it, carrying its level.
+    func setReasoningEffort(_ level: String?, for role: ModelRole) throws -> SavedModelSettings? {
+        try Self.withSpeechDispatchLock {
+            guard var document = try documentLocked() else { throw ModelProvidersError.unknownProvider }
+            try document.setReasoningEffort(level, for: role)
+            try publish(document.encoded(), insertedAccount: nil)
+            return Self.main(in: document)
+        }
+    }
+
+    /// b10 上下文與壓縮 for a provider's model, shared by every role using it
+    /// (Android ProviderStore.setModelContext).
+    func setContextSettings(_ settings: ModelContextSettings, for ref: ModelRef) throws {
+        try Self.withSpeechDispatchLock {
+            guard var document = try documentLocked() else { throw ModelProvidersError.unknownProvider }
+            try document.setContextSettings(settings, for: ref)
+            try publish(document.encoded(), insertedAccount: nil)
         }
     }
 

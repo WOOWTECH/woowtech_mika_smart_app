@@ -1078,6 +1078,35 @@ final class ChatSession: ObservableObject {
         reloadProviders()
     }
 
+    /// b9 思考強度 for one role (Android ModelSetupViewModel.setReasoningEffort):
+    /// the next request takes it.
+    @discardableResult
+    func setReasoningEffort(_ level: String?, for role: ModelRole) -> Bool {
+        guard !isSubmitting else { return false }
+        defer { reloadProviders() }
+        do {
+            let main = try repository.setReasoningEffort(level, for: role)
+            if let main, main.providerID == savedSettings?.providerID, main.model == savedSettings?.model {
+                savedSettings = main
+            }
+            settingsError = nil
+            return true
+        } catch {
+            settingsError = Self.settingsMessage(error)
+            return false
+        }
+    }
+
+    /// b10 上下文與壓縮 for a provider's model (Android ModelSetupViewModel.setModelContext);
+    /// false leaves the dialog to say it was not saved.
+    @discardableResult
+    func setModelContext(_ settings: ModelContextSettings, for ref: ModelRef) -> Bool {
+        guard !isSubmitting else { return false }
+        defer { reloadProviders() }
+        do { try repository.setContextSettings(settings, for: ref) } catch { return false }
+        return true
+    }
+
     /// The consent asked on the model page for a main model whose provider was
     /// never agreed to: recorded on agreement, nothing changes otherwise.
     func agreeToMainProvider() {

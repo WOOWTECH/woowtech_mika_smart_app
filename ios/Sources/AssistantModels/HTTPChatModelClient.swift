@@ -236,7 +236,8 @@ public struct HTTPChatModelClient: StructuredStreamingChatModelClient, Reference
         if let header = configuration.sessionHeader { request.setValue(header.value, forHTTPHeaderField: header.name) }
         request.httpBody = try OpenAIChatRequest.body(model: model, messages: messages, stream: stream,
                                                       maxOutputTokens: configuration.maxOutputTokens,
-                                                      vision: configuration.vision, includeUsage: includeUsage)
+                                                      vision: configuration.vision, includeUsage: includeUsage,
+                                                      reasoningEffort: configuration.reasoningEffort)
         return request
     }
 

@@ -65,15 +65,52 @@ public struct ModelContextLimits: Equatable, Sendable {
     }
 }
 
+extension ModelContextSettings {
+    /// Android ModelContextSettings.limits.
+    public func limits(modelWindow: Int) -> ModelContextLimits {
+        .of(modelWindow: modelWindow, windowTokens: windowTokens, triggerTokens: triggerTokens)
+    }
+
+    /// Android ModelContextSettings.validFor.
+    public func isValid(modelWindow: Int) -> Bool {
+        ModelContextLimits.accepts(modelWindow: modelWindow, windowTokens: windowTokens, triggerTokens: triggerTokens)
+    }
+}
+
 extension ModelProvidersDocument {
-    /// The window a model is taken to have (Android ModelOptions: the model
-    /// list's, else the preset's, else 64 000).
+    /// The window a model is taken to have without 上下文與壓縮 (Android ModelOptions.merge):
+    /// the model list's, else the preset's at the provider's address (of the same kind: an
+    /// account sign-in is not its API-key preset), else 64 000.
     public func modelWindow(for ref: ModelRef) -> Int {
-        provider(id: ref.providerID)?.models?.first { $0.id == ref.model }?.contextTokens ?? ModelContextLimits.defaultWindow
+        guard let provider = provider(id: ref.providerID) else { return ModelContextLimits.defaultWindow }
+        if let listed = provider.models?.first(where: { $0.id == ref.model })?.contextTokens { return listed }
+        return ModelProviderPresets.preset(at: provider.baseURL).flatMap { $0.kind == provider.kind ? $0.contextTokens : nil }
+            ?? ModelContextLimits.defaultWindow
+    }
+
+    /// The model's 上下文與壓縮 (Android Provider.contextSettings): shared by every role using it.
+    public func contextSettings(for ref: ModelRef) -> ModelContextSettings {
+        provider(id: ref.providerID)?.contextSettings[ref.model] ?? ModelContextSettings()
     }
 
     /// The lines a model's requests are measured against (Android ProviderStore.modelFor).
     public func contextLimits(for ref: ModelRef) -> ModelContextLimits {
-        .of(window: modelWindow(for: ref))
+        contextSettings(for: ref).limits(modelWindow: modelWindow(for: ref))
+    }
+
+    /// Android ProviderStore.setModelContext: only settings the dialog would accept; all blank
+    /// takes the entry away.
+    public mutating func setContextSettings(_ settings: ModelContextSettings, for ref: ModelRef) throws {
+        guard let index = providers.firstIndex(where: { $0.id == ref.providerID }) else { throw ModelProvidersError.unknownProvider }
+        guard ModelProviderAddress.isModelName(ref.model), settings.isValid(modelWindow: modelWindow(for: ref)) else {
+            throw ModelProvidersError.invalidDocument
+        }
+        if settings == ModelContextSettings() {
+            providers[index].contextSettings[ref.model] = nil
+        } else {
+            guard providers[index].contextSettings[ref.model] != nil
+                    || providers[index].contextSettings.count < Self.maximumNamedModels else { throw ModelProvidersError.invalidDocument }
+            providers[index].contextSettings[ref.model] = settings
+        }
     }
 }

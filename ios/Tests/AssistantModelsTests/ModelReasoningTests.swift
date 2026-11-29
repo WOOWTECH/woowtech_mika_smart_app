@@ -60,6 +60,31 @@ final class ModelReasoningTests: XCTestCase {
         XCTAssertNil(none["reasoning_effort"])
     }
 
+    func testTheConfigurationsLevelReachesTheChatCompletionsRequestAndKeepsItsOutputLimit() throws {
+        let base = URL(string: "https://fixture.invalid/v1")!
+        let configuration = ModelConfiguration(baseURL: base, model: "m", reasoningEffort: "low")
+        let request = try HTTPChatModelClient.request(messages: [ModelMessage(role: "user", content: "x")], configuration: configuration,
+                                                      apiKey: "k", stream: true)
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        XCTAssertEqual(body["reasoning_effort"] as? String, "low")
+        let short = configuration.withMaxOutputTokens(64)
+        XCTAssertEqual(short.reasoningEffort, "low", "a short side call keeps the role's level")
+        let plain = try HTTPChatModelClient.request(messages: [ModelMessage(role: "user", content: "x")],
+                                                    configuration: ModelConfiguration(baseURL: base, model: "m"), apiKey: "k", stream: true)
+        XCTAssertNil(try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(plain.httpBody)) as? [String: Any])["reasoning_effort"])
+    }
+
+    func testTheModelListKeepsWhatItSaysAboutReasoning() async throws {
+        let list = #"{"data":[{"id":"gpt-x","supported_reasoning_levels":["low","extra high","high"]},{"id":"plain"}]}"#
+        let server = AccountProtocolFixture.register([.json(200, list)])
+        let models = try await AccountModelList.fetch(base: server.base.appendingPathComponent("v1"), accessToken: "at",
+                                                      http: AccountProtocolFixture.http())
+        XCTAssertEqual(models.first?.reasoningEfforts, ["low", "high"], "a level this build cannot store is left out")
+        XCTAssertEqual(models.first?.reasoning, true)
+        XCTAssertNil(models.last?.reasoningEfforts)
+        XCTAssertNil(models.last?.reasoning)
+    }
+
     func testAttachmentRequestsHaveNoMessageCountLimit() throws {
         let text = try ModelAttachment.text(utf8: Data("notes".utf8), label: "a.txt")
         let history = (0..<40).flatMap { [ModelMessage(role: "user", content: "u\($0)"), ModelMessage(role: "assistant", content: "a\($0)")] }
