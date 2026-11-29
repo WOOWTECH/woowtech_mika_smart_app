@@ -35,13 +35,31 @@ object Adaptive {
     val DockMin = 768.dp
     val DockWidth = 280.dp
 
+    /**
+     * The bot panel opened from the chat header is woowtechbot's simple-mode panel, 320 wide (owner 2026-11-29, computed as on
+     * iOS). It docks at the end edge while the chat keeps at least [PanelChatMin] beside it, a docked inbox taking its
+     * [DockWidth] first (the hairlines are not counted); otherwise it floats over the chat from [DockMin] up, and below that it
+     * covers the chat.
+     */
+    val PanelWidth = 320.dp
+    val PanelChatMin = 400.dp
+
     /** Side padding that keeps a full-width list's content at most [ContentMax] wide and centred, never less than [base]. */
     fun side(available: Dp, base: Dp): Dp = maxOf(base, (available - ContentMax) / 2)
 
     fun docked(window: Dp): Boolean = window >= DockMin
 
+    fun panel(window: Dp, inboxDocked: Boolean): PanelMode = when {
+        window - (if (inboxDocked) DockWidth else 0.dp) - PanelWidth >= PanelChatMin -> PanelMode.Docked
+        window >= DockMin -> PanelMode.Floating
+        else -> PanelMode.FullScreen
+    }
+
     fun sheetWindow(window: Dp): Boolean = window >= SheetWindowMin
 }
+
+/** Where the bot panel shows ([Adaptive.panel]): beside the chat, over it from the end edge, or instead of it. */
+enum class PanelMode { Docked, Floating, FullScreen }
 
 /** The window's width (Configuration.screenWidthDp is the app window, so split screen counts, not the display). */
 @Composable
