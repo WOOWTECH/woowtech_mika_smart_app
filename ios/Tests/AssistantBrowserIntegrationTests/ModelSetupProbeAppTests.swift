@@ -72,6 +72,66 @@ import AssistantModels
         XCTAssertEqual(ModelNameExample.of(URL(string: "https://openrouter.ai/api/v1")!), .modelExampleCompat)
     }
 
+    /// Android AddForm: no model name is needed to test until nothing was listed;
+    /// a hidden field counts for nothing; every test call goes where a task's would.
+    func testTheFormTestsWithoutAModelNameUntilNothingIsListed() throws {
+        var form = ModelProviderFormInput()
+        form.key = "fixture-key"
+        XCTAssertEqual(form.preset, "OpenRouter")
+        XCTAssertTrue(form.canProbe)
+        XCTAssertFalse(form.canTest, "the single connection test still needs a name")
+        XCTAssertFalse(form.showsModel)
+        form.model = "left-over"
+        XCTAssertEqual(form.typedModel, "", "a hidden field counts for nothing")
+        form.manual = true
+        XCTAssertEqual(form.typedModel, "left-over")
+        XCTAssertEqual(form.familyTokens, [])
+
+        form = ModelProviderFormInput(preset: "Mistral", key: "fixture-key")
+        form.noList = true
+        XCTAssertTrue(form.showsModel)
+        XCTAssertFalse(form.canProbe, "nothing listed: a model name is needed")
+        form.model = " mistral-small-latest "
+        XCTAssertTrue(form.canProbe)
+        XCTAssertEqual(form.familyTokens, ["mistral"])
+        let request = try XCTUnwrap(form.setupRequest)
+        XCTAssertEqual(request.typed, "mistral-small-latest")
+        XCTAssertEqual(request.apiKey, "fixture-key")
+        XCTAssertEqual(request.familyTokens, ["mistral"])
+        XCTAssertFalse(request.custom)
+        let configuration = request.configuration("m")
+        XCTAssertEqual(configuration.baseURL.absoluteString, "https://api.mistral.ai/v1")
+        XCTAssertEqual(configuration.model, "m")
+        XCTAssertNil(configuration.maxOutputTokens)
+        XCTAssertTrue(configuration.requiresKey)
+        XCTAssertNil(configuration.sessionHeader)
+
+        // OpenCode Go: each test call carries a fresh value of its session header.
+        let go = try XCTUnwrap(ModelProviderFormInput(preset: "OpenCode Go", key: "fixture-key").setupRequest)
+        let first = go.configuration("a").sessionHeader, second = go.configuration("a").sessionHeader
+        XCTAssertEqual(first?.name, "x-opencode-session")
+        XCTAssertNotEqual(first?.value, second?.value)
+
+        // 自訂: a preset's address brings its words; a local service may be tested without a key.
+        var custom = ModelProviderFormInput(preset: nil)
+        custom.baseURL = "https://api.x.ai/v1"
+        XCTAssertEqual(custom.familyTokens, ["grok"])
+        custom.baseURL = "http://192.168.1.20:11434/v1"
+        let local = try XCTUnwrap(custom.setupRequest)
+        XCTAssertTrue(local.custom)
+        XCTAssertFalse(local.configuration("m").requiresKey)
+
+        // The save after the probe carries what it found; only a model that passed becomes the main one.
+        let save = ModelSetupSave(models: [ListedModel(id: "a")], main: "a", verified: ["a"], typed: nil, rejected: [])
+        let draft = try XCTUnwrap(form.draft(probe: save))
+        XCTAssertNil(draft.model)
+        XCTAssertTrue(draft.tested)
+        XCTAssertEqual(draft.probe, save)
+        XCTAssertEqual(draft.mainModel, "a")
+        XCTAssertEqual(MikaModelSettingsDetailView.SaveKind.probed(save).probe, save)
+        XCTAssertNil(MikaModelSettingsDetailView.SaveKind.untested.probe)
+    }
+
     #if DEBUG
     /// The fixture the simulator script uses: each typed key gives one of the results.
     func testTheUITestFixtureGivesEachResult() async throws {
@@ -81,7 +141,7 @@ import AssistantModels
                                             familyTokens: [], custom: false)
             return try await ModelSetupProbe.run(request, client: ModelSetupTester.client(UITestChatModelClient(), uiTest: true),
                                                  lister: ModelSetupTester.lister(base: base, key: key, sessionHeader: nil, uiTest: true),
-                                                 accepts: ModelSetupTester.accepts, timeoutNanoseconds: 200_000_000)
+                                                 accepts: { ModelSetupTester.accepts($0) }, timeoutNanoseconds: 200_000_000)
         }
         let listed = [ListedModel(id: "fixture-old"), ListedModel(id: "fixture-new"), ListedModel(id: "fixture-other")]
         let fallback = try await run("fixture-probe-fallback")

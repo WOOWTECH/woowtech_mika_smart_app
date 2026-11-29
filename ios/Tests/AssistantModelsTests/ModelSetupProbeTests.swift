@@ -207,6 +207,8 @@ final class ModelSetupProbeTests: XCTestCase {
         XCTAssertEqual(empty, .noList)
         let unsupported = try await run(client, failure: .notSupported)
         XCTAssertEqual(unsupported, .noList)
+        // An address with no list answers 404, 405 or 501 (Android ListFailure.NotSupported).
+        for status in [404, 405, 501] { XCTAssertEqual(AccountModelList.failure(status: status, body: Data()), .notSupported) }
         XCTAssertEqual(client.asked, [], "nothing to try")
     }
 

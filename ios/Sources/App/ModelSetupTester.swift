@@ -26,7 +26,7 @@ final class ModelSetupTester: ObservableObject {
                done: @escaping @MainActor (ModelSetupResult) -> Void) {
         let current = begin()
         task = Task { [weak self] in
-            let result = try? await ModelSetupProbe.run(request, client: client, lister: lister, accepts: Self.accepts)
+            let result = try? await ModelSetupProbe.run(request, client: client, lister: lister, accepts: { Self.accepts($0) })
             guard let self, self.end(current), let result else { return }
             done(result)
         }
@@ -38,7 +38,7 @@ final class ModelSetupTester: ObservableObject {
         let current = begin()
         task = Task { [weak self] in
             let outcome = try? await ModelSetupProbe.probe(configuration: configuration, apiKey: apiKey, client: client,
-                                                          accepts: Self.accepts)
+                                                          accepts: { Self.accepts($0) })
             guard let self, self.end(current), let outcome else { return }
             done(outcome)
         }
@@ -68,13 +68,21 @@ final class ModelSetupTester: ObservableObject {
 
     /// Android ProviderStore.listModels for a provider being added or saved:
     /// `GET {base}/models` with its key and a fresh session header value.
-    static func lister(base: URL, key: String, sessionHeader: String?, uiTest: Bool) -> @Sendable () async throws -> [ListedModel] {
+    /// Anthropic's and Gemini's own lists come with their clients; until then
+    /// they list nothing, so a typed name is what gets tried.
+    static func lister(api: ModelAPI = .chatCompletions, base: URL, key: String, sessionHeader: String?,
+                       uiTest: Bool) -> @Sendable () async throws -> [ListedModel] {
         #if DEBUG
         if uiTest { return ModelSetupProbeFixture.lister(key: key) }
         #endif
-        var headers: [String: String] = [:]
-        if let name = sessionHeader, let header = ModelSessionHeader.fresh(name: name) { headers[header.name] = header.value }
-        return { [headers] in try await AccountModelList.fetch(base: base, accessToken: key, headers: headers) }
+        switch api {
+        case .chatCompletions, .responses:
+            var headers: [String: String] = [:]
+            if let name = sessionHeader, let header = ModelSessionHeader.fresh(name: name) { headers[header.name] = header.value }
+            return { [headers] in try await AccountModelList.fetch(base: base, accessToken: key, headers: headers) }
+        case .anthropicMessages, .geminiGenerateContent:
+            return { throw AccountModelList.Failure.notSupported }
+        }
     }
 
     /// The client test calls go to: the session's (the UI test fixture in UI test

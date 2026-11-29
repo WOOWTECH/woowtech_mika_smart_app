@@ -13,6 +13,12 @@ struct ModelProviderFormInput: Equatable {
     var name = ""
     var key = ""
     var model = ""
+    /// Android AddForm.manual: 「手動填寫模型名」 was tapped, or a list that
+    /// failed or tries that were all refused opened the model name's field.
+    var manual = false
+    /// Android AddForm.noList: the last "測試並儲存" listed no models, so a
+    /// model name is needed to test again.
+    var noList = false
 
     /// Android setName: at most 32 characters.
     static let maximumNameLength = 32
@@ -112,6 +118,45 @@ struct ModelProviderFormInput: Equatable {
         guard canTest, let address else { return nil }
         return ModelConfiguration(baseURL: address, model: trimmedModel, requiresKey: keyRequired || !trimmedKey.isEmpty,
                                   sessionHeader: sessionHeader.flatMap(ModelSessionHeader.fresh(name:)))
+    }
+
+    // MARK: "測試並儲存" with Android's probe (ModelSetupProbe)
+
+    /// Android showModel: the model name's field, once nothing was listed or
+    /// when the person chose to type a name.
+    var showsModel: Bool { noList || manual }
+
+    /// Android typedModel: the model name, only while its field shows.
+    var typedModel: String { showsModel ? trimmedModel : "" }
+
+    /// Android canTest: what saving needs, and a model name once nothing was
+    /// listed; without a name the provider's models are listed and tried.
+    var canProbe: Bool { canSaveUntested && (!noList || !trimmedModel.isEmpty) }
+
+    /// Android AddForm.familyTokens: the chosen preset's own model words, or
+    /// those of a preset at the typed address.
+    var familyTokens: [String] {
+        let own = preset.map(ModelCandidates.familyTokens(preset:)) ?? []
+        return own.isEmpty ? address.map(ModelCandidates.familyTokens(at:)) ?? [] : own
+    }
+
+    /// The probe's request: every test call goes where a task's request
+    /// would, with a fresh session header value.
+    var setupRequest: ModelSetupRequest? {
+        guard canProbe, let address else { return nil }
+        let requiresKey = keyRequired || !trimmedKey.isEmpty, header = sessionHeader
+        return ModelSetupRequest(configuration: { model in
+            ModelConfiguration(baseURL: address, model: model, requiresKey: requiresKey,
+                               sessionHeader: header.flatMap(ModelSessionHeader.fresh(name:)))
+        }, apiKey: trimmedKey, typed: typedModel, familyTokens: familyTokens, custom: isCustom)
+    }
+
+    /// What "測試並儲存" saves after the probe: the list it read and what passed.
+    func draft(probe: ModelSetupSave) -> ModelProviderDraft? {
+        guard let address else { return nil }
+        return ModelProviderDraft(name: providerName, baseURL: address, sessionHeader: sessionHeader,
+                                  keyRequired: keyRequired, hasNewKey: !trimmedKey.isEmpty, model: nil, tested: true,
+                                  probe: probe)
     }
 }
 
