@@ -56,6 +56,15 @@ import XCTest
         let traditional = try XCTUnwrap(NSDictionary(contentsOf: Bundle.main.bundleURL
             .appendingPathComponent("zh-Hant.lproj/InfoPlist.strings")))
         XCTAssertEqual(prompts, traditional)
-        XCTAssertEqual(prompts["NSMicrophoneUsageDescription"] as? String, "渥屋助理會在你使用語音輸入或允許網站使用麥克風時使用麥克風。")
+        // Each app packages its own prompts: the App Store app's give an example of their use (2538958b, App
+        // Review 5.1.1(ii)); the Bot app's (Configuration/BotResources) leave out websites, which it never gives
+        // the microphone (97da960a, Q2).
+        let microphone = prompts["NSMicrophoneUsageDescription"] as? String
+        switch try XCTUnwrap(Bundle.main.bundleIdentifier) {
+        case "io.woowtech.assistant":
+            XCTAssertEqual(microphone, "渥屋助理會在你用說的輸入訊息（例如用說的列出要買的東西），或允許網站使用麥克風時使用麥克風。")
+        case "io.woowtech.assistant.bot": XCTAssertEqual(microphone, "渥屋助理會在你用說的輸入訊息時使用麥克風。")
+        case let other: XCTFail("Unknown app \(other)")
+        }
     }
 }
