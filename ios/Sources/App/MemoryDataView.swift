@@ -617,7 +617,7 @@ struct MemoryDataView: View {
                     NavigationLink {
                         WebsiteSignInsView(workspace: workspace, openSite: { url in
                             onOpenBrowser()
-                            workspace.open(url)
+                            workspace.openSignIn(url)
                         })
                     } label: {
                         iconRow(icon: .globe, title: copy.text(.webLogins), value: signInCountText(workspace.signInSites.count))

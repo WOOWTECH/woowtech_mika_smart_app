@@ -1219,6 +1219,19 @@ enum AppText: Equatable {
     case mcpDiagnosticOther
     case mcpDiagnosticOutcomeUnknown
     case mcpResultsTransient
+    case sitesLoginLegend
+    case sitesLoginForAgent
+    case sitesLoginForAgentSub(version: String)
+    case sitesLoginDone
+    case sitesLoggedIn
+    case sitesNotLoggedIn
+    case sitesNone
+    case sitesNoneDetail
+    case sitesChallenged
+    case sitesAgentVisited
+    case sitesChallengedNote
+    case sitesClearSite
+    case sitesCleared(host: String)
 
     var key: String {
         switch self {
@@ -2438,6 +2451,19 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "mcp.diagnostic.other"
         case .mcpDiagnosticOutcomeUnknown: return "mcp.diagnostic.outcomeUnknown"
         case .mcpResultsTransient: return "mcp.results.transient"
+        case .sitesLoginLegend: return "sites.login.legend"
+        case .sitesLoginForAgent: return "sites.login.for.agent"
+        case .sitesLoginForAgentSub: return "sites.login.for.agent.sub"
+        case .sitesLoginDone: return "sites.login.done"
+        case .sitesLoggedIn: return "sites.logged.in"
+        case .sitesNotLoggedIn: return "sites.not.logged.in"
+        case .sitesNone: return "sites.none"
+        case .sitesNoneDetail: return "sites.none.detail"
+        case .sitesChallenged: return "sites.challenged"
+        case .sitesAgentVisited: return "sites.agent.visited"
+        case .sitesChallengedNote: return "sites.challenged.note"
+        case .sitesClearSite: return "sites.clear.site"
+        case .sitesCleared: return "sites.cleared"
         }
     }
 
@@ -2575,6 +2601,8 @@ enum AppText: Equatable {
         case .documentProtectedCells(let count): return [Int64(count)]
         case .mcpDiagnosticHTTP(let code): return [Int64(code)]
         case .mcpDiagnosticRPC(let code): return [Int64(code)]
+        case .sitesLoginForAgentSub(let version): return [version]
+        case .sitesCleared(let host): return [host]
         default: return []
         }
     }
@@ -3798,6 +3826,19 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "MCP 呼叫異常"
         case .mcpDiagnosticOutcomeUnknown: return "是否已套用變更未知。若操作會修改資料，請勿重送；請先以唯讀操作確認。"
         case .mcpResultsTransient: return "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。"
+        case .sitesLoginLegend: return "已登入，渥屋助理辦事時也能直接用"
+        case .sitesLoginForAgent: return "給渥屋助理登入"
+        case .sitesLoginForAgentSub: return " · 用渥屋助理辦事時的%1$@開啟，登入好了渥屋助理也能用"
+        case .sitesLoginDone: return "登入好了"
+        case .sitesLoggedIn: return "已登入，渥屋助理辦事時也能用了。"
+        case .sitesNotLoggedIn: return "頁面上看著還沒登入，登入好了再點「登入好了」。"
+        case .sitesNone: return "還沒有造訪過的網站"
+        case .sitesNoneDetail: return "渥屋助理在網頁上辦過事、或你在這裡登入過之後會列在這裡"
+        case .sitesChallenged: return "碰到過驗證或攔截"
+        case .sitesAgentVisited: return "渥屋助理造訪過這個網站。"
+        case .sitesChallengedNote: return "渥屋助理最近在這個網站上碰到過人機驗證或存取攔截。如果一直這樣，可以清除這個網站的資料（Cookie 與網頁儲存）後重新登入。"
+        case .sitesClearSite: return "清除這個網站的資料"
+        case .sitesCleared: return "已清除 %1$@ 的 Cookie 與網頁儲存，下次用要重新登入。個別資料可能仍在，如需徹底清除請用「全部登出」。"
         }
     }
 }

@@ -2,9 +2,10 @@ import AssistantBrowser
 import SwiftUI
 import WebKit
 
-/// Play's 網站登入 page (WebSitesSection): the sites you signed in to in the
-/// built-in browser, signed-in ones first, each with its state and last visit;
-/// open its sign-in, sign out of one, or sign out of all and clear web data.
+/// Play's 網站登入 page (WebSitesSection): every site the built-in browser knows
+/// (signed in to here, or visited by a web task; b13), signed-in ones first, each
+/// with its state, a recent check or block, and its last visit; open its sign-in,
+/// sign out of one (clear its data after a check or block), or sign out of all.
 /// Memory pushes it, as Android does (`openSite` opens a site in the browser);
 /// the browser can still show it on its own (`openSite` nil), with 完成.
 /// Removing a site's data runs in BrowserWorkspace with its own data store.
@@ -43,8 +44,8 @@ struct WebsiteSignInsView: View {
                     VStack(spacing: 0) {
                         if workspace.signInSites.isEmpty {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(copy.text(.signInsNone)).scaledFont(size: 15.5).foregroundStyle(palette.ink)
-                                Text(copy.text(.signInsNoneDetail)).scaledFont(size: 13).foregroundStyle(palette.hint)
+                                Text(localizer.text(.sitesNone)).scaledFont(size: 15.5).foregroundStyle(palette.ink)
+                                Text(localizer.text(.sitesNoneDetail)).scaledFont(size: 13).foregroundStyle(palette.hint)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 16).padding(.vertical, 12)
@@ -109,19 +110,21 @@ struct WebsiteSignInsView: View {
         #if WOOWTECHBOT
         .botDialog(isPresented: picked != nil, dismiss: { picked = nil }) {
             if let site = picked {
+                let clearing = site.isChallenged()
                 BotDialogSurface {
                     BotDialogTitle(text: site.host)
-                    BotDialogBody(text: copy.text(site.signedIn ? .signInsYouSignedIn : .signInsWasSignedIn))
-                    // Android: 開啟登入 and 登出這個網站 one above the other, then 取消.
+                    BotDialogBody(text: detail(site))
+                    // Android: 開啟登入 and 登出這個網站 (清除這個網站的資料 after a check or block) one above the other, then 取消.
                     VStack(spacing: 8) {
                         BotDialogButton(title: copy.text(.signInsOpenLogin), kind: .confirm, identifier: "signIns.openLogin") {
                             picked = nil
                             openSignIn(site)
                         }
-                        BotDialogButton(title: copy.text(.signInsSignOutSite), kind: .destructive, identifier: "signIns.signOutSite") {
+                        BotDialogButton(title: clearing ? localizer.text(.sitesClearSite) : copy.text(.signInsSignOutSite), kind: .destructive,
+                                        identifier: clearing ? "sites.clearSite" : "signIns.signOutSite") {
                             workspace.signOut(site: site)
                             picked = nil
-                            notice = copy.text(.signInsSignedOut, site.host)
+                            notice = signedOutNotice(site, clearing: clearing)
                         }
                         BotDialogButton(title: copy.text(.cancel), identifier: "signIns.cancel") { picked = nil }
                     }
@@ -164,15 +167,16 @@ struct WebsiteSignInsView: View {
                 openSignIn(site)
             }
             .accessibilityIdentifier("signIns.openLogin")
-            Button(copy.text(.signInsSignOutSite), role: .destructive) {
+            let clearing = site.isChallenged()
+            Button(clearing ? localizer.text(.sitesClearSite) : copy.text(.signInsSignOutSite), role: .destructive) {
                 workspace.signOut(site: site)
-                notice = copy.text(.signInsSignedOut, site.host)
+                notice = signedOutNotice(site, clearing: clearing)
                 picked = nil
             }
-            .accessibilityIdentifier("signIns.signOutSite")
+            .accessibilityIdentifier(clearing ? "sites.clearSite" : "signIns.signOutSite")
             Button(copy.text(.cancel), role: .cancel) { picked = nil }
         } message: { site in
-            Text(copy.text(site.signedIn ? .signInsYouSignedIn : .signInsWasSignedIn))
+            Text(detail(site))
         }
         .alert(copy.text(.signInsAllQuestion), isPresented: $confirmAll) {
             Button(copy.text(.signInsAll), role: .destructive) {
@@ -194,23 +198,38 @@ struct WebsiteSignInsView: View {
         Rectangle().fill(palette.hair).frame(height: 0.5).padding(.leading, 16).accessibilityHidden(true)
     }
 
-    /// Play's row subtitle: 在渥屋助理裡登入過 · 最近造訪 11月14日 (date_pattern_md_compact).
+    /// Play's row subtitle: 在渥屋助理裡登入過 · 碰到過驗證或攔截 · 最近造訪 11月14日 (date_pattern_md_compact),
+    /// each part only when it applies.
     private func subtitle(_ site: BrowserSignInSite) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: copy.language.rawValue)
         formatter.dateFormat = copy.language == .english ? "MMM d" : "M月d日"
-        let state = copy.text(site.signedIn ? .signInsSignedInByYou : .signInsLooksSignedOut)
-        return state + " · " + copy.text(.signInsLastVisit, formatter.string(from: site.lastVisit))
+        var parts: [String] = []
+        if site.signedIn { parts.append(copy.text(.signInsSignedInByYou)) }
+        if site.isChallenged() { parts.append(localizer.text(.sitesChallenged)) }
+        parts.append(copy.text(.signInsLastVisit, formatter.string(from: site.lastVisit)))
+        return parts.joined(separator: " · ")
     }
 
-    /// Play's 開啟登入: open the site in the browser to sign in again.
+    /// Play's dialog text: who signed in or visited, then the note after a check or block.
+    private func detail(_ site: BrowserSignInSite) -> String {
+        let base = site.signedIn ? copy.text(.signInsYouSignedIn) : localizer.text(.sitesAgentVisited)
+        return site.isChallenged() ? base + "\n\n" + localizer.text(.sitesChallengedNote) : base
+    }
+
+    /// Play's web_cleared after a check or block, otherwise web_signed_out.
+    private func signedOutNotice(_ site: BrowserSignInSite, clearing: Bool) -> String {
+        clearing ? localizer.text(.sitesCleared(host: site.host)) : copy.text(.signInsSignedOut, site.host)
+    }
+
+    /// Play's 開啟登入: open the site in the browser to sign in again, for 給渥屋助理登入 (b14).
     private func openSignIn(_ site: BrowserSignInSite) {
         guard let url = URL(string: "https://" + site.host + "/") else { return }
         if let openSite {
             openSite(url)
         } else {
             dismiss()
-            workspace.open(url)
+            workspace.openSignIn(url)
         }
     }
 }

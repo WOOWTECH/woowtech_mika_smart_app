@@ -73,6 +73,9 @@ struct BrowserView: View {
             .mikaReadableColumn(maxWidth: isStartPage ? MikaPageLayout.readableWidth : .infinity)
             .overlay(alignment: .topLeading) { loadObservation }
             if !isStartPage { progressLine }
+            #if WOOWTECHBOT
+            if !isStartPage, workspace.signInBannerHost != nil { BrowserSignInBanner(workspace: workspace) }
+            #endif
             if isStartPage && startQuery.isEmpty {
                 // Android BROWSER_ENGINE_NOTE, centred; the engine itself is chosen under 更多 (Q11).
                 Text(localizer.text(.browserEngineNote(name: workspace.library.searchSettings.selected.name)))
@@ -128,6 +131,9 @@ struct BrowserView: View {
                         onSubmit: submitStartQuery,
                         onOpen: { url in
                             showInvalidStartInput = false; startQuery = ""; workspace.open(url)
+                        },
+                        onOpenSite: { site in
+                            showInvalidStartInput = false; startQuery = ""; workspace.openFrequentSite(site)
                         })
                 }
             }
@@ -135,6 +141,9 @@ struct BrowserView: View {
             if let host = pageAskHost { pageAskBar(host: host) }
             if !isStartPage { pageToolbar }
         }
+        #if WOOWTECHBOT
+        .overlay(alignment: .bottom) { BrowserSiteNoticeToast(workspace: workspace).padding(.bottom, isStartPage ? 24 : 76) }
+        #endif
         .padding(.bottom, bottomPadding)
         .ignoresSafeArea(.container, edges: .bottom)
         .background {

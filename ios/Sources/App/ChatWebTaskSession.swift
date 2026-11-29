@@ -16,6 +16,10 @@ struct ChatWebTaskEnvironment {
     /// Sites the task tab sees the person signed in to go to the browser's
     /// 網站登入 list (BrowserWorkspace), like Play's SiteRegistry.
     var onSignInObserved: ((URL, BrowserSignInState) -> Void)?
+    /// Pages the task loads and the checks or blocks it meets go to the same list
+    /// and to 常用網站 (b13, Play's SiteRegistry.visited and challenged).
+    var onSiteVisited: ((URL, BrowserSiteSource) -> Void)?
+    var onSiteChallenged: ((URL, BrowserSiteChallenge) -> Void)?
     /// Debug fixtures only: no 4–12 s waits between pages of one site.
     var skipsPacing = false
     /// The browser's downloads, for a page the person took over.
@@ -74,6 +78,8 @@ struct ChatWebTaskEnvironment {
         runner.confirm = { [weak self] request in await self?.askConsent(request) ?? false }
         runner.handOver = { [weak self] request in await self?.waitForHandover(request) ?? .noAnswer }
         runner.ask = { [weak self] prompt, options in await self?.waitForAnswer(prompt, options) ?? nil }
+        runner.onVisit = environment.onSiteVisited
+        runner.onChallenge = environment.onSiteChallenged
     }
 
     /// Like Android: the page waits 15 minutes for the user (Takeover.kt).
