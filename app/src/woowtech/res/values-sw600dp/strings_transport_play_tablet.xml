@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WOOWTECH Play edition: the tablet wording of strings_transport_play.xml ("this device", owner 2026-11-28). -->
+<resources>
+    <string name="model_self_hosted_note">127.0.0.1 is this device. For a service on another device, use an HTTPS address.</string>
+</resources>
