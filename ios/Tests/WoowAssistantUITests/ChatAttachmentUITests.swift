@@ -537,7 +537,7 @@ final class ChatAttachmentUITests: XCTestCase {
     }
     private func navigate(_ section: String) {
         navigateMikaSection(section, in: app)
-        XCTAssertTrue(app.staticTexts[section + ".status"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(sectionShownMarker(section, in: app).waitForExistence(timeout: 5))
     }
     private func write(_ text: String, field: XCUIElement, scroll: Bool, verifyEachCharacter: Bool = false) {
         if scroll { revealLearningElement(field, in: app) }

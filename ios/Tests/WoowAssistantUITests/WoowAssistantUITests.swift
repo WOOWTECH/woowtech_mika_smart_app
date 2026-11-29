@@ -1051,76 +1051,54 @@ final class WoowAssistantUITests: XCTestCase {
         assertChatModelConfigured(false, in: relaunched)
     }
 
-    /// Like Android's MCP 伺服器 page: a server is added with a name and an HTTPS
-    /// endpoint, its token is checked and never shown, and both survive a relaunch.
+    /// Like Android's MCP 伺服器 dialog: a server is added with a name and an address, its token is checked and never
+    /// shown, and both survive a relaunch. A refused save keeps the dialog open with its reason on one line.
     func testMCPEndpointValidationAndKeychainPersistenceWithoutNetworking() {
         let app = launchApp()
         openSection("tools", in: app)
+        // Plain HTTP is only for this device or the local network (b16).
         addMCPServer(name: "Test server", endpoint: "http://mcp.example.invalid/private", in: app)
-        revealMCP(app.staticTexts["mcp.error"], in: app)
-        XCTAssertTrue(app.staticTexts["mcp.error"].label.contains("HTTPS"))
-        revealMCP(app.buttons["mcp.add.clearDraft"], in: app, upward: false)
-        app.buttons["mcp.add.clearDraft"].tap()
-        addMCPServer(name: "Test server", endpoint: "https://mcp.example.invalid/fixture-private", in: app, checkKeyboardDone: true)
-        // Saving opens the new server's page; nothing was sent yet.
-        let status = app.staticTexts["mcp.status"]
-        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "端點已儲存，尚未驗證連線"), object: status)
-        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 5), .completed)
-        XCTAssertEqual(app.staticTexts["mcp.serverTitle"].label, "Test server")
-        revealMCP(app.buttons["mcp.clearDraft"], in: app, upward: false)
-        XCTAssertFalse(app.buttons["mcp.clearDraft"].isEnabled)
+        assertMCPFeedback(contains: "HTTP", in: app)
+        dismissMCPDialog(in: app)
+        XCTAssertFalse(app.buttons["mcp.server.0"].exists, "a refused save adds no server")
         // Like the Play build's optional access token: checked, saved, never shown.
-        // It is one of the ways a server signs in (驗證方式), next to OAuth 登入.
-        let auth = app.segmentedControls["mcp.auth"]
-        revealMCP(auth, in: app, upward: false)
-        auth.buttons["固定權杖"].tap()
-        let token = app.secureTextFields["mcp.token"]
-        revealMCP(token, in: app, upward: false)
-        enter("two words", into: token, submit: false)
-        assertKeyboardDoneDismisses("mcp.dismissKeyboard", in: app)
-        revealMCP(app.buttons["mcp.save"], in: app)
-        app.buttons["mcp.save"].tap()
-        revealMCP(app.staticTexts["mcp.error"], in: app)
-        XCTAssertTrue(app.staticTexts["mcp.error"].label.contains("權杖"))
-        XCTAssertFalse(app.staticTexts["mcp.tokenStatus"].exists)
-        revealMCP(app.buttons["mcp.clearDraft"], in: app, upward: false)
-        app.buttons["mcp.clearDraft"].tap()
-        revealMCP(token, in: app, upward: false)
-        enter("fixture.Token-123_abc", into: token)
-        revealMCP(app.buttons["mcp.save"], in: app)
-        app.buttons["mcp.save"].tap()
-        revealMCP(app.staticTexts["mcp.tokenStatus"], in: app, upward: false)
-        XCTAssertTrue(app.staticTexts["mcp.tokenStatus"].exists)
-        XCTAssertEqual(app.staticTexts["mcp.status"].label, "端點已儲存，尚未驗證連線")
+        addMCPServer(name: "Test server", endpoint: "https://mcp.example.invalid/fixture-private", token: "two words", in: app,
+                     checkKeyboardDone: true)
+        assertMCPFeedback(contains: "權杖", in: app)
+        dismissMCPDialog(in: app)
+        XCTAssertFalse(app.buttons["mcp.server.0"].exists, "a refused token adds no server")
+        addMCPServer(name: "Test server", endpoint: "https://mcp.example.invalid/fixture-private", token: "fixture.Token-123_abc", in: app)
+        XCTAssertTrue(mcpDialogField("mcp.dialog.name", in: app).waitForNonExistence(timeout: 10), "儲存 closes the dialog")
+        let status = app.staticTexts["mcp.status"]
+        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "已儲存 1 個伺服器"), object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 5), .completed)
+        XCTAssertTrue(app.buttons["mcp.server.0"].label.contains("Test server"))
         app.terminate()
         let relaunched = launchApp(resetStorage: false)
         openSection("tools", in: relaunched)
         XCTAssertEqual(relaunched.staticTexts["mcp.status"].label, "已儲存 1 個伺服器")
         XCTAssertTrue(relaunched.buttons["mcp.server.0"].label.contains("Test server"))
         openMCPServer(0, in: relaunched)
-        XCTAssertEqual(relaunched.staticTexts["mcp.status"].label, "端點已儲存，尚未驗證連線")
-        revealMCP(relaunched.staticTexts["mcp.tokenStatus"], in: relaunched, upward: false)
-        XCTAssertTrue(relaunched.staticTexts["mcp.tokenStatus"].exists, "The token survives a relaunch")
+        XCTAssertEqual(mcpDialogField("mcp.dialog.url", in: relaunched).value as? String, "https://mcp.example.invalid/fixture-private")
+        XCTAssertEqual(mcpDialogField("mcp.dialog.token", in: relaunched).placeholderValue, "已儲存存取權杖；不顯示內容。",
+                       "The token survives a relaunch")
+        dismissMCPDialog(in: relaunched)
         revealMCP(relaunched.staticTexts["mcp.testIsolation"], in: relaunched, upward: false)
         XCTAssertTrue(relaunched.staticTexts["mcp.testIsolation"].exists)
-        revealMCP(relaunched.buttons["mcp.connect"], in: relaunched)
-        XCTAssertFalse(relaunched.buttons["mcp.connect"].isEnabled)
     }
 
     func testMCPKeychainWriteFailureIsNotReportedAsSaved() {
         let app = launchApp(keychainWriteFails: true)
         openSection("tools", in: app)
         addMCPServer(name: "Test server", endpoint: "https://mcp.example.invalid/fixture-private", in: app)
-        revealMCP(app.staticTexts["mcp.error"], in: app)
-        XCTAssertTrue(app.staticTexts["mcp.error"].label.contains("Keychain"))
-        XCTAssertFalse(app.buttons["mcp.deleteServer"].exists, "a failed save opens no server page")
-        let back = app.buttons["mcp.backToServers"]
-        waitUntilHittable(back); back.tap()
+        assertMCPFeedback(contains: "Keychain", in: app)
+        dismissMCPDialog(in: app)
         XCTAssertEqual(app.staticTexts["mcp.status"].label, "尚未設定 MCP")
         XCTAssertFalse(app.buttons["mcp.server.0"].exists)
     }
 
-    /// Deleting a server removes only its own endpoint and token; the model key stays.
+    /// Deleting a server removes only its own endpoint and token; the model key stays. The dialog's 刪除 deletes at once,
+    /// as Android's (Q6).
     func testMCPRemovalClearsOnlyItsSavedEndpoint() {
         let app = launchApp()
         configure(in: app)
@@ -1128,22 +1106,12 @@ final class WoowAssistantUITests: XCTestCase {
         openSection("tools", in: app)
         addMCPServer(name: "Test server", endpoint: "https://mcp.example.invalid/fixture-private", in: app)
         let status = app.staticTexts["mcp.status"]
-        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "端點已儲存，尚未驗證連線"), object: status)
+        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "已儲存 1 個伺服器"), object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 5), .completed)
-        revealMCP(app.buttons["mcp.deleteServer"], in: app)
-        app.buttons["mcp.deleteServer"].tap()
-        // iOS 26 exposes the confirmation row before its nested action button.
-        // firstMatch can tap the wrapper; use the last exact identifier/label
-        // match (the single action on older iOS), without coordinate taps.
-        let confirmations = app.buttons.matching(identifier: "mcp.confirmDeleteServer")
-            .matching(NSPredicate(format: "label == %@", "刪除"))
-        XCTAssertTrue(confirmations.firstMatch.waitForExistence(timeout: 5))
-        guard let confirm = confirmations.allElementsBoundByIndex.last else {
-            XCTFail("The MCP server deletion confirmation is missing.")
-            return
-        }
-        waitUntilHittable(confirm)
-        confirm.tap()
+        openMCPServer(0, in: app)
+        let delete = app.buttons["mcp.dialog.delete"]
+        revealMCP(delete, in: app)
+        delete.tap()
         let removed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == true AND label == %@", "尚未設定 MCP"),
             object: status
@@ -1157,31 +1125,41 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertEqual(relaunched.staticTexts["mcp.status"].label, "尚未設定 MCP")
     }
 
-    /// The 新增伺服器 form: a name, then the endpoint; saving checks both first.
-    private func addMCPServer(name: String, endpoint: String, in app: XCUIApplication, checkKeyboardDone: Bool = false) {
-        if !app.textFields["mcp.add.name"].exists {
-            let add = app.buttons["mcp.addServer"]
-            revealMCP(add, in: app)
-            add.tap()
-        }
-        let nameField = app.textFields["mcp.add.name"]
+    /// 新增伺服器 opens Android's dialog: 名稱, then 伺服器位址 (plain text, Q25), then an optional access token; 儲存 checks
+    /// them first and closes the dialog only when the server is saved.
+    private func addMCPServer(name: String, endpoint: String, token: String? = nil, in app: XCUIApplication,
+                              checkKeyboardDone: Bool = false) {
+        let add = app.buttons["mcp.addServer"]
+        revealMCP(add, in: app)
+        add.tap()
+        let nameField = mcpDialogField("mcp.dialog.name", in: app)
         XCTAssertTrue(nameField.waitForExistence(timeout: 5))
-        revealMCP(nameField, in: app, upward: false)
-        enter(name, into: nameField, submit: !checkKeyboardDone)
-        if checkKeyboardDone { assertKeyboardDoneDismisses("mcp.dismissKeyboard", in: app) }
-        let endpointField = app.secureTextFields["mcp.add.endpoint"]
-        revealMCP(endpointField, in: app)
-        enter(endpoint, into: endpointField, submit: !checkKeyboardDone)
-        // The field keeps all of it: in CI run 44332295841 iOS covered it with
-        // Automatic Strong Password and only one character stayed.
-        let typed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", String(repeating: "•", count: endpoint.count)),
-            object: endpointField
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 10), .completed, "The endpoint field keeps every typed character")
-        if checkKeyboardDone { assertKeyboardDoneDismisses("mcp.dismissKeyboard", in: app) }
-        revealMCP(app.buttons["mcp.add.save"], in: app)
-        app.buttons["mcp.add.save"].tap()
+        enter(name, into: nameField, submit: false)
+        if checkKeyboardDone { assertKeyboardDoneDismisses("mcp.dialog.done", in: app) }
+        let endpointField = mcpDialogField("mcp.dialog.url", in: app)
+        enter(endpoint, into: endpointField, submit: false)
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", endpoint), object: endpointField)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 10), .completed, "The address field keeps every typed character")
+        if let token {
+            enter(token, into: mcpDialogField("mcp.dialog.token", in: app), submit: false)
+        }
+        assertKeyboardDoneDismisses("mcp.dialog.done", in: app)
+        let save = app.buttons["mcp.dialog.save"]
+        waitUntilHittable(save)
+        save.tap()
+    }
+
+    private func assertMCPFeedback(contains text: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let feedback = app.staticTexts["mcp.dialog.feedback"]
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: feedback)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 5), .completed,
+                       "The dialog should say \(text); it says \(feedback.exists ? feedback.label : "nothing")", file: file, line: line)
+    }
+
+    /// A tap on the dimmed screen around a woowtechbot dialog closes it without saving.
+    private func dismissMCPDialog(in app: XCUIApplication) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
+        XCTAssertTrue(mcpDialogField("mcp.dialog.name", in: app).waitForNonExistence(timeout: 5), "the dialog closes")
     }
 
     private func revealMCP(_ element: XCUIElement, in app: XCUIApplication, upward: Bool = true) {
@@ -1387,7 +1365,7 @@ final class WoowAssistantUITests: XCTestCase {
 
     private func openSection(_ section: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         navigateMikaSection(section, in: app, file: file, line: line)
-        XCTAssertTrue(app.staticTexts["\(section).status"].waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertTrue(sectionShownMarker(section, in: app).waitForExistence(timeout: 5), file: file, line: line)
         if capturedSections.insert(section).inserted { attachScreenshot("section-\(section)", in: app) }
     }
 

@@ -546,7 +546,7 @@ final class LiveModelUITests: XCTestCase {
 
     private func navigate(to section: String, in app: XCUIApplication) {
         navigateMikaSection(section, in: app)
-        XCTAssertTrue(app.staticTexts["\(section).status"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sectionShownMarker(section, in: app).waitForExistence(timeout: 5))
     }
 
     private func assertReply(_ expected: String, messageIndex: Int, in app: XCUIApplication) {

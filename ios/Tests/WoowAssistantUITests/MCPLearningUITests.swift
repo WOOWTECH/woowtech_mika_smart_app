@@ -108,16 +108,15 @@ final class MCPLearningUITests: XCTestCase {
         assertChatModelConfigured(true, in: app)
     }
 
-    /// Like Android there is no per-chat switch: the saved server is used in every chat.
+    /// Like Android there is no per-chat switch: the saved server is used in every chat. The dialog's 儲存並測試 reads its
+    /// tools; every tool starts allowed (an empty 允許的工具).
     private func connectFixture() {
         navigate("tools")
         openMCPServer(0, in: app)
-        tap("mcp.connect", scroll: true)
-        assertLabel(app.staticTexts["mcp.status"].firstMatch, "已連線，目錄擷取完成")
+        testMCPServerInDialog(in: app)
+        XCTAssertEqual(mcpDialogField("mcp.dialog.allowlist", in: app).value as? String ?? "", "")
+        saveMCPDialog(in: app)
         XCTAssertFalse(app.staticTexts["mcp.error"].firstMatch.exists)
-        let enabled = app.switches["mcp.enable.fixture_echo"].firstMatch
-        revealLearningElement(enabled, in: app)
-        setSwitch(enabled, on: true)
         navigate("chat")
         XCTAssertFalse(app.switches["chat.useMCP"].firstMatch.exists)
         // The composer is ready again before the prompt is typed.
@@ -197,18 +196,7 @@ final class MCPLearningUITests: XCTestCase {
 
     private func navigate(_ section: String) {
         navigateMikaSection(section, in: app)
-        XCTAssertTrue(app.staticTexts["\(section).status"].firstMatch.waitForExistence(timeout: 5))
-    }
-
-    private func setSwitch(_ toggle: XCUIElement, on: Bool) {
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        let wanted = on ? "1" : "0"
-        if toggle.value as? String != wanted {
-            let nested = toggle.switches.firstMatch
-            let target = nested.exists ? nested : toggle
-            ready(target); target.tap()
-        }
-        assertValue(toggle, wanted)
+        XCTAssertTrue(sectionShownMarker(section, in: app).waitForExistence(timeout: 5))
     }
 
     private func writeASCII(_ text: String, into field: XCUIElement) {

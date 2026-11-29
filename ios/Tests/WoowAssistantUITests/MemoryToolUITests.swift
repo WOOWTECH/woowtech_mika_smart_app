@@ -249,7 +249,7 @@ final class MemoryToolUITests: XCTestCase {
 
     private func navigate(_ section: String) {
         navigateMikaSection(section, in: app)
-        XCTAssertTrue(app.staticTexts["\(section).status"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(sectionShownMarker(section, in: app).waitForExistence(timeout: 5))
     }
 
     private func writeASCII(_ text: String, into field: XCUIElement, chunkSize: Int = 16, scroll: Bool = true) {

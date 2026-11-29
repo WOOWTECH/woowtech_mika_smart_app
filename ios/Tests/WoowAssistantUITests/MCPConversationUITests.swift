@@ -18,15 +18,14 @@ final class MCPConversationUITests: XCTestCase {
     }
 
     /// Like Android there is no switch in the chat: the saved server is used
-    /// in every chat. The page's own test shows its tools first.
+    /// in every chat. The dialog's 儲存並測試 reads its tools first; every tool
+    /// starts allowed (an empty 允許的工具).
     private func connectFixture() {
         navigateMikaSection("tools", in: app)
         openMCPServer(0, in: app)
-        tap("mcp.connect")
-        waitForStatus("已連線，目錄擷取完成")
-        let enabled = app.switches["mcp.enable.fixture_echo"]
-        revealLearningElement(enabled, in: app)
-        setSwitch(enabled, on: true)
+        testMCPServerInDialog(in: app)
+        XCTAssertEqual(mcpDialogField("mcp.dialog.allowlist", in: app).value as? String ?? "", "")
+        saveMCPDialog(in: app)
         navigateMikaSection("chat", in: app)
         XCTAssertTrue(chatDraftControl(in: app).waitForExistence(timeout: 5))
         XCTAssertFalse(app.switches["chat.useMCP"].exists, "There is no per-chat MCP switch")
@@ -138,13 +137,13 @@ final class MCPConversationUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["mcp.result.0"].label.contains("FIXTURE_RESOURCE_OK"))
     }
 
-    /// The tool selection is the limit: a tool that is not selected never runs.
+    /// The tool selection is the limit: a tool that is not allowed never runs.
+    /// 允許的工具 naming only another tool leaves fixture_echo out (Android's allowlist).
     func testUnselectedToolNeverRunsAndTheTurnIsNotDone() {
         navigateMikaSection("tools", in: app)
         openMCPServer(0, in: app)
-        let enabled = app.switches["mcp.enable.fixture_echo"]
-        revealLearningElement(enabled, in: app)
-        setSwitch(enabled, on: false)
+        setMCPAllowlist("fixture_other", in: app)
+        saveMCPDialog(in: app)
         navigateMikaSection("chat", in: app)
         // The offered resource keeps MCP in this chat; the model still asks for fixture_echo.
         let prompt = "[fixture:mcp] hello"
@@ -158,8 +157,8 @@ final class MCPConversationUITests: XCTestCase {
         XCTAssertFalse(app.buttons["chat.mcpResults"].exists)
         navigateMikaSection("tools", in: app)
         openMCPServer(0, in: app)
-        revealLearningElement(enabled, in: app)
-        setSwitch(enabled, on: true)
+        setMCPAllowlist("", in: app)
+        saveMCPDialog(in: app)
         navigateMikaSection("chat", in: app)
         send(prompt)
         // Same actor connection: count 1 proves the unselected call never ran.
@@ -193,11 +192,11 @@ final class MCPConversationUITests: XCTestCase {
         XCTAssertEqual(stopped.label, "已停止。")
         XCTAssertNotEqual(chatDraftControl(in: app).value as? String, prompt)
         navigateMikaSection("tools", in: app)
+        waitForMCPServerRow(0, contains: "可用", in: app)
         openMCPServer(0, in: app)
-        waitForStatus("已連線，目錄擷取完成")
-        let enabled = app.switches["mcp.enable.fixture_echo"]
-        revealLearningElement(enabled, in: app)
-        XCTAssertEqual(enabled.value as? String, "1", "The tool choice survives the background")
+        XCTAssertEqual(mcpDialogField("mcp.dialog.allowlist", in: app).value as? String ?? "", "",
+                       "The tool choice survives the background")
+        saveMCPDialog(in: app)
         navigateMikaSection("chat", in: app)
         send(prompt)
         navigateMikaSection("memory", in: app)
@@ -266,20 +265,11 @@ final class MCPConversationUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["mcp.result.1.server"].label, "Fixture B")
         app.buttons["mcp.results.close"].tap()
         // Delete the server that is down: the others keep their settings.
+        // The dialog's 刪除 deletes at once, as Android's (Q6).
         navigateMikaSection("tools", in: app)
         openMCPServer(2, in: app)
-        tap("mcp.deleteServer")
-        // iOS 26 exposes the confirmation row before its nested action button
-        // (run 44308580227: two matches); tap the last exact identifier/label match.
-        let confirmations = app.buttons.matching(identifier: "mcp.confirmDeleteServer")
-            .matching(NSPredicate(format: "label == %@", "刪除"))
-        XCTAssertTrue(confirmations.firstMatch.waitForExistence(timeout: 5))
-        guard let confirm = confirmations.allElementsBoundByIndex.last else {
-            XCTFail("The MCP server deletion confirmation is missing."); return
-        }
-        let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: confirm)
-        XCTAssertEqual(XCTWaiter.wait(for: [hittable], timeout: 5), .completed)
-        confirm.tap()
+        tap("mcp.dialog.delete")
+        XCTAssertTrue(mcpDialogField("mcp.dialog.name", in: app).waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.buttons["mcp.server.1"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["mcp.server.2"].exists)
         XCTAssertEqual(app.staticTexts["mcp.status"].label, "已儲存 2 個伺服器")
@@ -324,16 +314,13 @@ final class MCPConversationUITests: XCTestCase {
         navigateMikaSection("tools", in: app)
         XCTAssertEqual(app.staticTexts["mcp.status"].label, "已儲存 1 個伺服器")
         XCTAssertTrue(app.buttons["mcp.server.0"].label.contains("MCP 伺服器"), app.buttons["mcp.server.0"].label)
+        // The woowtechbot dialog shows the moved endpoint in plain text (Q25) and says a token is saved without showing it.
         openMCPServer(0, in: app)
-        XCTAssertEqual(app.staticTexts["mcp.endpointStatus"].label, "端點已安全儲存；不顯示網址。")
-        let token = app.staticTexts["mcp.tokenStatus"]
-        revealLearningElement(token, in: app)
-        XCTAssertTrue(token.exists, "the access token moved with the server")
-        tap("mcp.connect")
-        waitForStatus("已連線，目錄擷取完成")
-        let enabled = app.switches["mcp.enable.fixture_echo"]
-        revealLearningElement(enabled, in: app)
-        XCTAssertEqual(enabled.value as? String, "0", "the earlier choice (every tool off) is kept")
+        XCTAssertFalse((mcpDialogField("mcp.dialog.url", in: app).value as? String ?? "").isEmpty, "the endpoint moved with the server")
+        XCTAssertEqual(mcpDialogField("mcp.dialog.token", in: app).placeholderValue, "已儲存存取權杖；不顯示內容。",
+                       "the access token moved with the server")
+        testMCPServerInDialog(in: app)
+        saveMCPDialog(in: app)
     }
 
     private func send(_ text: String) {
@@ -361,11 +348,6 @@ final class MCPConversationUITests: XCTestCase {
         let button = app.buttons[id]
         revealLearningElement(button, in: app)
         button.tap()
-    }
-    private func waitForStatus(_ text: String) {
-        let expected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", text),
-                                               object: app.staticTexts["mcp.status"])
-        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 10), .completed)
     }
     /// MCP tools start allowed, like the Play build, so only tap when the value differs.
     private func setSwitch(_ toggle: XCUIElement, on: Bool) {
