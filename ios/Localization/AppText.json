@@ -6901,8 +6901,8 @@
       "key": "chat.voiceUnavailable",
       "parameters": [],
       "translations": {
-        "zh-Hant": "目前無法使用裝置上語音辨識，請使用鍵盤；服務商語音轉文字尚未支援。",
-        "en": "On-device speech recognition is unavailable. Use the keyboard; provider transcription is not yet supported."
+        "zh-Hant": "目前無法使用語音輸入，請使用鍵盤；也可以到「設定 › 模型 › 語音轉文字」換一個。",
+        "en": "Voice input is unavailable right now. Use the keyboard, or pick another option in Settings › Models › Speech to text."
       }
     },
     {
@@ -11778,6 +11778,101 @@
       "translations": {
         "zh-Hant": "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。",
         "en": "These records cover this submission only. They reset on the next submission and are not saved with the conversation."
+      }
+    },
+    {
+      "case": "voiceChoiceHintProvider",
+      "key": "voice.choice.hintProvider",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "可使用裝置自帶識別，或說完再轉的服務商模型；線上服務使用你的服務商額度。",
+        "en": "Choose the device’s built-in recognition or a provider model that transcribes after you finish. Online services use your provider quota."
+      }
+    },
+    {
+      "case": "voiceChoiceFooter",
+      "key": "voice.choice.footer",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "只列像語音模型的；列表裡沒有的可以手填模型名稱，選的時候先試轉一小段。",
+        "en": "Only models that look like speech models are listed. If yours is missing, type its name; a short clip is transcribed as a test when you pick it."
+      }
+    },
+    {
+      "case": "voiceChoiceTagSpeech",
+      "key": "voice.choice.tagSpeech",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "語音",
+        "en": "Speech"
+      }
+    },
+    {
+      "case": "voiceChoicePickFailed",
+      "key": "voice.choice.pickFailed",
+      "parameters": [
+        {
+          "name": "reason",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "這個模型沒能轉寫：%1$@",
+        "en": "That model couldn’t transcribe: %1$@"
+      }
+    },
+    {
+      "case": "voiceChoicePickTimeout",
+      "key": "voice.choice.pickTimeout",
+      "parameters": [
+        {
+          "name": "model",
+          "type": "String"
+        },
+        {
+          "name": "seconds",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$@ 試轉一小段，%2$lld 秒沒有回應",
+        "en": "%1$@ didn’t answer a test clip within %2$lld seconds"
+      }
+    },
+    {
+      "case": "voiceConsentLead",
+      "key": "voice.consent.lead",
+      "parameters": [
+        {
+          "name": "provider",
+          "type": "String"
+        },
+        {
+          "name": "host",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$@（%2$@）會收到下面這些內容，好讓它的模型轉成文字：",
+        "en": "%1$@ (%2$@) will receive the following so its model can turn it into text:"
+      }
+    },
+    {
+      "case": "voiceConsentItemRecording",
+      "key": "voice.consent.item.recording",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "按住說話時的錄音：放開後整段送去轉成文字",
+        "en": "Your recording while you hold to talk, sent in one piece after you let go to be turned into text"
+      }
+    },
+    {
+      "case": "voiceConsentDecline",
+      "key": "voice.consent.decline",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "不同意的話，什麼都不會傳出去，語音轉文字維持不變。",
+        "en": "If you don’t agree, nothing is sent and speech to text stays as it is."
       }
     }
   ]

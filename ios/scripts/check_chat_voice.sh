@@ -12,7 +12,7 @@ build_and_run() {
     -I "$build" -L "$build" -lAssistantModels -Xlinker -rpath -Xlinker "$build" \
     "$root/Sources/App/VoiceInputStateMachine.swift" "$root/Sources/App/ChatVoiceController.swift" \
     "$root/Sources/App/VoiceChoiceStore.swift" "$root/Sources/App/VoicePreferences.swift" \
-    "$root/Sources/App/ChatVoicePreferenceBinding.swift" \
+    "$root/Sources/App/ChatVoicePreferenceBinding.swift" "$root/Sources/App/AppEditionFeatures.swift" \
     "$root/Tests/VoiceInputStandalone/ChatVoiceChecks.swift" -o "$build/checks"
   "$build/checks"
 }

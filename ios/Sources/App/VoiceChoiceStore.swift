@@ -8,22 +8,31 @@ import Foundation
 
 /// The choices that are actually available on iOS today. Unknown stored values
 /// fail closed; they must never silently become a provider or Apple recognition.
-enum VoiceChoice: String {
+enum VoiceChoice: Equatable {
     case automatic, system, off, unavailable
+    /// A provider's speech model (b12): the provider's id and the model. Only
+    /// while provider speech is on for this edition; otherwise unavailable.
+    case provider(UUID, String)
     var allowsDeviceRecognition: Bool { self == .automatic || self == .system }
+    /// What the composer records for: the device's recognizer or the provider route.
+    var acceptsVoice: Bool {
+        if case .provider = self { return true }
+        return allowsDeviceRecognition
+    }
 }
 
 struct VoiceChoiceStore {
     static let key = "speech.choice.v1"
     static let productionSuite = "io.woowtech.assistant.voice-choice.v1"
     private let defaults: UserDefaults
-    init(defaults: UserDefaults) { self.defaults = defaults }
+    private let providerSpeech: Bool
+    init(defaults: UserDefaults, providerSpeech: Bool) { self.defaults = defaults; self.providerSpeech = providerSpeech }
     var routingDefaults: UserDefaults { defaults }
 
     struct Snapshot {
         let choice: VoiceChoice
         let revision: String
-        var authorization: String? { choice.allowsDeviceRecognition ? revision : nil }
+        var authorization: String? { choice.acceptsVoice ? revision : nil }
     }
     func snapshot() -> Snapshot {
         guard let value = try? SpeechChoiceStore(defaults: defaults, key: Self.key).snapshot() else {
@@ -34,7 +43,9 @@ struct VoiceChoiceStore {
         case .automatic: choice = .automatic
         case .system: choice = .system
         case .off: choice = .off
-        case .provider: choice = .unavailable
+        case .provider(let selection):
+            if providerSpeech, let id = UUID(uuidString: selection.providerID) { choice = .provider(id, selection.model) }
+            else { choice = .unavailable }
         }
         return Snapshot(choice: choice, revision: value.revision)
     }
@@ -77,6 +88,6 @@ struct VoiceChoiceStore {
             defaults.removePersistentDomain(forName: suite)
         }
         #endif
-        return VoiceChoiceStore(defaults: defaults)
+        return VoiceChoiceStore(defaults: defaults, providerSpeech: AppEditionFeatures.providerSpeech)
     }
 }

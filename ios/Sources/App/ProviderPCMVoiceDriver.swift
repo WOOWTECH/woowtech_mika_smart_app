@@ -15,13 +15,15 @@ protocol ProviderPCMSource: AnyObject {
     func stop()
 }
 
-/// Deliberately unconnected to settings, the composer, and real transport.
-/// A host must supply one shared voice coordinator and cancel on scene/settings
-/// changes. `mayFinish` checks the live authorization through the finishing
+/// The provider route's recorder: the whole clip goes to the provider after the
+/// release (Android ProviderSpeech, no live partials). A host must supply one
+/// shared voice coordinator and cancel on scene/settings changes. `mayFinish` checks the live authorization through the finishing
 /// phase, independently of the state machine's listening-only mayContinue.
 @MainActor
 final class ProviderPCMVoiceDriver: VoiceInputDriver {
     typealias Transcribe = @MainActor (_ id: UUID, _ samples: [Int16]) async throws -> String
+    /// Android ProviderSpeech.TRANSCRIBE_TIMEOUT_MS: the wait after the release.
+    static let transcribeSeconds: UInt64 = 30
     private enum Phase { case permission, recording, finishing }
     private let source: any ProviderPCMSource
     private let lease: VoiceAudioLeaseSlot
@@ -104,7 +106,7 @@ final class ProviderPCMVoiceDriver: VoiceInputDriver {
         guard let captured else { fail(.audio, id: id); return }
         guard authorizedToFinish(id) else { return }
         guard captured.count >= 8_000 else { deliver(.final(""), id: id); return }
-        setDeadline(id: id, seconds: 30)
+        setDeadline(id: id, seconds: Self.transcribeSeconds)
         let run = transcribe
         work = Task { [weak self] in
             do {

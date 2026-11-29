@@ -1,16 +1,19 @@
 import AssistantModels
 import Foundation
 
-/// Candidate wiring: the chat host uses system/off, while public settings do
-/// not expose provider selection. A host must invalidate on lifecycle changes.
+/// The composer's voice route (Android SpeechResolver): the device's
+/// recognizer, off, or a provider's speech model picked on the speech page.
+/// A provider choice counts only while provider speech is on for this edition
+/// (AppEditionFeatures.providerSpeech). A host must invalidate on lifecycle changes.
 @MainActor
 final class CandidateSpeechRouter: VoiceInputDriver {
-    enum Choice: Equatable { case system, off, unavailable, provider(model: String, method: SpeechProviderMethod) }
-    enum SelectionError: Error { case busy, superseded }
+    enum Choice: Equatable { case system, off, unavailable, provider(SpeechProviderSelection) }
+    enum SelectionError: Error { case busy, superseded, unavailable }
     typealias ProviderFactory = (@escaping () -> Bool, @escaping (UUID) -> Void,
                                  @escaping ProviderPCMVoiceDriver.Transcribe) -> any VoiceInputDriver
     private let flow: ConfiguredProviderSpeech
     private let store: SpeechChoiceStore
+    private let providerSpeech: Bool
     private let systemFactory: () -> any VoiceInputDriver
     private let providerFactory: ProviderFactory
     private(set) var choice: Choice
@@ -20,16 +23,23 @@ final class CandidateSpeechRouter: VoiceInputDriver {
     private var selectionGeneration = UUID()
     private var probing = false
 
-    init(flow: ConfiguredProviderSpeech, store: SpeechChoiceStore, systemFactory: @escaping () -> any VoiceInputDriver,
-         providerFactory: @escaping ProviderFactory) {
-        self.flow = flow; self.store = store; self.systemFactory = systemFactory; self.providerFactory = providerFactory
+    init(flow: ConfiguredProviderSpeech, store: SpeechChoiceStore, providerSpeech: Bool,
+         systemFactory: @escaping () -> any VoiceInputDriver, providerFactory: @escaping ProviderFactory) {
+        self.flow = flow; self.store = store; self.providerSpeech = providerSpeech
+        self.systemFactory = systemFactory; self.providerFactory = providerFactory
+        choice = Self.choice(in: store, providerSpeech: providerSpeech)
+    }
+
+    /// A stored provider choice is used as it is, without another trial; with
+    /// provider speech off it fails closed, never becoming the device's recognizer.
+    private static func choice(in store: SpeechChoiceStore, providerSpeech: Bool) -> Choice {
         do {
             switch try store.load() {
-            case .automatic, .system: choice = .system
-            case .off: choice = .off
-            case .provider(let selection): choice = .provider(model: selection.model, method: selection.method)
+            case .automatic, .system: return .system
+            case .off: return .off
+            case .provider(let selection): return providerSpeech ? .provider(selection) : .unavailable
             }
-        } catch { choice = .unavailable }
+        } catch { return .unavailable }
     }
 
     func selectSystem() throws { try replaceChoice(.system, saved: .system) }
@@ -41,9 +51,11 @@ final class CandidateSpeechRouter: VoiceInputDriver {
         choice = newChoice
     }
 
-    /// User initiates a one-second silent probe; failure retains the old choice.
-    /// The explicit address is required to review a previously saved URL.
-    func selectProvider(rawBaseURL: String, kind: SpeechProviderKind, model: String) async throws {
+    /// Android pickSpeechModel: the user picked this model of this provider. A
+    /// one-second silent trial, 20 seconds at most, finds its request form; only
+    /// then is the choice saved. A failure retains the old choice.
+    func selectProvider(providerID: UUID, model: String) async throws {
+        guard providerSpeech else { throw SelectionError.unavailable }
         guard !probing else { throw SelectionError.busy }
         cancelActive()
         let generation = UUID(); selectionGeneration = generation; probing = true
@@ -53,15 +65,16 @@ final class CandidateSpeechRouter: VoiceInputDriver {
         let gate: ConfiguredProviderSpeech.DispatchGate = { dispatch in
             try store.withUnchanged(snapshot) { try dispatch() }
         }
-        let method = try await flow.probe(rawBaseURL: rawBaseURL, kind: kind, model: model, dispatchGate: gate)
+        let method = try await flow.probe(providerID: providerID, model: model, dispatchGate: gate)
         guard selectionGeneration == generation else { throw SelectionError.superseded }
+        let selection: SpeechProviderSelection
         do {
-            let selection = try SpeechProviderSelection(providerID: "configured-model", model: model, method: method)
+            selection = try SpeechProviderSelection(providerID: providerID.uuidString, model: model, method: method)
             try store.save(.provider(selection), ifUnchanged: snapshot)
         } catch {
             flow.invalidate(); choice = .unavailable; throw error
         }
-        choice = .provider(model: model, method: method)
+        choice = .provider(selection)
     }
 
     /// Host calls this on a model/credential edit or a non-active scene.
@@ -72,16 +85,9 @@ final class CandidateSpeechRouter: VoiceInputDriver {
     }
 
     /// Re-read the shared settings after the active gesture has been canceled.
-    /// A restored provider remains unavailable until a fresh explicit probe.
     func reloadChoice() {
         invalidate()
-        do {
-            switch try store.load() {
-            case .automatic, .system: choice = .system
-            case .off: choice = .off
-            case .provider(let selection): choice = .provider(model: selection.model, method: selection.method)
-            }
-        } catch { choice = .unavailable }
+        choice = Self.choice(in: store, providerSpeech: providerSpeech)
     }
 
     func start(id: UUID, mayContinue: @escaping () -> Bool, emit: @escaping (UUID, VoiceInputEvent) -> Void) {
@@ -100,16 +106,17 @@ final class CandidateSpeechRouter: VoiceInputDriver {
             }
             choiceIsCurrent = { (try? store.snapshot()) == snapshot }
             driver = systemFactory()
-        case .provider(let model, let method):
+        case .provider(let selection):
             let store = self.store
-            guard let snapshot = try? store.snapshot(),
-                  let selection = try? SpeechProviderSelection(providerID: "configured-model", model: model, method: method),
-                  snapshot.choice == .provider(selection) else { emit(id, .failed(.unavailable)); return }
+            guard let snapshot = try? store.snapshot(), snapshot.choice == .provider(selection) else {
+                emit(id, .failed(.unavailable)); return
+            }
             choiceIsCurrent = { (try? store.snapshot()) == snapshot }
             let gate: ConfiguredProviderSpeech.DispatchGate = { dispatch in
                 try store.withUnchanged(snapshot) { try dispatch() }
             }
-            guard let token = try? flow.beginRecording() else { emit(id, .failed(.unavailable)); return }
+            // A provider that is gone, or no longer one that transcribes, is unavailable.
+            guard let token = try? flow.beginRecording(selection) else { emit(id, .failed(.unavailable)); return }
             providerToken = token
             let flow = self.flow
             driver = providerFactory({ [weak self] in

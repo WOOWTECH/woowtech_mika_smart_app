@@ -130,8 +130,8 @@ final class DelayedPermissionVoiceDriver: VoiceInputDriver {
         let suite = "woow-voice-choice-test-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let store = VoiceChoiceStore(defaults: defaults)
-        let secondStore = VoiceChoiceStore(defaults: UserDefaults(suiteName: suite)!)
+        let store = VoiceChoiceStore(defaults: defaults, providerSpeech: true)
+        let secondStore = VoiceChoiceStore(defaults: UserDefaults(suiteName: suite)!, providerSpeech: true)
         let preferences = VoicePreferences(store: store)
         check(preferences.choice == .automatic && preferences.authorization != nil, "unset preference preserves existing on-device behavior")
         let gatedDriver = ChatFakeDriver()
@@ -198,7 +198,7 @@ final class DelayedPermissionVoiceDriver: VoiceInputDriver {
         #endif
         // Production state machine + the real preference binding; the fake
         // driver deliberately retains pending permission callbacks after cancel.
-        let delayedStore = VoiceChoiceStore(defaults: defaults)
+        let delayedStore = VoiceChoiceStore(defaults: defaults, providerSpeech: true)
         delayedStore.select(.system)
         let delayedPreferences = VoicePreferences(store: delayedStore)
         let delayed = DelayedPermissionVoiceDriver()
@@ -285,7 +285,7 @@ final class DelayedPermissionVoiceDriver: VoiceInputDriver {
         try! SpeechChoiceStore(defaults: defaults, key: VoiceChoiceStore.key).save(.provider(provider))
         delayedPreferences.refresh()
         check(delayedPreferences.choice == .unavailable && delayedPreferences.authorization == nil,
-              "stored provider choice cannot expose unverified recording in product")
+              "a provider choice bound to no saved provider cannot expose recording")
         let priorEngineStarts = delayed.engineStarts.count
         guarded.begin(gestureStartedAt: time - 1)
         check(delayed.engineStarts.count == priorEngineStarts && guarded.state == .idle,
@@ -295,6 +295,16 @@ final class DelayedPermissionVoiceDriver: VoiceInputDriver {
               "failed settings selection is visible and remains fail closed")
         delayedPreferences.select(.system)
         check(!delayedPreferences.saveFailed, "successful settings selection clears save failure")
+        // A provider bound by its id (b12) records through the provider route
+        // while provider speech is on for this edition, and never while it is off.
+        let bound = try! SpeechProviderSelection(providerID: UUID().uuidString, model: "whisper-1", method: .audioTranscriptions)
+        try! SpeechChoiceStore(defaults: defaults, key: VoiceChoiceStore.key).save(.provider(bound))
+        delayedPreferences.refresh()
+        check(delayedPreferences.choice.acceptsVoice && !delayedPreferences.choice.allowsDeviceRecognition
+              && delayedPreferences.authorization != nil, "a bound provider choice opens the composer's microphone")
+        let editionOff = VoiceChoiceStore(defaults: defaults, providerSpeech: false).snapshot()
+        check(editionOff.choice == .unavailable && editionOff.authorization == nil, "with provider speech off it fails closed")
+        delayedPreferences.select(.system)
         var modelRevision = "first"
         let modelDriver = DelayedPermissionVoiceDriver()
         let modelGuarded = ChatVoiceController(driver: modelDriver, now: { time }, conversation: { conversation },

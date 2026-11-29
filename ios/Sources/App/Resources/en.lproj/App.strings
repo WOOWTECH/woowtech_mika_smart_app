@@ -711,7 +711,7 @@
 "chat.voiceMicrophoneDenied" = "Microphone access is off. Enable it in Settings and try again.";
 "chat.voiceSpeechDenied" = "Speech recognition access is off. Enable it in Settings and try again.";
 "chat.voiceSpeechRestricted" = "Speech recognition is restricted on this device. Check device restrictions.";
-"chat.voiceUnavailable" = "On-device speech recognition is unavailable. Use the keyboard; provider transcription is not yet supported.";
+"chat.voiceUnavailable" = "Voice input is unavailable right now. Use the keyboard, or pick another option in Settings › Models › Speech to text.";
 "chat.voiceAudioError" = "Audio is unavailable or was interrupted. Check your microphone and audio route, then try again.";
 "chat.skill.find" = "Look up skills";
 "chat.skill.read" = "Read skill";
@@ -1200,3 +1200,11 @@
 "mcp.diagnostic.other" = "MCP call error";
 "mcp.diagnostic.outcomeUnknown" = "Whether changes were applied is unknown. Do not resend an operation that changes data; check with a read-only operation first.";
 "mcp.results.transient" = "These records cover this submission only. They reset on the next submission and are not saved with the conversation.";
+"voice.choice.hintProvider" = "Choose the device’s built-in recognition or a provider model that transcribes after you finish. Online services use your provider quota.";
+"voice.choice.footer" = "Only models that look like speech models are listed. If yours is missing, type its name; a short clip is transcribed as a test when you pick it.";
+"voice.choice.tagSpeech" = "Speech";
+"voice.choice.pickFailed" = "That model couldn’t transcribe: %1$@";
+"voice.choice.pickTimeout" = "%1$@ didn’t answer a test clip within %2$lld seconds";
+"voice.consent.lead" = "%1$@ (%2$@) will receive the following so its model can turn it into text:";
+"voice.consent.item.recording" = "Your recording while you hold to talk, sent in one piece after you let go to be turned into text";
+"voice.consent.decline" = "If you don’t agree, nothing is sent and speech to text stays as it is.";

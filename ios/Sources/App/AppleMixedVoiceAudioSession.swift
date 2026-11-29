@@ -47,8 +47,7 @@ enum AppleMixedVoiceRuntime {
     static func makeDriver() -> AppleVoiceInputDriver {
         AppleVoiceInputDriver(audioCoordinator: coordinator)
     }
-    // Not exposed by settings or the composer yet. Both voice drivers must use
-    // this same coordinator when the provider path is eventually connected.
+    // The provider route of 語音轉文字 (b12); both voice drivers use this same coordinator.
     static func makeProviderPCMDriver(mayFinish: @escaping () -> Bool,
                                       onEnd: @escaping (UUID) -> Void,
                                       transcribe: @escaping ProviderPCMVoiceDriver.Transcribe) -> ProviderPCMVoiceDriver {
