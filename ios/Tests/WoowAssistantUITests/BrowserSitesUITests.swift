@@ -55,13 +55,14 @@ final class BrowserSitesUITests: XCTestCase {
         XCTAssertTrue(app.webViews.staticTexts["SITES_SIGN_IN"].waitForExistence(timeout: 75))
         let banner = app.descendants(matching: .any)["sites.banner"]
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["給渥屋助理登入 · 用渥屋助理辦事時的手機版開啟，登入好了渥屋助理也能用"].exists)
+        let bannerText = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@",
+                                                                "給渥屋助理登入", "用渥屋助理辦事時的手機版開啟")).firstMatch
+        XCTAssertTrue(bannerText.exists, "Android's banner text, with the version web tasks use on an iPhone")
         let done = app.buttons["sites.banner.done"]
         XCTAssertEqual(done.label, "登入好了")
         done.tap()
         let notice = app.staticTexts["sites.notice"]
-        XCTAssertTrue(notice.waitForExistence(timeout: 5))
-        XCTAssertEqual(notice.label, "頁面上看著還沒登入，登入好了再點「登入好了」。")
+        waitForLabel(notice, "頁面上看著還沒登入，登入好了再點「登入好了」。")
         XCTAssertTrue(banner.exists, "The page still shows 登入, so the banner stays")
         XCTAssertTrue(app.buttons["browser.addressPill"].exists)
 
@@ -69,8 +70,7 @@ final class BrowserSitesUITests: XCTestCase {
         XCTAssertTrue(app.webViews.buttons["登出"].waitForExistence(timeout: 10))
         done.tap()
         XCTAssertTrue(app.descendants(matching: .any)["browser.start"].waitForExistence(timeout: 15), "Back to the start page")
-        XCTAssertTrue(notice.waitForExistence(timeout: 5))
-        XCTAssertEqual(notice.label, "已登入，渥屋助理辦事時也能用了。")
+        waitForLabel(notice, "已登入，渥屋助理辦事時也能用了。")
         let signedBookmark = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "browser.favorite.open.")).firstMatch
         XCTAssertEqual(signedBookmark.value as? String, legend, "The site is signed in now")
 
@@ -92,10 +92,10 @@ final class BrowserSitesUITests: XCTestCase {
         let clear = app.buttons["sites.clearSite"]
         XCTAssertTrue(clear.waitForExistence(timeout: 10))
         XCTAssertEqual(clear.label, "清除這個網站的資料")
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "碰到過人機驗證或存取攔截")).firstMatch.exists)
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "渥屋助理造訪過這個網站。")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "碰到過人機驗證或存取攔截")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "渥屋助理造訪過這個網站。")).firstMatch.exists)
         clear.tap()
-        let cleared = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "已清除 blocked.example.com 的 Cookie 與網頁儲存")).firstMatch
+        let cleared = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "已清除 blocked.example.com 的 Cookie 與網頁儲存")).firstMatch
         XCTAssertTrue(cleared.waitForExistence(timeout: 15))
         app.buttons["signIns.notice.done"].tap()
         waitUntilGone(checkedRow, seconds: 60)
@@ -105,6 +105,9 @@ final class BrowserSitesUITests: XCTestCase {
     /// A web task's pages go to 網站登入 and 常用網站 (Play's SiteRegistry.visited).
     func testWebTaskVisitIsListed() {
         launch("-UITestChatWeb")
+        // The bot build opens on the inbox; 返回對話 shows the assistant's chat.
+        let inboxBack = app.buttons["bot.history.back"]
+        if inboxBack.waitForExistence(timeout: 15) { inboxBack.tap() }
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.waitForExistence(timeout: 15))
         let draft = chatDraftControl(in: app)
         XCTAssertTrue(draft.waitForExistence(timeout: 15))
@@ -161,6 +164,12 @@ final class BrowserSitesUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(back.waitForExistence(timeout: 10))
+    }
+
+    /// The notice lasts two seconds and the next one replaces it: wait for its words.
+    private func waitForLabel(_ element: XCUIElement, _ label: String) {
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label == %@", label), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 5), .completed, label)
     }
 
     private func waitUntilGone(_ element: XCUIElement, seconds: TimeInterval = 10) {
