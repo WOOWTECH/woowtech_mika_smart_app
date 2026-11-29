@@ -1,9 +1,11 @@
 package com.wangzan101.mika.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -36,6 +39,7 @@ import com.wangzan101.mika.chat.BotUiProfile
 import com.wangzan101.mika.chat.ConversationStore
 import com.wangzan101.mika.chat.ConversationSummary
 import com.wangzan101.mika.chat.DeleteImpact
+import com.wangzan101.mika.settings.Prerequisites
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.MikaType
@@ -46,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.graphics.Color
 import com.wangzan101.mika.ui.components.Adaptive
+import com.wangzan101.mika.ui.components.PanelMode
 import com.wangzan101.mika.ui.components.windowWidth
 
 internal data class BotUiHistoryRow(val summary: ConversationSummary, val profile: BotUiProfile, val excerpt: String, val searchable: String)
@@ -59,6 +64,13 @@ internal fun botUiHistoryRows(store: ConversationStore, summaries: List<Conversa
 
 internal fun botUiFilterHistory(rows: List<BotUiHistoryRow>, query: String): List<BotUiHistoryRow> =
     rows.filter { query.isBlank() || it.searchable.contains(query.trim(), ignoreCase = true) }
+
+/** The inbox's order, which the bot panel's list shares: running first, then pinned, then the latest; deleted ones left out. */
+internal fun botUiInboxOrder(rows: List<BotUiHistoryRow>, deleted: Set<String>, running: (String) -> Boolean): List<BotUiHistoryRow> =
+    rows.filter { it.summary.id !in deleted }.sortedWith(
+        compareByDescending<BotUiHistoryRow> { running(it.summary.id) }
+            .thenByDescending { it.summary.pinnedAt ?: Long.MIN_VALUE }
+            .thenByDescending { it.summary.updatedAt })
 
 /** True while the inbox is docked beside the chat (wide window): the chat header then hides its inbox button. */
 internal val LocalBotUiInboxDocked = staticCompositionLocalOf { false }
@@ -79,6 +91,7 @@ internal fun BotUiHistoryHost(
     onSettings: () -> Unit, onAbout: () -> Unit, updateAvailable: Boolean,
     onBotServices: () -> Unit, onBotNotifications: () -> Unit, onBotAddService: () -> Unit = onBotServices, onBotFiles: (() -> Unit)?,
     reopen: Boolean, onReopened: () -> Unit, externalOpenRevision: Int,
+    check: Prerequisites.Check, onModels: () -> Unit, onSkills: () -> Unit, onWebLogins: () -> Unit,
     content: @Composable (() -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -88,14 +101,24 @@ internal fun BotUiHistoryHost(
     val others by vm.otherRunning.collectAsState()
     val deleted by vm.deleted.collectAsState()
     var open by rememberSaveable { mutableStateOf(true) }
+    // WOOWTECH fork (owner 2026-11-29): the bot panel the chat header's name pill opens, like woowtechbot's (BotUiPanel). A page
+    // opened from it comes back to the chat with the panel still open, not to the inbox.
+    var panelOpen by rememberSaveable { mutableStateOf(false) }
+    var panelTab by rememberSaveable { mutableStateOf(BotPanelTab.Details) }
+    var leftFromPanel by rememberSaveable { mutableStateOf(false) }
+    val panelMode = Adaptive.panel(windowWidth(), Adaptive.docked(windowWidth()))
     var query by rememberSaveable { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
     var handledRevision by rememberSaveable { mutableIntStateOf(externalOpenRevision) }
     LaunchedEffect(conversationChanges) { conversationChanges.collect { revision++ } }
     LaunchedEffect(store) { store.deletions.collect { botUiForgetDraft(prefs, it) } }
-    LaunchedEffect(reopen) { if (reopen) { open = true; onReopened() } }
+    LaunchedEffect(reopen) { if (reopen) { if (!leftFromPanel) open = true; leftFromPanel = false; onReopened() } }
     LaunchedEffect(externalOpenRevision) {
-        if (handledRevision != externalOpenRevision) { open = false; handledRevision = externalOpenRevision }
+        if (handledRevision != externalOpenRevision) {
+            open = false
+            if (panelMode != PanelMode.Docked) panelOpen = false
+            handledRevision = externalOpenRevision
+        }
     }
     // WOOWTECH fork (owner 2026-11-28): from Adaptive.DockMin wide the inbox stays docked at the left, the same page as
     // on a phone, with the chat beside it. Narrowing (portrait, split screen) goes back to the full-page inbox; coming
@@ -103,8 +126,8 @@ internal fun BotUiHistoryHost(
     val docked = Adaptive.docked(windowWidth())
     var wasDocked by rememberSaveable { mutableStateOf(docked) }
     LaunchedEffect(docked) { if (wasDocked && !docked) open = false; wasDocked = docked }
-    val rows by produceState<List<BotUiHistoryRow>?>(null, open || docked, revision) {
-        if (open || docked) {
+    val rows by produceState<List<BotUiHistoryRow>?>(null, open || docked || panelOpen, revision) {
+        if (open || docked || panelOpen) {
             val pending = vm.botUiPendingDraftIds()
             val newTitle = context.getString(R.string.chat_new)
             value = withContext(Dispatchers.IO) {
@@ -130,7 +153,14 @@ internal fun BotUiHistoryHost(
     var accountMenu by remember { mutableStateOf(false) }
     var newMenu by remember { mutableStateOf(false) }
     var showFiles by remember { mutableStateOf(false) }
-    fun leave(action: () -> Unit) { open = false; action() }
+    fun leave(action: () -> Unit) { open = false; leftFromPanel = false; action() }
+    val running: (String) -> Boolean = { id -> id in others || (id == ui.conversationId && ui.composer != ComposerMode.Idle) }
+    val orderedRows = remember(rows, deleted, others, ui.conversationId, ui.composer) { rows?.let { botUiInboxOrder(it, deleted, running) } }
+    fun fromPanel(go: () -> Unit) { leftFromPanel = true; go() }
+    // Switching or starting a conversation, or sending a suggestion, shows the chat: a panel over it closes, a docked one stays.
+    fun showChat() { if (panelMode != PanelMode.Docked) panelOpen = false }
+    val togglePanel = remember { { panelOpen = !panelOpen } }
+    val panelHost = BotUiPanelHost(panelOpen, panelOpen && panelMode == PanelMode.Docked, togglePanel)
     // Only tools this app really has; settings and About sit under the top-left control instead.
     @Composable fun toolEntries(onDismiss: () -> Unit) {
         @Composable fun entry(icon: ImageVector, label: String, go: () -> Unit) {
@@ -202,12 +232,7 @@ internal fun BotUiHistoryHost(
                 }
             }
             if (!vm.canSwitch()) Text(stringResource(R.string.drawer_busy), Modifier.padding(horizontal = 16.dp), color = c.ink3, style = MikaType.Hint)
-            val visible = remember(rows, query, deleted, others, ui.conversationId, ui.composer) {
-                botUiFilterHistory(rows.orEmpty().filter { it.summary.id !in deleted }, query).sortedWith(
-                    compareByDescending<BotUiHistoryRow> { it.summary.id in others || (it.summary.id == ui.conversationId && ui.composer != ComposerMode.Idle) }
-                        .thenByDescending { it.summary.pinnedAt ?: Long.MIN_VALUE }
-                        .thenByDescending { it.summary.updatedAt })
-            }
+            val visible = remember(orderedRows, query) { botUiFilterHistory(orderedRows.orEmpty(), query) }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState,
                 contentPadding = PaddingValues(start = listSide, end = listSide, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // The assistant's own header, like the website's bot header; it scrolls with the list and hides while searching.
@@ -294,27 +319,63 @@ internal fun BotUiHistoryHost(
             }
         }
     }
+    @Composable
+    fun panel(modifier: Modifier) {
+        BotUiPanel(vm, ui, panelMode, orderedRows, running, panelTab, onTab = { panelTab = it }, inboxDocked = docked,
+            onClose = { panelOpen = false }, onShowChat = { showChat() }, onOpenInbox = { panelOpen = false; open = true },
+            onSettings = { fromPanel(onSettings) }, onModels = { fromPanel(onModels) }, onMemory = { fromPanel(onMemory) },
+            onSkills = { fromPanel(onSkills) }, onWebLogins = { fromPanel(onWebLogins) }, onMcpServers = { fromPanel(onMcpServers) },
+            onFiles = onBotFiles, onSuggestion = { text -> vm.send(text, check); showChat() }, modifier = modifier)
+    }
+    // The chat column and the bot panel: docked at the end beside the chat, floating over the chat from the end (a tap on the
+    // chat closes it), or covering the chat. At the end edge the panel keeps clear of that edge's insets itself, so a docked
+    // panel takes them over from the chat; [chatEnd] is what the chat does with them otherwise.
+    @Composable
+    fun chatWithPanel(area: Modifier, chatModifier: Modifier, chatEnd: Modifier, chat: @Composable () -> Unit) {
+        val docks = panelOpen && panelMode == PanelMode.Docked
+        val floats = panelOpen && panelMode == PanelMode.Floating
+        val covers = panelOpen && panelMode == PanelMode.FullScreen
+        Box(area) {
+            Box(Modifier.fillMaxSize().then(chatModifier)
+                .then(if (docks) Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End)) else chatEnd)
+                .then(if (floats || covers) Modifier.clearAndSetSemantics {} else Modifier)) {
+                CompositionLocalProvider(LocalBotUiPanel provides panelHost) { chat() }
+            }
+            if (floats) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { panelOpen = false } }.testTag("bot_panel_outside"))
+            AnimatedVisibility(floats, Modifier.align(Alignment.TopEnd), enter = botUiPanelEnter(), exit = botUiPanelExit(PanelMode.Floating)) {
+                panel(Modifier.fillMaxHeight())
+            }
+            AnimatedVisibility(covers, Modifier.fillMaxSize(), enter = botUiPanelEnter(), exit = botUiPanelExit(PanelMode.FullScreen)) {
+                panel(Modifier.fillMaxSize())
+            }
+        }
+        AnimatedVisibility(docks, enter = botUiPanelEnter(), exit = botUiPanelExit(PanelMode.Docked)) {
+            panel(Modifier.fillMaxHeight())
+        }
+    }
     if (docked) {
         BackHandler { context.findActivity()?.moveTaskToBack(true) }
         // Each column keeps the insets of its own edges only: a phone in landscape has its cutout or navigation bar at a side.
         // The inbox grows by its start inset so its content stays Adaptive.DockWidth wide; the chat, which pads only its top
-        // and bottom, keeps clear of whatever sits at its end edge.
+        // and bottom, keeps clear of whatever sits at its end edge (unless the bot panel is docked there).
         val startInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Start).asPaddingValues()
             .calculateStartPadding(LocalLayoutDirection.current)
         Row(Modifier.fillMaxSize()) {
             inbox(Modifier.width(Adaptive.DockWidth + startInset).fillMaxHeight()
                 .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End)))
             Box(Modifier.width(1.dp).fillMaxHeight().background(c.hair))
-            Box(Modifier.weight(1f).fillMaxHeight().background(c.bg)
-                .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))) {
+            chatWithPanel(Modifier.weight(1f).fillMaxHeight(),
+                Modifier.background(c.bg).consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start)),
+                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))) {
                 CompositionLocalProvider(LocalBotUiInboxDocked provides true) { content { } }
             }
         }
     } else {
         BackHandler { if (open) context.findActivity()?.moveTaskToBack(true) else open = true }
         Box(Modifier.fillMaxSize()) {
-            Box(if (open) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) { content { open = true } }
+            Row(if (open) Modifier.fillMaxSize().clearAndSetSemantics {} else Modifier.fillMaxSize()) {
+                chatWithPanel(Modifier.weight(1f).fillMaxHeight(), Modifier, Modifier) { content { open = true } }
+            }
             if (open) {
                 inbox(Modifier.fillMaxSize())
                 // Last registered handler wins over the still-composed chat's message/PIP handlers.

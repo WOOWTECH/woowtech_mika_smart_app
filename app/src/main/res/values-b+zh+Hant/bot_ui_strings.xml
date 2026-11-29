@@ -72,4 +72,12 @@
     <string name="bot_ui_expression_sleeping">睡覺中</string>
     <string name="bot_ui_expression_doubtful">懷疑</string>
     <string name="bot_ui_expression_proud">自豪</string>
+    <string name="bot_ui_panel_details">詳細資料</string>
+    <string name="bot_ui_panel_library">資料庫</string>
+    <string name="bot_ui_panel_computer">電腦</string>
+    <string name="bot_ui_panel_conversations">對話</string>
+    <string name="bot_ui_panel_more">更多</string>
+    <string name="bot_ui_panel_try">試著問問</string>
+    <string name="bot_ui_panel_this_chat">這個對話</string>
+    <string name="bot_ui_panel_computer_note">這個助理就在這支手機上執行，不在電腦上。它會使用下方的網站登入和 MCP 伺服器。</string>
 </resources>
