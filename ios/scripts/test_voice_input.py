@@ -76,6 +76,10 @@ class VoiceInputStandaloneTests(unittest.TestCase):
             if re.search(r"\bWKWebView\s*\(", path.read_text()):
                 constructors.add(path.relative_to(ROOT).as_posix())
         self.assertEqual(constructors, {
+            # woowtechbot service pages: never granted the camera or the microphone (Q2, always .deny) and
+            # media needs a user gesture (mediaTypesRequiringUserActionForPlayback = .all), as in ChatWebTaskTab;
+            # they cannot capture audio, and play only what the person starts on the page.
+            "Sources/App/BotWebSession.swift",
             "Sources/App/BrowserSession.swift",
             "Sources/App/ChatWebTaskTab.swift",
             # Generated documents are inert: all content is escaped by

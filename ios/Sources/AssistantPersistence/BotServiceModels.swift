@@ -94,7 +94,9 @@ public struct BotServiceRecord: Codable, Equatable, Identifiable, Sendable {
     }
     public static func validName(_ name: String) -> Bool {
         (1...80).contains(name.count) && name == name.trimmingCharacters(in: .whitespacesAndNewlines) &&
-        !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+        // A closure, not `CharacterSet.controlCharacters.contains`: Release builds miscompile that method reference
+        // (scripts/check_character_set_references.py).
+        !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
     }
     public func validate() throws {
         guard Self.validName(name), try BotServiceOrigin(origin, allowHTTPLAN: allowHTTPLAN).value == origin,
