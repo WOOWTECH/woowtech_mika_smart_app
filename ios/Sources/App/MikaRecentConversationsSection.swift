@@ -91,7 +91,9 @@ private extension ArchivedConversation {
         .accessibilityIdentifier("drawer.recent.section")
         .sheet(item: $renaming) { record in
             RenameArchivedConversationSheet(record: record, localizer: localizer) { title in
-                try store.rename(id: record.id, expectedTitle: record.customTitle, to: title)
+                // The name it has now, not when the sheet opened: a title made meanwhile is replaced too.
+                try store.rename(id: record.id, expectedTitle: store.state.conversations.first { $0.id == record.id }?.customTitle,
+                                 to: title)
             }
         }
         // Play's DeleteConversationDialog: the chat and its files are deleted.

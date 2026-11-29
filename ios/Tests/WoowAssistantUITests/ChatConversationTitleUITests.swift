@@ -1,0 +1,73 @@
+import XCTest
+
+/// b2 自動對話標題 in the Bot app (Android ConversationTitler, woow.33). The UI model fixture titles a chat whose
+/// first message has [fixture:title] 「測試標題」。, which the cleanup unwraps; any other chat gets no title and keeps
+/// its first message, as when the model fails.
+final class ChatConversationTitleUITests: XCTestCase {
+    private let app = XCUIApplication()
+    private let namespace = UUID().uuidString
+
+    override func setUpWithError() throws { continueAfterFailure = false; executionTimeAllowance = 240 }
+    override func tearDownWithError() throws { app.terminate() }
+
+    func testTheFirstReplyNamesTheChatInTheCapsuleAndTheInbox() {
+        launch()
+        send("[fixture:title] nearby noodles")
+        expect(app.buttons["bot.chat.identity"].firstMatch, labelContains: "測試標題")
+        tap("chat.menu")
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
+                                                   "bot.chat.", "測試標題")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+    }
+
+    func testAChatWithoutATitleKeepsItsFirstMessage() {
+        launch()
+        send("Weather today")
+        let identity = app.buttons["bot.chat.identity"].firstMatch
+        expect(identity, labelContains: "Weather today")
+        // The title request has answered by now (the fixture answers at once) and wrote nothing.
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(identity.label.contains("Weather today"))
+        XCTAssertFalse(identity.label.contains("測試標題"))
+    }
+
+    private func launch() {
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-WoowSkipOnboarding",
+                               "-UITestMode", "-UITestNamespace", namespace, "-UITestTranscriptFixture", "-UITestResetStorage"]
+        app.launchEnvironment = [:]
+        app.launch()
+        XCTAssertTrue(chatDraftControl(in: app).waitForExistence(timeout: 20))
+    }
+
+    private func send(_ text: String) {
+        let draft = chatDraftControl(in: app)
+        ready(draft); draft.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let introduction = app.buttons["Continue"].firstMatch
+        if introduction.waitForExistence(timeout: 2) { introduction.tap() }
+        draft.typeText(text)
+        tap("chat.send")
+        expect(app.staticTexts["chat.message.1.assistant"].firstMatch, labelContains: "測試回覆：" + text)
+    }
+
+    private func tap(_ id: String) {
+        let button = app.buttons[id].firstMatch
+        ready(button); button.tap()
+    }
+
+    private func ready(_ element: XCUIElement) {
+        let hittable = NSPredicate(format: "hittable == true")
+        if !hittable.evaluate(with: element) {
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: hittable, object: element)], timeout: 10), .completed)
+        }
+        XCTAssertTrue(element.exists)
+    }
+
+    private func expect(_ element: XCUIElement, labelContains text: String) {
+        let predicate = NSPredicate(format: "exists == true AND label CONTAINS %@", text)
+        if !predicate.evaluate(with: element) {
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: 15),
+                           .completed, "\(element) should show \(text)")
+        }
+    }
+}

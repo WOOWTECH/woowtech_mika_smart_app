@@ -542,6 +542,7 @@ final class ChatSession: ObservableObject {
         self.client = client
         self.assistantQuoteText = assistantQuoteText
         isUITestMode = false
+        namesNewConversations = false
         loadSettings()
     }
 
@@ -645,8 +646,12 @@ final class ChatSession: ObservableObject {
 
     private var quoteSourceIsCurrent: Bool {
         guard pendingQuote != nil else { return quoteSource == nil }
+        // A name or pin given meanwhile (also the title made after the first turn) is display
+        // metadata, as for a save: the quote still holds.
         guard let source = quoteSource, let archive, archive.available,
-              archive.state.conversations.first(where: { $0.id == source.id }) == source else { return false }
+              let current = archive.state.conversations.first(where: { $0.id == source.id }),
+              current.destination == source.destination, current.updatedAt == source.updatedAt,
+              current.turns == source.turns else { return false }
         return matchesArchivedTranscript(source)
     }
 
@@ -854,6 +859,7 @@ final class ChatSession: ObservableObject {
             #if WOOWTECHBOT
             applyBotTitle(pendingArchiveSave.record.id)
             #endif
+            nameNewConversation(pendingArchiveSave.record)
         } catch { archiveNotice = Self.archiveSaveFailure }
     }
 
@@ -1548,6 +1554,7 @@ final class ChatSession: ObservableObject {
             #if WOOWTECHBOT
             applyBotTitle(record.id)
             #endif
+            nameNewConversation(record)
             deleteAttachments(ofEvicted: evicted)
         } catch {
             archiveNotice = Self.archiveSaveFailure
@@ -1569,6 +1576,52 @@ final class ChatSession: ObservableObject {
         catch { workspace.notice = .titleUnsaved }
     }
     #endif
+
+    /// Whether a new conversation gets a title made by a model (ConversationTitler). Hosted
+    /// tests count their model requests, so the test initializer turns it off.
+    var namesNewConversations = true
+    /// Conversations already sent for a title in this run: Android titles once.
+    private var titledConversations: Set<UUID> = []
+
+    /// Android ConversationTitler.ensure: a conversation whose first turn was just saved and
+    /// that nobody named (in the Bot app, not in its draft either) gets a short title, from the
+    /// light model, else the main one; only models whose provider was agreed to. Only the words
+    /// of its first message go, without the quote and the attachment lines. A failure writes
+    /// nothing, so the first message stays its title, and a name given meanwhile always wins:
+    /// the title only goes where there is none (Android setTitle), in the same field.
+    private func nameNewConversation(_ record: ArchivedConversation) {
+        guard namesNewConversations, record.turns.count == 1, let first = record.turns.first, let archive,
+              archive.conversations.first(where: { $0.id == record.id })?.customTitle == nil,
+              titledConversations.insert(record.id).inserted else { return }
+        #if WOOWTECHBOT
+        guard BotWorkspaceStore.shared.presentation(record.id.uuidString).title == nil else { return }
+        #endif
+        let items = first.attachments.map(ChatAttachmentItem.init(archived:))
+        let words = ConversationQuote.parse(ChatAttachmentLines.displayText(first.userText, items: items)).words
+        // The provider's session header gets this conversation's value, as in its turns.
+        let conversation = record.id.uuidString
+        var models: [ConversationTitler.Candidate] = []
+        if let light = try? repository.roleSettings(.light), let key = try? repository.key(for: light) {
+            models.append(.init(configuration: light.configuration(conversation: conversation), apiKey: key))
+        }
+        if let main = savedSettings, !mainNeedsConsent, let key = try? repository.key(for: main) {
+            models.append(.init(configuration: main.configuration(conversation: conversation), apiKey: key))
+        }
+        guard !models.isEmpty else { return }
+        let titler = ConversationTitler(client: client), candidates = models, id = record.id
+        Task { [weak self] in
+            // Not part of the turn it follows: its tokens stay out of that turn's count (ModelUsageScope).
+            let title = await ModelUsageScope.$tally.withValue(nil) {
+                await ModelUsageScope.$purpose.withValue(.other) { await titler.title(for: words, candidates: candidates) }
+            }
+            guard let self, let title, let normalized = ConversationArchive.normalizedTitle(title),
+                  let archive = self.archive else { return }
+            #if WOOWTECHBOT
+            guard BotWorkspaceStore.shared.presentation(id.uuidString).title == nil else { return }
+            #endif
+            try? archive.rename(id: id, expectedTitle: nil, to: normalized)
+        }
+    }
 
     /// Conversations that gave way for a save take their attachment files with
     /// them, except files a remaining branch still shows.

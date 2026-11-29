@@ -15,6 +15,7 @@ import Foundation
 // encrypted archive on reset; relaunch without reset before opening it through the drawer.
 // -UITestKeychainWriteFailure: fail writes before changing the test Keychain/config.
 // Prompts: [fixture:wait] waits cancellably; [fixture:error-once] fails once per launch.
+// A new chat whose first message has [fixture:title] is titled 測試標題; others get no title.
 // Every other prompt returns "測試回覆：<prompt>". Keys entered by tests are dummy strings.
 enum UITestModelFixture {
     /// Plain chat sends the identity line and safety rules first (AISafetyRules); the
@@ -238,6 +239,11 @@ actor UITestChatModelClient: ChatModelClient {
             return try await ChatWebTaskUITestModel.next(messages: messages)
         }
         if instructions.hasPrefix("The user stopped a web task.") { return "FIXTURE_STOP_SUMMARY：讀了 1 頁，沒有送出任何東西。" }
+        // The new conversation's title (ConversationTitler): none unless its first message asks for one, so the
+        // other fixtures keep their first message as the title; this one the cleanup has to unwrap.
+        if instructions.hasPrefix("You name a conversation.") {
+            return messages.last?.content.contains("[fixture:title]") == true ? "「測試標題」。" : ""
+        }
         if instructions.hasPrefix("Ordinary chat with an available profile_edit tool.") {
             if messages.last?.content.hasPrefix("Host memory_save receipt") == true
                 || messages.last?.content.hasPrefix("Host memory_edit receipt") == true {
