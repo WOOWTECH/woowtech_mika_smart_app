@@ -294,6 +294,9 @@ single page. In the column the history has no 返回對話, the chat header has 
 button, and a tap on the chat closes a popover of the column. The first rule
 (2026-11-28) pinned it only from 1100 points, which left upright iPads and the
 10.2-inch iPad in landscape (1080) without it.
+The iPhone app stays portrait-only (owner 2026-11-29: 不開), so an iPhone always
+shows the single page; an Android phone turned sideways (about 800 dp) shows both.
+This is a deliberate difference.
 
 ## Native sub-screens aligned to woowtechbot (Android `feat/woow-native-subpages-alignment`) on 2026-11-27
 
