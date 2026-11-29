@@ -1219,6 +1219,11 @@ enum AppText: Equatable {
     case mcpDiagnosticOther
     case mcpDiagnosticOutcomeUnknown
     case mcpResultsTransient
+    case chatFollowUpPlaceholder
+    case chatFollowUpNext
+    case chatFollowUpCancelled
+    case chatEditMessage
+    case chatWithdrawMessage
 
     var key: String {
         switch self {
@@ -2438,6 +2443,11 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "mcp.diagnostic.other"
         case .mcpDiagnosticOutcomeUnknown: return "mcp.diagnostic.outcomeUnknown"
         case .mcpResultsTransient: return "mcp.results.transient"
+        case .chatFollowUpPlaceholder: return "chat.followUp.placeholder"
+        case .chatFollowUpNext: return "chat.followUp.next"
+        case .chatFollowUpCancelled: return "chat.followUp.cancelled"
+        case .chatEditMessage: return "chat.message.edit"
+        case .chatWithdrawMessage: return "chat.message.withdraw"
         }
     }
 
@@ -3798,6 +3808,11 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "MCP 呼叫異常"
         case .mcpDiagnosticOutcomeUnknown: return "是否已套用變更未知。若操作會修改資料，請勿重送；請先以唯讀操作確認。"
         case .mcpResultsTransient: return "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。"
+        case .chatFollowUpPlaceholder: return "補充或改要求…"
+        case .chatFollowUpNext: return "將作為下一件事"
+        case .chatFollowUpCancelled: return "已取消"
+        case .chatEditMessage: return "編輯訊息"
+        case .chatWithdrawMessage: return "收回訊息"
         }
     }
 }

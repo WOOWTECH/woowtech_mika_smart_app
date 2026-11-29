@@ -1,4 +1,5 @@
 import AssistantBrowser
+import AssistantDomain
 import AssistantModels
 import AssistantMCP
 import AssistantMemory
@@ -6,6 +7,9 @@ import AssistantPersistence
 import AssistantSkills
 import Combine
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct ModelAccess {
     let client: any ChatModelClient
@@ -262,7 +266,8 @@ final class ChatSession: ObservableObject {
     }
     /// Android `canSwitch`: no reply running or arriving, no attachment being added, no reply left unsaved.
     var canSwitchBotConversation: Bool {
-        !isSubmitting && !isAddingAttachments && replyPreview == nil && pendingArchiveSave == nil && archiveNotice == nil
+        !isSubmitting && !isSendingFollowUps && !isAddingAttachments && replyPreview == nil && pendingArchiveSave == nil
+            && archiveNotice == nil
     }
     /// The open conversation's name before it is saved (Android `ChatCopy.title`): its first message without the quote
     /// and attachment lines, the first line of it; only attachments, their label; empty for an empty conversation.
@@ -542,6 +547,7 @@ final class ChatSession: ObservableObject {
         self.client = client
         self.assistantQuoteText = assistantQuoteText
         isUITestMode = false
+        namesNewConversations = false
         loadSettings()
     }
 
@@ -605,7 +611,7 @@ final class ChatSession: ObservableObject {
     /// non-empty draft or any attachment is enough; `attemptSend` explains
     /// whatever is still missing. Picked files still being copied make it wait.
     var canAttemptSend: Bool {
-        !isSubmitting && !isAddingAttachments && hasSomethingToSend
+        !isWorking && !isAddingAttachments && hasSomethingToSend
     }
 
     /// Send when every guard passes; otherwise say why and keep the draft.
@@ -643,10 +649,123 @@ final class ChatSession: ObservableObject {
 
     func dismissSendBlocker() { shownSendBlocker = nil }
 
+    // MARK: Words sent while a reply runs (b1, owner 11/29)
+
+    /// What was sent while a reply ran, waiting under it (ChatFollowUpQueue). The bubbles are
+    /// transcript content too.
+    @Published private(set) var followUps = ChatFollowUpQueue() {
+        didSet { contentRevision.entriesChanged() }
+    }
+    /// The reply has ended and what waited under it is about to go as the next message.
+    @Published private(set) var isSendingFollowUps = false
+    private var followUpSend: Task<Void, Never>?
+    /// The MCP servers the composer offered when the words were queued.
+    private var followUpMCP: MCPServers?
+    /// Android's busy composer: a reply runs, or what waited under it is on its way.
+    var isWorking: Bool { isSubmitting || isSendingFollowUps }
+    /// Bubbles to show under the reply: waiting, or cancelled by 停止.
+    var hasFollowUps: Bool { !followUps.items.isEmpty }
+    /// The longest the next message waits for the ended reply's memory organizing, which a new
+    /// message would cancel (send).
+    static let followUpOrganizingWait: TimeInterval = 10
+
+    /// Android: while a reply runs, the words in the input bar can be sent; they wait under it.
+    var canQueueDraft: Bool {
+        isWorking && !isAddingAttachments && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 傳送 while a reply runs: the words wait under it, marked 將作為下一件事.
+    @discardableResult func queueDraft(mcp: MCPServers? = nil) -> Bool {
+        guard canQueueDraft, followUps.enqueue(draft) != nil else { return false }
+        followUpMCP = mcp
+        draft = ""
+        return true
+    }
+
+    /// 收回訊息: one still waiting is taken back.
+    @discardableResult func withdrawFollowUp(_ id: UUID) -> Bool { followUps.withdraw(id) != nil }
+
+    /// Android canEdit: 編輯訊息 is for one still waiting, while the composer has no words,
+    /// quote or attachments.
+    func canEditFollowUp(_ id: UUID) -> Bool {
+        followUps.items.contains { $0.id == id && $0.state == .waiting }
+            && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && pendingQuote == nil && pendingAttachments.isEmpty && !isAddingAttachments
+    }
+
+    /// 編輯訊息: takes it back and puts its words into the composer.
+    @discardableResult func editFollowUp(_ id: UUID) -> Bool {
+        guard canEditFollowUp(id), let words = followUps.withdraw(id) else { return false }
+        draft = words
+        return true
+    }
+
+    /// A reply ended (endTurn). Once it is saved, what waited under it goes as the next message;
+    /// a reply that did not come or was not saved hands nothing on, and the words go back into
+    /// the composer (owner, 11/29).
+    private func followUpsAfterTurn(_ assistant: ChatEntry) {
+        guard followUps.hasWaiting else { return }
+        let saved = archive.map { archive in
+            archive.state.conversations.first { $0.id.uuidString == conversationID }?.turns.last?.assistantID == assistant.id
+        } ?? true
+        guard assistant.outcome == nil, saved, pendingArchiveSave == nil else { restoreFollowUps(); return }
+        isSendingFollowUps = true
+        followUpSend = Task { [weak self] in
+            await self?.followUpsMayGo()
+            guard let self, !Task.isCancelled else { return }
+            self.followUpSend = nil
+            self.isSendingFollowUps = false
+            self.sendFollowUps()
+        }
+    }
+
+    /// The ended reply's memory organizing goes first (for at most followUpOrganizingWait), and
+    /// iOS may suspend an app in the background, so the next message waits for the app in front.
+    private func followUpsMayGo() async {
+        let until = Date().addingTimeInterval(Self.followUpOrganizingWait)
+        while learning.isLearning, Date() < until, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }
+        #if os(iOS)
+        while UIApplication.shared.applicationState != .active, !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        #endif
+    }
+
+    /// Sends what waits as one message, like a send from the composer; words typed meanwhile stay
+    /// in the composer. When it cannot go (no model, a consent to give, a changed quote), its words
+    /// go back into the composer with the reason.
+    private func sendFollowUps() {
+        guard let words = followUps.takeWaiting() else { return }
+        let typing = draft, mcp = followUpMCP
+        followUpMCP = nil
+        draft = words
+        attemptSend(mcp: mcp)
+        if isSubmitting { draft = typing } else { putBack(words, before: typing) }
+    }
+
+    private func restoreFollowUps() {
+        guard let words = followUps.takeWaiting() else { return }
+        putBack(words, before: draft)
+    }
+
+    private func putBack(_ words: String, before typing: String) {
+        draft = typing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? words : words + "\n\n" + typing
+    }
+
+    /// 停止 cancels what waits under the reply too (Android ChatViewModel.cancel).
+    private func stopFollowUps() {
+        followUpSend?.cancel(); followUpSend = nil; isSendingFollowUps = false
+        if followUps.hasWaiting { followUps.cancelWaiting() }
+    }
+
     private var quoteSourceIsCurrent: Bool {
         guard pendingQuote != nil else { return quoteSource == nil }
+        // A name or pin given meanwhile (also the title made after the first turn) is display
+        // metadata, as for a save: the quote still holds.
         guard let source = quoteSource, let archive, archive.available,
-              archive.state.conversations.first(where: { $0.id == source.id }) == source else { return false }
+              let current = archive.state.conversations.first(where: { $0.id == source.id }),
+              current.destination == source.destination, current.updatedAt == source.updatedAt,
+              current.turns == source.turns else { return false }
         return matchesArchivedTranscript(source)
     }
 
@@ -854,6 +973,7 @@ final class ChatSession: ObservableObject {
             #if WOOWTECHBOT
             applyBotTitle(pendingArchiveSave.record.id)
             #endif
+            nameNewConversation(pendingArchiveSave.record)
         } catch { archiveNotice = Self.archiveSaveFailure }
     }
 
@@ -1205,6 +1325,8 @@ final class ChatSession: ObservableObject {
         let userEntry = ChatEntry(role: "user", content: prompt, attachments: attachmentsAtStart.map(\.sent))
         entries.append(userEntry)
         draft = ""; pendingQuote = nil; quoteSource = nil
+        // What waited under the last reply goes as this message, or was cancelled (b1).
+        if hasFollowUps { followUps.clear() }
         // Sent attachments now belong to the transcript; their files stay.
         pendingAttachments = []
         pendingTurn = PendingTurn(requestID: id, user: userEntry, archiveID: archiveID,
@@ -1490,6 +1612,7 @@ final class ChatSession: ObservableObject {
         }
         replyPreview = nil
         finish(id: id)
+        followUpsAfterTurn(assistant)
     }
 
     /// Saves the whole conversation with this turn. Conversations that gave way
@@ -1548,6 +1671,7 @@ final class ChatSession: ObservableObject {
             #if WOOWTECHBOT
             applyBotTitle(record.id)
             #endif
+            nameNewConversation(record)
             deleteAttachments(ofEvicted: evicted)
         } catch {
             archiveNotice = Self.archiveSaveFailure
@@ -1569,6 +1693,52 @@ final class ChatSession: ObservableObject {
         catch { workspace.notice = .titleUnsaved }
     }
     #endif
+
+    /// Whether a new conversation gets a title made by a model (ConversationTitler). Hosted
+    /// tests count their model requests, so the test initializer turns it off.
+    var namesNewConversations = true
+    /// Conversations already sent for a title in this run: Android titles once.
+    private var titledConversations: Set<UUID> = []
+
+    /// Android ConversationTitler.ensure: a conversation whose first turn was just saved and
+    /// that nobody named (in the Bot app, not in its draft either) gets a short title, from the
+    /// light model, else the main one; only models whose provider was agreed to. Only the words
+    /// of its first message go, without the quote and the attachment lines. A failure writes
+    /// nothing, so the first message stays its title, and a name given meanwhile always wins:
+    /// the title only goes where there is none (Android setTitle), in the same field.
+    private func nameNewConversation(_ record: ArchivedConversation) {
+        guard namesNewConversations, record.turns.count == 1, let first = record.turns.first, let archive,
+              archive.conversations.first(where: { $0.id == record.id })?.customTitle == nil,
+              titledConversations.insert(record.id).inserted else { return }
+        #if WOOWTECHBOT
+        guard BotWorkspaceStore.shared.presentation(record.id.uuidString).title == nil else { return }
+        #endif
+        let items = first.attachments.map(ChatAttachmentItem.init(archived:))
+        let words = ConversationQuote.parse(ChatAttachmentLines.displayText(first.userText, items: items)).words
+        // The provider's session header gets this conversation's value, as in its turns.
+        let conversation = record.id.uuidString
+        var models: [ConversationTitler.Candidate] = []
+        if let light = try? repository.roleSettings(.light), let key = try? repository.key(for: light) {
+            models.append(.init(configuration: light.configuration(conversation: conversation), apiKey: key))
+        }
+        if let main = savedSettings, !mainNeedsConsent, let key = try? repository.key(for: main) {
+            models.append(.init(configuration: main.configuration(conversation: conversation), apiKey: key))
+        }
+        guard !models.isEmpty else { return }
+        let titler = ConversationTitler(client: client), candidates = models, id = record.id
+        Task { [weak self] in
+            // Not part of the turn it follows: its tokens stay out of that turn's count (ModelUsageScope).
+            let title = await ModelUsageScope.$tally.withValue(nil) {
+                await ModelUsageScope.$purpose.withValue(.other) { await titler.title(for: words, candidates: candidates) }
+            }
+            guard let self, let title, let normalized = ConversationArchive.normalizedTitle(title),
+                  let archive = self.archive else { return }
+            #if WOOWTECHBOT
+            guard BotWorkspaceStore.shared.presentation(id.uuidString).title == nil else { return }
+            #endif
+            try? archive.rename(id: id, expectedTitle: nil, to: normalized)
+        }
+    }
 
     /// Conversations that gave way for a save take their attachment files with
     /// them, except files a remaining branch still shows.
@@ -1782,6 +1952,11 @@ final class ChatSession: ObservableObject {
     }
 
     func cancel() {
+        // 停止 also cancels what waits under the reply (b1). When only that waited (the reply had
+        // ended), the ended reply's memory organizing goes on.
+        let onlyFollowUps = isSendingFollowUps && requestID == nil
+        stopFollowUps()
+        if onlyFollowUps { return }
         // Like Android, a stopped web task still leaves its round in the
         // conversation; the request finishes and writes it. Learning stays
         // as it is: a new learning generation would refuse to publish the round.
@@ -2327,6 +2502,8 @@ final class ChatSession: ObservableObject {
 
     func newConversation() {
         guard !isSubmitting else { return }
+        followUpSend?.cancel(); followUpSend = nil; isSendingFollowUps = false
+        if hasFollowUps { followUps.clear() }
         discardPendingAttachments()
         learning.resetConversationPresentation()
         entries = []; conversationID = UUID().uuidString

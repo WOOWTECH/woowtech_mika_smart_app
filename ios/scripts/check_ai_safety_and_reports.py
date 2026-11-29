@@ -55,7 +55,10 @@ EXEMPT = {
 # Requests that need no rules: the fixed connection test, whose reply only tells
 # whether the service answered and is never shown.
 # Play's outcome judge for chat skill steps (OutcomeJudge.kt) is an internal verdict too.
-EXEMPT_FILES = {'Sources/AssistantModels/ModelConnectionCheck.swift', 'Sources/AssistantSkills/ChatOutcomeJudge.swift'}
+# Android's conversation titler (ConversationTitler.kt, also without rules in Play) only names the
+# user's own first message; with the rules a refusal would become the chat's name.
+EXEMPT_FILES = {'Sources/AssistantModels/ModelConnectionCheck.swift', 'Sources/AssistantSkills/ChatOutcomeJudge.swift',
+                'Sources/AssistantSkills/ConversationTitler.swift'}
 # Clients that only pass a request on (the provider router hands each one to
 # chat/completions or Responses unchanged), and the test fixture.
 PASS_THROUGH = {'Sources/App/LearningRunContext.swift', 'Sources/App/UITestModelFixture.swift',

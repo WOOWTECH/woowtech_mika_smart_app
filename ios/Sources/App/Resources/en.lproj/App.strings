@@ -1200,3 +1200,8 @@
 "mcp.diagnostic.other" = "MCP call error";
 "mcp.diagnostic.outcomeUnknown" = "Whether changes were applied is unknown. Do not resend an operation that changes data; check with a read-only operation first.";
 "mcp.results.transient" = "These records cover this submission only. They reset on the next submission and are not saved with the conversation.";
+"chat.followUp.placeholder" = "Add or change details…";
+"chat.followUp.next" = "Queued as the next task";
+"chat.followUp.cancelled" = "Cancelled";
+"chat.message.edit" = "Edit message";
+"chat.message.withdraw" = "Withdraw message";

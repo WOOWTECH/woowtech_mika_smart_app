@@ -19,7 +19,9 @@ them in English whatever the interface language.
   chat, website research, route replay answers, browser action proposals, every step of a web task
   started from chat, memory extraction, skill drafts and model-written skills.
 - The skill learning outcome judge does not get them: it answers an internal yes/no, never shown. Neither does Play's outcome judge for chat skill steps (`ChatOutcomeJudge`, 2026-11-14), which Play also sends without them. Nor does
-  the fixed connection test in model settings, whose reply only tells whether the service answered.
+  the fixed connection test in model settings, whose reply only tells whether the service answered. Nor does
+  the conversation titler (`ConversationTitler`, 2026-11-29, Android's `conversation_title` role, which Play
+  also sends without them): it only names the user's own first message, and a refusal would become the chat's name.
 - Play sends no rules with its memory extractor and skill drafter; here both get them because their text
   is shown to the user.
 
