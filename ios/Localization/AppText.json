@@ -11779,6 +11779,101 @@
         "zh-Hant": "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。",
         "en": "These records cover this submission only. They reset on the next submission and are not saved with the conversation."
       }
+    },
+    {
+      "case": "signinRowOpenRouter",
+      "key": "signin.row.openrouter",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "一個帳號接幾百個模型，用你自己的餘額",
+        "en": "One account for hundreds of models, paid from your own balance"
+      }
+    },
+    {
+      "case": "signinOpenRouterTitle",
+      "key": "signin.openrouter.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "用 OpenRouter 帳號登入",
+        "en": "Sign in with OpenRouter"
+      }
+    },
+    {
+      "case": "signinOpenRouterBody",
+      "key": "signin.openrouter.body",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "會打開 OpenRouter 的授權頁。你同意後，OpenRouter 給渥屋助理一把屬於你的 Key，用量從你的 OpenRouter 餘額裡扣，一次就能用上幾百個模型。",
+        "en": "Opens OpenRouter’s authorization page. Once you approve, OpenRouter gives woowtech agent a key of your own; usage comes out of your OpenRouter balance, and hundreds of models are ready at once."
+      }
+    },
+    {
+      "case": "signinOpenRouterNote",
+      "key": "signin.openrouter.note",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "這是 OpenRouter 官方給第三方應用程式的登入方式。Key 加密存在這台裝置上；不想用了，可以在 OpenRouter 的 Keys 頁面刪掉它。",
+        "en": "This is OpenRouter’s official sign-in for third-party apps. The key is stored encrypted on this device; if you no longer want it, delete it on OpenRouter’s Keys page."
+      }
+    },
+    {
+      "case": "signinOpenRouterAuthorize",
+      "key": "signin.openrouter.authorize",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "去 OpenRouter 授權",
+        "en": "Authorize on OpenRouter"
+      }
+    },
+    {
+      "case": "signinOpenRouterWaiting",
+      "key": "signin.openrouter.waiting",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "請在瀏覽器裡同意授權，再回到渥屋助理。",
+        "en": "Approve in the browser, then come back to woowtech agent."
+      }
+    },
+    {
+      "case": "signinOpenRouterManage",
+      "key": "signin.openrouter.manage",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "打開 OpenRouter 的 Keys 頁面",
+        "en": "Open OpenRouter’s Keys page"
+      }
+    },
+    {
+      "case": "signinOpenRouterSignedInNote",
+      "key": "signin.openrouter.signedInNote",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "用量從你的 OpenRouter 餘額裡扣。Key 加密存在這台裝置上；不想用了，可以在 OpenRouter 的 Keys 頁面刪掉名為「woowtech agent」的那把。",
+        "en": "Usage comes out of your OpenRouter balance. The key is stored encrypted on this device; to stop using it, delete the key named “woowtech agent” on OpenRouter’s Keys page."
+      }
+    },
+    {
+      "case": "signinOpenRouterSignedOutNote",
+      "key": "signin.openrouter.signedOutNote",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "這台裝置上的 Key 已刪掉。OpenRouter 那邊的這把 Key 還在，可以在 Keys 頁面刪掉。選好的模型都還在。",
+        "en": "The key was deleted from this device. It still exists on OpenRouter; delete it on the Keys page. Model choices are kept."
+      }
+    },
+    {
+      "case": "signinOpenRouterName",
+      "key": "signin.openrouter.name",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$@（帳號登入）",
+        "en": "%1$@ (signed in)"
+      }
     }
   ]
 }

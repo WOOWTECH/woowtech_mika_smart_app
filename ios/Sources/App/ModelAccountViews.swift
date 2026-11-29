@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Which sign-in sheet is open.
 struct ModelAccountSheetTarget: Identifiable, Equatable {
-    let kind: ModelAccountKind
+    let kind: ModelSignInTarget
     var id: String { kind.rawValue }
 }
 
@@ -13,26 +13,84 @@ struct ModelProviderRoute: Identifiable, Hashable {
     let id: UUID
 }
 
-extension ModelAccountKind {
+extension ModelSignInTarget {
     /// Android ModelsCopy.signInRowLine, signInTitle, signInBody, signInStart and signInWaiting.
-    var rowLine: AppText { self == .chatGPT ? .signinRowChatGPT : .signinRowXAI }
-    var signInTitle: AppText { self == .chatGPT ? .chatgptTitle : .signinXAITitle }
-    var signInBody: AppText { self == .chatGPT ? .chatgptBody : .signinXAIBody }
-    var signInStart: AppText { self == .chatGPT ? .chatgptContinue : .signinContinue }
-    var signInWaiting: AppText { self == .chatGPT ? .chatgptWaiting : .signinXAIStarting }
-    /// The account page people manage usage or grants on.
-    var managePage: URL { self == .chatGPT ? ChatGPTSignIn.usagePage : XAISignIn.accountPage }
-    var manageTitle: AppText { self == .chatGPT ? .chatgptManageUsage : .accountManageXAI }
+    var rowLine: AppText {
+        switch self {
+        case .chatGPT: return .signinRowChatGPT
+        case .xai: return .signinRowXAI
+        case .openRouter: return .signinRowOpenRouter
+        }
+    }
 
-    /// The sign-ins 用帳號登入 offers. The App Store build offers ChatGPT only: the xAI sign-in
-    /// borrows the public client of xAI's own command-line tool, which xAI did not set up for this
-    /// App, and App Review asks for permission to use a third-party service (5.2.2). Debug builds
-    /// keep it for the existing checks. A provider signed in before stays usable.
-    static var offeredSignIns: [ModelAccountKind] {
+    var signInTitle: AppText {
+        switch self {
+        case .chatGPT: return .chatgptTitle
+        case .xai: return .signinXAITitle
+        case .openRouter: return .signinOpenRouterTitle
+        }
+    }
+
+    var signInBody: AppText {
+        switch self {
+        case .chatGPT: return .chatgptBody
+        case .xai: return .signinXAIBody
+        case .openRouter: return .signinOpenRouterBody
+        }
+    }
+
+    var signInStart: AppText {
+        switch self {
+        case .chatGPT: return .chatgptContinue
+        case .xai: return .signinContinue
+        case .openRouter: return .signinOpenRouterAuthorize
+        }
+    }
+
+    var signInWaiting: AppText {
+        switch self {
+        case .chatGPT: return .chatgptWaiting
+        case .xai: return .signinXAIStarting
+        case .openRouter: return .signinOpenRouterWaiting
+        }
+    }
+
+    /// The page people manage usage, grants or the key on (OpenRouter's Keys page).
+    var managePage: URL {
+        switch self {
+        case .chatGPT: return ChatGPTSignIn.usagePage
+        case .xai: return XAISignIn.accountPage
+        case .openRouter: return OpenRouterSignIn.keysPage
+        }
+    }
+
+    var manageTitle: AppText {
+        switch self {
+        case .chatGPT: return .chatgptManageUsage
+        case .xai: return .accountManageXAI
+        case .openRouter: return .signinOpenRouterManage
+        }
+    }
+
+    /// Android SignInKind.keyPreset: the preset 改用 API Key opens; ChatGPT has none.
+    var keyPreset: String? {
+        switch self {
+        case .chatGPT: return nil
+        case .xai: return "xAI"
+        case .openRouter: return "OpenRouter"
+        }
+    }
+
+    /// The sign-ins 用帳號登入 offers, in Android's order. The App Store build leaves out xAI: its
+    /// sign-in borrows the public client of xAI's own command-line tool, which xAI did not set up
+    /// for this App, and App Review asks for permission to use a third-party service (5.2.2). Debug
+    /// builds keep it for the existing checks. A provider signed in before stays usable. OpenRouter's
+    /// is its own sign-in for third-party apps, offered in both apps (owner, 11/29).
+    static var offeredSignIns: [ModelSignInTarget] {
         #if DEBUG
-        return [.chatGPT, .xai]
+        return [.chatGPT, .xai, .openRouter]
         #else
-        return [.chatGPT]
+        return [.chatGPT, .openRouter]
         #endif
     }
 }
@@ -44,7 +102,7 @@ struct ModelAccountSignInGroup: View {
     @ObservedObject var signIn: ModelAccountSignIn
     let document: ModelProvidersDocument
     let localizer: AppLocalizer
-    let open: (ModelAccountKind) -> Void
+    let open: (ModelSignInTarget) -> Void
     let openProvider: (UUID) -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -54,8 +112,8 @@ struct ModelAccountSignInGroup: View {
                 .accessibilityIdentifier("signin.group")
             MikaSettingsCard {
                 VStack(spacing: 0) {
-                    ForEach(ModelAccountKind.offeredSignIns, id: \.self) { kind in
-                        if kind != ModelAccountKind.offeredSignIns.first { Divider().padding(.leading, 60) }
+                    ForEach(ModelSignInTarget.offeredSignIns, id: \.self) { kind in
+                        if kind != ModelSignInTarget.offeredSignIns.first { Divider().padding(.leading, 60) }
                         row(kind)
                     }
                 }
@@ -64,20 +122,20 @@ struct ModelAccountSignInGroup: View {
         .padding(.bottom, 12)
     }
 
-    private func row(_ kind: ModelAccountKind) -> some View {
+    private func row(_ kind: ModelSignInTarget) -> some View {
         let colors = MikaSettingsPalette(scheme: scheme)
         let signedIn = signIn.signedInProvider(kind, in: document)
         return Button {
             if let signedIn { openProvider(signedIn) } else { open(kind) }
         } label: {
             HStack(spacing: 14) {
-                Text(verbatim: String(kind.providerName.prefix(1)))
+                Text(verbatim: String(kind.label.prefix(1)))
                     .scaledFont(size: 13, weight: .bold).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(colors.ink)
                     .frame(width: 30, height: 30)
                     .background(colors.tile, in: RoundedRectangle(cornerRadius: 9))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: kind.providerName).font(.body).foregroundStyle(colors.ink)
+                    Text(verbatim: kind.label).font(.body).foregroundStyle(colors.ink)
                     Text(verbatim: localizer.text(kind.rowLine)).font(.caption).foregroundStyle(colors.hint)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -101,15 +159,15 @@ struct ModelAccountSignInGroup: View {
 }
 
 /// Android SignInSheet: what will happen first (and, for xAI, the risk), then
-/// 繼續 starts the sign-in. While it runs: ChatGPT waits for OpenAI's page,
-/// xAI shows its code with copy and reopen; both can be cancelled. A failure
-/// says why and the sheet stays for another try; a success closes it.
+/// 繼續 starts the sign-in. While it runs: ChatGPT and OpenRouter wait for
+/// their page, xAI shows its code with copy and reopen; all can be cancelled.
+/// A failure says why and the sheet stays for another try; a success closes it.
 struct ModelAccountSignInSheet: View {
     @ObservedObject var signIn: ModelAccountSignIn
     @ObservedObject var session: ChatSession
-    let kind: ModelAccountKind
+    let kind: ModelSignInTarget
     let localizer: AppLocalizer
-    /// xAI only: the xAI API-key preset instead (Android SignInSheetActions.useApiKey).
+    /// xAI and OpenRouter: their API-key preset instead (Android SignInSheetActions.useApiKey).
     let useAPIKey: (() -> Void)?
     let close: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -162,6 +220,10 @@ struct ModelAccountSignInSheet: View {
                 note(localizer.text(.signinStoredNote), background: palette.fill, color: palette.secondary)
                     .accessibilityIdentifier("signin.storedNote")
             }
+            if kind == .openRouter {
+                note(localizer.text(.signinOpenRouterNote), background: palette.fill, color: palette.secondary)
+                    .accessibilityIdentifier("signin.openRouterNote")
+            }
             Button {
                 signIn.start(kind, session: session, localizer: localizer)
             } label: {
@@ -190,7 +252,7 @@ struct ModelAccountSignInSheet: View {
             if let failure = signIn.failures[kind] {
                 line(localizer.text(failure), color: palette.bad).accessibilityIdentifier("signin.failed")
             }
-            if let useAPIKey, kind == .xai, !running {
+            if let useAPIKey, kind.keyPreset != nil, !running {
                 Button(localizer.text(.signinUseKey), action: useAPIKey)
                     .font(.subheadline.weight(.medium))
                     .frame(maxWidth: .infinity)
@@ -259,14 +321,14 @@ struct ModelAccountSignInSheet: View {
 }
 
 /// Android ChatGptConnection and AccountConnection: the account, its status,
-/// 設為主模型, the account's own page, and 退出登入 or signing in again.
-/// Signing out clears this device only; the provider, its models and the roles
-/// that use it stay.
+/// 設為主模型, the account's own page (OpenRouter's Keys page), and 登出 or
+/// signing in again. Signing out clears this device only; the provider, its
+/// models and the roles that use it stay.
 struct ModelAccountConnectionSection: View {
     @ObservedObject var signIn: ModelAccountSignIn
     @ObservedObject var session: ChatSession
     let provider: ModelProvider
-    let kind: ModelAccountKind
+    let kind: ModelSignInTarget
     let localizer: AppLocalizer
     let signInAgain: () -> Void
     let useAsMain: (String) -> Void
@@ -343,6 +405,9 @@ struct ModelAccountConnectionSection: View {
             if signedIn {
                 note(localizer.text(.signinXAINote403), color: palette.warn).accessibilityIdentifier("provider.account.note403")
             }
+        case .openRouter:
+            note(localizer.text(signedIn ? .signinOpenRouterSignedInNote : .signinOpenRouterSignedOutNote), color: palette.hint)
+                .accessibilityIdentifier("provider.account.note")
         }
         if let failure = signIn.failures[kind] {
             note(localizer.text(failure), color: palette.bad).accessibilityIdentifier("provider.account.failed")

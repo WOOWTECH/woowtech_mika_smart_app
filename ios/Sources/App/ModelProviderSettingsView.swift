@@ -156,7 +156,7 @@ struct MikaModelSettingsDetailView: View {
         }
         .sheet(item: $signInSheet, onDismiss: signInSheetClosed) { target in
             ModelAccountSignInSheet(signIn: signIn, session: session, kind: target.kind, localizer: localizer,
-                                    useAPIKey: target.kind == .xai ? { useXAIKey() } : nil,
+                                    useAPIKey: target.kind.keyPreset.map { preset in { useKey(preset) } },
                                     close: { signInSheet = nil })
         }
         .navigationDestination(item: $openedProvider) { route in
@@ -354,7 +354,7 @@ struct MikaModelSettingsDetailView: View {
                         NavigationLink {
                             ModelProviderDetailView(session: session, languages: languages, providerID: provider.id)
                         } label: {
-                            ModelProviderRow(name: provider.name, line: providerLine(provider), warning: providerWarning(provider))
+                            ModelProviderRow(name: provider.shownName(localizer), line: providerLine(provider), warning: providerWarning(provider))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("models.provider." + provider.name)
@@ -377,7 +377,7 @@ struct MikaModelSettingsDetailView: View {
     /// made says so instead, and an account signed out on this device says
     /// only 已登出.
     private func providerLine(_ provider: ModelProvider) -> String {
-        if provider.kind.account != nil, signIn.status(provider.id)?.signedIn != true { return localizer.text(.signinSignedOut) }
+        if provider.usesSignIn, signIn.status(provider.id)?.signedIn != true { return localizer.text(.signinSignedOut) }
         if signIn.listing[provider.id] == .failed { return localizer.text(.modelsListFailed) }
         var parts = [localizer.text(.modelsConnected)]
         if let models = provider.models {
@@ -584,7 +584,7 @@ struct ModelMainPickerView: View {
     private func providerGroup(_ provider: ModelProvider) -> some View {
         let models = shown(provider)
         return VStack(alignment: .leading, spacing: 0) {
-            MikaSettingsGroupLabel(title: provider.name).padding(.top, 8)
+            MikaSettingsGroupLabel(title: provider.shownName(localizer)).padding(.top, 8)
             MikaSettingsCard {
                 VStack(spacing: 0) {
                     ForEach(models.prefix(Self.pickAtMost), id: \.self) { model in
@@ -861,7 +861,7 @@ struct ModelAllModelsView: View {
         }
         .mikaReadableColumn()
         .mikaPageCanvas(palette.page)
-        .navigationTitle(localizer.text(.modelsAllTitle(name: provider?.name ?? "")))
+        .navigationTitle(localizer.text(.modelsAllTitle(name: provider?.shownName(localizer) ?? "")))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -945,7 +945,7 @@ struct ModelProviderDetailView: View {
         .mikaPageCanvas(palette.page)
         // Android ensureListed, as on the pickers.
         .onAppear { signIn.ensureListed(session: session) }
-        .navigationTitle(provider?.name ?? "")
+        .navigationTitle(provider?.shownName(localizer) ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: tester.state) { _, state in if state == .passed { retestPassed() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { tester.reset() } }
@@ -957,7 +957,7 @@ struct ModelProviderDetailView: View {
             ModelAccountSignInSheet(signIn: signIn, session: session, kind: target.kind, localizer: localizer,
                                     useAPIKey: nil, close: { signInSheet = nil })
         }
-        .modifier(ModelProviderDetailDialogs(localizer: localizer, providerName: provider?.name ?? "",
+        .modifier(ModelProviderDetailDialogs(localizer: localizer, providerName: provider?.shownName(localizer) ?? "",
                                              changingKey: $changingKey, newKey: $newKey, confirmsDelete: $confirmsDelete,
                                              deleteMessage: deleteMessage, changeKey: changeKey, delete: deleteProvider))
         .sheet(item: $using, onDismiss: useAsDismissed) { target in
@@ -978,7 +978,7 @@ struct ModelProviderDetailView: View {
         let listing = signIn.listing[provider.id]
         let unverified = document.unverifiedModels(of: provider)
         return VStack(alignment: .leading, spacing: 0) {
-            if let kind = provider.kind.account {
+            if let kind = ModelSignInTarget(provider: provider) {
                 ModelAccountConnectionSection(signIn: signIn, session: session, provider: provider, kind: kind, localizer: localizer,
                                               signInAgain: { signIn.clearFailure(kind); signInSheet = ModelAccountSheetTarget(kind: kind) },
                                               useAsMain: useAccountModelAsMain)
@@ -1002,7 +1002,7 @@ struct ModelProviderDetailView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(listing == .running || session.isSubmitting
-                          || (provider.kind.account != nil && signIn.status(provider.id)?.signedIn != true))
+                          || (provider.usesSignIn && signIn.status(provider.id)?.signedIn != true))
                 .accessibilityLabel(localizer.text(.signinRefresh))
                 .accessibilityIdentifier("provider.refresh")
             }
@@ -1249,7 +1249,7 @@ private struct ModelUseAsSheet: View {
                 .scaledFont(size: 16, weight: .semibold, design: .monospaced).foregroundStyle(palette.ink)
                 .lineLimit(2)
                 .padding(.horizontal, 16).padding(.top, 20)
-            Text(verbatim: localizer.text(.modelsUseAs(name: provider?.name ?? "")))
+            Text(verbatim: localizer.text(.modelsUseAs(name: provider?.shownName(localizer) ?? "")))
                 .font(.caption).foregroundStyle(palette.hint)
                 .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, 8)
             MikaSettingsRadioRow(title: localizer.text(.settingsModelMain),

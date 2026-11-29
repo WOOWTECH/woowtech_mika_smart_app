@@ -1219,6 +1219,16 @@ enum AppText: Equatable {
     case mcpDiagnosticOther
     case mcpDiagnosticOutcomeUnknown
     case mcpResultsTransient
+    case signinRowOpenRouter
+    case signinOpenRouterTitle
+    case signinOpenRouterBody
+    case signinOpenRouterNote
+    case signinOpenRouterAuthorize
+    case signinOpenRouterWaiting
+    case signinOpenRouterManage
+    case signinOpenRouterSignedInNote
+    case signinOpenRouterSignedOutNote
+    case signinOpenRouterName(name: String)
 
     var key: String {
         switch self {
@@ -2438,6 +2448,16 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "mcp.diagnostic.other"
         case .mcpDiagnosticOutcomeUnknown: return "mcp.diagnostic.outcomeUnknown"
         case .mcpResultsTransient: return "mcp.results.transient"
+        case .signinRowOpenRouter: return "signin.row.openrouter"
+        case .signinOpenRouterTitle: return "signin.openrouter.title"
+        case .signinOpenRouterBody: return "signin.openrouter.body"
+        case .signinOpenRouterNote: return "signin.openrouter.note"
+        case .signinOpenRouterAuthorize: return "signin.openrouter.authorize"
+        case .signinOpenRouterWaiting: return "signin.openrouter.waiting"
+        case .signinOpenRouterManage: return "signin.openrouter.manage"
+        case .signinOpenRouterSignedInNote: return "signin.openrouter.signedInNote"
+        case .signinOpenRouterSignedOutNote: return "signin.openrouter.signedOutNote"
+        case .signinOpenRouterName: return "signin.openrouter.name"
         }
     }
 
@@ -2575,6 +2595,7 @@ enum AppText: Equatable {
         case .documentProtectedCells(let count): return [Int64(count)]
         case .mcpDiagnosticHTTP(let code): return [Int64(code)]
         case .mcpDiagnosticRPC(let code): return [Int64(code)]
+        case .signinOpenRouterName(let name): return [name]
         default: return []
         }
     }
@@ -3798,6 +3819,16 @@ enum AppText: Equatable {
         case .mcpDiagnosticOther: return "MCP 呼叫異常"
         case .mcpDiagnosticOutcomeUnknown: return "是否已套用變更未知。若操作會修改資料，請勿重送；請先以唯讀操作確認。"
         case .mcpResultsTransient: return "僅顯示本次送出訊息的紀錄；下次送出時會清除，不會隨對話儲存。"
+        case .signinRowOpenRouter: return "一個帳號接幾百個模型，用你自己的餘額"
+        case .signinOpenRouterTitle: return "用 OpenRouter 帳號登入"
+        case .signinOpenRouterBody: return "會打開 OpenRouter 的授權頁。你同意後，OpenRouter 給渥屋助理一把屬於你的 Key，用量從你的 OpenRouter 餘額裡扣，一次就能用上幾百個模型。"
+        case .signinOpenRouterNote: return "這是 OpenRouter 官方給第三方應用程式的登入方式。Key 加密存在這台裝置上；不想用了，可以在 OpenRouter 的 Keys 頁面刪掉它。"
+        case .signinOpenRouterAuthorize: return "去 OpenRouter 授權"
+        case .signinOpenRouterWaiting: return "請在瀏覽器裡同意授權，再回到渥屋助理。"
+        case .signinOpenRouterManage: return "打開 OpenRouter 的 Keys 頁面"
+        case .signinOpenRouterSignedInNote: return "用量從你的 OpenRouter 餘額裡扣。Key 加密存在這台裝置上；不想用了，可以在 OpenRouter 的 Keys 頁面刪掉名為「woowtech agent」的那把。"
+        case .signinOpenRouterSignedOutNote: return "這台裝置上的 Key 已刪掉。OpenRouter 那邊的這把 Key 還在，可以在 Keys 頁面刪掉。選好的模型都還在。"
+        case .signinOpenRouterName: return "%1$@（帳號登入）"
         }
     }
 }
