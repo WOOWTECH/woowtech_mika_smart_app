@@ -4,4 +4,5 @@
     <string name="bot_ui_local">On this device</string>
     <string name="selfcheck_row_sub">See what works on this device and report it</string>
     <string name="relay_device_access_sub">Off by default. Also needs “Allow remote wake and unlock” on this page. When both are on, anyone with the access token can wake and unlock this device over the internet.</string>
+    <string name="bot_ui_panel_computer_note">This assistant runs right here on this device, not on a computer. It uses the website sign-ins and MCP servers below.</string>
 </resources>
