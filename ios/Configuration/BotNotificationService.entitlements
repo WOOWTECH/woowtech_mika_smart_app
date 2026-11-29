@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-    <!-- Reads only the previews the app shares; nothing else of the app's keychain. -->
+    <!-- Reads only the previews its app shares (WOOW_PUSH_PREVIEW_GROUP, each app's own); nothing else of the app's keychain. -->
     <key>keychain-access-groups</key><array>
-        <string>$(AppIdentifierPrefix)io.woowtech.assistant.bot.push-preview</string>
+        <string>$(AppIdentifierPrefix)$(WOOW_PUSH_PREVIEW_GROUP)</string>
     </array>
 </dict></plist>

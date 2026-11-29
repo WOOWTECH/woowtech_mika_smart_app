@@ -70,9 +70,11 @@ struct FreshInstallKeychainReset {
 // iOS only: the macOS check compiles the decision and probes above, never this.
 #if os(iOS)
 extension FreshInstallKeychainReset {
-    /// Every production Keychain item: generic passwords in this App's default
-    /// access group (it has no shared group), never synchronized. Removal stays
-    /// service-scoped, like every other Keychain call here. A new service belongs here.
+    /// Every production Keychain item: generic passwords, never synchronized, in
+    /// this App's default access group, except the notification previews in the
+    /// group shared with its notification extension (a removal without a group
+    /// reaches both). Removal stays service-scoped, like every other Keychain
+    /// call here. A new service belongs here.
     static let services = [
         "io.woowtech.assistant.model-credentials.v1",      // model API key (ChatSession)
         // Every MCP server's URL, access token or OAuth sign-in and tool choice,
@@ -81,7 +83,11 @@ extension FreshInstallKeychainReset {
         "io.woowtech.assistant.skillworker.v1",            // script service key (SkillWorkerSettings)
         "io.woowtech.assistant.learning.v1.personal",      // file key (LearningStore)
         "io.woowtech.assistant.conversations.v1.personal", // file key (ConversationArchiveStore)
-        "io.woowtech.assistant.browser.library.personal"]  // file key (BrowserWorkspace)
+        "io.woowtech.assistant.browser.library.personal",  // file key (BrowserWorkspace)
+        // woowtechbot: services, conversation names and drafts (BotWorkspaceStore), and each registered service's
+        // verified session for notification previews (BotPushPreviewKeychain.service, the same name in both apps).
+        "io.woowtech.assistant.conversations.v1.personal.woowtechbot",
+        "io.woowtech.assistant.bot.push-preview"]
     /// The App's defaults suites besides its own domain.
     static let suites = [AppLanguagePreferences.productionSuite, VoiceChoiceStore.productionSuite,
                          "io.woowtech.assistant.appearance.v1", "io.woowtech.assistant.notifications.v1",

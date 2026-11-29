@@ -1,9 +1,12 @@
 include:
   - project.yml
-packages:
-  Firebase:
-    url: https://github.com/firebase/firebase-ios-sdk.git
-    exactVersion: 13.2.0
+# The Bot app (io.woowtech.assistant.bot, internal TestFlight) is project.yml's app with its own identity: name, bundle,
+# keychain group, Firebase iOS app, permission prompts and wording (Configuration/BotResources/*.lproj).
+settings:
+  base:
+    CURRENT_PROJECT_VERSION: "297"
+    WOOW_PUSH_PREVIEW_GROUP: io.woowtech.assistant.bot.push-preview
+    WOOW_FIREBASE_APP_ID: "1:795023111689:ios:289442214db27c7f442ad8"
 targets:
   WoowAssistant:
     sources:REPLACE:
@@ -14,46 +17,17 @@ targets:
       - path: Configuration/Private/GoogleService-Info.plist
         optional: true
         buildPhase: resources
-    dependencies:
-      - package: Firebase
-        product: FirebaseCore
-      - package: Firebase
-        product: FirebaseMessaging
-      # Shows the bot and an excerpt in notifications (owner 2026-11-28, Android woow.26); embedded in PlugIns.
-      - target: BotNotificationService
     settings:
       base:
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WOOWTECHBOT"
         PRODUCT_BUNDLE_IDENTIFIER: io.woowtech.assistant.bot
         INFOPLIST_KEY_CFBundleDisplayName: 渥屋助理 Bot
-        CURRENT_PROJECT_VERSION: "295"
         INFOPLIST_FILE: Configuration/Info-WoowtechBot.plist
         CODE_SIGN_ENTITLEMENTS: Configuration/WoowtechBot.entitlements
       configs:
         Debug:
           INFOPLIST_FILE: Configuration/Info-WoowtechBot.plist
 
-  # Rewrites a bot notification with the bot's name and the start of its reply, read from the service with the session
-  # the app shares through one keychain access group (BotPushPreviewKeychain). It links the app's AssistantPersistence.
   BotNotificationService:
-    type: app-extension
-    platform: iOS
-    deploymentTarget: "17.0"
-    sources: [Sources/BotNotificationService]
-    dependencies:
-      - target: AssistantPersistence
-        embed: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.woowtech.assistant.bot.NotificationService
-        CURRENT_PROJECT_VERSION: "295"
-        INFOPLIST_FILE: Configuration/BotNotificationService/Info.plist
-        CODE_SIGN_ENTITLEMENTS: Configuration/BotNotificationService.entitlements
-        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
-        APPLICATION_EXTENSION_API_ONLY: YES
-
-  # The extension links it, so only extension-safe APIs (Foundation, CryptoKit, Security) are allowed in it.
-  AssistantPersistence:
-    settings:
-      base:
-        APPLICATION_EXTENSION_API_ONLY: YES

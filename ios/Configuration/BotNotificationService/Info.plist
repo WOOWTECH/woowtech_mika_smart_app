@@ -15,5 +15,5 @@
         <key>NSExtensionPrincipalClass</key><string>$(PRODUCT_MODULE_NAME).NotificationService</string>
     </dict>
     <!-- The keychain access group the app writes notification previews to (BotPushPreviewKeychain). -->
-    <key>WoowBotPreviewAccessGroup</key><string>$(AppIdentifierPrefix)io.woowtech.assistant.bot.push-preview</string>
+    <key>WoowBotPreviewAccessGroup</key><string>$(AppIdentifierPrefix)$(WOOW_PUSH_PREVIEW_GROUP)</string>
 </dict></plist>
