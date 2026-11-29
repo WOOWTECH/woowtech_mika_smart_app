@@ -71,6 +71,8 @@ import AssistantModels
         let selectionOnly = ChatWebPageAttachment.compose(.init(url: "https://a.example/", title: "t", selection: "選的字"), words: "")
         try check(ChatWebPageAttachment.shownWords(selectionOnly) == "“選的字”" && ChatWebPageAttachment.shownWords(text) == "這頁裡 700 以內的挑一個",
                   "a bubble shows the words, or the selection in quotes")
+        try check(ChatWebPageAttachment.titleWords(text) == "這頁裡 700 以內的挑一個" && ChatWebPageAttachment.titleWords(selectionOnly) == "選的字"
+                  && ChatWebPageAttachment.titleWords("今天天氣") == "今天天氣", "a title is made from the words, or the bare selection, never the block")
         try check(ChatWebPageAttachment.Page(url: "https://WWW.Shop.Example.com/a", title: "").host == "shop.example.com",
                   "the host for 網頁 · host drops www and case")
         try check(ChatWebPageAttachment.Page(url: "not a url", title: "").host == nil, "no host without an address")

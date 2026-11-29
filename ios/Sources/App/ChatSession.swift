@@ -1716,7 +1716,9 @@ final class ChatSession: ObservableObject {
         guard BotWorkspaceStore.shared.presentation(record.id.uuidString).title == nil else { return }
         #endif
         let items = first.attachments.map(ChatAttachmentItem.init(archived:))
-        let words = ConversationQuote.parse(ChatAttachmentLines.displayText(first.userText, items: items)).words
+        // A question asked on a browser page goes by what was typed, else the selected text (b6, Android ConversationTitler).
+        let words = ConversationQuote.parse(ChatAttachmentLines.displayText(ChatWebPageAttachment.titleWords(first.userText),
+                                                                            items: items)).words
         // The provider's session header gets this conversation's value, as in its turns.
         let conversation = record.id.uuidString
         var models: [ConversationTitler.Candidate] = []

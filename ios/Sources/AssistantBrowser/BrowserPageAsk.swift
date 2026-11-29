@@ -108,6 +108,14 @@ public enum ChatWebPageAttachment {
         return "“" + selection + "”"
     }
 
+    /// What a model names the conversation by (Android ConversationTitler): the words typed, or the selected text when
+    /// nothing was typed; never the page's block. A message without a block as it is.
+    public static func titleWords(_ text: String) -> String {
+        let parsed = parse(text)
+        guard let page = parsed.page else { return text }
+        return parsed.words.isEmpty ? (page.selection ?? "") : parsed.words
+    }
+
     /// The selected text: outer blank space and each line's trailing spaces removed, cut at `maximumSelection` with "…";
     /// nil when empty. The block's end line never appears inside it.
     public static func clip(_ selection: String?) -> String? {
