@@ -2034,7 +2034,8 @@ final class ChatSession: ObservableObject {
     /// no MCP, skill or memory tool. The composer's own draft, quote and
     /// attachments stay where they are. Nil when it started.
     func askFromPage(_ page: ChatWebPageAttachment.Page, words: String) -> PageAskRefusal? {
-        guard !isSubmitting, !isAddingAttachments, replyPreview == nil, pendingArchiveSave == nil else { return .busy }
+        // Also while words typed during the last reply are about to go (b1).
+        guard !isWorking, !isAddingAttachments, replyPreview == nil, pendingArchiveSave == nil else { return .busy }
         guard let savedSettings, hasStoredKey else { return .noModel }
         guard !mainNeedsConsent else { return .needsConsent }
         guard let environment = webTaskEnvironment?() else { return .unavailable }
