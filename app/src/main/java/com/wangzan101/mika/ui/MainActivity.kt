@@ -270,6 +270,8 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
     var runId by rememberSaveable { mutableStateOf<String?>(null) }
     var sourceRunId by rememberSaveable { mutableStateOf<String?>(null) }
     var sourceLegacyText by rememberSaveable { mutableStateOf<String?>(null) }
+    // WOOWTECH fork (owner 2026-11-29): the bot panel's 技能 row opens the memory page on its Skills segment.
+    var memorySegment by rememberSaveable { mutableStateOf<Segment?>(null) }
     val status by monitor.status.collectAsState()
     val roles by store.roles.collectAsState()
     val hasMain = roles.main != null
@@ -373,6 +375,9 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
                 onBotServices = { context.startActivity(com.wangzan101.mika.woowbot.BotServicesActivity.intent(context)) },
                 onBotAddService = { context.startActivity(com.wangzan101.mika.woowbot.BotServicesActivity.intent(context).putExtra(com.wangzan101.mika.woowbot.BotServicesActivity.EXTRA_ADD, true)) },
                 onBotNotifications = { context.startActivity(Intent(context, com.wangzan101.mika.woowbot.push.BotPushSettingsActivity::class.java)) },
+                onBotModels = { nav.pushFromDrawer(Route.Models) },
+                onBotSkills = { memorySegment = Segment.Skills; nav.pushFromDrawer(Route.Memory) },
+                onBotWebLogins = { nav.pushFromDrawer(Route.WebLogins) },
             ) { openDrawer ->
                 ChatScreen(
                     vm = app.chat,
@@ -431,6 +436,19 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
         Route.License -> LicensesScreen(onBack = back)
         Route.McpServers -> McpServersScreen(app.mcpServers, onBack = back)
         Route.ComputerAccess -> McpScreen(app.mcp, onBack = back)
+        // WOOWTECH fork (owner 2026-11-29): the bot panel's 網站登入 opens the sign-ins page itself; back returns to the chat.
+        Route.WebLogins -> {
+            val sites by remember { WebSites.registry(context) }.entries.collectAsState()
+            WebSitesScreen(
+                WebSitesState(
+                    sites = sites,
+                    onOpenLogin = { WebHandover.showLogin(context, it) },
+                    onLogout = { WebSites.login(context).logout(it) },
+                    onLogoutAll = { WebSites.logoutAll(context) },
+                ),
+                onBack = back,
+            )
+        }
         Route.Browser -> BrowserScreen(remember { UserBrowser.of(context) }, onBack = back)
         Route.Memory -> {
             val registry = remember { WebSites.registry(context) }
@@ -464,6 +482,7 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
                 // 从结果卡片的「看看」进来:直接看待确认分段。WOOWTECH fork(和 iOS 对齐,owner 2026-11-28):新学的技能草稿在「待确认」,
                 // 上游打开的「技能」只有收下了的技能,看不到这份草稿
                 LaunchedEffect(m) { if (memoryRuntime.openRequest.value != null) m.select(Segment.Pending) }
+                LaunchedEffect(m) { memorySegment?.let { m.select(it); memorySegment = null } }
                 MemoryDataScreen(
                     m, webSites, routeCount,
                     onClearRoutes = {

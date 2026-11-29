@@ -297,8 +297,9 @@ fun ChatScreen(
     val menuHost = remember(selecting) { MessageMenuHost(selecting) { menu = it } }
     val menuOpen = menu != null
     // WOOWTECH fork: on a wide window the conversation is a centred column at most 720 dp wide (iOS parity); the list
-    // itself stays full width so the margins scroll. A docked inbox takes its own width first.
-    val chatWidth = if (LocalBotUiInboxDocked.current) windowWidth() - Adaptive.DockWidth - 1.dp else windowWidth()
+    // itself stays full width so the margins scroll. A docked inbox takes its own width first, and so does a docked bot panel.
+    val chatWidth = windowWidth() - (if (LocalBotUiInboxDocked.current) Adaptive.DockWidth + 1.dp else 0.dp) -
+        (if (LocalBotUiPanel.current?.docked == true) Adaptive.PanelWidth else 0.dp)
     val side = Adaptive.side(chatWidth, 16.dp)
     PageBackground {
         CompositionLocalProvider(LocalMessageMenu provides menuHost) {
@@ -521,7 +522,7 @@ private fun EmptyState(conversation: String?, onPick: (String) -> Unit) {
     }
 }
 
-private fun exampleIcon(kind: ChatCopy.ExampleKind): ImageVector = when (kind) {
+internal fun exampleIcon(kind: ChatCopy.ExampleKind): ImageVector = when (kind) {
     ChatCopy.ExampleKind.App -> MikaIcons.Apps
     ChatCopy.ExampleKind.Web -> MikaIcons.Globe
     ChatCopy.ExampleKind.File -> MikaIcons.Doc

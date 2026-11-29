@@ -126,8 +126,9 @@ jobs:
             sleep 1
           done
           test -r /dev/kvm && test -w /dev/kvm
+      # The bot panel docks in landscape and floats in portrait here (owner 2026-11-29).
       - name: tablet layout test and screenshots
-        run: python3 woowtech/tools/woowtechbot-device-test.py --api 35 --device pixel_tablet --tests com.wangzan101.mika.woowbot.BotTabletLayoutDeviceTest --shots --apks device-apks --out device-evidence
+        run: python3 woowtech/tools/woowtechbot-device-test.py --api 35 --device pixel_tablet --tests com.wangzan101.mika.woowbot.BotTabletLayoutDeviceTest,com.wangzan101.mika.woowbot.BotPanelDeviceTest --shots --apks device-apks --out device-evidence
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v7

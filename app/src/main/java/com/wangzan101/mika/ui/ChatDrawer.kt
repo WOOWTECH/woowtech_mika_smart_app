@@ -510,12 +510,17 @@ fun ChatWithDrawer(
     onBotNotifications: () -> Unit = {},
     onBotAddService: () -> Unit = onBotServices,
     onBotFiles: (() -> Unit)? = null,
+    /** WOOWTECH bot panel (owner 2026-11-29): its model, skills and website sign-ins rows; the parent owns these destinations. */
+    onBotModels: () -> Unit = onSettings,
+    onBotSkills: () -> Unit = onMemory,
+    onBotWebLogins: () -> Unit = onMemory,
     content: @Composable (openDrawer: () -> Unit) -> Unit,
 ) {
     if (botUiEnabled(LocalContext.current)) {
         BotUiHistoryHost(vm, conversations, conversationChanges, onPlans, onMemory, onBrowser,
             onMcpServers, onComputerAccess, onScreens, onSettings, onAbout, updateAvailable,
-            onBotServices, onBotNotifications, onBotAddService, onBotFiles, reopen, onReopened, externalOpenRevision, content)
+            onBotServices, onBotNotifications, onBotAddService, onBotFiles, reopen, onReopened, externalOpenRevision,
+            check, onBotModels, onBotSkills, onBotWebLogins, content)
         return
     }
     val drawer = rememberDrawerState(DrawerValue.Closed)

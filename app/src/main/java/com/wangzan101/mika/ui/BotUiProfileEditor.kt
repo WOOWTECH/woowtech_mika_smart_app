@@ -48,6 +48,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -111,20 +112,32 @@ internal fun BotUiCircleButton(icon: ImageVector, label: String, enabled: Boolea
     }
 }
 
-/** Saved names continue to come from ConversationStore.title, including legacy auto titles. */
+/**
+ * The current conversation's name and icon, as the chat header and the bot panel show them; follows renames and icon edits.
+ * Saved names continue to come from ConversationStore.title, including legacy auto titles.
+ */
 @Composable
-internal fun BotUiChatHeader(vm: ChatViewModel, ui: ChatUi, subtitle: String?, onHistory: () -> Unit) {
+internal fun rememberBotUiIdentity(vm: ChatViewModel, ui: ChatUi): State<Pair<String, BotUiProfile>> {
     val context = LocalContext.current
     val store = vm.botUiStore
     var revision by remember { mutableIntStateOf(0) }
     LaunchedEffect(store) { store.changes.collect { revision++ } }
     val fallback = ChatCopy.title(ui.exchanges).ifBlank { context.getString(R.string.app_name) }
-    val identity by produceState(Pair(fallback, BotUiProfile()), ui.conversationId, revision, fallback) {
+    return produceState(Pair(fallback, BotUiProfile()), ui.conversationId, revision, fallback) {
         value = withContext(Dispatchers.IO) {
             (ui.conversationId?.let(store::title) ?: fallback) to
                 (ui.conversationId?.let(store::botUiProfile) ?: BotUiProfile())
         }
     }
+}
+
+@Composable
+internal fun BotUiChatHeader(vm: ChatViewModel, ui: ChatUi, subtitle: String?, onHistory: () -> Unit) {
+    val store = vm.botUiStore
+    val identity by rememberBotUiIdentity(vm, ui)
+    // WOOWTECH fork (owner 2026-11-29): inside the inbox host the name pill opens and closes the bot panel at the right, like
+    // woowtechbot's; the name and icon editor is reached from the panel. On its own the pill still opens the editor.
+    val panel = LocalBotUiPanel.current
     var menu by remember(ui.conversationId) { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     var finding by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
@@ -140,7 +153,8 @@ internal fun BotUiChatHeader(vm: ChatViewModel, ui: ChatUi, subtitle: String?, o
             // 24 dp identity tile, 14 sp / 600 name.
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Row(Modifier.height(40.dp).clip(CircleShape).background(c.control)
-                    .clickable { editing = vm.botUiConversationId() }.padding(start = 8.dp, end = 14.dp)
+                    .clickable(role = Role.Button) { if (panel != null) panel.toggle() else { editing = vm.botUiConversationId() } }
+                    .padding(start = 8.dp, end = 14.dp)
                     .testTag("bot_ui_name_capsule"), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BotUiAvatar(identity.second, Modifier.size(24.dp))
