@@ -22,6 +22,11 @@ Bot 版（`io.woowtech.assistant.bot`）維持 TestFlight 內部測試。
 
 兩個 App 不能共用 push-preview 群組：同團隊的 App 都讀得到，Bot 版關推播時的 `deleteAll()` 也會刪到另一個 App 的。
 
+`WoowFeatureBotPush` 為 false 時：收件匣沒有 🔔、服務網頁側欄只注入 ⇄（不注入 🔔）、網頁自己的 `woowtech-ui://notifications`
+連結無作用、`BotPushController` 不檢查也不註冊推播、點機器人通知不開頁。通知服務擴充功能仍內嵌，但沒有註冊就收不到推播。
+`WoowFeatureDenyPageMedia` 為 false 時，內建瀏覽器的網站仍可詢問相機／麥克風（和 293 一樣）；woowtechbot 服務網頁在兩個 App
+都照 Q2 一律拒絕。
+
 ## 發行時要做的事（未做）
 
 1. Apple 開發者網站：`io.woowtech.assistant` 開 Push Notifications；新增 App ID `io.woowtech.assistant.NotificationService`；
@@ -129,3 +134,4 @@ The on-device assistant is reviewed as before with the AI service in the private
 2. 示範服務用哪個部署、誰維護、示範帳號怎麼給。
 3. 政策與 About 頁新句子的最後文字。
 4. 推播上線的時間（中繼部署、三個後端、APNs 金鑰）。
+5. App Store 版的 woowtechbot 服務網頁要不要也能用相機／麥克風（現在照 Q2 拒絕；老闆 11/29 只說內建瀏覽器維持原樣）。
