@@ -119,6 +119,30 @@ final class ProviderSpeechCatalogTests: XCTestCase {
         XCTAssertEqual(SpeechProviderKind(provider: openAI), .openAICompatible)
     }
 
+    func testAnthropicAndSignedInKeysAreNotOfferedWhileResponsesAndGeminiAre() {
+        // Android anthropicIsNotOffered, with the other kinds Transcriber.supports names.
+        let openAI = provider("OpenAI", url: "https://api.openai.com/v1", models: ["gpt-4o", "whisper-1"])
+        let anthropic = provider("Claude", kind: .anthropic, url: "https://api.anthropic.com", models: ["claude-x"])
+        let noList = provider("中轉站", url: "https://relay.example/v1", models: [])
+        let responses = provider("OpenAI Responses", kind: .openAIResponses, url: "https://api.openai.com/v1",
+                                 models: ["gpt-4o-transcribe", "gpt-5"])
+        let gemini = provider("Gemini", kind: .gemini, url: "https://generativelanguage.googleapis.com",
+                              models: ["gemini-2.5-flash", "chirp-asr"])
+        var signedIn = provider("OpenRouter", url: "https://openrouter.ai/api/v1", models: ["openai/whisper-1"])
+        signedIn.signIn = .openRouter
+        let groups = ModelProvidersDocument(providers: [openAI, anthropic, noList, responses, gemini, signedIn]).speechGroups
+        XCTAssertEqual(groups.map(\.provider.id), [openAI.id, noList.id, responses.id, gemini.id])
+        XCTAssertEqual(groups[2].models, ["gpt-4o-transcribe"])
+        XCTAssertEqual(groups[3].models, ["chirp-asr"])
+        XCTAssertNil(SpeechProviderKind(provider: anthropic))
+        XCTAssertNil(SpeechProviderKind(provider: signedIn), "a key from a sign-in has no speech group, as on Android")
+        XCTAssertEqual(SpeechProviderKind(provider: responses), .openAIResponses)
+        XCTAssertEqual(SpeechProviderKind(provider: gemini), .gemini)
+        XCTAssertEqual(SpeechMethodDetector.methods(for: .openAIResponses).first, .audioTranscriptions,
+                       "a Responses provider transcribes as an OpenAI-compatible one, never through /responses")
+        XCTAssertEqual(SpeechMethodDetector.methods(for: .gemini), [.geminiInline])
+    }
+
     func testSavedEndpointIsTheProvidersOwnAddress() throws {
         let saved = provider("OpenAI", url: "https://api.openai.com/v1")
         let endpoint = try SpeechProviderEndpoint.saved(saved)

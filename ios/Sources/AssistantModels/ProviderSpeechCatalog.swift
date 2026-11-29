@@ -22,12 +22,15 @@ public enum SpeechModelNames {
 
 extension SpeechProviderKind {
     /// Android Transcriber.supports: a provider with its own API key that speaks
-    /// OpenAI-compatible, Responses or Gemini. Account sign-ins and Anthropic
-    /// have no speech interface, so they get nil.
+    /// OpenAI-compatible, Responses or Gemini. Account sign-ins, Anthropic and a
+    /// key that came from a sign-in (OpenRouter's) have no speech group: nil.
     public init?(provider: ModelProvider) {
+        guard provider.signIn == nil else { return nil }
         switch provider.kind {
         case .openAICompatible: self = .openAICompatible
-        case .chatGPTAccount, .xaiAccount: return nil
+        case .openAIResponses: self = .openAIResponses
+        case .gemini: self = .gemini
+        case .anthropic, .chatGPTAccount, .xaiAccount: return nil
         }
     }
 }

@@ -820,6 +820,42 @@ private final class FakeClock: @unchecked Sendable {
         check(VoiceChoiceStore(defaults: offDefaults, providerSpeech: true).snapshot().choice == .unavailable,
               "an older build's unbound provider choice stays unavailable")
 
+        // Foundation's kinds: Gemini is tried with generateContent alone and its own key
+        // header; Anthropic has no speech route at all.
+        let kindsSuite = "speech-kinds-" + UUID().uuidString
+        let kindsDefaults = UserDefaults(suiteName: kindsSuite)!
+        defer { kindsDefaults.removePersistentDomain(forName: kindsSuite) }
+        let kindsCredentials = Credentials()
+        let geminiAccount = UUID(), anthropicAccount = UUID()
+        kindsCredentials.values[geminiAccount.uuidString] = "gemini-fixture-key"
+        kindsCredentials.values[anthropicAccount.uuidString] = "anthropic-fixture-key"
+        let geminiProvider = ModelProvider(name: "Gemini", kind: .gemini,
+            baseURL: URL(string: "https://generativelanguage.googleapis.com")!, credentialAccount: geminiAccount)
+        let anthropicProvider = ModelProvider(name: "Anthropic", kind: .anthropic,
+            baseURL: URL(string: "https://api.anthropic.com")!, credentialAccount: anthropicAccount)
+        kindsDefaults.set(try ModelProvidersDocument(providers: [geminiProvider, anthropicProvider]).encoded(),
+                          forKey: ModelSettingsRepository.providersKey)
+        let kindsTransport = FakeTransport()
+        let kindsFlow = ConfiguredProviderSpeech(repository: ModelSettingsRepository(defaults: kindsDefaults, credentials: kindsCredentials),
+                                                 transport: kindsTransport)
+        kindsTransport.enqueue(200, "{\"candidates\":[{\"content\":{\"parts\":[]}}]}")
+        let geminiMethod = try await kindsFlow.probe(providerID: geminiProvider.id, model: "gemini-fixture")
+        let geminiRequest = kindsTransport.request(0)
+        check(geminiMethod == .geminiInline && kindsTransport.count() == 1 &&
+              geminiRequest.url?.absoluteString == "https://generativelanguage.googleapis.com/v1beta/models/gemini-fixture:generateContent" &&
+              geminiRequest.value(forHTTPHeaderField: "x-goog-api-key") == "gemini-fixture-key",
+              "a Gemini provider is tried with generateContent and its own key header")
+        let geminiToken = try kindsFlow.beginRecording(
+            try SpeechProviderSelection(providerID: geminiProvider.id.uuidString, model: "gemini-fixture", method: .geminiInline))
+        kindsTransport.enqueue(200, "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"你好\"}]}}]}")
+        let geminiText = try await kindsFlow.transcribe(recording: geminiToken, samples: [Int16](repeating: 1, count: 8_000))
+        check(geminiText == "你好", "a Gemini recording is transcribed")
+        do { _ = try kindsFlow.beginRecording(try choice("whisper-1", .audioTranscriptions, provider: geminiProvider.id)); fatalError("chat form for Gemini") }
+        catch ConfiguredProviderSpeech.Failure.unavailable { count += 1 }
+        do { _ = try await kindsFlow.probe(providerID: anthropicProvider.id, model: "claude-x"); fatalError("Anthropic tried") }
+        catch ConfiguredProviderSpeech.Failure.unavailable { count += 1 }
+        check(kindsTransport.count() == 2, "nothing is sent to Anthropic")
+
         let integratedSuite = "voice-routing-ui-" + UUID().uuidString
         let integratedDefaults = UserDefaults(suiteName: integratedSuite)!
         defer { integratedDefaults.removePersistentDomain(forName: integratedSuite) }
