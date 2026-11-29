@@ -17,16 +17,20 @@ import Foundation
 /// gets one fresh token and one more try, in the plain calls only: the reference-bound calls
 /// allow no automatic retry, so there the token is refreshed for the next request instead.
 /// Meters every call exactly once, like HTTPChatModelClient.
+///
+/// A configuration without an account is an OpenAI Responses provider with an API key (Play
+/// Kind.OpenAiResponses, BearerToken.fixed): the key is the Bearer token, a 401 is the key's and
+/// never tried again, and its failures read as chat/completions' do.
 public struct ResponsesModelClient: StructuredStreamingChatModelClient, ReferenceDispatchBoundStreamingChatModelClient {
     private let session: URLSession
     private let timeoutNanoseconds: UInt64
     private let usageSink: (any ModelUsageSink)?
     private let observeHTTPFailure: @Sendable (ModelHTTPFailureDiagnostic) -> Void
-    private let accounts: any ModelAccountTokenProviding
+    private let accounts: (any ModelAccountTokenProviding)?
     private static let maximumTimeout: UInt64 = 600_000_000_000
     static let maximumErrorBodyBytes = 16 * 1024
 
-    public init(accounts: any ModelAccountTokenProviding, usageSink: (any ModelUsageSink)? = nil) {
+    public init(accounts: (any ModelAccountTokenProviding)?, usageSink: (any ModelUsageSink)? = nil) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 120
         configuration.timeoutIntervalForResource = 600
@@ -36,12 +40,12 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
         self.init(session: URLSession(configuration: configuration), accounts: accounts, usageSink: usageSink)
     }
 
-    public init(session: URLSession, accounts: any ModelAccountTokenProviding, usageSink: (any ModelUsageSink)? = nil) {
+    public init(session: URLSession, accounts: (any ModelAccountTokenProviding)?, usageSink: (any ModelUsageSink)? = nil) {
         self.init(session: session, timeoutNanoseconds: Self.maximumTimeout, accounts: accounts, usageSink: usageSink)
     }
 
     /// Shorter deadlines let tests exercise timeouts; never more than 10 minutes.
-    init(session: URLSession, timeoutNanoseconds: UInt64, accounts: any ModelAccountTokenProviding,
+    init(session: URLSession, timeoutNanoseconds: UInt64, accounts: (any ModelAccountTokenProviding)?,
          usageSink: (any ModelUsageSink)? = nil,
          observeHTTPFailure: @escaping @Sendable (ModelHTTPFailureDiagnostic) -> Void = { $0.log() }) {
         self.session = session
@@ -52,32 +56,32 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
     }
 
     public func complete(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String) async throws -> String {
-        try await complete(messages, configuration, retriesUnauthorized: true, onDispatch: {})
+        try await complete(messages, configuration, apiKey: apiKey, retriesUnauthorized: true, onDispatch: {})
     }
 
     public func complete(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String,
                          onDispatch: @escaping @Sendable () -> Void) async throws -> String {
-        try await complete(messages, configuration, retriesUnauthorized: false, onDispatch: onDispatch)
+        try await complete(messages, configuration, apiKey: apiKey, retriesUnauthorized: false, onDispatch: onDispatch)
     }
 
     /// Yields text deltas, like HTTPChatModelClient.stream.
     public func stream(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String) -> AsyncThrowingStream<String, Error> {
-        stream(messages, configuration, retriesUnauthorized: true, onDispatch: {}, onProducerFinished: {})
+        stream(messages, configuration, apiKey: apiKey, retriesUnauthorized: true, onDispatch: {}, onProducerFinished: {})
     }
 
     public func stream(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String,
                        onDispatch: @escaping @Sendable () -> Void,
                        onProducerFinished: @escaping @Sendable () -> Void) -> AsyncThrowingStream<String, Error> {
-        stream(messages, configuration, retriesUnauthorized: false, onDispatch: onDispatch, onProducerFinished: onProducerFinished)
+        stream(messages, configuration, apiKey: apiKey, retriesUnauthorized: false, onDispatch: onDispatch, onProducerFinished: onProducerFinished)
     }
 
-    private func complete(_ messages: [ModelMessage], _ configuration: ModelConfiguration, retriesUnauthorized: Bool,
+    private func complete(_ messages: [ModelMessage], _ configuration: ModelConfiguration, apiKey: String, retriesUnauthorized: Bool,
                           onDispatch: @escaping @Sendable () -> Void) async throws -> String {
         let meter = ModelUsageMeter(sink: usageSink, configuration: configuration)
         let sink = ResponsesSink(continuation: nil)
         do {
             let usage = try await bounded {
-                try await self.exchange(messages, configuration, retriesUnauthorized: retriesUnauthorized,
+                try await self.exchange(messages, configuration, apiKey: apiKey, retriesUnauthorized: retriesUnauthorized,
                                         onDispatch: onDispatch, sink: sink, meter: meter)
             }
             meter.succeeded(usage)
@@ -88,7 +92,7 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
         }
     }
 
-    private func stream(_ messages: [ModelMessage], _ configuration: ModelConfiguration, retriesUnauthorized: Bool,
+    private func stream(_ messages: [ModelMessage], _ configuration: ModelConfiguration, apiKey: String, retriesUnauthorized: Bool,
                         onDispatch: @escaping @Sendable () -> Void,
                         onProducerFinished: @escaping @Sendable () -> Void) -> AsyncThrowingStream<String, Error> {
         let meter = ModelUsageMeter(sink: usageSink, configuration: configuration)
@@ -97,7 +101,7 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
                 let sink = ResponsesSink(continuation: continuation)
                 do {
                     let usage = try await bounded {
-                        try await self.exchange(messages, configuration, retriesUnauthorized: retriesUnauthorized,
+                        try await self.exchange(messages, configuration, apiKey: apiKey, retriesUnauthorized: retriesUnauthorized,
                                                 onDispatch: onDispatch, sink: sink, meter: meter)
                     }
                     // Recorded before the end, so a consumer that sees the end sees the count.
@@ -114,18 +118,21 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
         }
     }
 
-    /// One call: the token, the request and its answer; a 401 at most twice when allowed.
-    private func exchange(_ messages: [ModelMessage], _ configuration: ModelConfiguration, retriesUnauthorized: Bool,
+    /// One call: the token, the request and its answer; an account's 401 at most twice when allowed.
+    private func exchange(_ messages: [ModelMessage], _ configuration: ModelConfiguration, apiKey: String, retriesUnauthorized: Bool,
                           onDispatch: @escaping @Sendable () -> Void, sink: ResponsesSink,
                           meter: ModelUsageMeter) async throws -> ModelTokenUsage? {
-        guard let route = configuration.account else { throw HTTPChatModelError.invalidConfiguration }
+        // No account: the API key is the token. An account's call needs the account client.
+        let route = configuration.account
+        guard route == nil || accounts != nil else { throw HTTPChatModelError.invalidConfiguration }
         let model = configuration.model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !model.isEmpty else { throw HTTPChatModelError.invalidConfiguration }
         let body = try ResponsesRequest.body(model: model, messages: messages, vision: configuration.vision)
         var rejected: String?
         for attempt in 0..<2 {
             try Task.checkCancellation()
-            let token = try await accounts.accessToken(for: route, rejected: rejected)
+            let token: String
+            if let route, let accounts { token = try await accounts.accessToken(for: route, rejected: rejected) } else { token = apiKey }
             let request = try ResponsesRequest.urlRequest(configuration: configuration, token: token, body: body)
             try Task.checkCancellation()
             meter.dispatching()
@@ -140,6 +147,7 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
             if let diagnostic { observeHTTPFailure(diagnostic) }
             if (300..<400).contains(status) { throw HTTPChatModelError.redirectRejected }
             if status == 401 {
+                guard let route, let accounts else { throw HTTPChatModelError.httpStatus(401) }
                 if retriesUnauthorized && attempt == 0 {
                     rejected = token
                     continue
@@ -152,13 +160,13 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
                 // Only a short error body is read for its code; it never reaches a prompt, the UI or a log.
                 let data = try await Self.collect(bytes, limit: Self.maximumErrorBodyBytes)
                 if let diagnostic { observeHTTPFailure(diagnostic.classifying(data)) }
-                throw ResponsesFailure.http(status: status, body: data ?? Data(), kind: route.kind)
+                throw ResponsesFailure.http(status: status, body: data ?? Data(), kind: route?.kind)
             }
             let parser: ResponsesEventParser
             switch http.mimeType?.lowercased() {
             case "text/event-stream":
                 parser = try await withTaskCancellationHandler {
-                    var parser = ResponsesEventParser(kind: route.kind)
+                    var parser = ResponsesEventParser(kind: route?.kind)
                     for try await byte in bytes {
                         try Task.checkCancellation()
                         if let delta = try parser.append(byte) { try sink.add(delta) }
@@ -174,7 +182,7 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
                 guard let data = try await Self.collect(bytes, limit: ResponsesEventParser.maximumResponseBytes) else {
                     throw HTTPChatModelError.responseTooLarge
                 }
-                parser = try ResponsesEventParser.whole(data, kind: route.kind)
+                parser = try ResponsesEventParser.whole(data, kind: route?.kind)
             default:
                 throw HTTPChatModelError.invalidResponse
             }
@@ -200,7 +208,7 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
             try Task.checkCancellation()
             return outcome.usage
         }
-        throw ModelAccountError.unauthorized(route.kind)
+        throw route.map { ModelAccountError.unauthorized($0.kind) as Error } ?? HTTPChatModelError.httpStatus(401)
     }
 
     private func bounded<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
@@ -338,14 +346,19 @@ enum ResponsesRequest {
         return data
     }
 
-    /// `POST {base}/responses` with the account's token. The base must be HTTPS with nothing a
-    /// token could leak through; the App only ever gives the kind's own address.
+    /// `POST {base}/responses` with the account's token or the provider's API key. An account's base
+    /// must be HTTPS (the App only ever gives the kind's own address); an API key's may also be plain
+    /// HTTP to this device or the local network, as on chat/completions, and only a custom service saved
+    /// without a key sends none. Neither may carry anything a token could leak through.
     static func urlRequest(configuration: ModelConfiguration, token: String, body: Data) throws -> URLRequest {
         let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !token.isEmpty, !token.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.union(.controlCharacters).contains($0) }),
+        let account = configuration.account != nil
+        guard token.isEmpty ? !account && !configuration.requiresKey
+                : !token.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.union(.controlCharacters).contains($0) }),
               configuration.sessionHeader.map({ ModelSessionHeader.isAllowed(name: $0.name, value: $0.value) }) ?? true,
               var parts = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false),
-              parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
+              account ? parts.scheme?.lowercased() == "https" : LocalNetworkAddress.allowsScheme(of: configuration.baseURL),
+              let host = parts.host, !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil else {
             throw HTTPChatModelError.invalidConfiguration
         }
@@ -358,7 +371,7 @@ enum ResponsesRequest {
         var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 120)
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("WoowAssistant/0.1", forHTTPHeaderField: "User-Agent")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
@@ -386,7 +399,8 @@ struct ResponsesEventParser {
         let usage: ModelTokenUsage?
     }
 
-    let kind: ModelAccountKind
+    /// Nil for an API key.
+    let kind: ModelAccountKind?
     private var line: [UInt8] = []
     private var dataLines: [String] = []
     private var totalBytes = 0
@@ -402,7 +416,7 @@ struct ResponsesEventParser {
     private(set) var ended = false
     private(set) var usage: ModelTokenUsage?
 
-    init(kind: ModelAccountKind) { self.kind = kind }
+    init(kind: ModelAccountKind?) { self.kind = kind }
 
     /// One byte of the body; the new text when a delta arrived.
     mutating func append(_ byte: UInt8) throws -> String? {
@@ -515,7 +529,7 @@ struct ResponsesEventParser {
     }
 
     /// The whole response object a server sent instead of a stream.
-    static func whole(_ data: Data, kind: ModelAccountKind) throws -> ResponsesEventParser {
+    static func whole(_ data: Data, kind: ModelAccountKind?) throws -> ResponsesEventParser {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             throw HTTPChatModelError.invalidResponse
         }
@@ -563,9 +577,9 @@ struct ResponsesEventParser {
 
 /// The error codes in `response.failed`, `error` events and HTTP error bodies (Play
 /// ResponsesModel.errorOf and httpError). Only the code and status decide; the provider's words
-/// never leave this file.
+/// never leave this file. `kind` is nil for an API key.
 enum ResponsesFailure {
-    static func known(code: String?, kind: ModelAccountKind) -> Error? {
+    static func known(code: String?, kind: ModelAccountKind?) -> Error? {
         switch code ?? "" {
         case "subscription_sharing_usage_limit_exceeded": return ModelAccountError.planLimitReached
         case "subscription_sharing_user_not_eligible": return ModelAccountError.planNotEligible
@@ -574,7 +588,7 @@ enum ResponsesFailure {
         case "subscription_sharing_unsupported_capability", "subscription_sharing_route_not_supported":
             return HTTPChatModelError.invalidResponse
         case "subscription_sharing_invalid_user", "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context":
-            return ModelAccountError.unauthorized(kind)
+            return kind.map { ModelAccountError.unauthorized($0) as Error } ?? HTTPChatModelError.httpStatus(401)
         case "context_length_exceeded": return ModelAccountError.contextTooLong
         case "insufficient_quota": return HTTPChatModelError.httpStatus(402)
         case "rate_limit_exceeded": return kind == .chatGPT ? ModelAccountError.planLimitReached : HTTPChatModelError.httpStatus(429)
@@ -584,17 +598,22 @@ enum ResponsesFailure {
         }
     }
 
-    static func stream(_ error: [String: Any]?, kind: ModelAccountKind) -> Error {
+    static func stream(_ error: [String: Any]?, kind: ModelAccountKind?) -> Error {
         known(code: (error?["code"] as? String) ?? (error?["type"] as? String), kind: kind) ?? HTTPChatModelError.invalidResponse
     }
 
     /// The body's code first, then the status. On the ChatGPT plan 403 means the account may not
     /// use it this way and 429 is the plan's limit; for an xAI sign-in 403 means the subscription
-    /// tier cannot use this interface. None of these is retried.
-    static func http(status: Int, body: Data, kind: ModelAccountKind) -> Error {
+    /// tier cannot use this interface. None of these is retried. An API key's failures read as
+    /// chat/completions' do, and a 400 that says the context is too long reads as one.
+    static func http(status: Int, body: Data, kind: ModelAccountKind?) -> Error {
         let root = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
         let error = root?["error"] as? [String: Any]
         if let known = known(code: (error?["code"] as? String) ?? (error?["type"] as? String), kind: kind) { return known }
+        guard let kind else {
+            if status == 400 && ModelContextOverflow.says(String(decoding: body, as: UTF8.self)) { return ModelAccountError.contextTooLong }
+            return HTTPChatModelError.httpStatus(status)
+        }
         switch status {
         case 401: return ModelAccountError.unauthorized(kind)
         case 403: return kind == .xai ? ModelAccountError.planNotAllowed(kind) : ModelAccountError.planNotEligible

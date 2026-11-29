@@ -212,10 +212,10 @@ final class ModelFoundationContractTests: XCTestCase {
             "data: " + #"{"type":"response.output_text.delta","delta":"account"}"# + "\n\n",
             "data: " + #"{"type":"response.completed","response":{"status":"completed"}}"# + "\n\n",
         ])])
-        let unused = AccountProtocolFixture.register([])
         let session = AccountProtocolFixture.session()
         let client = ModelProviderClient(http: HTTPChatModelClient(session: session),
-                                         responses: ResponsesModelClient(session: session, accounts: FakeAccountTokens()))
+                                         responses: ResponsesModelClient(session: session, accounts: FakeAccountTokens()),
+                                         anthropic: AnthropicModelClient(session: session), gemini: GeminiModelClient(session: session))
         let hi = [ModelMessage(role: "user", content: "Hi")]
         let compat = try await client.complete(messages: hi, configuration: ModelConfiguration(
             baseURL: completions.base.appendingPathComponent("v1"), model: "m"), apiKey: "fixture-key-not-real")
@@ -226,27 +226,30 @@ final class ModelFoundationContractTests: XCTestCase {
             account: ModelAccountRoute(kind: .chatGPT, providerID: UUID())), apiKey: "")
         XCTAssertEqual(account, "account")
         XCTAssertEqual(responses.requests.first?.url.path, "/v1/responses")
-        // Not written yet: nothing is sent, and the stream's producer finishes.
-        for api in [ModelAPI.anthropicMessages, .geminiGenerateContent, .responses] {
-            let configuration = ModelConfiguration(baseURL: unused.base.appendingPathComponent("v1"), model: "m", api: api)
+        // The API-key interfaces reach their own endpoints (the clients lane, ModelProviderRoutingTests), and a
+        // refused request still finishes the stream's producer.
+        for (api, path) in [(ModelAPI.anthropicMessages, "/v1/messages"), (.geminiGenerateContent, "/v1beta/models/m:streamGenerateContent"),
+                            (.responses, "/v1/responses")] {
+            let refusing = AccountProtocolFixture.register([])
+            let configuration = ModelConfiguration(baseURL: refusing.base, model: "m", api: api)
             do {
                 _ = try await client.complete(messages: hi, configuration: configuration, apiKey: "fixture-key-not-real")
-                XCTFail("\(api) has no client yet")
+                XCTFail("\(api): the fake server refuses")
             } catch {
-                XCTAssertEqual(error as? HTTPChatModelError, .invalidConfiguration, "\(api)")
+                XCTAssertEqual(error as? HTTPChatModelError, .httpStatus(599), "\(api)")
             }
             let finished = expectation(description: "producer finished")
             let stream = client.stream(messages: hi, configuration: configuration, apiKey: "fixture-key-not-real",
                                        onDispatch: {}, onProducerFinished: { finished.fulfill() })
             do {
                 for try await _ in stream { XCTFail("no text") }
-                XCTFail("\(api) has no client yet")
+                XCTFail("\(api): the fake server refuses")
             } catch {
-                XCTAssertEqual(error as? HTTPChatModelError, .invalidConfiguration, "\(api)")
+                XCTAssertEqual(error as? HTTPChatModelError, .httpStatus(599), "\(api)")
             }
             await fulfillment(of: [finished], timeout: 5)
+            XCTAssertEqual(refusing.requests.map(\.url.path), [path, path], "\(api)")
         }
-        XCTAssertEqual(unused.requests.count, 0)
     }
 
     func testListingFollowsTheKind() async throws {
