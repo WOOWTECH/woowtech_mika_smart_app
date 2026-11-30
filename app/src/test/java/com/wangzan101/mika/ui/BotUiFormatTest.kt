@@ -1,6 +1,8 @@
 package com.wangzan101.mika.ui
 
 import com.wangzan101.mika.chat.BotUiProfile
+import com.wangzan101.mika.task.SteerNote
+import com.wangzan101.mika.task.SteerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -135,6 +137,9 @@ class BotUiFormatTest {
         fun ex(goal: String, status: ExchangeStatus) = Exchange(goal, emptyList(), status, live = false)
         assertTrue(botUiRetryable(ex("黎曼假設", ExchangeStatus.Failed("usage limit"))))
         assertTrue(botUiRetryable(ex("關燈", ExchangeStatus.Cancelled())))
+        assertFalse(botUiRetryable(ex("關燈", ExchangeStatus.Cancelled(summarizing = true))))
+        assertFalse(botUiRetryable(ex("寄送", ExchangeStatus.Failed("x")).copy(
+            steers = listOf(SteerNote("s", "不要寄給原收件人", SteerState.Joined)))))
         assertFalse(botUiRetryable(ex("黎曼假設", ExchangeStatus.Done("答案", null))))
         assertFalse(botUiRetryable(ex(" ", ExchangeStatus.Failed("x"))))
         // A message that carried files is not sent again without them.
