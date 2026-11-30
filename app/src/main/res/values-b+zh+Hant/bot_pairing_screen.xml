@@ -10,4 +10,6 @@
     <string name="bot_pair_link_continue">使用連結繼續</string>
     <string name="bot_pair_code_hint">輸入伺服器配對頁上的 12 碼配對碼。</string>
     <string name="bot_pair_camera_permission">請允許相機權限以掃描 QR 碼，或手動輸入配對碼。</string>
+    <string name="bot_pair_torch_on">開啟閃光燈</string>
+    <string name="bot_pair_torch_off">關閉閃光燈</string>
 </resources>

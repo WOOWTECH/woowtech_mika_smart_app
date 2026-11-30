@@ -10,4 +10,6 @@
     <string name="bot_pair_link_continue">Continue with link</string>
     <string name="bot_pair_code_hint">Enter the 12-character code from the server pairing page.</string>
     <string name="bot_pair_camera_permission">Allow camera access to scan a QR code, or enter a code manually.</string>
+    <string name="bot_pair_torch_on">Turn on flashlight</string>
+    <string name="bot_pair_torch_off">Turn off flashlight</string>
 </resources>

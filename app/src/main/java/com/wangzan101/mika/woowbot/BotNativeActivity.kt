@@ -134,7 +134,9 @@ class BotNativeActivity : ComponentActivity() {
                         if (scanner != null) {
                             DisposableEffect(scanner) { onDispose { scanner.close() } }
                             AndroidView(factory = { scanner.view }, modifier = Modifier.fillMaxSize())
-                            Text("⚡", Modifier.align(Alignment.BottomEnd).padding(16.dp).clip(CircleShape)
+                            Box(Modifier.align(Alignment.Center).size(150.dp).border(2.dp, Color.White.copy(alpha = .7f), RoundedCornerShape(20.dp)))
+                            val torchLabel = stringResource(if (torch) R.string.bot_pair_torch_off else R.string.bot_pair_torch_on)
+                            Text("⚡", Modifier.align(Alignment.BottomEnd).padding(16.dp).semantics { contentDescription = torchLabel }.clip(CircleShape)
                                 .background(c.surface).clickable { torch = !torch; scanner.setTorch(torch) }.padding(14.dp), color = c.ink)
                         } else Text(stringResource(R.string.bot_services_qr_failed), Modifier.align(Alignment.Center), color = c.bad)
                     } else {

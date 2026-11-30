@@ -10,4 +10,6 @@
     <string name="bot_pair_link_continue">使用链接继续</string>
     <string name="bot_pair_code_hint">输入服务器配对页面上的 12 位配对码。</string>
     <string name="bot_pair_camera_permission">请允许相机权限以扫描二维码，或手动输入配对码。</string>
+    <string name="bot_pair_torch_on">打开闪光灯</string>
+    <string name="bot_pair_torch_off">关闭闪光灯</string>
 </resources>

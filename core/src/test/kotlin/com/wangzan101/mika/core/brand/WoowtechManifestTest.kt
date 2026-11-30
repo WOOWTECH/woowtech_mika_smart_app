@@ -46,9 +46,15 @@ class WoowtechManifestTest {
     }
 
     private fun assertOnlyRemovesDataSync(path: String) {
-        assertEquals(setOf("android.permission.FOREGROUND_SERVICE_DATA_SYNC"), permissions(path).keys)
-        val removed = manifest(path).getElementsByTagName("uses-permission").item(0) as Element
+        assertEquals(setOf("android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.CAMERA"), permissions(path).keys)
+        val nodes = manifest(path).getElementsByTagName("uses-permission")
+        val removed = (0 until nodes.length).map { nodes.item(it) as Element }
+            .single { it.getAttributeNS(androidNs, "name") == "android.permission.FOREGROUND_SERVICE_DATA_SYNC" }
         assertEquals("remove", removed.getAttributeNS("http://schemas.android.com/tools", "node"))
+        val features = manifest(path).getElementsByTagName("uses-feature")
+        val camera = (0 until features.length).map { features.item(it) as Element }
+            .single { it.getAttributeNS(androidNs, "name") == "android.hardware.camera" }
+        assertEquals("false", camera.getAttributeNS(androidNs, "required"))
         // The flavor manifest has a higher priority than src/main; the package comes from the module's namespace.
         assertFalse(manifest(path).hasAttribute("package"))
     }
