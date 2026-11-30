@@ -145,6 +145,7 @@ final class MemoryUITests: XCTestCase {
                            "The editor must receive the exact validation input before Save.")
         }
         XCTAssertEqual(content.value as? String, invalid)
+        assertKeyboardDoneDismisses("memory.editor.done", in: app)
         tap("memory.editor.save")
         // The woowtechbot dialog always answers 儲存: it closes and says why nothing was saved (Android EditDialog).
         let notice = app.staticTexts["memory.notice"].firstMatch

@@ -379,7 +379,8 @@ final class BrowserLoginUITests: XCTestCase {
                       "Wait for the post-deletion WebKit website-record refresh to show an empty list.")
         XCTAssertFalse(app.staticTexts["browser.workspace.error"].exists,
                        "Stopping-page failure must not be mistaken for successful deletion.")
-        tap(app.buttons["signIns.close"])
+        app.navigationBars["網站登入"].buttons.firstMatch.tap()
+        navigateMikaSection("browser", in: app)
         // The cleared store was empty in d938 SE, but its first post-clear
         // protected navigation stayed in the provisional loading state. Visit
         // the same live server's ordinary status document through a fresh
@@ -678,7 +679,7 @@ final class BrowserLoginUITests: XCTestCase {
         revealLearningElement(entry, in: app)
         XCTAssertTrue(entry.label.contains("\(expectedCount) 個"), entry.label)
         tap(entry)
-        XCTAssertTrue(app.buttons["signIns.close"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.navigationBars["網站登入"].waitForExistence(timeout: 15))
     }
     private func text(_ marker: String) -> XCUIElement { app.webViews.staticTexts.matching(NSPredicate(format: "label == %@", marker)).firstMatch }
     private func tap(_ element: XCUIElement, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {

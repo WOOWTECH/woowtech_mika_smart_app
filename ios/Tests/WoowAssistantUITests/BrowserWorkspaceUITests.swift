@@ -46,16 +46,7 @@ final class BrowserWorkspaceUITests: XCTestCase {
         XCTAssertFalse(app.buttons["browser.closePage"].exists)
         XCTAssertFalse(dom("Workspace first").exists)
         app.buttons["browser.start.history.clear"].tap()
-        let confirmation = app.descendants(matching: .any).matching(NSPredicate(
-            format: "(elementType == %d OR elementType == %d) AND label == %@",
-            XCUIElement.ElementType.sheet.rawValue, XCUIElement.ElementType.other.rawValue,
-            "清除瀏覽歷史？常用網站與網站登入資料會保留。")).firstMatch
-        // iOS 26 may expose the same action as nested AX buttons. Keep the
-        // exact dialog, identifier and label while selecting one representation.
-        let clear = confirmation.buttons.matching(NSPredicate(
-            format: "identifier == %@ AND label == %@",
-            "browser.start.history.confirmClear", "清除歷史")).firstMatch
-        XCTAssertTrue(clear.waitForExistence(timeout: 5)); XCTAssertEqual(clear.label, "清除歷史"); clear.tap()
+        // The current browser clears history directly, retaining frequent sites.
         XCTAssertTrue(emptyHistory.waitForExistence(timeout: 5))
         XCTAssertEqual(emptyHistory.label, "還沒有開啟過的網頁")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "browser.favorite.open.")).count, 1)
