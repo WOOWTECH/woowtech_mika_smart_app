@@ -407,6 +407,17 @@ def generate_project(root, output):
     return output / (SCHEME + ".xcodeproj")
 
 
+def resolve_and_verify_settings(common, child_env):
+    # A cold Xcode cache can resolve and download packages during
+    # -showBuildSettings. Give that network-dependent phase its own bound,
+    # then inspect settings only after the checked-in graph is ready.
+    locked = common + ["-onlyUsePackageVersionsFromResolvedFile"]
+    run(locked + ["-resolvePackageDependencies"], "解析固定版本套件", timeout=1200, env=child_env)
+    settings = run(locked + ["-showBuildSettings", "-json"], "檢查實際最低系統設定",
+                   timeout=300, env=child_env)
+    verify_settings(json.loads(settings))
+
+
 def build(root, output, signed, method, build_number=None):
     if build_number is not None and not re.fullmatch(r"[1-9][0-9]{0,17}", build_number):
         raise ReleaseError("建置編號必須是 1 至 18 位正整數。")
@@ -421,7 +432,7 @@ def build(root, output, signed, method, build_number=None):
         metadata["build_number"] = build_number
     # Do not leak signing secrets to project build phases / dependency tools.
     child_env = {k: v for k, v in os.environ.items() if k not in SECRET_NAMES}
-    verify_settings(json.loads(run(common + ["-showBuildSettings", "-json"], "檢查實際最低系統設定", env=child_env)))
+    resolve_and_verify_settings(common, child_env)
     if not signed:
         run(common + ["build", "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "CODE_SIGN_IDENTITY="],
             "未簽章裝置建置", timeout=2400, env=child_env, diagnostic_log=output / "device-build.log")

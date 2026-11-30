@@ -314,6 +314,28 @@ class IsolationTests(unittest.TestCase):
 
 
 class BuildTests(unittest.TestCase):
+    def test_settings_check_resolves_locked_packages_first_and_stops_on_failure(self):
+        common = ["xcodebuild", "-project", "fixture.xcodeproj"]
+        env = {"PATH": "/fixture"}
+        with patch.object(release, "run", side_effect=[b"", b'[{"target":"fixture"}]']) as runner, \
+             patch.object(release, "verify_settings") as verify:
+            release.resolve_and_verify_settings(common, env)
+        self.assertEqual(runner.call_count, 2)
+        self.assertIn("-resolvePackageDependencies", runner.call_args_list[0].args[0])
+        self.assertIn("-showBuildSettings", runner.call_args_list[1].args[0])
+        for call in runner.call_args_list:
+            self.assertIn("-onlyUsePackageVersionsFromResolvedFile", call.args[0])
+            self.assertEqual(call.kwargs["env"], env)
+        self.assertEqual(runner.call_args_list[0].kwargs["timeout"], 1200)
+        self.assertEqual(runner.call_args_list[1].kwargs["timeout"], 300)
+        verify.assert_called_once_with([{"target": "fixture"}])
+        with patch.object(release, "run", side_effect=release.ReleaseToolError("fixture", "timeout")) as runner, \
+             patch.object(release, "verify_settings") as verify:
+            with self.assertRaises(release.ReleaseToolError):
+                release.resolve_and_verify_settings(common, env)
+            self.assertEqual(runner.call_count, 1)
+            verify.assert_not_called()
+
     def test_unsigned_build_failure_can_preserve_opt_in_diagnostics(self):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "device-build.log"

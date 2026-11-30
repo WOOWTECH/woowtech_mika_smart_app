@@ -623,10 +623,10 @@ final class MemoryUITests: XCTestCase {
     }
 
     private func setSwitch(_ element: XCUIElement, value: String) {
-        let native = element.switches.firstMatch
-        let target = native.exists ? native : element
-        waitUntilHittable(target)
-        target.tap()
+        // The caller passes the identified switch itself. A nested switch can
+        // be a separate accessibility representation of another control.
+        waitUntilHittable(element)
+        element.tap()
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
         assertNoMemoryProblem(in: app)
