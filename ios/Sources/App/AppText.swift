@@ -1392,6 +1392,14 @@ enum AppText: Equatable {
     case audioSpeechTimedOut
     case audioSpeechFailed
     case audioSpeechPlaybackFailed
+    case audioMixHint
+    case audioMixImport
+    case audioMixCurrent
+    case audioMixWorking
+    case audioMixCancelling
+    case audioMixFailed
+    case audioMixImportFailed
+    case audioMixCancelled
 
     var key: String {
         switch self {
@@ -2784,6 +2792,14 @@ enum AppText: Equatable {
         case .audioSpeechTimedOut: return "audio.speech.timedOut"
         case .audioSpeechFailed: return "audio.speech.failed"
         case .audioSpeechPlaybackFailed: return "audio.speech.playbackFailed"
+        case .audioMixHint: return "audio.mix.hint"
+        case .audioMixImport: return "audio.mix.import"
+        case .audioMixCurrent: return "audio.mix.current"
+        case .audioMixWorking: return "audio.mix.working"
+        case .audioMixCancelling: return "audio.mix.cancelling"
+        case .audioMixFailed: return "audio.mix.failed"
+        case .audioMixImportFailed: return "audio.mix.importFailed"
+        case .audioMixCancelled: return "audio.mix.cancelled"
         }
     }
 
@@ -4352,6 +4368,14 @@ enum AppText: Equatable {
         case .audioSpeechTimedOut: return "語音產生逾時，請縮短文字再試。"
         case .audioSpeechFailed: return "無法產生語音，請縮短文字或換個語音再試。"
         case .audioSpeechPlaybackFailed: return "無法播放此檔案。"
+        case .audioMixHint: return "可選擇錄音，或將目前朗讀加上固定節奏（100 BPM）。處理在裝置上進行；雲端檔案可能需先下載。人聲較大時伴奏會自動降低，雜音也可能觸發。音檔須非靜音、最多 90 秒及 32 MB。"
+        case .audioMixImport: return "選擇錄音並加伴奏"
+        case .audioMixCurrent: return "為目前音訊加伴奏"
+        case .audioMixWorking: return "正在混合音訊…"
+        case .audioMixCancelling: return "正在取消並清理…"
+        case .audioMixFailed: return "無法混合音訊。請確認檔案已下載至裝置、格式可讀、非靜音，且不超過 90 秒及 32 MB。"
+        case .audioMixImportFailed: return "無法開啟所選音檔。"
+        case .audioMixCancelled: return "已取消混音。"
         }
     }
 }

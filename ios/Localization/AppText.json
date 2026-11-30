@@ -13595,6 +13595,78 @@
         "zh-Hant": "無法播放此檔案。",
         "en": "Could not play the file."
       }
+    },
+    {
+      "case": "audioMixHint",
+      "key": "audio.mix.hint",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "可選擇錄音，或將目前朗讀加上固定節奏（100 BPM）。處理在裝置上進行；雲端檔案可能需先下載。人聲較大時伴奏會自動降低，雜音也可能觸發。音檔須非靜音、最多 90 秒及 32 MB。",
+        "en": "Mix a recording or current speech with a fixed 100 BPM pulse on this device. Cloud files may need downloading first. The pulse becomes quieter during louder speech; noise can also trigger it. Audio must be non-silent, at most 90 seconds and 32 MB."
+      }
+    },
+    {
+      "case": "audioMixImport",
+      "key": "audio.mix.import",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "選擇錄音並加伴奏",
+        "en": "Choose a recording and add backing"
+      }
+    },
+    {
+      "case": "audioMixCurrent",
+      "key": "audio.mix.current",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "為目前音訊加伴奏",
+        "en": "Add backing to current audio"
+      }
+    },
+    {
+      "case": "audioMixWorking",
+      "key": "audio.mix.working",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "正在混合音訊…",
+        "en": "Mixing audio…"
+      }
+    },
+    {
+      "case": "audioMixCancelling",
+      "key": "audio.mix.cancelling",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "正在取消並清理…",
+        "en": "Cancelling and cleaning up…"
+      }
+    },
+    {
+      "case": "audioMixFailed",
+      "key": "audio.mix.failed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法混合音訊。請確認檔案已下載至裝置、格式可讀、非靜音，且不超過 90 秒及 32 MB。",
+        "en": "Could not mix the audio. Check that the file is downloaded, readable, non-silent, at most 90 seconds and 32 MB."
+      }
+    },
+    {
+      "case": "audioMixImportFailed",
+      "key": "audio.mix.importFailed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法開啟所選音檔。",
+        "en": "Could not open the selected audio file."
+      }
+    },
+    {
+      "case": "audioMixCancelled",
+      "key": "audio.mix.cancelled",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已取消混音。",
+        "en": "Mixing cancelled."
+      }
     }
   ]
 }

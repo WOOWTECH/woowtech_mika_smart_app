@@ -1371,3 +1371,11 @@
 "audio.speech.timedOut" = "Speech generation timed out; try shorter text.";
 "audio.speech.failed" = "Could not generate speech; try shorter text or another voice.";
 "audio.speech.playbackFailed" = "Could not play the file.";
+"audio.mix.hint" = "Mix a recording or current speech with a fixed 100 BPM pulse on this device. Cloud files may need downloading first. The pulse becomes quieter during louder speech; noise can also trigger it. Audio must be non-silent, at most 90 seconds and 32 MB.";
+"audio.mix.import" = "Choose a recording and add backing";
+"audio.mix.current" = "Add backing to current audio";
+"audio.mix.working" = "Mixing audio…";
+"audio.mix.cancelling" = "Cancelling and cleaning up…";
+"audio.mix.failed" = "Could not mix the audio. Check that the file is downloaded, readable, non-silent, at most 90 seconds and 32 MB.";
+"audio.mix.importFailed" = "Could not open the selected audio file.";
+"audio.mix.cancelled" = "Mixing cancelled.";
