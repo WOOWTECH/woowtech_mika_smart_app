@@ -26,12 +26,8 @@ final class BrowserSiteModesUITests: XCTestCase {
         note.tap(); note.typeText("Retain this note")
         XCTAssertEqual(note.value as? String, "Retain this note")
         try dismissWebKeyboard()
-        // The iOS 17 failure has an identified Menu wrapper around a separate
-        // native Button. Its outer AX Button exists but has no hittable point.
-        let mode = siteMode
         try chooseMode("desktop", from: "手機版")
         try waitForMode("電腦版")
-        XCTAssertEqual(mode.value as? String, "電腦版")
         let reloaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND value == %@", ""), object: note)
         XCTAssertEqual(XCTWaiter.wait(for: [reloaded], timeout: 30), .completed, "Known manual GET must reload and replace the form field")
         XCTAssertTrue(app.staticTexts["browser.siteMode.notice"].exists)
@@ -45,18 +41,15 @@ final class BrowserSiteModesUITests: XCTestCase {
         openWorkspace()
         XCTAssertTrue(app.webViews.staticTexts["Workspace first"].waitForExistence(timeout: 75))
         try waitForMode("電腦版")
-        XCTAssertEqual(mode.value as? String, "電腦版")
         XCTAssertEqual(pill.value as? String, "https://research.example.invalid/workspace-one")
         XCTAssertEqual(pill.label, "research.example.invalid 電腦版")
         try chooseMode("mobile", from: "電腦版")
         try waitForMode("手機版")
-        XCTAssertEqual(mode.value as? String, "手機版")
         XCTAssertEqual(pill.label, "research.example.invalid")
         launch(reset: false)
         openWorkspace()
         XCTAssertTrue(app.webViews.staticTexts["Workspace first"].waitForExistence(timeout: 75))
         try waitForMode("手機版")
-        XCTAssertEqual(mode.value as? String, "手機版")
         XCTAssertEqual(pill.value as? String, "https://research.example.invalid/workspace-one")
         XCTAssertEqual(pill.label, "research.example.invalid")
     }
@@ -64,10 +57,6 @@ final class BrowserSiteModesUITests: XCTestCase {
     /// Type the fixture page on the start page, where the browser opens.
     private func openWorkspace() {
         focusBrowserAddress(in: app).typeText("https://research.example.invalid/workspace-one\n")
-    }
-
-    private var siteMode: XCUIElement {
-        app.navigationBars.descendants(matching: .any).matching(identifier: "browser.siteMode").firstMatch
     }
 
     private func dismissWebKeyboard() throws {
@@ -89,56 +78,26 @@ final class BrowserSiteModesUITests: XCTestCase {
         }
     }
 
+    /// Like Play's page bar, the address pill of a loaded page carries the 電腦版 tag; the mobile site has none.
     private func waitForMode(_ expected: String) throws {
         try wait("Loaded manual document must expose the saved site mode: " + expected) {
-            let mode = self.siteMode
-            return mode.exists && mode.isEnabled && self.onScreen(mode) && mode.value as? String == expected
-                && self.siteModeControl() != nil
+            let pill = self.app.buttons["browser.addressPill"]
+            guard pill.exists, self.onScreen(pill) else { return false }
+            return expected == "電腦版" ? pill.label.hasSuffix(" 電腦版") : !pill.label.contains("電腦版")
         }
     }
 
+    /// Q11: the site mode switch is in the browser's … sheet: one row that offers the other mode and closes the sheet.
     private func chooseMode(_ choice: String, from expected: String) throws {
         try waitForMode(expected)
-        XCTAssertEqual(siteMode.value as? String, expected)
-        // A Menu's outer AX Button cannot perform scroll-to-visible on iOS 17
-        // and SE. Tap its visible, hittable native wrapper once when the leaf
-        // button has no AX hit point; the next assertion proves the real menu
-        // opened before any preference changes.
-        let control = try XCTUnwrap(siteModeControl(), "Exactly one native site-mode control must remain visible and hittable")
-        if control.elementType == .button {
-            control.tap()
-        } else {
-            let navigation = app.navigationBars.firstMatch
-            let center = CGPoint(x: control.frame.midX, y: control.frame.midY)
-            XCTAssertTrue(control.isHittable && navigation.exists && navigation.frame.contains(control.frame)
-                && navigation.frame.contains(center) && app.frame.contains(center)
-                && !app.keyboards.firstMatch.exists,
-                "The native Menu hit point must be fully inside the unobscured navigation bar")
-            control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
-        let item = app.buttons["browser.siteMode." + choice]
-        try wait("Requested site-mode menu item must be visible and hittable") { self.canTap(item) }
-        let opened = XCTAttachment(string: app.debugDescription)
-        opened.name = "site-mode-native-menu-AX"; opened.lifetime = .keepAlways; add(opened)
-        let openedShot = XCTAttachment(screenshot: app.screenshot())
-        openedShot.name = "site-mode-native-menu"; openedShot.lifetime = .keepAlways; add(openedShot)
+        let more = app.buttons["browser.more"]
+        try wait("The browser's … must be visible and hittable") { self.canTap(more) }
+        more.tap()
+        let item = app.buttons["browser.more.siteMode"]
+        try wait("The … sheet must offer the other site mode") { self.canTap(item) }
+        XCTAssertEqual(item.label, choice == "desktop" ? "切換為電腦版" : "切換為手機版")
         item.tap()
-    }
-
-    private func siteModeControl() -> XCUIElement? {
-        let anchor = siteMode
-        guard anchor.exists, anchor.isEnabled, onScreen(anchor), !app.keyboards.firstMatch.exists else { return nil }
-        let descendants = anchor.descendants(matching: .button).allElementsBoundByAccessibilityElement
-        let leaves = descendants.filter { $0.descendants(matching: .button).count == 0 }
-        let candidates = descendants.isEmpty && anchor.elementType == .button ? [anchor] : leaves
-        let hittable = candidates.filter { canTap($0) && anchor.frame.contains($0.frame) }
-        if hittable.count == 1 { return hittable[0] }
-        // The native Menu wrapper is the only on-screen target when older AX
-        // exposes its nested Button without an independent hit point.
-        let navigation = app.navigationBars.firstMatch
-        guard hittable.isEmpty, anchor.elementType == .other, canTap(anchor),
-              navigation.exists, navigation.frame.contains(anchor.frame) else { return nil }
-        return anchor
+        try wait("Choosing a site mode closes the … sheet") { !item.exists }
     }
 
     private func onScreen(_ element: XCUIElement) -> Bool {

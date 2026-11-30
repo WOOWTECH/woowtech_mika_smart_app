@@ -243,7 +243,7 @@ final class MCPConversationUITests: XCTestCase {
         executionTimeAllowance = 300 // Two launches, two turns and a deletion.
         relaunch(["-UITestMCPServers"])
         navigateMikaSection("tools", in: app)
-        XCTAssertEqual(app.staticTexts["mcp.status"].label, "已儲存 3 個伺服器")
+        assertMCPServerCount(3, in: app)
         for (index, name) in ["Fixture A", "Fixture B", "Fixture down"].enumerated() {
             XCTAssertTrue(app.buttons["mcp.server.\(index)"].label.contains(name), app.buttons["mcp.server.\(index)"].label)
         }
@@ -272,7 +272,7 @@ final class MCPConversationUITests: XCTestCase {
         XCTAssertTrue(mcpDialogField("mcp.dialog.name", in: app).waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.buttons["mcp.server.1"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["mcp.server.2"].exists)
-        XCTAssertEqual(app.staticTexts["mcp.status"].label, "已儲存 2 個伺服器")
+        assertMCPServerCount(2, in: app)
         navigateMikaSection("chat", in: app)
         send("[fixture:mcp-two] hello")
         assertAnswer("FIXTURE_CALL_2: hello | FIXTURE_B_CALL_2: hello", index: 3)
@@ -312,7 +312,7 @@ final class MCPConversationUITests: XCTestCase {
     func testEarlierSingleServerMovesIntoTheList() {
         relaunch(["-UITestMCPLegacyServer"])
         navigateMikaSection("tools", in: app)
-        XCTAssertEqual(app.staticTexts["mcp.status"].label, "已儲存 1 個伺服器")
+        assertMCPServerCount(1, in: app)
         XCTAssertTrue(app.buttons["mcp.server.0"].label.contains("MCP 伺服器"), app.buttons["mcp.server.0"].label)
         // The woowtechbot dialog shows the moved endpoint in plain text (Q25) and says a token is saved without showing it.
         openMCPServer(0, in: app)

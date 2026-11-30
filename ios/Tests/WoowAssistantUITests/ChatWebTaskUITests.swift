@@ -9,13 +9,12 @@ final class ChatWebTaskUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false; executionTimeAllowance = 240 }
     override func tearDownWithError() throws { app.terminate() }
 
-    /// The 104 example now drives the browser: the task card shows steps and
+    /// The 104 jobs request drives the browser: the task card shows steps and
     /// 停止, then the answer arrives with its sources and the card goes away.
+    /// (It was the 網頁 example until the examples spoke to families, 11/24.)
     func testJobsExampleOpensPagesAndAnswersWithSources() {
         launch()
-        let example = app.buttons["chat.emptyExample.web"]
-        revealLearningElement(example, in: app)
-        example.tap()
+        typeDraft("在 104 人力銀行搜尋台北的 AI 產品經理職缺，挑五個幫我比較")
         tapSend()
         let card = app.descendants(matching: .any)["chat.web.card"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 30), "The task card replaces a text-only answer")
@@ -65,7 +64,9 @@ final class ChatWebTaskUITests: XCTestCase {
         XCTAssertTrue(answer.label.hasPrefix("已停止。"), answer.label)
         XCTAssertTrue(answer.label.contains("FIXTURE_STOP_SUMMARY"), "The model's short account follows 已停止。")
         XCTAssertTrue(answer.label.contains("已讀的頁面"))
-        XCTAssertTrue(app.buttons["chat.send"].exists)
+        // The woowtechbot composer shows Send only with something to send: the mic is back in place of Stop.
+        waitForReplyRunning(false, in: app)
+        XCTAssertTrue(app.buttons["chat.voice"].exists)
     }
 
     /// Ordering waits on the card's 允許這一次 for that one step (Android's

@@ -164,7 +164,7 @@ func navigateMikaSection(_ section: String, in app: XCUIApplication,
     }
     // Re-selecting an open route must not dismiss its WebKit document or
     // interrupt a task merely to satisfy an old bottom-tab tap.
-    if app.buttons["section.back"].isHittable && app.staticTexts["\(section).status"].exists { return }
+    if app.buttons["section.back"].isHittable && sectionShownMarker(section, in: app).exists { return }
     openInbox(in: app, file: file, line: line)
     let underSettings = section == "settings" || section == "about"
     let opener = app.buttons[underSettings ? "bot.history.settings" : "bot.history.shortcuts"]

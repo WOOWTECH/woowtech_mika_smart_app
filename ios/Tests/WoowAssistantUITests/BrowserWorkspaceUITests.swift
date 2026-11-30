@@ -17,7 +17,7 @@ final class BrowserWorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["browser.start"].exists)
         let emptyHistory = app.staticTexts["browser.start.history.empty"]
         XCTAssertTrue(emptyHistory.waitForExistence(timeout: 5))
-        XCTAssertEqual(emptyHistory.label, "尚無瀏覽歷史")
+        XCTAssertEqual(emptyHistory.label, "還沒有開啟過的網頁")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "browser.start.history.open.")).count, 0)
         XCTAssertTrue(app.buttons["browser.favorites.add"].exists)
         let emptyStart = XCTAttachment(screenshot: app.screenshot())
@@ -57,7 +57,7 @@ final class BrowserWorkspaceUITests: XCTestCase {
             "browser.start.history.confirmClear", "清除歷史")).firstMatch
         XCTAssertTrue(clear.waitForExistence(timeout: 5)); XCTAssertEqual(clear.label, "清除歷史"); clear.tap()
         XCTAssertTrue(emptyHistory.waitForExistence(timeout: 5))
-        XCTAssertEqual(emptyHistory.label, "尚無瀏覽歷史")
+        XCTAssertEqual(emptyHistory.label, "還沒有開啟過的網頁")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "browser.favorite.open.")).count, 1)
         XCTAssertFalse(app.buttons["browser.library"].exists, "Like the Play build, the browser has no library sheet.")
     }

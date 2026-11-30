@@ -8,10 +8,7 @@ final class BrowserSearchUITests: XCTestCase {
 
     func testCustomSearchQueryAndSettingsSurviveRelaunch() {
         launch()
-        let settings = app.buttons["browser.searchEngine.open"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 10))
-        XCTAssertTrue(settings.label.contains("Google"))
-        tap(settings)
+        openSearchEngineSettings(expecting: "Google")
         XCTAssertTrue(app.buttons["browser.searchEngine.select.google"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons["browser.searchEngine.select.google"].value as? String, "已選取")
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "browser.searchEngine.remove.custom:")).firstMatch.exists,
@@ -36,7 +33,7 @@ final class BrowserSearchUITests: XCTestCase {
         let add = app.buttons["browser.searchEngine.add"]
         tap(add, scroll: true)
         tap(app.buttons["browser.searchEngine.close"])
-        XCTAssertTrue(settings.label.contains("Fixture Search"))
+        assertSearchEngine(contains: "Fixture Search")
         let address = app.textFields["browser.address"]
         enter("fixture cats & dogs/+%", in: address)
         address.typeText("\n")
@@ -56,7 +53,7 @@ final class BrowserSearchUITests: XCTestCase {
         attachSearchContext("before-terminate")
         XCTAssertEqual(loadedResult, .completed)
         XCTAssertTrue((query.value as? String)?.contains("q=fixture%20cats%20%26%20dogs%2F%2B%25") == true)
-        XCTAssertFalse(app.buttons["browser.searchEngine.open"].exists, "The engine choice is on the start page, as Play's engine note is.")
+        XCTAssertFalse(app.buttons["browser.searchEngine.open"].exists, "Q11: the engine choice waits in the … sheet")
         XCTAssertFalse(app.staticTexts["browser.workspace.error"].exists,
                        "Completed navigation must save history without a workspace error before relaunch")
         launch()
@@ -69,17 +66,36 @@ final class BrowserSearchUITests: XCTestCase {
         XCTAssertFalse(query.exists)
         revealLearningElement(history, in: app)
         XCTAssertTrue(history.label.contains("搜尋：fixture cats & dogs/+%"))
-        XCTAssertTrue(settings.label.contains("Fixture Search"))
+        assertSearchEngine(contains: "Fixture Search")
         tap(history)
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: searched, object: query)], timeout: 75), .completed)
         tap(app.buttons["browser.closePage"])
-        tap(settings)
+        openSearchEngineSettings()
         let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "browser.searchEngine.remove.custom:")).firstMatch
         tap(remove, scroll: true)
         revealLearningElement(app.buttons["browser.searchEngine.select.google"], in: app)
         XCTAssertEqual(app.buttons["browser.searchEngine.select.google"].value as? String, "已選取")
         tap(app.buttons["browser.searchEngine.close"])
-        XCTAssertTrue(settings.label.contains("Google"))
+        assertSearchEngine(contains: "Google")
+    }
+
+    /// Q11: the engine choice is in the browser's … sheet, no longer under the search field.
+    private func openSearchEngineSettings(expecting name: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
+        tap(app.buttons["browser.more"])
+        let engine = app.buttons["browser.searchEngine.open"]
+        XCTAssertTrue(engine.waitForExistence(timeout: 10), file: file, line: line)
+        if let name { XCTAssertTrue(engine.label.contains(name), engine.label, file: file, line: line) }
+        tap(engine)
+    }
+
+    /// The engine the … sheet names, which is closed again.
+    private func assertSearchEngine(contains name: String, file: StaticString = #filePath, line: UInt = #line) {
+        tap(app.buttons["browser.more"])
+        let engine = app.buttons["browser.searchEngine.open"]
+        XCTAssertTrue(engine.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertTrue(engine.label.contains(name), engine.label, file: file, line: line)
+        tap(app.buttons["browser.more.close"])
+        XCTAssertTrue(engine.waitForNonExistence(timeout: 10), "The … sheet closes", file: file, line: line)
     }
 
     /// One read-only AX snapshot per boundary, including failed waits. Emit only

@@ -47,10 +47,13 @@ final class AppLanguagePhase2UITests: XCTestCase {
         tapChrome(tools)
 
         tapRoot("tools")
-        exactVisibleText("tools.status", "MCP servers")
-        exactVisibleText("mcp.status", "MCP is not configured")
+        // Android's server list (woow.27) has no status card: its empty row and pills speak English.
+        let empty = app.descendants(matching: .any)["mcp.servers.empty"].firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 10))
+        XCTAssertTrue(empty.label.contains("No MCP server added"), empty.label)
+        XCTAssertEqual(app.buttons["mcp.addServer"].label, "Add server")
+        XCTAssertEqual(app.buttons["mcp.testAll"].label, "Test all")
         exactText("mcp.testIsolation", "Isolated UI test mode: no MCP network requests.")
-        exactVisibleText("mcp.endpointStatus", "No endpoint saved.")
 
         tapRoot("settings")
         tapContent(app.buttons["settings.notifications"])
@@ -93,8 +96,12 @@ final class AppLanguagePhase2UITests: XCTestCase {
         chooseEnglishInSettings()
 
         tapRoot("browser")
+        // Q11: the engine choice is in the … sheet.
+        let more = app.buttons["browser.more"]
+        tapChrome(more, timeout: 30) // Isolated WebKit data removal may still be finishing.
+        XCTAssertTrue(app.navigationBars["More"].waitForExistence(timeout: 10))
         let searchSettings = app.buttons["browser.searchEngine.open"]
-        tapChrome(searchSettings, timeout: 30) // Isolated WebKit data removal may still be finishing.
+        tapContent(searchSettings)
         XCTAssertTrue(app.navigationBars["Search engines"].waitForExistence(timeout: 10))
         let google = app.buttons["browser.searchEngine.select.google"]
         revealLearningElement(google, in: app)
@@ -108,7 +115,7 @@ final class AppLanguagePhase2UITests: XCTestCase {
 
         let start = app.descendants(matching: .any)["browser.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["browser.start.history.empty"].label, "No browsing history yet")
+        XCTAssertEqual(app.staticTexts["browser.start.history.empty"].label, "No pages opened yet")
 
         tapRoot("chat")
         XCTAssertEqual(chatDraftControl(in: app).value as? String, chatDraft)

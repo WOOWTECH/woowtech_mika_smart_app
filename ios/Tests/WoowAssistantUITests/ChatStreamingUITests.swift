@@ -432,7 +432,8 @@ final class ChatStreamingUITests: XCTestCase {
             let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
             XCTAssertTrue(alert.waitForExistence(timeout: 15))
             let text = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
-            XCTAssertTrue(text.contains("渥屋助理") || text.contains("WoowAssistant"))
+            // iOS names the app in the system language: 渥屋助理, or woowtech agent on an English system (eb1acf9e).
+            XCTAssertTrue(["渥屋助理", "woowtech agent", "WOOW Assistant"].contains { text.contains($0) }, "The prompt names this app: \(text)")
             XCTAssertTrue(text.contains("通知") || text.localizedCaseInsensitiveContains("notifications"))
             let allow = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "允許", "允许"])).firstMatch
             ready(allow); allow.tap()

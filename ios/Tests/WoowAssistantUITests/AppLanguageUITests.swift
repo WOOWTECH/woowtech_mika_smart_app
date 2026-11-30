@@ -108,11 +108,14 @@ final class AppLanguageUITests: XCTestCase {
 
     /// Offline fixture: every example replaces the draft but never sends it.
     func testStoreExamplesFillDraftInEveryLanguageWithoutSending() {
+        // The examples speak to families (2538958b, 11/24), in every app.
+        let traditional = ["幫我寫一則給老師的請假訊息：孩子發燒，明天在家休息一天", "在內建瀏覽器找這個週末台北適合親子的活動，整理三個給我", "查台北市垃圾車和資源回收的收運時間，附上來源", "在 momo 購物找 1,000 元以內、4.5 星以上的兒童保溫瓶，比較三款的優缺點", "記住我們家小孩對花生過敏，推薦餐廳或食譜時要避開", "你記得我們家有哪些要注意的事？"]
+        let english = ["Write a short note to my child’s teacher: she has a fever and will stay home tomorrow.", "Find three family-friendly things to do in Taipei this weekend in the built-in browser.", "Look up Taipei’s garbage truck and recycling collection times, with sources.", "Find three kids’ water bottles under NT$1,000 rated 4.5 stars or more on momo and compare their pros and cons.", "Remember that our kids are allergic to peanuts, so avoid them in restaurant and recipe ideas.", "What do you remember about our family?"]
         let cases: [(String, [String])] = [
-            ("(zh-Hant)", ["幫我寫一則友善的訊息回覆", "在內建瀏覽器找一篇最近的 AI 新聞，摘要三個重點", "在 104 人力銀行搜尋台北的 AI 產品經理職缺，挑五個幫我比較", "在 momo 購物找 1,000 元以內、4.5 星以上的無線耳機，比較三款的優缺點", "記住我偏好使用繁體中文，回答簡短一點", "你記得我有哪些偏好？"]),
+            ("(zh-Hant)", traditional),
             // A Simplified Chinese system shows the Traditional Chinese examples.
-            ("(zh-Hans)", ["幫我寫一則友善的訊息回覆", "在內建瀏覽器找一篇最近的 AI 新聞，摘要三個重點", "在 104 人力銀行搜尋台北的 AI 產品經理職缺，挑五個幫我比較", "在 momo 購物找 1,000 元以內、4.5 星以上的無線耳機，比較三款的優缺點", "記住我偏好使用繁體中文，回答簡短一點", "你記得我有哪些偏好？"]),
-            ("(en)", ["Help me write a friendly reply to this message.", "Find a recent AI news article in the built-in browser and summarize three key points.", "Search 104 Job Bank for AI product manager jobs in Taipei and compare five of them for me.", "Find three wireless earbuds under NT$1,000 rated 4.5 stars or more on momo and compare their pros and cons.", "Remember that I prefer concise answers in Traditional Chinese.", "What preferences have I told you to remember?"])
+            ("(zh-Hans)", traditional),
+            ("(en)", english)
         ]
         let identifiers = ["reply", "news", "web", "shopping", "remember", "recall"]
         for (systemLanguages, expected) in cases {
@@ -200,7 +203,7 @@ final class AppLanguageUITests: XCTestCase {
             mcp.tap()
             let mcpBar = app.navigationBars[mcpTitle]
             XCTAssertTrue(mcpBar.waitForExistence(timeout: 10))
-            XCTAssertTrue(app.staticTexts["mcp.status"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["mcp.addServer"].waitForExistence(timeout: 10))
             XCTAssertTrue(mcpBar.buttons.firstMatch.isHittable)
             mcpBar.buttons.firstMatch.tap()
             XCTAssertTrue(advancedBar.waitForExistence(timeout: 10))

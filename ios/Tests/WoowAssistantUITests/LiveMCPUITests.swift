@@ -28,8 +28,7 @@ final class LiveMCPUITests: XCTestCase {
         app.launch()
         try LiveMCPNativeLifecycle.requireForeground(app)
         navigateMikaSection("tools", in: app)
-        XCTAssertTrue(app.staticTexts["mcp.status"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["mcp.status"].label, "尚未設定 MCP")
+        assertMCPServerCount(0, in: app, timeout: 5)
         try LiveMCPNativeLifecycle.stopAndShowHome(app)
     }
 
@@ -45,8 +44,7 @@ final class LiveMCPUITests: XCTestCase {
         try LiveMCPNativeLifecycle.requireForeground(app)
         initialLaunchCompleted = true
         navigateMikaSection("tools", in: app)
-        XCTAssertTrue(app.staticTexts["mcp.status"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.staticTexts["mcp.status"].label, "已儲存 1 個伺服器")
+        assertMCPServerCount(1, in: app, timeout: 5)
         // The woowtechbot UI edits a server in Android's dialog: 儲存並測試 connects and reads the actual catalog there.
         openMCPServer(0, in: app)
         let answer = saveAndTestMCPServer(in: app, timeout: 95, confidential: true)
@@ -65,9 +63,6 @@ final class LiveMCPUITests: XCTestCase {
         let delete = app.buttons["mcp.dialog.delete"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5))
         delete.tap()
-        let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "尚未設定 MCP"),
-                                                object: app.staticTexts["mcp.status"])
-        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 10), .completed)
-        XCTAssertFalse(app.buttons["mcp.server.0"].exists, "Deleting must remove the server and its catalog.")
+        assertMCPServerCount(0, in: app)
     }
 }

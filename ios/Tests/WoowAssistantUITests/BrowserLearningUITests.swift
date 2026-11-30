@@ -138,7 +138,7 @@ final class BrowserLearningUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["browser.start"].waitForExistence(timeout: 10))
         waitForLabel(app.staticTexts["browser.status"], "輸入網址開始瀏覽")
         XCTAssertFalse(app.buttons["browser.addressPill"].exists)
-        XCTAssertFalse(app.buttons["browser.research"].isEnabled)
+        XCTAssertFalse(app.buttons["browser.research"].exists, "Q12: research is offered on a page, not on the start page")
         XCTAssertFalse(app.staticTexts["browser.answer"].exists)
         XCTAssertFalse(app.staticTexts["browser.learning"].exists)
 
@@ -210,7 +210,7 @@ final class BrowserLearningUITests: XCTestCase {
         navigateMikaSection("browser", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["browser.start"].waitForExistence(timeout: 10))
         waitForLabel(app.staticTexts["browser.status"], "輸入網址開始瀏覽")
-        XCTAssertFalse(app.buttons["browser.research"].isEnabled)
+        XCTAssertFalse(app.buttons["browser.research"].exists, "Q12: research is offered on a page, not on the start page")
         XCTAssertFalse(app.staticTexts["browser.answer"].exists)
         XCTAssertFalse(app.staticTexts["browser.learning"].exists)
     }
@@ -254,7 +254,7 @@ final class BrowserLearningUITests: XCTestCase {
         let initialStatus = app.staticTexts["browser.status"]
         XCTAssertTrue(initialStatus.waitForExistence(timeout: 5))
         XCTAssertEqual(initialStatus.label, "輸入網址開始瀏覽")
-        XCTAssertFalse(app.buttons["browser.research"].isEnabled)
+        XCTAssertFalse(app.buttons["browser.research"].exists, "Q12: research is offered on a page, not on the start page")
         // DEBUG startup removes website data asynchronously. The failed Large
         // event-dispatch snapshot showed this field present but Disabled.
         // Wait for that reset to finish before the single tap and submission.

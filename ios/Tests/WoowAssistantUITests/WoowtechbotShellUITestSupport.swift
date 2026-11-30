@@ -83,9 +83,14 @@ func waitForReplyRunning(_ running: Bool, in app: XCUIApplication, timeout: Time
                    running ? "No reply is running" : "The reply is still running", file: file, line: line)
 }
 
-/// What proves a section is shown: the chat's header, or the section's own status text.
+/// What proves a section is shown: the chat's header, Android's MCP server list (woow.27, no status card) by its 新增伺服器
+/// pill, or the section's own status text.
 func sectionShownMarker(_ section: String, in app: XCUIApplication) -> XCUIElement {
-    section == "chat" ? chatShownMarker(in: app) : app.staticTexts["\(section).status"].firstMatch
+    switch section {
+    case "chat": return chatShownMarker(in: app)
+    case "tools": return app.buttons["mcp.addServer"].firstMatch
+    default: return app.staticTexts["\(section).status"].firstMatch
+    }
 }
 
 /// The old memory page's error card (memory.error) is a dialog in the woowtechbot UI (memory.notice, shared with notices);

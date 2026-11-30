@@ -66,7 +66,7 @@ final class LiveMCPConversationUITests: XCTestCase {
         enterChat(in: app)
         XCTAssertFalse(chatModelIsConfigured(in: app), "Private model cleanup failed.")
         navigate("tools")
-        XCTAssertTrue(app.staticTexts["mcp.status"].label == "尚未設定 MCP", "Private MCP cleanup failed.")
+        assertMCPServerCount(0, in: app)
         try LiveMCPNativeLifecycle.stopAndShowHome(app)
     }
 

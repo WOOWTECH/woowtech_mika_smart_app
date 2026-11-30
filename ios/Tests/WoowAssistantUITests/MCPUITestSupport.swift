@@ -55,6 +55,22 @@ func saveMCPDialog(in app: XCUIApplication, file: StaticString = #filePath, line
     XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed, "儲存 closes the dialog", file: file, line: line)
 }
 
+/// Android's server list (woow.27) has no status card: with no server it shows its one empty row (還沒有 MCP 伺服器),
+/// otherwise one row a server.
+func assertMCPServerCount(_ count: Int, in app: XCUIApplication, timeout: TimeInterval = 10,
+                          file: StaticString = #filePath, line: UInt = #line) {
+    let empty = app.descendants(matching: .any)["mcp.servers.empty"].firstMatch
+    if count == 0 {
+        XCTAssertTrue(empty.waitForExistence(timeout: timeout), "The list shows no server", file: file, line: line)
+        XCTAssertFalse(app.buttons["mcp.server.0"].exists, "No server is listed", file: file, line: line)
+    } else {
+        XCTAssertTrue(app.buttons["mcp.server.\(count - 1)"].waitForExistence(timeout: timeout), "\(count) servers are listed",
+                      file: file, line: line)
+        XCTAssertFalse(app.buttons["mcp.server.\(count)"].exists, "Only \(count) servers are listed", file: file, line: line)
+        XCTAssertFalse(empty.exists, "The empty row goes with the first server", file: file, line: line)
+    }
+}
+
 /// Waits until a server's row in the list says this, like Android's 可用 · N 個工具. A live server's row (its host) is never
 /// printed.
 func waitForMCPServerRow(_ index: Int, contains text: String, in app: XCUIApplication, timeout: TimeInterval = 15,

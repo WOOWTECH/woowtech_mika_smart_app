@@ -109,7 +109,7 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertTrue(chatShownMarker(in: app).waitForExistence(timeout: 10))
 
         openSection("tools", in: app)
-        XCTAssertTrue(app.staticTexts["mcp.status"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["mcp.addServer"].waitForExistence(timeout: 10))
         app.buttons["section.back"].tap()
         XCTAssertTrue(chatShownMarker(in: app).waitForExistence(timeout: 10))
         attachScreenshot("13-chat-after-all-returns", in: app)
@@ -399,7 +399,7 @@ final class WoowAssistantUITests: XCTestCase {
         revealSettings(mcp, in: app); mcp.tap()
         let mcpBar = app.navigationBars["MCP 伺服器"]
         XCTAssertTrue(mcpBar.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["mcp.status"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["mcp.addServer"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["section.back"].isHittable)
         let mcpBack = mcpBar.buttons.matching(NSPredicate(format: "identifier != %@", "section.back")).firstMatch
         waitUntilHittable(mcpBack); mcpBack.tap()
@@ -648,8 +648,9 @@ final class WoowAssistantUITests: XCTestCase {
         openSection("browser", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["browser.start"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.textFields["browser.address"].exists)
-        XCTAssertTrue(app.buttons["browser.open"].isEnabled)
-        XCTAssertFalse(app.buttons["browser.research"].isEnabled)
+        // Android woow.27's start page (ccd80fd2) opens what is typed with Return; there is no separate open button.
+        XCTAssertFalse(app.buttons["browser.open"].exists)
+        XCTAssertFalse(app.buttons["browser.research"].exists, "Q12: research is offered on a page, not on the start page")
         // Like the Play build, the browser shows no explanation paragraph.
         XCTAssertFalse(app.staticTexts["browser.explanation"].exists)
         XCTAssertFalse(app.staticTexts["公開 HTTPS 頁面已通過第一層安全政策"].exists)
@@ -657,7 +658,7 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["browser.learning"].exists)
         openSection("tools", in: app)
         XCTAssertTrue(app.buttons["section.back"].exists)
-        XCTAssertEqual(app.staticTexts["mcp.status"].label, "尚未設定 MCP")
+        assertMCPServerCount(0, in: app)
         XCTAssertTrue(app.staticTexts["mcp.testIsolation"].exists)
         // Like Android's MCP 伺服器 page: no server yet, so there is nothing to test.
         XCTAssertTrue(app.descendants(matching: .any)["mcp.servers.empty"].exists)
@@ -1070,14 +1071,12 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertFalse(app.buttons["mcp.server.0"].exists, "a refused token adds no server")
         addMCPServer(name: "Test server", endpoint: "https://mcp.example.invalid/fixture-private", token: "fixture.Token-123_abc", in: app)
         XCTAssertTrue(mcpDialogField("mcp.dialog.name", in: app).waitForNonExistence(timeout: 10), "儲存 closes the dialog")
-        let status = app.staticTexts["mcp.status"]
-        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "已儲存 1 個伺服器"), object: status)
-        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 5), .completed)
+        assertMCPServerCount(1, in: app, timeout: 5)
         XCTAssertTrue(app.buttons["mcp.server.0"].label.contains("Test server"))
         app.terminate()
         let relaunched = launchApp(resetStorage: false)
         openSection("tools", in: relaunched)
-        XCTAssertEqual(relaunched.staticTexts["mcp.status"].label, "已儲存 1 個伺服器")
+        assertMCPServerCount(1, in: relaunched)
         XCTAssertTrue(relaunched.buttons["mcp.server.0"].label.contains("Test server"))
         openMCPServer(0, in: relaunched)
         XCTAssertEqual(mcpDialogField("mcp.dialog.url", in: relaunched).value as? String, "https://mcp.example.invalid/fixture-private")
@@ -1094,8 +1093,7 @@ final class WoowAssistantUITests: XCTestCase {
         addMCPServer(name: "Test server", endpoint: "https://mcp.example.invalid/fixture-private", in: app)
         assertMCPFeedback(contains: "Keychain", in: app)
         dismissMCPDialog(in: app)
-        XCTAssertEqual(app.staticTexts["mcp.status"].label, "尚未設定 MCP")
-        XCTAssertFalse(app.buttons["mcp.server.0"].exists)
+        assertMCPServerCount(0, in: app)
     }
 
     /// Deleting a server removes only its own endpoint and token; the model key stays. The dialog's 刪除 deletes at once,
@@ -1106,24 +1104,17 @@ final class WoowAssistantUITests: XCTestCase {
         returnFromModelSettings(in: app)
         openSection("tools", in: app)
         addMCPServer(name: "Test server", endpoint: "https://mcp.example.invalid/fixture-private", in: app)
-        let status = app.staticTexts["mcp.status"]
-        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "已儲存 1 個伺服器"), object: status)
-        XCTAssertEqual(XCTWaiter.wait(for: [saved], timeout: 5), .completed)
+        assertMCPServerCount(1, in: app, timeout: 5)
         openMCPServer(0, in: app)
         let delete = app.buttons["mcp.dialog.delete"]
         revealMCP(delete, in: app)
         delete.tap()
-        let removed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND label == %@", "尚未設定 MCP"),
-            object: status
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 5), .completed)
-        XCTAssertEqual(status.label, "尚未設定 MCP")
+        assertMCPServerCount(0, in: app, timeout: 5)
         app.terminate()
         let relaunched = launchApp(resetStorage: false)
         assertChatModelConfigured(true, in: relaunched)
         openSection("tools", in: relaunched)
-        XCTAssertEqual(relaunched.staticTexts["mcp.status"].label, "尚未設定 MCP")
+        assertMCPServerCount(0, in: relaunched)
     }
 
     /// 新增伺服器 opens Android's dialog: 名稱, then 伺服器位址 (plain text, Q25), then an optional access token; 儲存 checks
