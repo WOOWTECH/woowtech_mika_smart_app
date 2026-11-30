@@ -96,7 +96,13 @@ private final class ProviderSpeechFixtureSource: ProviderPCMSource {
     func start(buffer: ProviderPCMBuffer, activate: @escaping @MainActor () -> Bool,
                mayStart: @escaping @MainActor () -> Bool, onFailure: @escaping @MainActor () -> Void) throws {
         guard mayStart(), activate(), mayStart() else { return }
-        _ = buffer.append([Float](repeating: 0.25, count: SpeechWAV.sampleRate), sampleRate: SpeechWAV.sampleRate, channels: 1)
+        // Match the bounded chunks delivered by the real audio callback.
+        let chunk = [Float](repeating: 0.25, count: SpeechWAV.sampleRate / 2)
+        guard buffer.append(chunk, sampleRate: SpeechWAV.sampleRate, channels: 1) == .accepted,
+              buffer.append(chunk, sampleRate: SpeechWAV.sampleRate, channels: 1) == .accepted else {
+            onFailure()
+            return
+        }
     }
     func stop() {}
 }
