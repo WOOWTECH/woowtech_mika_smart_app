@@ -400,7 +400,7 @@ phone on the main screen at the same time.
 - If back does not change the page, use the page's own back control instead
   of pressing back again.
 
-==== tools (54) ====
+==== tools (55) ====
 ## wait
 Wait briefly for an app to load or an animation to finish.
 {"type":"object","properties":{"seconds":{"type":"number","description":"0.2-10 seconds.","minimum":0.2,"maximum":10},"reason":{"type":"string","description":"Optional short note on why you are calling this, in the user's language; shown to the user as the step label."}},"required":["seconds"],"additionalProperties":false}
@@ -621,6 +621,10 @@ Read the whole readable text of a web page: with url, that address in a temporar
 ## run_command
 Run a shell command in the Linux sandbox (Alpine, /bin/sh -lc) with /workspace as the working directory. Returns exitCode and the output; ok is true only when the exit code is 0 and it did not time out. From your next call on you also get the file tools (read_file, write_file, search_files, share_file, run_bundled_script).
 {"type":"object","properties":{"command":{"type":"string","description":"The shell command, 1-20000 characters.","minLength":1,"maxLength":20000},"timeoutSec":{"type":"integer","description":"Time limit in seconds, 1-600 (default 60). The command is stopped when it runs out.","minimum":1,"maximum":600},"cwd":{"type":"string","description":"Optional working directory, a relative path under /workspace."},"reason":{"type":"string","description":"Optional short note on why you are calling this, in the user's language; shown to the user as the step label."}},"required":["command"],"additionalProperties":false}
+
+## create_audio
+Create a simple instrumental WAV from explicit notes, with optional repetition. It cannot produce speech or singing; use share_file after creation.
+{"type":"object","properties":{"name":{"type":"string","description":"Plain output file name (optional)."},"score":{"type":"object","properties":{"durationMs":{"type":"integer","description":"Total duration in milliseconds, 1000–180000","minimum":1000,"maximum":180000},"repeatMs":{"type":"integer","description":"Repeat the pattern at this interval; zero means no repeat","minimum":0,"maximum":180000},"notes":{"type":"array","minItems":1,"maxItems":500,"items":{"type":"object","properties":{"startMs":{"type":"integer","description":"Start in the pattern","minimum":0,"maximum":179999},"durationMs":{"type":"integer","description":"Note duration","minimum":20,"maximum":10000},"midi":{"type":"integer","description":"MIDI pitch","minimum":24,"maximum":96},"velocity":{"type":"number","minimum":0,"maximum":1},"instrument":{"type":"string","description":"Tone","enum":["sine","warm","bright"]}},"required":["startMs","durationMs","midi"],"additionalProperties":false}}},"required":["durationMs","notes"],"additionalProperties":false},"reason":{"type":"string","description":"Optional short note on why you are calling this, in the user's language; shown to the user as the step label."}},"required":["score"],"additionalProperties":false}
 
 ## create_document
 Create a local HTML, PDF or CSV document from known source content. Ask if the source or table selection is ambiguous. Use document.title and document.sections: heading(text, level), paragraph(text), bulletList/orderedList(items), table(columns, rows). Text is literal, not HTML. CSV exports one table; select tableIndex when there are several. Formula-like CSV fields gain an apostrophe; disclose this. After success, call share_file with the returned path to save a previewable attachment. This opens the file tools; it does not send files to anyone or publish a website.
