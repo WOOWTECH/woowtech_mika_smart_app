@@ -226,6 +226,7 @@ final class MemoryToolUITests: XCTestCase {
     private func configureModel() {
         navigate("settings")
         openModelSettings(in: app)
+        enableManualModelField(in: app)
         writeASCII("https://model.invalid/v1", into: app.textFields["settings.baseURL"].firstMatch)
         tap("settings.dismissKeyboard")
         writeASCII("fixture", into: app.textFields["settings.model"].firstMatch)

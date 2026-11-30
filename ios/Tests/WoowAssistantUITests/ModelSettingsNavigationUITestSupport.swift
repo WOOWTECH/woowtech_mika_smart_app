@@ -6,8 +6,8 @@ import XCTest
 ///
 /// The model page lists providers as the Play build does. While there is no
 /// provider its add form is open; the tests type their own service, so this
-/// picks 自訂 to show the base URL field (settings.baseURL) next to
-/// settings.model and settings.apiKey. With a provider saved, the form stays
+/// picks 自訂 to show the base URL and key. Call enableManualModelField when
+/// a test needs to type a model name. With a provider saved, the form stays
 /// closed until 新增服務商.
 func openModelSettings(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     let root = app.navigationBars["設定"]
@@ -27,6 +27,19 @@ func openModelSettings(in app: XCUIApplication, file: StaticString = #filePath, 
     XCTAssertFalse(link.isHittable, file: file, line: line)
     XCTAssertFalse(app.buttons["section.back"].isHittable,
                    "The root shortcut must not cover the native model-detail Back button.", file: file, line: line)
+}
+
+/// Android's add-provider form hides the model field until manual entry is enabled.
+func enableManualModelField(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    let field = app.textFields["settings.model"]
+    if field.exists { return }
+    let manual = app.buttons["probe.manualModel"]
+    revealLearningElement(manual, in: app, file: file, line: line)
+    if manual.label == "手動填寫模型名" {
+        XCTAssertTrue(tapExpecting(manual, field), "Manual model entry must reveal the field", file: file, line: line)
+    } else {
+        XCTAssertEqual(manual.label, "不填模型名", "Manual model entry is already enabled", file: file, line: line)
+    }
 }
 
 func returnFromModelSettings(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {

@@ -418,6 +418,7 @@ final class ConversationArchiveUITests: XCTestCase {
     private func configure() {
         navigate("settings")
         openModelSettings(in: app)
+        enableManualModelField(in: app)
         write("https://model.invalid/v1", field: app.textFields["settings.baseURL"].firstMatch, scroll: true)
         tap("settings.dismissKeyboard")
         write("fixture", field: app.textFields["settings.model"].firstMatch, scroll: true)

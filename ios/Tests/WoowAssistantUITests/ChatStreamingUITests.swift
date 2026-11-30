@@ -469,6 +469,7 @@ final class ChatStreamingUITests: XCTestCase {
     private func configure() {
         navigate("settings")
         openModelSettings(in: app)
+        enableManualModelField(in: app)
         write("https://model.invalid/v1", field: app.textFields["settings.baseURL"].firstMatch, scroll: true)
         // On SE, the URL keyboard covers settings.model. Finish editing through
         // the real keyboard toolbar before requiring that next field to be

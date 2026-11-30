@@ -47,6 +47,7 @@ final class WoowAssistantUITests: XCTestCase {
 
         openSection("settings", in: app)
         openModelSettings(in: app)
+        enableManualModelField(in: app)
         XCTAssertTrue(app.textFields["settings.model"].exists)
         XCTAssertTrue(app.secureTextFields["settings.apiKey"].exists)
         attachScreenshot("02-settings-model", in: app)
@@ -1186,6 +1187,7 @@ final class WoowAssistantUITests: XCTestCase {
     /// The add form's 自訂 fields; a nil key leaves the key blank.
     private func fillForm(in app: XCUIApplication, baseURL: String? = nil, model: String = "ui-test-model",
                           key: String? = "fixture-only-not-a-real-key") {
+        enableManualModelField(in: app)
         let address = app.textFields["settings.baseURL"]
         revealSettings(address, in: app)
         enter(baseURL ?? fixtureURL, into: address)

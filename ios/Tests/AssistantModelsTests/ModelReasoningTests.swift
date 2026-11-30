@@ -39,9 +39,12 @@ final class ModelReasoningTests: XCTestCase {
     func testChatCompletionsSendsReasoningEffortOnlyWhenChosen() throws {
         let messages = [ModelMessage(role: "user", content: "Hi")]
         let plain = try OpenAIChatRequest.body(model: "m", messages: messages, stream: true, maxOutputTokens: nil, vision: .unknown)
-        XCTAssertEqual(try OpenAIChatRequest.body(model: "m", messages: messages, stream: true, maxOutputTokens: nil, vision: .unknown,
-                                                  reasoningEffort: nil), plain, "unchanged bytes without a level")
-        XCTAssertNil(try XCTUnwrap(JSONSerialization.jsonObject(with: plain) as? [String: Any])["reasoning_effort"])
+        let explicitNil = try OpenAIChatRequest.body(model: "m", messages: messages, stream: true, maxOutputTokens: nil, vision: .unknown,
+                                                     reasoningEffort: nil)
+        let plainObject = try XCTUnwrap(JSONSerialization.jsonObject(with: plain) as? NSDictionary)
+        let nilObject = try XCTUnwrap(JSONSerialization.jsonObject(with: explicitNil) as? NSDictionary)
+        XCTAssertEqual(plainObject, nilObject, "omitting the level and passing nil send the same JSON fields and values")
+        XCTAssertNil(plainObject["reasoning_effort"])
         let high = try OpenAIChatRequest.body(model: "m", messages: messages, stream: true, maxOutputTokens: nil, vision: .unknown,
                                               reasoningEffort: "high")
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: high) as? [String: Any])

@@ -229,6 +229,7 @@ final class BrowserLearningUITests: XCTestCase {
     private func configureModel() {
         navigateMikaSection("settings", in: app)
         openModelSettings(in: app)
+        enableManualModelField(in: app)
         enter("https://model.example.invalid/v1\n", into: app.textFields["settings.baseURL"])
         let model = app.textFields["settings.model"]
         reveal(model)
