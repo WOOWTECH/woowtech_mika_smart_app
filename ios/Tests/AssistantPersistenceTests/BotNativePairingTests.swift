@@ -4,12 +4,25 @@ import XCTest
 
 private final class PairingProtocol: URLProtocol {
     static var requests: [URLRequest] = []
+    static var bodies: [Data?] = []
     static var response = Data()
     static var status = 200
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         Self.requests.append(request)
+        var body = request.httpBody
+        if body == nil, let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var bytes = Data(), buffer = [UInt8](repeating: 0, count: 1024)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                bytes.append(contentsOf: buffer.prefix(count))
+            }
+            body = bytes
+        }
+        Self.bodies.append(body)
         let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Self.response)
@@ -31,7 +44,7 @@ final class BotNativePairingTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        PairingProtocol.requests = []; PairingProtocol.status = 200
+        PairingProtocol.requests = []; PairingProtocol.bodies = []; PairingProtocol.status = 200
         PairingProtocol.response = try! JSONSerialization.data(withJSONObject: ["token": token, "session": ["id": sessionID]])
     }
 
@@ -59,7 +72,7 @@ final class BotNativePairingTests: XCTestCase {
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-        let body = try XCTUnwrap(request.httpBody)
+        let body = try XCTUnwrap(PairingProtocol.bodies.first ?? nil)
         XCTAssertEqual(try JSONSerialization.jsonObject(with: body) as? [String: String], ["code": code, "label": "Test device"])
     }
 
@@ -71,7 +84,8 @@ final class BotNativePairingTests: XCTestCase {
         _ = try await BotNativePairing.redeem(invitation, label: "Test device", http: transport())
         let request = try XCTUnwrap(PairingProtocol.requests.first)
         XCTAssertEqual(request.url?.path, "/api/pair")
-        let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
+        let bytes = try XCTUnwrap(PairingProtocol.bodies.first ?? nil)
+        let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: bytes) as? [String: String])
         XCTAssertEqual(body["credential"], legacy)
         XCTAssertNil(body["code"])
         XCTAssertThrowsError(try BotNativeInvitation.parse(raw + "&e2e=unknown"))
