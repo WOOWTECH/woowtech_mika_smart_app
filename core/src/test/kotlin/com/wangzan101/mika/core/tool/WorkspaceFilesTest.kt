@@ -47,7 +47,7 @@ class WorkspaceFilesTest {
     @Test fun fileToolsAreOfferedWithoutCommandsOrScripts() = runTest {
         val d = dispatcher()
         val offered = d.offeredNow().map { it.name }.toSet()
-        assertTrue(offered.toString(), offered.containsAll(setOf("read_file", "write_file", "search_files", "create_document", "share_file")))
+        assertTrue(offered.toString(), offered.containsAll(setOf("read_file", "write_file", "search_files", "create_audio", "create_document", "share_file")))
         assertFalse(offered.toString(), "run_command" in offered || "run_bundled_script" in offered)
         assertFalse(d.scriptsOffered())
         assertEquals("unknown_tool", d.execute(call("run_command", buildJsonObject { put("command", "ls") })).content.s("error"))
@@ -80,6 +80,18 @@ class WorkspaceFilesTest {
         assertEquals(0, sb.waits)
         assertEquals(0, sb.prepares)
         assertFalse(d.offeredNow().any { it.name.startsWith("phone_") || it.name.startsWith("root_") })
+    }
+
+    @Test fun createsAndSharesAudioWithoutCommands() = runTest {
+        val d = dispatcher()
+        val args = kotlinx.serialization.json.Json.parseToJsonElement("""{"score":{"durationMs":1000,"notes":[{"startMs":0,"durationMs":200,"midi":60}]}}""") as JsonObject
+        val result = d.execute(call("create_audio", args)).content
+        assertEquals("true", result.s("ok"))
+        val file = File(sb.workspaceDir("conv"), result.s("path").removePrefix("/workspace/"))
+        assertEquals("RIFF", file.inputStream().use { it.readNBytes(4).decodeToString() })
+        assertEquals("true", d.execute(call("share_file", buildJsonObject { put("path", result.s("path")) })).content.s("ok"))
+        assertTrue(sb.runs.isEmpty())
+        assertEquals(0, sb.prepares)
     }
 
     @Test fun attachedPhotoReachesTheModelAsAnImage() = runTest {
