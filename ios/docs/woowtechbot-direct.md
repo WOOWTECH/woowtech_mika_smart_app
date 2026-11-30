@@ -2,8 +2,10 @@
 
 This variant continues the accepted local-assistant baseline `4119551e` in a
 separate worktree. Android integration reference: `0253a7d2`; native QR pairing
-reference: `064395a3` (PR48). The standard `project.yml` does not enable the new
-screens. Generate with `project-woowtechbot.yml` to define `WOOWTECHBOT`.
+reference: `064395a3` (PR48). Since 2026-11-29 (owner: the App Store app is the woowtechbot app too) the standard
+`project.yml` also defines `WOOWTECHBOT`, links Firebase and embeds the notification extension for
+`io.woowtech.assistant`; `project-woowtechbot.yml` only sets the Bot app's identity. The App Store app's release
+draft is [appstore-woowtechbot-0.3.0.md](appstore-woowtechbot-0.3.0.md).
 
 The variant uses `io.woowtech.assistant.bot`, development build 294, so it can be
 installed alongside `io.woowtech.assistant`. Their app containers and Keychain
@@ -71,8 +73,9 @@ registration for that exact profile/session identity. This never approves action
 
 The user selected the existing Firebase project `woowtech-assistant` and a separate
 iOS app. Firebase app `1:795023111689:ios:289442214db27c7f442ad8` was created for
-`io.woowtech.assistant.bot`. Firebase 13.2.0 Core/Messaging dependencies are restricted
-to the Bot spec. Swizzling, automatic token generation and Analytics collection are
+`io.woowtech.assistant.bot`. Firebase 13.2.0 Core/Messaging are linked in both apps; each
+app names its own Firebase iOS app (`WOOW_FIREBASE_APP_ID`), and the App Store app has none yet, so Firebase never
+starts there. Swizzling, automatic token generation and Analytics collection are
 disabled. The client initializes after explicit push consent; APNs tokens are mapped
 through the existing UIApplicationDelegate. Denial/off unregisters APNs and deletes
 the FCM token. No token, cookie or session credential is stored in the push ledger.
@@ -383,7 +386,7 @@ The owner asked for the iOS variant to match Android woow.26's four changes.
    Android: while a check ran, notifications for a verified service were not presented in the foreground until every
    earlier service had timed out. Each service's status and registration stay independent, as before.
 2. **Notifications show the bot and an excerpt.** A notification service extension (`Sources/BotNotificationService`,
-   bundle `io.woowtech.assistant.bot.NotificationService`, embedded only in the Bot variant) replaces the relay's generic
+   bundle `io.woowtech.assistant.bot.NotificationService`; the App Store app's is `io.woowtech.assistant.NotificationService`) replaces the relay's generic
    text with the bot's name and the start of its reply, read from the service: `GET /api/bots?messages=1` and
    `GET /api/threads/{thread}/messages?limit=8`, 5 s and 1 MiB each, no redirect, only those two paths
    (`BotPushPreviewText.isPreviewPath`). Parsing, the Markdown and direction-character cleanup, the 64 / 400 limits

@@ -45,7 +45,17 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>WoowBotPreviewAccessGroup</key>
-	<string>$(AppIdentifierPrefix)io.woowtech.assistant.bot.push-preview</string>
+	<string>$(AppIdentifierPrefix)$(WOOW_PUSH_PREVIEW_GROUP)</string>
+	<key>WoowFeatureAskThisPage</key>
+	<true/>
+	<key>WoowFeatureBotPush</key>
+	<true/>
+	<key>WoowFeatureDenyPageMedia</key>
+	<true/>
+	<key>WoowFeatureProviderSpeech</key>
+	<true/>
+	<key>WoowFirebaseAppID</key>
+	<string>$(WOOW_FIREBASE_APP_ID)</string>
 	<key>WoowtechBotEnabled</key>
 	<true/>
 </dict>

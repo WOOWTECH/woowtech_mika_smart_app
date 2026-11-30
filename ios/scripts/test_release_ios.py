@@ -23,6 +23,7 @@ TEAM = "ABCD123456"
 CERT = b"synthetic-public-certificate"
 DIGEST = hashlib.sha1(CERT).hexdigest().upper()
 PROFILE_ID = "12345678-1234-1234-1234-123456789ABC"
+EXTENSION_PROFILE_ID = "12345678-1234-1234-1234-123456789ABD"
 MEDIA_PURPOSES = {"NSCameraUsageDescription": "User approved website camera access.",
                   "NSMicrophoneUsageDescription": "User approved website and chat microphone access.",
                   "NSSpeechRecognitionUsageDescription": "On-device chat speech recognition.",
@@ -43,13 +44,34 @@ def synthetic_xctest_completion(scope):
                  "failedTests": 0, "skippedTests": 0, "expectedFailures": 0}
 
 
-def profile():
-    return {"ExpirationDate": dt.datetime(2099, 1, 1), "UUID": PROFILE_ID,
+def profile(bundle_id=release.BUNDLE_ID, uuid=PROFILE_ID):
+    return {"ExpirationDate": dt.datetime(2099, 1, 1), "UUID": uuid,
             "TeamIdentifier": [TEAM], "ApplicationIdentifierPrefix": ["OLDPREFIX1"],
             "Platform": ["iOS"], "DeveloperCertificates": [CERT],
             "Entitlements": {"com.apple.developer.team-identifier": TEAM,
-                             "application-identifier": "OLDPREFIX1." + release.BUNDLE_ID,
+                             "application-identifier": "OLDPREFIX1." + bundle_id,
                              "get-task-allow": False}}
+
+
+def extension_profile():
+    return profile(release.EXTENSION_BUNDLE_ID, EXTENSION_PROFILE_ID)
+
+
+def decoded_profile(args):
+    """What `security cms -D -i <file>` gives for the app's or the extension's profile file."""
+    return plistlib.dumps(extension_profile() if str(args[-1]).endswith("extension.mobileprovision") else profile())
+
+
+def add_extension(app, info):
+    """The notification extension an App Store product carries, with the app's version and build."""
+    extension = app / "PlugIns/BotNotificationService.appex"
+    extension.mkdir(parents=True, exist_ok=True)
+    (extension / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": release.EXTENSION_BUNDLE_ID, "CFBundleExecutable": "BotNotificationService",
+        "MinimumOSVersion": "17.0", "NSExtension": {"NSExtensionPointIdentifier": "com.apple.usernotifications.service"},
+        **{key: info[key] for key in ("CFBundleShortVersionString", "CFBundleVersion") if key in info}}))
+    (extension / "embedded.mobileprovision").write_bytes(b"synthetic")
+    return extension
 
 
 def copy_privacy_manifest(app):
@@ -65,7 +87,8 @@ def copy_privacy_manifest(app):
 def secret_env():
     env = {name: "synthetic-password" for name in release.SECRET_NAMES}
     env.update(IOS_TEAM_ID=TEAM, IOS_SIGNING_CERTIFICATE_BASE64=base64.b64encode(b"p12").decode(),
-               IOS_PROVISION_PROFILE_BASE64=base64.b64encode(b"cms").decode())
+               IOS_PROVISION_PROFILE_BASE64=base64.b64encode(b"cms").decode(),
+               IOS_EXTENSION_PROVISION_PROFILE_BASE64=base64.b64encode(b"cms-extension").decode())
     return env
 
 
@@ -159,6 +182,13 @@ class ProfileTests(unittest.TestCase):
     def test_valid_profile_accepts_legacy_app_prefix(self):
         self.assertEqual(release.validate_profile(profile(), TEAM, "app-store-connect"), (PROFILE_ID, {DIGEST}))
 
+    def test_extension_profile_must_name_the_extension(self):
+        self.assertEqual(release.validate_profile(extension_profile(), TEAM, "app-store-connect",
+                                                  bundle_id=release.EXTENSION_BUNDLE_ID), (EXTENSION_PROFILE_ID, {DIGEST}))
+        for wrong, bundle in [(profile(), release.EXTENSION_BUNDLE_ID), (extension_profile(), release.BUNDLE_ID)]:
+            with self.subTest(bundle=bundle), self.assertRaises(release.ReleaseError):
+                release.validate_profile(wrong, TEAM, "app-store-connect", bundle_id=bundle)
+
     def test_adhoc_requires_registered_devices(self):
         p = profile()
         with self.assertRaises(release.ReleaseError):
@@ -224,7 +254,7 @@ class IsolationTests(unittest.TestCase):
         def fake_run(args, label, **kwargs):
             calls.append(args)
             if args[1:3] == ["cms", "-D"]:
-                return plistlib.dumps(profile())
+                return decoded_profile(args)
             if args[1:4] == ["list-keychains", "-d", "user"] and "-s" not in args:
                 return b'"/original/login.keychain-db"\n'
             if args[1] == "find-identity":
@@ -239,16 +269,19 @@ class IsolationTests(unittest.TestCase):
                 with self.assertRaisesRegex(release.ReleaseError, "archive failed"):
                     with release.signing_material("app-store-connect") as signing:
                         self.assertEqual(signing["identity"], DIGEST)
+                        self.assertEqual(signing["extension_profile_id"], EXTENSION_PROFILE_ID)
                         self.assertEqual(len(list(home.rglob(PROFILE_ID + ".mobileprovision"))), 2)
+                        self.assertEqual(len(list(home.rglob(EXTENSION_PROFILE_ID + ".mobileprovision"))), 2)
                         raise release.ReleaseError("archive failed")
             self.assertEqual(other.read_bytes(), b"keep")
             self.assertEqual(list(home.rglob(PROFILE_ID + ".mobileprovision")), [])
+            self.assertEqual(list(home.rglob(EXTENSION_PROFILE_ID + ".mobileprovision")), [])
         self.assertIn(["security", "list-keychains", "-d", "user", "-s", "/original/login.keychain-db"], calls)
         self.assertTrue(any(c[1] == "delete-keychain" for c in calls))
 
     def test_existing_profile_is_not_overwritten_or_deleted(self):
         def fake_run(args, label, **kwargs):
-            if args[1] == "cms": return plistlib.dumps(profile())
+            if args[1] == "cms": return decoded_profile(args)
             if args[1] == "find-identity": return ('1) ' + DIGEST + ' "Apple Distribution: Test"').encode()
             return b""
         with tempfile.TemporaryDirectory() as directory:
@@ -260,6 +293,24 @@ class IsolationTests(unittest.TestCase):
                     with release.signing_material("app-store-connect"):
                         self.fail("must not yield")
             self.assertEqual(existing.read_bytes(), b"keep")
+
+    def test_extension_needs_its_own_profile_signed_by_the_same_certificate(self):
+        another_certificate = extension_profile()
+        another_certificate["DeveloperCertificates"] = [b"another-synthetic-certificate"]
+        for extension in [profile(release.EXTENSION_BUNDLE_ID, PROFILE_ID), another_certificate]:
+            def fake_run(args, label, **kwargs):
+                if args[1] == "cms":
+                    return plistlib.dumps(extension if str(args[-1]).endswith("extension.mobileprovision") else profile())
+                if args[1] == "find-identity": return ('1) ' + DIGEST + ' "Apple Distribution: Test"').encode()
+                return b""
+            with self.subTest(uuid=extension["UUID"]), tempfile.TemporaryDirectory() as directory:
+                home = Path(directory)
+                with patch.dict(os.environ, secret_env()), patch.object(Path, "home", return_value=home), \
+                        patch.object(release, "run", side_effect=fake_run):
+                    with self.assertRaises(release.ReleaseError):
+                        with release.signing_material("app-store-connect"):
+                            self.fail("must not yield")
+                self.assertEqual(list(home.rglob("*.mobileprovision")), [])
 
 
 class BuildTests(unittest.TestCase):
@@ -282,12 +333,16 @@ class BuildTests(unittest.TestCase):
             copied = output / "Configuration/Info-Debug.plist"
             self.assertEqual(copied.read_bytes(), source.read_bytes())
             self.assertEqual(plistlib.loads(copied.read_bytes())["NSAppTransportSecurity"]["NSExceptionDomains"].keys(), {"127.0.0.1"})
+            for name in ("WoowAssistant.entitlements", "BotNotificationService.entitlements", "BotNotificationService/Info.plist"):
+                self.assertEqual((output / "Configuration" / name).read_bytes(), (root / "Configuration" / name).read_bytes())
+            self.assertTrue((project / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved").is_file())
 
     def test_release_rejects_ats_in_unsigned_and_signed_products(self):
         debug_plist = Path(__file__).resolve().parents[1] / "Configuration/Info-Debug.plist"
         debug_ats = plistlib.loads(debug_plist.read_bytes())["NSAppTransportSecurity"]
         variants = [debug_ats, {}, {"NSAllowsArbitraryLoads": True},
-                    {"NSAllowsArbitraryLoadsInWebContent": True}, False]
+                    {"NSAllowsArbitraryLoadsInWebContent": True}, False, {"NSAllowsLocalNetworking": False},
+                    {"NSAllowsLocalNetworking": 1}, {"NSAllowsLocalNetworking": True, "NSAllowsArbitraryLoads": True}]
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory) / "Example.app"
             app.mkdir()
@@ -327,14 +382,11 @@ class BuildTests(unittest.TestCase):
                                 release.verify_app(app)
                             native_tool.assert_not_called()
 
-    def test_release_accepts_no_ats_key_and_reports_product_verification(self):
+    def test_release_accepts_no_ats_key_or_local_networking_and_reports_product_verification(self):
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory) / "Example.app"
             app.mkdir()
             copy_privacy_manifest(app)
-            (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": release.BUNDLE_ID,
-                "CFBundleExecutable": "Example", "MinimumOSVersion": "17.0", "DTPlatformName": "iphoneos", "UIFileSharingEnabled": True, "LSSupportsOpeningDocumentsInPlace": True, **MEDIA_PURPOSES},
-                fmt=plistlib.FMT_BINARY))
             (app / "embedded.mobileprovision").write_bytes(b"synthetic")
             def fake_run(args, label, **kwargs):
                 if "lipo" in args: return b"arm64"
@@ -342,13 +394,64 @@ class BuildTests(unittest.TestCase):
                 if len(args) == 4 and args[2].startswith("--extract-certificates="):
                     Path(args[2].split("=", 1)[1] + "0").write_bytes(CERT)
                 return b""
-            for signed in [False, True]:
-                with self.subTest(signed=signed), patch.object(release, "run", side_effect=fake_run):
-                    report = release.verify_app(app, signed=signed, identity=DIGEST if signed else None)
-                    self.assertTrue(report["ats_key_absent"])
-                    self.assertTrue(report["browser_media_purpose_strings_verified"])
-                    self.assertTrue(report["required_reason_entries_verified"])
-                    self.assertEqual(report["signature_verified"], signed)
+            for ats in [None, {"NSAllowsLocalNetworking": True}]:
+                info = {"CFBundleIdentifier": release.BUNDLE_ID, "CFBundleExecutable": "Example", "MinimumOSVersion": "17.0",
+                        "DTPlatformName": "iphoneos", "UIFileSharingEnabled": True, "LSSupportsOpeningDocumentsInPlace": True,
+                        "CFBundleShortVersionString": "0.3.0", "CFBundleVersion": "296", **MEDIA_PURPOSES}
+                if ats is not None:
+                    info["NSAppTransportSecurity"] = ats
+                (app / "Info.plist").write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
+                add_extension(app, info)
+                for signed in [False, True]:
+                    with self.subTest(ats=ats, signed=signed), patch.object(release, "run", side_effect=fake_run):
+                        report = release.verify_app(app, signed=signed, identity=DIGEST if signed else None)
+                        self.assertEqual(report["ats_key_absent"], ats is None)
+                        self.assertTrue(report["ats_local_networking_only"])
+                        self.assertTrue(report["notification_extension_verified"])
+                        self.assertEqual(report["verified_binary_count"], 4)
+                        self.assertTrue(report["browser_media_purpose_strings_verified"])
+                        self.assertTrue(report["required_reason_entries_verified"])
+                        self.assertEqual(report["signature_verified"], signed)
+
+    def test_release_requires_the_one_notification_extension_with_the_app_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "Example.app"
+            app.mkdir()
+            copy_privacy_manifest(app)
+            info = {"CFBundleIdentifier": release.BUNDLE_ID, "CFBundleExecutable": "Example", "MinimumOSVersion": "17.0",
+                    "DTPlatformName": "iphoneos", "UIFileSharingEnabled": True, "LSSupportsOpeningDocumentsInPlace": True,
+                    "CFBundleShortVersionString": "0.3.0", "CFBundleVersion": "296", **MEDIA_PURPOSES}
+            (app / "Info.plist").write_bytes(plistlib.dumps(info))
+            (app / "embedded.mobileprovision").write_bytes(b"synthetic")
+            def fake_run(args, label, **kwargs):
+                if "lipo" in args: return b"arm64"
+                if "otool" in args: return b"Load command 1\ncmd LC_BUILD_VERSION\nplatform IOS\nminos 17.0\nsdk 26.2\n"
+                return b""
+            with patch.object(release, "run", side_effect=fake_run):
+                with self.assertRaisesRegex(release.ReleaseError, "通知擴充功能"):
+                    release.verify_app(app)
+                extension = add_extension(app, info)
+                self.assertTrue(release.verify_app(app)["notification_extension_verified"])
+                original = (extension / "Info.plist").read_bytes()
+                for key, value in [("CFBundleIdentifier", "io.woowtech.assistant.bot.NotificationService"),
+                                   ("CFBundleVersion", "295"), ("CFBundleShortVersionString", "0.2.0"),
+                                   ("MinimumOSVersion", "18.0"),
+                                   ("NSExtension", {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"})]:
+                    with self.subTest(key=key):
+                        changed = plistlib.loads(original)
+                        changed[key] = value
+                        (extension / "Info.plist").write_bytes(plistlib.dumps(changed))
+                        with self.assertRaisesRegex(release.ReleaseError, "通知擴充功能"):
+                            release.verify_app(app)
+                (extension / "Info.plist").write_bytes(original)
+                second = app / "PlugIns/Other.appex"
+                second.mkdir()
+                with self.assertRaisesRegex(release.ReleaseError, "通知擴充功能"):
+                    release.verify_app(app)
+                second.rmdir()
+                (extension / "embedded.mobileprovision").unlink()
+                with self.assertRaisesRegex(release.ReleaseError, "內嵌描述檔"):
+                    release.verify_app(app, signed=True, identity=DIGEST)
 
     def test_adhoc_codesign_seal_cannot_pass_as_distribution(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -358,6 +461,7 @@ class BuildTests(unittest.TestCase):
             (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": release.BUNDLE_ID,
                 "CFBundleExecutable": "Example", "MinimumOSVersion": "17.0", "DTPlatformName": "iphoneos", "UIFileSharingEnabled": True, "LSSupportsOpeningDocumentsInPlace": True, **MEDIA_PURPOSES}))
             (app / "embedded.mobileprovision").write_bytes(b"synthetic")
+            add_extension(app, {})
             def fake_run(args, label, **kwargs):
                 if "lipo" in args: return b"arm64"
                 if "otool" in args: return b"Load command 1\ncmd LC_BUILD_VERSION\nplatform IOS\nminos 17.0\nsdk 26.2\n"
@@ -374,6 +478,7 @@ class BuildTests(unittest.TestCase):
             (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": release.BUNDLE_ID,
                 "CFBundleExecutable": "Example", "MinimumOSVersion": "17.0", "DTPlatformName": "iphoneos", "UIFileSharingEnabled": True, "LSSupportsOpeningDocumentsInPlace": True, **MEDIA_PURPOSES}))
             (app / "embedded.mobileprovision").write_bytes(b"synthetic")
+            add_extension(app, {})
             def fake_run(args, label, **kwargs):
                 if "lipo" in args: return b"arm64"
                 if "otool" in args: return b"Load command 1\ncmd LC_BUILD_VERSION\nplatform IOS\nminos 17.0\nsdk 26.2\n"
@@ -388,23 +493,53 @@ class BuildTests(unittest.TestCase):
     def test_signing_profile_applies_only_to_app(self):
         graph = {"objects": {
             "app": {"isa": "PBXNativeTarget", "name": "WoowAssistant", "productType": "com.apple.product-type.application", "buildConfigurationList": "appConfigs"},
+            "extension": {"isa": "PBXNativeTarget", "name": "BotNotificationService", "productType": "com.apple.product-type.app-extension", "buildConfigurationList": "extensionConfigs"},
             "framework": {"isa": "PBXNativeTarget", "productType": "com.apple.product-type.framework", "buildConfigurationList": "frameworkConfigs"},
-            "appConfigs": {"buildConfigurations": ["a", "debug"]}, "frameworkConfigs": {"buildConfigurations": ["f"]},
+            "appConfigs": {"buildConfigurations": ["a", "debug"]}, "extensionConfigs": {"buildConfigurations": ["e"]},
+            "frameworkConfigs": {"buildConfigurations": ["f"]},
             "a": {"name": "Release", "buildSettings": {"PRODUCT_BUNDLE_IDENTIFIER": release.BUNDLE_ID}},
+            "e": {"name": "Release", "buildSettings": {"PRODUCT_BUNDLE_IDENTIFIER": release.EXTENSION_BUNDLE_ID}},
             "f": {"name": "Release", "buildSettings": {}}, "debug": {"name": "Debug", "buildSettings": {}}}}
-        release.configure_signing(graph, TEAM, DIGEST, PROFILE_ID)
+        pristine = copy.deepcopy(graph)
+        release.configure_signing(graph, TEAM, DIGEST, PROFILE_ID, EXTENSION_PROFILE_ID)
         self.assertEqual(graph["objects"]["a"]["buildSettings"]["PROVISIONING_PROFILE_SPECIFIER"], PROFILE_ID)
+        self.assertEqual(graph["objects"]["e"]["buildSettings"]["PROVISIONING_PROFILE_SPECIFIER"], EXTENSION_PROFILE_ID)
         self.assertEqual(graph["objects"]["f"]["buildSettings"]["PROVISIONING_PROFILE_SPECIFIER"], "")
         self.assertEqual(graph["objects"]["debug"]["buildSettings"], {})
+        wrong_bundle = copy.deepcopy(pristine)
+        wrong_bundle["objects"]["e"]["buildSettings"]["PRODUCT_BUNDLE_IDENTIFIER"] = "io.woowtech.assistant.bot.NotificationService"
+        missing = copy.deepcopy(pristine)
+        del missing["objects"]["extension"]
+        second = copy.deepcopy(pristine)
+        second["objects"]["extension2"] = dict(second["objects"]["extension"], name="Other")
+        for broken in (wrong_bundle, missing, second):
+            with self.subTest(targets=sorted(broken["objects"])), self.assertRaises(release.ReleaseError):
+                release.configure_signing(broken, TEAM, DIGEST, PROFILE_ID, EXTENSION_PROFILE_ID)
 
     def test_minimum_os_cannot_drift_above_17(self):
-        rows = [{"target": "WoowAssistant", "buildSettings": {"PRODUCT_BUNDLE_IDENTIFIER": release.BUNDLE_ID, "IPHONEOS_DEPLOYMENT_TARGET": "17.0"}}]
+        rows = [{"target": "WoowAssistant", "buildSettings": {"PRODUCT_BUNDLE_IDENTIFIER": release.BUNDLE_ID, "IPHONEOS_DEPLOYMENT_TARGET": "17.0"}},
+                {"target": "BotNotificationService", "buildSettings": {"PRODUCT_BUNDLE_IDENTIFIER": release.EXTENSION_BUNDLE_ID, "IPHONEOS_DEPLOYMENT_TARGET": "17.0"}}]
         release.verify_settings(rows)
         for minimum in ["17.1", "18.0", "", "16.0"]:
             bad = copy.deepcopy(rows); bad[0]["buildSettings"]["IPHONEOS_DEPLOYMENT_TARGET"] = minimum
             with self.assertRaises(release.ReleaseError): release.verify_settings(bad)
         rows.append({"target": "Framework", "buildSettings": {"IPHONEOS_DEPLOYMENT_TARGET": "18.0"}})
         with self.assertRaises(release.ReleaseError): release.verify_settings(rows)
+
+    def test_extension_settings_must_match_the_app_version_and_build(self):
+        app = {"PRODUCT_BUNDLE_IDENTIFIER": release.BUNDLE_ID, "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+               "MARKETING_VERSION": "0.3.0", "CURRENT_PROJECT_VERSION": "296"}
+        rows = [{"target": "WoowAssistant", "buildSettings": app},
+                {"target": "BotNotificationService", "buildSettings": dict(app, PRODUCT_BUNDLE_IDENTIFIER=release.EXTENSION_BUNDLE_ID)}]
+        release.verify_settings(rows)
+        for key, value in [("MARKETING_VERSION", "0.2.0"), ("CURRENT_PROJECT_VERSION", "295")]:
+            bad = copy.deepcopy(rows)
+            bad[1]["buildSettings"][key] = value
+            with self.subTest(key=key), self.assertRaises(release.ReleaseError):
+                release.verify_settings(bad)
+        for bad in (rows[:1], rows + [copy.deepcopy(rows[1])]):
+            with self.subTest(rows=len(bad)), self.assertRaises(release.ReleaseError):
+                release.verify_settings(bad)
 
     def test_binary_minimum_is_checked_not_only_project_yaml(self):
         release.verify_macho("cmd LC_BUILD_VERSION\n platform IOS\n minos 17.0\n sdk 26.2\n")

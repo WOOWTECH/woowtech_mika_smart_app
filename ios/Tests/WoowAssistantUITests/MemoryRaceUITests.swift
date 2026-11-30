@@ -11,7 +11,7 @@ final class MemoryRaceUITests: XCTestCase {
                                "-UITestMode", "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
         app.launch()
         defer { app.terminate() }
-        XCTAssertTrue(app.staticTexts["chat.status"].waitForExistence(timeout: 10))
+        enterChat(in: app)
         navigateMikaSection("settings", in: app)
         openModelSettings(in: app)
         fill(app.textFields["settings.baseURL"], "https://model.example.invalid/v1\n")
@@ -39,7 +39,7 @@ final class MemoryRaceUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
         navigateMikaSection("chat", in: app)
         // Prove the clear happened before the main reply, not after extraction.
-        XCTAssertEqual(app.staticTexts["chat.status"].label, "正在處理")
+        waitForReplyRunning(true, in: app, timeout: 2)
         // Like the Play build, the clear never stops the pending reply; only its
         // extraction is skipped, so the old message cannot refill cleared memory.
         let reply = app.staticTexts["chat.message.1.assistant"]
@@ -54,7 +54,7 @@ final class MemoryRaceUITests: XCTestCase {
         navigateMikaSection("chat", in: app)
         send("[fixture:remember] 我喜歡喝茶", in: app)
         XCTAssertTrue(app.staticTexts["chat.memoryNote.0"].waitForExistence(timeout: 10))
-        app.buttons["chat.newConversation"].tap()
+        tapNewConversation(in: app)
         XCTAssertFalse(app.staticTexts["chat.memoryNote.0"].exists)
         XCTAssertFalse(app.buttons["chat.undoMemory.0"].exists)
         navigateMikaSection("memory", in: app)

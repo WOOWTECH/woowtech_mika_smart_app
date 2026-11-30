@@ -6,6 +6,6 @@
          notification service extension for previews only. -->
     <key>keychain-access-groups</key><array>
         <string>$(AppIdentifierPrefix)io.woowtech.assistant.bot</string>
-        <string>$(AppIdentifierPrefix)io.woowtech.assistant.bot.push-preview</string>
+        <string>$(AppIdentifierPrefix)$(WOOW_PUSH_PREVIEW_GROUP)</string>
     </array>
 </dict></plist>

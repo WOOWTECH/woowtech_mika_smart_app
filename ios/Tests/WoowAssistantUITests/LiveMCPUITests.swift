@@ -33,7 +33,7 @@ final class LiveMCPUITests: XCTestCase {
         try LiveMCPNativeLifecycle.stopAndShowHome(app)
     }
 
-    func testRealDiscoveryDisconnectAndReconnect() throws {
+    func testRealDiscoveryReconnectAndDelete() throws {
         let endpoint = try XCTUnwrap(ProcessInfo.processInfo.environment["WOOW_LIVE_MCP_URL"])
         let app = XCUIApplication()
         try LiveMCPNativeLifecycle.stopAndShowHome(app)
@@ -47,38 +47,27 @@ final class LiveMCPUITests: XCTestCase {
         navigateMikaSection("tools", in: app)
         XCTAssertTrue(app.staticTexts["mcp.status"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["mcp.status"].label, "已儲存 1 個伺服器")
+        // The woowtechbot UI edits a server in Android's dialog: 儲存並測試 connects and reads the actual catalog there.
         openMCPServer(0, in: app)
-        XCTAssertEqual(app.staticTexts["mcp.status"].label, "端點已儲存，尚未驗證連線")
-        XCTAssertFalse(app.staticTexts["mcp.testIsolation"].exists)
-        func assertConnected(_ step: String) {
-            let completed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                app.staticTexts["mcp.status"].label == "已連線，目錄擷取完成" || app.staticTexts["mcp.error"].exists
-            }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 95), .completed, step)
-            XCTAssertFalse(app.staticTexts["mcp.error"].exists, "Live MCP discovery failed: \(step)")
-            XCTAssertEqual(app.staticTexts["mcp.status"].label, "已連線，目錄擷取完成")
-            revealLearningElement(app.staticTexts["mcp.toolCount"], in: app, visibility: .readableText)
-            XCTAssertTrue(app.staticTexts["mcp.toolCount"].label.contains("個"))
-            XCTAssertFalse(app.staticTexts["mcp.toolCount"].label.contains("：0 個"))
-        }
-        revealLearningElement(app.buttons["mcp.connect"], in: app)
-        app.buttons["mcp.connect"].tap()
-        assertConnected("first connect")
+        let answer = saveAndTestMCPServer(in: app, timeout: 95, confidential: true)
+        XCTAssertFalse(answer.hasSuffix(" · 0"), "Live MCP discovery listed no tools.")
+        saveMCPDialog(in: app)
+        waitForMCPServerRow(0, contains: "可用 · ", in: app, timeout: 30, confidential: true)
         // Like the Play build, leaving the app does not cost the setup: the
         // connection comes back on its own, with the catalog, when it returns.
         XCUIDevice.shared.press(.home)
         app.activate()
-        assertConnected("reconnect after the background")
+        waitForMCPServerRow(0, contains: "可用 · ", in: app, timeout: 95, confidential: true)
+        XCTAssertFalse(app.buttons["mcp.server.0"].label.contains("可用 · 0 個工具"), "The reconnect must bring the catalog back.")
         print("LIVE_MCP_RECONNECT completed=true")
-        // isHittable alone can include a List row covered by the native
-        // navigation bar or keyboard. Require its full frame in the actual
-        // content viewport and perform one native tap.
-        revealLearningElement(app.buttons["mcp.disconnect"], in: app)
-        app.buttons["mcp.disconnect"].tap()
-        let disconnected = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            app.staticTexts["mcp.status"].label == "已中斷本機連線"
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [disconnected], timeout: 5), .completed)
-        XCTAssertFalse(app.staticTexts["mcp.toolCount"].exists, "Disconnect must clear the actual discovered catalog.")
+        // Q6: 刪除 removes the server at once, with its connection and the discovered catalog.
+        openMCPServer(0, in: app)
+        let delete = app.buttons["mcp.dialog.delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        let removed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "尚未設定 MCP"),
+                                                object: app.staticTexts["mcp.status"])
+        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 10), .completed)
+        XCTAssertFalse(app.buttons["mcp.server.0"].exists, "Deleting must remove the server and its catalog.")
     }
 }

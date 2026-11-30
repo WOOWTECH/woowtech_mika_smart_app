@@ -17,18 +17,18 @@ final class ChatStreamingUITests: XCTestCase {
     /// One case per system language: the three together took up to 290 s on
     /// iPhone SE and ran past the 300 s ui-chat maximum on iPhone 16 Pro Max.
     func testComposerIdleAndBusyControlsForTraditionalChineseSystem() {
-        assertComposerIdleAndBusyControls(systemLanguages: "(zh-Hant)", placeholder: "輸入訊息", voiceLabel: "語音輸入",
+        assertComposerIdleAndBusyControls(systemLanguages: "(zh-Hant)", placeholder: "想讓渥屋助理做什麼？", voiceLabel: "語音輸入",
                                           stopped: "已停止。")
     }
 
     /// A Simplified Chinese system shows Traditional Chinese.
     func testComposerIdleAndBusyControlsForSimplifiedChineseSystem() {
-        assertComposerIdleAndBusyControls(systemLanguages: "(zh-Hans)", placeholder: "輸入訊息", voiceLabel: "語音輸入",
+        assertComposerIdleAndBusyControls(systemLanguages: "(zh-Hans)", placeholder: "想讓渥屋助理做什麼？", voiceLabel: "語音輸入",
                                           stopped: "已停止。")
     }
 
     func testComposerIdleAndBusyControlsForEnglishSystem() {
-        assertComposerIdleAndBusyControls(systemLanguages: "(en)", placeholder: "Type a message", voiceLabel: "Voice input",
+        assertComposerIdleAndBusyControls(systemLanguages: "(en)", placeholder: "What should woowtech agent do?", voiceLabel: "Voice input",
                                           stopped: "Stopped.")
     }
 
@@ -50,7 +50,8 @@ final class ChatStreamingUITests: XCTestCase {
         assertLabel(identifiedText("chat.message.0.user"), "[fixture:stream-cancel]")
         assertLabel(app.staticTexts["chat.partialReply"].firstMatch, "串流測試：第一段")
         XCTAssertFalse(draft.isEnabled, "Generating does not accept typed interrupts")
-        XCTAssertFalse(mic.isEnabled, "Generating does not accept voice interrupts")
+        // The woowtechbot composer shows Stop instead of the microphone while a reply runs.
+        XCTAssertFalse(mic.exists && mic.isEnabled, "Generating does not accept voice interrupts")
         XCTAssertTrue(app.buttons["chat.cancel"].isEnabled)
         tap("chat.cancel")
         assertLabel(identifiedText("chat.message.1.assistant"), stopped)
@@ -66,14 +67,14 @@ final class ChatStreamingUITests: XCTestCase {
         let toggle = app.switches["memory.toggle.useMemory"].firstMatch
         revealLearningElement(toggle, in: app); ready(toggle)
         XCTAssertEqual(toggle.value as? String, "1", "Exercise the memory-enabled structured path")
-        XCTAssertFalse(app.staticTexts["memory.error"].firstMatch.exists)
+        assertNoMemoryProblem(in: app)
         navigate("chat")
 
         compose("[fixture:structured-stream-complete]"); tap("chat.send")
         assertLabel(identifiedText("chat.message.0.user"), "[fixture:structured-stream-complete]")
         assertLabel(identifiedText("chat.partialReply"), "結構化串流：第一段")
         XCTAssertFalse(identifiedText("chat.message.1.assistant").exists)
-        assertLabel(app.staticTexts["chat.status"].firstMatch, "正在處理")
+        waitForReplyRunning(true, in: app)
         assertArchiveUnavailableDuringRun()
 
         let completed = identifiedText("chat.message.1.assistant")
@@ -91,7 +92,7 @@ final class ChatStreamingUITests: XCTestCase {
     func testPartialBecomesCompletedReplyAndDurableArchive() {
         launch(); configure(); disableMemory(); enableNotifications()
         let draft = chatDraftControl(in: app)
-        wait(NSPredicate(format: "placeholderValue == %@", "輸入訊息"), on: draft)
+        wait(NSPredicate(format: "placeholderValue == %@", "想讓渥屋助理做什麼？"), on: draft)
         assertNotificationAttempts(0)
         compose("[fixture:stream-complete]"); tap("chat.send")
         assertLabel(identifiedText("chat.message.0.user"), "[fixture:stream-complete]")
@@ -415,7 +416,7 @@ final class ChatStreamingUITests: XCTestCase {
         target.tap()
         wait(NSPredicate(format: "value == %@", "0"), on: toggle)
         XCTAssertEqual(toggle.value as? String, "0")
-        XCTAssertFalse(app.staticTexts["memory.error"].firstMatch.exists)
+        assertNoMemoryProblem(in: app)
         navigate("chat")
     }
     private func enableNotifications() {
@@ -460,9 +461,9 @@ final class ChatStreamingUITests: XCTestCase {
             "-UITestMode", "-UITestNamespace", namespace, "-UITestChatStreaming", "-WoowSkipOnboarding"]
         if reset { app.launchArguments.append("-UITestResetStorage") }
         app.launchEnvironment = [:]; app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].firstMatch.waitForExistence(timeout: 15))
+        enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)
-        if !reset { assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定") }
+        if !reset { assertChatModelConfigured(true, in: app) }
     }
     private func configure() {
         navigate("settings")
@@ -484,7 +485,7 @@ final class ChatStreamingUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["settings.notice"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["settings.error"].firstMatch.exists)
         returnFromModelSettings(in: app)
-        navigate("chat"); assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        navigate("chat"); assertChatModelConfigured(true, in: app)
     }
     private func dismissSettingsKeyboard() {
         XCTAssertTrue(app.keyboards.firstMatch.exists)
@@ -504,11 +505,11 @@ final class ChatStreamingUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["chat.error"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["chat.archiveNotice"].firstMatch.exists)
     }
+    /// A saved chat's inbox row; its label starts with the title, then its time and preview.
     private func row(_ title: String) -> XCUIElement {
-        let scroll = app.scrollViews["drawer.scroll"].firstMatch
-        let target = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@",
-                                                      "drawer.recent.row.", title)).firstMatch
-        for _ in 0..<4 where !target.exists || !scroll.frame.contains(target.frame) { scroll.swipeUp() }
+        let target = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@",
+                                                      "bot.chat.", title)).firstMatch
+        for _ in 0..<4 where !target.exists || !target.isHittable { app.swipeUp() }
         return target
     }
     private func identifiedText(_ identifier: String) -> XCUIElement {
@@ -518,7 +519,7 @@ final class ChatStreamingUITests: XCTestCase {
     }
     private func navigate(_ section: String) {
         navigateMikaSection(section, in: app)
-        XCTAssertTrue(app.staticTexts[section + ".status"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(sectionShownMarker(section, in: app).waitForExistence(timeout: 5))
     }
     private func write(_ text: String, field: XCUIElement, scroll: Bool,
                        verifyEachCharacter: Bool = false) {
@@ -568,17 +569,21 @@ final class ChatStreamingUITests: XCTestCase {
         let absent = NSPredicate(format: "exists == false")
         if !absent.evaluate(with: button) { XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: absent, object: button)], timeout: 5), .completed) }
     }
-    /// Like the Play build, saved chats are listed in the drawer (no history sheet).
+    /// Like the Play build, saved chats are listed in the inbox (no history sheet).
     private func openArchive() {
-        tap("chat.menu")
-        XCTAssertTrue(app.scrollViews["drawer.scroll"].firstMatch.waitForExistence(timeout: 10))
+        openInbox(in: app)
+        XCTAssertTrue(inboxShownMarker(in: app).waitForExistence(timeout: 10))
     }
+    /// The inbox's ＋ › 新對話 waits until the run ends (Android canSwitch); a tap on ＋ again closes the popover.
     private func assertArchiveUnavailableDuringRun() {
-        tap("chat.menu")
-        let newConversation = app.buttons["drawer.newConversation"].firstMatch
+        openInbox(in: app)
+        tap("bot.history.new")
+        let newConversation = app.buttons["bot.popover.new"].firstMatch
         XCTAssertTrue(newConversation.waitForExistence(timeout: 5))
         XCTAssertFalse(newConversation.isEnabled, "Switching chats waits until the run ends")
-        tap("drawer.close")
+        app.buttons["bot.history.new"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(newConversation.waitForNonExistence(timeout: 5))
+        navigateMikaSection("chat", in: app)
     }
     private func tap(_ id: String, scroll: Bool = false) {
         let button = app.buttons[id].firstMatch

@@ -146,8 +146,8 @@ final class ChatReturnToLatestUITests: XCTestCase {
             // ChatSession loads its archive before the fixture seeds it; cold-load the preserved seed.
             app.terminate()
             launch(reset: false)
-            tap("chat.menu")
-            tap("drawer.recent.row." + namespace)
+            openInbox(in: app)
+            tap("bot.chat." + namespace)
             expect(NSPredicate(format: "exists == true AND label CONTAINS %@", "LH-END-999"),
                    on: message(1997, role: "assistant"), seconds: 15)
         }
@@ -235,8 +235,8 @@ final class ChatReturnToLatestUITests: XCTestCase {
             expectRange(first: 2, last: 81, total: 82)
             expectLabel(message(81, role: "assistant"), "已停止。")
             XCTAssertFalse(returnButton.exists)
-            tap("chat.menu")
-            tap("drawer.recent.row." + namespace)
+            openInbox(in: app)
+            tap("bot.chat." + namespace)
             expectRange(first: 1918, last: 1997, total: 1998)
             XCTAssertTrue(message(1997, role: "assistant").label.contains("LH-END-999"))
             XCTAssertFalse(message(1998, role: "user").exists)
@@ -341,7 +341,8 @@ final class ChatReturnToLatestUITests: XCTestCase {
         else { app.launchArguments.append("-UITestTranscriptDiagnostics") }
         app.launchEnvironment = [:]
         app.launch()
-        expectLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        enterChat(in: app)
+        assertChatModelConfigured(true, in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].exists)
     }
 

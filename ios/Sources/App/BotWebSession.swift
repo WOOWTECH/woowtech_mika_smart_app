@@ -205,9 +205,12 @@ enum BotTransitionText { case list, chat, reload, resume }
         traits.userInterfaceStyle == .dark ? UIColor(red: 18 / 255, green: 18 / 255, blue: 18 / 255, alpha: 1)
                                            : UIColor(red: 252 / 255, green: 252 / 255, blue: 252 / 255, alpha: 1)
     }
-    /// A function body for callAsyncJavaScript: true only when a sidebar slot of the app holds both controls.
+    /// A function body for callAsyncJavaScript: true only when a sidebar slot of the app holds the controls the script
+    /// adds (BotWorkspaceScript.actions: ⇄, and 🔔 where bot push is on).
     private static let controlsInstalledProbe =
-        "return Array.from(document.querySelectorAll('[data-look=\"app\"] [data-sidebar-top-slot]')).some(function (slot) { var controls = slot.querySelector(':scope > .woow-workspace-controls'); return !!controls && ['services', 'notifications'].every(function (action) { return !!controls.querySelector('a[href=\"woowtech-ui://' + action + '\"]'); }); });"
+        "return Array.from(document.querySelectorAll('[data-look=\"app\"] [data-sidebar-top-slot]')).some(function (slot) { var controls = slot.querySelector(':scope > .woow-workspace-controls'); return !!controls && "
+        + "[" + BotWorkspaceScript.actions.map { "'" + $0 + "'" }.joined(separator: ", ") + "]"
+        + ".every(function (action) { return !!controls.querySelector('a[href=\"woowtech-ui://' + action + '\"]'); }); });"
 
     func refreshWorkspaceAppearance(dark: Bool, localizer: AppLocalizer) async {
         guard valid, !loading, !failed, let url = webView.url, service.policy.allows(url),
@@ -604,7 +607,8 @@ struct BotServiceScreen: View {
                   web.dialog == nil, web.externalURL == nil, web.externalDownload == nil, retiring == nil else { return }
             switch action {
             case .services: showsServices = true
-            case .notifications: showsNotifications = true
+            // A page's own woowtech-ui://notifications link does nothing while bot push is off.
+            case .notifications: if AppEditionFeatures.botPush { showsNotifications = true }
             }
         }
         .sheet(isPresented: $showsServices, onDismiss: finishServiceSwitch) {

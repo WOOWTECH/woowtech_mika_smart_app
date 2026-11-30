@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Inspect/create only the dedicated Bot iOS Firebase app; never print credentials.
+"""Inspect/create only one app's dedicated iOS Firebase app; never print credentials.
 
+--bundle picks the app: the Bot app (default) or the App Store app, each with its own Firebase iOS app
+(write the App Store app's to Configuration/Private/Store/GoogleService-Info.plist, project.yml's path).
 Uses gcloud's selected account (honors CLOUDSDK_CONFIG). Creation requires --apply.
 Does not create projects, service account keys, APNs keys, or change Android apps.
 """
@@ -18,15 +20,18 @@ import urllib.request
 
 PROJECT = 'woowtech-assistant'
 NUMBER = '795023111689'
-BUNDLE = 'io.woowtech.assistant.bot'
+# Each app's Firebase iOS app, by bundle, with the display name a new one gets.
+APPS = {'io.woowtech.assistant.bot': 'WOOW Assistant Bot iOS', 'io.woowtech.assistant': 'WOOW Assistant iOS'}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--bundle', choices=sorted(APPS), default='io.woowtech.assistant.bot')
     parser.add_argument('--gcloud', default='gcloud')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
+    bundle = args.bundle
     result = subprocess.run([args.gcloud, 'auth', 'print-access-token'], capture_output=True, text=True)
     if result.returncode or not result.stdout.strip():
         raise SystemExit('Google authentication unavailable. Sign in with gcloud first.')
@@ -53,10 +58,10 @@ def main():
         page = data.get('nextPageToken')
         if not page:
             break
-    found = [app for app in apps if app.get('bundleId') == BUNDLE]
+    found = [app for app in apps if app.get('bundleId') == bundle]
     created = False
     if not found and args.apply:
-        operation = request(parent, {'displayName': 'WOOW Assistant Bot iOS', 'bundleId': BUNDLE})
+        operation = request(parent, {'displayName': APPS[bundle], 'bundleId': bundle})
         for _ in range(30):
             if operation.get('done'):
                 break
@@ -69,15 +74,15 @@ def main():
     if len(found) != 1:
         raise SystemExit('Dedicated iOS app missing or ambiguous; use --apply to create when missing.')
     app = found[0]
-    if app['bundleId'] != BUNDLE or app.get('state') != 'ACTIVE':
+    if app['bundleId'] != bundle or app.get('state') != 'ACTIVE':
         raise SystemExit('Firebase app identity/state mismatch.')
-    receipt = {'project': PROJECT, 'bundleId': BUNDLE, 'appId': app['appId'], 'created': created,
+    receipt = {'project': PROJECT, 'bundleId': bundle, 'appId': app['appId'], 'created': created,
                'apnsConfigured': None, 'deliveryVerified': False}
     if args.output:
         data = request(app['name'] + '/config')
         contents = base64.b64decode(data['configFileContents'], validate=True)
         config = plistlib.loads(contents)
-        expected = {'PROJECT_ID': PROJECT, 'BUNDLE_ID': BUNDLE,
+        expected = {'PROJECT_ID': PROJECT, 'BUNDLE_ID': bundle,
                     'GCM_SENDER_ID': NUMBER, 'GOOGLE_APP_ID': app['appId']}
         if any(config.get(k) != v for k, v in expected.items()):
             raise SystemExit('Downloaded Firebase client configuration identity mismatch.')

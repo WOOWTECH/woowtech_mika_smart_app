@@ -12,12 +12,10 @@ final class ConversationArchiveUITests: XCTestCase {
 
     func testTwoCompletedConversationsSurviveRelaunchAndOpenExplicitly() {
         launch(); configure()
-        send("Archive first"); tap("chat.newConversation")
+        send("Archive first"); tapNewConversation(in: app)
         send("Archive second")
-        launch(reset: false)
-        XCTAssertFalse(app.staticTexts["chat.message.0.user"].firstMatch.exists, "No active conversation autoload")
-        // Like the Play build, the drawer lists every saved chat; there is no history sheet.
-        tap("chat.menu")
+        // The woowtechbot app reopens on the inbox, which lists every saved chat (there is no history sheet).
+        launch(reset: false, stayOnInbox: true)
         XCTAssertTrue(revealRecentRow("Archive second").exists)
         let first = revealRecentRow("Archive first")
         ready(first); first.tap()
@@ -30,18 +28,17 @@ final class ConversationArchiveUITests: XCTestCase {
 
     func testDrawerRecentRowsComeFromSavedArchiveAndOpenWithoutRestartingWork() {
         launch(); configure()
-        send("Recent first"); tap("chat.newConversation")
+        send("Recent first"); tapNewConversation(in: app)
         send("Recent second")
-        tap("chat.menu")
+        openInbox(in: app)
+        // The open chat's row is the picked one (woowtechbot's raised row).
         let current = revealRecentRow("Recent second")
-        XCTAssertEqual(current.value as? String, "目前對話")
+        XCTAssertTrue(current.isSelected)
         ready(current); current.tap()
         assertLabel(app.staticTexts["chat.message.0.user"].firstMatch, "Recent second")
-        XCTAssertFalse(app.descendants(matching: .any)["drawer.panel"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["bot.history.back"].exists, "Picking a row closes the inbox")
 
-        launch(reset: false)
-        XCTAssertFalse(app.staticTexts["chat.message.0.user"].firstMatch.exists, "History is never autoloaded")
-        tap("chat.menu")
+        launch(reset: false, stayOnInbox: true)
         let saved = revealRecentRow("Recent first")
         ready(saved); saved.tap()
         assertLabel(app.staticTexts["chat.message.0.user"].firstMatch, "Recent first")
@@ -51,186 +48,160 @@ final class ConversationArchiveUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["chat.memoryReceipt"].firstMatch.exists)
     }
 
-    func testDrawerFillsTheScreenHeightWithItsTitleBelowTheStatusBar() {
+    func testDrawerFillsTheScreenHeightWithItsTitleBelowTheStatusBar() throws {
         launch()
+        try XCTSkipIf(inboxStaysBesideChat(in: app), "A wide window keeps the inbox beside the chat")
         let menu = app.buttons["chat.menu"].firstMatch
         ready(menu)
         let menuTop = menu.frame.minY
-        tap("chat.menu")
-        let panel = app.descendants(matching: .any)["drawer.panel"].firstMatch
-        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        openInbox(in: app)
+        // Like Android's history page the inbox covers the whole window, so no part of the chat composer stays reachable.
+        let settings = inboxShownMarker(in: app)
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        let draft = chatDraftControl(in: app)
+        XCTAssertFalse(draft.exists && draft.isHittable, "The chat composer shows through the inbox")
+        // Its round buttons stay out of the status bar: no higher than the chat's own 收件匣 button, which is below the clock.
+        XCTAssertGreaterThanOrEqual(settings.frame.minY, menuTop - 8, "Settings \(settings.frame), menu top \(menuTop)")
         let window = app.windows.firstMatch.frame
-        // Like Android's ChatDrawer, the panel runs from the top edge to the
-        // bottom edge, so no part of the chat composer shows below it.
-        XCTAssertLessThanOrEqual(abs(panel.frame.minY - window.minY), 1, "Panel \(panel.frame) in \(window)")
-        XCTAssertLessThanOrEqual(abs(panel.frame.maxY - window.maxY), 1, "Panel \(panel.frame) in \(window)")
-        XCTAssertLessThanOrEqual(abs(panel.frame.minX - window.minX), 1, "Panel \(panel.frame) in \(window)")
-        // Its header stays out of the status bar: the close button sits no
-        // higher than the chat's own menu button, which is below the clock.
-        let close = app.buttons["drawer.close"].firstMatch
-        XCTAssertTrue(close.exists)
-        XCTAssertGreaterThanOrEqual(close.frame.minY, menuTop - 8, "Close \(close.frame), menu top \(menuTop)")
+        let shortcuts = app.buttons["bot.history.shortcuts"].firstMatch
+        XCTAssertTrue(shortcuts.exists)
+        XCTAssertGreaterThan(shortcuts.frame.minY, window.midY, "The shortcuts and search stay at the bottom")
     }
 
     func testDrawerRenameSurvivesRelaunchWithoutChangingSavedTurns() {
         launch(); configure(); send("A")
-        tap("chat.menu")
-        let original = revealRecentRow("A")
-        ready(original); original.press(forDuration: 1)
-        let rename = app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@", "drawer.recent.rename.")).firstMatch
-        ready(rename); rename.tap()
-        let field = app.textFields["drawer.rename.field"].firstMatch
+        openInbox(in: app)
+        // woowtechbot's row "…" › 名稱與圖示 opens the name and icon page.
+        openRowMenu(revealRecentRow("A")); tap("bot.row.edit")
+        let field = app.textFields["bot.edit.name"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "A")
-        ready(field); field.tap()
+        tap("bot.edit.nameButton")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         field.typeText("B")
         XCTAssertEqual(field.value as? String, "AB")
-        tap("drawer.rename.save")
+        tap("bot.edit.save")
+        assertGone(field)
         let renamed = revealRecentRow("AB")
-        XCTAssertEqual(renamed.label, "AB")
         ready(renamed); renamed.tap()
         assertLabel(app.staticTexts["chat.message.0.user"].firstMatch, "A")
         assertLabel(app.staticTexts["chat.message.1.assistant"].firstMatch, "測試回覆：A")
-        launch(reset: false)
-        tap("chat.menu")
-        XCTAssertEqual(revealRecentRow("AB").label, "AB")
+        launch(reset: false, stayOnInbox: true)
+        XCTAssertTrue(revealRecentRow("AB").exists)
         XCTAssertFalse(recentRow("A").exists)
     }
 
     func testDrawerRenameCancellationKeepsOriginalArchive() {
         launch(); configure(); send("A")
-        tap("chat.menu")
-        let original = revealRecentRow("A")
-        ready(original); original.press(forDuration: 1)
-        let rename = app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@", "drawer.recent.rename.")).firstMatch
-        ready(rename); rename.tap()
-        let field = app.textFields["drawer.rename.field"].firstMatch
+        openInbox(in: app)
+        openRowMenu(revealRecentRow("A")); tap("bot.row.edit")
+        let field = app.textFields["bot.edit.name"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "A")
-        ready(field); field.tap()
+        tap("bot.edit.nameButton")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         field.typeText("B")
         XCTAssertEqual(field.value as? String, "AB")
-        tap("drawer.rename.cancel")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"), object: field)], timeout: 5), .completed)
-        XCTAssertEqual(revealRecentRow("A").label, "A")
+        tap("bot.edit.cancel")
+        assertGone(field)
+        XCTAssertTrue(revealRecentRow("A").exists)
         XCTAssertFalse(recentRow("AB").exists)
-        launch(reset: false)
-        tap("chat.menu")
-        XCTAssertEqual(revealRecentRow("A").label, "A")
+        launch(reset: false, stayOnInbox: true)
+        XCTAssertTrue(revealRecentRow("A").exists)
         XCTAssertFalse(recentRow("AB").exists)
     }
 
     func testDrawerPinAndUnpinSurviveRelaunchWithoutChangingSavedTurns() {
-        // On iPhone SE (iOS 18.5) the first context-menu press waits 60 s for an
-        // "animations complete" notice that never arrives; ui-archive allows 300 s.
         executionTimeAllowance = 300
         launch(); configure(); send("Older")
-        tap("chat.newConversation"); send("Newer")
-        tap("chat.menu")
+        tapNewConversation(in: app); send("Newer")
+        openInbox(in: app)
         let older = revealRecentRow("Older")
         let olderIdentifier = older.identifier
-        let rowPrefix = "drawer.recent.row."
+        let rowPrefix = "bot.chat."
         XCTAssertTrue(olderIdentifier.hasPrefix(rowPrefix))
-        let olderUUID = String(olderIdentifier.dropFirst(rowPrefix.count))
-        XCTAssertNotNil(UUID(uuidString: olderUUID))
-        let pinActionIdentifier = "drawer.recent.togglePin." + olderUUID
-        ready(older); older.press(forDuration: 1)
-        let pin = app.buttons.matching(NSPredicate(
-            format: "identifier == %@ AND label == %@",
-            pinActionIdentifier, "置頂")).firstMatch
-        ready(pin); pin.tap()
-        XCTAssertTrue(app.staticTexts["drawer.pinned.title"].firstMatch.waitForExistence(timeout: 5))
-        let livePinned = assertRecentRowValue("Older", identifier: olderIdentifier, value: "已置頂")
-        XCTAssertEqual(revealRecentRow("Newer").value as? String, "目前對話")
-        ready(livePinned); livePinned.press(forDuration: 1)
-        let liveUnpin = app.buttons.matching(NSPredicate(
-            format: "identifier == %@ AND label == %@",
-            pinActionIdentifier, "取消置頂")).firstMatch
-        ready(liveUnpin)
+        XCTAssertNotNil(UUID(uuidString: String(olderIdentifier.dropFirst(rowPrefix.count))))
+        // woowtechbot's row "…" › 置頂: a pinned chat comes first, with the pin before its name.
+        openRowMenu(older)
+        let pin = app.buttons["bot.row.pin"].firstMatch
+        ready(pin); XCTAssertEqual(pin.label, "置頂"); pin.tap()
+        assertPinned("Older", identifier: olderIdentifier, pinned: true)
+        XCTAssertTrue(revealRecentRow("Newer").isSelected)
+        openRowMenu(revealRecentRow("Older"))
+        let liveUnpin = app.buttons["bot.row.pin"].firstMatch
+        ready(liveUnpin); XCTAssertEqual(liveUnpin.label, "取消置頂")
+        closeRowMenu(olderIdentifier)
 
-        launch(reset: false); tap("chat.menu")
-        XCTAssertTrue(app.staticTexts["drawer.pinned.title"].firstMatch.exists)
-        let pinned = assertRecentRowValue("Older", identifier: olderIdentifier, value: "已置頂")
-        ready(pinned); pinned.press(forDuration: 1)
-        let unpin = app.buttons.matching(NSPredicate(
-            format: "identifier == %@ AND label == %@",
-            pinActionIdentifier, "取消置頂")).firstMatch
-        ready(unpin); unpin.tap()
-        let pinnedHeading = app.staticTexts["drawer.pinned.title"].firstMatch
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"), object: pinnedHeading)], timeout: 5), .completed)
-        assertRecentRowValue("Older", identifier: olderIdentifier, value: "")
+        launch(reset: false, stayOnInbox: true)
+        let pinned = assertPinned("Older", identifier: olderIdentifier, pinned: true)
+        openRowMenu(pinned)
+        let unpin = app.buttons["bot.row.pin"].firstMatch
+        ready(unpin); XCTAssertEqual(unpin.label, "取消置頂"); unpin.tap()
+        assertPinned("Older", identifier: olderIdentifier, pinned: false)
         let olderRow = revealRecentRow("Older")
         ready(olderRow); olderRow.tap()
         assertLabel(app.staticTexts["chat.message.0.user"].firstMatch, "Older")
         assertLabel(app.staticTexts["chat.message.1.assistant"].firstMatch, "測試回覆：Older")
-        launch(reset: false); tap("chat.menu")
-        XCTAssertFalse(app.staticTexts["drawer.pinned.title"].firstMatch.exists)
-        assertRecentRowValue("Older", identifier: olderIdentifier, value: "")
+        launch(reset: false, stayOnInbox: true)
+        assertPinned("Older", identifier: olderIdentifier, pinned: false)
         XCTAssertTrue(recentRow("Newer").exists)
     }
 
     func testDrawerPinMenuCancellationKeepsOriginalHistory() {
         launch(); configure(); send("Cancel pin")
-        tap("chat.menu")
+        openInbox(in: app)
         let original = revealRecentRow("Cancel pin")
-        ready(original); original.press(forDuration: 1)
-        let pin = app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@ AND label == %@",
-            "drawer.recent.togglePin.", "置頂")).firstMatch
-        let rename = app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@", "drawer.recent.rename.")).firstMatch
-        ready(pin); ready(rename)
-        let corners = [CGVector(dx: 0.05, dy: 0.15), CGVector(dx: 0.95, dy: 0.15),
-                       CGVector(dx: 0.05, dy: 0.85), CGVector(dx: 0.95, dy: 0.85)]
-        guard let outside = corners.first(where: { vector in
-            let point = CGPoint(x: app.frame.minX + vector.dx * app.frame.width,
-                                y: app.frame.minY + vector.dy * app.frame.height)
-            return !pin.frame.contains(point) && !rename.frame.contains(point)
-                && !original.frame.contains(point)
-        }) else { XCTFail("No safe point outside the native menu"); return }
-        app.coordinate(withNormalizedOffset: outside).tap()
-        launch(reset: false); tap("chat.menu")
-        XCTAssertFalse(app.staticTexts["drawer.pinned.title"].firstMatch.exists)
-        XCTAssertEqual(revealRecentRow("Cancel pin").value as? String, "")
+        let identifier = original.identifier
+        openRowMenu(original)
+        ready(app.buttons["bot.row.pin"].firstMatch); ready(app.buttons["bot.row.edit"].firstMatch)
+        closeRowMenu(identifier)
+        launch(reset: false, stayOnInbox: true)
+        assertPinned("Cancel pin", identifier: identifier, pinned: false)
         let saved = revealRecentRow("Cancel pin")
         ready(saved); saved.tap()
         assertLabel(app.staticTexts["chat.message.0.user"].firstMatch, "Cancel pin")
         assertLabel(app.staticTexts["chat.message.1.assistant"].firstMatch, "測試回覆：Cancel pin")
     }
 
+    /// Like Android, a typed draft stays with its own chat: switching away and back, or to a new chat and back, keeps it.
     func testDrawerRecentSwitchKeepsDraft() {
         launch(); configure(); send("Recent guarded")
         compose("Keep this unsent draft")
-        tap("chat.menu")
+        openInbox(in: app)
         let current = revealRecentRow("Recent guarded")
-        ready(current); XCTAssertEqual(current.value as? String, "目前對話")
+        ready(current); XCTAssertTrue(current.isSelected)
         current.tap()
         XCTAssertEqual(app.descendants(matching: .any)["chat.draft"].firstMatch.value as? String, "Keep this unsent draft")
         assertLabel(app.staticTexts["chat.message.0.user"].firstMatch, "Recent guarded")
 
-        tap("chat.newConversation"); tap("chat.menu")
+        tapNewConversation(in: app)
+        XCTAssertNotEqual(chatDraftControl(in: app).value as? String, "Keep this unsent draft", "A new chat starts empty")
+        openInbox(in: app)
         let saved = revealRecentRow("Recent guarded")
-        XCTAssertFalse(saved.isEnabled, "Existing unsent draft blocks the shortcut")
-        XCTAssertEqual(saved.value as? String, "草稿或附件未送出，請先返回處理。")
+        XCTAssertTrue(saved.isEnabled, "A waiting draft does not block switching")
+        saved.tap()
+        XCTAssertEqual(app.descendants(matching: .any)["chat.draft"].firstMatch.value as? String, "Keep this unsent draft")
+        assertLabel(app.staticTexts["chat.message.0.user"].firstMatch, "Recent guarded")
     }
 
+    /// Both 新對話 controls (the chat's "…" and the inbox's ＋) open an empty chat without asking; the typed text waits with
+    /// its own chat, listed in the inbox as a draft (Android parks it).
     func testNewConversationKeepsOrdinaryTextDraftFromBothControls() {
         launch(); configure(); compose("Keep ordinary unsent text")
-        tap("chat.newConversation")
+        tapNewConversation(in: app)
         XCTAssertFalse(app.alerts.firstMatch.exists)
-        XCTAssertEqual(app.descendants(matching: .any)["chat.draft"].firstMatch.value as? String,
-                       "Keep ordinary unsent text")
-        tap("chat.menu"); tap("drawer.newConversation")
+        XCTAssertNotEqual(chatDraftControl(in: app).value as? String, "Keep ordinary unsent text")
+        openInbox(in: app); tap("bot.history.new"); tap("bot.popover.new")
         XCTAssertFalse(app.alerts.firstMatch.exists)
-        XCTAssertEqual(app.descendants(matching: .any)["chat.draft"].firstMatch.value as? String,
-                       "Keep ordinary unsent text")
+        XCTAssertTrue(chatShownMarker(in: app).waitForExistence(timeout: 10))
+        XCTAssertNotEqual(chatDraftControl(in: app).value as? String, "Keep ordinary unsent text")
         XCTAssertFalse(app.staticTexts["chat.message.0.user"].firstMatch.exists)
+        openInbox(in: app)
+        let waiting = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@",
+                                                       "bot.draft.", "Keep ordinary unsent text")).firstMatch
+        ready(waiting); waiting.tap()
+        XCTAssertEqual(app.descendants(matching: .any)["chat.draft"].firstMatch.value as? String,
+                       "Keep ordinary unsent text")
     }
 
     /// Like the Play build a stop saves the question with 已停止。, so there is no
@@ -242,10 +213,10 @@ final class ConversationArchiveUITests: XCTestCase {
         assertLabel(turn("chat.message.1.assistant"), "已停止。")
         XCTAssertFalse(app.staticTexts["chat.partialReply"].firstMatch.exists)
 
-        tap("chat.newConversation")
+        tapNewConversation(in: app)
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2))
         XCTAssertFalse(turn("chat.message.0.user").exists)
-        tap("chat.menu")
+        openInbox(in: app)
         let saved = revealRecentRow("[fixture:stream-cancel]")
         ready(saved); saved.tap()
         assertLabel(turn("chat.message.0.user"), "[fixture:stream-cancel]")
@@ -253,7 +224,7 @@ final class ConversationArchiveUITests: XCTestCase {
     }
 
     /// Like the Play build a conversation is not tied to its model: the model
-    /// change keeps it open, and it continues from the drawer on the new model.
+    /// change keeps it open, and it continues from the inbox on the new model.
     func testChangedModelStillContinuesFromTheDrawer() {
         launch(); configure(); send("Archive original")
         navigate("settings")
@@ -264,7 +235,7 @@ final class ConversationArchiveUITests: XCTestCase {
         returnFromModelSettings(in: app)
         navigate("chat")
         assertLabel(turn("chat.message.1.assistant"), "測試回覆：Archive original")
-        tap("chat.newConversation"); tap("chat.menu")
+        tapNewConversation(in: app); openInbox(in: app)
         let original = revealRecentRow("Archive original")
         XCTAssertTrue(original.isEnabled, "A chat saved with another main model continues on this one.")
         original.tap()
@@ -274,25 +245,23 @@ final class ConversationArchiveUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["chat.error"].firstMatch.exists)
     }
 
+    /// woowtechbot's row "…" › 刪除 and its dialog. The deleted chat's draft goes with it: the chat behind the inbox is new.
     func testDeletionRemainsAbsentAfterRelaunch() {
         launch(); configure(); send("Archive delete")
         compose("Keep text while deleting saved row")
-        // Play's drawer: long-press a chat, then 刪除 and confirm.
-        tap("chat.menu")
-        let saved = revealRecentRow("Archive delete")
-        let uuid = String(saved.identifier.dropFirst("drawer.recent.row.".count))
-        ready(saved); saved.press(forDuration: 1)
-        let delete = app.buttons["drawer.recent.delete." + uuid].firstMatch
-        ready(delete); delete.tap()
-        let confirm = app.buttons["drawer.recent.delete.confirm"].firstMatch
-        ready(confirm); confirm.tap()
-        XCTAssertTrue(app.staticTexts["drawer.recent.empty"].firstMatch.waitForExistence(timeout: 10))
+        openInbox(in: app)
+        openRowMenu(revealRecentRow("Archive delete"))
+        tap("bot.row.delete")
+        tap("bot.delete.confirm")
+        assertGone(recentRow("Archive delete"))
+        XCTAssertEqual(savedRows().count, 0)
+        navigateMikaSection("chat", in: app)
+        XCTAssertNotEqual(chatDraftControl(in: app).value as? String, "Keep text while deleting saved row")
+        XCTAssertFalse(turn("chat.message.0.user").exists)
+        launch(reset: false, stayOnInbox: true)
+        XCTAssertTrue(inboxShownMarker(in: app).exists)
         XCTAssertFalse(recentRow("Archive delete").exists)
-        tap("drawer.close")
-        XCTAssertEqual(chatDraftControl(in: app).value as? String, "Keep text while deleting saved row")
-        launch(reset: false); tap("chat.menu")
-        XCTAssertTrue(app.staticTexts["drawer.recent.empty"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertFalse(recentRow("Archive delete").exists)
+        XCTAssertEqual(savedRows().count, 0)
     }
 
     /// Like the Play build a stopped run stays in the conversation as 已停止。,
@@ -304,12 +273,10 @@ final class ConversationArchiveUITests: XCTestCase {
         assertLabel(turn("chat.message.0.user"), "[fixture:wait]")
         assertArchiveUnavailableDuringRun()
         tap("chat.cancel")
-        assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        waitForReplyRunning(false, in: app)
         assertLabel(turn("chat.message.1.assistant"), "已停止。")
         XCTAssertNotEqual(chatDraftControl(in: app).value as? String, "[fixture:wait]")
-        launch(reset: false)
-        XCTAssertFalse(turn("chat.message.0.user").exists)
-        tap("chat.menu")
+        launch(reset: false, stayOnInbox: true)
         let saved = revealRecentRow("[fixture:wait]")
         ready(saved); saved.tap()
         assertLabel(turn("chat.message.0.user"), "[fixture:wait]")
@@ -425,22 +392,28 @@ final class ConversationArchiveUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: gone, object: element)], timeout: 5), .completed)
         }
     }
-    /// Android's sidebar marks a branch (從另一個對話分支); its title gets " · 分支".
+    /// Android's sidebar marks a branch (從另一個對話分支, before the name); its title gets " · 分支".
     private func assertBranchInSidebar(_ title: String) {
-        tap("chat.menu")
+        openInbox(in: app)
         let row = revealRecentRow(title)
-        XCTAssertTrue((row.value as? String ?? "").contains("從另一個對話分支"))
+        XCTAssertTrue(row.label.contains("從另一個對話分支"), row.label)
     }
-    private func launch(reset: Bool = true, streaming: Bool = false) {
+    /// The woowtechbot app opens on the inbox; `stayOnInbox` keeps it there instead of returning to the chat.
+    private func launch(reset: Bool = true, streaming: Bool = false, stayOnInbox: Bool = false) {
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
             "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding"]
         if streaming { app.launchArguments.append("-UITestChatStreaming") }
         if reset { app.launchArguments.append("-UITestResetStorage") }
         app.launchEnvironment = [:]; app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].firstMatch.waitForExistence(timeout: 15))
+        if stayOnInbox {
+            XCTAssertTrue(app.buttons["bot.history.back"].waitForExistence(timeout: 30))
+            ready(inboxShownMarker(in: app))
+            return
+        }
+        enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)
-        if !reset { assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定") }
+        if !reset { assertChatModelConfigured(true, in: app) }
     }
     private func configure() {
         navigate("settings")
@@ -458,7 +431,7 @@ final class ConversationArchiveUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["settings.notice"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["settings.error"].firstMatch.exists)
         returnFromModelSettings(in: app)
-        navigate("chat"); assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        navigate("chat"); assertChatModelConfigured(true, in: app)
     }
     private func disableMemory() {
         navigate("memory")
@@ -473,7 +446,7 @@ final class ConversationArchiveUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@", "0"), object: toggle)], timeout: 10), .completed)
         XCTAssertEqual(toggle.value as? String, "0")
-        XCTAssertFalse(app.staticTexts["memory.error"].firstMatch.exists)
+        assertNoMemoryProblem(in: app)
         navigate("chat")
     }
     private func compose(_ text: String) {
@@ -492,37 +465,48 @@ final class ConversationArchiveUITests: XCTestCase {
     private func turn(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
+    /// A saved chat's inbox row: its label starts with the name (after the pin or branch mark), then its time and preview.
     private func recentRow(_ title: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "drawer.recent.row.", title)).firstMatch
+        let pattern = "^(置頂, )?(從另一個對話分支, )?" + NSRegularExpression.escapedPattern(for: title) + "(,.*)?$"
+        return app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label MATCHES %@", "bot.chat.", pattern)).firstMatch
     }
-    @discardableResult private func assertRecentRowValue(_ title: String, identifier: String,
-                                                          value: String) -> XCUIElement {
-        let visible = revealRecentRow(title)
-        XCTAssertEqual(visible.identifier, identifier, "The saved conversation must keep its UUID")
-        let matching = app.buttons.matching(identifier: identifier)
-        let current = matching.firstMatch
-        let status = NSPredicate(format: "exists == true AND value == %@", value)
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: status, object: current)],
-                                  timeout: 5), .completed, "The same visible row must update before relaunch")
-        XCTAssertEqual(matching.count, 1, "No stale duplicate accessibility row may mask the current row")
-        XCTAssertEqual(current.label, title)
-        XCTAssertEqual(current.value as? String, value)
-        return current
+    private func savedRows() -> XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bot.chat."))
+    }
+    /// A pinned chat's row starts with the pin and comes first; the row keeps its UUID and has no stale duplicate.
+    @discardableResult private func assertPinned(_ title: String, identifier: String, pinned: Bool) -> XCUIElement {
+        let row = app.buttons.matching(identifier: identifier).firstMatch
+        let state = NSPredicate(format: pinned ? "exists == true AND label BEGINSWITH %@" : "exists == true AND NOT (label BEGINSWITH %@)", "置頂")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: state, object: row)], timeout: 5), .completed,
+                       "The same visible row must update before relaunch")
+        XCTAssertEqual(app.buttons.matching(identifier: identifier).count, 1, "No stale duplicate accessibility row may mask the current row")
+        XCTAssertTrue(row.label.contains(title), row.label)
+        if pinned { XCTAssertEqual(savedRows().firstMatch.identifier, identifier, "A pinned chat comes first") }
+        return row
+    }
+    /// The row's "…" (bot.row.menu.<UUID>) opens its popover: 名稱與圖示, 置頂, 刪除.
+    private func openRowMenu(_ row: XCUIElement) {
+        let id = row.identifier.replacingOccurrences(of: "bot.chat.", with: "")
+        tap("bot.row.menu." + id)
+        XCTAssertTrue(app.buttons["bot.row.edit"].firstMatch.waitForExistence(timeout: 5))
+    }
+    /// A second tap on the row's "…" closes its popover without a choice.
+    private func closeRowMenu(_ identifier: String) {
+        let id = identifier.replacingOccurrences(of: "bot.chat.", with: "")
+        app.buttons["bot.row.menu." + id].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        assertGone(app.buttons["bot.row.edit"].firstMatch)
     }
     private func revealRecentRow(_ title: String) -> XCUIElement {
-        let scroll = app.scrollViews["drawer.scroll"].firstMatch
-        XCTAssertTrue(scroll.waitForExistence(timeout: 10))
+        XCTAssertTrue(inboxShownMarker(in: app).waitForExistence(timeout: 10))
         let target = recentRow(title)
-        for _ in 0..<4 where !target.exists || !scroll.frame.contains(target.frame) {
-            scroll.swipeUp()
-        }
-        XCTAssertTrue(target.exists)
-        XCTAssertTrue(scroll.frame.contains(target.frame))
+        for _ in 0..<4 where !target.exists || !target.isHittable { app.swipeUp() }
+        XCTAssertTrue(target.exists, title)
+        XCTAssertTrue(target.isHittable, title)
         return target
     }
     private func navigate(_ section: String) {
         navigateMikaSection(section, in: app)
-        XCTAssertTrue(app.staticTexts[section + ".status"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(sectionShownMarker(section, in: app).waitForExistence(timeout: 5))
     }
     private func write(_ text: String, field: XCUIElement, scroll: Bool) {
         if scroll { revealLearningElement(field, in: app) }
@@ -562,19 +546,23 @@ final class ConversationArchiveUITests: XCTestCase {
         let absent = NSPredicate(format: "exists == false")
         if !absent.evaluate(with: button) { XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: absent, object: button)], timeout: 5), .completed) }
     }
+    /// The inbox's ＋ › 新對話 waits until the run ends (Android canSwitch); a tap on ＋ again closes the popover.
     private func assertArchiveUnavailableDuringRun() {
-        tap("chat.menu")
-        let newConversation = app.buttons["drawer.newConversation"].firstMatch
+        openInbox(in: app)
+        tap("bot.history.new")
+        let newConversation = app.buttons["bot.popover.new"].firstMatch
         XCTAssertTrue(newConversation.waitForExistence(timeout: 5))
         XCTAssertFalse(newConversation.isEnabled, "A new chat waits until the run ends")
-        tap("drawer.close")
+        app.buttons["bot.history.new"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        assertGone(newConversation)
+        navigateMikaSection("chat", in: app)
     }
     private func tap(_ id: String, scroll: Bool = false) {
         let button = app.buttons[id].firstMatch
         if scroll { revealLearningElement(button, in: app) }
         ready(button); XCTAssertTrue(app.frame.contains(button.frame))
-        // The menu only opens the drawer, so a lost tap may be repeated once.
-        if id == "chat.menu" { tapExpecting(button, app.scrollViews["drawer.scroll"].firstMatch) } else { button.tap() }
+        // The menu only opens the inbox, so a lost tap may be repeated once.
+        if id == "chat.menu" { tapExpecting(button, inboxShownMarker(in: app)) } else { button.tap() }
     }
     private func ready(_ element: XCUIElement) {
         let hittable = NSPredicate(format: "hittable == true")

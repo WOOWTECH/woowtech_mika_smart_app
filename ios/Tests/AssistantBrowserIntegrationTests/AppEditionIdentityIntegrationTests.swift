@@ -1,0 +1,45 @@
+import XCTest
+@testable import WoowAssistant
+
+/// Each app's identity and edition switches, read from the packaged app the tests run in (owner 11/29): the Bot app turns
+/// every switch on; the App Store app keeps them off until its privacy policy and push relay are ready, uses its own
+/// push-preview keychain group and has no Firebase iOS app yet.
+final class AppEditionIdentityIntegrationTests: XCTestCase {
+    private let keys = ["WoowFeatureProviderSpeech", "WoowFeatureAskThisPage", "WoowFeatureBotPush", "WoowFeatureDenyPageMedia"]
+
+    func testThePackagedAppCarriesItsEditionSwitches() throws {
+        for key in keys {
+            XCTAssertTrue(Bundle.main.object(forInfoDictionaryKey: key) is Bool, "\(key) is an explicit Bool")
+        }
+        let switches = [AppEditionFeatures.providerSpeech, AppEditionFeatures.askThisPage,
+                        AppEditionFeatures.botPush, AppEditionFeatures.denyPageMedia]
+        switch try XCTUnwrap(Bundle.main.bundleIdentifier) {
+        case "io.woowtech.assistant": XCTAssertEqual(switches, [false, false, false, false])
+        case "io.woowtech.assistant.bot": XCTAssertEqual(switches, [true, true, true, true])
+        case let other: XCTFail("Unknown app \(other)")
+        }
+    }
+
+    func testEachAppNamesItsOwnPushPreviewGroupAndFirebaseApp() throws {
+        let group = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "WoowBotPreviewAccessGroup") as? String)
+        let firebase = Bundle.main.object(forInfoDictionaryKey: "WoowFirebaseAppID") as? String
+        switch try XCTUnwrap(Bundle.main.bundleIdentifier) {
+        case "io.woowtech.assistant":
+            // Never the Bot app's group: another app of the team could read it.
+            XCTAssertTrue(group.hasSuffix("io.woowtech.assistant.push-preview"), group)
+            XCTAssertEqual(firebase, "", "No Firebase iOS app is registered for the App Store app yet")
+        case "io.woowtech.assistant.bot":
+            XCTAssertTrue(group.hasSuffix("io.woowtech.assistant.bot.push-preview"), group)
+            XCTAssertEqual(firebase, "1:795023111689:ios:289442214db27c7f442ad8")
+        case let other: XCTFail("Unknown app \(other)")
+        }
+        let extensionPlist = Bundle.main.builtInPlugInsURL?.appendingPathComponent("BotNotificationService.appex/Info.plist")
+        let notificationService = try XCTUnwrap(extensionPlist.flatMap { NSDictionary(contentsOf: $0) })
+        XCTAssertEqual(notificationService["WoowBotPreviewAccessGroup"] as? String, group, "The extension reads the app's own group")
+        XCTAssertEqual(notificationService["CFBundleIdentifier"] as? String, (Bundle.main.bundleIdentifier ?? "") + ".NotificationService")
+        for key in ["CFBundleShortVersionString", "CFBundleVersion"] {
+            XCTAssertEqual(notificationService[key] as? String, Bundle.main.object(forInfoDictionaryKey: key) as? String,
+                           "The extension carries the app's \(key)")
+        }
+    }
+}

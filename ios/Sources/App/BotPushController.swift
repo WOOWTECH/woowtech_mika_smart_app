@@ -86,14 +86,17 @@ enum BotPushStatus {
     }
 
     /// This build carries the app's own Firebase settings (Android `controller.configured`), checked without starting
-    /// Firebase: the switch row says so before the person opts in.
+    /// Firebase: the switch row says so before the person opts in. Each app names its own Firebase iOS app in
+    /// `WoowFirebaseAppID` (project.yml's WOOW_FIREBASE_APP_ID); without one, or with another app's configuration,
+    /// Firebase is never configured.
     static let isConfigurable: Bool = firebaseOptions() != nil
     private static func firebaseOptions() -> FirebaseOptions? {
-        guard let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
+        guard let appID = Bundle.main.object(forInfoDictionaryKey: "WoowFirebaseAppID") as? String,
+              !appID.isEmpty, !appID.hasPrefix("$("),
+              let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
               let options = FirebaseOptions(contentsOfFile: path),
               options.projectID == "woowtech-assistant", options.gcmSenderID == "795023111689",
-              options.bundleID == "io.woowtech.assistant.bot",
-              options.googleAppID == "1:795023111689:ios:289442214db27c7f442ad8",
+              options.googleAppID == appID,
               Bundle.main.bundleIdentifier == options.bundleID else { return nil }
         return options
     }
@@ -136,7 +139,9 @@ enum BotPushStatus {
 
     /// Synchronously revoke cached eligibility before an asynchronous retry.
     func invalidate() { epoch = UUID(); authorized = [:] }
+    /// Nothing registers, checks or unregisters while bot push is off (the App Store app until the push relay is live).
     func schedule() {
+        guard AppEditionFeatures.botPush else { return }
         invalidate(); needsRefresh = true
         guard worker == nil, !retiring else { return }
         worker = Task { [weak self] in
@@ -338,7 +343,7 @@ enum BotPushStatus {
     /// asks for a sign-in itself. The target holds IDs only and authorizes nothing, so only local checks run: the
     /// service still exists and is on, the target is well formed (BotNotificationTarget), and each event opens once.
     func open(_ info: [AnyHashable: Any]) async {
-        guard let target = Self.target(info),
+        guard AppEditionFeatures.botPush, let target = Self.target(info),
               workspace.services.contains(where: { $0.id == target.serviceID && $0.enabled }) else { return }
         // A tap that started the app opens its conversation, not the service shown when the app was last closed.
         workspace.suppressResume()

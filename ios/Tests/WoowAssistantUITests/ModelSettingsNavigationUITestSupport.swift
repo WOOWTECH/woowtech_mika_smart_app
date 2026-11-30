@@ -118,17 +118,16 @@ func returnFromModelProvider(_ name: String, in app: XCUIApplication, file: Stat
 }
 
 /// From the model page: delete a provider and its key (刪除這個服務商 › 刪除),
-/// back on the model page.
+/// back on the model page. The woowtechbot UI asks in its own dialog (Android's
+/// MikaDialog), not a system alert.
 func deleteModelProvider(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     openModelProvider(name, in: app, file: file, line: line)
     let delete = app.buttons["provider.delete"]
     revealLearningElement(delete, in: app, file: file, line: line)
     delete.tap()
-    let alert = app.alerts.firstMatch
-    XCTAssertTrue(alert.waitForExistence(timeout: 10), file: file, line: line)
-    XCTAssertEqual(alert.label, "刪除「\(name)」？", file: file, line: line)
-    let confirm = alert.buttons["刪除"]
-    XCTAssertTrue(confirm.waitForExistence(timeout: 5), file: file, line: line)
+    let confirm = app.buttons["provider.delete.confirm"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 10), file: file, line: line)
+    XCTAssertTrue(app.staticTexts["刪除「\(name)」？"].exists, file: file, line: line)
     confirm.tap()
     XCTAssertTrue(app.navigationBars["模型"].waitForExistence(timeout: 10), file: file, line: line)
     let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),

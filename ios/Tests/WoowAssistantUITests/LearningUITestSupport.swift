@@ -135,10 +135,8 @@ func revealLearningElement(_ element: XCUIElement, in app: XCUIApplication,
     }
 }
 
-/// Open a real drawer row from the chat root. Browser opened from Memory has
-/// one extra return step; use the visible top-bar controls for both hops.
-/// Taps a control whose action is safe to repeat (open the drawer, pick a
-/// drawer row, open a pushed page, pick a preset) and waits for its result.
+/// Taps a control whose action is safe to repeat (open the inbox or a popover,
+/// pick a route, open a pushed page, pick a preset) and waits for its result.
 /// On the iOS 26.2 and iPhone SE CI simulators a synthesized tap now and then
 /// never reached the app (runs 43586031812, 43598553970, 43606357170 and
 /// 43628091777: menu, 自訂 and 模型 taps left the screen unchanged). Only when
@@ -153,48 +151,33 @@ func tapExpecting(_ control: XCUIElement, _ result: XCUIElement, timeout: TimeIn
     return result.waitForExistence(timeout: timeout)
 }
 
+/// The woowtechbot shell (WoowtechbotShellUITestSupport): "chat" returns to the chat; the sections open from the inbox,
+/// 設定 and 關於 under ⚙, the others (memory, tools, browser) in the shortcuts popover.
 func navigateMikaSection(_ section: String, in app: XCUIApplication,
                          file: StaticString = #filePath, line: UInt = #line) {
-    let menu = app.buttons["chat.menu"]
-    func reachChatRoot() -> Bool {
-        func isReady(_ element: XCUIElement) -> Bool {
-            let expectation = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "exists == true AND hittable == true"), object: element)
-            return XCTWaiter.wait(for: [expectation], timeout: 10) == .completed
-        }
-        for _ in 0..<2 {
-            if menu.exists && menu.isHittable { return true }
-            let back = app.buttons["section.back"]
-            guard isReady(back) else {
-                XCTFail("Return control is missing or obscured", file: file, line: line)
-                return false
-            }
-            back.tap()
-        }
-        guard isReady(menu) else {
-            XCTFail("Chat menu is missing after two bounded return steps", file: file, line: line)
-            return false
-        }
-        return true
-    }
+    let chat = chatShownMarker(in: app)
     if section == "chat" {
-        _ = reachChatRoot()
+        if chat.exists && chat.isHittable { return }
+        openInbox(in: app, file: file, line: line)
+        enterChat(in: app, timeout: 10, file: file, line: line)
         return
     }
     // Re-selecting an open route must not dismiss its WebKit document or
     // interrupt a task merely to satisfy an old bottom-tab tap.
     if app.buttons["section.back"].isHittable && app.staticTexts["\(section).status"].exists { return }
-    guard reachChatRoot() else { return }
-    let row = app.buttons["navigation.\(section)"]
-    tapExpecting(menu, row)
+    openInbox(in: app, file: file, line: line)
+    let underSettings = section == "settings" || section == "about"
+    let opener = app.buttons[underSettings ? "bot.history.settings" : "bot.history.shortcuts"]
+    let row = app.buttons[section == "settings" ? "bot.popover.settings" : section == "about" ? "bot.popover.about" : "bot.tool.\(section)"]
+    tapExpecting(opener, row)
     guard row.waitForExistence(timeout: 10), row.isHittable else {
-        XCTFail("Drawer route \(section) must be visible and hittable", file: file, line: line); return
+        XCTFail("Inbox route \(section) must be visible and hittable", file: file, line: line); return
     }
     XCTAssertTrue(tapExpecting(row, app.buttons["section.back"]), file: file, line: line)
 }
 
 /// The composer and fixed controls must remain above the native keyboard.
-/// There is no persistent app bar at the bottom of the drawer-based shell.
+/// There is no persistent app bar at the bottom of the shell.
 func mikaUnobscuredBottom(in app: XCUIApplication) -> CGFloat {
     let bottom = app.frame.maxY
     let keyboard = app.keyboards.firstMatch

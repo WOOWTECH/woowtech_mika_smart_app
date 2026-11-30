@@ -1428,15 +1428,15 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         // per-site permission prompt. A hidden tab or model-owned document
         // must never start camera or microphone capture in the background.
         #if WOOWTECHBOT
-        // Q2: like Android's browser tab, the bot build never lets a page use the camera or the microphone.
-        decisionHandler(.deny)
-        #else
+        // Q2: like Android's browser tab, the Bot app never lets a page use the camera or the microphone; the App Store
+        // app keeps asking as before (owner 11/29, AppEditionFeatures.denyPageMedia).
+        if AppEditionFeatures.denyPageMedia { decisionHandler(.deny); return }
+        #endif
         let allowed = canPresentUI() && pageHostVisible && storedWebView === webView
             && !retiredForDataRemoval && !discardingPage && !automationOwnsDocument
             && !isRunning && !isInteracting && pageDialog == nil
             && webView.url.map(manualPermitted) == true
         decisionHandler(allowed ? .prompt : .deny)
-        #endif
     }
     private func presentDialog(kind: BrowserPageDialog.Kind, message: String, initial: String,
                                frame: WKFrameInfo, completion: @escaping (String?) -> Void) {

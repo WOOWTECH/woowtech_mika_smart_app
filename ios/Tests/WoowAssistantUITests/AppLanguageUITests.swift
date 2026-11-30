@@ -8,6 +8,7 @@ func launchLocalizedStreamingFixture(_ app: XCUIApplication, systemLanguages: St
                            "-UITestMode", "-UITestNamespace", namespace, "-UITestChatStreaming", "-WoowSkipOnboarding"]
     app.launchEnvironment = [:]
     app.launch()
+    enterChat(in: app)
 }
 
 /// Actual settings UI acceptance. Never sets defaults/bindings or overrides a
@@ -49,7 +50,7 @@ final class AppLanguageUITests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 5) && back.isHittable)
         back.tap()
         navigateMikaSection("chat", in: app)
-        XCTAssertEqual(app.buttons["chat.menu"].label, "Menu")
+        if !inboxStaysBesideChat(in: app) { XCTAssertEqual(app.buttons["chat.menu"].label, "Inbox") }
     }
 
     /// Owner, 2026-11-13: a language without a translation shows English.
@@ -70,35 +71,38 @@ final class AppLanguageUITests: XCTestCase {
         XCTAssertTrue(system.label.contains("簡體中文改用繁體中文"), system.label)
     }
 
+    /// The woowtechbot shell has no status line and no drawer note: the app opens on the inbox, whose way back to the chat
+    /// is localized, and the chat header's 收件匣 returns to it; the model setup hint stays in the chat.
     func testChatHeaderAndArchiveBoundaryInEverySupportedLanguage() {
         let cases: [(String, String, String, String)] = [
-            ("(zh-Hant)", "尚未設定模型", "請先到設定填寫模型服務與 API Key。", "僅顯示此裝置已加密保存的完整問答"),
+            ("(zh-Hant)", "收件匣", "請先到設定填寫模型服務與 API Key。", "返回對話"),
             // A Simplified Chinese system shows Traditional Chinese; other languages, English.
-            ("(zh-Hans)", "尚未設定模型", "請先到設定填寫模型服務與 API Key。", "僅顯示此裝置已加密保存的完整問答"),
-            ("(en)", "Model not configured", "Set up a model service and API key in Settings first.", "Only completed exchanges in this device"),
-            ("(fr-FR)", "Model not configured", "Set up a model service and API key in Settings first.", "Only completed exchanges in this device")
+            ("(zh-Hans)", "收件匣", "請先到設定填寫模型服務與 API Key。", "返回對話"),
+            ("(en)", "Inbox", "Set up a model service and API key in Settings first.", "Back to conversation"),
+            ("(fr-FR)", "Inbox", "Set up a model service and API key in Settings first.", "Back to conversation")
         ]
-        for (systemLanguages, status, hint, boundary) in cases {
+        for (systemLanguages, inbox, hint, backToChat) in cases {
             app.terminate()
             app.launchArguments = ["-AppleLanguages", systemLanguages, "-AppleLocale", "zh_TW",
                                    "-UITestMode", "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
             app.launchEnvironment = [:]
             app.launch()
-            let headerStatus = app.staticTexts["chat.status"].firstMatch
-            XCTAssertTrue(headerStatus.waitForExistence(timeout: 15))
-            XCTAssertEqual(headerStatus.label, status)
+            enterChat(in: app)
             let transcript = app.scrollViews["chat.transcript"].firstMatch
             XCTAssertTrue(transcript.waitForExistence(timeout: 10))
-            XCTAssertLessThan(headerStatus.frame.midY, transcript.frame.minY, "Status belongs in the navigation header")
             XCTAssertEqual(app.staticTexts["chat.explanation"].firstMatch.label, hint)
             XCTAssertFalse(app.buttons["chat.archive"].exists)
             XCTAssertFalse(app.staticTexts["chat.historyNotice"].exists)
+            if inboxStaysBesideChat(in: app) {
+                XCTAssertTrue(app.staticTexts[inbox].exists, "The inbox beside the chat is titled \(inbox)")
+                continue
+            }
             let menu = app.buttons["chat.menu"].firstMatch
-            // Like Play, saved chats are listed in the drawer; its note says where they are kept.
-            let notice = app.staticTexts["drawer.recent.boundary"].firstMatch
-            XCTAssertTrue(menu.isHittable); XCTAssertTrue(tapExpecting(menu, notice))
-            XCTAssertTrue(notice.label.contains(boundary), notice.label)
-            app.buttons["drawer.close"].firstMatch.tap()
+            XCTAssertEqual(menu.label, inbox)
+            XCTAssertLessThan(menu.frame.midY, transcript.frame.minY, "收件匣 belongs in the chat header")
+            let back = app.buttons["bot.history.back"]
+            XCTAssertTrue(menu.isHittable); XCTAssertTrue(tapExpecting(menu, back))
+            XCTAssertTrue(back.label.contains(backToChat), back.label)
         }
     }
 
@@ -117,6 +121,7 @@ final class AppLanguageUITests: XCTestCase {
                                    "-UITestMode", "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
             app.launchEnvironment = [:]
             app.launch()
+            enterChat(in: app)
             let draft = chatDraftControl(in: app)
             XCTAssertTrue(draft.waitForExistence(timeout: 15))
             for (id, text) in zip(identifiers, expected) {

@@ -79,7 +79,7 @@ final class ChatLongHistoryUITests: XCTestCase {
             assertLabel(message(turns * 2, role: "user"), probe)
             let reply = message(turns * 2 + 1, role: "assistant")
             assertLabel(reply, "測試回覆：" + probe)
-            assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+            waitForReplyRunning(false, in: app)
             XCTAssertFalse(app.buttons["chat.cancel"].firstMatch.exists)
             XCTAssertFalse(app.staticTexts["chat.error"].firstMatch.exists)
             XCTAssertFalse(app.staticTexts["chat.learningError"].firstMatch.exists)
@@ -143,7 +143,7 @@ final class ChatLongHistoryUITests: XCTestCase {
             deleteModelProvider("model.example.invalid", in: app)
             returnFromModelSettings(in: app)
             navigateMikaSection("chat", in: app)
-            assertLabel(app.staticTexts["chat.status"].firstMatch, "尚未設定模型")
+            assertChatModelConfigured(false, in: app)
             openHistory(lastIndex: 1999, marker: "測試回覆：" + probe)
         }
         phase("earlier_page_blocked_send") {
@@ -192,7 +192,7 @@ final class ChatLongHistoryUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars["設定"].waitForExistence(timeout: 10))
             ready(app.buttons["settings.modelJump"].firstMatch)
             navigateMikaSection("chat", in: app)
-            assertLabel(app.staticTexts["chat.status"].firstMatch, "尚未設定模型")
+            assertChatModelConfigured(false, in: app)
             XCTAssertFalse(app.descendants(matching: .any)["chat.sendBlocked"].exists)
             XCTAssertEqual(chatDraftControl(in: app).value as? String, blockedDraft)
             // Returning from Settings may recreate ChatView already on the latest
@@ -213,14 +213,14 @@ final class ChatLongHistoryUITests: XCTestCase {
         if reset { app.launchArguments.append("-UITestResetStorage") }
         app.launchEnvironment = [:]
         app.launch()
-        XCTAssertTrue(app.staticTexts["chat.status"].firstMatch.waitForExistence(timeout: 15))
-        assertLabel(app.staticTexts["chat.status"].firstMatch, "模型已設定")
+        enterChat(in: app)
+        assertChatModelConfigured(true, in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)
     }
 
     private func openHistory(lastIndex: Int, marker: String) {
-        tap("chat.menu")
-        let row = app.buttons["drawer.recent.row." + namespace].firstMatch
+        openInbox(in: app)
+        let row = app.buttons["bot.chat." + namespace].firstMatch
         ready(row)
         XCTAssertTrue(row.label.hasPrefix("LH-SYNTHETIC-\(initialTurns)"))
         row.tap()

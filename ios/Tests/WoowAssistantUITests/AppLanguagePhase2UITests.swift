@@ -21,17 +21,30 @@ final class AppLanguagePhase2UITests: XCTestCase {
         assertEnglishModelNavigation()
 
         tapRoot("chat")
-        XCTAssertTrue(app.navigationBars["woowtech agent"].exists)
-        let menu = app.buttons["chat.menu"]
-        XCTAssertEqual(menu.label, "Menu")
-        XCTAssertEqual(app.buttons["chat.newConversation"].label, "New chat")
-        tapChrome(menu)
-        XCTAssertEqual(app.buttons["drawer.close"].label, "Close menu")
-        XCTAssertEqual(app.buttons["navigation.browser"].label, "Browser")
-        XCTAssertEqual(app.buttons["navigation.memory"].label, "Memory and skills")
-        XCTAssertEqual(app.buttons["navigation.tools"].label, "MCP servers")
-        XCTAssertEqual(app.buttons["navigation.settings"].label, "Settings")
-        tapChrome(app.buttons["drawer.close"])
+        // The woowtechbot chat header and inbox in English (no navigation bar or drawer any more).
+        XCTAssertTrue(app.buttons["bot.chat.identity"].label.contains("woowtech agent"), app.buttons["bot.chat.identity"].label)
+        // A wide window keeps the inbox beside the chat, without 收件匣 or 返回對話.
+        let beside = inboxStaysBesideChat(in: app)
+        if !beside { XCTAssertEqual(app.buttons["chat.menu"].label, "Inbox") }
+        let more = app.buttons["bot.chat.menu"]
+        XCTAssertEqual(more.label, "Conversation menu")
+        tapChrome(more)
+        XCTAssertEqual(app.buttons["bot.chat.menu.new"].label, "New chat")
+        // A tap anywhere else closes the popover first.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
+        XCTAssertTrue(app.buttons["bot.chat.menu.new"].waitForNonExistence(timeout: 5))
+        openInbox(in: app)
+        if !beside { XCTAssertEqual(app.buttons["bot.history.back"].label, "Back to conversation") }
+        XCTAssertEqual(app.buttons["bot.history.settings"].label, "Settings")
+        XCTAssertEqual(app.buttons["bot.history.new"].label, "New chat")
+        let shortcuts = app.buttons["bot.history.shortcuts"]
+        XCTAssertEqual(shortcuts.label, "Shortcuts")
+        tapChrome(shortcuts)
+        XCTAssertEqual(app.buttons["bot.tool.browser"].label, "Browser")
+        XCTAssertEqual(app.buttons["bot.tool.memory"].label, "Memory & skills")
+        let tools = app.buttons["bot.tool.tools"]
+        XCTAssertEqual(tools.label, "MCP servers")
+        tapChrome(tools)
 
         tapRoot("tools")
         exactVisibleText("tools.status", "MCP servers")
@@ -106,6 +119,7 @@ final class AppLanguagePhase2UITests: XCTestCase {
                                "-UITestMode", "-UITestNamespace", namespace, "-UITestResetStorage", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
+        enterChat(in: app)
         let draft = chatDraftControl(in: app)
         XCTAssertTrue(draft.waitForExistence(timeout: 10))
         XCTAssertTrue(draft.isEnabled && draft.isHittable)
