@@ -33,11 +33,17 @@ struct BotNativePairingView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var origin: String
     @State private var code = ""
+    @State private var link = ""
+    @State private var pairedID: UUID?
+    @State private var visible = false
     @State private var pending: BotNativeInvitation?
     @State private var scanning = false
+    @State private var cameraStarting = false
     @State private var requesting = false
     @State private var started = false
     @State private var error: String?
+    @State private var linkError: String?
+    @State private var cameraError: String?
     #if DEBUG
     @ObservedObject private var pairCounts = BotPairAttemptCounts.shared
     #endif
@@ -52,46 +58,96 @@ struct BotNativePairingView: View {
 
     var body: some View {
         let palette = MikaVisualPalette(scheme, look: .sheet)
-        BotSheetScaffold(title: t("連接 woowtechbot", "Connect woowtechbot"), closeLabel: t("取消", "Cancel"),
-                         closeIdentifier: "bot.nativePair.cancel", close: { if !requesting { clear(); dismiss() } }) {
-            BotCard {
-                BotSettingsRow(title: t("掃描 QR", "Scan QR"), symbol: "camera", enabled: !requesting,
-                               identifier: "bot.nativePair.scan") { Task { await startScanner() } }
-            }
-            BotSectionLabel(text: t("或手動輸入", "Or enter manually"))
-            BotTextField(label: t("伺服器 HTTPS 網址", "Server HTTPS address"), text: $origin,
-                         identifier: "bot.nativePair.origin", keyboard: .URL)
-            BotTextField(label: t("配對碼", "Pairing code"), text: $code,
-                         identifier: "bot.nativePair.code", secure: true)
-            BotPillButton(title: t("繼續", "Continue"), enabled: !requesting && !origin.isEmpty && !code.isEmpty,
-                          identifier: "bot.nativePair.manual") { prepareManual() }
-            if let error {
-                Text(error).scaledFont(size: 13).foregroundStyle(palette.destructive).padding(.horizontal, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot.nativePair.error")
-            }
-            #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-UITestNativePairDiagnostics") {
-                Text("authPair=\(pairCounts.auth) legacyPair=\(pairCounts.legacy)")
-                    .font(.caption).accessibilityIdentifier("bot.nativePair.attemptCounts")
-            }
-            #endif
+        VStack(spacing: 0) {
+            HStack {
+                Text(t("連線至電腦", "Connect to computer"))
+                    .scaledFont(size: 20, weight: .semibold).foregroundStyle(palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button {
+                    if !requesting { clear(); dismiss() }
+                } label: {
+                    Image(systemName: "xmark").foregroundStyle(palette.ink)
+                        .frame(width: 44, height: 44).background(palette.surface, in: Circle())
+                }.buttonStyle(.plain).disabled(requesting)
+                    .accessibilityLabel(t("關閉", "Close")).accessibilityIdentifier("bot.nativePair.cancel")
+            }.padding(.horizontal, 16).padding(.vertical, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if let pairedID {
+                        successCard(pairedID, palette: palette)
+                    } else {
+                        scannerCard(palette: palette)
+                        if let cameraError {
+                            Text(cameraError).scaledFont(size: 13).foregroundStyle(palette.destructive)
+                                .accessibilityIdentifier("bot.nativePair.cameraError")
+                        }
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(t("或貼上連結", "Or paste a link")).scaledFont(size: 14).foregroundStyle(palette.secondaryInk)
+                            BotTextField(label: t("配對連結", "Pairing link"), text: $link,
+                                         identifier: "bot.nativePair.link", keyboard: .URL, secure: true)
+                            HStack {
+                                PasteButton(payloadType: String.self) { values in
+                                    guard !requesting, pending == nil, let value = values.first else { return }
+                                    prepareScan(value)
+                                }
+                                .accessibilityIdentifier("bot.nativePair.paste")
+                                .disabled(requesting || pending != nil)
+                                BotPillButton(title: t("使用連結", "Use link"), enabled: !requesting && !link.isEmpty,
+                                              identifier: "bot.nativePair.useLink") {
+                                    let value = link; link = ""; prepareScan(value)
+                                }
+                            }
+                            Text(t("在電腦上拷貝連結，然後貼到這裡。", "Copy the link on your computer, then paste it here."))
+                                .scaledFont(size: 13).foregroundStyle(palette.secondaryInk)
+                            if let linkError {
+                                Text(linkError).scaledFont(size: 13).foregroundStyle(palette.destructive)
+                                    .accessibilityIdentifier("bot.nativePair.error")
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(t("或輸入伺服器配對碼", "Or type a server code"))
+                                .scaledFont(size: 14).foregroundStyle(palette.secondaryInk)
+                            BotTextField(label: t("伺服器 HTTPS 網址", "Server HTTPS address"), text: $origin,
+                                         identifier: "bot.nativePair.origin", keyboard: .URL)
+                            BotTextField(label: t("12 碼配對碼", "12-character pairing code"), text: $code,
+                                         identifier: "bot.nativePair.code", secure: true)
+                            Text(t("輸入伺服器配對頁面上的 12 碼代碼。", "Enter the 12-character code from the server pairing page."))
+                                .scaledFont(size: 13).foregroundStyle(palette.secondaryInk)
+                            BotPillButton(title: t("連線", "Connect"), primary: true,
+                                          enabled: !requesting && !origin.isEmpty && !code.isEmpty,
+                                          identifier: "bot.nativePair.manual") { prepareManual() }
+                        }
+                        if let error {
+                            Text(error).scaledFont(size: 13).foregroundStyle(palette.destructive)
+                                .accessibilityIdentifier("bot.nativePair.error")
+                        }
+                    }
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("-UITestNativePairDiagnostics") {
+                        Text("authPair=\(pairCounts.auth) legacyPair=\(pairCounts.legacy)")
+                            .font(.caption).accessibilityIdentifier("bot.nativePair.attemptCounts")
+                    }
+                    #endif
+                }
+                .frame(maxWidth: 600, alignment: .leading).padding(16)
+                .frame(maxWidth: .infinity)
+            }.scrollDismissesKeyboard(.interactively)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(palette.background.ignoresSafeArea())
+        .presentationDetents([.large]).presentationDragIndicator(.hidden)
         .interactiveDismissDisabled(requesting)
+        .onAppear { visible = true }
         .task {
-            if startWithCamera && !started { started = true; await startScanner() }
-        }
-        .fullScreenCover(isPresented: $scanning) {
-            NavigationStack {
-                BotQRScanner { raw in
-                    scanning = false
-                    if let raw { prepareScan(raw) }
-                    else { error = t("無法使用相機，請確認權限後重試。", "Camera unavailable. Check permission and try again.") }
-                }.ignoresSafeArea(edges: .bottom)
-                    .navigationTitle(t("掃描配對 QR", "Scan pairing QR"))
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("取消", "Cancel")) { scanning = false } } }
+            if !started {
+                started = true
+                if startWithCamera || AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
+                    await startScanner()
+                }
             }
         }
-        .botDialog(isPresented: pending != nil && !scanning, dismiss: { if !requesting { pending = nil } }) {
+        .botDialog(isPresented: pending != nil, dismiss: { if !requesting { pending = nil } }) {
             BotDialogSurface {
                 BotDialogTitle(text: t("連線至此伺服器？", "Connect to this server?"))
                 BotDialogBody(text: pending?.origin.value ?? "")
@@ -105,36 +161,87 @@ struct BotNativePairingView: View {
                 }.padding(.top, 24)
             }
         }
-        .onDisappear { if !requesting { clear() } }
+        .onDisappear { visible = false; scanning = false; if !requesting { clear() } }
     }
 
-    private func clear() { code = ""; pending = nil }
+    private func scannerCard(palette: MikaVisualPalette) -> some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Color.black
+                if scanning {
+                    BotQRScanner { raw in
+                        scanning = false
+                        if let raw { prepareScan(raw) }
+                        else if visible { cameraError = t("無法使用相機，請確認權限後重試。", "Camera unavailable. Check permission and try again.") }
+                    }.accessibilityIdentifier("bot.nativePair.cameraPreview")
+                } else {
+                    Button { Task { await startScanner() } } label: {
+                        VStack(spacing: 8) {
+                            Image(systemName: "qrcode.viewfinder").font(.system(size: 42))
+                            Text(t("開啟相機掃描", "Open camera to scan")).scaledFont(size: 14)
+                        }.foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }.buttonStyle(.plain).disabled(requesting)
+                        .accessibilityIdentifier("bot.nativePair.scan")
+                }
+            }.frame(height: 210).clipped()
+            Text(t("掃描電腦上的 QR 碼：woowtechbot → 設定 → 手機。", "Scan the QR code on your computer: woowtechbot → Settings → Phone."))
+                .scaledFont(size: 14).foregroundStyle(palette.ink).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16).background(palette.surface)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityIdentifier("bot.nativePair.scannerCard")
+    }
+
+    private func successCard(_ id: UUID, palette: MikaVisualPalette) -> some View {
+        VStack(spacing: 18) {
+            Image(systemName: "checkmark").font(.system(size: 26, weight: .medium))
+                .foregroundStyle(Color.green).frame(width: 60, height: 60)
+                .background(Color.green.opacity(0.12), in: Circle()).accessibilityHidden(true)
+            Text(t("已與 woowtechbot 配對", "Paired with woowtechbot"))
+                .scaledFont(size: 22, weight: .medium).foregroundStyle(palette.ink).multilineTextAlignment(.center)
+            Text(t("已連線", "Connected")).scaledFont(size: 15).foregroundStyle(palette.secondaryInk)
+            BotPillButton(title: t("繼續", "Continue"), primary: true, identifier: "bot.nativePair.continue") {
+                dismiss(); connected(id)
+            }
+        }.padding(28).frame(maxWidth: .infinity)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .accessibilityIdentifier("bot.nativePair.success")
+    }
+
+    private func clear() { code = ""; link = ""; pending = nil }
     private func prepareManual() {
+        guard visible, !requesting, pending == nil, pairedID == nil else { return }
+        linkError = nil
         do {
             let candidate = try BotNativeInvitation.manual(origin: origin, code: code)
             if let initialOrigin, try BotServiceOrigin(initialOrigin).value != candidate.origin.value { throw BotServiceError.invalidAddress }
-            pending = candidate; code = ""; error = nil
+            scanning = false; pending = candidate; code = ""; link = ""; error = nil
         }
         catch { self.error = t("請輸入有效 HTTPS 伺服器網址和 12 碼配對碼。", "Enter a valid HTTPS server and 12-character pairing code.") }
     }
     private func prepareScan(_ raw: String) {
+        guard visible, !requesting, pending == nil, pairedID == nil else { return }
+        link = ""; error = nil
         do {
             let candidate = try BotNativeInvitation.parse(raw)
             if let initialOrigin, try BotServiceOrigin(initialOrigin).value != candidate.origin.value { throw BotServiceError.invalidAddress }
-            pending = candidate; origin = candidate.origin.value; code = ""; error = nil
-        } catch { self.error = t("QR 格式不正確，或不屬於目前伺服器。", "The QR is invalid or belongs to a different server.") }
+            scanning = false; pending = candidate; origin = candidate.origin.value; code = ""; link = ""; linkError = nil; error = nil
+        } catch { linkError = t("配對連結或 QR 格式不正確，或不屬於目前伺服器。", "The pairing link or QR is invalid or belongs to a different server.") }
     }
     private func startScanner() async {
-        guard !requesting, !scanning else { return }
+        guard visible, !requesting, !scanning, !cameraStarting, pending == nil, pairedID == nil else { return }
+        cameraStarting = true
+        defer { cameraStarting = false }
         guard DataScannerViewController.isSupported else {
-            error = t("此裝置無法掃描，請改用手動配對碼。", "Scanning is unavailable. Enter the code manually."); return
+            cameraError = t("此裝置無法掃描，請改用連結或手動配對碼。", "Scanning is unavailable. Use a link or enter the code manually."); return
         }
         var allowed = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
         if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined { allowed = await AVCaptureDevice.requestAccess(for: .video) }
+        guard visible, !Task.isCancelled, pending == nil, pairedID == nil else { return }
         guard allowed && DataScannerViewController.isAvailable else {
-            error = t("請在系統設定允許相機，或改用手動配對碼。", "Allow camera access in Settings, or enter the code manually."); return
+            cameraError = t("請在系統設定允許相機，或改用連結或手動配對碼。", "Allow camera access in Settings, or use a link or code."); return
         }
-        error = nil; scanning = true
+        cameraError = nil; scanning = true
     }
     private func redeem() {
         guard !requesting, let invitation = pending else { return }
@@ -159,7 +266,7 @@ struct BotNativePairingView: View {
                 let credential = try await BotNativePairing.redeem(invitation, label: UIDevice.current.model + " · 渥屋助理", http: http)
                 do {
                     let id = try workspace.installNative(record, credential: credential)
-                    clear(); requesting = false; dismiss(); connected(id)
+                    clear(); scanning = false; requesting = false; pairedID = id
                 } catch {
                     _ = try? await http.request(origin: invitation.origin, path: "/api/auth/logout", method: "POST",
                                                 body: Data("{}".utf8), token: credential.token)
