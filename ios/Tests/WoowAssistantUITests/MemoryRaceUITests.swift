@@ -8,24 +8,12 @@ final class MemoryRaceUITests: XCTestCase {
         executionTimeAllowance = 240
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
-                               "-UITestMode", "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
+                               "-UITestMode", "-UITestNamespace", UUID().uuidString, "-UITestResetStorage",
+                               "-UITestTranscriptFixture", "-WoowSkipOnboarding"]
         app.launch()
         defer { app.terminate() }
         enterChat(in: app)
-        navigateMikaSection("settings", in: app)
-        openModelSettings(in: app)
-        fill(app.textFields["settings.baseURL"], "https://model.example.invalid/v1\n")
-        reveal(app.textFields["settings.model"], in: app)
-        fill(app.textFields["settings.model"], "fixture-model\n")
-        reveal(app.secureTextFields["settings.apiKey"], in: app)
-        fill(app.secureTextFields["settings.apiKey"], "fixture-key-not-real\n")
-        reveal(app.buttons["setup.test"], in: app)
-        app.buttons["setup.test"].tap()
-        agreeToModelConsent(in: app)
-        // Android: a save whose test passed says nothing; the form folds (Q7).
-        XCTAssertTrue(app.buttons["setup.test"].waitForNonExistence(timeout: 5))
-        returnFromModelSettings(in: app)
-        navigateMikaSection("chat", in: app)
+        assertChatModelConfigured(true, in: app)
         send("[fixture:remember-after-delay] 我喜歡喝茶", in: app)
         navigateMikaSection("memory", in: app)
         let clear = app.buttons["memory.clear"]
