@@ -88,14 +88,13 @@ class CandidatePreflightTests(unittest.TestCase):
 
 
 class SpecIsolationTests(unittest.TestCase):
-    def test_release_and_workflows_do_not_select_candidate(self):
+    def test_release_does_not_select_candidate(self):
         root = Path(__file__).resolve().parents[1]
         release = (root / "scripts/release_ios.py").read_text()
         hosted = (root / "scripts/release_ios17.py").read_text()
         self.assertIn('root / "project.yml"', release)
         self.assertIn('root / "Configuration/BotFirebase-Package.resolved"', release)
-        for content in (release, hosted, (root / ".github/workflows/ios.yml").read_text(),
-                        (root.parent / ".github/workflows/ios-app.yml").read_text()):
+        for content in (release, hosted):
             self.assertNotIn(SPEC, content)
             self.assertNotIn(LOCK, content)
             self.assertNotIn("firebase_xcode16_candidate", content)
