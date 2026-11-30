@@ -2,6 +2,42 @@
 
 Status: no assistant mixing tool is offered. Audited against `26e78672`; the single-use authorization and source hosts have independently testable primitives. They are not wired to ChatSession or a model; the feature remains blocked on host integration described below.
 
+## Request-bound render stage
+
+`AudioMixRenderSession` consumes an explicitly approved handle from the
+selected-source host, invokes the existing offline mixer into a private staging
+directory, and retains the output behind a one-use local result handle. A
+cancel or request change invalidates the result, propagates cancellation to the
+worker and source host, and removes output only after the worker stops. A
+consumer that ignores cancellation can delay this cleanup. The host exposes
+draining and removal failures without paths and supports retrying removals.
+
+A trusted synchronous handoff can atomically move the staged file into a store;
+the callback must implement and roll back its own quota and persistence work.
+The session reports a successful handoff separately from pending cleanup so a
+cleanup error does not make callers repeat a completed publication. This is a
+building block, not an integrated chat delivery: it cannot prove the caller's
+request is current, reserve a created-file quota, persist a reply/card, hold a
+share lease, or recover leftover files after process termination. The caller
+must serialize request changes with handoff and retain the session until both
+its and the source host's cleanup have drained. No UI, model or chat tool is
+wired to it, and it must not be exposed until those remaining contracts exist.
+Each render session requires its own selected-source host; neither object may be
+shared with another concurrent request. A host must also wait for cancellation
+and any in-flight renderer to drain before beginning another request.
+
+The current `ChatSession` allocates its request ID inside `send`, starts the
+model immediately, and combines tools through `fileHostTool`; the approval
+sheet has no mounted request owner or way to suspend that request. Its created
+file store accepts `Data`, checks a non-transactional byte count, and ignores
+reply-note write errors. The current detached file worker is not itself an
+atomic request/cancel/output transaction. Therefore neither a pre-send picker
+selection nor inserting a model tool alone provides the required per-request
+consent or reliable card. Integration needs a request-owned approval wait,
+serialized cancellation and switch handling, staged file quota/adoption with
+checked reply-note persistence, and card/share lifetime handling. These must
+be tested together before advertising the tool.
+
 ## Existing boundaries
 
 - `ChatSession.fileHostTool` offers `file_create`; `conversationFiles()` supplies only ready files created in that conversation and files created in the current request, indexed by name. The ZIP input is resolved against that map, not a model-supplied filesystem path. The existing WAV writer makes a synthesized beat; it does not read a recording or render speech. See [ChatSession](../Sources/App/ChatSession.swift), [ChatFileCreation](../Sources/App/ChatFileCreation.swift), and [DocumentCreation](../Sources/AssistantDocuments/DocumentCreation.swift).

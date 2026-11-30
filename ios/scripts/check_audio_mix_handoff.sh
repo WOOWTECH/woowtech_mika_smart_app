@@ -5,7 +5,8 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/woow-audio-handoff.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 sources=("$root/Sources/AssistantDocuments/AudioMixAuthorization.swift"
          "$root/Sources/AssistantDocuments/AudioSpeechMixer.swift"
-         "$root/Sources/AssistantDocuments/AudioMixSelectedSource.swift")
+         "$root/Sources/AssistantDocuments/AudioMixSelectedSource.swift"
+         "$root/Sources/AssistantDocuments/AudioMixRenderSession.swift")
 
 swiftc -swift-version 5 -parse-as-library "${sources[0]}" \
     "$root/Tests/AudioMixAuthorizationStandalone/AudioMixCommitChecks.swift" -o "$scratch/commit"
@@ -13,6 +14,9 @@ swiftc -swift-version 5 -parse-as-library "${sources[0]}" \
 swiftc -swift-version 5 -parse-as-library "${sources[@]}" \
     "$root/Tests/AudioMixAuthorizationStandalone/AudioMixSourceChecks.swift" -o "$scratch/source"
 "$scratch/source"
+swiftc -swift-version 5 -parse-as-library "${sources[@]}" \
+    "$root/Tests/AudioMixAuthorizationStandalone/AudioMixRenderChecks.swift" -o "$scratch/render"
+"$scratch/render"
 swiftc -swift-version 5 -parse-as-library -emit-module -emit-library -module-name AssistantDocuments \
     "${sources[@]}" -emit-module-path "$scratch/AssistantDocuments.swiftmodule" -o "$scratch/libAssistantDocuments.dylib"
 swiftc -swift-version 5 -parse-as-library -I "$scratch" -L "$scratch" -lAssistantDocuments \
