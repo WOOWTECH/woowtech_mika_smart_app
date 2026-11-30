@@ -74,30 +74,36 @@ enum MikaSettingsTone {
 
 struct MikaSettingsGroupLabel: View {
     let title: String
+    var home = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Text(verbatim: title)
             .scaledFont(size: 13, weight: .medium)
-            .foregroundStyle(MikaSettingsPalette(scheme: scheme).hint)
-            .padding(.top, 8)
+            .foregroundStyle(home ? MikaSettingsPalette(scheme: scheme).ink : MikaSettingsPalette(scheme: scheme).hint)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: home ? 28 : nil, alignment: .leading)
+            .padding(.horizontal, home ? 16 : 0)
+            .padding(.top, home ? 16 : 8)
             .padding(.bottom, 8)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
 struct MikaSettingsCard<Content: View>: View {
     let content: Content
+    var home = false
     @Environment(\.colorScheme) private var scheme
 
-    init(@ViewBuilder content: () -> Content) { self.content = content() }
+    init(home: Bool = false, @ViewBuilder content: () -> Content) { self.home = home; self.content = content() }
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(MikaSettingsPalette(scheme: scheme).surface, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(MikaSettingsPalette(scheme: scheme).border, lineWidth: 0.5))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .shadow(color: scheme == .dark ? .clear : .black.opacity(0.035), radius: 6, y: 2)
+            .background(MikaSettingsPalette(scheme: scheme).surface, in: RoundedRectangle(cornerRadius: home ? 12 : 16))
+            .overlay(RoundedRectangle(cornerRadius: home ? 12 : 16).strokeBorder(MikaSettingsPalette(scheme: scheme).border, lineWidth: 0.5))
+            .clipShape(RoundedRectangle(cornerRadius: home ? 12 : 16))
+            .shadow(color: home || scheme == .dark ? .clear : .black.opacity(0.035), radius: 6, y: 2)
     }
 }
 
@@ -144,16 +150,78 @@ struct MikaSettingsRow: View {
     let value: String?
     let valueTone: MikaSettingsTone
     let accessory: Accessory
+    let home: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
     init(icon: MikaSettingsIcon, title: String, subtitle: String? = nil,
-         value: String? = nil, valueTone: MikaSettingsTone = .plain, accessory: Accessory = .chevron) {
+         value: String? = nil, valueTone: MikaSettingsTone = .plain, accessory: Accessory = .chevron, home: Bool = false) {
         self.icon = icon; self.title = title; self.subtitle = subtitle
         self.value = value; self.valueTone = valueTone; self.accessory = accessory
+        self.home = home
     }
 
     var body: some View {
+        if home { homeRow } else { standardRow }
+    }
+
+    /// Candidate Play settings: secondary circle icon, 14/13 point type and
+    /// full row target. Long values move below the copy before they truncate.
+    private var homeRow: some View {
+        let colors = MikaSettingsPalette(scheme: scheme)
+        return HStack(spacing: 12) {
+            MikaSettingsIconShape(icon: icon)
+                .stroke(colors.secondary, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                .frame(width: 18, height: 18).frame(width: 32, height: 32)
+                .background(colors.ink.opacity(0.05), in: Circle()).accessibilityHidden(true)
+            if typeSize.isAccessibilitySize {
+                homeStack(colors)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        homeWords(colors).fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 0)
+                        homeValue(colors).fixedSize(horizontal: true, vertical: false)
+                    }
+                    homeStack(colors)
+                }
+            }
+            if let symbol = accessory.symbol {
+                Image(systemName: symbol).font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(colors.secondary).accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        .contentShape(Rectangle()).accessibilityElement(children: .combine)
+    }
+
+    private func homeWords(_ colors: MikaSettingsPalette) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: title).scaledFont(size: 14).foregroundStyle(colors.ink)
+            if let subtitle {
+                Text(verbatim: subtitle).scaledFont(size: 13).foregroundStyle(colors.secondary).lineSpacing(2)
+            }
+        }
+        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private func homeValue(_ colors: MikaSettingsPalette) -> some View {
+        if let value {
+            Text(verbatim: value).scaledFont(size: 13)
+                .foregroundStyle(valueTone == .plain ? colors.secondary : colors.color(for: valueTone))
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func homeStack(_ colors: MikaSettingsPalette) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            homeWords(colors)
+            homeValue(colors)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var standardRow: some View {
         let colors = MikaSettingsPalette(scheme: scheme)
         HStack(spacing: 14) {
             MikaSettingsIconTile(icon: icon)

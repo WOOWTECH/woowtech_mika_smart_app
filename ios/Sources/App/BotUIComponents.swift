@@ -396,27 +396,34 @@ struct BotRowLabel<Trailing: View>: View {
     var subtitle: String?
     var symbol: String?
     var destructive = false
+    var home = false
     @ViewBuilder var trailing: Trailing
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let palette = MikaVisualPalette(scheme, look: .sheet)
-        HStack(spacing: 12) {
+        HStack(spacing: home ? 8 : 12) {
             if let symbol {
-                Image(systemName: symbol).font(.system(size: 17, weight: .regular)).frame(width: 20, height: 20)
+                Image(systemName: symbol).font(.system(size: home ? 16 : 17, weight: .regular))
+                    .frame(width: home ? 24 : 20, height: home ? 24 : 20)
                     .foregroundStyle(destructive ? palette.destructive : palette.secondaryInk).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).scaledFont(size: 15, weight: .medium).foregroundStyle(destructive ? palette.destructive : palette.ink)
+                Text(title).scaledFont(size: home ? 14 : 15, weight: home ? .regular : .medium)
+                    .foregroundStyle(destructive ? palette.destructive : palette.ink)
                     .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let subtitle {
-                    Text(subtitle).scaledFont(size: 13).foregroundStyle(palette.secondaryInk).multilineTextAlignment(.leading)
+                    Text(subtitle).scaledFont(size: home ? 12 : 13).foregroundStyle(palette.secondaryInk)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        .lineSpacing(home ? 2 : 0)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing
         }
-        .padding(.leading, 16).padding(.trailing, 16).padding(.vertical, 12)
+        .padding(.horizontal, home ? 8 : 16).padding(.vertical, home ? 6 : 12)
+        .frame(minHeight: home ? 48 : nil)
     }
 }
 
@@ -433,6 +440,8 @@ struct BotSettingsRow<Trailing: View, Accessory: View>: View {
     var symbol: String?
     var enabled = true
     var destructive = false
+    var home = false
+    var selected = false
     var identifier: String
     var action: (() -> Void)?
     @ViewBuilder var trailing: Trailing
@@ -440,10 +449,11 @@ struct BotSettingsRow<Trailing: View, Accessory: View>: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            let label = BotRowLabel(title: title, subtitle: subtitle, symbol: symbol, destructive: destructive) { trailing }
+            let label = BotRowLabel(title: title, subtitle: subtitle, symbol: symbol, destructive: destructive, home: home) { trailing }
             if let action {
                 Button(action: action) { label.contentShape(Rectangle()) }.buttonStyle(.plain).disabled(!enabled)
                     .accessibilityIdentifier(identifier)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
             } else {
                 label.accessibilityElement(children: .combine).accessibilityIdentifier(identifier)
             }
@@ -455,15 +465,19 @@ struct BotSettingsRow<Trailing: View, Accessory: View>: View {
 
 extension BotSettingsRow where Accessory == EmptyView {
     init(title: String, subtitle: String? = nil, symbol: String? = nil, enabled: Bool = true, destructive: Bool = false,
+         home: Bool = false, selected: Bool = false,
          identifier: String, action: (() -> Void)? = nil, @ViewBuilder trailing: () -> Trailing) {
         self.init(title: title, subtitle: subtitle, symbol: symbol, enabled: enabled, destructive: destructive,
+                  home: home, selected: selected,
                   identifier: identifier, action: action, trailing: trailing, accessory: { EmptyView() })
     }
 }
 extension BotSettingsRow where Trailing == EmptyView, Accessory == EmptyView {
     init(title: String, subtitle: String? = nil, symbol: String? = nil, enabled: Bool = true, destructive: Bool = false,
+         home: Bool = false, selected: Bool = false,
          identifier: String, action: (() -> Void)? = nil) {
         self.init(title: title, subtitle: subtitle, symbol: symbol, enabled: enabled, destructive: destructive,
+                  home: home, selected: selected,
                   identifier: identifier, action: action, trailing: { EmptyView() }, accessory: { EmptyView() })
     }
 }
@@ -621,6 +635,8 @@ struct BotSheetScaffold<Content: View>: View {
     let title: String
     let closeLabel: String
     var closeIdentifier = "bot.sheet.close"
+    /// Android BotUiSheet(settingsHome = true), used by the service switcher.
+    var home = false
     let close: () -> Void
     @ViewBuilder let content: Content
     @Environment(\.colorScheme) private var scheme
@@ -630,25 +646,33 @@ struct BotSheetScaffold<Content: View>: View {
             Capsule().fill(palette.ink.opacity(0.15)).frame(width: 32, height: 4).padding(.top, 8)
                 .accessibilityHidden(true)
             HStack(spacing: 0) {
-                Color.clear.frame(width: 44, height: 44)
-                Text(title).scaledFont(size: 16, weight: .semibold).foregroundStyle(palette.ink).lineLimit(1)
-                    .dynamicTypeSize(...DynamicTypeSize.accessibility1).frame(maxWidth: .infinity)
+                if !home { Color.clear.frame(width: 44, height: 44) }
+                Text(title).scaledFont(size: 16, weight: .semibold).foregroundStyle(palette.ink)
+                    .lineLimit(home ? nil : 1)
+                    .dynamicTypeSize(...(home ? DynamicTypeSize.accessibility5 : DynamicTypeSize.accessibility1))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(home ? .leading : .center)
+                    .padding(.leading, home ? 10 : 0)
+                    .frame(maxWidth: .infinity, alignment: home ? .leading : .center)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier(closeIdentifier + ".title")
                 Button(action: close) {
                     Image(systemName: "xmark").font(.system(size: 16, weight: .regular)).foregroundStyle(palette.ink)
                         .frame(width: 44, height: 44).contentShape(Circle())
                 }.buttonStyle(.plain).accessibilityLabel(closeLabel).accessibilityIdentifier(closeIdentifier)
-            }.frame(height: 44).padding(.horizontal, 6)
+            }.frame(minHeight: home ? 48 : 44, maxHeight: home ? nil : 44).padding(.horizontal, 6)
             ScrollView {
-                VStack(spacing: 10) { content }
-                    .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 24)
+                VStack(spacing: home ? 2 : 10) { content }
+                    .padding(.horizontal, home ? 8 : 16).padding(.top, 6).padding(.bottom, 24)
                     .frame(maxWidth: .infinity)
             }.scrollDismissesKeyboard(.interactively)
+                .accessibilityIdentifier(closeIdentifier + ".scroll")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(palette.background.ignoresSafeArea())
         .presentationDetents([.large]).presentationDragIndicator(.hidden)
         .presentationCornerRadius(16).presentationBackground(palette.background)
+        .accessibilityAction(.escape, close)
     }
 }
 

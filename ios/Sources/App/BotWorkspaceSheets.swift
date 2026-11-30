@@ -54,20 +54,20 @@ struct BotServicesSheet: View {
     private var switcher: some View {
         let palette = MikaVisualPalette(scheme, look: .sheet)
         return BotSheetScaffold(title: t("切換助理／服務", "Switch assistant or service"), closeLabel: t("關閉", "Close"),
-                         closeIdentifier: "bot.services.done", close: onClose) {
+                         closeIdentifier: "bot.services.done", home: true, close: onClose) {
             Text(t("切換服務後會打開它的機器人列表。各服務的對話與登入分開保留。",
                    "Switching opens the service's bot list. Each service keeps its own conversations and sign-in."))
                 .scaledFont(size: 14).foregroundStyle(palette.secondaryInk).lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
             BotSectionLabel(text: BotBrand.isTablet ? t("這台裝置", "This device") : t("這支手機", "This phone"))
-            BotCard {
-                BotSettingsRow(title: BotBrand.appName(localizer), subtitle: t("對話、工具與設定", "Your conversations, tools and settings"),
-                               symbol: "bubble.left.and.bubble.right", identifier: "bot.serviceTools.local", action: onLocal) {
-                    if selectedID == nil {
-                        Image(systemName: "checkmark").font(.system(size: 16, weight: .regular)).foregroundStyle(palette.ink)
-                            .accessibilityLabel(t("已選取", "Selected"))
-                    } else { BotChevron() }
-                }
+            BotSettingsRow(title: BotBrand.appName(localizer), subtitle: t("對話、工具與設定", "Your conversations, tools and settings"),
+                           symbol: "bubble.left.and.bubble.right", home: true, selected: selectedID == nil,
+                           identifier: "bot.serviceTools.local", action: onLocal) {
+                if selectedID == nil {
+                    Image(systemName: "checkmark").font(.system(size: 16, weight: .regular)).foregroundStyle(palette.ink)
+                        .accessibilityHidden(true)
+                } else { BotChevron() }
             }
             BotSectionLabel(text: t("助理與服務", "Assistants and services"))
             if failed {
@@ -76,29 +76,26 @@ struct BotServicesSheet: View {
                     .scaledFont(size: 13).foregroundStyle(palette.destructive).padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot.services.error")
             }
-            if !workspace.services.isEmpty {
-                BotCard {
-                    ForEach(Array(workspace.services.enumerated()), id: \.element.id) { index, service in
-                        if index > 0 { BotCardDivider() }
-                        BotSettingsRow(title: service.name,
-                                       subtitle: service.enabled ? service.origin : service.origin + "\n" + (BotBrand.isTablet
-                                           ? t("已在這台裝置中斷連線", "Disconnected on this device") : t("已在這支手機中斷連線", "Disconnected on this phone")),
-                                       symbol: "link", enabled: workspace.available, identifier: "bot.service.\(service.id).open",
-                                       action: { open(service) }) {
-                            if selectedID == service.id {
-                                Image(systemName: "checkmark").font(.system(size: 16, weight: .regular)).foregroundStyle(palette.ink)
-                                    .accessibilityLabel(t("已選取", "Selected"))
-                            }
-                        } accessory: {
-                            Button { manage(service) } label: {
-                                Image(systemName: "ellipsis").font(.system(size: 17, weight: .regular)).foregroundStyle(palette.secondaryInk)
-                                    .frame(width: 40, height: 40).contentShape(Circle())
-                            }
-                            .buttonStyle(.plain).padding(.trailing, 8).disabled(!workspace.available)
-                            .accessibilityLabel(t("管理登入／移除服務", "Manage sign-in / remove service"))
-                            .accessibilityIdentifier("bot.service.\(service.id).menu")
-                        }
+            ForEach(workspace.services) { service in
+                BotSettingsRow(title: service.name,
+                               subtitle: service.enabled ? service.origin : service.origin + "\n" + (BotBrand.isTablet
+                                   ? t("已在這台裝置中斷連線", "Disconnected on this device") : t("已在這支手機中斷連線", "Disconnected on this phone")),
+                               symbol: "link", enabled: workspace.available, home: true, selected: selectedID == service.id,
+                               identifier: "bot.service.\(service.id).open",
+                               action: { open(service) }) {
+                    if selectedID == service.id {
+                        Image(systemName: "checkmark").font(.system(size: 16, weight: .regular)).foregroundStyle(palette.ink)
+                            .accessibilityHidden(true)
                     }
+                } accessory: {
+                    Button { manage(service) } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 17, weight: .regular)).foregroundStyle(palette.secondaryInk)
+                            .frame(width: 48, height: 48).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).padding(.trailing, 8).disabled(!workspace.available)
+                    .accessibilityLabel(t("管理登入／移除服務", "Manage sign-in / remove service"))
+                    .accessibilityValue(service.name)
+                    .accessibilityIdentifier("bot.service.\(service.id).menu")
                 }
             }
             BotPillButton(title: t("新增 woowtechbot 服務", "Add woowtechbot service"), symbol: "plus",
