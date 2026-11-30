@@ -1371,11 +1371,11 @@
 "audio.speech.timedOut" = "語音產生逾時，請縮短文字再試。";
 "audio.speech.failed" = "無法產生語音，請縮短文字或換個語音再試。";
 "audio.speech.playbackFailed" = "無法播放此檔案。";
-"audio.mix.hint" = "可選擇錄音，或將目前朗讀加上固定節奏（100 BPM）。處理在裝置上進行；雲端檔案可能需先下載。人聲較大時伴奏會自動降低，雜音也可能觸發。音檔須非靜音、最多 90 秒及 32 MB。";
+"audio.mix.hint" = "可選擇錄音，或將目前朗讀加上固定節奏（100 BPM、每 20 秒重拍）。兩分鐘音檔會在 0、20、40、60、80、100 秒出現重拍。處理在裝置上進行；雲端檔案可能需先下載。人聲較大時伴奏會自動降低，雜音也可能觸發。音檔須非靜音、最多 120 秒及 32 MiB。";
 "audio.mix.import" = "選擇錄音並加伴奏";
 "audio.mix.current" = "為目前音訊加伴奏";
 "audio.mix.working" = "正在混合音訊…";
 "audio.mix.cancelling" = "正在取消並清理…";
-"audio.mix.failed" = "無法混合音訊。請確認檔案已下載至裝置、格式可讀、非靜音，且不超過 90 秒及 32 MB。";
+"audio.mix.failed" = "無法混合音訊。請確認檔案已下載至裝置、允許存取、格式可讀、非靜音，且不超過 120 秒及 32 MiB。";
 "audio.mix.importFailed" = "無法開啟所選音檔。";
 "audio.mix.cancelled" = "已取消混音。";

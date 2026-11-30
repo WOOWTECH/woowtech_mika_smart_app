@@ -4,13 +4,14 @@ import Foundation
 /// Offline spoken audio plus a quiet synthesized pulse. Not music generation.
 public enum AudioSpeechMixer {
     public enum Failure: Error { case invalidInput, unsupportedFormat, tooLong, conversion, outputExists }
-    public static let maximumSeconds: Double = 90
+    public static let maximumSeconds: Double = 120
     public static let maximumInputBytes = 32 * 1_048_576
     public static let sampleRate: Double = 32_000
 
     /// Streams a local recording or rendered system speech to a new mono CAF.
     /// The caller owns the destination. Partial output is removed on failure.
     public static func mix(source: URL, destination: URL, bpm: Int = 100,
+                           coordinator: NSFileCoordinator? = nil, requireSecurityScope: Bool = false,
                            checkCancellation: () throws -> Void = { try Task.checkCancellation() }) throws {
         guard (60...180).contains(bpm), source.isFileURL, destination.isFileURL,
               source.standardizedFileURL != destination.standardizedFileURL else { throw Failure.invalidInput }
@@ -18,6 +19,44 @@ public enum AudioSpeechMixer {
         try checkCancellation()
         let scoped = source.startAccessingSecurityScopedResource()
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        // An app-owned URL can already be readable without a security scope.
+        // External provider URLs must still be readable under the sandbox.
+        guard !requireSecurityScope || scoped || FileManager.default.isReadableFile(atPath: source.path) else {
+            throw Failure.invalidInput
+        }
+        // Reject iCloud placeholders before coordination, which otherwise may
+        // download them while waiting for access.
+        let cloud = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey,
+                                                        .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
+        if cloud.isUbiquitousItem == true && cloud.ubiquitousItemDownloadingStatus != .current {
+            throw Failure.invalidInput
+        }
+        guard cloud.isRegularFile == true, let size = cloud.fileSize,
+              size > 0, size <= maximumInputBytes else { throw Failure.invalidInput }
+        try checkCancellation()
+        if let coordinator {
+            var coordinationError: NSError?
+            var outcome: Result<Void, Error>?
+            coordinator.coordinate(readingItemAt: source, options: [], error: &coordinationError) { readable in
+                outcome = Result { try mixReadable(source: readable, destination: destination, bpm: bpm,
+                                                   checkCancellation: checkCancellation) }
+            }
+            if let coordinationError {
+                if let outcome, case .success = outcome { try? FileManager.default.removeItem(at: destination) }
+                throw coordinationError
+            }
+            guard let outcome else { throw Failure.invalidInput }
+            try outcome.get()
+            do { try checkCancellation() }
+            catch { try? FileManager.default.removeItem(at: destination); throw error }
+        } else {
+            try mixReadable(source: source, destination: destination, bpm: bpm, checkCancellation: checkCancellation)
+        }
+    }
+
+    private static func mixReadable(source: URL, destination: URL, bpm: Int,
+                                    checkCancellation: () throws -> Void) throws {
+        try checkCancellation()
         let values = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey,
                                                             .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
         if values.isUbiquitousItem == true && values.ubiquitousItemDownloadingStatus != .current {
@@ -51,6 +90,7 @@ public enum AudioSpeechMixer {
         let expectedFrames = AVAudioFramePosition((Double(input.length) * sampleRate / sourceFormat.sampleRate).rounded(.up))
         var detector = AudioSpeechDucker(bpm: bpm, totalFrames: expectedFrames)
         var stalled = 0
+        let limit = AVAudioFramePosition(sampleRate * maximumSeconds)
         var peak: Float = 0
         while true {
             try checkCancellation()
@@ -79,10 +119,11 @@ public enum AudioSpeechMixer {
             if let readError { throw readError }
             if let conversionError { throw conversionError }
             guard status != .error, let samples = outputBuffer.floatChannelData?[0] else { throw Failure.conversion }
-            let count = Int(outputBuffer.frameLength)
-            guard total + AVAudioFramePosition(count) <= AVAudioFramePosition(sampleRate * maximumSeconds) else {
-                throw Failure.tooLong
-            }
+            let produced = Int(outputBuffer.frameLength)
+            let count = min(produced, Int(max(0, limit - total)))
+            // The source duration was validated above. Trim any resampler
+            // tail at the bound and never write more than 120 seconds.
+            outputBuffer.frameLength = AVAudioFrameCount(count)
             for i in 0..<count {
                 guard samples[i].isFinite else { throw Failure.invalidInput }
                 peak = max(peak, abs(samples[i]))
@@ -91,9 +132,9 @@ public enum AudioSpeechMixer {
             if count > 0 {
                 try output?.write(from: outputBuffer)
                 total += AVAudioFramePosition(count)
-                stalled = 0
-            } else { stalled += 1 }
-            if status == .endOfStream { break }
+            }
+            if produced > 0 { stalled = 0 } else { stalled += 1 }
+            if status == .endOfStream || total == limit { break }
             guard stalled < 8 else { throw Failure.conversion }
         }
         guard total > 0, peak > 0.0001 else { throw Failure.invalidInput }
@@ -123,9 +164,17 @@ struct AudioSpeechDucker {
         let phase = time.truncatingRemainder(dividingBy: 60.0 / Double(bpm))
         let kick = sin(2 * .pi * 65 * phase) * exp(-phase * 20) * 0.32
         let pulse = sin(2 * .pi * 220 * time) * exp(-phase * 7) * 0.08
+        // A separate accent at 0, 20, 40… seconds, independent of tempo.
+        let accent = Self.accent(at: frame)
         let remaining = totalFrames.map { max(0, Double($0 - frame) / AudioSpeechMixer.sampleRate) } ?? 1
         let fade = Float(min(1, time * 100, remaining * 100))
-        let mixed = value * 0.75 + Float(kick + pulse) * backingGain * fade
+        let mixed = value * 0.75 + Float(kick + pulse + accent) * backingGain * fade
         return max(-0.98, min(0.98, mixed))
+    }
+
+    static func accent(at frame: AVAudioFramePosition) -> Double {
+        let time = Double(frame) / AudioSpeechMixer.sampleRate
+        let phase = time.truncatingRemainder(dividingBy: 20)
+        return sin(2 * .pi * 88 * phase) * exp(-phase * 11) * 0.28
     }
 }

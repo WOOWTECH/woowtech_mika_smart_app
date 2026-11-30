@@ -116,7 +116,7 @@ private final class AudioSpeechCreation: ObservableObject {
 
     /// The selected source is read in chunks; do not retire a TTS source until
     /// the worker has stopped using it, including after cancellation.
-    func mix(source: URL) {
+    func mix(source: URL, fromFiles: Bool = false) {
         guard !working else { return }
         player?.stop(); player = nil
         let output: URL
@@ -125,12 +125,18 @@ private final class AudioSpeechCreation: ObservableObject {
         let id = UUID(); operation = id
         working = true; mixing = true; cancellingMix = false; error = nil
         mixTask = Task.detached(priority: .userInitiated) { [self] in
-            let outcome: Result<URL, Error>
-            do {
-                try AudioSpeechMixer.mix(source: source, destination: output)
-                try Task.checkCancellation()
-                outcome = .success(output)
-            } catch { outcome = .failure(error) }
+            let coordinator = fromFiles ? NSFileCoordinator(filePresenter: nil) : nil
+            let outcome: Result<URL, Error> = await withTaskCancellationHandler {
+                do {
+                    try AudioSpeechMixer.mix(source: source, destination: output, coordinator: coordinator,
+                                             requireSecurityScope: fromFiles)
+                    try Task.checkCancellation()
+                    return .success(output)
+                } catch { return .failure(error) }
+            } onCancel: {
+                // cancel() is explicitly thread-safe and unblocks a pending coordination.
+                coordinator?.cancel()
+            }
             await MainActor.run { self.finishMix(outcome, id: id, output: output) }
         }
     }
@@ -256,7 +262,7 @@ struct AudioSpeechCreationView: View {
         .navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $importingAudio, allowedContentTypes: [.audio]) { selection in
             switch selection {
-            case .success(let url): speech.mix(source: url)
+            case .success(let url): speech.mix(source: url, fromFiles: true)
             case .failure: speech.importFailed()
             }
         }
