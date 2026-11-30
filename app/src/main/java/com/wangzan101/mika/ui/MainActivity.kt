@@ -409,7 +409,7 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
                 )
             }
         }
-        Route.Settings -> {
+        Route.Settings -> screenStates.SaveableStateProvider(Route.Settings.name) {
             val autonomous by app.approvals.autonomous.collectAsState()
             SettingsScreen(store, status, release, onFix, onBack = back, onOpenMemory = { nav.push(Route.Memory) },
                 onOpenModels = { nav.push(Route.Models) },
