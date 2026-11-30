@@ -161,6 +161,51 @@ internal object SearchFiles : SandboxTool {
     }
 }
 
+internal object CreateAudio : SandboxTool {
+    override val verb = Verb.WriteFile
+    override val label = "处理文件"
+    override val entry = Entry.Opens
+    override val risk = Risk.Write
+    override val def = ToolDef("create_audio",
+        Prompts.tool("create_audio"),
+        mapOf(
+            "name" to str("Plain output file name (optional)."),
+            "score" to buildJsonObject {
+                put("type", "object")
+                put("properties", buildJsonObject {
+                    put("durationMs", int("Total duration in milliseconds, 1000–180000", 1000, 180000))
+                    put("repeatMs", int("Repeat the pattern at this interval; zero means no repeat", 0, 180000))
+                    put("notes", buildJsonObject {
+                        put("type", "array"); put("minItems", 1); put("maxItems", 500)
+                        put("items", buildJsonObject {
+                            put("type", "object")
+                            put("properties", buildJsonObject {
+                                put("startMs", int("Start in the pattern", 0, 179999))
+                                put("durationMs", int("Note duration", 20, 10000))
+                                put("midi", int("MIDI pitch", 24, 96))
+                                put("velocity", buildJsonObject { put("type", "number"); put("minimum", 0); put("maximum", 1) })
+                                put("instrument", str("Tone", listOf("sine", "warm", "bright")))
+                            })
+                            put("required", JsonArray(listOf("startMs", "durationMs", "midi").map(::JsonPrimitive)))
+                            put("additionalProperties", false)
+                        })
+                    })
+                })
+                put("required", JsonArray(listOf("durationMs", "notes").map(::JsonPrimitive)))
+                put("additionalProperties", false)
+            },
+        ), listOf("score"))
+    override suspend fun execute(a: Args, ctx: ToolContext) = ctx.sandboxRunner!!.run { ws, _ ->
+        tree.shared { withContext(Dispatchers.IO) { createAudio(a, ws) } }
+    }
+    override fun observations(o: JsonObject, r: ToolExecution, log: EvidenceLog): List<Observation> {
+        if (!ok(r)) return emptyList()
+        val path = res(r, "path") ?: return emptyList()
+        log.writtenPaths += path
+        return listOf(output("音訊已產生: $path"))
+    }
+}
+
 internal object CreateDocument : SandboxTool {
     override val verb = Verb.WriteFile
     override val label = "生成文档"
@@ -203,5 +248,5 @@ private fun output(text: String, place: Place? = null, authored: String? = null)
     Observation(ObsKind.Output, text, source = SANDBOX, place = place, authored = authored)
 
 internal object SandboxGroup {
-    val tools: List<AgentTool> = listOf(RunCommand, RunBundledScript, ReadFile, WriteFile, SearchFiles, CreateDocument, ShareFile)
+    val tools: List<AgentTool> = listOf(RunCommand, RunBundledScript, ReadFile, WriteFile, SearchFiles, CreateAudio, CreateDocument, ShareFile)
 }
