@@ -103,8 +103,15 @@ final class BotNativePairingUITests: XCTestCase {
     private func reveal(_ element: XCUIElement) {
         let scroll = app.scrollViews["bot.nativePair.scroll"].firstMatch
         let inPairingPage = scroll.exists
+        func reachable() -> Bool {
+            guard element.exists, element.isHittable else { return false }
+            // On iOS 18 a text field extending below the SE viewport was
+            // reported hittable, yet its tap did not give it keyboard focus.
+            guard inPairingPage, element.elementType == .textField || element.elementType == .secureTextField else { return true }
+            return pairingFieldFullyVisible(element.frame, scrollFrame: scroll.frame, appFrame: app.frame)
+        }
         for attempt in 0..<8 {
-            if element.isHittable { return }
+            if reachable() { return }
             if inPairingPage {
                 XCTAssertTrue(scroll.exists, "Pairing page must remain open while scrolling")
                 let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: attempt < 4 ? 0.75 : 0.25))
@@ -112,7 +119,7 @@ final class BotNativePairingUITests: XCTestCase {
                 start.press(forDuration: 0.05, thenDragTo: end)
             } else if attempt < 4 { app.swipeUp() } else { app.swipeDown() }
         }
-        XCTAssertTrue(element.isHittable, "Element must be reachable")
+        XCTAssertTrue(reachable(), "Element must be fully visible and reachable")
     }
 
     private func dismissKeyboard() {
