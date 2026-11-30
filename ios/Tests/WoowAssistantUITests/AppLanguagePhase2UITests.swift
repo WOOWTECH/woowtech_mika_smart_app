@@ -96,11 +96,16 @@ final class AppLanguagePhase2UITests: XCTestCase {
         chooseEnglishInSettings()
 
         tapRoot("browser")
-        // Q11: the engine choice is in the … sheet.
+        let start = app.descendants(matching: .any)["browser.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["browser.start.history.empty"].label, "No pages opened yet")
+        // The … toolbar is on an open page, not on the browser start page.
+        focusBrowserAddress(in: app).typeText("https://research.example.invalid/workspace-one\n")
+        XCTAssertTrue(app.webViews.staticTexts["Workspace first"].waitForExistence(timeout: 75))
         let more = app.buttons["browser.more"]
-        tapChrome(more, timeout: 30) // Isolated WebKit data removal may still be finishing.
-        XCTAssertTrue(app.navigationBars["More"].waitForExistence(timeout: 10))
+        tapChrome(more, timeout: 30)
         let searchSettings = app.buttons["browser.searchEngine.open"]
+        XCTAssertTrue(revealBrowserMoreItem(searchSettings, in: app))
         tapContent(searchSettings)
         XCTAssertTrue(app.navigationBars["Search engines"].waitForExistence(timeout: 10))
         let google = app.buttons["browser.searchEngine.select.google"]
@@ -112,10 +117,6 @@ final class AppLanguagePhase2UITests: XCTestCase {
         revealLearningElement(add, in: app)
         XCTAssertEqual(add.label, "Add and use")
         tapChrome(app.buttons["browser.searchEngine.close"])
-
-        let start = app.descendants(matching: .any)["browser.start"]
-        XCTAssertTrue(start.waitForExistence(timeout: 10))
-        XCTAssertEqual(app.staticTexts["browser.start.history.empty"].label, "No pages opened yet")
 
         tapRoot("chat")
         XCTAssertEqual(chatDraftControl(in: app).value as? String, chatDraft)
