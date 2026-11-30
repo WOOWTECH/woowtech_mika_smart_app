@@ -1,5 +1,7 @@
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,6 +20,7 @@ class RunnerTests(unittest.TestCase):
         self.workspace.mkdir()
         self.temp.mkdir()
         self.env = {"GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_SHA": "a" * 40,
+                    "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REPOSITORY": runner.REPOSITORY,
                     "GITHUB_WORKSPACE": str(self.workspace), "RUNNER_TEMP": str(self.temp)}
         ios = self.workspace / "ios"
         (ios / "project-xcode16-validation.yml").parent.mkdir(parents=True)
@@ -42,6 +45,8 @@ class RunnerTests(unittest.TestCase):
         output = ""
         if name == "source-commit":
             output = "a" * 40 + "\n"
+        elif name == "source-parents":
+            output = "c" * 40 + " " + "b" * 40 + "\n"
         elif name == "xcode-version":
             output = "Xcode 16.4\nBuild version 16F6\n"
         elif name == "simulator-inventory":
@@ -172,6 +177,94 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.status()["failure"], "source_mismatch")
         self.assertFalse(any(args[0] == "curl" for args, _, _ in self.calls))
 
+    def pr_event(self):
+        event = {"action": "synchronize", "repository": {"full_name": runner.REPOSITORY},
+                 "pull_request": {"number": 89, "state": "open",
+                    "head": {"ref": runner.PR_HEAD, "sha": "b" * 40, "repo": {"full_name": runner.REPOSITORY}},
+                    "base": {"ref": runner.PR_BASE, "sha": "c" * 40, "repo": {"full_name": runner.REPOSITORY}}}}
+        event_path = self.temp / "event.json"
+        event_path.write_text(json.dumps(event))
+        env = {**self.env, "GITHUB_EVENT_NAME": "pull_request", "GITHUB_REF": "refs/pull/89/merge",
+               "GITHUB_HEAD_REF": runner.PR_HEAD, "GITHUB_BASE_REF": runner.PR_BASE,
+               "GITHUB_EVENT_PATH": str(event_path)}
+        return event, event_path, env
+
+    def test_pr_merge_checkout_matches_event_sha_and_ordered_parents(self):
+        _, _, self.env = self.pr_event()
+        self.assertEqual(self.run_fake(), 0)
+        self.assertEqual(self.status()["source_commit"], self.env["GITHUB_SHA"])
+        self.assertEqual(self.status()["pull_request"]["head_sha"], "b" * 40)
+        self.assertEqual(self.status()["pull_request"]["base_sha"], "c" * 40)
+
+    def test_pr_parent_mismatch_fails_before_download(self):
+        event, event_path, self.env = self.pr_event()
+        event["pull_request"]["head"]["sha"] = "d" * 40
+        event_path.write_text(json.dumps(event))
+        self.assertEqual(self.run_fake(), 1)
+        self.assertEqual(self.status()["failure"], "source_mismatch")
+        self.assertFalse(any(args[0] == "curl" for args, _, _ in self.calls))
+
+    def test_rejects_forks_other_prs_refs_and_events(self):
+        event, event_path, env = self.pr_event()
+        self.assertEqual(runner.validate_event(env)["number"], 89)
+        for changed in ({"GITHUB_REF": "refs/pull/90/merge"}, {"GITHUB_HEAD_REF": "other"},
+                        {"GITHUB_BASE_REF": "main"}, {"GITHUB_REPOSITORY": "other/repo"},
+                        {"GITHUB_EVENT_NAME": "pull_request_target"}):
+            with self.subTest(changed=changed), self.assertRaises(runner.ExperimentError):
+                runner.validate_event({**env, **changed})
+        for mutate in (lambda p: p["pull_request"]["head"]["repo"].update(full_name="fork/repo"),
+                       lambda p: p["pull_request"]["head"].update(repo=None),
+                       lambda p: p["repository"].update(full_name="other/repo"),
+                       lambda p: p["pull_request"]["base"]["repo"].update(full_name="other/repo"),
+                       lambda p: p["pull_request"]["head"].update(ref="other"),
+                       lambda p: p["pull_request"]["base"].update(ref="main"),
+                       lambda p: p["pull_request"].update(number=90),
+                       lambda p: p.update(action="closed"),
+                       lambda p: p["pull_request"]["head"].update(sha="bad")):
+            copy = json.loads(json.dumps(event))
+            mutate(copy)
+            event_path.write_text(json.dumps(copy))
+            with self.assertRaises(runner.ExperimentError):
+                runner.validate_event(env)
+
+    def test_shallow_or_wrong_parent_order_fails_closed(self):
+        pr = {"base_sha": "c" * 40, "head_sha": "b" * 40}
+        for parents in ("", "c" * 40, "b" * 40 + " " + "c" * 40,
+                        "c" * 40 + " " + "b" * 40 + " " + "d" * 40):
+            with self.subTest(parents=parents), self.assertRaises(runner.ExperimentError):
+                runner.validate_merge_parents(parents, pr)
+
+    def test_depth_two_checkout_retains_merge_parents(self):
+        source, clone = self.temp / "source", self.temp / "clone"
+        source.mkdir()
+        git_env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
+        def git(cwd, *args):
+            result = subprocess.run(["git", *args], cwd=cwd, env=git_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            return result.stdout.strip()
+        git(source, "init", "-q")
+        git(source, "config", "user.name", "Fixture")
+        git(source, "config", "user.email", "fixture@example.invalid")
+        (source / "root").write_text("root")
+        git(source, "add", "root")
+        git(source, "commit", "-q", "-m", "root")
+        git(source, "branch", "-M", "base")
+        git(source, "checkout", "-q", "-b", "feature-side")
+        (source / "head").write_text("head")
+        git(source, "add", "head")
+        git(source, "commit", "-q", "-m", "head")
+        head = git(source, "rev-parse", "HEAD")
+        git(source, "checkout", "-q", "base")
+        (source / "base").write_text("base")
+        git(source, "add", "base")
+        git(source, "commit", "-q", "-m", "base")
+        base = git(source, "rev-parse", "HEAD")
+        git(source, "merge", "-q", "--no-ff", "feature-side", "-m", "merge")
+        git(self.temp, "clone", "-q", "--depth", "2", source.as_uri(), str(clone))
+        parents = git(clone, "show", "-s", "--format=%P", "HEAD", "--")
+        self.assertEqual(parents.split(), [base, head])
+        runner.validate_merge_parents(parents, {"base_sha": base, "head_sha": head})
+
     def test_requires_unique_temp_outside_checkout(self):
         with self.assertRaises(runner.ExperimentError):
             runner.isolated_paths({**self.env, "GITHUB_ACTIONS": "false"})
@@ -185,15 +278,22 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaises(runner.ExperimentError):
             runner.isolated_paths(self.env)
 
-    def test_workflow_is_manual_and_does_not_use_secrets_or_cache_actions(self):
+    def test_workflow_is_restricted_and_does_not_use_secrets_or_cache_actions(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github/workflows/ios-firebase-xcode16-candidate.yml").read_text()
         self.assertIn("  workflow_dispatch:", workflow)
-        self.assertNotIn("pull_request:", workflow)
+        self.assertIn("  pull_request:", workflow)
+        self.assertIn("github.event.pull_request.number == 89", workflow)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", workflow)
+        self.assertIn("github.event.pull_request.head.ref == 'ios/team-1129/voice-keep-active'", workflow)
+        self.assertIn("branches: [ios/team-1129/codex-integrate]", workflow)
+        self.assertIn("      - ios/project-xcode16-validation.yml", workflow)
+        self.assertIn("fetch-depth: 2", workflow)
+        self.assertNotIn("          ref:", workflow)  # checkout defaults to the event merge ref/SHA
         self.assertNotIn("  push:", workflow)
         self.assertIn("  contents: read", workflow)
         self.assertIn("persist-credentials: false", workflow)
-        for forbidden in ("secrets.", "actions/cache", "setup-xcode", "upload-release", "workflow_call:", "id-token:"):
+        for forbidden in ("secrets.", "actions/cache", "setup-xcode", "upload-release", "workflow_call:", "pull_request_target:", "id-token:"):
             self.assertNotIn(forbidden, workflow)
         self.assertIn("if: ${{ always() }}", workflow)
         self.assertIn("/evidence", workflow)
