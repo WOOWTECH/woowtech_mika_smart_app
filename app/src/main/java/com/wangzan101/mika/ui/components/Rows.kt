@@ -24,6 +24,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,12 +54,32 @@ import com.wangzan101.mika.ui.theme.MikaType
 /** 分组小标题:13 / 500,辅助文字色。 */
 @Composable
 fun GroupLabel(text: String, modifier: Modifier = Modifier) {
+    // WOOWTECH fork: in the settings sheet, woowtechbot's section title: 13/18/500 in the ink (not grey), at least 28 tall,
+    // 16 in from the card's edge, 8 above its card and 24 below the section before it.
+    if (settingsLook()) {
+        Box(
+            modifier.fillMaxWidth().padding(top = SettingsSpace.SectionTop, bottom = SettingsSpace.TitleToCard).heightIn(min = 28.dp)
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(text, Modifier.semantics { heading() }, style = SettingsType.Section, color = MikaTheme.colors.ink)
+        }
+        return
+    }
     Text(text, modifier.padding(top = 8.dp, bottom = 8.dp), style = MikaType.Label, color = MikaTheme.colors.ink3)
 }
 
 /** 分组下面的说明,和卡片里的文字对齐。 */
 @Composable
 fun FooterNote(text: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+    // WOOWTECH fork: the settings sheet's note under a section: 12/16 in the secondary ink.
+    if (settingsLook()) {
+        Text(
+            text, modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = SettingsSpace.AfterCard),
+            style = SettingsType.Note, color = color.takeOrElse { MikaTheme.colors.ink2 },
+        )
+        return
+    }
     Text(
         text, modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
         style = MikaType.Hint, color = color.takeOrElse { MikaTheme.colors.ink3 },
@@ -78,6 +102,12 @@ enum class TileTone {
 /** 行左边的图标块:30dp、圆角 9,里面图形 18dp。 */
 @Composable
 fun IconTile(icon: ImageVector, tone: TileTone = TileTone.Neutral) {
+    // WOOWTECH fork: in the settings sheet a 32 dp circle on 5 % ink with an 18 dp icon in the secondary ink; a state's colour
+    // goes on a dot before the row's description instead ([ListRow]).
+    if (settingsLook()) {
+        SettingsIconCircle(icon)
+        return
+    }
     val (bg, fg) = tone.colors(MikaTheme.colors)
     Box(Modifier.size(MikaSize.Tile).background(bg, MikaShapes.Tile), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(MikaSize.TileIcon), tint = fg)
@@ -117,6 +147,10 @@ fun ListRow(
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val c = MikaTheme.colors
+    if (settingsLook()) {
+        SettingsListRow(icon, title, subtitle, first, titleColor, tone, detail, detailColor, onClick, subtitleMaxLines, detailMaxLines, trailing)
+        return
+    }
     Row(
         Modifier.fillMaxWidth()
             .topHairline(first, if (icon != null) TextStartWithIcon else TextStartPlain, c.hair)
@@ -144,6 +178,74 @@ fun ListRow(
     }
 }
 
+/**
+ * WOOWTECH fork: woowtechbot's settings row (spec §3.1): at least 44 tall, 16 x 12 inside, 12 between; the optional 32 dp icon
+ * circle sits at the top, 6 dp into the padding; title 14/20 at weight 400; description 13/18 in the secondary ink 2 below it,
+ * with a state's 6 dp dot in front; a note 12/16 4 below; the controls 24 from the text, centred. Rows are 0.5 dp settings-edge
+ * lines apart, 16 in from each side (60 at the start when the row has an icon).
+ */
+@Composable
+private fun SettingsListRow(
+    icon: ImageVector?,
+    title: String,
+    subtitle: String?,
+    first: Boolean,
+    titleColor: Color,
+    tone: TileTone,
+    detail: String?,
+    detailColor: Color,
+    onClick: (() -> Unit)?,
+    subtitleMaxLines: Int,
+    detailMaxLines: Int,
+    trailing: @Composable RowScope.() -> Unit,
+) {
+    val c = MikaTheme.colors
+    val dot = when (tone) {
+        TileTone.Neutral -> null
+        TileTone.Accent -> c.accent
+        TileTone.Ok -> c.ok
+        TileTone.Warn -> c.warn
+        TileTone.Bad -> c.bad
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .settingsDivider(first, if (icon != null) TextStartWithIcon else TextStartPlain, c.edge)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (icon != null) Box(Modifier.padding(vertical = 6.dp)) { SettingsIconCircle(icon) }
+        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+            if (subtitle.isNullOrEmpty() && detail.isNullOrEmpty()) {
+                DotLine(title, dot, SettingsType.Title, titleColor.takeOrElse { c.ink })
+            } else {
+                Text(title, style = SettingsType.Title, color = titleColor.takeOrElse { c.ink })
+            }
+            if (!subtitle.isNullOrEmpty()) DotLine(subtitle, dot, SettingsType.Sub, c.ink2, Modifier.padding(top = 2.dp), subtitleMaxLines)
+            if (!detail.isNullOrEmpty()) DotLine(
+                detail, dot.takeIf { subtitle.isNullOrEmpty() }, SettingsType.Note, detailColor.takeOrElse { c.ink2 },
+                Modifier.padding(top = 4.dp), detailMaxLines,
+            )
+        }
+        Row(
+            Modifier.align(Alignment.CenterVertically).padding(start = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), content = trailing,
+        )
+    }
+}
+
+/** The settings look's line between rows: 0.5 dp, from [start] to 16 short of the end; none above the first row. */
+private fun Modifier.settingsDivider(first: Boolean, start: Dp, color: Color): Modifier =
+    if (first) this
+    else drawBehind {
+        val y = 0.25.dp.toPx()
+        val end = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - start.toPx() else start.toPx()
+        val far = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 16.dp.toPx() else size.width - 16.dp.toPx()
+        drawLine(color, Offset(end, y), Offset(far, y), strokeWidth = 0.5.dp.toPx())
+    }
+
 enum class ValueTone { Plain, Ok, Warn, Bad, Link }
 
 /**
@@ -154,6 +256,17 @@ enum class ValueTone { Plain, Ok, Warn, Bad, Link }
 fun RowValue(text: String, tone: ValueTone = ValueTone.Plain) {
     val c = MikaTheme.colors
     val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.45f).dp
+    if (settingsLook()) {
+        val dot = when (tone) {
+            ValueTone.Ok -> c.ok
+            ValueTone.Warn -> c.warn
+            ValueTone.Bad -> c.bad
+            else -> null
+        }
+        DotLine(text, dot, SettingsType.Value, if (tone == ValueTone.Link) c.accent else c.ink2,
+            modifier = Modifier.widthIn(max = maxWidth), maxLines = 1)
+        return
+    }
     Text(
         text, Modifier.widthIn(max = maxWidth), style = MikaType.Value,
         fontWeight = if (tone == ValueTone.Link) FontWeight.Medium else FontWeight.Normal,
@@ -172,7 +285,8 @@ fun RowValue(text: String, tone: ValueTone = ValueTone.Plain) {
 /** 行尾的小箭头:点进去还有一页。 */
 @Composable
 fun RowChevron() {
-    DirectionalIcon(MikaIcons.Chevron, null, Modifier.size(MikaSize.SmallIcon), tint = MikaTheme.colors.ink3)
+    // WOOWTECH fork: 14 dp in the settings sheet.
+    DirectionalIcon(MikaIcons.Chevron, null, Modifier.size(if (settingsLook()) 14.dp else MikaSize.SmallIcon), tint = MikaTheme.colors.ink3)
 }
 
 /** 单选行:左边圆圈,选中时实心强调色。分隔线从文字处开始。 */
@@ -190,19 +304,24 @@ fun RadioRow(
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val c = MikaTheme.colors
+    // WOOWTECH fork: the settings sheet's row sizes and type (44 tall, 14/20 and 13/18 in the secondary ink, edge lines).
+    val look = settingsLook()
     Row(
         Modifier.fillMaxWidth()
-            .topHairline(first, 50.dp, c.hair)
+            .then(if (look) Modifier.settingsDivider(first, 50.dp, c.edge) else Modifier.topHairline(first, 50.dp, c.hair))
             .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 56.dp)
+            .heightIn(min = if (look) 44.dp else 56.dp)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         RadioMark(selected, enabled)
-        Column(Modifier.weight(1f).padding(vertical = 9.dp)) {
-            Text(title, style = titleStyle, color = if (enabled) c.ink else c.ink3)
-            if (!subtitle.isNullOrEmpty()) Text(subtitle, Modifier.padding(top = 2.dp), style = MikaType.Caption, color = c.ink3)
+        Column(Modifier.weight(1f).padding(vertical = if (look) 12.dp else 9.dp)) {
+            Text(title, style = if (look) SettingsType.Title else titleStyle, color = if (enabled) c.ink else c.ink3)
+            if (!subtitle.isNullOrEmpty()) Text(
+                subtitle, Modifier.padding(top = 2.dp), style = if (look) SettingsType.Sub else MikaType.Caption,
+                color = if (look) c.ink2 else c.ink3,
+            )
             if (below != null) Box(Modifier.padding(top = 4.dp)) { below() }
         }
         trailing()
@@ -212,12 +331,14 @@ fun RadioRow(
 @Composable
 private fun RadioMark(selected: Boolean, enabled: Boolean = true) {
     val c = MikaTheme.colors
+    // WOOWTECH fork: in the settings sheet the chosen mark is the ink with a page-coloured centre, like the switch.
+    val look = settingsLook()
     if (selected && enabled) {
-        Box(Modifier.size(22.dp).background(c.accent, CircleShape), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(10.dp).background(c.onAccent, CircleShape))
+        Box(Modifier.size(if (look) 20.dp else 22.dp).background(if (look) c.ink else c.accent, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(if (look) 8.dp else 10.dp).background(if (look) c.bg else c.onAccent, CircleShape))
         }
     } else {
-        Box(Modifier.size(22.dp).border(1.6.dp, c.hair, CircleShape))
+        Box(Modifier.size(if (look) 20.dp else 22.dp).border(if (look) 1.dp else 1.6.dp, if (look) c.ink.fade(.4f) else c.hair, CircleShape))
     }
 }
 
@@ -241,6 +362,34 @@ fun InputRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val c = MikaTheme.colors
+    // WOOWTECH fork: in the settings sheet the label (13/18/500, ink) sits over a 32 dp field on the page colour with a 0.5 dp
+    // settings-edge frame, 12 / 8 corners, 13/20 text 8 in from its sides (`.settings-field`).
+    if (settingsLook()) {
+        val shape = RoundedCornerShape(c.radiusLg())
+        Column(
+            Modifier.fillMaxWidth().settingsDivider(first, TextStartPlain, c.edge).keepsKeyboard()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Text(label, style = SettingsType.Section, color = c.ink)
+            Row(Modifier.padding(top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier.weight(1f).heightIn(min = 32.dp).clip(shape).background(c.bg).border(0.5.dp, c.edge, shape).padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (value.isEmpty()) Text(placeholder, style = SettingsType.Value, color = c.ink3, maxLines = 1)
+                    BasicTextField(
+                        value, onChange, modifier.fillMaxWidth(), singleLine = true,
+                        textStyle = SettingsType.Value.copy(color = c.ink),
+                        cursorBrush = SolidColor(c.accent),
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboard, autoCorrectEnabled = false),
+                        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+                    )
+                }
+                if (trailing != null) trailing()
+            }
+        }
+        return
+    }
     if (stacked) {
         Column(
             Modifier.fillMaxWidth().topHairline(first, TextStartPlain, c.hair).keepsKeyboard()
@@ -289,5 +438,10 @@ fun InputRow(
 /** 卡片里自己排版的块之间的分隔线,从 [start] 画到右边。 */
 @Composable
 fun Hairline(start: Dp = TextStartWithIcon) {
+    // WOOWTECH fork: the settings sheet's edge line, 16 short of the end too.
+    if (settingsLook()) {
+        Box(Modifier.fillMaxWidth().padding(start = start, end = 16.dp).height(0.5.dp).background(MikaTheme.colors.edge))
+        return
+    }
     Box(Modifier.fillMaxWidth().padding(start = start).height(0.5.dp).background(MikaTheme.colors.hair))
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bot_ui_settings_close">关闭设置</string>
+    <string name="bot_ui_settings_back">返回%1$s</string>
+</resources>

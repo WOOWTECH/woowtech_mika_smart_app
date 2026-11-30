@@ -2,6 +2,10 @@ package com.wangzan101.mika.ui
 
 import com.wangzan101.mika.i18n.AppLanguage
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.res.stringResource
+import com.wangzan101.mika.R
 import androidx.compose.ui.Modifier
 import com.wangzan101.mika.ui.components.KeyboardDismissArea
 import android.Manifest
@@ -326,7 +330,12 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
     val back: () -> Unit = { nav.back() }
     // 聊天页离开组合树时保留列表位置和输入内容，返回设置页等子页面后原样恢复。
     val screenStates = rememberSaveableStateHolder()
-    when (nav.current) {
+    val shown = nav.stack
+    val sheetFrom = if (BuildConfig.FLAVOR == "woowtech" && botUiEnabled(context)) shown.indexOf(Route.Settings) else -1
+    val sheetRoute = if (sheetFrom > 0 && shown.drop(sheetFrom).all { it in PlaySettingsSheetRoutes }) shown.last() else null
+    val baseRoute = if (sheetRoute != null) shown[sheetFrom - 1] else shown.last()
+    @Composable fun page(route: Route) {
+    when (route) {
         Route.PhoneSetup -> PhoneSetupScreen(status, setupRepair, onFix, onboarding = onboarding == OnboardingStep.Phone) {
             phoneSetup.markGuideSeen()
             if (onboarding == OnboardingStep.Phone) goOnboarding(null) else nav.back()
@@ -520,4 +529,21 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
             nav.reset()
         })
     }
+    }
+    Box(Modifier.fillMaxSize().then(if (sheetRoute != null) Modifier.clearAndSetSemantics {} else Modifier)) { page(baseRoute) }
+    if (sheetRoute != null) {
+        BotUiSettingsSheet(backLabel = playSettingsRouteLabel(shown.getOrNull(shown.lastIndex - 1)),
+            canPop = sheetRoute != Route.Settings, onPop = { nav.back() },
+            onDismissed = { while (nav.stack.size > sheetFrom && nav.back()) { } }) { page(sheetRoute) }
+    }
 }
+
+private val PlaySettingsSheetRoutes = setOf(Route.Settings, Route.Models, Route.SpeechModel, Route.Usage, Route.Memory, Route.About, Route.License)
+
+@Composable
+private fun playSettingsRouteLabel(route: Route?): String = stringResource(when (route) {
+    Route.Models -> R.string.settings_model
+    Route.Memory -> R.string.settings_memory_data
+    Route.About -> R.string.settings_about
+    else -> R.string.settings_title
+})
