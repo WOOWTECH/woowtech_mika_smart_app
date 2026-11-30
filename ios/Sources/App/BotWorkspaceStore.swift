@@ -77,6 +77,7 @@ struct BotWorkspaceSnapshot: Codable {
     private var dataStores: [UUID: WKWebsiteDataStore] = [:]
     private var cleaning = Set<UUID>()
     var services: [BotServiceRecord] { state.registry.services }
+    var selectableServices: [BotServiceRecord] { services.filter(\.isSelectable) }
     private let nativeKeys = LearningKeychainStore(service: "io.woowtech.assistant.woowtechbot.native-session.v1")
 
     init(vault: EncryptedLearningFile? = nil) {
@@ -119,12 +120,14 @@ struct BotWorkspaceSnapshot: Codable {
         try change { try $0.registry.add(record) }; return record.id
     }
 
-    /// The caller has already obtained an explicit confirmation and redeemed
-    /// the one-time code. Never put the server token in workspace metadata.
-    @discardableResult func installNative(_ record: BotServiceRecord, credential: BotNativeCredential) throws -> UUID {
+    /// A redeemed credential is installed only after authenticated API verification.
+    /// Never put the server token in workspace metadata.
+    @discardableResult func installNative(_ record: BotServiceRecord, verified: BotVerifiedNativeConnection) throws -> UUID {
+        guard record.policy == verified.origin, let environment = verified.credential.environmentID else { throw BotNativeError.rejected }
+        let credential = verified.credential
         var native = record
-        native.nativePairing = true
-        let data = try JSONSerialization.data(withJSONObject: ["token": credential.token, "sessionID": credential.sessionID])
+        native.nativePairing = true; native.nativeVerified = true
+        let data = try JSONSerialization.data(withJSONObject: ["token": credential.token, "sessionID": credential.sessionID, "environmentID": environment])
         try nativeKeys.insert(data, id: native.profileID.uuidString)
         do { try change { try $0.registry.add(native) } }
         catch { try? nativeKeys.remove(id: native.profileID.uuidString); throw error }
@@ -153,6 +156,7 @@ struct BotWorkspaceSnapshot: Codable {
 
     /// Opening or switching to a service lands on its bot list, behind the transition page (owner 2026-11-27).
     func openService(_ id: UUID, manage: Bool = false) {
+        guard selectableServices.contains(where: { $0.id == id }) else { return }
         manageOnOpen = manage
         if services.first(where: { $0.id == id })?.nativePairing != true { session(id)?.openList() }
         selectedService = id
@@ -180,7 +184,7 @@ struct BotWorkspaceSnapshot: Codable {
     func resumeIfNeeded() {
         guard !resumeSuppressed, let id = state.resume else { return }
         forgetResume()
-        guard selectedService == nil, let service = services.first(where: { $0.id == id && $0.enabled }) else { return }
+        guard selectedService == nil, let service = selectableServices.first(where: { $0.id == id && $0.enabled }) else { return }
         if service.nativePairing != true {
             guard let web = session(id) else { return }
             web.openResume()

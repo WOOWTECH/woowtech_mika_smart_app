@@ -85,6 +85,9 @@ public struct BotServiceRecord: Codable, Equatable, Identifiable, Sendable {
     public var profileID: UUID
     /// Nil for services created before native bearer pairing was introduced.
     public var nativePairing: Bool?
+    /// Written only after authenticated session and bot-list checks. Missing on older saved records.
+    public var nativeVerified: Bool?
+    public var isSelectable: Bool { nativePairing == true && nativeVerified == true }
     public var policy: BotServiceOrigin { try! BotServiceOrigin(origin, allowHTTPLAN: allowHTTPLAN) }
 
     public init(name: String, address: String, allowHTTPLAN: Bool = false) throws {
@@ -102,6 +105,7 @@ public struct BotServiceRecord: Codable, Equatable, Identifiable, Sendable {
     }
     public func validate() throws {
         guard Self.validName(name), !(nativePairing == true && allowHTTPLAN),
+              nativeVerified != true || nativePairing == true,
               try BotServiceOrigin(origin, allowHTTPLAN: allowHTTPLAN).value == origin,
               profileID.uuidString != "00000000-0000-0000-0000-000000000000" else { throw BotServiceError.invalidData }
     }
@@ -136,6 +140,7 @@ public struct BotServiceRegistry: Codable, Equatable, Sendable {
         if remove { next.services.removeAll { $0.id == id } }
         else if let i = next.services.firstIndex(where: { $0.id == id }) {
             next.services[i].profileID = UUID(); next.services[i].enabled = false
+            next.services[i].nativeVerified = nil
         }
         next.retiredProfiles.append(old.profileID); try next.validate(); self = next
         return old

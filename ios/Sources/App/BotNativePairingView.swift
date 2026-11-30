@@ -278,12 +278,16 @@ struct BotNativePairingView: View {
             do {
                 let credential = try await BotNativePairing.redeem(invitation, label: UIDevice.current.model + " · 渥屋助理", http: http)
                 do {
-                    let id = try workspace.installNative(record, credential: credential)
+                    let verified = try await BotNativeVerification.connection(origin: invitation.origin, credential: credential, http: http)
+                    guard visible else { throw CancellationError() }
+                    let id: UUID
+                    do { id = try workspace.installNative(record, verified: verified) }
+                    catch { throw BotNativeError.storage }
                     clear(); scanning = false; requesting = false; pairedID = id
                 } catch {
                     _ = try? await http.request(origin: invitation.origin, path: "/api/auth/logout", method: "POST",
                                                 body: Data("{}".utf8), token: credential.token)
-                    throw BotNativeError.storage
+                    throw error
                 }
             } catch {
                 requesting = false

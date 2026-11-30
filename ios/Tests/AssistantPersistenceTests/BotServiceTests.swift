@@ -2,6 +2,45 @@ import XCTest
 @testable import AssistantPersistence
 
 final class BotServiceTests: XCTestCase {
+    func testLegacyServiceRecordsStayStoredButDoNotBecomeSelectable() throws {
+        var original = try BotServiceRecord(name: "Existing named service", address: "https://example.com")
+        original.nativePairing = true
+        var object = try XCTUnwrap(try JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+        object.removeValue(forKey: "nativeVerified")
+        let restored = try JSONDecoder().decode(BotServiceRecord.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(restored.name, original.name)
+        XCTAssertEqual(restored.profileID, original.profileID)
+        XCTAssertTrue(restored.enabled)
+        XCTAssertFalse(restored.isSelectable)
+        var registry = BotServiceRegistry(); try registry.add(restored)
+        XCTAssertEqual(try JSONDecoder().decode(BotServiceRegistry.self, from: JSONEncoder().encode(registry)), registry)
+        XCTAssertEqual(registry.services.count, 1)
+    }
+
+    func testVerificationSurvivesDisableAndReloadButNotIdentityRetirement() throws {
+        var service = try BotServiceRecord(name: "Verified service", address: "https://example.com")
+        service.nativePairing = true; service.nativeVerified = true
+        var registry = BotServiceRegistry(); try registry.add(service)
+        try registry.setEnabled(service.id, false)
+        registry = try JSONDecoder().decode(BotServiceRegistry.self, from: JSONEncoder().encode(registry))
+        XCTAssertTrue(registry.services[0].isSelectable)
+        XCTAssertFalse(registry.services[0].enabled)
+        try registry.setEnabled(service.id, true)
+        XCTAssertTrue(registry.services[0].isSelectable)
+        _ = try registry.retire(service.id, remove: false)
+        XCTAssertFalse(registry.services[0].isSelectable)
+        XCTAssertEqual(registry.services[0].name, service.name)
+        XCTAssertEqual(registry.services.count, 1)
+    }
+
+    func testBrowsingRecordCannotClaimNativeVerification() throws {
+        var service = try BotServiceRecord(name: "Browsing only", address: "https://example.com")
+        XCTAssertFalse(service.isSelectable)
+        service.nativeVerified = true
+        XCTAssertFalse(service.isSelectable)
+        XCTAssertThrowsError(try service.validate())
+    }
+
     func testPairingRequiresSameHTTPSOriginAndExactFragmentShape() throws {
         let origin = try BotServiceOrigin("https://example.com")
         XCTAssertEqual(try BotPairingLink.validate("https://example.com/pair#code=abcdef_123", for: origin).host, "example.com")

@@ -60,12 +60,9 @@ private enum NativeChatError {
     func start() async {
         do {
             let saved = try workspace.nativeCredential(service)
-            let result = try object(await http.request(origin: service.policy, path: "/api/auth/session", token: saved.token))
-            guard result["kind"] as? String == "session", result["via"] as? String == "bearer",
-                  (result["id"] as? String)?.lowercased() == saved.sessionID.lowercased(),
-                  let scopes = result["scopes"] as? [String], scopes.contains("client"),
-                  let environmentID = result["environmentId"] as? String else { throw BotNativeError.rejected }
-            credential = try workspace.bindNativeEnvironment(service, credential: saved, environmentID: environmentID)
+            let checked = try await BotNativeVerification.session(origin: service.policy, credential: saved, http: http)
+            guard let environmentID = checked.environmentID else { throw BotNativeError.rejected }
+            credential = try workspace.bindNativeEnvironment(service, credential: checked, environmentID: environmentID)
             try await refresh()
             error = nil
         } catch { self.error = .connection }
@@ -73,7 +70,7 @@ private enum NativeChatError {
 
     func refresh() async throws {
         guard let credential else { throw BotNativeError.storage }
-        let result = try object(await http.request(origin: service.policy, path: "/api/bots?messages=1", token: credential.token))
+        let result = try object(await http.request(origin: service.policy, path: BotNativeVerification.botListPath, token: credential.token))
         guard let rows = result["bots"] as? [[String: Any]] else { throw BotNativeError.invalidResponse }
         let next = rows.compactMap { row -> NativeBot? in
             guard let id = row["id"] as? String, let thread = row["threadId"] as? String,
