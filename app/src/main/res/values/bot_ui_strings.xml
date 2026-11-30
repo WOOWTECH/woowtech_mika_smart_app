@@ -80,4 +80,9 @@
     <string name="bot_ui_panel_try">Try asking</string>
     <string name="bot_ui_panel_this_chat">This conversation</string>
     <string name="bot_ui_panel_computer_note">This assistant runs right here on this phone, not on a computer. It uses the website sign-ins and MCP servers below.</string>
+    <string name="bot_ui_message_to">Message %1$s</string>
+    <string name="bot_ui_attach_files">Photos and files</string>
+    <string name="bot_ui_show_full">Show full message</string>
+    <string name="bot_ui_show_less">Show less</string>
+    <string name="bot_ui_rename">Rename</string>
 </resources>

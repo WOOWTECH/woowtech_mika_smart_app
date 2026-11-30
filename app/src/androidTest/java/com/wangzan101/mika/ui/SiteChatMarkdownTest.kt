@@ -2,8 +2,9 @@ package com.wangzan101.mika.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -18,17 +19,23 @@ import com.wangzan101.mika.ui.theme.MikaType
 import androidx.compose.runtime.CompositionLocalProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SiteChatMarkdownTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule(order = Int.MAX_VALUE) val closeActivity = com.wangzan101.mika.CloseComposeActivity(compose)
 
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val markdown = "# Heading\n\n- item\n\n```kotlin\nval x = 1\n```"
+
+    @Before fun waitForWindowFocus() {
+        // Android restricts clipboard reads to the focused app; boot completion alone does not guarantee focus on API 36.
+        compose.waitUntil(15_000) { compose.activity.hasWindowFocus() }
+    }
 
     @Test fun siteCodeCopiesAndMessageStillOpensItsActions() {
         var target: MessageTarget? = null
