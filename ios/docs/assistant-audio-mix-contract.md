@@ -1,6 +1,6 @@
 # Assistant audio mixing: authorization and delivery contract
 
-Status: design only, audited against `c38dff01a0da28061a3d2196b4753dd4657274ba`. No assistant mixing tool is offered by this change.
+Status: no assistant mixing tool is offered. Audited against `26e78672`; the existing single-use authorization actor now also has a narrowly scoped, testable synchronous handoff primitive. The feature remains blocked on host integration described below.
 
 ## Existing boundaries
 
@@ -23,3 +23,44 @@ Status: design only, audited against `c38dff01a0da28061a3d2196b4753dd4657274ba`.
 - Add a dedicated audio selection/import path that accepts supported audio without weakening the existing text/image attachment checks, plus a host-owned source/grant registry and the explicit request-bound user action. Define and enforce revocation and source leases for both selected recordings and the speech screen's temporary output. No such bridge currently exists.
 - Connect the bounded worker to request cancellation and stale-result checks; add bounded, protected, atomic file adoption to the created-file store and CAF presentation. The current detached `file_create` task and its `Data`-based store interface are not a complete cancellation or streaming handoff for this operation.
 - Add focused tests for valid and reused grants, cross-conversation/request and forged handles, deletion/replacement/revocation during processing, provider denial and cancellation, exact 120 seconds and oversize input, quota/disk failure, partial cleanup, stale completions, and result/share lifetimes. Validate real picker, playback and share behavior separately on supported iOS versions before release.
+
+## Implemented authorization handoff primitive
+
+`AudioMixAuthorization.commit` checks a claimed, unexpired, unrevoked lease,
+context and caller-supplied source version, checks whether its calling task is
+already cancelled, consumes the grant, and invokes a short synchronous host
+handoff without suspending the authorization actor. A successful or throwing
+handoff cannot be retried with the same lease. A revoke already handled by this
+actor prevents the handoff. A revoke enqueued after a handoff begins cannot
+retroactively undo it. Tests cover matching and cross-request/version cases,
+expiry, revocation, cancellation already observed at the check, failing
+handoffs, and simultaneous attempts.
+
+This primitive is **not** a completed request/attachment/output transaction.
+The caller must keep the source lease alive until processing has stopped and
+serialize source removal, request cancellation and conversation switches with
+revocation before handoff. In particular, a caller-supplied version can become
+stale if the host allows concurrent source changes, and cancellation alone may
+race after `Task.checkCancellation()`. A synchronous closure must publish only
+when those host invariants hold and must undo its own partial changes on error;
+it cannot wait for async work or move an unbounded file. The actor cannot
+validate an external store, stop the mixer, coordinate a file provider, protect
+a staged output, enforce quotas, or roll back closure side effects. Do not use
+this method as permission to expose files, audio bytes, paths, or handles to a
+model. No existing tool, picker, playback, or created-file card selects it.
+
+The authorization tests can be typechecked without an iOS build; the small
+`Tests/AudioMixAuthorizationStandalone/AudioMixCommitChecks.swift` executable
+also exercises the actor with no audio files or devices. This is not an iOS
+app, mixer, provider, picker, sharing or end-to-end validation.
+
+From the repository root, a lightweight local check is:
+
+```sh
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/audio-mix-check.XXXXXX")"
+swiftc -swift-version 5 -parse-as-library \
+  ios/Sources/AssistantDocuments/AudioMixAuthorization.swift \
+  ios/Tests/AudioMixAuthorizationStandalone/AudioMixCommitChecks.swift \
+  -o "$scratch/AudioMixCommitChecks"
+"$scratch/AudioMixCommitChecks"
+```

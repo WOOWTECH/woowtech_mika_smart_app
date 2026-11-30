@@ -113,6 +113,25 @@ public actor AudioMixAuthorization<Source: Sendable> {
         return id == lease.id && !revoked
     }
 
+    /// Atomically check and consume a lease before a short, synchronous host
+    /// handoff. Revocations already processed by this actor cannot interleave
+    /// between the check and handoff. A failed handoff also consumes the grant.
+    ///
+    /// The host must serialize request/source changes with revocation before
+    /// calling this method and supply a current source version. The closure
+    /// must perform a bounded synchronous handoff and roll back its own partial
+    /// effects if it throws. Do not mix, await, or perform an unbounded file
+    /// copy inside it. Task cancellation alone cannot make an external store or
+    /// other actor atomic with this transaction.
+    public func commit<Result: Sendable>(_ lease: Lease, context: Context,
+                                         currentVersion: SourceVersion,
+                                         handoff: @Sendable () throws -> Result) throws -> Result {
+        guard isValid(lease, context: context, currentVersion: currentVersion) else { throw Failure.unavailable }
+        try Task.checkCancellation()
+        entries.removeValue(forKey: lease.handle)
+        return try handoff()
+    }
+
     /// Invalidate a specific grant without touching an unrelated request.
     public func revoke(_ handle: Handle, context: Context) {
         guard let entry = entries[handle], entry.context == context else { return }

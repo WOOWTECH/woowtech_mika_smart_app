@@ -173,4 +173,95 @@ final class AudioMixAuthorizationTests: XCTestCase {
         }
         XCTAssertEqual(wins, 1)
     }
+
+    func testCommitConsumesLeaseAndRejectsRepeatedHandoff() async throws {
+        let registry = Registry(), ctx = context(), source = version()
+        let handle = try await registry.issue(source: "source", version: source, context: ctx)
+        let lease = try await registry.claim(handle, context: ctx, currentVersion: source)
+        let result = try await registry.commit(lease, context: ctx, currentVersion: source) { "adopted" }
+        XCTAssertEqual(result, "adopted")
+        do {
+            _ = try await registry.commit(lease, context: ctx, currentVersion: source) { "second" }
+            XCTFail("a consumed lease must not publish again")
+        } catch { XCTAssertEqual(error as? Registry.Failure, .unavailable) }
+        let stillValid = await registry.isValid(lease, context: ctx, currentVersion: source)
+        XCTAssertFalse(stillValid)
+    }
+
+    func testCommitRejectsRevocationExpiryAndWrongContextOrVersion() async throws {
+        let clock = Clock(), registry = Registry(clock: { clock.read() }), ctx = context(), source = version()
+        let handle = try await registry.issue(source: "source", version: source, context: ctx, lifetime: 10)
+        let lease = try await registry.claim(handle, context: ctx, currentVersion: source)
+        let other = Registry.Context(conversation: ctx.conversation, request: UUID())
+        let replacement = Registry.SourceVersion(id: source.id, revision: UUID())
+        for (attemptContext, attemptVersion) in [(other, source), (ctx, replacement)] {
+            do {
+                _ = try await registry.commit(lease, context: attemptContext, currentVersion: attemptVersion) { "unsafe" }
+                XCTFail("a mismatched lease must not publish")
+            } catch { XCTAssertEqual(error as? Registry.Failure, .unavailable) }
+        }
+        clock.advance(10)
+        do {
+            _ = try await registry.commit(lease, context: ctx, currentVersion: source) { "expired" }
+            XCTFail("an expired lease must not publish")
+        } catch { XCTAssertEqual(error as? Registry.Failure, .unavailable) }
+        await registry.finish(lease, context: ctx)
+
+        let next = try await registry.issue(source: "next", version: source, context: ctx)
+        let nextLease = try await registry.claim(next, context: ctx, currentVersion: source)
+        await registry.revoke(context: ctx)
+        do {
+            _ = try await registry.commit(nextLease, context: ctx, currentVersion: source) { "revoked" }
+            XCTFail("a revoked lease must not publish")
+        } catch { XCTAssertEqual(error as? Registry.Failure, .unavailable) }
+        await registry.finish(nextLease, context: ctx)
+    }
+
+    func testFailedHandoffConsumesGrant() async throws {
+        enum HandoffFailure: Error { case failed }
+        let registry = Registry(), ctx = context(), source = version()
+        let handle = try await registry.issue(source: "source", version: source, context: ctx)
+        let lease = try await registry.claim(handle, context: ctx, currentVersion: source)
+        do {
+            let _: String = try await registry.commit(lease, context: ctx, currentVersion: source) { throw HandoffFailure.failed }
+            XCTFail("handoff error must propagate")
+        } catch HandoffFailure.failed {} catch { XCTFail("unexpected error: \(error)") }
+        let stillValid = await registry.isValid(lease, context: ctx, currentVersion: source)
+        XCTAssertFalse(stillValid)
+    }
+
+    func testConcurrentCommitHasOneWinner() async throws {
+        let registry = Registry(), ctx = context(), source = version()
+        let handle = try await registry.issue(source: "source", version: source, context: ctx)
+        let lease = try await registry.claim(handle, context: ctx, currentVersion: source)
+        let wins = await withTaskGroup(of: Bool.self, returning: Int.self) { group in
+            for _ in 0..<32 {
+                group.addTask { (try? await registry.commit(lease, context: ctx, currentVersion: source) { true }) == true }
+            }
+            var count = 0
+            for await won in group { if won { count += 1 } }
+            return count
+        }
+        XCTAssertEqual(wins, 1)
+    }
+
+    func testCancelledTaskDoesNotHandoffAndRetainsLeaseUntilFinished() async throws {
+        let registry = Registry(capacity: 1), ctx = context(), source = version()
+        let handle = try await registry.issue(source: "source", version: source, context: ctx)
+        let lease = try await registry.claim(handle, context: ctx, currentVersion: source)
+        let cancelled = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                _ = try await registry.commit(lease, context: ctx, currentVersion: source) { "unsafe" }
+                return false
+            } catch is CancellationError { return true } catch { return false }
+        }.value
+        XCTAssertTrue(cancelled)
+        do {
+            _ = try await registry.issue(source: "new", version: source, context: ctx)
+            XCTFail("a cancelled worker must retain the lease until it stops")
+        } catch { XCTAssertEqual(error as? Registry.Failure, .capacity) }
+        await registry.finish(lease, context: ctx)
+        _ = try await registry.issue(source: "new", version: source, context: ctx)
+    }
 }
