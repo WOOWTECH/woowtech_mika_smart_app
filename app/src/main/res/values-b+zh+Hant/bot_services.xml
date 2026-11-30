@@ -54,4 +54,14 @@
     <string name="bot_services_pair_confirm">連線至此服務？</string>
     <string name="bot_services_qr_invalid">此 QR 不是目前服務的有效配對連結。</string>
     <string name="bot_services_qr_failed">無法掃描，請確認 Google Play 服務可用後重試。</string>
+    <string name="bot_native_title">在這支手機連接 woowtechbot</string>
+    <string name="bot_native_manual">或手動輸入伺服器與配對碼</string>
+    <string name="bot_native_code">配對碼</string>
+    <string name="bot_native_continue">繼續</string>
+    <string name="bot_native_invalid">請檢查 HTTPS 伺服器網址與配對碼，或掃描支援的 QR。</string>
+    <string name="bot_native_expired">配對碼無效、已過期或已使用，請在伺服器重新產生。</string>
+    <string name="bot_native_failed">無法連接，請檢查網路再試；如果配對碼已使用，請重新產生。</string>
+    <string name="bot_native_back">返回服務列表</string>
+    <string name="bot_native_message">訊息</string>
+    <string name="bot_native_send">傳送</string>
 </resources>

@@ -290,7 +290,7 @@ class BotServiceActivity : ComponentActivity() {
                 Text(service.origin, Modifier.padding(horizontal = 8.dp), color = c.ink2, fontSize = 13.sp, lineHeight = 18.sp)
                 BotUiCard {
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_scan_qr), icon = MikaIcons.Camera,
-                        enabled = service.enabled && !scanning, onClick = { managing = false; scanPairing(service) })
+                        enabled = service.enabled && !scanning, onClick = { managing = false; startActivity(BotNativeActivity.intent(this)) })
                     BotUiCardDivider()
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_reload), icon = MikaIcons.Refresh, onClick = { managing = false; retry() })
                     BotUiCardDivider()

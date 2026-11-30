@@ -54,4 +54,14 @@
     <string name="bot_services_pair_confirm">Connect to this service?</string>
     <string name="bot_services_qr_invalid">This QR is not a valid pairing link for this service.</string>
     <string name="bot_services_qr_failed">Unable to scan. Check Google Play services and try again.</string>
+    <string name="bot_native_title">Connect woowtechbot on this phone</string>
+    <string name="bot_native_manual">Or enter a server and pairing code</string>
+    <string name="bot_native_code">Pairing code</string>
+    <string name="bot_native_continue">Continue</string>
+    <string name="bot_native_invalid">Check the HTTPS server address and pairing code or scan a supported QR.</string>
+    <string name="bot_native_expired">This code is invalid, expired, or already used. Make a new code on the server.</string>
+    <string name="bot_native_failed">Could not connect. Check the network and try again. If the code was used, make a new one.</string>
+    <string name="bot_native_back">Back to services</string>
+    <string name="bot_native_message">Message</string>
+    <string name="bot_native_send">Send</string>
 </resources>
