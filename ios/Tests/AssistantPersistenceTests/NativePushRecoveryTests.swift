@@ -14,6 +14,29 @@ private final class PushLedgerFixture: NativePushLedgerStorage {
 }
 
 final class NativePushRecoveryTests: XCTestCase {
+    func testOversizedLedgerFailsClosedAndOversizedWritePreservesCleanupMarker() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let profile = UUID(), storage = NativePushFileLedger(directory: directory)
+        XCTAssertNil(try storage.read(profileID: profile))
+        var state = try NativePushRecovery(profileID: profile, storage: storage)
+        try state.setOptedIn(true)
+        state.setAuthorization(.allowed)
+        state.setTokenRevision(UUID())
+        _ = try XCTUnwrap(state.beginNextOperation())
+        let saved = try XCTUnwrap(storage.read(profileID: profile))
+        XCTAssertThrowsError(try storage.write(Data(repeating: 0x20, count: 4097), profileID: profile))
+        XCTAssertEqual(try storage.read(profileID: profile), saved)
+        XCTAssertTrue(try NativePushRecovery(profileID: profile, storage: storage).lifecycle.mayExistOnServer)
+
+        // A valid prefix must not make an oversized on-disk record acceptable.
+        let path = directory.appendingPathComponent(profile.uuidString.lowercased() + ".json")
+        let oversized = saved + Data(repeating: 0x20, count: 4097 - saved.count)
+        try oversized.write(to: path)
+        XCTAssertThrowsError(try NativePushRecovery(profileID: profile, storage: storage))
+        XCTAssertEqual(try Data(contentsOf: path), oversized, "Failure must not delete evidence or clear the marker")
+    }
+
     func testFileLedgerRestoresOnlyConsentAndPossibleCleanup() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }

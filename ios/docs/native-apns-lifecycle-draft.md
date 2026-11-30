@@ -76,6 +76,20 @@ network adapter may rely on it as a proven write-ahead log until durable storage
 crash and disk-full behavior are verified on supported iOS versions. No current
 App code creates this store or consumes its intents.
 
+The file implementation bounds reads before decoding: it accepts at most
+4096 bytes and probes only one additional byte to reject an oversized file.
+An oversized write fails before replacing the existing record. This protects
+the disconnected recovery model from loading an unbounded damaged ledger; it
+does not establish durable consent, relay revocation, or a live push path.
+
+At PR #85 base `91b1070262ec0495918696a4875dfb79a3a1eba4`, a source-only
+recheck found the same HA rc.28 source lock and Android cookie-only gate. The
+upstream DELETE route calls `remove` and returns the resulting local device
+state; `remove` persists local deletion before asking the relay and does not
+turn an unsuccessful relay result into a failed DELETE. A successful or absent
+local-device response therefore remains insufficient proof of relay cleanup.
+This recheck did not contact a running HA service or change its configuration.
+
 ## Required integration contract (proposal, not implemented)
 
 Before enabling this model, agree on identity-scoped authenticated discovery,

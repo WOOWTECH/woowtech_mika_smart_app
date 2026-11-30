@@ -1,5 +1,7 @@
 import Foundation
 
+private let nativePushLedgerMaximumBytes = 4096
+
 /// Secret-free storage scoped to one immutable service profile. Implementations must replace each record atomically.
 public protocol NativePushLedgerStorage {
     func read(profileID: UUID) throws -> Data?
@@ -17,13 +19,26 @@ public struct NativePushFileLedger: NativePushLedgerStorage {
     }
 
     public func read(profileID: UUID) throws -> Data? {
-        do { return try Data(contentsOf: url(profileID)) }
+        do {
+            let file = try FileHandle(forReadingFrom: url(profileID))
+            defer { try? file.close() }
+            var result = Data()
+            // Read at most one byte past the limit, including when a read
+            // returns short. Never load an arbitrarily large damaged ledger.
+            while result.count <= nativePushLedgerMaximumBytes {
+                let remaining = nativePushLedgerMaximumBytes + 1 - result.count
+                guard let chunk = try file.read(upToCount: remaining), !chunk.isEmpty else { return result }
+                result.append(chunk)
+            }
+            throw NativePushRecoveryError.invalidLedger
+        }
         catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return nil
         }
     }
 
     public func write(_ data: Data, profileID: UUID) throws {
+        guard data.count <= nativePushLedgerMaximumBytes else { throw NativePushRecoveryError.invalidLedger }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: url(profileID), options: .atomic)
     }
@@ -49,7 +64,7 @@ public struct NativePushRecovery {
         self.profileID = profileID
         self.storage = storage
         if let data = try storage.read(profileID: profileID) {
-            guard data.count <= 4096,
+            guard data.count <= nativePushLedgerMaximumBytes,
                   let record = try? JSONDecoder().decode(Record.self, from: data),
                   record.version == 1, record.profileID == profileID else { throw NativePushRecoveryError.invalidLedger }
             var restored = NativePushLifecycle(mayExistOnServer: record.mayExistOnServer)
