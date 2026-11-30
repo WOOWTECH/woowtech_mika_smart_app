@@ -290,7 +290,8 @@ final class MemoryToolUITests: XCTestCase {
                 && keyboard.keys.matching(NSPredicate(format: "label IN %@", ["a", "A"])).firstMatch.exists
         }
         if latin() { return }
-        let globe = app.buttons["Next keyboard"].firstMatch
+        // iOS localizes the globe independently of the app's language.
+        let globe = app.buttons.matching(NSPredicate(format: "label IN %@", ["Next keyboard", "下一個鍵盤"])).firstMatch
         ready(globe); globe.press(forDuration: 1)
         let english = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "English (US)")).firstMatch
         ready(english); english.tap()
