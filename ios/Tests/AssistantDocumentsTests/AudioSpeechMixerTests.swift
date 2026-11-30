@@ -48,6 +48,41 @@ final class AudioSpeechMixerTests: XCTestCase {
         }
     }
 
+    func testTwoMinuteRecordingIsAcceptedWithBoundedOutput() throws {
+        try fixture { source, destination in
+            try input(source, seconds: 120, rate: 8_000, channels: 1)
+            let bytes = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize!
+            XCTAssertLessThanOrEqual(bytes, AudioSpeechMixer.maximumInputBytes)
+            // Also exercises coordinated reads without requiring a provider account.
+            let coordinator = NSFileCoordinator(filePresenter: nil)
+            try AudioSpeechMixer.mix(source: source, destination: destination, coordinator: coordinator)
+            let output = try AVAudioFile(forReading: destination)
+            XCTAssertGreaterThanOrEqual(output.length, 120 * 32_000 - 3)
+            XCTAssertLessThanOrEqual(output.length, 120 * 32_000)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        }
+    }
+
+    func testTwoMinuteAccentsOccurEveryTwentySeconds() {
+        let rate = AVAudioFramePosition(AudioSpeechMixer.sampleRate)
+        for second in [0, 20, 40, 60, 80, 100] {
+            let onset = AVAudioFramePosition(second) * rate
+            XCTAssertGreaterThan(AudioSpeechDucker.accent(at: onset + 80), 0.1)
+            XCTAssertLessThan(abs(AudioSpeechDucker.accent(at: onset + 10 * rate + 80)), 0.0001)
+        }
+        func energy(at second: Int) -> Double {
+            var duck = AudioSpeechDucker(bpm: 100, totalFrames: 120 * rate)
+            return (0..<2_560).reduce(0.0) { sum, offset in
+                let frame = AVAudioFramePosition(second) * rate + AVAudioFramePosition(offset)
+                let value = Double(duck.next(voice: 0, frame: frame))
+                return sum + value * value
+            }
+        }
+        for second in [20, 40, 60, 80, 100] {
+            XCTAssertGreaterThan(energy(at: second), energy(at: second + 3) * 1.5)
+        }
+    }
+
     func testDuckingRespondsToVoiceAndRecoversAfterSilence() {
         var duck = AudioSpeechDucker(bpm: 100)
         for frame in 0..<32_000 { _ = duck.next(voice: 0.5, frame: AVAudioFramePosition(frame)) }
@@ -64,9 +99,12 @@ final class AudioSpeechMixerTests: XCTestCase {
             var checks = 0
             XCTAssertThrowsError(try AudioSpeechMixer.mix(source: source, destination: destination, checkCancellation: {
                 checks += 1
-                if checks >= 3 { throw Cancel.requested }
+                if checks >= 5 {
+                    XCTAssertTrue(FileManager.default.fileExists(atPath: destination.path))
+                    throw Cancel.requested
+                }
             }))
-            XCTAssertGreaterThanOrEqual(checks, 3)
+            XCTAssertGreaterThanOrEqual(checks, 5)
             XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
             try FileManager.default.removeItem(at: source)
             try input(source, amplitude: 0)
@@ -75,15 +113,51 @@ final class AudioSpeechMixerTests: XCTestCase {
         }
     }
 
+    func testCancellationDuringCoordinatedReadRemovesPartialOutput() throws {
+        enum Cancel: Error { case requested }
+        try fixture { source, destination in
+            try input(source)
+            let coordinator = NSFileCoordinator(filePresenter: nil)
+            var checks = 0
+            XCTAssertThrowsError(try AudioSpeechMixer.mix(source: source, destination: destination,
+                                                           coordinator: coordinator, checkCancellation: {
+                checks += 1
+                if checks >= 5 {
+                    XCTAssertTrue(FileManager.default.fileExists(atPath: destination.path))
+                    throw Cancel.requested
+                }
+            }))
+            XCTAssertGreaterThanOrEqual(checks, 5)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        }
+    }
+
     func testRejectsTooLongAndDoesNotOverwriteDestination() throws {
         try fixture { source, destination in
-            try input(source, seconds: 91, rate: 8_000, channels: 1)
+            try input(source, seconds: 121, rate: 8_000, channels: 1)
             XCTAssertThrowsError(try AudioSpeechMixer.mix(source: source, destination: destination))
             XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
             let existing = Data("do not overwrite".utf8)
             try existing.write(to: destination)
             XCTAssertThrowsError(try AudioSpeechMixer.mix(source: source, destination: destination))
             XCTAssertEqual(try Data(contentsOf: destination), existing)
+        }
+    }
+
+    func testOversizeInputIsRejectedBeforeAudioDecoding() throws {
+        try fixture { source, destination in
+            XCTAssertTrue(FileManager.default.createFile(atPath: source.path, contents: nil))
+            let handle = try FileHandle(forWritingTo: source)
+            try handle.truncate(atOffset: UInt64(AudioSpeechMixer.maximumInputBytes + 1))
+            try handle.close()
+            XCTAssertThrowsError(try AudioSpeechMixer.mix(source: source, destination: destination)) { error in
+                guard let failure = error as? AudioSpeechMixer.Failure,
+                      case .invalidInput = failure else {
+                    return XCTFail("Expected input-size rejection, got \(error)")
+                }
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
         }
     }
 

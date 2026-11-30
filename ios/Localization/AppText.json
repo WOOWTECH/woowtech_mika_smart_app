@@ -13601,8 +13601,8 @@
       "key": "audio.mix.hint",
       "parameters": [],
       "translations": {
-        "zh-Hant": "可選擇錄音，或將目前朗讀加上固定節奏（100 BPM）。處理在裝置上進行；雲端檔案可能需先下載。人聲較大時伴奏會自動降低，雜音也可能觸發。音檔須非靜音、最多 90 秒及 32 MB。",
-        "en": "Mix a recording or current speech with a fixed 100 BPM pulse on this device. Cloud files may need downloading first. The pulse becomes quieter during louder speech; noise can also trigger it. Audio must be non-silent, at most 90 seconds and 32 MB."
+        "zh-Hant": "可選擇錄音，或將目前朗讀加上固定節奏（100 BPM、每 20 秒重拍）。兩分鐘音檔會在 0、20、40、60、80、100 秒出現重拍。處理在裝置上進行；雲端檔案可能需先下載。人聲較大時伴奏會自動降低，雜音也可能觸發。音檔須非靜音、最多 120 秒及 32 MiB。",
+        "en": "Mix a recording or current speech with a fixed 100 BPM pulse and an accent every 20 seconds. A two-minute file has accents at 0, 20, 40, 60, 80 and 100 seconds. Processing is on this device; cloud files may need downloading first. Louder speech or noise lowers the pulse. Audio must be non-silent, at most 120 seconds and 32 MiB."
       }
     },
     {
@@ -13646,8 +13646,8 @@
       "key": "audio.mix.failed",
       "parameters": [],
       "translations": {
-        "zh-Hant": "無法混合音訊。請確認檔案已下載至裝置、格式可讀、非靜音，且不超過 90 秒及 32 MB。",
-        "en": "Could not mix the audio. Check that the file is downloaded, readable, non-silent, at most 90 seconds and 32 MB."
+        "zh-Hant": "無法混合音訊。請確認檔案已下載至裝置、允許存取、格式可讀、非靜音，且不超過 120 秒及 32 MiB。",
+        "en": "Could not mix the audio. Check that the file is downloaded, accessible, readable, non-silent, at most 120 seconds and 32 MiB."
       }
     },
     {
