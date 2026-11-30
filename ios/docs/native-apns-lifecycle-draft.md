@@ -1,9 +1,11 @@
 # Native APNs lifecycle: model and draft integration
 
-Status: **draft, disconnected**. `NativePushLifecycle` is a per-service, in-memory
-state model. It requests no permission, stores no token, sends no request and is
-not wired into the app. A confirmation means only the future adapter's validated
-acknowledgement, never delivery. It must not be presented as working push.
+Status: **draft, disconnected and not registered**. `NativePushLifecycle` is a per-service
+state model; `NativePushRecovery` adds a secret-free file ledger and restores
+consent and possible cleanup after a process restart. Neither requests permission,
+stores a token, sends a request or is wired into the app. A confirmation means
+only the future adapter's validated acknowledgement, never delivery. It must
+not be presented as working push.
 
 ## Evidence checked 2026-11-30
 
@@ -28,6 +30,52 @@ acknowledgement, never delivery. It must not be presented as working push.
   separate `woowtechbot-ios-push-contract.md` describes a proposed cookie-based
   FCM-to-APNs route, not this native API and not verified deployment support.
 
+### Bearer and app variants
+
+At the pinned upstream revision, [`request-auth.ts`](https://github.com/milind-soni/OpenMausBot/blob/b832de78c43c8d76e92d6f50fb1a8d33be364480/server/request-auth.ts) authenticates an `omb_sess_` bearer for non-cookie-only sessions and
+permits the client scope on `/api/push/device`; the route derives the key from
+the session. The [route tests](https://github.com/milind-soni/OpenMausBot/blob/b832de78c43c8d76e92d6f50fb1a8d33be364480/server/routes/phone-push.test.ts) exercise a synthetic bearer session. This is source/fixture evidence,
+not an authenticated test of the deployed HA instance. The HA Android route
+instead requires `via: cookie`, origin proof and a session header.
+
+At PR #85 commit `2722dd7e`, the Store app (`io.woowtech.assistant`) and Bot
+app (`io.woowtech.assistant.bot`) both compile the Bot code and share the same
+notification delegate. Store Debug and Release disable `WoowFeatureBotPush`
+and configure no Firebase app ID; Bot enables that flag and declares its own
+Firebase app ID. Both project entitlements currently say development APNs;
+release signing and the actual installed app's topic/environment remain to be
+verified. The existing delegate passes the APNs callback to the Firebase-based
+controller, which excludes native services. A native raw APNs adapter would need
+coordinated token ownership with that controller; switching it on now would be
+unsafe. Apporo's non-`WOOWTECHBOT` path is referenced by the source, but its
+separate app configuration and entitlement were not verified in this audit.
+
+The native retirement path currently attempts logout and then cleans the retired
+profile's Keychain entry; it does not retain a credential for a pending native
+push revoke. A future integration must resolve that ordering and offline recovery
+before it registers anything. The upstream implementation also moves a token
+between keys within one server, so multiple pairings to the same server require
+explicit ownership and isolation tests.
+
+### Recovery component boundary
+
+The ledger is keyed by a caller-supplied immutable profile UUID and contains only
+the UUID, version, explicit opt-in and conservative cleanup marker. Missing
+records start opted out; corrupt, unknown-version and wrong-profile records fail
+closed. Restore never restores OS authorization, token revision, in-flight work
+or a registration confirmation. The wrapper writes the marker before returning
+a registration intent and retains in-flight cleanup if a later write fails.
+Opt-out invalidates in-memory eligibility immediately even when persistence
+fails; the caller must report and retry the failed write, since a restart can
+otherwise recover the old preference.
+
+`NativePushFileLedger` requires a dedicated app-private directory and serialized,
+single-owner access. Atomic file replacement prevents partial records, but no
+power-loss durability guarantee or interprocess coordination is claimed. No
+network adapter may rely on it as a proven write-ahead log until durable storage,
+crash and disk-full behavior are verified on supported iOS versions. No current
+App code creates this store or consumes its intents.
+
 ## Required integration contract (proposal, not implemented)
 
 Before enabling this model, agree on identity-scoped authenticated discovery,
@@ -39,7 +87,7 @@ Use a dedicated per-service instance so sign-out, re-pairing and service removal
 cannot operate on another identity. Do not turn consent on implicitly or request
 system authorization until the person explicitly opts in.
 
-The owner must serialize model access and persist its secret-free
+The eventual owner must serialize model access and durably persist its secret-free
 `mayExistOnServer` marker *before* sending registration. After restart restore
 that marker for the same identity; retain the ability to authenticate cleanup
 before deleting credentials. If cleanup cannot be authenticated or the network is
