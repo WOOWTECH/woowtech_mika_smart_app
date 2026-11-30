@@ -64,7 +64,7 @@ class BotNativeActivity : ComponentActivity() {
         val store = remember { BotNativeStore(this) }
         val initial = remember { runCatching { store.all() } }
         var entries by remember { mutableStateOf(initial.getOrDefault(emptyList())) }
-        var selected by remember { mutableStateOf<BotNativeConnection?>(null) }
+        var selected by remember { mutableStateOf(initial.getOrDefault(emptyList()).firstOrNull { it.id == intent.getStringExtra(EXTRA_CONNECTION_ID) }) }
         var invite by remember { mutableStateOf<BotPairingInvite?>(null) }
         var address by remember { mutableStateOf("") }
         var code by remember { mutableStateOf("") }
@@ -272,5 +272,9 @@ class BotNativeActivity : ComponentActivity() {
         }
     }
 
-    companion object { fun intent(context: Context) = Intent(context, BotNativeActivity::class.java) }
+    companion object {
+        private const val EXTRA_CONNECTION_ID = "native_connection_id"
+        fun intent(context: Context, connectionId: String? = null) = Intent(context, BotNativeActivity::class.java)
+            .putExtra(EXTRA_CONNECTION_ID, connectionId)
+    }
 }
