@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bot_pair_title">Connect to computer</string>
+    <string name="bot_pair_success">Paired with woowtechbot</string>
+    <string name="bot_pair_connected">Connected</string>
+    <string name="bot_pair_open">Open conversation</string>
+    <string name="bot_pair_scan_hint">Scan the QR code shown in woowtechbot settings.</string>
+    <string name="bot_pair_link_label">Or paste a pairing link</string>
+    <string name="bot_pair_link_placeholder">Paste a pairing link</string>
+    <string name="bot_pair_link_continue">Continue with link</string>
+    <string name="bot_pair_code_hint">Enter the 12-character code from the server pairing page.</string>
+    <string name="bot_pair_camera_permission">Allow camera access to scan a QR code, or enter a code manually.</string>
+    <string name="bot_pair_torch_on">Turn on flashlight</string>
+    <string name="bot_pair_torch_off">Turn off flashlight</string>
+</resources>

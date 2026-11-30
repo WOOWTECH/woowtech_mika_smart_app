@@ -59,7 +59,13 @@ class WoowtechManifestTest {
     /** A new permission in the woowtech build is a product decision: it needs a FORK.md row and a look at the Play policy. */
     @Test
     fun woowtechFlavorManifestAddsNoOtherPermission() {
-        assertEquals(setOf(USE_EXACT_ALARM, SCHEDULE_EXACT_ALARM), permissions("woowtech/AndroidManifest.xml").keys)
+        assertEquals(setOf(USE_EXACT_ALARM, SCHEDULE_EXACT_ALARM, CAMERA), permissions("woowtech/AndroidManifest.xml").keys)
+        assertEquals("", permissions("woowtech/AndroidManifest.xml")[CAMERA])
+        assertFalse("camera belongs to the woowtech flavor", CAMERA in permissions("main/AndroidManifest.xml"))
+        val features = manifest("woowtech/AndroidManifest.xml").getElementsByTagName("uses-feature")
+        val camera = (0 until features.length).map { features.item(it) as Element }
+            .single { it.getAttributeNS(androidNs, "name") == "android.hardware.camera" }
+        assertEquals("false", camera.getAttributeNS(androidNs, "required"))
         // The flavor manifest has a higher priority than src/main; the package comes from the module's namespace.
         assertFalse(manifest("woowtech/AndroidManifest.xml").hasAttribute("package"))
     }
@@ -115,5 +121,6 @@ class WoowtechManifestTest {
     private companion object {
         const val USE_EXACT_ALARM = "android.permission.USE_EXACT_ALARM"
         const val SCHEDULE_EXACT_ALARM = "android.permission.SCHEDULE_EXACT_ALARM"
+        const val CAMERA = "android.permission.CAMERA"
     }
 }
