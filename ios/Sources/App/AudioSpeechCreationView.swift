@@ -2,6 +2,7 @@
 import AssistantDocuments
 import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Local speech rendering is separate from speech recognition and needs no microphone.
 @MainActor
@@ -9,6 +10,8 @@ private final class AudioSpeechCreation: ObservableObject {
     @Published var text = ""
     @Published var language = "zh-TW"
     @Published private(set) var working = false
+    @Published private(set) var mixing = false
+    @Published private(set) var cancellingMix = false
     @Published private(set) var result: URL?
     @Published private(set) var error: AppText?
     private static let files = AudioSpeechTemporaryFiles(
@@ -21,6 +24,8 @@ private final class AudioSpeechCreation: ObservableObject {
     private var player: AVAudioPlayer?
     private var operation = UUID()
     private var timeout: Task<Void, Never>?
+    private var mixTask: Task<Void, Never>?
+    private var closeAfterMix = false
     static let limit = 300
 
     func render() {
@@ -85,6 +90,13 @@ private final class AudioSpeechCreation: ObservableObject {
 
     func stop(message: AppText? = nil) {
         operation = UUID()
+        if let mixTask {
+            mixTask.cancel()
+            cancellingMix = true
+            player?.stop(); player = nil
+            error = message
+            return
+        }
         timeout?.cancel(); timeout = nil
         synthesizer?.stopSpeaking(at: .immediate)
         writer?.cancel(); writer = nil; synthesizer = nil
@@ -97,9 +109,66 @@ private final class AudioSpeechCreation: ObservableObject {
     func cleanExpired() { Self.files.clean() }
 
     func close() {
+        if mixTask != nil { closeAfterMix = true; stop(); return }
         stop()
         if let result { Self.files.retire(result); self.result = nil }
     }
+
+    /// The selected source is read in chunks; do not retire a TTS source until
+    /// the worker has stopped using it, including after cancellation.
+    func mix(source: URL) {
+        guard !working else { return }
+        player?.stop(); player = nil
+        let output: URL
+        do { output = try Self.files.reserve() }
+        catch { self.error = .audioSpeechStorageUnavailable; return }
+        let id = UUID(); operation = id
+        working = true; mixing = true; cancellingMix = false; error = nil
+        mixTask = Task.detached(priority: .userInitiated) { [self] in
+            let outcome: Result<URL, Error>
+            do {
+                try AudioSpeechMixer.mix(source: source, destination: output)
+                try Task.checkCancellation()
+                outcome = .success(output)
+            } catch { outcome = .failure(error) }
+            await MainActor.run { self.finishMix(outcome, id: id, output: output) }
+        }
+    }
+
+    private func finishMix(_ outcome: Result<URL, Error>, id: UUID, output: URL) {
+        mixTask = nil; working = false; mixing = false; cancellingMix = false
+        if operation != id {
+            Self.files.retire(output)
+            if !closeAfterMix { error = .audioMixCancelled }
+        } else {
+            switch outcome {
+            case .success:
+                if let old = result {
+                    result = nil
+                    guard Self.files.retire(old) else {
+                        Self.files.retire(output)
+                        error = .audioSpeechCleanupFailed
+                        return
+                    }
+                }
+                result = output
+            case .failure:
+                Self.files.retire(output)
+                error = .audioMixFailed
+            }
+        }
+        if closeAfterMix {
+            if let result { Self.files.retire(result); self.result = nil }
+            closeAfterMix = false
+        }
+    }
+
+    func mixCurrent() {
+        guard let result else { return }
+        mix(source: result)
+    }
+
+    func importFailed() { error = .audioMixImportFailed }
 
     func beginShare() -> URL? {
         guard let result, shareURL == nil else { return nil }
@@ -130,6 +199,7 @@ struct AudioSpeechCreationView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.appLocalizer) private var localizer
     @State private var share: SpeechShareTarget?
+    @State private var importingAudio = false
     private struct SpeechShareTarget: Identifiable {
         let url: URL
         var id: URL { url }
@@ -151,21 +221,32 @@ struct AudioSpeechCreationView: View {
                 Text("\(speech.text.count) / 300")
                     .font(.caption).foregroundStyle(speech.text.count > 300 ? .red : .secondary)
                 if speech.working {
-                    ProgressView(localizer.text(.audioSpeechGenerating))
-                    Button(localizer.text(.audioSpeechCancel)) { speech.stop() }
+                    ProgressView(localizer.text(speech.cancellingMix ? .audioMixCancelling :
+                                                    (speech.mixing ? .audioMixWorking : .audioSpeechGenerating)))
+                    Button(localizer.text(.audioSpeechCancel)) { speech.stop() }.disabled(speech.cancellingMix)
                 } else {
                     Button(localizer.text(.audioSpeechGenerate)) { speech.render() }
                         .disabled(speech.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || speech.text.count > 300)
                 }
                 if let error = speech.error { Text(verbatim: localizer.text(error)).foregroundStyle(.red) }
             }
+            Section {
+                Text(verbatim: localizer.text(.audioMixHint)).font(.footnote)
+                Button(localizer.text(.audioMixImport)) { importingAudio = true }
+                    .disabled(speech.working)
+                if speech.result != nil {
+                    Button(localizer.text(.audioMixCurrent)) { speech.mixCurrent() }
+                        .disabled(speech.working)
+                }
+            }
             if speech.result != nil {
                 Section {
-                    Button(localizer.text(.audioSpeechPlay)) { speech.play() }
-                    Button(localizer.text(.audioSpeechStop)) { speech.stop() }
+                    Button(localizer.text(.audioSpeechPlay)) { speech.play() }.disabled(speech.working)
+                    Button(localizer.text(.audioSpeechStop)) { speech.stop() }.disabled(speech.working)
                     Button {
                         if let url = speech.beginShare() { share = SpeechShareTarget(url: url) }
                     } label: { Label(localizer.text(.audioSpeechShare), systemImage: "square.and.arrow.up") }
+                    .disabled(speech.working)
                     Text(verbatim: localizer.text(.audioSpeechTemporary))
                         .font(.footnote)
                 }
@@ -173,6 +254,12 @@ struct AudioSpeechCreationView: View {
         }
         .navigationTitle(localizer.text(.audioSpeechTitle))
         .navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $importingAudio, allowedContentTypes: [.audio]) { selection in
+            switch selection {
+            case .success(let url): speech.mix(source: url)
+            case .failure: speech.importFailed()
+            }
+        }
         .sheet(item: $share, onDismiss: { speech.endShare() }) { target in
             DocumentSharePicker(url: target.url) { _, _ in share = nil }
         }
