@@ -197,9 +197,11 @@ def verify_settings(rows):
     # App Store Connect rejects an extension whose version or build differs from its app's.
     extensions = [r["buildSettings"] for r in rows
                   if r.get("buildSettings", {}).get("PRODUCT_BUNDLE_IDENTIFIER") == EXTENSION_BUNDLE_ID]
-    if len(extensions) != 1 or any(extensions[0].get(key) != app.get(key)
-                                   for key in ("MARKETING_VERSION", "CURRENT_PROJECT_VERSION")):
-        raise ReleaseError("通知擴充功能須唯一，且版本與建置編號和 App 相同。")
+    if len(extensions) != 1:
+        raise ReleaseError("通知擴充功能的建置設定缺少或不唯一。")
+    if any(extensions[0].get(key) != app.get(key)
+           for key in ("MARKETING_VERSION", "CURRENT_PROJECT_VERSION")):
+        raise ReleaseError("通知擴充功能的版本或建置編號與 App 不同。")
 
 
 def verify_macho(output):
@@ -407,6 +409,33 @@ def generate_project(root, output):
     return output / (SCHEME + ".xcodeproj")
 
 
+def resolve_and_verify_settings(common, child_env):
+    # A cold Xcode cache can resolve and download packages during
+    # -showBuildSettings. Give that network-dependent phase its own bound,
+    # then inspect settings only after the checked-in graph is ready.
+    locked = common + ["-onlyUsePackageVersionsFromResolvedFile"]
+    run(locked + ["-resolvePackageDependencies"], "解析固定版本套件", timeout=1200, env=child_env)
+    settings = run(locked + ["-showBuildSettings", "-json"], "檢查實際最低系統設定",
+                   timeout=300, env=child_env)
+    rows = json.loads(settings)
+    # -showBuildSettings for a scheme can omit implicit dependencies. Query the
+    # extension target explicitly when it was omitted, with the same SDK,
+    # configuration and build-number override, before enforcing all checks.
+    if not any(row.get("target") == "BotNotificationService" for row in rows):
+        # -destination and -derivedDataPath belong to scheme invocations.
+        # Construct the target command explicitly instead of inheriting them.
+        extension_args = [common[0], "-project", common[common.index("-project") + 1],
+                          "-target", "BotNotificationService",
+                          "-configuration", common[common.index("-configuration") + 1],
+                          "-sdk", common[common.index("-sdk") + 1],
+                          "-onlyUsePackageVersionsFromResolvedFile"]
+        extension_args.extend(arg for arg in common if arg.startswith("CURRENT_PROJECT_VERSION="))
+        extension = run(extension_args + ["-showBuildSettings", "-json"], "檢查通知擴充功能設定",
+                        timeout=300, env=child_env)
+        rows.extend(json.loads(extension))
+    verify_settings(rows)
+
+
 def build(root, output, signed, method, build_number=None):
     if build_number is not None and not re.fullmatch(r"[1-9][0-9]{0,17}", build_number):
         raise ReleaseError("建置編號必須是 1 至 18 位正整數。")
@@ -421,7 +450,7 @@ def build(root, output, signed, method, build_number=None):
         metadata["build_number"] = build_number
     # Do not leak signing secrets to project build phases / dependency tools.
     child_env = {k: v for k, v in os.environ.items() if k not in SECRET_NAMES}
-    verify_settings(json.loads(run(common + ["-showBuildSettings", "-json"], "檢查實際最低系統設定", env=child_env)))
+    resolve_and_verify_settings(common, child_env)
     if not signed:
         run(common + ["build", "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO", "CODE_SIGN_IDENTITY="],
             "未簽章裝置建置", timeout=2400, env=child_env, diagnostic_log=output / "device-build.log")
