@@ -83,6 +83,16 @@ class BotNativePairingTest {
         assertFalse(entry.toString().contains("example-token"))
     }
 
+    @Test fun streamDisplaysAssistantDeltasAndIgnoresReasoning() {
+        val first = """{"kind":"runtime","event":{"threadId":"t1","itemId":"i1","type":"content.delta","streamKind":"assistant_text","delta":"hello "}}"""
+        val second = first.replace("hello ", "world")
+        val reasoning = first.replace("assistant_text", "reasoning_text").replace("hello ", "private")
+        val state = BotLiveReply.update(BotLiveReply.update(BotLiveReply.update(emptyList(), first), reasoning), second)
+        assertEquals(listOf(BotLiveReply.Item("t1", "i1", "hello world")), state)
+        val completed = """{"kind":"runtime","event":{"threadId":"t1","itemId":"i1","type":"item.completed","itemType":"assistant_text","text":"hello world!"}}"""
+        assertEquals("hello world!", BotLiveReply.update(state, completed).single().text)
+    }
+
     private fun client(interceptor: Interceptor): OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false).retryOnConnectionFailure(false).addInterceptor(interceptor).build()
     private fun response(chain: Interceptor.Chain, status: Int, body: String): Response = Response.Builder()
