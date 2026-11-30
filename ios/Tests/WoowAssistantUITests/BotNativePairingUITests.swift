@@ -22,17 +22,21 @@ final class BotNativePairingUITests: XCTestCase {
         tap("bot.serviceSwitcher")
         tap("bot.services.add")
         tap("bot.add.manualPair")
+        XCTAssertTrue(app.scrollViews["bot.nativePair.scroll"].waitForExistence(timeout: 15))
 
         let origin = app.textFields["bot.nativePair.origin"]
         XCTAssertTrue(origin.waitForExistence(timeout: 15))
         reveal(origin)
         origin.tap()
         origin.typeText("https://bot.example.com")
+        dismissKeyboard()
         let code = app.secureTextFields["bot.nativePair.code"]
         XCTAssertTrue(code.waitForExistence(timeout: 10))
         reveal(code)
         code.tap()
         code.typeText("23456789ABCD")
+        dismissKeyboard()
+        XCTAssertFalse(app.buttons["bot.nativePair.confirm"].exists, "Dismissing the keyboard does not start pairing")
         tap("bot.nativePair.manual")
         XCTAssertTrue(app.staticTexts["https://bot.example.com"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["bot.nativePair.continue"].exists)
@@ -61,6 +65,7 @@ final class BotNativePairingUITests: XCTestCase {
         tap("bot.serviceSwitcher")
         tap("bot.services.add")
         tap("bot.add.manualPair")
+        XCTAssertTrue(app.scrollViews["bot.nativePair.scroll"].waitForExistence(timeout: 15))
 
         XCTAssertTrue(app.descendants(matching: .any)["bot.nativePair.scannerCard"].firstMatch.waitForExistence(timeout: 15))
         let link = app.secureTextFields["bot.nativePair.link"].firstMatch
@@ -70,6 +75,8 @@ final class BotNativePairingUITests: XCTestCase {
         // Synthetic, never issued by a server. Typing exercises the same path
         // as the system Paste action without reading the device clipboard.
         link.typeText("https://bot.example.com/pair#code=23456789ABCD")
+        dismissKeyboard()
+        XCTAssertFalse(app.buttons["bot.nativePair.confirm"].exists, "Dismissing the keyboard does not start pairing")
         tap("bot.nativePair.useLink")
         XCTAssertTrue(app.staticTexts["https://bot.example.com"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["bot.nativePair.continue"].exists)
@@ -83,6 +90,8 @@ final class BotNativePairingUITests: XCTestCase {
         reveal(link)
         link.tap()
         link.typeText("https://bot.example.com/pair#code=23456789ABCD&e2e=unsupported")
+        dismissKeyboard()
+        XCTAssertFalse(app.buttons["bot.nativePair.confirm"].exists, "Dismissing the keyboard does not start pairing")
         tap("bot.nativePair.useLink")
         XCTAssertTrue(app.staticTexts["bot.nativePair.error"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["bot.nativePair.confirm"].exists)
@@ -92,11 +101,27 @@ final class BotNativePairingUITests: XCTestCase {
     }
 
     private func reveal(_ element: XCUIElement) {
+        let scroll = app.scrollViews["bot.nativePair.scroll"].firstMatch
+        let inPairingPage = scroll.exists
         for attempt in 0..<8 {
             if element.isHittable { return }
-            if attempt < 4 { app.swipeUp() } else { app.swipeDown() }
+            if inPairingPage {
+                XCTAssertTrue(scroll.exists, "Pairing page must remain open while scrolling")
+                let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: attempt < 4 ? 0.75 : 0.25))
+                let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: attempt < 4 ? 0.25 : 0.75))
+                start.press(forDuration: 0.05, thenDragTo: end)
+            } else if attempt < 4 { app.swipeUp() } else { app.swipeDown() }
         }
         XCTAssertTrue(element.isHittable, "Element must be reachable")
+    }
+
+    private func dismissKeyboard() {
+        let done = app.buttons["bot.nativePair.keyboardDone"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "Focused pairing field offers a keyboard dismiss action")
+        XCTAssertTrue(done.isHittable)
+        done.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), "Done dismisses the keyboard")
+        XCTAssertTrue(done.waitForNonExistence(timeout: 10))
     }
 
     private func tap(_ identifier: String) {

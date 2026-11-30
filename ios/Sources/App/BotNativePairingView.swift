@@ -44,6 +44,9 @@ struct BotNativePairingView: View {
     @State private var error: String?
     @State private var linkError: String?
     @State private var cameraError: String?
+    @FocusState private var linkFocused: Bool
+    @FocusState private var originFocused: Bool
+    @FocusState private var codeFocused: Bool
     #if DEBUG
     @ObservedObject private var pairCounts = BotPairAttemptCounts.shared
     #endif
@@ -64,6 +67,15 @@ struct BotNativePairingView: View {
                     .scaledFont(size: 20, weight: .semibold).foregroundStyle(palette.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                if linkFocused || originFocused || codeFocused {
+                    Button {
+                        linkFocused = false; originFocused = false; codeFocused = false
+                    } label: {
+                        Text(localizer.text(.keyboardDone))
+                            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("bot.nativePair.keyboardDone")
+                }
                 Button {
                     if !requesting { clear(); dismiss() }
                 } label: {
@@ -85,7 +97,7 @@ struct BotNativePairingView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(t("或貼上連結", "Or paste a link")).scaledFont(size: 14).foregroundStyle(palette.secondaryInk)
                             BotTextField(label: t("配對連結", "Pairing link"), text: $link,
-                                         identifier: "bot.nativePair.link", keyboard: .URL, secure: true)
+                                         identifier: "bot.nativePair.link", keyboard: .URL, secure: true, focus: $linkFocused)
                             HStack {
                                 PasteButton(payloadType: String.self) { values in
                                     guard !requesting, pending == nil, let value = values.first else { return }
@@ -109,9 +121,9 @@ struct BotNativePairingView: View {
                             Text(t("或輸入伺服器配對碼", "Or type a server code"))
                                 .scaledFont(size: 14).foregroundStyle(palette.secondaryInk)
                             BotTextField(label: t("伺服器 HTTPS 網址", "Server HTTPS address"), text: $origin,
-                                         identifier: "bot.nativePair.origin", keyboard: .URL)
+                                         identifier: "bot.nativePair.origin", keyboard: .URL, focus: $originFocused)
                             BotTextField(label: t("12 碼配對碼", "12-character pairing code"), text: $code,
-                                         identifier: "bot.nativePair.code", secure: true)
+                                         identifier: "bot.nativePair.code", secure: true, focus: $codeFocused)
                             Text(t("輸入伺服器配對頁面上的 12 碼代碼。", "Enter the 12-character code from the server pairing page."))
                                 .scaledFont(size: 13).foregroundStyle(palette.secondaryInk)
                             BotPillButton(title: t("連線", "Connect"), primary: true,
@@ -133,6 +145,7 @@ struct BotNativePairingView: View {
                 .frame(maxWidth: 600, alignment: .leading).padding(16)
                 .frame(maxWidth: .infinity)
             }.scrollDismissesKeyboard(.interactively)
+                .accessibilityIdentifier("bot.nativePair.scroll")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(palette.background.ignoresSafeArea())
