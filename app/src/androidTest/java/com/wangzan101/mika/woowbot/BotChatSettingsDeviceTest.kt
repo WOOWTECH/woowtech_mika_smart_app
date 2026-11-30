@@ -207,6 +207,22 @@ class BotChatSettingsDeviceTest {
         compose.onNodeWithTag("bot_ui_show_full").assertTextEquals(str(R.string.bot_ui_show_full))
     }
 
+    @Test fun robotSectionCanCollapseWithoutHidingSearchResults() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        toChat()
+        compose.onNodeWithContentDescription(str(R.string.bot_ui_history)).performClick()
+        awaitTag("bot_ui_robot_section")
+        awaitText("客廳燈光", substring = false)
+        compose.onNodeWithTag("bot_ui_robot_section").assertHasClickAction().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("客廳燈光").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("bot_ui_history_search").performTextReplacement("客廳燈光")
+        awaitText("客廳燈光", substring = false)
+        compose.onNodeWithTag("bot_ui_history_search").performTextClearance()
+        awaitTag("bot_ui_robot_section")
+        compose.onNodeWithTag("bot_ui_robot_section").performClick()
+        awaitText("客廳燈光", substring = false)
+    }
+
     @Test fun settingsPagesOpenAndReturnToTheSheet() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         toChat()

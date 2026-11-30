@@ -110,7 +110,7 @@ class BotPushSettingsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (BuildConfig.WOOWTECHBOT_ENABLED) {
-            nativeServices = runCatching { BotNativeStore(this).all().map { it.id to it.origin } }.getOrDefault(emptyList())
+            nativeServices = runCatching { BotNativeStore(this).visible().map { it.id to it.origin } }.getOrDefault(emptyList())
             BotPushBootstrap.refresh(this)
         }
     }

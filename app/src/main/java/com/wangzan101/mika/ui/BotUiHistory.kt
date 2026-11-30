@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -108,6 +109,7 @@ internal fun BotUiHistoryHost(
     var leftFromPanel by rememberSaveable { mutableStateOf(false) }
     val panelMode = Adaptive.panel(windowWidth(), Adaptive.docked(windowWidth()))
     var query by rememberSaveable { mutableStateOf("") }
+    var robotSectionExpanded by rememberSaveable { mutableStateOf(true) }
     var revision by remember { mutableIntStateOf(0) }
     var handledRevision by rememberSaveable { mutableIntStateOf(externalOpenRevision) }
     LaunchedEffect(conversationChanges) { conversationChanges.collect { revision++ } }
@@ -246,8 +248,21 @@ internal fun BotUiHistoryHost(
                         Text(stringResource(R.string.bot_ui_local_assistant), color = c.ink2, fontSize = 13.sp, lineHeight = 16.sp)
                     }
                 }
+                if (rows != null && query.isBlank()) item("robot-section") {
+                    val sectionAction = stringResource(if (robotSectionExpanded) R.string.collapse else R.string.expand)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button, onClickLabel = sectionAction) { robotSectionExpanded = !robotSectionExpanded }
+                        .semantics { heading() }.testTag("bot_ui_robot_section")
+                        .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.bot_ui_robot), color = c.ink2, fontSize = 13.sp,
+                            lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+                        Icon(MikaIcons.Chevron, null, Modifier.size(14.dp).rotate(if (robotSectionExpanded) 90f else 0f), tint = c.ink3)
+                    }
+                }
                 if (rows == null) item { Text(stringResource(R.string.bot_ui_loading), Modifier.padding(horizontal = 12.dp), color = c.ink3) }
                 else if (visible.isEmpty() && query.isNotBlank()) item { Text(stringResource(R.string.bot_ui_no_results), Modifier.padding(horizontal = 12.dp), color = c.ink3) }
+                if (robotSectionExpanded || query.isNotBlank()) {
                 // Fresh running conversations need an entry even before their first completed turn is persisted.
                 if (ui.conversationId != null && rows.orEmpty().none { it.summary.id == ui.conversationId } && query.isBlank()) item("current") {
                     // The running conversation before its first save: the same row as the saved ones, shown selected, with
@@ -306,6 +321,7 @@ internal fun BotUiHistoryHost(
                             }
                         }
                     }
+                }
                 }
             }
             // The website's phone bar: a 44 dp tools circle and the 44 dp search field, 12 dp from the edges, 8 dp apart.

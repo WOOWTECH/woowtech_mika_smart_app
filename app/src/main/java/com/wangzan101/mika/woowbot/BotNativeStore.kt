@@ -17,6 +17,7 @@ internal data class BotNativeConnection(
     val session: String,
     val environmentId: String? = null,
     val retired: Boolean = false,
+    val verified: Boolean = false,
 ) {
     override fun toString(): String = "BotNativeConnection(id=$id, origin=$origin, token=[redacted], session=[redacted])"
 }
@@ -37,15 +38,28 @@ internal class BotNativeStore(context: Context) {
         }
     }
 
+    // Keep all active credentials available to existing push/revocation code while the UI
+    // independently gates unverified entries. Never interpret offline migration as logout.
     fun all(): List<BotNativeConnection> = synchronized(lock) { read().filterNot { it.retired } }
+    fun visible(): List<BotNativeConnection> = synchronized(lock) { read().filter { !it.retired && it.verified } }
+    fun pending(): List<BotNativeConnection> = synchronized(lock) { read().filter { !it.retired && !it.verified } }
     fun retired(): List<BotNativeConnection> = synchronized(lock) { read().filter { it.retired } }
 
-    fun add(origin: String, session: BotPairingSession): BotNativeConnection = synchronized(lock) {
+    fun add(origin: String, session: BotPairingSession, verified: Boolean = true): BotNativeConnection = synchronized(lock) {
         val entries = read()
         require(entries.size < 20)
-        val entry = BotNativeConnection(UUID.randomUUID().toString(), BotOrigin.parse(origin).value, session.token, session.sessionJson)
+        val entry = BotNativeConnection(UUID.randomUUID().toString(), BotOrigin.parse(origin).value, session.token, session.sessionJson, verified = verified)
         write(entries + entry)
         entry
+    }
+
+    /** Promote only the same still-pending credential after a successful native API response. */
+    fun verify(captured: BotNativeConnection): BotNativeConnection? = synchronized(lock) {
+        val entries = read()
+        val found = entries.firstOrNull { it == captured && !it.retired && !it.verified } ?: return@synchronized null
+        val updated = found.copy(verified = true)
+        write(entries.map { if (it.id == found.id) updated else it })
+        updated
     }
 
     /** Pin only once and only while the exact captured connection is still active. */

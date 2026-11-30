@@ -13,6 +13,26 @@ import java.util.UUID
 /** Uses an isolated test directory; it never reads or changes the user's connections. */
 @RunWith(AndroidJUnit4::class)
 class BotNativeStoreDeviceTest {
+    @Test fun oldRecordsAreKeptButNotShownByDefault() {
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(target.cacheDir, "native-store-test-${UUID.randomUUID()}").apply { check(mkdirs()) }
+        val isolated = object : ContextWrapper(target) {
+            override fun getNoBackupFilesDir(): File = directory
+        }
+        try {
+            val legacy = """[{"id":"legacy-fixture","origin":"https://old.example","token":"fixture-token","session":"{}"}]"""
+            val cipher = com.wangzan101.mika.settings.KeystoreKeyCipher("mika-woowbot-native-pairings-v1")
+            File(directory, "woowbot-native-connections.enc").writeBytes(cipher.encrypt(legacy.toByteArray()))
+            val store = BotNativeStore(isolated)
+            assertEquals("legacy-fixture", store.all().single().id)
+            assertEquals("legacy-fixture", store.pending().single().id)
+            assertEquals(emptyList<BotNativeConnection>(), store.visible())
+            assertEquals("legacy-fixture", BotNativeStore(isolated).all().single().id)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun encryptedConnectionSurvivesStoreRecreation() {
         val target = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = File(target.cacheDir, "native-store-test-${UUID.randomUUID()}").apply { check(mkdirs()) }
@@ -24,7 +44,13 @@ class BotNativeStoreDeviceTest {
         try {
             val before = BotNativeStore(isolated)
             assertEquals(emptyList<BotNativeConnection>(), before.all())
-            val added = before.add("https://pairing.example", BotPairingSession(token, session))
+            val pending = before.add("https://pairing.example", BotPairingSession(token, session), verified = false)
+            assertEquals(emptyList<BotNativeConnection>(), before.visible())
+            assertEquals(pending.id, before.all().single().id)
+            assertEquals(pending.id, BotNativeStore(isolated).pending().single().id)
+            val added = before.verify(pending)!!
+            assertEquals(emptyList<BotNativeConnection>(), before.pending())
+            assertEquals(added.id, before.visible().single().id)
             val bytes = File(directory, "woowbot-native-connections.enc").readBytes().toString(Charsets.ISO_8859_1)
             assertFalse(bytes.contains(token))
             assertFalse(bytes.contains("fixture-session-287194"))

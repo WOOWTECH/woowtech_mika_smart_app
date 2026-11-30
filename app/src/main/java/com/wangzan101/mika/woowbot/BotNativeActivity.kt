@@ -66,6 +66,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 /** An independent native session; it never loads the pairing page or installs a WebView cookie. */
+private class BotPairingValidationFailure(cause: Throwable) : Exception(cause)
+
 class BotNativeActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,7 +100,6 @@ class BotNativeActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val store = remember { BotNativeStore(this) }
         val initial = remember { runCatching { store.all() } }
-        var entries by remember { mutableStateOf(initial.getOrDefault(emptyList())) }
         var selected by remember { mutableStateOf(initial.getOrDefault(emptyList()).firstOrNull { it.id == intent.getStringExtra(EXTRA_CONNECTION_ID) }) }
         var invite by remember { mutableStateOf<BotPairingInvite?>(null) }
         var connected by remember { mutableStateOf<BotNativeConnection?>(null) }
@@ -126,7 +127,6 @@ class BotNativeActivity : ComponentActivity() {
                 scope.launch {
                     val retired = runCatching { BotPushBootstrap.retireNative(this@BotNativeActivity, entry.id) }.getOrDefault(false)
                     if (retired) {
-                        entries = runCatching { store.all() }.getOrDefault(emptyList())
                         selected = null
                     } else {
                         selected = null
@@ -155,9 +155,6 @@ class BotNativeActivity : ComponentActivity() {
             Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 PairingHeader { finish() }
-                entries.forEach { entry ->
-                    Text(entry.origin, Modifier.fillMaxWidth().clickable { selected = entry }.padding(12.dp), color = c.ink)
-                }
                 Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(24.dp)).background(c.surface)) {
                     if (scanning && invite == null) {
                         val scanner = remember {
@@ -220,20 +217,27 @@ class BotNativeActivity : ComponentActivity() {
                                 runCatching {
                                     val label = (Build.MANUFACTURER + " " + Build.MODEL).trim().take(80)
                                     val session = attempt.redeem(label)
-                                    store.add(current.origin, session)
+                                    // Keep a consumed code's credential encrypted even if connectivity fails.
+                                    // It becomes visible only after a successful native API response.
+                                    val pending = store.add(current.origin, session, verified = false)
+                                    try {
+                                        BotNativeApi(pending).bots()
+                                    } catch (failure: Exception) {
+                                        throw BotPairingValidationFailure(failure)
+                                    }
+                                    store.verify(pending) ?: throw IllegalStateException("connection changed")
                                 }
                             }
                             busy = false
                             result.onSuccess {
                                 BotPushBootstrap.nativeChanged(this@BotNativeActivity)
-                                entries = runCatching { store.all() }.getOrDefault(entries)
                                 connected = it
                                 invite = null
                                 code = ""
                                 link = ""
                             }.onFailure {
                                 invite = null
-                                error = when ((it as? BotPairingFailure)?.kind) {
+                                error = if (it is BotPairingValidationFailure) R.string.bot_native_validation_pending else when ((it as? BotPairingFailure)?.kind) {
                                     BotPairingFailure.Kind.EXPIRED_OR_USED -> R.string.bot_native_expired
                                     BotPairingFailure.Kind.TLS -> R.string.bot_services_tls_error
                                     else -> R.string.bot_native_failed
