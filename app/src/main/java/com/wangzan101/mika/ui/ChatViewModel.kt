@@ -498,7 +498,7 @@ class ChatViewModel(
     /** 停止的那一轮:交代还在写时标上「正在整理」;写好了、写不成就去掉。 */
     private fun withSummarizing(ex: Exchange, set: Set<String> = summarizing.value): Exchange {
         val st = ex.status as? ExchangeStatus.Cancelled ?: return ex
-        val on = st.summary == null && ex.runId != null && ex.runId in set
+        val on = ex.runId != null && ex.runId in set
         return if (st.summarizing == on) ex else ex.copy(status = st.copy(summarizing = on))
     }
 
@@ -683,7 +683,10 @@ class ChatViewModel(
     /** Recheck identity and pending content when the retry button is actually pressed. */
     fun retryBotUi(conversationId: String?, goal: String, check: Prerequisites.Check): Boolean {
         val ui = _ui.value
-        if (ui.conversationId != conversationId || ui.exchanges.lastOrNull()?.goal != goal || !canRetryBotUi(ui)) return false
+        val last = ui.exchanges.lastOrNull() ?: return false
+        if (ui.conversationId != conversationId || last.goal != goal || !canRetryBotUi(ui)) return false
+        // The flow can change before its collector updates ui; never send during that window.
+        if (last.status is ExchangeStatus.Cancelled && last.runId != null && last.runId in summarizing.value) return false
         return send(goal, check)
     }
 

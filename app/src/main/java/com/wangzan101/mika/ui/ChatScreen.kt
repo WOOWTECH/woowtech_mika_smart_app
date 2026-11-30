@@ -708,9 +708,10 @@ private fun LazyListScope.siteChatExchange(
     learningNotes(index, ex, vm)
 }
 
-/** WOOWTECH fork: 重試 sends a failed or stopped turn's words again only when they are plain words (no page, quote, file or screen). */
+/** Retry only when resending the original words cannot discard a correction or an unfinished stop summary. */
 internal fun botUiRetryable(ex: Exchange): Boolean {
     if (ex.status !is ExchangeStatus.Failed && ex.status !is ExchangeStatus.Cancelled) return false
+    if (ex.steers.isNotEmpty() || (ex.status as? ExchangeStatus.Cancelled)?.summarizing == true) return false
     if (ex.goal.isBlank() || UserScreenMessage.has(ex.goal)) return false
     val paged = AttachedPage.parse(ex.goal)
     if (paged.page != null) return false
@@ -1314,7 +1315,7 @@ private fun StatusCard(
                 Text(stringResource(R.string.chat_stopped), Modifier.padding(start = 2.dp), style = MikaType.Body, color = MikaTheme.colors.ink2)
                 if (siteChatLookEnabled && onRetry != null) BotUiOutlinePill(stringResource(R.string.bot_ui_retry), null, MikaTheme.colors.ink, MikaTheme.colors.hair, onRetry)
             }
-            if (status.summarizing) Text(
+            if (status.summarizing && status.summary == null) Text(
                 StatusCopy.STOP_SUMMARIZING, Modifier.padding(start = 2.dp, top = 4.dp), style = MikaType.Caption, color = MikaTheme.colors.ink3,
             )
             status.summary?.let { summary ->
