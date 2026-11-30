@@ -48,10 +48,11 @@ final class BrowserSitesUITests: XCTestCase {
         XCTAssertTrue(removed.exists || removed.waitForExistence(timeout: 3))
         XCTAssertEqual(removed.label, "已移除「news.example.org」")
         app.buttons["browser.favorites.done"].tap()
+        waitUntilGone(app.buttons["browser.favorites.done"])
         waitUntilGone(searched)
 
         // 給渥屋助理登入: the bookmark is not signed in, so it opens with the banner.
-        bookmark.tap()
+        bookmark.press(forDuration: 0.05)
         XCTAssertTrue(app.webViews.staticTexts["SITES_SIGN_IN"].waitForExistence(timeout: 75))
         let banner = app.descendants(matching: .any)["sites.banner"]
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
