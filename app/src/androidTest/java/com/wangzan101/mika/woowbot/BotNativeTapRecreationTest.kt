@@ -16,23 +16,28 @@ class BotNativeTapRecreationTest {
         assumeTrue(BuildConfig.WOOWTECHBOT_ENABLED)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         ActivityScenario.launch(BotNativeActivity::class.java).use { scenario ->
+            var original: BotNativeActivity? = null
             scenario.onActivity { activity ->
+                original = activity
                 // Simulate the already-verified and acknowledged branch, without a real session.
                 val handled = BotNativeActivity.intent(context, "synthetic-service", "bot", "thread", "a".repeat(64), "delivery")
-                assertFalse(BotNativeActivity.invalidTapIntent(handled))
-                BotNativeActivity.clearAcknowledgedTap(handled)
-                assertFalse(BotNativeActivity.invalidTapIntent(handled))
-                assertEquals("synthetic-service", handled.getStringExtra("native_connection_id"))
-                assertNull(handled.getStringExtra("native_bot_id"))
-                assertNull(handled.getStringExtra("native_thread_id"))
-                assertNull(handled.getStringExtra("native_tap_identity"))
-                assertNull(handled.getStringExtra("native_tap_delivery_key"))
-                activity.intent = handled
+                // Preserve the launch intent's action, category and component for ActivityScenario's lifecycle matching.
+                activity.intent.putExtras(requireNotNull(handled.extras))
+                assertFalse(BotNativeActivity.invalidTapIntent(activity.intent))
+                BotNativeActivity.clearAcknowledgedTap(activity.intent)
+                assertFalse(BotNativeActivity.invalidTapIntent(activity.intent))
+                assertEquals("synthetic-service", activity.intent.getStringExtra("native_connection_id"))
+                assertNull(activity.intent.getStringExtra("native_bot_id"))
+                assertNull(activity.intent.getStringExtra("native_thread_id"))
+                assertNull(activity.intent.getStringExtra("native_tap_identity"))
+                assertNull(activity.intent.getStringExtra("native_tap_delivery_key"))
             }
             scenario.recreate()
             scenario.onActivity { activity ->
+                assertNotSame(original, activity)
                 assertFalse(activity.isFinishing)
                 assertFalse(BotNativeActivity.invalidTapIntent(activity.intent))
+                assertEquals("synthetic-service", activity.intent.getStringExtra("native_connection_id"))
             }
         }
     }
