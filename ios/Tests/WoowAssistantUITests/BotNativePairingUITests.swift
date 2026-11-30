@@ -13,7 +13,7 @@ final class BotNativePairingUITests: XCTestCase {
     override func tearDownWithError() throws { app.terminate() }
 
     func testManualConfirmationCancelDoesNotAddService() {
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-UITestMode",
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
                                "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
