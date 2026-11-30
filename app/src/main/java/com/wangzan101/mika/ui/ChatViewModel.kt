@@ -299,10 +299,32 @@ data class ChatUi(
         get() = pip.visible && pip.mode == PipMode.Running && exchanges.lastOrNull()?.status == ExchangeStatus.Working
 }
 
-/** Retry must not consume a quote or attachment the user has prepared for another message. */
-internal fun canRetryBotUi(ui: ChatUi): Boolean =
-    ui.composer == ComposerMode.Idle && !ui.importing && ui.quote == null && ui.attachments.isEmpty() &&
-        ui.exchanges.lastOrNull()?.let(::botUiRetryable) == true
+/**
+ * Automatic resend is unavailable until persisted records can prove that no steer was lost.
+ * Turn.steers contains only joined messages; an empty list is not proof of an unmodified intent.
+ */
+@Suppress("UNUSED_PARAMETER")
+internal fun canRetryBotUi(ui: ChatUi): Boolean = false
+
+/** Keep saved joined steers even if the terminal event beat their flow collector. */
+internal fun mergeSavedSteers(live: List<SteerNote>, saved: List<SteerNote>): List<SteerNote> {
+    val result = live.toMutableList()
+    val matched = mutableSetOf<Int>()
+    saved.forEach { note ->
+        val index = result.indices.firstOrNull { i -> i !in matched && result[i].id == note.id }
+            ?: if (note.id.startsWith("turn-")) result.indices.firstOrNull { i -> i !in matched && result[i].text == note.text } else null
+        if (index == null) {
+            result.add(note)
+            matched.add(result.lastIndex)
+        } else {
+            val existing = result[index]
+            result[index] = existing.copy(state = note.state, interrupted = existing.interrupted ?: note.interrupted,
+                finished = existing.finished ?: note.finished, savedIndex = note.savedIndex)
+            matched.add(index)
+        }
+    }
+    return result
+}
 
 /**
  * 聊天界面的状态。步骤列表来自运行事件里实际做过的事(活动);进展那一行是模型这一步的话,
@@ -680,15 +702,9 @@ class ChatViewModel(
 
     fun clearQuote() = _ui.update { it.copy(quote = null) }
 
-    /** Recheck the current conversation and composer when the error card is clicked. */
-    fun retryBotUi(conversationId: String?, goal: String, check: Prerequisites.Check): Boolean {
-        val ui = _ui.value
-        val last = ui.exchanges.lastOrNull() ?: return false
-        if (ui.conversationId != conversationId || last.goal != goal || !canRetryBotUi(ui)) return false
-        // The flow can change before its collector updates ui; never send during that window.
-        if (last.status is ExchangeStatus.Cancelled && last.runId != null && last.runId in summarizing.value) return false
-        return send(goal, check)
-    }
+    /** Stale UI callbacks must also fail closed while complete steer provenance is unavailable. */
+    @Suppress("UNUSED_PARAMETER")
+    fun retryBotUi(conversationId: String?, goal: String, check: Prerequisites.Check): Boolean = false
 
     /** 发送输入框里的话;有引用时引用写在话的前面(见 [QuoteMessage]),发出去后清掉。返回 false 表示没发出去(条件不满足,或任务在跑)。 */
     fun send(text: String, check: Prerequisites.Check): Boolean {
@@ -940,7 +956,8 @@ class ChatViewModel(
                     ?: return@map s
                 tracked.remove(mine)
                 // 停止后补上的交代记在存下的那份里
-                val m = if (mine.status is ExchangeStatus.Cancelled && s.status is ExchangeStatus.Cancelled && s.status.summary != null) mine.copy(status = s.status) else mine
+                val withSteers = mine.copy(steers = mergeSavedSteers(mine.steers, s.steers))
+                val m = if (mine.status is ExchangeStatus.Cancelled && s.status is ExchangeStatus.Cancelled && s.status.summary != null) withSteers.copy(status = s.status) else withSteers
                 // 留页的记录(留下的站点、后来关掉的原因)也只在存下的那份里
                 val k = if (s.keptPage != null) m.copy(keptPage = s.keptPage, keptPageClosed = s.keptPageClosed) else m
                 if (k.goal.isEmpty()) k.copy(goal = s.goal) else k
