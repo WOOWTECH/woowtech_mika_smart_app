@@ -44,7 +44,9 @@ class BotNativePushConnectionsTest {
         var sessionId = "paired-session"
         var online = true
         var deleteFails = false
+        var nativeCapabilityAvailable = true
         var logoutOnline = true
+        var loseLogoutResponse = false
         var logoutCalls = 0
         var loggedOut = false
         val cleanupCalls = mutableListOf<String>()
@@ -56,7 +58,9 @@ class BotNativePushConnectionsTest {
             if (path == "/api/auth/session") BotPushHttpResponse(200, """{"kind":"session","via":"bearer","id":"$sessionId",
                 "environmentId":"$environment","scopes":["client"],"cookieOnly":false,"capabilities":{"woowtechAndroidPush":1},
                 "woowtechAndroidPush":{"nativeDevicePath":"${BotNativePushHttpApi.PATH}","nativeAuth":"bearer",
-                "nativeContractVersion":1,"payloadVersion":"1","enabled":true,"ready":true}}""")
+                "nativeContractVersion":1,"payloadVersion":"1","enabled":true,"ready":true}}""".let {
+                    if (nativeCapabilityAvailable) it else it.replace("\"nativeContractVersion\":1,", "")
+                })
             else if (method == "PUT") {
                 puts.add(Json.parseToJsonElement(body!!).jsonObject["token"]!!.jsonPrimitive.content)
                 BotPushHttpResponse(200, """{"v":1,"serviceId":"$service","registrationId":"$registration","state":"registered","registered":true}""")
@@ -68,8 +72,10 @@ class BotNativePushConnectionsTest {
         }, logout = {
             cleanupCalls.add("logout")
             logoutCalls++
+            if (loggedOut) throw java.io.IOException("synthetic 401")
             if (!logoutOnline) throw java.io.IOException("offline")
             loggedOut = true // The server invalidates the Bearer token on success.
+            if (loseLogoutResponse) throw java.io.IOException("synthetic lost response")
         })
         val lifecycle = BotPushLifecycle(api.api, ledger)
     }
@@ -149,6 +155,35 @@ class BotNativePushConnectionsTest {
         assertEquals(listOf("DELETE", "logout", "logout"), f.cleanupCalls)
         assertTrue(f.loggedOut)
         assertTrue(f.store.retired().isEmpty())
+    }
+    @Test fun missingNativeCapabilityRetainsCleanupUntilCapabilityReturns() = runBlocking {
+        val f = Fixture(); f.api.prepare(); val binding = f.api.bindings().single()
+        assertTrue(f.lifecycle.reconcile(firstFcm, setOf(binding)))
+        f.store.entries = f.store.entries.map { it.copy(retired = true) }
+        f.nativeCapabilityAvailable = false
+        repeat(2) { assertFalse(f.api.cleanup(f.lifecycle)) }
+        assertTrue(f.cleanupCalls.isEmpty())
+        assertFalse(f.loggedOut)
+        assertEquals(setOf(binding), f.ledger.entries)
+        assertEquals(1, f.store.retired().size)
+        f.nativeCapabilityAvailable = true
+        assertTrue(f.api.cleanup(f.lifecycle))
+        assertEquals(listOf("DELETE", "logout"), f.cleanupCalls)
+        assertTrue(f.ledger.entries.isEmpty())
+        assertTrue(f.store.retired().isEmpty())
+    }
+    @Test fun lostLogoutResponseAndLater401RetainUnconfirmedRetirement() = runBlocking {
+        val f = Fixture(); f.api.prepare(); val binding = f.api.bindings().single()
+        assertTrue(f.lifecycle.reconcile(firstFcm, setOf(binding)))
+        f.store.entries = f.store.entries.map { it.copy(retired = true) }
+        f.loseLogoutResponse = true
+        assertFalse(f.api.cleanup(f.lifecycle))
+        assertTrue(f.loggedOut)
+        assertTrue(f.ledger.entries.isEmpty()) // Only the acknowledged DELETE clears this.
+        assertEquals(1, f.store.retired().size)
+        repeat(2) { assertFalse(f.api.cleanup(f.lifecycle)) }
+        assertEquals(listOf("DELETE", "logout", "logout", "logout"), f.cleanupCalls)
+        assertEquals(1, f.store.retired().size)
     }
     @Test fun unknownRecordedIdentityNeverLogsOutOrDropsItsLedger() = runBlocking {
         val f = Fixture(); f.api.prepare()

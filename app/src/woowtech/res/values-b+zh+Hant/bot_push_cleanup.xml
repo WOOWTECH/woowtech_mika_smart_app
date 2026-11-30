@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bot_push_cleanup_unconfirmed">已斷開服務的登出或通知移除尚未確認，該服務可能仍允許存取。請檢查服務後重試。</string>
+</resources>

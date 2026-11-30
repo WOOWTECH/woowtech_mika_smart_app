@@ -54,6 +54,9 @@ class BotPushController(
     private val lock = Mutex()
     private val mutableState = MutableStateFlow(BotPushState.OFF)
     val state: StateFlow<BotPushState> = mutableState
+    private val mutableCleanupPending = MutableStateFlow(false)
+    /** A retired connection still needs an acknowledged device removal or server logout. */
+    val cleanupPending: StateFlow<Boolean> = mutableCleanupPending
     val optedIn get() = prefs.getBoolean("enabled", false)
     val configured get() = tokens.configured
     fun accepts(serviceId: String) = optedIn && configured && serverReady() && permissionGranted() &&
@@ -91,6 +94,7 @@ class BotPushController(
     private suspend fun reconcilePrepared(): Boolean {
         val cleanupComplete = try { cleanup(lifecycle) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { false }
+        mutableCleanupPending.value = !cleanupComplete
         prepare()
         if (!stillCurrent()) return false
         val consentAllowsToken = optedIn && configured && permissionGranted()

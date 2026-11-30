@@ -57,6 +57,7 @@ class BotPushSettingsActivity : ComponentActivity() {
             MikaTheme(dark = dark) {
                 val controller = BotPushRuntime.controller
                 val state = controller?.state?.collectAsState()?.value ?: BotPushState.NOT_CONFIGURED
+                val cleanupPending = controller?.cleanupPending?.collectAsState()?.value == true
                 val discovery = controller?.discovery?.collectAsState()?.value.orEmpty()
                 val services by remember { BotServices.registry(this) }.state.collectAsState()
                 BotUiSheet(stringResource(R.string.bot_push_settings_title), onDismissRequest = { finish() }, settingsHome = true) {
@@ -81,7 +82,11 @@ class BotPushSettingsActivity : ComponentActivity() {
                             )
                         },
                     )
-                    if (state == BotPushState.RETRY_REQUIRED || state == BotPushState.SERVER_NOT_READY) {
+                    if (cleanupPending) {
+                        Text(stringResource(R.string.bot_push_cleanup_unconfirmed), Modifier.padding(horizontal = 8.dp),
+                            color = c.ink2, fontSize = 14.sp, lineHeight = 20.sp)
+                    }
+                    if (cleanupPending || state == BotPushState.RETRY_REQUIRED || state == BotPushState.SERVER_NOT_READY) {
                         BotUiHomeRow(
                             title = stringResource(R.string.bot_push_retry), icon = MikaIcons.Refresh,
                             onClick = { BotPushBootstrap.refresh(this@BotPushSettingsActivity) },

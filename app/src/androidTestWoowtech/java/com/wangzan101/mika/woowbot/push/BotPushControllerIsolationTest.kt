@@ -14,6 +14,23 @@ import java.util.UUID
 /** Isolated preferences and fake token source; no Firebase, network or real credentials. */
 @RunWith(AndroidJUnit4::class)
 class BotPushControllerIsolationTest {
+    @Test fun unconfirmedCleanupIsReportedWithoutFirebaseAndClearsAfterRecovery() = runBlocking {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefix = "push-cleanup-${UUID.randomUUID()}-"
+        val context = object : ContextWrapper(base) {
+            override fun getSharedPreferences(name: String, mode: Int) = base.getSharedPreferences(prefix + name, mode)
+        }
+        var resolved = false
+        val controller = BotPushController(context, DisabledBotPushTokens, UnavailableBotPushDeviceApi,
+            bindings = { emptySet() }, permissionGranted = { false }, cleanup = { resolved })
+        assertFalse(controller.refresh())
+        assertTrue(controller.cleanupPending.value)
+        resolved = true
+        assertTrue(controller.refresh())
+        assertFalse(controller.cleanupPending.value)
+        context.getSharedPreferences("woowbot_push_ledger", 0).edit().clear().commit()
+        context.getSharedPreferences("woowbot_push_consent", 0).edit().clear().commit()
+    }
     @Test fun optedInOfflineKeepsTokenAndRecoveryRegistersButOptOutDeletes(): Unit = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val prefix = "push-token-${UUID.randomUUID()}-"

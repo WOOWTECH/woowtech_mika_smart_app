@@ -24,7 +24,7 @@ internal class BotNativeApi(private val connection: BotNativeConnection, private
 
     fun bots(): JsonObject = execute(request("/api/bots").get().build())
 
-    /** Acknowledgement transfers pending push cleanup to the server's session-revocation hook. */
+    /** Server logout is attempted only after any recorded native device DELETE is acknowledged. */
     fun logout() {
         val request = request("/api/auth/logout").post("{}".toRequestBody(JSON)).build()
         client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build().newCall(request).execute().use {
