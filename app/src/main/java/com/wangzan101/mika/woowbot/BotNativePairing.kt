@@ -51,8 +51,10 @@ internal class BotPairingInvite private constructor(val origin: String, internal
             }
             require(pairs.map { it.first }.distinct().size == pairs.size)
             val values = pairs.toMap()
-            // Do not silently discard E2E descriptors or guess the meaning of unrecognised fields.
-            require(values.keys == setOf("address", "code") || values.keys == setOf("address", "token"))
+            // Only display-only names can be ignored; transport and encryption descriptors must be honoured.
+            val keys = values.keys - "name"
+            require(keys == setOf("address", "code") || keys == setOf("address", "token"))
+            values["name"]?.let { require(it.length in 1..128 && it.none(Char::isISOControl)) }
             val code = values["code"] ?: requireNotNull(values["token"]).also { require(credential.matches(it)) }
             return manual(requireNotNull(values["address"]), code)
         }

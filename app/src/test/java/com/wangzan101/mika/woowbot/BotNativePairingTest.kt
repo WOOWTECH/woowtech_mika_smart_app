@@ -36,6 +36,7 @@ class BotNativePairingTest {
         val secret = "omb_pair_" + "a".repeat(43)
         assertEquals(sample, BotPairingInvite.qr("openmausbot://pair?address=$address&code=$sample").code)
         assertEquals(secret, BotPairingInvite.qr("openmausbot://pair?address=$address&token=$secret").code)
+        assertEquals(secret, BotPairingInvite.qr("openmausbot://pair?address=$address&token=$secret&name=Example").code)
     }
 
     @Test fun confirmationSendsExactNativeRequestOnlyOnce() {

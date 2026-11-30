@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -35,9 +36,9 @@ class PlayNativePairingDeviceTest {
                     .fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText(context.getString(R.string.bot_services_scan_qr)).assertIsDisplayed()
-            compose.onNodeWithContentDescription(context.getString(R.string.bot_services_address)).performTextInput("https://bot.example")
-            compose.onNodeWithContentDescription(context.getString(R.string.bot_native_code)).performTextInput("7KQ2M9XDH4TP")
-            compose.onNodeWithText(context.getString(R.string.bot_native_continue)).performClick()
+            compose.onNodeWithContentDescription(context.getString(R.string.bot_services_address)).performScrollTo().performTextInput("https://bot.example")
+            compose.onNodeWithContentDescription(context.getString(R.string.bot_native_code)).performScrollTo().performTextInput("7KQ2M9XDH4TP")
+            compose.onNodeWithText(context.getString(R.string.bot_native_continue)).performScrollTo().performClick()
             compose.onNodeWithText(context.getString(R.string.bot_services_pair_confirm)).assertIsDisplayed()
             compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
             compose.waitForIdle()
