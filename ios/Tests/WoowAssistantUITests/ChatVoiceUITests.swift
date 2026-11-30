@@ -93,6 +93,11 @@ final class ChatVoiceUITests: XCTestCase {
             tap("voice.fixture.emit")
             waitValue(draft(), "fixture voice")
             XCTAssertFalse(app.descendants(matching: .any)["chat.message.0.user"].exists)
+            // With a nonempty draft the Bot composer shows the mic while
+            // editing; focus the draft before activating it a second time.
+            draft().tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+            XCTAssertTrue(voice().isHittable)
             tap("voice.fixture.accessibility")
             observation(contains: "start=2")
             tap("voice.fixture.cancelAccessibility")
