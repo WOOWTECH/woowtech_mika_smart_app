@@ -64,6 +64,7 @@ final class ProviderSpeechUITests: XCTestCase {
         app.terminate()
         app.launchArguments.removeAll { $0 == "-UITestResetStorage" }
         app.launch()
+        enterChat(in: app)
         holdToTalk()
         waitValue(chatDraftControl(in: app), "語音測試")
     }
