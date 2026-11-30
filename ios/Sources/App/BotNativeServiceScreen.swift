@@ -164,6 +164,7 @@ struct BotNativeServiceScreen: View {
     @State private var retryGeneration = 0
     @State private var showManagement = false
     @State private var confirmRemoval = false
+    @State private var expandedMessages: Set<String> = []
     @Environment(\.colorScheme) private var scheme
 
     init(service: BotServiceRecord, workspace: BotWorkspaceStore, localizer: AppLocalizer, close: @escaping () -> Void) {
@@ -252,6 +253,16 @@ struct BotNativeServiceScreen: View {
                     if let reply, reply.hasRichBlocks {
                         ChatReplyBlocksView(blocks: reply.blocks, ink: palette.ink)
                             .accessibilityElement(children: .ignore).accessibilityLabel(Text(reply.text))
+                    } else if user && (message.text.count > 600 || message.text.filter({ $0 == "\n" }).count >= 8) {
+                        let expanded = expandedMessages.contains(message.id)
+                        Text(verbatim: expanded ? message.text : String(message.text.prefix(600)))
+                            .lineLimit(expanded ? nil : 8)
+                        Button(expanded ? t("收合訊息", "Show less") : t("顯示完整訊息", "Show full message")) {
+                            if expanded { expandedMessages.remove(message.id) }
+                            else { expandedMessages.insert(message.id) }
+                        }
+                        .font(.caption.weight(.semibold))
+                        .accessibilityIdentifier("bot.native.message.toggle.\(message.id)")
                     } else {
                         Text(user ? AttributedString(message.text) : reply?.text ?? AttributedString())
                     }
