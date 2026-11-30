@@ -24,7 +24,13 @@ class BotNativeStoreDeviceTest {
         try {
             val before = BotNativeStore(isolated)
             assertEquals(emptyList<BotNativeConnection>(), before.all())
-            val added = before.add("https://pairing.example", BotPairingSession(token, session))
+            val pending = before.add("https://pairing.example", BotPairingSession(token, session), verified = false)
+            assertEquals(emptyList<BotNativeConnection>(), before.visible())
+            assertEquals(pending.id, before.all().single().id)
+            assertEquals(pending.id, BotNativeStore(isolated).pending().single().id)
+            val added = before.verify(pending)!!
+            assertEquals(emptyList<BotNativeConnection>(), before.pending())
+            assertEquals(added.id, before.visible().single().id)
             val bytes = File(directory, "woowbot-native-connections.enc").readBytes().toString(Charsets.ISO_8859_1)
             assertFalse(bytes.contains(token))
             assertFalse(bytes.contains("fixture-session-287194"))

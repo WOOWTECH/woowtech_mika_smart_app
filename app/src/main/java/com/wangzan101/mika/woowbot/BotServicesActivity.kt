@@ -5,6 +5,13 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,14 +66,31 @@ import com.wangzan101.mika.ui.theme.systemBarsFor
 class BotServicesActivity : ComponentActivity() {
     private var nativeServices by mutableStateOf<List<Pair<String, String>>>(emptyList())
     private var nativeStorageError by mutableStateOf(false)
+    private var validationJob: Job? = null
 
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
     override fun onResume() {
         super.onResume()
         if (!BuildConfig.WOOWTECHBOT_ENABLED) return
-        runCatching { BotNativeStore(this).all().map { it.id to it.origin } }
+        validationJob?.cancel()
+        val store = BotNativeStore(this)
+        runCatching { store.visible().map { it.id to it.origin } }
             .onSuccess { nativeServices = it; nativeStorageError = false }
             .onFailure { nativeStorageError = true }
+        validationJob = lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    // Existing records from older versions have no verification marker. A transient
+                    // failure leaves their encrypted credentials pending for the next visit.
+                    store.pending().map { entry -> async {
+                        if (runCatching { BotNativeApi(entry).bots() }.isSuccess) store.verify(entry)
+                    } }.awaitAll()
+                    store.visible().map { it.id to it.origin }
+                }
+            }
+            result.onSuccess { nativeServices = it; nativeStorageError = false }
+                .onFailure { nativeStorageError = true }
+        }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
