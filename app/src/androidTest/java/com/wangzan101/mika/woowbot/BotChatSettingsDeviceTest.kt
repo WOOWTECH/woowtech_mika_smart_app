@@ -24,6 +24,9 @@ import androidx.compose.ui.test.printToLog
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.MikaApp
 import com.wangzan101.mika.R
@@ -45,6 +48,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Owner 2026-11-29: the chat and settings pages look like woowtechbot's site (chat-settings-alignment-spec). On the workflow's
@@ -256,18 +260,43 @@ class BotChatSettingsDeviceTest {
                 compose.onNodeWithText("新增 woowtechbot 服務").assertIsDisplayed().assertHasClickAction()
                 compose.onNodeWithContentDescription("管理登入／移除服務").assertHasClickAction()
                 shot("service-settings-$suffix")
-                compose.onNodeWithText("新增 woowtechbot 服務").performClick()
-                awaitText(context.getString(R.string.bot_pair_title), substring = false)
-                compose.onNodeWithText("掃描配對 QR").assertHasClickAction()
-                compose.onNodeWithText("配對碼").assertExists()
-                val before = BotNativeStore(context).all().size
-                compose.onNodeWithContentDescription(context.getString(R.string.bot_services_address)).performScrollTo().performTextReplacement("https://pairing.example")
-                compose.onNodeWithContentDescription(context.getString(R.string.bot_native_code)).performScrollTo().performTextReplacement("7KQ2-M9XD-H4TP")
-                compose.onNodeWithText(context.getString(R.string.bot_native_continue)).performScrollTo().performClick()
-                awaitText(context.getString(R.string.bot_services_pair_confirm), substring = false)
-                compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
-                org.junit.Assert.assertEquals(before, BotNativeStore(context).all().size)
-                instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                val child = AtomicReference<BotNativeActivity?>()
+                val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+                val callback = ActivityLifecycleCallback { activity, stage ->
+                    if (activity is BotNativeActivity && stage == Stage.CREATED) child.set(activity)
+                }
+                instrumentation.runOnMainSync { monitor.addLifecycleCallback(callback) }
+                try {
+                    compose.onNodeWithText("新增 woowtechbot 服務").performClick()
+                    awaitText(context.getString(R.string.bot_pair_title), substring = false)
+                    org.junit.Assert.assertNotNull("the native pairing activity must be tracked", child.get())
+                    compose.onNodeWithText("掃描配對 QR").assertHasClickAction()
+                    compose.onNodeWithText("配對碼").assertExists()
+                    val before = BotNativeStore(context).all().size
+                    val address = compose.onNodeWithContentDescription(context.getString(R.string.bot_services_address))
+                    val code = compose.onNodeWithContentDescription(context.getString(R.string.bot_native_code))
+                    address.performScrollTo().performTextReplacement("https://pairing.example")
+                    code.performScrollTo().performTextReplacement("7KQ2-M9XD-H4TP")
+                    address.assertTextEquals("https://pairing.example")
+                    code.assertTextEquals("7KQ2-M9XD-H4TP")
+                    instrumentation.runOnMainSync {
+                        child.get()?.let { activity ->
+                            activity.getSystemService(InputMethodManager::class.java)
+                                .hideSoftInputFromWindow(activity.window.decorView.windowToken, 0)
+                        }
+                    }
+                    settle()
+                    compose.onNodeWithText(context.getString(R.string.bot_native_continue)).performScrollTo().assertIsDisplayed().performClick()
+                    awaitText(context.getString(R.string.bot_services_pair_confirm), substring = false)
+                    compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
+                    org.junit.Assert.assertEquals(before, BotNativeStore(context).all().size)
+                } finally {
+                    instrumentation.runOnMainSync {
+                        monitor.removeLifecycleCallback(callback)
+                        child.get()?.finish()
+                    }
+                    instrumentation.waitForIdleSync()
+                }
             }
             ActivityScenario.launch(BotPushSettingsActivity::class.java).use {
                 awaitText("機器人通知", substring = false)

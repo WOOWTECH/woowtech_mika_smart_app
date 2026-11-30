@@ -14,6 +14,7 @@ class BotPushRefreshJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         work = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             val complete = try {
+                BotPushBootstrap.awaitNativeRetirement()
                 val refreshed = BotPushRuntime.controller?.refresh() ?: false
                 val drained = BotPushPendingInbox.drain(this@BotPushRefreshJob)
                 refreshed && drained

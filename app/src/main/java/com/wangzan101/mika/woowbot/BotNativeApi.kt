@@ -24,6 +24,14 @@ internal class BotNativeApi(private val connection: BotNativeConnection, private
 
     fun bots(): JsonObject = execute(request("/api/bots").get().build())
 
+    /** Acknowledgement transfers pending push cleanup to the server's session-revocation hook. */
+    fun logout() {
+        val request = request("/api/auth/logout").post("{}".toRequestBody(JSON)).build()
+        client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build().newCall(request).execute().use {
+            if (!it.isSuccessful) throw IOException("logout failed: ${it.code}")
+        }
+    }
+
     fun send(botId: String, threadId: String, text: String): JsonObject {
         require(botId.matches(ID) && threadId.matches(ID) && text.isNotBlank())
         val body = buildJsonObject { put("text", text); put("threadId", threadId) }.toString()

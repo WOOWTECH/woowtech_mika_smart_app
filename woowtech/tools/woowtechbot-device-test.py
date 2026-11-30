@@ -17,6 +17,9 @@ import time
 
 TESTS = [
     'com.wangzan101.mika.woowbot.push.BotPushNotificationsTest',
+    'com.wangzan101.mika.woowbot.push.BotPushControllerIsolationTest',
+    'com.wangzan101.mika.woowbot.push.BotPushTapStoreTest',
+    'com.wangzan101.mika.woowbot.BotNativeTapRecreationTest',
     'com.wangzan101.mika.woowbot.push.BotPushConnectionsDeviceTest',
     'com.wangzan101.mika.woowbot.BotResumeDeviceTest',
     'com.wangzan101.mika.woowbot.BotProfileIsolationTest',

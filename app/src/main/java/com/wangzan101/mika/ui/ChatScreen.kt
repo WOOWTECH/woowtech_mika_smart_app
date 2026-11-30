@@ -689,6 +689,8 @@ private fun LazyListScope.botUiExchange(
 /** WOOWTECH fork: 重試 sends a failed or stopped turn's words again only when they are plain words (no page, quote, file or screen). */
 internal fun botUiRetryable(ex: Exchange): Boolean {
     if (ex.status !is ExchangeStatus.Failed && ex.status !is ExchangeStatus.Cancelled) return false
+    // Replaying only the original goal would omit corrections made during the turn.
+    if (ex.steers.isNotEmpty() || (ex.status as? ExchangeStatus.Cancelled)?.summarizing == true) return false
     if (ex.goal.isBlank() || UserScreenMessage.has(ex.goal)) return false
     val paged = AttachedPage.parse(ex.goal)
     if (paged.page != null) return false

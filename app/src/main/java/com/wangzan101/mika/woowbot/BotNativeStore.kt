@@ -15,6 +15,8 @@ internal data class BotNativeConnection(
     val origin: String,
     val token: String,
     val session: String,
+    val environmentId: String? = null,
+    val retired: Boolean = false,
 ) {
     override fun toString(): String = "BotNativeConnection(id=$id, origin=$origin, token=[redacted], session=[redacted])"
 }
@@ -25,7 +27,7 @@ internal class BotNativeStore(context: Context) {
     private val cipher = KeystoreKeyCipher("mika-woowbot-native-pairings-v1")
     private val json = Json { ignoreUnknownKeys = true }
 
-    @Synchronized fun all(): List<BotNativeConnection> {
+    private fun read(): List<BotNativeConnection> {
         if (!file.baseFile.exists()) return emptyList()
         require(file.baseFile.length() <= 512 * 1024)
         val bytes = file.openRead().use { it.readBytes() }
@@ -35,14 +37,44 @@ internal class BotNativeStore(context: Context) {
         }
     }
 
-    @Synchronized fun add(origin: String, session: BotPairingSession): BotNativeConnection {
-        val entries = all()
+    fun all(): List<BotNativeConnection> = synchronized(lock) { read().filterNot { it.retired } }
+    fun retired(): List<BotNativeConnection> = synchronized(lock) { read().filter { it.retired } }
+
+    fun add(origin: String, session: BotPairingSession): BotNativeConnection = synchronized(lock) {
+        val entries = read()
         require(entries.size < 20)
         val entry = BotNativeConnection(UUID.randomUUID().toString(), BotOrigin.parse(origin).value, session.token, session.sessionJson)
-        val bytes = cipher.encrypt(json.encodeToString(entries + entry).toByteArray(Charsets.UTF_8))
+        write(entries + entry)
+        entry
+    }
+
+    /** Pin only once and only while the exact captured connection is still active. */
+    fun pinEnvironment(captured: BotNativeConnection, environment: String): BotNativeConnection? = synchronized(lock) {
+        val entries = read()
+        val found = entries.firstOrNull { it.id == captured.id && !it.retired && it == captured } ?: return@synchronized null
+        if (found.environmentId != null) return@synchronized found.takeIf { it.environmentId == environment }
+        val updated = found.copy(environmentId = environment)
+        write(entries.map { if (it.id == found.id) updated else it })
+        updated
+    }
+
+    /** Retired records are invisible to the UI and cannot be registered; the token is retained only for logout retry. */
+    fun retire(id: String): BotNativeConnection? = synchronized(lock) {
+        val entries = read()
+        val found = entries.firstOrNull { it.id == id } ?: return@synchronized null
+        val retired = found.copy(retired = true)
+        if (!found.retired) write(entries.map { if (it.id == id) retired else it })
+        retired
+    }
+    fun forgetRetired(id: String) = synchronized(lock) {
+        val entries = read()
+        write(entries.filterNot { it.id == id && it.retired })
+    }
+    private fun write(entries: List<BotNativeConnection>) {
+        val bytes = cipher.encrypt(json.encodeToString(entries).toByteArray(Charsets.UTF_8))
         val output = file.startWrite()
         try { output.write(bytes); file.finishWrite(output) }
         catch (error: Exception) { file.failWrite(output); throw error }
-        return entry
     }
+    companion object { private val lock = Any() }
 }
