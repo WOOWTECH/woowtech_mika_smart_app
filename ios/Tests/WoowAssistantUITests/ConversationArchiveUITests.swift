@@ -421,7 +421,7 @@ final class ConversationArchiveUITests: XCTestCase {
         enableManualModelField(in: app)
         write("https://model.invalid/v1", field: app.textFields["settings.baseURL"].firstMatch, scroll: true)
         tap("settings.dismissKeyboard")
-        write("fixture", field: app.textFields["settings.model"].firstMatch, scroll: true)
+        write("fixture-typed", field: app.textFields["settings.model"].firstMatch, scroll: true)
         tap("settings.dismissKeyboard")
         let key = app.secureTextFields["settings.apiKey"].firstMatch
         revealLearningElement(key, in: app); ready(key); key.tap(); prepareKeyboard(); key.typeText("fixture-key")

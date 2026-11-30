@@ -233,7 +233,7 @@ final class BrowserLearningUITests: XCTestCase {
         enter("https://model.example.invalid/v1\n", into: app.textFields["settings.baseURL"])
         let model = app.textFields["settings.model"]
         reveal(model)
-        enter("fixture-model\n", into: model)
+        enter("fixture-typed\n", into: model)
         let key = app.secureTextFields["settings.apiKey"]
         reveal(key)
         enter("fixture-only-not-a-real-key\n", into: key)

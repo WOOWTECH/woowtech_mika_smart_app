@@ -475,7 +475,7 @@ final class ChatStreamingUITests: XCTestCase {
         // the real keyboard toolbar before requiring that next field to be
         // fully visible; do not scroll or tap through an obscured control.
         dismissSettingsKeyboard()
-        write("fixture", field: app.textFields["settings.model"].firstMatch,
+        write("fixture-typed", field: app.textFields["settings.model"].firstMatch,
               scroll: true, verifyEachCharacter: true)
         dismissSettingsKeyboard()
         let key = app.secureTextFields["settings.apiKey"].firstMatch

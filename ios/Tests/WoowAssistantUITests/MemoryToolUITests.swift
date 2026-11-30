@@ -229,7 +229,7 @@ final class MemoryToolUITests: XCTestCase {
         enableManualModelField(in: app)
         writeASCII("https://model.invalid/v1", into: app.textFields["settings.baseURL"].firstMatch)
         tap("settings.dismissKeyboard")
-        writeASCII("fixture", into: app.textFields["settings.model"].firstMatch)
+        writeASCII("fixture-typed", into: app.textFields["settings.model"].firstMatch)
         tap("settings.dismissKeyboard")
         let key = app.secureTextFields["settings.apiKey"].firstMatch
         revealLearningElement(key, in: app)

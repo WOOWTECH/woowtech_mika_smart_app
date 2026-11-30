@@ -291,7 +291,7 @@ final class ChatAttachmentUITests: XCTestCase {
         navigate("settings")
         openModelSettings(in: app)
         // As on Android, 能看圖 belongs to each model: its provider's page › 用作.
-        openModelUseAs(provider: "model.invalid", model: "fixture", in: app)
+        openModelUseAs(provider: "model.invalid", model: "fixture-typed", in: app)
         let sees = app.switches["useAs.seesImages"].firstMatch
         ready(sees)
         XCTAssertEqual(sees.value as? String, "0")
@@ -513,7 +513,7 @@ final class ChatAttachmentUITests: XCTestCase {
         enableManualModelField(in: app)
         write("https://model.invalid/v1", field: app.textFields["settings.baseURL"].firstMatch, scroll: true)
         dismissSettingsKeyboard()
-        write("fixture", field: app.textFields["settings.model"].firstMatch, scroll: true, verifyEachCharacter: true)
+        write("fixture-typed", field: app.textFields["settings.model"].firstMatch, scroll: true, verifyEachCharacter: true)
         dismissSettingsKeyboard()
         let key = app.secureTextFields["settings.apiKey"].firstMatch
         revealLearningElement(key, in: app); ready(key); key.tap(); prepareKeyboard(); key.typeText("fixture-key")
