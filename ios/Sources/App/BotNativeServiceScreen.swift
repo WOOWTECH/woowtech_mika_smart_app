@@ -110,9 +110,9 @@ private enum NativeChatError {
                     await MainActor.run {
                         guard let self, let frame = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                               let kind = frame["kind"] as? String else { return }
-                        if let id, id.utf8.count <= 128 { self.cursor = id }
-                        else if kind == "hello", let cursor = frame["cursor"] as? String,
-                                cursor.utf8.count <= 128, !cursor.contains(where: { $0.isNewline }) { self.cursor = cursor }
+                        self.cursor = BotNativeHTTP.eventCursor(current: self.cursor, id: id, kind: kind,
+                                                               helloCursor: frame["cursor"] as? String,
+                                                               resumed: frame["resumed"] as? Bool)
                         self.connected = true
                         if ["hello", "message", "message.patch", "thread", "bot", "bot.deleted", "bots.order"].contains(kind) {
                             self.scheduleRefresh()

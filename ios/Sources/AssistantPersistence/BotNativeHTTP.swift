@@ -81,42 +81,106 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
         }
     }
 
+    /// A hello reports the newest server cursor *before* any replay. Advancing to
+    /// it during a resumed replay could skip unseen frames if the stream drops.
+    public static func eventCursor(current: String?, id: String?, kind: String,
+                                   helloCursor: String?, resumed: Bool?) -> String? {
+        if let id, validCursor(id) { return id }
+        if kind == "hello", resumed != true, let helloCursor, validCursor(helloCursor) { return helloCursor }
+        return current
+    }
+
+    private static func validCursor(_ cursor: String) -> Bool {
+        !cursor.isEmpty && cursor.utf8.count <= 128 && !cursor.contains(where: { $0.isNewline }) &&
+        !cursor.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+
     #if canImport(Darwin)
     /// A bounded SSE connection; the caller owns reconnection and its cursor.
     public func events(origin: BotServiceOrigin, token: String, cursor: String?,
                        receive: @escaping (String?, Data) async -> Void) async throws {
+        let request = try eventRequest(origin: origin, token: token, cursor: cursor)
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        try Task.checkCancellation()
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let response = response as? HTTPURLResponse, response.statusCode == 200,
+              response.mimeType?.lowercased() == "text/event-stream" else { throw BotNativeError.unavailable }
+        var parser = BotNativeSSEParser()
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            if let frame = try parser.append(byte) {
+                try Task.checkCancellation()
+                await receive(frame.id, frame.data)
+            }
+        }
+        try Task.checkCancellation()
+        // An incomplete event at EOF is deliberately discarded.
+    }
+
+    func eventRequest(origin: BotServiceOrigin, token: String, cursor: String?) throws -> URLRequest {
         guard Self.validToken(token), let url = URL(string: origin.value + "/api/events?screens=off&frames=thread"),
               origin.allows(url) else { throw BotNativeError.invalidResponse }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 90)
         request.httpShouldHandleCookies = false
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        if let cursor, cursor.utf8.count <= 128, !cursor.contains(where: { $0.isNewline }) {
-            request.setValue(cursor, forHTTPHeaderField: "Last-Event-ID")
-        }
-        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let response = response as? HTTPURLResponse, response.statusCode == 200,
-              response.mimeType?.lowercased() == "text/event-stream" else { throw BotNativeError.unavailable }
-        var id: String?, lines: [String] = [], size = 0
-        for try await rawLine in bytes.lines {
-            try Task.checkCancellation()
-            let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : rawLine
-            if line.isEmpty {
-                if !lines.isEmpty { await receive(id, Data(lines.joined(separator: "\n").utf8)) }
-                id = nil; lines.removeAll(keepingCapacity: true); size = 0
-            } else if line.hasPrefix("id:") {
-                id = String(line.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-            } else if line.hasPrefix("data:") {
-                var value = String(line.dropFirst(5)); if value.first == " " { value.removeFirst() }
-                size += value.utf8.count
-                guard size <= 1_000_000 else { throw BotNativeError.invalidResponse }
-                lines.append(value)
-            }
-        }
+        if let cursor, Self.validCursor(cursor) { request.setValue(cursor, forHTTPHeaderField: "Last-Event-ID") }
+        return request
     }
     #endif
+}
+
+/// Bounds every event field and line before accepting more bytes. The limit
+/// includes line separators, with CRLF counted as one normalized separator.
+struct BotNativeSSEParser {
+    struct Frame {
+        let id: String?
+        let data: Data
+    }
+
+    static let maxEventBytes = 1_000_000
+    private var line = Data()
+    private var data = Data()
+    private var id: String?
+    private var dataLines = 0
+    private var eventBytes = 0
+    private var skipLF = false
+
+    mutating func append(_ byte: UInt8) throws -> Frame? {
+        if skipLF {
+            skipLF = false
+            if byte == 10 { return nil }
+        }
+        eventBytes += 1
+        guard eventBytes <= Self.maxEventBytes else { throw BotNativeError.invalidResponse }
+        if byte == 10 || byte == 13 {
+            if byte == 13 { skipLF = true }
+            return finishLine()
+        }
+        line.append(byte)
+        return nil
+    }
+
+    private mutating func finishLine() -> Frame? {
+        defer { line.removeAll(keepingCapacity: true) }
+        if line.isEmpty {
+            let frame = dataLines > 0 ? Frame(id: id, data: data) : nil
+            data = Data(); id = nil; dataLines = 0; eventBytes = 0
+            return frame
+        }
+        let text = String(decoding: line, as: UTF8.self)
+        if text.hasPrefix("id:") {
+            id = String(text.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+        } else if text.hasPrefix("data:") {
+            var value = String(text.dropFirst(5))
+            if value.first == " " { value.removeFirst() }
+            if dataLines > 0 { data.append(10) }
+            data.append(contentsOf: value.utf8)
+            dataLines += 1
+        }
+        return nil
+    }
 }
 
 public struct BotNativeCredential {
