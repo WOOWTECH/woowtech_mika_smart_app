@@ -71,6 +71,26 @@ final class ProviderSpeechUITests: XCTestCase {
         waitValue(chatDraftControl(in: app), "語音測試")
     }
 
+    func testSelectedProviderTranscribesAndSurvivesRestart() throws {
+        try launch()
+        try openSpeechPage()
+        tap(row("whisper-fixture"))
+        agreeToModelConsent(in: app)
+        waitSelected(row("whisper-fixture"))
+        app.navigationBars["語音轉文字"].buttons.firstMatch.tap()
+        returnToChat()
+        holdToTalk()
+        waitValue(chatDraftControl(in: app), "語音測試")
+
+        clearDraft()
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-UITestResetStorage" }
+        app.launch()
+        enterChat(in: app)
+        holdToTalk()
+        waitValue(chatDraftControl(in: app), "語音測試")
+    }
+
     func testDeletingTheProviderLeavesSpeechToTextUnset() throws {
         try launch()
         try openSpeechPage()
