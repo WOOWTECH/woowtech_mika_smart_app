@@ -319,7 +319,7 @@ internal fun mergeSavedSteers(live: List<SteerNote>, saved: List<SteerNote>): Li
         } else {
             val existing = result[index]
             result[index] = existing.copy(state = note.state, interrupted = existing.interrupted ?: note.interrupted,
-                finished = existing.finished ?: note.finished, savedIndex = note.savedIndex)
+                finished = existing.finished ?: note.finished)
             matched.add(index)
         }
     }

@@ -252,7 +252,7 @@ class ChatViewModelTest {
         assertTrue(calls.isEmpty())
 
         store.append(id, Turn("original request", "failed", "failed", runId = "r1",
-            steers = listOf("corrected request"), steerIds = listOf("remote-id")))
+            steers = listOf("corrected request")))
         runCurrent()
         assertEquals(listOf("corrected request"), vm.ui.value.exchanges.single().steers.map { it.text })
         assertFalse(canRetryBotUi(vm.ui.value))
@@ -267,9 +267,9 @@ class ChatViewModelTest {
         val first = SteerNote("live-1", "same text", SteerState.Received, interrupted = "earlier reply")
         val second = SteerNote("live-2", "same text", SteerState.Pending)
         val saved = listOf(
-            SteerNote("turn-0", "same text", SteerState.Joined, finished = "saved reply", savedIndex = 0),
-            SteerNote("turn-1", "same text", SteerState.Joined, savedIndex = 1),
-            SteerNote("turn-2", "new correction", SteerState.Joined, savedIndex = 2),
+            SteerNote("turn-0", "same text", SteerState.Joined, finished = "saved reply"),
+            SteerNote("turn-1", "same text", SteerState.Joined),
+            SteerNote("turn-2", "new correction", SteerState.Joined),
         )
         val merged = mergeSavedSteers(listOf(first, second), saved)
         assertEquals(listOf("live-1", "live-2", "turn-2"), merged.map { it.id })
