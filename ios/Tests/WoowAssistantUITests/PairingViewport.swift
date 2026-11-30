@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// A partially visible field can be reported hittable without accepting focus.
 func pairingFieldFullyVisible(_ field: CGRect, scrollFrame: CGRect, appFrame: CGRect) -> Bool {
