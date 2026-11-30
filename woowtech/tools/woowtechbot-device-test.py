@@ -17,6 +17,9 @@ import time
 
 TESTS = [
     'com.wangzan101.mika.woowbot.push.BotPushNotificationsTest',
+    'com.wangzan101.mika.woowbot.push.BotPushControllerIsolationTest',
+    'com.wangzan101.mika.woowbot.push.BotPushTapStoreTest',
+    'com.wangzan101.mika.woowbot.BotNativeTapRecreationTest',
     'com.wangzan101.mika.woowbot.push.BotPushConnectionsDeviceTest',
     'com.wangzan101.mika.woowbot.BotResumeDeviceTest',
     'com.wangzan101.mika.woowbot.BotProfileIsolationTest',
@@ -31,7 +34,10 @@ TESTS = [
     # Owner 2026-11-29: the chat and settings pages like woowtechbot's site, dark and light (screenshots need --shots).
     'com.wangzan101.mika.woowbot.BotChatSettingsDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest',
+    'com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest',
+    'com.wangzan101.mika.woowbot.NativeServiceListDeviceTest',
     'com.wangzan101.mika.ui.BotUiConversationDeviceTest',
+    'com.wangzan101.mika.ui.PhoneSetupSheetDeviceTest',
 ]
 # The download test page runs on this host; the emulator reaches it as 10.0.2.2 (a LAN address for the app).
 FIXTURE_PORT = 8766

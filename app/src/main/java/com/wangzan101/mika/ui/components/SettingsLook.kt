@@ -232,6 +232,7 @@ fun SettingsPill(
     quiet: Boolean = false,
     enabled: Boolean = true,
     height: Dp = 28.dp,
+    wrapLabel: Boolean = false,
 ) {
     val c = MikaTheme.colors
     val fg = when {
@@ -253,7 +254,8 @@ fun SettingsPill(
             .padding(horizontal = if (quiet) 6.dp else 12.dp, vertical = if (quiet) 2.dp else 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = SettingsType.Button, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(text, style = SettingsType.Button, color = fg, maxLines = if (wrapLabel) Int.MAX_VALUE else 1,
+            overflow = if (wrapLabel) TextOverflow.Clip else TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 

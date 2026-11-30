@@ -1,6 +1,8 @@
 package com.wangzan101.mika.woowbot
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -8,6 +10,9 @@ import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -30,6 +35,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.viewinterop.AndroidView
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.R
 import com.wangzan101.mika.i18n.AppLanguage
@@ -43,6 +53,13 @@ import com.wangzan101.mika.ui.hugAtMost
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.appearanceDark
+import com.wangzan101.mika.woowbot.push.BotPushBootstrap
+import com.wangzan101.mika.woowbot.push.BotPushRuntime
+import com.wangzan101.mika.woowbot.push.BotPushServiceIdentity
+import com.wangzan101.mika.woowbot.push.BotPushTapEntry
+import com.wangzan101.mika.core.woowbot.push.BotNativePushNavigation
+import com.wangzan101.mika.core.woowbot.push.BotNativeTapStatus
+import com.wangzan101.mika.core.woowbot.push.BotNativeTapDecision
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,9 +71,27 @@ class BotNativeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!BuildConfig.WOOWTECHBOT_ENABLED) { finish(); return }
+        val tapIdentity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+        val deliveryKey = intent.getStringExtra(EXTRA_DELIVERY_KEY)
+        if (invalidTapIntent(intent)) {
+            finish(); return
+        }
+        if (tapIdentity != null) {
+            when (BotPushServiceIdentity.nativeTapStatus(this, intent.getStringExtra(EXTRA_CONNECTION_ID).orEmpty(), tapIdentity)) {
+                BotNativeTapStatus.REJECT -> { BotPushTapEntry.finishNative(this, deliveryKey!!, tapIdentity, false); finish(); return }
+                BotNativeTapStatus.RETRY -> { finish(); return }
+                BotNativeTapStatus.VERIFIED -> Unit
+            }
+        }
         // Pairing secrets must not end up in Android's task snapshots.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent { MikaTheme(dark = appearanceDark()) { Screen() } }
+    }
+    override fun onDestroy() {
+        val key = intent.getStringExtra(EXTRA_DELIVERY_KEY)
+        val identity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+        if (key != null && identity != null) BotPushTapEntry.releaseNative(key, identity)
+        super.onDestroy()
     }
 
     @Composable private fun Screen() {
@@ -64,42 +99,112 @@ class BotNativeActivity : ComponentActivity() {
         val store = remember { BotNativeStore(this) }
         val initial = remember { runCatching { store.all() } }
         var entries by remember { mutableStateOf(initial.getOrDefault(emptyList())) }
-        var selected by remember { mutableStateOf<BotNativeConnection?>(null) }
+        var selected by remember { mutableStateOf(initial.getOrDefault(emptyList()).firstOrNull { it.id == intent.getStringExtra(EXTRA_CONNECTION_ID) }) }
         var invite by remember { mutableStateOf<BotPairingInvite?>(null) }
+        var connected by remember { mutableStateOf<BotNativeConnection?>(null) }
+        var link by remember { mutableStateOf("") }
         var address by remember { mutableStateOf("") }
         var code by remember { mutableStateOf("") }
         var error by remember { mutableStateOf<Int?>(if (initial.isFailure) R.string.bot_services_storage_error else null) }
         var busy by remember { mutableStateOf(false) }
         var scanning by remember { mutableStateOf(false) }
+        var torch by remember { mutableStateOf(false) }
+        val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            scanning = granted
+            if (!granted) error = R.string.bot_pair_camera_permission
+        }
         val c = MikaTheme.colors
-        if (selected == null) {
-            Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        SideEffect {
+            if (selected == null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        if (selected != null) {
+            NativeChat(selected!!, onBack = {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                selected = null
+            }, onLogout = { entry ->
+                scope.launch {
+                    val retired = runCatching { BotPushBootstrap.retireNative(this@BotNativeActivity, entry.id) }.getOrDefault(false)
+                    if (retired) {
+                        entries = runCatching { store.all() }.getOrDefault(emptyList())
+                        selected = null
+                    } else {
+                        selected = null
+                        error = R.string.bot_services_storage_error
+                    }
+                }
+            })
+        } else if (connected != null) {
+            Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                PairingHeader { finish() }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.surface).padding(30.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.size(58.dp).clip(CircleShape).background(Color(0xFF1C4535)), contentAlignment = Alignment.Center) {
+                        Icon(MikaIcons.Check, null, Modifier.size(32.dp), tint = Color(0xFF35D390))
+                    }
+                    Text(stringResource(R.string.bot_pair_success), color = c.ink, fontSize = 23.sp)
+                    Text(stringResource(R.string.bot_pair_connected), color = c.ink2)
+                }
+                BotUiPillButton(stringResource(R.string.bot_pair_open), primary = true, onClick = {
+                    selected = connected
+                    connected = null
+                })
+            }
+        } else {
+            Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(stringResource(R.string.bot_native_title), color = c.ink)
+                PairingHeader { finish() }
                 entries.forEach { entry ->
                     Text(entry.origin, Modifier.fillMaxWidth().clickable { selected = entry }.padding(12.dp), color = c.ink)
                 }
-                BotUiPillButton(stringResource(R.string.bot_services_scan_qr), enabled = initial.isSuccess && !busy && !scanning, onClick = {
-                    scanning = true
-                    runCatching { BotQrScanner.create().scan(this@BotNativeActivity, { raw ->
-                        scanning = false
-                        if (!isDestroyed && raw != null) {
-                            invite = runCatching { BotPairingInvite.qr(raw) }.getOrNull()
-                            error = if (invite == null) R.string.bot_native_invalid else null
+                Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(24.dp)).background(c.surface)) {
+                    if (scanning && invite == null) {
+                        val scanner = remember {
+                            runCatching { BotInlineScanner.create(this@BotNativeActivity, { raw ->
+                                scanning = false
+                                invite = runCatching { BotPairingInvite.qr(raw) }.getOrNull()
+                                error = if (invite == null) R.string.bot_native_invalid else null
+                            }, { scanning = false; error = R.string.bot_services_qr_failed }) }.getOrNull()
                         }
-                    }, { scanning = false; error = R.string.bot_services_qr_failed }) }
-                        .onFailure { scanning = false; error = R.string.bot_services_qr_failed }
+                        if (scanner != null) {
+                            DisposableEffect(scanner) { onDispose { scanner.close() } }
+                            AndroidView(factory = { scanner.view }, modifier = Modifier.fillMaxSize())
+                            Box(Modifier.align(Alignment.Center).size(150.dp).border(2.dp, Color.White.copy(alpha = .7f), RoundedCornerShape(20.dp)))
+                            val torchLabel = stringResource(if (torch) R.string.bot_pair_torch_off else R.string.bot_pair_torch_on)
+                            Text("⚡", Modifier.align(Alignment.BottomEnd).padding(16.dp).semantics { contentDescription = torchLabel }.clip(CircleShape)
+                                .background(c.surface).clickable { torch = !torch; scanner.setTorch(torch) }.padding(14.dp), color = c.ink)
+                        } else Text(stringResource(R.string.bot_services_qr_failed), Modifier.align(Alignment.Center), color = c.bad)
+                    } else {
+                        Column(Modifier.align(Alignment.Center).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(MikaIcons.Camera, null, Modifier.size(40.dp), tint = c.ink2)
+                            BotUiPillButton(stringResource(R.string.bot_services_scan_qr), enabled = initial.isSuccess && !busy, onClick = {
+                                if (ContextCompat.checkSelfPermission(this@BotNativeActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+                                    scanning = true
+                                else cameraPermission.launch(Manifest.permission.CAMERA)
+                            })
+                        }
+                    }
+                }
+                Text(stringResource(R.string.bot_pair_scan_hint), color = c.ink2, fontSize = 14.sp)
+                Text(stringResource(R.string.bot_pair_link_label), color = c.ink2)
+                PairingField(stringResource(R.string.bot_pair_link_placeholder), link) { link = it.take(BotOrigin.MAX_URL) }
+                BotUiPillButton(stringResource(R.string.bot_pair_link_continue), enabled = link.isNotBlank() && !busy, onClick = {
+                    invite = runCatching { BotPairingInvite.qr(link.trim()) }.getOrNull()
+                    error = if (invite == null) R.string.bot_native_invalid else null
                 })
-                Text(stringResource(R.string.bot_native_manual), color = c.ink)
-                BotUiTextField(stringResource(R.string.bot_services_address), address, { address = it.take(BotOrigin.MAX_URL) })
-                BotUiTextField(stringResource(R.string.bot_native_code), code, { code = it.take(256) })
+                Text(stringResource(R.string.bot_native_manual), color = c.ink2)
+                PairingField(stringResource(R.string.bot_services_address), address) { address = it.take(BotOrigin.MAX_URL) }
+                PairingField(stringResource(R.string.bot_native_code), code) { code = it.take(256) }
+                Text(stringResource(R.string.bot_pair_code_hint), color = c.ink2, fontSize = 14.sp)
                 BotUiPillButton(stringResource(R.string.bot_native_continue), enabled = initial.isSuccess && !busy, onClick = {
                     invite = runCatching { BotPairingInvite.manual(address, code) }.getOrNull()
                     error = if (invite == null) R.string.bot_native_invalid else null
                 })
                 error?.let { Text(stringResource(it), color = c.bad) }
             }
-        } else NativeChat(selected!!, onBack = { selected = null })
+        }
         invite?.let { current ->
             AlertDialog(
                 onDismissRequest = { if (!busy) invite = null },
@@ -120,10 +225,12 @@ class BotNativeActivity : ComponentActivity() {
                             }
                             busy = false
                             result.onSuccess {
+                                BotPushBootstrap.nativeChanged(this@BotNativeActivity)
                                 entries = runCatching { store.all() }.getOrDefault(entries)
-                                selected = it
+                                connected = it
                                 invite = null
                                 code = ""
+                                link = ""
                             }.onFailure {
                                 invite = null
                                 error = when ((it as? BotPairingFailure)?.kind) {
@@ -140,7 +247,27 @@ class BotNativeActivity : ComponentActivity() {
         }
     }
 
-    @Composable private fun NativeChat(connection: BotNativeConnection, onBack: () -> Unit) {
+    @Composable private fun PairingHeader(onClose: () -> Unit) {
+        val c = MikaTheme.colors
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.bot_pair_title), color = c.ink, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+            Box(Modifier.size(48.dp).clip(CircleShape).background(c.surface).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                Icon(MikaIcons.Close, stringResource(R.string.bot_services_cancel), Modifier.size(22.dp), tint = c.ink)
+            }
+        }
+    }
+
+    @Composable private fun PairingField(label: String, value: String, onChange: (String) -> Unit) {
+        val c = MikaTheme.colors
+        BasicTextField(value, onChange, singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = c.ink, fontSize = 18.sp),
+            cursorBrush = SolidColor(c.accent),
+            modifier = Modifier.fillMaxWidth().height(54.dp).semantics { contentDescription = label }
+                .clip(RoundedCornerShape(18.dp)).background(c.surface).padding(horizontal = 18.dp, vertical = 15.dp),
+            decorationBox = { inner -> Box { if (value.isEmpty()) Text(label, color = c.ink3, fontSize = 18.sp); inner() } })
+    }
+
+    @Composable private fun NativeChat(connection: BotNativeConnection, onBack: () -> Unit, onLogout: (BotNativeConnection) -> Unit) {
         val api = remember(connection.id) { BotNativeApi(connection) }
         val scope = rememberCoroutineScope()
         val handler = remember { Handler(Looper.getMainLooper()) }
@@ -151,11 +278,56 @@ class BotNativeActivity : ComponentActivity() {
         var busy by remember(connection.id) { mutableStateOf(false) }
         var refresh by remember(connection.id) { mutableIntStateOf(0) }
         var live by remember(connection.id) { mutableStateOf<List<BotLiveReply.Item>>(emptyList()) }
+        var confirmLogout by remember(connection.id) { mutableStateOf(false) }
+        var targetChecked by remember(connection.id) { mutableStateOf(false) }
         LaunchedEffect(api, refresh) {
             val result = withContext(Dispatchers.IO) { runCatching { api.bots() } }
-            result.onSuccess { bots = it["bots"] as? JsonArray ?: JsonArray(emptyList()); error = false }
+            val tapIdentity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+            if (tapIdentity != null) {
+                val status = withContext(Dispatchers.IO) {
+                    BotPushRuntime.verifyNativeTap?.invoke(connection.id, tapIdentity) ?: BotNativeTapStatus.RETRY
+                }
+                val local = BotPushServiceIdentity.nativeTapStatus(this@BotNativeActivity, connection.id, tapIdentity)
+                val decision = BotNativeTapDecision.combine(local, status)
+                if (decision == BotNativeTapStatus.REJECT) {
+                    BotPushTapEntry.finishNative(this@BotNativeActivity, intent.getStringExtra(EXTRA_DELIVERY_KEY).orEmpty(), tapIdentity, false)
+                    finish(); return@LaunchedEffect
+                }
+                if (decision != BotNativeTapStatus.VERIFIED) {
+                    finish(); return@LaunchedEffect
+                }
+            }
+            result.onSuccess {
+                bots = it["bots"] as? JsonArray ?: JsonArray(emptyList()); error = false
+                if (!targetChecked) {
+                    targetChecked = true
+                    val targetBot = intent.getStringExtra(EXTRA_BOT_ID)
+                    val targetThread = intent.getStringExtra(EXTRA_THREAD_ID)
+                    val matches = bots.any { value -> (value as? JsonObject)?.let { bot ->
+                            BotNativePushNavigation.matches(connection.id, intent.getStringExtra(EXTRA_CONNECTION_ID), targetBot, targetThread,
+                                (bot["id"] as? JsonPrimitive)?.contentOrNull, (bot["threadId"] as? JsonPrimitive)?.contentOrNull)
+                        } == true }
+                    if (tapIdentity != null) {
+                        val delivery = intent.getStringExtra(EXTRA_DELIVERY_KEY).orEmpty()
+                        if (!matches) {
+                            BotPushTapEntry.finishNative(this@BotNativeActivity, delivery, tapIdentity, false)
+                            finish(); return@LaunchedEffect
+                        }
+                        if (!BotPushTapEntry.finishNative(this@BotNativeActivity, delivery, tapIdentity, true)) {
+                            finish(); return@LaunchedEffect
+                        }
+                        clearAcknowledgedTap(intent)
+                    }
+                    if (matches) currentBot = targetBot
+                }
+            }
                 .onFailure { error = true }
         }
+        if (confirmLogout) AlertDialog(onDismissRequest = { confirmLogout = false },
+            title = { Text(stringResource(R.string.bot_services_logout)) },
+            text = { Text(stringResource(R.string.bot_native_logout_help)) },
+            confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout(connection) }) { Text(stringResource(R.string.bot_services_logout)) } },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(stringResource(R.string.bot_services_cancel)) } })
         DisposableEffect(api) {
             val updatePending = java.util.concurrent.atomic.AtomicBoolean(false)
             val update = Runnable { updatePending.set(false); refresh++ }
@@ -185,6 +357,7 @@ class BotNativeActivity : ComponentActivity() {
                 Text(bot?.get("name")?.jsonPrimitive?.contentOrNull ?: connection.origin,
                     Modifier.clip(CircleShape).background(c.surface).padding(horizontal = 14.dp, vertical = 6.dp),
                     style = BotUiType.Title15, color = c.ink, maxLines = 1)
+                TextButton(onClick = { confirmLogout = true }) { Text(stringResource(R.string.bot_services_logout)) }
             }
             if (error) {
                 Text(stringResource(R.string.bot_native_failed), Modifier.padding(horizontal = 20.dp), color = c.bad)
@@ -272,5 +445,27 @@ class BotNativeActivity : ComponentActivity() {
         }
     }
 
-    companion object { fun intent(context: Context) = Intent(context, BotNativeActivity::class.java) }
+    companion object {
+        private const val EXTRA_CONNECTION_ID = "native_connection_id"
+        private const val EXTRA_BOT_ID = "native_bot_id"
+        private const val EXTRA_THREAD_ID = "native_thread_id"
+        private const val EXTRA_TAP_IDENTITY = "native_tap_identity"
+        private const val EXTRA_DELIVERY_KEY = "native_tap_delivery_key"
+        internal fun invalidTapIntent(intent: Intent): Boolean {
+            val identity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+            val hasTarget = intent.getStringExtra(EXTRA_BOT_ID) != null || intent.getStringExtra(EXTRA_THREAD_ID) != null
+            return (hasTarget && identity == null) || (identity != null && intent.getStringExtra(EXTRA_DELIVERY_KEY) == null)
+        }
+        // A handled target is one-shot: leave no unauthenticated deep-link extras for recreation.
+        internal fun clearAcknowledgedTap(intent: Intent) {
+            intent.removeExtra(EXTRA_BOT_ID)
+            intent.removeExtra(EXTRA_THREAD_ID)
+            intent.removeExtra(EXTRA_TAP_IDENTITY)
+            intent.removeExtra(EXTRA_DELIVERY_KEY)
+        }
+        fun intent(context: Context, connectionId: String? = null, botId: String? = null, threadId: String? = null,
+            tapIdentity: String? = null, deliveryKey: String? = null) = Intent(context, BotNativeActivity::class.java)
+            .putExtra(EXTRA_CONNECTION_ID, connectionId).putExtra(EXTRA_BOT_ID, botId).putExtra(EXTRA_THREAD_ID, threadId)
+            .putExtra(EXTRA_TAP_IDENTITY, tapIdentity).putExtra(EXTRA_DELIVERY_KEY, deliveryKey)
+    }
 }

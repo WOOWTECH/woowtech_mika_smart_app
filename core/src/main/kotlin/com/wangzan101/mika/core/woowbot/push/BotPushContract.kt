@@ -16,8 +16,29 @@ object BotPushContract {
     }
 }
 
+/** A notification may only select a bot/thread the authenticated native service actually returned. */
+enum class BotNativeTapStatus { VERIFIED, RETRY, REJECT }
+
+object BotNativeTapDecision {
+    fun combine(local: BotNativeTapStatus, remote: BotNativeTapStatus): BotNativeTapStatus = when {
+        local == BotNativeTapStatus.REJECT || remote == BotNativeTapStatus.REJECT -> BotNativeTapStatus.REJECT
+        local == BotNativeTapStatus.VERIFIED && remote == BotNativeTapStatus.VERIFIED -> BotNativeTapStatus.VERIFIED
+        else -> BotNativeTapStatus.RETRY
+    }
+}
+
+object BotNativePushNavigation {
+    fun identityMatches(captured: String?, verified: String?, ledger: String?): Boolean =
+        captured != null && captured.matches(Regex("[0-9a-f]{64}")) && captured == verified && captured == ledger
+    fun matches(serviceId: String, intentServiceId: String?, botId: String?, threadId: String?,
+        responseBotId: String?, responseThreadId: String?): Boolean =
+        serviceId == intentServiceId && botId != null && threadId != null &&
+            BotPushContract.validId(botId) && BotPushContract.validId(threadId) &&
+            botId == responseBotId && threadId == responseThreadId
+}
+
 data class BotPushTarget(val serviceId: String, val botId: String, val threadId: String,
-                         val eventId: String, val reason: String) {
+                         val eventId: String, val reason: String, val authIdentity: String? = null) {
     fun data() = mapOf("v" to "1", "serviceId" to serviceId,
         "botId" to botId, "threadId" to threadId, "eventId" to eventId, "reason" to reason)
     // Event identity, never thread identity alone. IDs cannot contain this separator.
@@ -49,11 +70,22 @@ class BotPushRouter(
 ) {
     init { require(capacity > 0) }
     private val pending = linkedMapOf<String, BotPushTarget>()
-    @Synchronized fun offer(data: Map<String, String>): Boolean {
-        val target = BotPushContract.parse(data) ?: return false
+    @Synchronized fun offer(data: Map<String, String>, authIdentity: String? = null): Boolean {
+        if (authIdentity != null && !authIdentity.matches(Regex("[0-9a-f]{64}"))) return false
+        val target = (BotPushContract.parse(data) ?: return false).copy(authIdentity = authIdentity)
         if (!knownService(target.serviceId) || handled.contains(target.deliveryKey)) return false
         pending[target.deliveryKey] = target
         while (pending.size > capacity) pending.remove(pending.keys.first())
+        return true
+    }
+    @Synchronized fun snapshot(): List<BotPushTarget> = pending.values.toList()
+    @Synchronized fun forget(deliveryKey: String, identity: String?) {
+        if (pending[deliveryKey]?.authIdentity == identity) pending.remove(deliveryKey)
+    }
+    @Synchronized fun complete(deliveryKey: String, identity: String): Boolean {
+        if (pending[deliveryKey]?.authIdentity != identity) return false
+        pending.remove(deliveryKey)
+        handled.remember(deliveryKey)
         return true
     }
     /** open returns true only after navigation accepted the target; never executes approval/sign-in. */

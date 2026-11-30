@@ -76,12 +76,14 @@ internal fun BotUiSettingsSheet(
     canPop: Boolean,
     onPop: () -> Unit,
     onDismissed: () -> Unit,
+    onBeforeDismiss: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val colors = if (MikaTheme.colors.isDark) WoowSheetDarkColors else WoowSheetLightColors
     val visible = remember { MutableTransitionState(false).apply { targetState = true } }
     var closing by remember { mutableStateOf(false) }
-    val dismiss: () -> Unit = remember { { if (!closing) { closing = true; visible.targetState = false } } }
+    val beforeDismiss by androidx.compose.runtime.rememberUpdatedState(onBeforeDismiss)
+    val dismiss: () -> Unit = remember { { if (!closing) { beforeDismiss(); closing = true; visible.targetState = false } } }
     LaunchedEffect(closing, visible.currentState, visible.isIdle) { if (closing && visible.isIdle && !visible.currentState) onDismissed() }
     BackHandler { if (canPop) onPop() else dismiss() }
     val reduce = MikaTheme.reduceMotion
