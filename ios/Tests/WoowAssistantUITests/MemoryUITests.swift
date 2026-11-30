@@ -233,6 +233,11 @@ final class MemoryUITests: XCTestCase {
         assertKeyboardDoneDismisses("skills.editor.done", in: app)
         XCTAssertEqual(app.descendants(matching: .any)["skills.editor.markdown"].firstMatch.value as? String, markdown(version: "VersionOne"))
         saveSkillEditor()
+        let notice = app.staticTexts["memory.notice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertTrue(notice.label.contains("已匯入"))
+        tap("memory.notice.done")
+        waitForAbsence(notice)
         select("pending")
         XCTAssertTrue(app.buttons["skills.draft.notes-test"].firstMatch.exists)
         select("skills")
