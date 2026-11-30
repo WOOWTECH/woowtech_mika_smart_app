@@ -1977,7 +1977,9 @@ private struct ChatView: View {
             // button exists only when there is something to send - both ink circles with page-coloured glyphs. While a reply
             // runs stop stays, and words typed meanwhile can be sent: they wait under the reply (b1). Talking to the running
             // reply (Android's hold-to-talk steer) is not here, so the mic waits for the reply to end.
-            if !session.isWorking && (session.draft.isEmpty || isEditingDraft) {
+            // The keyboard closes as recording begins. Keep the same UIKit
+            // control alive until recording finishes even with a nonempty draft.
+            if !session.isWorking && (session.draft.isEmpty || isEditingDraft || voice.isActive) {
                 ChatVoicePressControl(label: localizer.text(.voiceLabel), hint: localizer.text(.voiceHint),
                                       cancelLabel: localizer.text(.voiceAccessibilityCancel),
                                       active: voice.isActive, enabled: !session.isSubmitting,
