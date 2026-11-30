@@ -101,9 +101,10 @@ final class ProviderSpeechUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
                                "-UITestMode", "-UITestNamespace", UUID().uuidString,
-                               "-UITestResetStorage", "-UITestProviderSpeech", "-UITestEnableProviderSpeech", "-WoowSkipOnboarding"]
+                               "-UITestResetStorage", "-UITestProviderSpeech", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
+        enterChat(in: app)
         XCTAssertTrue(app.buttons["chat.menu"].waitForExistence(timeout: 15))
         guard app.buttons["bot.chat.menu"].waitForExistence(timeout: 5) else {
             throw XCTSkip("The provider groups are part of the Bot app's interface.")
