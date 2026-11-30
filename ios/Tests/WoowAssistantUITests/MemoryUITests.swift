@@ -355,8 +355,11 @@ final class MemoryUITests: XCTestCase {
     }
 
     private func select(_ name: String) {
-        tap("memory.segment.\(name)")
-        XCTAssertEqual(app.buttons["memory.segment.\(name)"].firstMatch.value as? String, "已選取")
+        let button = app.buttons["memory.segment.\(name)"].firstMatch
+        reveal(button)
+        button.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "已選取"), object: button)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
     }
 
     private func addMemory(_ text: String, procedure: Bool = false, keywords: String? = nil) {
