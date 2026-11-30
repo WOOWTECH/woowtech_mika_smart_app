@@ -1,6 +1,6 @@
 # Assistant audio mixing: authorization and delivery contract
 
-Status: no assistant mixing tool is offered. Audited against `26e78672`; the existing single-use authorization actor now also has a narrowly scoped, testable synchronous handoff primitive. The feature remains blocked on host integration described below.
+Status: no assistant mixing tool is offered. Audited against `26e78672`; the single-use authorization and source hosts have independently testable primitives. They are not wired to ChatSession or a model; the feature remains blocked on host integration described below.
 
 ## Existing boundaries
 
@@ -20,9 +20,9 @@ Status: no assistant mixing tool is offered. Audited against `26e78672`; the exi
 
 ## Work still required before offering the tool
 
-- Add a dedicated audio selection/import path that accepts supported audio without weakening the existing text/image attachment checks, plus a host-owned source/grant registry and the explicit request-bound user action. Define and enforce revocation and source leases for both selected recordings and the speech screen's temporary output. No such bridge currently exists.
+- Integrate a dedicated audio picker and explicit request-bound approval UI without weakening the existing text/image attachment checks. Connect ChatSession request, cancellation, switch and source-replacement events to the new source host. Its methods are trusted-host interfaces, not proof that a person approved; no UI or bridge currently calls them. The speech screen must lease its source through the copy.
 - Connect the bounded worker to request cancellation and stale-result checks; add bounded, protected, atomic file adoption to the created-file store and CAF presentation. The current detached `file_create` task and its `Data`-based store interface are not a complete cancellation or streaming handoff for this operation.
-- Add focused tests for valid and reused grants, cross-conversation/request and forged handles, deletion/replacement/revocation during processing, provider denial and cancellation, exact 120 seconds and oversize input, quota/disk failure, partial cleanup, stale completions, and result/share lifetimes. Validate real picker, playback and share behavior separately on supported iOS versions before release.
+- Add integration tests for real picker access and denial, source replacement/revocation, provider coordination and cancellation, worker output cleanup, quota/disk failures, stale completions, and result/share lifetimes. Validate real picker, playback and share behavior separately on supported iOS versions before release.
 
 ## Implemented authorization handoff primitive
 
@@ -63,4 +63,66 @@ swiftc -swift-version 5 -parse-as-library \
   ios/Tests/AudioMixAuthorizationStandalone/AudioMixCommitChecks.swift \
   -o "$scratch/AudioMixCommitChecks"
 "$scratch/AudioMixCommitChecks"
+```
+
+
+## Selected-source host candidate
+
+`AudioMixSelectedSource` is an unwired trusted-host actor. The host calls
+`begin` with the actual current conversation and request, `select` only after
+an intentional source selection, and `approve` only after a separate explicit
+user approval for this request. Selection alone is never approval. The actor
+returns only a selection's size/duration and, after approval, a random one-use
+handle. `use` invokes a trusted local consumer with a private staged URL; it
+must not expose that URL or the audio to a model or publish output. These APIs
+cannot themselves prove a real user gesture or that the caller's context is
+current. The future ChatSession integration must enforce both and call
+`begin`, `revoke`, or `cancel` on every relevant request, selection, source and
+conversation change. No such calls are present today.
+
+The picker path requires security-scoped access and file coordination. The
+app-owned path is disabled unless the caller supplies a dedicated trusted
+source directory, and rejects paths outside it. Callers must lease a temporary
+speech source until its copy finishes. Import checks regular files, symlinks,
+cloud placeholders, identity and mutation during copy; it uses a bounded copy
+(up to 32 MiB), available-space reserve, app-private staging directory/file
+permissions and iOS file protection, and validates audio duration (up to 120
+seconds), channels and sample rate. Matching device/inode across coordination
+is intentionally conservative and may reject some file providers; actual iOS
+provider behavior has not been verified. The staged copy is a new snapshot: it
+does not watch the original. The host must revoke it if a selected source is
+replaced, removed or its approval is withdrawn. Silence is rejected later by
+the mixer, not by this metadata check.
+
+Replacement, expiry, revocation, cancellation and request switch invalidate the
+handle. An in-flight consumer receives cancellation; its input remains until it
+stops, even if it ignores cancellation, and a stale result is discarded.
+`cleanupStatus` reports outstanding imports/workers and failed removals without
+paths; `retryCleanup` retries only this host's failed removals. A provider that
+blocks coordination or a consumer that ignores cancellation can delay cleanup.
+Temporary files also need an owned, safe crash-recovery cleanup policy before
+shipping: a terminated process cannot report or retry removal. File protection
+and the local container are not a promise of immediate deletion after a crash.
+
+The independent check passes a selected, approved copy into the real offline
+`AudioSpeechMixer`; the output remains in the test's private temporary folder.
+It is not connected to created-file cards, atomic output adoption or a model.
+A caller must independently clean up outputs on cancellation/failure and use a
+request-bound, atomic output handoff before reporting success. Do not conflate
+this source host with `AudioMixAuthorization.commit`: the host owns its own
+source-use state to avoid a cross-actor authorization race; neither component
+alone provides the complete publication transaction.
+
+A local source-and-mixer check (no simulator or external dependencies) can be
+run from the repository root:
+
+```sh
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/audio-source-check.XXXXXX")"
+swiftc -swift-version 5 -parse-as-library \
+  ios/Sources/AssistantDocuments/AudioMixAuthorization.swift \
+  ios/Sources/AssistantDocuments/AudioSpeechMixer.swift \
+  ios/Sources/AssistantDocuments/AudioMixSelectedSource.swift \
+  ios/Tests/AudioMixAuthorizationStandalone/AudioMixSourceChecks.swift \
+  -o "$scratch/AudioMixSourceChecks"
+"$scratch/AudioMixSourceChecks"
 ```
