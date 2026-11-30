@@ -84,6 +84,15 @@ final class ProviderSpeechCatalogTests: XCTestCase {
 
     private func body(_ request: URLRequest) -> String { String(decoding: request.httpBody ?? Data(), as: UTF8.self) }
 
+    private func audioData(_ request: URLRequest) -> String? {
+        guard let data = request.httpBody,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let messages = json["messages"] as? [[String: Any]],
+              let content = messages.first?["content"] as? [[String: Any]],
+              let audio = content.first?["input_audio"] as? [String: Any] else { return nil }
+        return audio["data"] as? String
+    }
+
     private func waitUntil(_ condition: () -> Bool) async {
         for _ in 0..<10_000 where !condition() { await Task.yield() }
     }
@@ -170,7 +179,7 @@ final class ProviderSpeechCatalogTests: XCTestCase {
         XCTAssertEqual(sent[0].value(forHTTPHeaderField: "Authorization"), "Bearer k")
         XCTAssertTrue(body(sent[1]).contains("\"input_audio\"") && !body(sent[1]).contains("data:audio"),
                       "then chat with raw base64 audio")
-        XCTAssertTrue(body(sent[2]).contains("data:audio/wav;base64,"), "then chat with a data URI")
+        XCTAssertTrue(audioData(sent[2])?.hasPrefix("data:audio/wav;base64,") == true, "then chat with a data URI")
         XCTAssertTrue(body(sent[3]).contains("\"input_audio\"") && !body(sent[3]).contains("\"type\":\"text\""),
                       "last: audio only, no instruction")
         XCTAssertTrue(sent.dropFirst().allSatisfy { $0.url?.absoluteString == "https://speech.invalid/v1/chat/completions" })
@@ -190,7 +199,7 @@ final class ProviderSpeechCatalogTests: XCTestCase {
         let method = try await SpeechMethodDetector(transport: transport).detect(endpoint: endpoint(), model: "m", apiKey: "k")
         XCTAssertEqual(method, .chatInputAudioURI)
         XCTAssertEqual(transport.requests.count, 3)
-        XCTAssertTrue(body(transport.requests[2]).contains("data:audio/wav;base64,"))
+        XCTAssertTrue(audioData(transport.requests[2])?.hasPrefix("data:audio/wav;base64,") == true)
     }
 
     func testTrialMovesOnFromAReplyInAnotherFormat() async throws {
