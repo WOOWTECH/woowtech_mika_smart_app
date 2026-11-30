@@ -277,6 +277,34 @@ struct BotNativeServiceScreen: View {
                     }
                     .accessibilityIdentifier("bot.native.activity.\(message.id)")
                 }
+                ForEach(Array(message.attachments.enumerated()), id: \.offset) { index, attachment in
+                    VStack(alignment: .leading, spacing: 5) {
+                        switch attachment {
+                        case .file(let name):
+                            Label {
+                                Text(verbatim: name).lineLimit(2).truncationMode(.middle)
+                            } icon: {
+                                Image(systemName: "doc")
+                            }
+                            Text(t("此版本尚無法開啟檔案。", "Opening files is not available in this version."))
+                                .font(.caption)
+                        case .audio(let transcript):
+                            Label(t("音訊", "Audio"), systemImage: "waveform")
+                            Text(t("此版本尚無法播放音訊。", "Audio playback is not available in this version."))
+                                .font(.caption)
+                            if let transcript {
+                                DisclosureGroup(t("顯示逐字稿", "Show transcript")) {
+                                    Text(verbatim: transcript).frame(maxWidth: .infinity, alignment: .leading)
+                                }.font(.caption)
+                            }
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(user ? palette.onUserBubble.opacity(0.08) : palette.glass,
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityIdentifier("bot.native.attachment.\(message.id).\(index)")
+                }
                 if message.hasUnsupportedContent {
                     Text(t("這則訊息含有此版本尚未支援的卡片或附件。", "This message contains a card or attachment not yet supported in this version."))
                         .font(.caption)
