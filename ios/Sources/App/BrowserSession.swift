@@ -55,7 +55,12 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         let configuration = suppliedConfiguration ?? WKWebViewConfiguration()
         configuration.websiteDataStore = websiteDataStore
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        #if os(iOS)
+        // It reports the person's own touches and adds 問渥屋助理 to the selection menu (b6).
+        let view: WKWebView = BrowserPageWebView(frame: .zero, configuration: configuration)
+        #else
         let view = WKWebView(frame: .zero, configuration: configuration)
+        #endif
         view.navigationDelegate = self
         view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = true
@@ -180,7 +185,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     /// Play's stop key: stop the page that is loading and keep what WebKit
     /// already shows. A stop is not reported as a failed load.
     func stopLoading() {
-        guard !isRunning, !isInteracting, let view = storedWebView, view.isLoading else { return }
+        guard !isRunning, !isInteracting, !isLent, let view = storedWebView, view.isLoading else { return }
         userStoppedNavigation = trackedNavigation
         view.stopLoading()
     }
@@ -746,7 +751,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     // Internal seam also lets hosted tests load local HTML through the same
     // explicit-user gate, using real WKNavigation objects and commit callbacks.
     func manualNavigation(to target: URL?, _ operation: () -> WKNavigation?) {
-        guard !isRunning, !isInteracting, let target, manualPermitted(target) else { return }
+        guard !isRunning, !isInteracting, !isLent, let target, manualPermitted(target) else { return }
         invalidateControls(); error = nil; current = nil
         preparePageNavigation()
         navigationIntent.beginManual(target)
@@ -1122,7 +1127,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         onPageFinished?(url, updated)
     }
     private func publishSameDocumentURL(_ observedURL: URL?, in view: WKWebView) {
-        guard storedWebView === view, !retiredForDataRemoval, !discardingPage,
+        guard storedWebView === view, !retiredForDataRemoval, !discardingPage, !isLent,
               trackedNavigation != nil, !requestedNavigationPending, !view.isLoading,
               let previous = loadedURL, let observedURL, previous != observedURL,
               manualPermitted(observedURL),
@@ -1279,6 +1284,78 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
 
     func prepareManualPopup(_ request: URLRequest) {
         if let url = request.url, manualPermitted(url) { navigationIntent.beginManual(url) }
+    }
+
+    // MARK: Lending the page to a task asked on it (b6)
+
+    /// The page is lent to a web task asked on it: the task's tab drives this
+    /// WKWebView under the task's own rules (ChatWebTaskTab) until it gives it
+    /// back. The page stays on this screen the whole time.
+    @Published private(set) var isLent = false
+    /// The person closed the page while it was lent: it is the task's now.
+    private var handedToTask = false
+
+    /// The page shown now, when a question asked on it may borrow it: a page the
+    /// person browses (not research or an approved action) that a task could
+    /// open itself (ChatWebTaskPolicy.lendable).
+    var lendablePage: URL? {
+        guard !retiredForDataRemoval, !discardingPage, !isLent, !handedToTask, !isRunning, !isInteracting,
+              !automationOwnsDocument, canPresentUI(), let view = storedWebView, let url = view.url else { return nil }
+        return ChatWebTaskPolicy.lendable(url) ? url : nil
+    }
+
+    /// Lends the page: this session stops being its delegate (the task's tab
+    /// becomes it) and drops what it knew about the page's loading.
+    func lendPage() -> WKWebView? {
+        guard lendablePage != nil, let view = storedWebView else { return nil }
+        resolveDialog(nil)
+        cancelInteraction()
+        siteModeReloadState.invalidate(); automaticSiteModeReload = false
+        manualDocumentURL = nil; manualDocumentNavigation = nil
+        invalidatePageObservation()
+        trackedNavigation = nil; requestedNavigationPending = false; expectedNavigation = nil
+        current = nil
+        view.navigationDelegate = nil; view.uiDelegate = nil
+        isLent = true
+        return view
+    }
+
+    /// The task gave the page back: this session is its delegate again and reads
+    /// what it shows now, without loading it again.
+    func takeBackPage() {
+        guard isLent, let view = storedWebView else { return }
+        isLent = false
+        view.navigationDelegate = self; view.uiDelegate = self
+        canGoBack = view.canGoBack; canGoForward = view.canGoForward
+        current = nil; error = nil
+        guard let url = view.url, manualPermitted(url) else { status = "載入未完成"; return }
+        loadedURL = url; address = url.absoluteString
+        pageTitle = Self.displayTitle(view.title, url: url)
+        onPageFinished?(url, pageTitle)
+        guard permitted(url) else { status = "頁面已載入；此頁面僅供手動瀏覽"; return }
+        probeSignIn(url)
+        let generation = pageGeneration
+        pageObservationTask = Task { [weak self] in
+            guard let self, self.pageGeneration == generation, !self.isRunning else { return }
+            do {
+                _ = try await self.inspect()
+                guard self.pageGeneration == generation else { return }
+                self.status = "頁面已載入"; self.error = nil
+            } catch {
+                guard self.pageGeneration == generation else { return }
+                self.status = "頁面已載入；此路由內容未能讀取"
+            }
+            if self.pageGeneration == generation { self.pageObservationTask = nil }
+        }
+    }
+
+    /// The person closed the page while it was lent: the task keeps it as its
+    /// own tab. This session lets go of it without stopping it.
+    func releaseLentPage() {
+        guard isLent else { return }
+        isLent = false; handedToTask = true
+        invalidatePageObservation()
+        webViewURLObservation = nil; webViewLoadObservations = []
     }
 
     /// Wait for a committed blank document before deleting shared website data.

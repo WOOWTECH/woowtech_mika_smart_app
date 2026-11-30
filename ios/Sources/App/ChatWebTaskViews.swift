@@ -141,6 +141,8 @@ struct ChatWebTaskCard: View {
     let localizer: AppLocalizer
     let colors: ChatWebTaskColors
     let onStop: () -> Void
+    /// In the browser's panel, on the page the task works on (b6): no small view to show or hide.
+    var onPage = false
     @State private var showsProcess = false
     @State private var answerDraft = ""
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -163,8 +165,11 @@ struct ChatWebTaskCard: View {
             if let request = task.pendingConsent { consent(request) }
             if let handover = task.pendingHandover { handoverBox(handover) }
             if let question = task.pendingQuestion { questionBox(question.prompt, question.options) }
-            Text(verbatim: localizer.text(.chatWebForegroundNote))
-                .font(.caption2).foregroundStyle(colors.secondaryInk)
+            // The note is about the chat's small view; on the page itself the page is right there.
+            if !onPage {
+                Text(verbatim: localizer.text(.chatWebForegroundNote))
+                    .font(.caption2).foregroundStyle(colors.secondaryInk)
+            }
             buttons
         }
         .padding(14)
@@ -311,13 +316,15 @@ struct ChatWebTaskCard: View {
     @ViewBuilder private var buttonRow: some View {
         Button(localizer.text(.chatWebViewProcess)) { showsProcess = true }
             .accessibilityIdentifier("chat.web.viewProcess")
-        let shown = task.showsPreview ?? ChatWebTaskText.automaticPreview(dynamicTypeSize)
-        Button(shown ? localizer.text(.chatWebHideScreen) : localizer.text(.chatWebShowScreen)) {
-            task.showsPreview = !shown
+        if !onPage {
+            let shown = task.showsPreview ?? ChatWebTaskText.automaticPreview(dynamicTypeSize)
+            Button(shown ? localizer.text(.chatWebHideScreen) : localizer.text(.chatWebShowScreen)) {
+                task.showsPreview = !shown
+            }
+            .accessibilityIdentifier("chat.web.togglePreview")
+            Button(localizer.text(.chatWebViewPage)) { task.showsPreview = true; task.isExpanded = true }
+                .accessibilityIdentifier("chat.web.viewPage")
         }
-        .accessibilityIdentifier("chat.web.togglePreview")
-        Button(localizer.text(.chatWebViewPage)) { task.showsPreview = true; task.isExpanded = true }
-            .accessibilityIdentifier("chat.web.viewPage")
         if task.isRunning {
             Button(localizer.text(.chatWebStop), role: .destructive, action: onStop)
                 .accessibilityIdentifier("chat.web.stop")
@@ -371,6 +378,12 @@ struct ChatWebTaskPreview: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        // A page lent by the browser stays on the browser's screen; the chat shows it once the task keeps it (b6).
+        if task.showsInBrowser { Color.clear.frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true) }
+        else { preview }
+    }
+
+    private var preview: some View {
         GeometryReader { geometry in
             let page = CGSize(width: min(430, max(320, geometry.size.width)), height: max(560, geometry.size.height))
             let expanded = task.isExpanded && isOnScreen
@@ -452,6 +465,10 @@ struct ChatWebTaskPreview: View {
 
 struct ChatWebTaskWebView: UIViewRepresentable {
     let tab: ChatWebTaskTab
-    func makeUIView(context: Context) -> WKWebView { tab.webView }
+    func makeUIView(context: Context) -> WKWebView {
+        // A page kept from the browser (b6) comes from its constraint-based container.
+        tab.webView.translatesAutoresizingMaskIntoConstraints = true
+        return tab.webView
+    }
     func updateUIView(_ view: WKWebView, context: Context) {}
 }

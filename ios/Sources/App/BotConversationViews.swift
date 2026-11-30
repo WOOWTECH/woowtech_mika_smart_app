@@ -1,4 +1,5 @@
 #if WOOWTECHBOT
+import AssistantBrowser
 import AssistantPersistence
 import SwiftUI
 
@@ -123,7 +124,8 @@ struct BotHistoryRow: Identifiable {
     /// then by last activity. Android's preview is the conversation's last text, never the draft.
     var listed: [BotHistoryRow] {
         let saved = records.map { record -> BotHistoryRow in
-            let last = record.turns.reversed().lazy.flatMap { [$0.assistantText, $0.userText] }
+            // A question asked on a browser page shows its words, not the page's block (b6).
+            let last = record.turns.reversed().lazy.flatMap { [$0.assistantText, ChatWebPageAttachment.shownWords($0.userText)] }
                 .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
             return .init(id: record.id.uuidString, title: savedTitle(record), excerpt: last,
                          date: record.updatedAt, pinnedAt: record.pinnedAt, record: record)
@@ -333,6 +335,12 @@ struct BotConversationList: View {
         let preview = Text(running ? t("進行中", "Running") : excerpt.isEmpty ? " " : excerpt)
             .scaledFont(size: 13).foregroundStyle(running ? palette.accent : palette.secondaryInk).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
         let stamp = Text(time).scaledFont(size: 12).foregroundStyle(palette.hintInk).monospacedDigit().lineLimit(1)
+        // Android's site line under the preview: the site this chat was last asked about on a browser page (b6).
+        let site = row.record.flatMap { BrowserPageConversations.lastPage($0.turns.map(\.userText))?.host }
+        let siteLine = site.map {
+            Text(verbatim: $0).scaledFont(size: 12).foregroundStyle(palette.hintInk).lineLimit(1)
+                .accessibilityIdentifier("bot.chat.\(row.id).site")
+        }
         return ZStack(alignment: .topTrailing) {
             Button { open(row) } label: {
                 HStack(spacing: 8) {
@@ -343,6 +351,7 @@ struct BotConversationList: View {
                             HStack(spacing: 4) { if row.pinnedAt != nil { pin }; if branched { branch }; title }
                             if !row.isCurrentUnsaved { stamp }
                             preview
+                            siteLine
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         VStack(alignment: .leading, spacing: 2) {
@@ -353,6 +362,7 @@ struct BotConversationList: View {
                                 if !row.isCurrentUnsaved { stamp.padding(.leading, 4) }
                             }
                             preview
+                            siteLine
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                     // Room for "⋯", which sits over this corner.

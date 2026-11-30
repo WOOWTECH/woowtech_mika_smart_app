@@ -38,6 +38,63 @@ import AssistantBrowser
     /// page gets the browser's read-only sign-in probe (BrowserSignInProbe).
     var onSignInObserved: ((URL, BrowserSignInState) -> Void)?
     private var signInProbeTask: Task<Void, Never>?
+    /// Whose page this is (b6): the task's own tab; the browser page a question
+    /// was asked on, lent while the task runs and given back as it is after; or
+    /// that page, kept as the task's own tab once the person closed it there.
+    enum Ownership { case own, lent, adopted, returned }
+    private(set) var ownership = Ownership.own { didSet { onOwnershipChange?() } }
+    var onOwnershipChange: (() -> Void)?
+    /// The person touched the lent page themselves (BrowserPageLoans.touched).
+    var onTouched: (() -> Void)?
+    /// Ends the browser's loan; set by BrowserWorkspace.borrowPage.
+    var giveBack: (() -> Void)?
+
+    /// The browser's own page, with its sign-ins, scroll position and anything
+    /// half filled in (b6). The browser stopped being its delegate when it lent it
+    /// (BrowserSession.lendPage); it keeps showing it on its screen.
+    init(borrowing webView: WKWebView, fixtureOrigin: URL? = nil) {
+        self.webView = webView
+        self.fixtureOrigin = fixtureOrigin
+        super.init()
+        ownership = .lent
+        // The page is already there: the first read or action works on it as it is.
+        state = .finished; committed = true; loadedOnce = true
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+    }
+
+    /// The task ended: a lent page goes back to the browser at once, as it is.
+    func returnPage() {
+        guard ownership == .lent else { return }
+        let back = giveBack
+        giveBack = nil
+        back?()
+        pageReturned()
+    }
+
+    /// The browser has its page again; the task can no longer use it.
+    func pageReturned() {
+        guard ownership == .lent else { return }
+        signInProbeTask?.cancel(); signInProbeTask = nil
+        userControlled = false
+        if webView.navigationDelegate === self { webView.navigationDelegate = nil }
+        if webView.uiDelegate === self { webView.uiDelegate = nil }
+        ownership = .returned
+    }
+
+    /// The person closed the lent page in the browser: the task keeps it as its
+    /// own tab, still the same page (Android WebStack.adopt).
+    func adoptPage() -> Bool {
+        guard ownership == .lent else { return false }
+        giveBack = nil
+        ownership = .adopted
+        return true
+    }
+
+    /// A page given back is the person's again.
+    private func checkUsable() throws {
+        if ownership == .returned { throw ChatWebExecutionError.pageUnavailable }
+    }
 
     init(dataStore: WKWebsiteDataStore, fixtureOrigin: URL? = nil) {
         let configuration = WKWebViewConfiguration()
@@ -62,8 +119,14 @@ import AssistantBrowser
         return url
     }
 
-    /// Stops loading and leaves a blank page, so nothing keeps running.
+    /// Stops loading and leaves a blank page, so nothing keeps running. A page
+    /// lent by the browser goes back to it instead.
     func close() {
+        switch ownership {
+        case .lent: returnPage(); return
+        case .returned: return
+        case .own, .adopted: break
+        }
         signInProbeTask?.cancel(); signInProbeTask = nil
         webView.stopLoading()
         webView.loadHTMLString("", baseURL: nil)
@@ -73,6 +136,7 @@ import AssistantBrowser
 
     func load(_ url: URL) async throws -> ChatWebLoad {
         try Task.checkCancellation()
+        try checkUsable()
         prepareNavigation()
         requestedURL = url
         webView.load(URLRequest(url: url))
@@ -81,6 +145,7 @@ import AssistantBrowser
 
     func capture() async throws -> ChatWebPageCapture {
         try Task.checkCancellation()
+        try checkUsable()
         if terminated { try await reloadAfterTermination() }
         guard let url = currentURL else { throw ChatWebExecutionError.pageUnavailable }
         await settle()
@@ -100,6 +165,7 @@ import AssistantBrowser
 
     func scroll(_ direction: ChatWebScrollDirection) async throws -> Bool {
         try Task.checkCancellation()
+        try checkUsable()
         if terminated { try await reloadAfterTermination() }
         guard currentURL != nil else { throw ChatWebExecutionError.pageUnavailable }
         let sign = direction == .down ? "1" : "-1"
@@ -111,6 +177,7 @@ import AssistantBrowser
 
     func goBack() async throws -> ChatWebLoad? {
         try Task.checkCancellation()
+        try checkUsable()
         guard webView.canGoBack else { return nil }
         prepareNavigation()
         webView.goBack()
@@ -118,6 +185,7 @@ import AssistantBrowser
     }
 
     func waitFor(_ condition: ChatWebWaitCondition, value: String, seconds: Int) async throws -> Bool {
+        try checkUsable()
         let end = Date().addingTimeInterval(TimeInterval(min(max(seconds, 1), ChatWebCommand.maximumWaitSeconds)))
         let literal = String(decoding: (try? JSONEncoder().encode(value)) ?? Data("\"\"".utf8), as: UTF8.self)
         repeat {
@@ -138,6 +206,7 @@ import AssistantBrowser
 
     func observe() async throws -> ChatWebControls {
         try Task.checkCancellation()
+        try checkUsable()
         if terminated { try await reloadAfterTermination() }
         guard let url = currentURL else { throw ChatWebExecutionError.pageUnavailable }
         await settle()
@@ -153,6 +222,7 @@ import AssistantBrowser
 
     func act(_ action: ChatWebControlAction, snapshot: String, allowsSubmission: Bool) async throws -> ChatWebActResult {
         try Task.checkCancellation()
+        try checkUsable()
         var request: [String: Any] = ["snapshotId": snapshot]
         switch action {
         case .tap(let ref): request["ref"] = ref; request["kind"] = "tap"

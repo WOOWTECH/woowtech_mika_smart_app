@@ -1346,6 +1346,23 @@ enum AppText: Equatable {
     case sitesChallengedNote
     case sitesClearSite
     case sitesCleared(host: String)
+    case browserAskHint
+    case browserAskFromPage
+    case browserAskOpenChat
+    case browserAskContinuing(title: String)
+    case browserAskMenu
+    case browserAskSelection
+    case browserAskDropSelection
+    case browserAskPaused
+    case browserAskPausedCard
+    case browserAskPausedHint
+    case browserAskExpand
+    case browserAskWeb
+    case browserAskHandling
+    case browserAskContinue
+    case browserAskCollapse
+    case browserAskContinueLast
+    case browserAskHintContinue
 
     var key: String {
         switch self {
@@ -2692,6 +2709,23 @@ enum AppText: Equatable {
         case .sitesChallengedNote: return "sites.challenged.note"
         case .sitesClearSite: return "sites.clear.site"
         case .sitesCleared: return "sites.cleared"
+        case .browserAskHint: return "browser.ask.hint"
+        case .browserAskFromPage: return "browser.ask.fromPage"
+        case .browserAskOpenChat: return "browser.ask.openChat"
+        case .browserAskContinuing: return "browser.ask.continuing"
+        case .browserAskMenu: return "browser.ask.menu"
+        case .browserAskSelection: return "browser.ask.selection"
+        case .browserAskDropSelection: return "browser.ask.dropSelection"
+        case .browserAskPaused: return "browser.ask.paused"
+        case .browserAskPausedCard: return "browser.ask.pausedCard"
+        case .browserAskPausedHint: return "browser.ask.pausedHint"
+        case .browserAskExpand: return "browser.ask.expand"
+        case .browserAskWeb: return "browser.ask.web"
+        case .browserAskHandling: return "browser.ask.handling"
+        case .browserAskContinue: return "browser.ask.continue"
+        case .browserAskCollapse: return "browser.ask.collapse"
+        case .browserAskContinueLast: return "browser.ask.continueLast"
+        case .browserAskHintContinue: return "browser.ask.hintContinue"
         }
     }
 
@@ -2860,6 +2894,7 @@ enum AppText: Equatable {
         case .signinOpenRouterName(let name): return [name]
         case .sitesLoginForAgentSub(let version): return [version]
         case .sitesCleared(let host): return [host]
+        case .browserAskContinuing(let title): return [title]
         default: return []
         }
     }
@@ -4210,6 +4245,23 @@ enum AppText: Equatable {
         case .sitesChallengedNote: return "渥屋助理最近在這個網站上碰到過人機驗證或存取攔截。如果一直這樣，可以清除這個網站的資料（Cookie 與網頁儲存）後重新登入。"
         case .sitesClearSite: return "清除這個網站的資料"
         case .sitesCleared: return "已清除 %1$@ 的 Cookie 與網頁儲存，下次用要重新登入。個別資料可能仍在，如需徹底清除請用「全部登出」。"
+        case .browserAskHint: return "問問渥屋助理，或讓它在這頁做點什麼…"
+        case .browserAskFromPage: return "從這一頁開始"
+        case .browserAskOpenChat: return "在聊天中打開"
+        case .browserAskContinuing: return "接著「%1$@」"
+        case .browserAskMenu: return "問渥屋助理"
+        case .browserAskSelection: return "選取的文字"
+        case .browserAskDropSelection: return "不帶選取的文字"
+        case .browserAskPaused: return "你在操作，渥屋助理已暫停"
+        case .browserAskPausedCard: return "已暫停"
+        case .browserAskPausedHint: return "好了點「繼續」，渥屋助理接著做。"
+        case .browserAskExpand: return "展開對話"
+        case .browserAskWeb: return "網頁"
+        case .browserAskHandling: return "頁面交給你了，處理好了點「處理好了」。"
+        case .browserAskContinue: return "繼續"
+        case .browserAskCollapse: return "收起"
+        case .browserAskContinueLast: return "接著上次聊"
+        case .browserAskHintContinue: return "接著說…"
         }
     }
 }

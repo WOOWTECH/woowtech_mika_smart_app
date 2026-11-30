@@ -13153,6 +13153,164 @@
         "zh-Hant": "已清除 %1$@ 的 Cookie 與網頁儲存，下次用要重新登入。個別資料可能仍在，如需徹底清除請用「全部登出」。",
         "en": "Cleared cookies and web storage for %1$@; you’ll need to sign in again. Some data may remain; use “Sign out of all” to clear everything."
       }
+    },
+    {
+      "case": "browserAskHint",
+      "key": "browser.ask.hint",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "問問渥屋助理，或讓它在這頁做點什麼…",
+        "en": "Ask woowtech agent, or have it do something on this page…"
+      }
+    },
+    {
+      "case": "browserAskFromPage",
+      "key": "browser.ask.fromPage",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "從這一頁開始",
+        "en": "From this page"
+      }
+    },
+    {
+      "case": "browserAskOpenChat",
+      "key": "browser.ask.openChat",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "在聊天中打開",
+        "en": "Open in chat"
+      }
+    },
+    {
+      "case": "browserAskContinuing",
+      "key": "browser.ask.continuing",
+      "parameters": [
+        {
+          "name": "title",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "接著「%1$@」",
+        "en": "Continuing “%1$@”"
+      }
+    },
+    {
+      "case": "browserAskMenu",
+      "key": "browser.ask.menu",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "問渥屋助理",
+        "en": "Ask woowtech agent"
+      }
+    },
+    {
+      "case": "browserAskSelection",
+      "key": "browser.ask.selection",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "選取的文字",
+        "en": "Selected text"
+      }
+    },
+    {
+      "case": "browserAskDropSelection",
+      "key": "browser.ask.dropSelection",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "不帶選取的文字",
+        "en": "Don’t include the selected text"
+      }
+    },
+    {
+      "case": "browserAskPaused",
+      "key": "browser.ask.paused",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "你在操作，渥屋助理已暫停",
+        "en": "You’re using the page, so woowtech agent paused"
+      }
+    },
+    {
+      "case": "browserAskPausedCard",
+      "key": "browser.ask.pausedCard",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已暫停",
+        "en": "Paused"
+      }
+    },
+    {
+      "case": "browserAskPausedHint",
+      "key": "browser.ask.pausedHint",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "好了點「繼續」，渥屋助理接著做。",
+        "en": "When you’re done, tap Continue and woowtech agent picks up from here."
+      }
+    },
+    {
+      "case": "browserAskExpand",
+      "key": "browser.ask.expand",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "展開對話",
+        "en": "Show the conversation"
+      }
+    },
+    {
+      "case": "browserAskWeb",
+      "key": "browser.ask.web",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "網頁",
+        "en": "Web"
+      }
+    },
+    {
+      "case": "browserAskHandling",
+      "key": "browser.ask.handling",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "頁面交給你了，處理好了點「處理好了」。",
+        "en": "The page is yours. When you’re done, tap “Done”."
+      }
+    },
+    {
+      "case": "browserAskContinue",
+      "key": "browser.ask.continue",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "繼續",
+        "en": "Continue"
+      }
+    },
+    {
+      "case": "browserAskCollapse",
+      "key": "browser.ask.collapse",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "收起",
+        "en": "Collapse"
+      }
+    },
+    {
+      "case": "browserAskContinueLast",
+      "key": "browser.ask.continueLast",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "接著上次聊",
+        "en": "Continue last chat"
+      }
+    },
+    {
+      "case": "browserAskHintContinue",
+      "key": "browser.ask.hintContinue",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "接著說…",
+        "en": "Keep talking…"
+      }
     }
   ]
 }

@@ -40,6 +40,8 @@ final class BrowserWorkspace: ObservableObject {
     let websiteDataStore: WKWebsiteDataStore
     /// Every tab's downloads, and a web task page's while the person has it.
     let downloads: BrowserDownloadManager
+    /// The page lent to a task asked on it (b6, Android UserBrowser.loans).
+    let pageLoans = BrowserPageLoans<BrowserSession>()
     #if DEBUG
     private var uploadFixtureStarted = false
     private var loginFixtureStarted = false
@@ -294,9 +296,39 @@ final class BrowserWorkspace: ObservableObject {
         old?.onCreateWindow = nil
         old?.onCloseWindow = nil
         old?.canPresentUI = { false }
-        old?.cancel()
+        // A page lent to a task asked on it goes on with the task (b6, Android UserBrowser.closePage).
+        if let old, !pageLoans.closing(old) { old.cancel() }
         selected = makeSession(id: id)
         return true
+    }
+
+    /// The page a question was asked on, for task `runID` of `conversationID`
+    /// (b6, Android UserBrowser.claim): nil when it was not offered to that
+    /// conversation, is gone, or cannot be lent now; the task then uses a tab of its own.
+    func borrowPage(for conversationID: String, runID: UUID) -> ChatWebTaskTab? {
+        let session = selected
+        guard !isClearingWebsiteData, let loan = pageLoans.claim(conversationID, runID: runID, tab: session) else { return nil }
+        var borrowed: ChatWebTaskTab?
+        let bound = pageLoans.bind(loan, .init(
+            take: { session in
+                guard let view = session.lendPage() else { return false }
+                borrowed = ChatWebTaskTab(borrowing: view)
+                return true
+            },
+            giveBack: { [weak self] session in
+                borrowed?.pageReturned()
+                session.takeBackPage()
+                self?.objectWillChange.send()
+            },
+            adopt: { session in
+                guard borrowed?.adoptPage() == true else { return false }
+                session.releaseLentPage()
+                return true
+            },
+            touched: { borrowed?.onTouched?() }))
+        guard bound, let tab = borrowed else { return nil }
+        tab.giveBack = { [weak self] in self?.pageLoans.end(runID: runID) }
+        return tab
     }
     func addBookmark() {
         guard let url = selected.loadedURL else { return }
@@ -488,6 +520,8 @@ final class BrowserWorkspace: ObservableObject {
         #endif
         isClearingWebsiteData = true
         downloads.cancelAll()
+        // A page lent to a task asked on it comes back first, so its document can be discarded too (b6).
+        if let loan = pageLoans.current { pageLoans.end(runID: loan.runID) }
         let oldSessions = Array(sessions.values)
         for session in oldSessions { session.cancel() }
         Task { [weak self] in
