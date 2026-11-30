@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -25,12 +26,13 @@ class NativeServiceCancelDeviceTest {
 
     @Test fun manualConfirmationCanBeCancelledWithoutAnExchangeOrNewConnection() {
         assumeTrue(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val context = com.wangzan101.mika.i18n.AppLanguage.wrap(InstrumentationRegistry.getInstrumentation().targetContext)
         val store = BotNativeStore(context)
         val before = store.all().map { it.id }.toSet()
         PairingExchangeAudit.reset()
         ActivityScenario.launch(BotServicesActivity::class.java).use {
-            compose.onNodeWithText(context.getString(R.string.bot_services_add)).performClick()
+            compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("bot_services_add")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("bot_services_add").performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodes(androidx.compose.ui.test.hasText(context.getString(R.string.bot_native_continue)))
                     .fetchSemanticsNodes().isNotEmpty()
