@@ -432,7 +432,7 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
                     )
                 }
             }
-            Route.Settings -> {
+            Route.Settings -> screenStates.SaveableStateProvider(Route.Settings.name) {
                 val autonomous by app.approvals.autonomous.collectAsState()
                 SettingsScreen(store, status, release, onFix, onBack = back, onOpenMemory = { nav.push(Route.Memory) },
                     onOpenModels = { nav.push(Route.Models) },
@@ -573,6 +573,7 @@ private val SettingsSheetRoutes = setOf(Route.Settings, Route.Models, Route.Spee
 @Composable
 private fun settingsRouteLabel(route: Route?): String = stringResource(
     when (route) {
+        Route.Chat -> R.string.bot_ui_panel_conversations
         Route.Models -> R.string.settings_model
         Route.Memory -> R.string.settings_memory_data
         Route.About -> R.string.settings_about

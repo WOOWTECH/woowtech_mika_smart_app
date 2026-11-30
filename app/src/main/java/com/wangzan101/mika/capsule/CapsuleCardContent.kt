@@ -116,6 +116,8 @@ import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.voice.HoldToTalk
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -705,9 +707,14 @@ internal fun ThreadList(thread: ChatThread, conversationId: String?, actions: Ca
     val site = botUiEnabled(context)
     val bubble by produceState(BotUiBubblePalette[1], conversationId, site) {
         value = BotUiBubblePalette[1]
-        value = if (site && conversationId != null) withContext(Dispatchers.IO) {
-            runCatching { botUiBubbleColors(ConversationStore.shared(context).botUiProfile(conversationId)) }.getOrDefault(BotUiBubblePalette[1])
-        } else BotUiBubblePalette[1]
+        if (site && conversationId != null) {
+            val store = ConversationStore.shared(context)
+            store.changes.onStart { emit(conversationId) }.collectLatest { changed ->
+                if (changed == conversationId) value = withContext(Dispatchers.IO) {
+                    runCatching { botUiBubbleColors(store.botUiProfile(conversationId)) }.getOrDefault(BotUiBubblePalette[1])
+                }
+            }
+        }
     }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = thread.anchor)
     var following by remember { mutableStateOf(false) }
