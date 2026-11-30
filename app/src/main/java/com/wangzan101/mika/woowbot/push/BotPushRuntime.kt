@@ -27,7 +27,7 @@ object BotPushRuntime {
     @Volatile var notifications: BotPushNotifications? = null
     /** Reads a verified push's bot name and excerpt from its service; installed with the connections. */
     @Volatile var previews: (suspend (BotPushTarget) -> BotPushPreview?)? = null
-    @Volatile internal var verifyNativeTap: (suspend (String, String) -> Boolean)? = null
+    @Volatile internal var verifyNativeTap: (suspend (String, String) -> BotNativeTapStatus)? = null
 }
 
 /** Safe, in-memory discovery results; READY is capability readiness, not a registration ACK. */
@@ -93,13 +93,14 @@ class BotPushController(
             catch (_: Exception) { false }
         prepare()
         if (!stillCurrent()) return false
-        val enabled = optedIn && configured && permissionGranted() && serverReady()
+        val consentAllowsToken = optedIn && configured && permissionGranted()
+        val enabled = consentAllowsToken && serverReady()
         val desired = if (enabled) bindings() else emptySet()
         var token: String? = null
         var tokenOk = true
         try {
             if (enabled && desired.isNotEmpty()) token = tokens.token()
-            else tokens.disableAndDelete()
+            else if (!consentAllowsToken) tokens.disableAndDelete()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { tokenOk = false }
         if (!stillCurrent()) return false

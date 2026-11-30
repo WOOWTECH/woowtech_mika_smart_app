@@ -51,9 +51,8 @@ object BotPushBootstrap {
                 val active = state.services.filter { it.enabled }.associate { it.id to it.profileId }
                 (previous.keys - active.keys + previous.keys.filter { active[it] != previous[it] }).forEach { id ->
                     BotPushRuntime.notifications?.cancelService(id)
-                    BotPushTapEntry.forgetService(id)
+                    BotPushTapEntry.forgetService(app, id)
                 }
-                BotPushRuntime.notifications?.cancelStale()
                 if (previous != active) {
                     BotPushRuntime.epoch.incrementAndGet()
                     refresh(app)
@@ -70,7 +69,7 @@ object BotPushBootstrap {
         BotPushRuntime.epoch.incrementAndGet()
         retiredId?.let { id ->
             BotPushRuntime.notifications?.cancelService(id)
-            BotPushTapEntry.forgetService(id)
+            BotPushTapEntry.forgetService(context, id)
         }
         refresh(context)
     }
@@ -84,7 +83,7 @@ object BotPushBootstrap {
             invalidate = {
                 BotPushRuntime.epoch.incrementAndGet()
                 BotPushRuntime.notifications?.cancelService(id)
-                BotPushTapEntry.forgetService(id)
+                BotPushTapEntry.forgetService(app, id)
             },
         )
         if (retired) refresh(app)

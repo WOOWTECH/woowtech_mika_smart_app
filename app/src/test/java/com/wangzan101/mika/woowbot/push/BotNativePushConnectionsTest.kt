@@ -116,16 +116,21 @@ class BotNativePushConnectionsTest {
     @Test fun tapRequiresLiveOriginalSessionEnvironmentAndLedger() = runBlocking {
         val f = Fixture(); f.api.prepare(); val binding = f.api.bindings().single()
         assertTrue(f.lifecycle.reconcile(firstFcm, setOf(binding)))
-        assertTrue(f.api.verifyTap(service, binding.authIdentity))
+        assertEquals(BotNativeTapStatus.VERIFIED, f.api.verifyTap(service, binding.authIdentity))
+        f.online = false
+        f.api.prepare()
+        assertEquals(BotNativeTapStatus.RETRY, f.api.verifyTap(service, binding.authIdentity))
+        f.online = true; f.api.prepare()
+        assertEquals(BotNativeTapStatus.VERIFIED, f.api.verifyTap(service, binding.authIdentity))
         f.environment = "environment-b"
-        assertFalse(f.api.verifyTap(service, binding.authIdentity))
+        assertEquals(BotNativeTapStatus.REJECT, f.api.verifyTap(service, binding.authIdentity))
         f.environment = "environment-a"; f.sessionId = "different-session"
-        assertFalse(f.api.verifyTap(service, binding.authIdentity))
+        assertEquals(BotNativeTapStatus.REJECT, f.api.verifyTap(service, binding.authIdentity))
         f.sessionId = "paired-session"
         f.ledger.entries = setOf(BotPushBinding(service, "0".repeat(64)))
-        assertFalse(f.api.verifyTap(service, binding.authIdentity))
+        assertEquals(BotNativeTapStatus.REJECT, f.api.verifyTap(service, binding.authIdentity))
         f.ledger.entries = setOf(binding)
-        assertTrue(f.api.verifyTap(service, binding.authIdentity))
+        assertEquals(BotNativeTapStatus.VERIFIED, f.api.verifyTap(service, binding.authIdentity))
     }
     @Test fun offlineNativePreservesItsLedgerButDoesNotStopOtherRevocation() = runBlocking {
         val f = Fixture(); f.api.prepare(); val nativeBinding = f.api.bindings().single()

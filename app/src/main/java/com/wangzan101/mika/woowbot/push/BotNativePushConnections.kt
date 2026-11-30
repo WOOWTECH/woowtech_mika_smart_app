@@ -63,17 +63,19 @@ internal class BotNativePushConnections(
         Json.parseToJsonElement(entry.session).jsonObject["id"]?.jsonPrimitive?.contentOrNull
     }.getOrNull()
     /** Re-authenticate the captured session/environment immediately before opening a native tap. */
-    suspend fun verifyTap(serviceId: String, identity: String): Boolean {
+    suspend fun verifyTap(serviceId: String, identity: String): BotNativeTapStatus {
         return try {
-            val entry = withContext(Dispatchers.IO) { store.all().singleOrNull { it.id == serviceId } } ?: return false
-            val id = sessionId(entry) ?: return false
-            val environment = entry.environmentId ?: return false
+            val entry = withContext(Dispatchers.IO) { store.all().singleOrNull { it.id == serviceId } } ?: return BotNativeTapStatus.REJECT
+            val id = sessionId(entry) ?: return BotNativeTapStatus.RETRY
+            val environment = entry.environmentId ?: return BotNativeTapStatus.RETRY
             val c = api.identify(entry.id, entry.origin, entry.token, id, environment)
             if (!BotNativePushNavigation.identityMatches(identity, c.binding.authIdentity,
-                    pending().singleOrNull { it.serviceId == serviceId }?.authIdentity) ||
-                !api.discover(c) || !current(c)) return false
-            pending().singleOrNull { it.serviceId == serviceId } == c.binding
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+                    pending().singleOrNull { it.serviceId == serviceId }?.authIdentity)) return BotNativeTapStatus.REJECT
+            if (!api.discover(c) || !current(c)) return BotNativeTapStatus.RETRY
+            if (pending().singleOrNull { it.serviceId == serviceId } == c.binding) BotNativeTapStatus.VERIFIED else BotNativeTapStatus.REJECT
+        } catch (e: CancellationException) { throw e }
+        catch (_: BotPushStaleException) { BotNativeTapStatus.REJECT }
+        catch (_: Exception) { BotNativeTapStatus.RETRY }
     }
     suspend fun prepare() {
         epoch = BotPushRuntime.epoch.get()

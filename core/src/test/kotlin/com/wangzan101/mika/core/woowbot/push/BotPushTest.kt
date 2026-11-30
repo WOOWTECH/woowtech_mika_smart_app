@@ -29,6 +29,34 @@ class BotPushTest {
         router.forget(target().deliveryKey, replacement)
         assertTrue(router.snapshot().isEmpty())
     }
+    @Test fun offlineTapRemainsQueuedUntilVerifiedCompletionOrIdentityRejection() {
+        val identity = "a".repeat(64)
+        val router = BotPushRouter({ true })
+        assertTrue(router.offer(target().data(), identity))
+        router.drain({ false }) { fail("offline tap opened"); true }
+        assertEquals(identity, router.snapshot().single().authIdentity)
+        // Restoring the saved target after process death keeps the same identity and does not auto-acknowledge launch.
+        val saved = router.snapshot().single()
+        val restarted = BotPushRouter({ true })
+        assertTrue(restarted.offer(saved.data(), saved.authIdentity))
+        restarted.drain({ true }) { false }
+        assertEquals(identity, restarted.snapshot().single().authIdentity)
+        assertFalse(restarted.complete(saved.deliveryKey, "b".repeat(64)))
+        assertTrue(restarted.complete(saved.deliveryKey, identity))
+        assertTrue(restarted.snapshot().isEmpty())
+        assertFalse(restarted.offer(saved.data(), identity))
+        val mismatch = BotPushRouter({ true })
+        assertTrue(mismatch.offer(saved.data(), identity))
+        mismatch.forget(saved.deliveryKey, identity)
+        assertTrue(mismatch.snapshot().isEmpty())
+    }
+    @Test fun nativeTapDecisionKeepsUnknownButRejectsConfirmedMismatch() {
+        assertEquals(BotNativeTapStatus.RETRY, BotNativeTapDecision.combine(BotNativeTapStatus.RETRY, BotNativeTapStatus.RETRY))
+        assertEquals(BotNativeTapStatus.RETRY, BotNativeTapDecision.combine(BotNativeTapStatus.RETRY, BotNativeTapStatus.VERIFIED))
+        assertEquals(BotNativeTapStatus.REJECT, BotNativeTapDecision.combine(BotNativeTapStatus.RETRY, BotNativeTapStatus.REJECT))
+        assertEquals(BotNativeTapStatus.REJECT, BotNativeTapDecision.combine(BotNativeTapStatus.REJECT, BotNativeTapStatus.VERIFIED))
+        assertEquals(BotNativeTapStatus.VERIFIED, BotNativeTapDecision.combine(BotNativeTapStatus.VERIFIED, BotNativeTapStatus.VERIFIED))
+    }
     private fun target(event: String = "event_1", service: String = "service_1") =
         BotPushTarget(service, "bot_1", "thread_1", event, "finished")
 

@@ -17,6 +17,16 @@ object BotPushContract {
 }
 
 /** A notification may only select a bot/thread the authenticated native service actually returned. */
+enum class BotNativeTapStatus { VERIFIED, RETRY, REJECT }
+
+object BotNativeTapDecision {
+    fun combine(local: BotNativeTapStatus, remote: BotNativeTapStatus): BotNativeTapStatus = when {
+        local == BotNativeTapStatus.REJECT || remote == BotNativeTapStatus.REJECT -> BotNativeTapStatus.REJECT
+        local == BotNativeTapStatus.VERIFIED && remote == BotNativeTapStatus.VERIFIED -> BotNativeTapStatus.VERIFIED
+        else -> BotNativeTapStatus.RETRY
+    }
+}
+
 object BotNativePushNavigation {
     fun identityMatches(captured: String?, verified: String?, ledger: String?): Boolean =
         captured != null && captured.matches(Regex("[0-9a-f]{64}")) && captured == verified && captured == ledger
@@ -71,6 +81,12 @@ class BotPushRouter(
     @Synchronized fun snapshot(): List<BotPushTarget> = pending.values.toList()
     @Synchronized fun forget(deliveryKey: String, identity: String?) {
         if (pending[deliveryKey]?.authIdentity == identity) pending.remove(deliveryKey)
+    }
+    @Synchronized fun complete(deliveryKey: String, identity: String): Boolean {
+        if (pending[deliveryKey]?.authIdentity != identity) return false
+        pending.remove(deliveryKey)
+        handled.remember(deliveryKey)
+        return true
     }
     /** open returns true only after navigation accepted the target; never executes approval/sign-in. */
     @Synchronized fun drain(ready: (String) -> Boolean, open: (BotPushTarget) -> Boolean) {

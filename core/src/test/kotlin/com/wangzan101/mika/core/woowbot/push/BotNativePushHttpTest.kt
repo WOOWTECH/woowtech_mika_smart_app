@@ -61,7 +61,8 @@ class BotNativePushHttpTest {
             session().replace("\"woowtechAndroidPush\":1", "\"woowtechAndroidPush\":2"))
         for (auth in invalid) {
             val f = Fixture(); f.auth = auth
-            try { f.api.register(f.c.binding, fcmToken); fail("unsupported session") } catch (_: BotPushNotReadyException) { }
+            try { f.api.register(f.c.binding, fcmToken); fail("unsupported session") }
+            catch (_: BotPushNotReadyException) { } catch (_: BotPushStaleException) { }
             assertTrue(f.calls.all { it.first == "GET" && it.second == "/api/auth/session" })
         }
     }

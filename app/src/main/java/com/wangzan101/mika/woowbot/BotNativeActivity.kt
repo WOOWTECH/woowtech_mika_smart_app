@@ -56,7 +56,10 @@ import com.wangzan101.mika.ui.theme.appearanceDark
 import com.wangzan101.mika.woowbot.push.BotPushBootstrap
 import com.wangzan101.mika.woowbot.push.BotPushRuntime
 import com.wangzan101.mika.woowbot.push.BotPushServiceIdentity
+import com.wangzan101.mika.woowbot.push.BotPushTapEntry
 import com.wangzan101.mika.core.woowbot.push.BotNativePushNavigation
+import com.wangzan101.mika.core.woowbot.push.BotNativeTapStatus
+import com.wangzan101.mika.core.woowbot.push.BotNativeTapDecision
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,14 +72,27 @@ class BotNativeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (!BuildConfig.WOOWTECHBOT_ENABLED) { finish(); return }
         val tapIdentity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+        val deliveryKey = intent.getStringExtra(EXTRA_DELIVERY_KEY)
         val hasTarget = intent.getStringExtra(EXTRA_BOT_ID) != null || intent.getStringExtra(EXTRA_THREAD_ID) != null
-        if ((hasTarget && tapIdentity == null) ||
-            (tapIdentity != null && !BotPushServiceIdentity.nativeTapCurrent(this, intent.getStringExtra(EXTRA_CONNECTION_ID).orEmpty(), tapIdentity))) {
+        if ((hasTarget && tapIdentity == null) || (tapIdentity != null && deliveryKey == null)) {
             finish(); return
+        }
+        if (tapIdentity != null) {
+            when (BotPushServiceIdentity.nativeTapStatus(this, intent.getStringExtra(EXTRA_CONNECTION_ID).orEmpty(), tapIdentity)) {
+                BotNativeTapStatus.REJECT -> { BotPushTapEntry.finishNative(this, deliveryKey!!, tapIdentity, false); finish(); return }
+                BotNativeTapStatus.RETRY -> { finish(); return }
+                BotNativeTapStatus.VERIFIED -> Unit
+            }
         }
         // Pairing secrets must not end up in Android's task snapshots.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent { MikaTheme(dark = appearanceDark()) { Screen() } }
+    }
+    override fun onDestroy() {
+        val key = intent.getStringExtra(EXTRA_DELIVERY_KEY)
+        val identity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+        if (key != null && identity != null) BotPushTapEntry.releaseNative(key, identity)
+        super.onDestroy()
     }
 
     @Composable private fun Screen() {
@@ -269,10 +285,16 @@ class BotNativeActivity : ComponentActivity() {
             val result = withContext(Dispatchers.IO) { runCatching { api.bots() } }
             val tapIdentity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
             if (tapIdentity != null) {
-                val verified = withContext(Dispatchers.IO) {
-                    BotPushRuntime.verifyNativeTap?.invoke(connection.id, tapIdentity) == true
+                val status = withContext(Dispatchers.IO) {
+                    BotPushRuntime.verifyNativeTap?.invoke(connection.id, tapIdentity) ?: BotNativeTapStatus.RETRY
                 }
-                if (!verified || !BotPushServiceIdentity.nativeTapCurrent(this@BotNativeActivity, connection.id, tapIdentity)) {
+                val local = BotPushServiceIdentity.nativeTapStatus(this@BotNativeActivity, connection.id, tapIdentity)
+                val decision = BotNativeTapDecision.combine(local, status)
+                if (decision == BotNativeTapStatus.REJECT) {
+                    BotPushTapEntry.finishNative(this@BotNativeActivity, intent.getStringExtra(EXTRA_DELIVERY_KEY).orEmpty(), tapIdentity, false)
+                    finish(); return@LaunchedEffect
+                }
+                if (decision != BotNativeTapStatus.VERIFIED) {
                     finish(); return@LaunchedEffect
                 }
             }
@@ -282,10 +304,23 @@ class BotNativeActivity : ComponentActivity() {
                     targetChecked = true
                     val targetBot = intent.getStringExtra(EXTRA_BOT_ID)
                     val targetThread = intent.getStringExtra(EXTRA_THREAD_ID)
-                    if (bots.any { value -> (value as? JsonObject)?.let { bot ->
+                    val matches = bots.any { value -> (value as? JsonObject)?.let { bot ->
                             BotNativePushNavigation.matches(connection.id, intent.getStringExtra(EXTRA_CONNECTION_ID), targetBot, targetThread,
                                 (bot["id"] as? JsonPrimitive)?.contentOrNull, (bot["threadId"] as? JsonPrimitive)?.contentOrNull)
-                        } == true }) currentBot = targetBot
+                        } == true }
+                    if (tapIdentity != null) {
+                        val delivery = intent.getStringExtra(EXTRA_DELIVERY_KEY).orEmpty()
+                        if (!matches) {
+                            BotPushTapEntry.finishNative(this@BotNativeActivity, delivery, tapIdentity, false)
+                            finish(); return@LaunchedEffect
+                        }
+                        if (!BotPushTapEntry.finishNative(this@BotNativeActivity, delivery, tapIdentity, true)) {
+                            finish(); return@LaunchedEffect
+                        }
+                        intent.removeExtra(EXTRA_TAP_IDENTITY)
+                        intent.removeExtra(EXTRA_DELIVERY_KEY)
+                    }
+                    if (matches) currentBot = targetBot
                 }
             }
                 .onFailure { error = true }
@@ -417,9 +452,10 @@ class BotNativeActivity : ComponentActivity() {
         private const val EXTRA_BOT_ID = "native_bot_id"
         private const val EXTRA_THREAD_ID = "native_thread_id"
         private const val EXTRA_TAP_IDENTITY = "native_tap_identity"
+        private const val EXTRA_DELIVERY_KEY = "native_tap_delivery_key"
         fun intent(context: Context, connectionId: String? = null, botId: String? = null, threadId: String? = null,
-            tapIdentity: String? = null) = Intent(context, BotNativeActivity::class.java)
+            tapIdentity: String? = null, deliveryKey: String? = null) = Intent(context, BotNativeActivity::class.java)
             .putExtra(EXTRA_CONNECTION_ID, connectionId).putExtra(EXTRA_BOT_ID, botId).putExtra(EXTRA_THREAD_ID, threadId)
-            .putExtra(EXTRA_TAP_IDENTITY, tapIdentity)
+            .putExtra(EXTRA_TAP_IDENTITY, tapIdentity).putExtra(EXTRA_DELIVERY_KEY, deliveryKey)
     }
 }

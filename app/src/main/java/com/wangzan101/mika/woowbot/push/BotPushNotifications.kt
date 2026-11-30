@@ -67,10 +67,15 @@ class BotPushNotifications(
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(preview?.botName ?: tr(R.string.bot_push_title))
             .setContentText(excerpt ?: generic)
-            .addExtras(android.os.Bundle().apply { putString(SERVICE_EXTRA, target.serviceId) })
+            .addExtras(android.os.Bundle().apply {
+                putString(SERVICE_EXTRA, target.serviceId)
+                authIdentity?.let { putString(IDENTITY_EXTRA, it) }
+            })
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(lockScreen)
-            .setContentIntent(tap).setAutoCancel(true)
+            // Native taps can require a network retry. Keep them visible until accepted or explicitly rejected.
+            .setContentIntent(tap).setAutoCancel(authIdentity == null ||
+                BotPushServiceIdentity.profile(context, target.serviceId)?.let { it != "native:${target.serviceId}" } == true)
         if (excerpt != null) builder.setStyle(Notification.BigTextStyle().bigText(excerpt))
         val notification = builder.build()
         try {
@@ -88,6 +93,10 @@ class BotPushNotifications(
             .forEach { manager.cancel(it.tag, it.id) }
     }
     fun cancelService(serviceId: String) = cancelStale { it != serviceId }
+    fun cancelDelivery(deliveryKey: String, identity: String?) {
+        if (manager.activeNotifications.any { it.tag == deliveryKey && it.id == 0 &&
+                it.notification.extras.getString(IDENTITY_EXTRA) == identity }) manager.cancel(deliveryKey, 0)
+    }
     companion object {
         private const val SERVICE_EXTRA = "woowbot.push.service"
         const val ACTION = "woowtechbot_attention"

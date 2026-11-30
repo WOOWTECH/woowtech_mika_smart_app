@@ -85,7 +85,9 @@ class BotNativePushHttpApi(
         val json = Json.parseToJsonElement(response.body).jsonObject
         if (json.text("kind") != "session" || json.text("via") != "bearer" ||
             (json["scopes"] as? JsonArray)?.contains(JsonPrimitive("client")) != true ||
-            json.text("id") != pairedSessionId || json["cookieOnly"] == JsonPrimitive(true)) throw BotPushNotReadyException()
+            json["cookieOnly"] == JsonPrimitive(true)) throw BotPushNotReadyException()
+        val actualSession = json.text("id") ?: throw BotPushNotReadyException()
+        if (actualSession != pairedSessionId) throw BotPushStaleException()
         val environment = json.text("environmentId") ?: throw BotPushNotReadyException()
         if (pinnedEnvironmentId != null && pinnedEnvironmentId != environment) throw BotPushStaleException()
         return BotNativePushCredentials(serviceId, origin, accessToken, pairedSessionId, environment)
@@ -96,8 +98,10 @@ class BotNativePushHttpApi(
         val json = Json.parseToJsonElement(response.body).jsonObject
         if (json.text("kind") != "session" || json.text("via") != "bearer" ||
             (json["scopes"] as? JsonArray)?.contains(JsonPrimitive("client")) != true ||
-            json.text("id") != credentials.sessionId || json.text("environmentId") != credentials.environmentId ||
             json["cookieOnly"] == JsonPrimitive(true)) throw BotPushNotReadyException()
+        val id = json.text("id") ?: throw BotPushNotReadyException()
+        val environment = json.text("environmentId") ?: throw BotPushNotReadyException()
+        if (id != credentials.sessionId || environment != credentials.environmentId) throw BotPushStaleException()
         val cap = json["capabilities"] as? JsonObject
         val config = json["woowtechAndroidPush"] as? JsonObject
         if (cap?.get("woowtechAndroidPush") != JsonPrimitive(1) || config?.text("nativeDevicePath") != PATH ||
