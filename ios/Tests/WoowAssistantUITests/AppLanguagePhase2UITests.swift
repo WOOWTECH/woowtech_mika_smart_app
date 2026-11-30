@@ -133,8 +133,15 @@ final class AppLanguagePhase2UITests: XCTestCase {
         XCTAssertTrue(draft.isEnabled && draft.isHittable)
         draft.tap()
         prepareLatinKeyboard()
-        draft.typeText(chatDraft)
-        XCTAssertEqual(draft.value as? String, chatDraft, "The actual unsent input must arrive before switching screens.")
+        var entered = ""
+        for segment in ["Tea", " draft", " 42"] {
+            draft.typeText(segment)
+            entered += segment
+            let received = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", entered), object: draft)
+            XCTAssertEqual(XCTWaiter.wait(for: [received], timeout: 10), .completed,
+                           "The actual unsent input must arrive before switching screens.")
+        }
+        XCTAssertEqual(entered, chatDraft)
         let done = app.buttons["chat.dismissKeyboard"]
         XCTAssertTrue(done.waitForExistence(timeout: 5) && done.isHittable)
         done.tap()
