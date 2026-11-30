@@ -12,6 +12,7 @@ private struct NativeMessage: Identifiable {
     let id: String
     let role: String
     let text: String
+    let hasUnsupportedContent: Bool
 }
 
 private enum NativeChatError {
@@ -46,6 +47,7 @@ private enum NativeChatError {
     private var credential: BotNativeCredential?
     private var cursor: String?
     private var refreshTask: Task<Void, Never>?
+    private var refreshPending = false
 
     init(service: BotServiceRecord, workspace: BotWorkspaceStore) {
         self.service = service; self.workspace = workspace
@@ -67,8 +69,10 @@ private enum NativeChatError {
             let saved = try workspace.nativeCredential(service)
             let result = try object(await http.request(origin: service.policy, path: "/api/auth/session", token: saved.token))
             guard result["kind"] as? String == "session", result["via"] as? String == "bearer",
-                  (result["id"] as? String)?.lowercased() == saved.sessionID.lowercased() else { throw BotNativeError.rejected }
-            credential = saved
+                  (result["id"] as? String)?.lowercased() == saved.sessionID.lowercased(),
+                  let scopes = result["scopes"] as? [String], scopes.contains("client"),
+                  let environmentID = result["environmentId"] as? String else { throw BotNativeError.rejected }
+            credential = try workspace.bindNativeEnvironment(service, credential: saved, environmentID: environmentID)
             try await refresh()
             error = nil
         } catch { self.error = .connection }
@@ -91,16 +95,24 @@ private enum NativeChatError {
         guard selected == bot.id else { return }
         messages = rows.compactMap { row in
             guard let id = row["id"] as? String, let role = row["role"] as? String,
-                  let text = row["text"] as? String, !text.isEmpty else { return nil }
-            return NativeMessage(id: id, role: role, text: text)
+                  ["user", "bot"].contains(role), let kind = row["kind"] as? String else { return nil }
+            let text = kind == "text" ? (row["text"] as? String ?? "") : ""
+            let unsupported = kind != "text" || !(row["attachments"] as? [Any] ?? []).isEmpty
+            guard !text.isEmpty || unsupported else { return nil }
+            return NativeMessage(id: id, role: role, text: text, hasUnsupportedContent: unsupported)
         }
     }
 
     func scheduleRefresh() {
+        refreshPending = true
         guard refreshTask == nil else { return }
         refreshTask = Task {
-            try? await Task.sleep(for: .milliseconds(200))
-            do { try await refresh() } catch { self.error = .refresh }
+            while refreshPending && !Task.isCancelled {
+                refreshPending = false
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled else { break }
+                do { try await refresh() } catch { self.error = .refresh }
+            }
             refreshTask = nil
         }
     }
@@ -114,6 +126,8 @@ private enum NativeChatError {
                         guard let self, let frame = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                               let kind = frame["kind"] as? String else { return }
                         if let id, id.utf8.count <= 128 { self.cursor = id }
+                        else if kind == "hello", let cursor = frame["cursor"] as? String,
+                                cursor.utf8.count <= 128, !cursor.contains(where: { $0.isNewline }) { self.cursor = cursor }
                         self.connected = true
                         if ["hello", "message", "message.patch", "thread", "bot", "bot.deleted", "bots.order"].contains(kind) {
                             self.scheduleRefresh()
@@ -150,6 +164,7 @@ struct BotNativeServiceScreen: View {
     @State private var retryGeneration = 0
     @State private var showManagement = false
     @State private var confirmRemoval = false
+    @Environment(\.colorScheme) private var scheme
 
     init(service: BotServiceRecord, workspace: BotWorkspaceStore, localizer: AppLocalizer, close: @escaping () -> Void) {
         self.service = service; self.workspace = workspace; self.localizer = localizer; self.close = close
@@ -158,11 +173,15 @@ struct BotNativeServiceScreen: View {
     private func t(_ zh: String, _ en: String) -> String { localizer.language == .english ? en : zh }
 
     var body: some View {
+        let palette = MikaVisualPalette(scheme)
         NavigationStack {
-            VStack(spacing: 12) {
-                Text(service.origin).font(.caption).textSelection(.enabled)
-                Text(model.connected ? t("即時連線中", "Live updates connected") : t("即時更新離線", "Live updates offline"))
-                    .font(.caption).accessibilityIdentifier("bot.native.streamStatus")
+            VStack(spacing: 8) {
+                HStack {
+                    Text(service.origin).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    Spacer()
+                    Text(model.connected ? t("即時連線中", "Live") : t("即時更新離線", "Offline"))
+                        .accessibilityIdentifier("bot.native.streamStatus")
+                }.font(.caption).foregroundStyle(palette.secondaryInk).padding(.horizontal, 16)
                 if !model.bots.isEmpty {
                     Picker(t("助理", "Assistant"), selection: $model.selected) {
                         ForEach(model.bots) { bot in Text(bot.name).tag(Optional(bot.id)) }
@@ -175,21 +194,30 @@ struct BotNativeServiceScreen: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(model.messages) { message in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(message.role == "user" ? t("你", "You") : t("助理", "Assistant")).font(.caption).foregroundStyle(.secondary)
-                                Text(message.text).textSelection(.enabled)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            nativeBubble(message, palette: palette)
                         }
-                    }.padding()
+                    }.padding(.horizontal, 16).padding(.vertical, 12)
                 }.accessibilityIdentifier("bot.native.messages")
-                HStack {
-                    TextField(t("輸入訊息", "Message"), text: $model.draft, axis: .vertical)
-                        .textFieldStyle(.roundedBorder).accessibilityIdentifier("bot.native.draft")
-                    Button(t("送出", "Send")) { Task { await model.send() } }
+            }.background(palette.background)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    HStack(alignment: .bottom, spacing: 10) {
+                        TextField(t("輸入訊息", "Message"), text: $model.draft, axis: .vertical)
+                            .lineLimit(1...5).padding(.horizontal, 16).padding(.vertical, 12)
+                            .accessibilityIdentifier("bot.native.draft")
+                        Button { Task { await model.send() } } label: {
+                            Image(systemName: "arrow.up").font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(palette.background).frame(width: 40, height: 40)
+                                .background(palette.ink, in: Circle())
+                        }
+                        .accessibilityLabel(t("送出", "Send"))
                         .disabled(model.sending || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.selected == nil)
-                        .accessibilityIdentifier("bot.native.send")
-                }.padding(.horizontal)
-            }.navigationTitle(service.name)
+                        .accessibilityIdentifier("bot.native.send").padding(4)
+                    }
+                    .background(palette.glass, in: Capsule())
+                    .overlay(Capsule().strokeBorder(palette.glassEdge, lineWidth: 0.5))
+                    .padding(.horizontal, 16).padding(.bottom, 8).background(palette.background)
+                }
+                .navigationTitle(service.name).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button(t("關閉", "Close"), action: close) }
                     ToolbarItem(placement: .primaryAction) {
@@ -212,6 +240,33 @@ struct BotNativeServiceScreen: View {
                 .onAppear { if workspace.manageOnOpen { workspace.manageOnOpen = false; showManagement = true } }
                 .task(id: retryGeneration) { await model.start(); await model.stream() }
         }
+    }
+
+    @ViewBuilder private func nativeBubble(_ message: NativeMessage, palette: MikaVisualPalette) -> some View {
+        let user = message.role == "user"
+        let reply = user ? nil : ChatReplyMarkdown.parse(message.text)
+        HStack {
+            if user { Spacer(minLength: 40) }
+            VStack(alignment: .leading, spacing: 8) {
+                if !message.text.isEmpty {
+                    if let reply, reply.hasRichBlocks {
+                        ChatReplyBlocksView(blocks: reply.blocks, ink: palette.ink)
+                            .accessibilityElement(children: .ignore).accessibilityLabel(Text(reply.text))
+                    } else {
+                        Text(user ? AttributedString(message.text) : reply?.text ?? AttributedString())
+                    }
+                }
+                if message.hasUnsupportedContent {
+                    Text(t("這則訊息含有此版本尚未支援的卡片或附件。", "This message contains a card or attachment not yet supported in this version."))
+                        .font(.caption)
+                }
+            }
+            .textSelection(.enabled).font(.system(size: 16)).lineSpacing(user ? 1 : 4)
+            .foregroundStyle(user ? palette.onUserBubble : palette.ink)
+            .padding(.horizontal, 14).padding(.vertical, user ? 10 : 12)
+            .frame(maxWidth: user ? 320 : .infinity, alignment: .leading)
+            .background(user ? palette.userBubble : palette.assistant, in: RoundedRectangle(cornerRadius: user ? 18 : 20))
+        }.frame(maxWidth: .infinity, alignment: user ? .trailing : .leading)
     }
 }
 #endif

@@ -136,7 +136,19 @@ struct BotWorkspaceSnapshot: Codable {
               let object = try JSONSerialization.jsonObject(with: data) as? [String: String],
               let token = object["token"], BotNativeHTTP.validToken(token), let id = object["sessionID"],
               UUID(uuidString: id) != nil else { throw BotNativeError.storage }
-        return BotNativeCredential(token: token, sessionID: id)
+        return BotNativeCredential(token: token, sessionID: id, environmentID: object["environmentID"])
+    }
+
+    func bindNativeEnvironment(_ record: BotServiceRecord, credential: BotNativeCredential, environmentID: String) throws -> BotNativeCredential {
+        guard (1...200).contains(environmentID.utf8.count), environmentID.utf8.allSatisfy({
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [45, 46, 58, 95].contains($0)
+        }), credential.environmentID == nil || credential.environmentID == environmentID,
+              services.contains(where: { $0.id == record.id && $0.profileID == record.profileID && $0.enabled }) else { throw BotNativeError.rejected }
+        if credential.environmentID == nil {
+            let data = try JSONSerialization.data(withJSONObject: ["token": credential.token, "sessionID": credential.sessionID, "environmentID": environmentID])
+            try nativeKeys.replace(data, id: record.profileID.uuidString)
+        }
+        return BotNativeCredential(token: credential.token, sessionID: credential.sessionID, environmentID: environmentID)
     }
 
     /// Opening or switching to a service lands on its bot list, behind the transition page (owner 2026-11-27).

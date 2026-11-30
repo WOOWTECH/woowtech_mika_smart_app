@@ -26,6 +26,7 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
     public func request(origin: BotServiceOrigin, path: String, method: String = "GET", body: Data? = nil,
                         token: String? = nil, accept: String = "application/json") async throws -> Data {
         guard path.hasPrefix("/api/"), !path.contains("#"), !path.contains("\\"),
+              !path.contains("%"), !path.contains(".."), !path.contains("//"),
               let url = URL(string: origin.value + path), origin.allows(url) else { throw BotNativeError.invalidResponse }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.httpMethod = method; request.httpShouldHandleCookies = false
@@ -104,7 +105,10 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
 public struct BotNativeCredential {
     public let token: String
     public let sessionID: String
-    public init(token: String, sessionID: String) { self.token = token; self.sessionID = sessionID }
+    public let environmentID: String?
+    public init(token: String, sessionID: String, environmentID: String? = nil) {
+        self.token = token; self.sessionID = sessionID; self.environmentID = environmentID
+    }
 }
 
 public enum BotNativePairing {
