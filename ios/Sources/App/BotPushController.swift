@@ -172,11 +172,13 @@ enum BotPushStatus {
         guard generation == epoch else { return }
         let permission = [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus)
         let enabled = optedIn && permission
-        let records = workspace.services.filter(\.enabled)
+        let retainedRecords = workspace.services.filter(\.enabled)
+        let records = workspace.selectableServices.filter(\.enabled)
         services = Dictionary(uniqueKeysWithValues: records.map { ($0.id, enabled ? .checking : (optedIn ? .permission : .off)) })
         var cleanupOK = true
         for entry in workspace.state.push?.registrations ?? [] {
-            let retained = enabled && records.contains { $0.id == entry.service.id && $0.profileID == entry.service.profileID && $0.origin == entry.service.origin }
+            // Hiding an old record is not a sign-out or a request to revoke it.
+            let retained = enabled && retainedRecords.contains { $0.id == entry.service.id && $0.profileID == entry.service.profileID && $0.origin == entry.service.origin }
             if !retained {
                 do { try await revoke(entry, cookies: nil) }
                 catch { cleanupOK = false; services[entry.service.id] = .cleanupPending }
@@ -348,7 +350,7 @@ enum BotPushStatus {
     /// service still exists and is on, the target is well formed (BotNotificationTarget), and each event opens once.
     func open(_ info: [AnyHashable: Any]) async {
         guard AppEditionFeatures.botPush, let target = Self.target(info),
-              workspace.services.contains(where: { $0.id == target.serviceID && $0.enabled }) else { return }
+              workspace.selectableServices.contains(where: { $0.id == target.serviceID && $0.enabled }) else { return }
         // A tap that started the app opens its conversation, not the service shown when the app was last closed.
         workspace.suppressResume()
         _ = workspace.openNotificationTarget(target)

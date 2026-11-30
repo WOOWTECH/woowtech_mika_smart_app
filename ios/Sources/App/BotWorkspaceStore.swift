@@ -193,7 +193,7 @@ struct BotWorkspaceSnapshot: Codable {
     }
 
     func session(_ id: UUID) -> BotWebSession? {
-        guard available, let record = services.first(where: { $0.id == id && $0.enabled && $0.nativePairing != true }) else { return nil }
+        guard available, let record = selectableServices.first(where: { $0.id == id && $0.enabled && $0.nativePairing != true }) else { return nil }
         if let current = sessions[id], current.service.profileID == record.profileID { return current }
         let session = BotWebSession(service: record, dataStore: websiteDataStore(record.profileID))
         sessions[id] = session
@@ -303,7 +303,7 @@ struct BotWorkspaceSnapshot: Codable {
     /// Payloads contain IDs, never URLs, commands, model text or credentials.
     @discardableResult func openNotificationTarget(_ target: BotNotificationTarget) -> Bool {
         guard !state.openedEvents.contains(target.deduplicationKey),
-              let record = services.first(where: { $0.id == target.serviceID }),
+              let record = selectableServices.first(where: { $0.id == target.serviceID }),
               let url = try? target.url(for: record), let web = session(record.id) else { return false }
         do {
             try change {
