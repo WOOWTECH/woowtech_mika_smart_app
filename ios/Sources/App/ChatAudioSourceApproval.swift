@@ -127,7 +127,14 @@ final class ChatAudioSourceApproval: ObservableObject {
                 // The owner must synchronously register this grant to the same
                 // live request before returning true, without consuming it here.
                 guard accept(host, context, handle) else {
-                    try? await host.cancel()
+                    do {
+                        try await host.cancel()
+                    } catch {
+                        guard valid(token) else { await cancelStale(); return }
+                        selection = nil
+                        phase = .failed(.cleanup)
+                        return
+                    }
                     guard valid(token) else { return }
                     selection = nil
                     phase = .failed(.unavailable)

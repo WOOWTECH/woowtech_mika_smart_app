@@ -9,6 +9,7 @@ private final class Owner {
     var retained = 0
     var acceptGrant = true
     var handle: AudioMixSelectedSource.Handle?
+    var onAccept: (() -> Void)?
 }
 
 @main
@@ -39,7 +40,7 @@ struct ChatAudioApprovalChecks {
         let host = try Host(root: root, appOwnedSourceDirectory: base)
         let controller = ChatAudioSourceApproval(host: host, context: context,
             isCurrent: { _ in owner.current },
-            accept: { _, _, handle in owner.accepted += 1; owner.handle = handle; return owner.acceptGrant },
+            accept: { _, _, handle in owner.accepted += 1; owner.handle = handle; owner.onAccept?(); return owner.acceptGrant },
             retainForCleanup: { _ in owner.retained += 1 })
         return (controller, host, root)
     }
@@ -93,6 +94,23 @@ struct ChatAudioApprovalChecks {
         denied.end()
         try await wait { deniedOwner.retained == 1 }
         try check(deniedOwner.retained == 1, "owner retains host for cleanup")
+
+        let deniedCleanupOwner = Owner(); deniedCleanupOwner.acceptGrant = false
+        let (deniedCleanup, deniedCleanupHost, deniedCleanupRoot) = try make(base, deniedCleanupOwner, context)
+        try await select(deniedCleanup, source)
+        deniedCleanupOwner.onAccept = {
+            try? fm.setAttributes([.posixPermissions: 0o400], ofItemAtPath: deniedCleanupRoot.path)
+        }
+        deniedCleanup.approve()
+        try await wait { deniedCleanup.phase == .failed(.cleanup) }
+        let deniedCleanupStatus = await deniedCleanupHost.cleanupStatus()
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: deniedCleanupRoot.path)
+        try check(deniedCleanupStatus.failedRemovals == 1, "declined handoff reports failed cleanup")
+        deniedCleanup.start()
+        try await wait { deniedCleanup.phase == .ready }
+        try check(noFiles(deniedCleanupRoot), "retry cleans rejected handoff copy")
+        deniedCleanup.end()
+        try await wait { deniedCleanupOwner.retained == 1 }
 
         let replacedOwner = Owner()
         let (replaced, replacedHost, replacedRoot) = try make(base, replacedOwner, context)

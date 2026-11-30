@@ -164,6 +164,15 @@ existing ChatSession currently has neither this ownership bridge nor a safe
 output delivery transaction, so attaching a visible chat entry now would imply
 a capability that is not yet available.
 
+If the receiving owner declines a handoff and removing the staged source
+fails, the coordinator reports cleanup failure instead of treating it as an
+ordinary unavailable source. Retry attempts cleanup before a new selection;
+the owner still retains the host after dismissal until cleanup has drained.
+
+`scripts/check_audio_mix_handoff.sh` runs the three standalone checks and
+typechecks the host and SwiftUI confirmation view against an iOS 17 simulator
+target. This does not build either App variant or exercise the picker on iOS.
+
 The sheet uses the iOS 17 file importer cancellation callback; Apple documents
 that cancelled imports do not invoke completion and that picked URLs require
 balanced security-scoped access. The source host owns that access while it
