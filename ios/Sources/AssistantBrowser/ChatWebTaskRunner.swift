@@ -193,6 +193,12 @@ public enum ChatWebTaskPrompts {
     public var handOver: ((ChatWebHandover) async -> ChatWebHandover.Outcome)?
     /// Asks the user; nil means no answer.
     public var ask: ((String, [String]) async -> String?)?
+    /// Play's WebTabPool.onPageFinished → SiteRegistry.visited (b13): every page the
+    /// task loads, .search when it came from a page of the task's search engine.
+    public var onVisit: ((URL, BrowserSiteSource) -> Void)?
+    /// Play's WebStack.showForTakeover → SiteRegistry.challenged (b13): a human check
+    /// or an access block the task handed to the user, with the page it was on.
+    public var onChallenge: ((URL, BrowserSiteChallenge) -> Void)?
 
     private struct Exchange {
         let command: String
@@ -584,10 +590,19 @@ public enum ChatWebTaskPrompts {
     }
 
     private func didLoad(_ load: ChatWebLoad) {
+        let previous = current?.url
         lastLoad = load
         latestControls = nil
         current = (pageIDs[load.url], load.url)
         latestLinks = linksByPage[load.url] ?? []
+        onVisit?(load.url, previous.map { isSearchPage($0) } == true ? .search : .webTask)
+    }
+
+    /// A page of the search the task was told to use: its template up to %s.
+    private func isSearchPage(_ url: URL) -> Bool {
+        guard let prefix = settings.searchTemplate.components(separatedBy: "%s").first,
+              prefix.contains("://"), prefix.count > 8 else { return false }
+        return url.absoluteString.hasPrefix(prefix)
     }
 
     private func read(offset: Int, maxChars: Int) async throws -> Outcome {
@@ -690,6 +705,9 @@ public enum ChatWebTaskPrompts {
         consent.noteOtherAction()
         onActivity?(.waitingForYou)
         let site = currentSite
+        if handOver != nil, let kind = BrowserSiteChallenge(handover: request.reason), let url = executor.currentURL {
+            onChallenge?(url, kind)
+        }
         let outcome = await handOver?(request) ?? .noAnswer
         try Task.checkCancellation()
         latestControls = nil

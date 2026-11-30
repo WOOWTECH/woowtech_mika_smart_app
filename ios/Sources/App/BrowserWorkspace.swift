@@ -13,6 +13,12 @@ struct BrowserPageDialog: Identifiable {
     let initial: String
 }
 
+/// b14's short notice at the bottom (Play's toast after 登入好了), gone after two seconds.
+struct BrowserSiteNotice: Equatable {
+    let id = UUID()
+    let text: AppText
+}
+
 @MainActor
 final class BrowserWorkspace: ObservableObject {
     @Published private(set) var library = BrowserLibraryState()
@@ -26,6 +32,8 @@ final class BrowserWorkspace: ObservableObject {
     @Published private(set) var isClearingWebsiteData = false
     /// Memory › Saved data › Website sign-ins shows its list over the browser.
     @Published var presentsSignIns = false
+    @Published private(set) var siteNotice: BrowserSiteNotice?
+    private var confirmingSignIn = false
     private var sessions: [UUID: BrowserSession] = [:]
     private var websiteRecordRevision = UUID()
     private var vault: EncryptedLearningFile?
@@ -77,8 +85,13 @@ final class BrowserWorkspace: ObservableObject {
             if reset {
                 if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
             }
-            let loaded = try file.load(BrowserLibraryState.self) ?? BrowserLibraryState()
+            var loaded = try file.load(BrowserLibraryState.self) ?? BrowserLibraryState()
             try loaded.validate()
+            #if DEBUG
+            if scope != "personal", BrowserSitesFixture.seed(&loaded, arguments: arguments) {
+                try loaded.validate(); try file.save(loaded)
+            }
+            #endif
             library = loaded; vault = file; available = true
         } catch { self.errorText = .browserReadError }
         selected = makeSession(id: library.selectedID)
@@ -112,6 +125,8 @@ final class BrowserWorkspace: ObservableObject {
         siteModeNoticeText = nil
         let previous = library.userSiteModes
         guard update({ try $0.setManualSiteMode(mode, for: host) }) else { return false }
+        // Like Play's setDesktop, choosing a version ends 給渥屋助理登入 (b14).
+        selected.signInFor = nil
         var reloading = false
         for session in sessions.values {
             let pageHost = session.loadedURL?.host
@@ -261,9 +276,10 @@ final class BrowserWorkspace: ObservableObject {
             session.cancelInteraction(); session.resolveDialog(nil)
         }
     }
-    func open(_ url: URL) {
+    /// [signInFor] opens the page for 給渥屋助理登入 (b14): the banner with 登入好了.
+    func open(_ url: URL, signInFor host: String? = nil) {
         guard !isClearingWebsiteData else { return }
-        suspendSelected(); selected.address = url.absoluteString; selected.openAddress()
+        suspendSelected(); selected.address = url.absoluteString; selected.openAddress(signingInFor: host)
     }
     @discardableResult
     func closeCurrentPage() -> Bool {
@@ -286,6 +302,17 @@ final class BrowserWorkspace: ObservableObject {
         guard let url = selected.loadedURL else { return }
         _ = update { try $0.bookmark(url: url, title: selected.pageTitle) }
     }
+    /// Play's openFavorite (b13, b14): a site not signed in opens for 給渥屋助理登入.
+    func openFrequentSite(_ site: BrowserFrequentSite) {
+        open(site.url, signInFor: site.signedIn ? nil : site.host)
+    }
+    /// Play's BrowserFavorites.remove (b13): × takes a bookmark away and keeps the website out of 常用網站.
+    func removeFrequentSite(_ site: BrowserFrequentSite) {
+        _ = update { library in
+            if let page = site.bookmark { library.removeBookmark(page.id) }
+            library.hideFrequentSite(host: site.host)
+        }
+    }
     func renameBookmark(_ id: UUID, title: String) { _ = update { try $0.renameBookmark(id, title: title) } }
     func removeBookmark(_ id: UUID) { _ = update { $0.removeBookmark(id) } }
     func removeHistory(_ id: UUID) { _ = update { $0.removeHistory(id) } }
@@ -301,9 +328,86 @@ final class BrowserWorkspace: ObservableObject {
         guard !isClearingWebsiteData, let host = url.host, let key = BrowserSignInSite.key(host) else { return }
         let listed = library.signInSites.contains { $0.host == key }
         guard listed || state == .signedIn else { return }
+        let login = selected.signInFor
+        let wasIn = login.map { library.isSignedIn(site: $0) } ?? true
         record { library in
             if state == .unknown { library.touchSignInSite(host: key) }
             else { try library.observeSignIn(host: key, signedIn: state == .signedIn) }
+        }
+        // Play's scheduleProbe: signing in for 給渥屋助理登入 showed on the page by itself;
+        // say so (the banner goes with it).
+        if let login, !wasIn, library.isSignedIn(site: login), BrowserSiteKey.of(key) == BrowserSiteKey.of(login) {
+            notify(.sitesLoggedIn)
+        }
+    }
+
+    /// b13: a web task loaded a page (Play's WebTabPool → SiteRegistry.visited).
+    func recordSiteVisit(_ url: URL, source: BrowserSiteSource) {
+        guard !isClearingWebsiteData, let host = url.host else { return }
+        record { try $0.recordVisit(host: host, source: source) }
+    }
+
+    /// b13: a web task met a human check or an access block (Play's WebStack.showForTakeover).
+    func recordSiteChallenge(_ url: URL, _ kind: BrowserSiteChallenge) {
+        guard !isClearingWebsiteData, let host = url.host else { return }
+        record { try $0.recordChallenge(host: host, kind) }
+    }
+
+    /// b14: the site the shown page is open for 給渥屋助理登入, while it is not signed in yet.
+    var signInBannerHost: String? {
+        guard let host = selected.signInFor, !library.isSignedIn(site: host) else { return nil }
+        return host
+    }
+
+    /// Play's 開啟登入 (b14): the bot build opens the site for 給渥屋助理登入; the store
+    /// build, which draws no banner, opens it as before.
+    func openSignIn(_ url: URL) {
+        #if WOOWTECHBOT
+        open(url, signInFor: url.host)
+        #else
+        open(url)
+        #endif
+    }
+
+    /// Play's UserBrowser.confirmLogin (b14, 登入好了): look at the page once more. When it
+    /// still looks signed out, say so. Signed in, or no telling (the person's word
+    /// counts): record the site signed in, go back to the start page and say so. A page
+    /// that cannot be read within 2.5 seconds (still loading) counts as no telling.
+    func confirmSignIn() {
+        let session = selected
+        guard !confirmingSignIn, !isClearingWebsiteData, let host = session.signInFor else { return }
+        confirmingSignIn = true
+        Task { [weak self] in
+            var state: BrowserSignInState?
+            let deadline = ProcessInfo.processInfo.systemUptime + Self.signInConfirmWait
+            while state == nil, ProcessInfo.processInfo.systemUptime < deadline {
+                state = await session.readCurrentSignInState()
+                if state == nil { try? await Task.sleep(nanoseconds: 250_000_000) }
+            }
+            guard let self else { return }
+            self.confirmingSignIn = false
+            guard self.selected === session, session.signInFor == host, !self.isClearingWebsiteData else { return }
+            if state == .signedOut { self.notify(.sitesNotLoggedIn); return }
+            let shown = session.loadedURL?.host.flatMap(BrowserSignInSite.key)
+            self.record { library in
+                try library.markSignedIn(host: host)
+                // Signing in may end on another host of the same website; it is signed in too.
+                if let shown, shown != host, BrowserSiteKey.of(shown) == BrowserSiteKey.of(host) {
+                    try library.markSignedIn(host: shown)
+                }
+            }
+            self.closeCurrentPage()
+            self.notify(.sitesLoggedIn)
+        }
+    }
+    static let signInConfirmWait: TimeInterval = 2.5
+
+    private func notify(_ text: AppText) {
+        let notice = BrowserSiteNotice(text: text)
+        siteNotice = notice
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if self?.siteNotice == notice { self?.siteNotice = nil }
         }
     }
 

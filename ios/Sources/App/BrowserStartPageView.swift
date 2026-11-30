@@ -13,6 +13,8 @@ struct BrowserStartPageView: View {
     let query: String
     let onSubmit: () -> Void
     let onOpen: (URL) -> Void
+    /// A tile of 常用網站 in the bot build (b13), which may open for 給渥屋助理登入 (b14).
+    var onOpenSite: (BrowserFrequentSite) -> Void = { _ in }
     @State private var editing = false
     @State private var toast: String?
     @State private var toastID = UUID()
@@ -23,6 +25,13 @@ struct BrowserStartPageView: View {
     static let suggestionLimit = 5
 
     private var palette: BrowserPalette { BrowserPalette(colorScheme) }
+    #if WOOWTECHBOT
+    /// b13: bookmarks and the sites web tasks visited or you signed in to (Play's BrowserFavorites.combine).
+    private var frequentSites: [BrowserFrequentSite] { workspace.library.frequentSites }
+    private var hasFavorites: Bool { !frequentSites.isEmpty }
+    #else
+    private var hasFavorites: Bool { !workspace.library.bookmarks.isEmpty }
+    #endif
     private var cleanQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var engineName: String { workspace.library.searchSettings.selected.name }
     private var matchingHistory: [BrowserSavedPage] {
@@ -54,11 +63,14 @@ struct BrowserStartPageView: View {
                         .frame(maxWidth: .infinity).padding(.top, 14)
                 } else if cleanQuery.isEmpty {
                     sectionHeader(localizer.text(.browserBookmarks),
-                                  action: workspace.library.bookmarks.isEmpty ? nil : localizer.text(.browserStartEdit),
+                                  action: hasFavorites ? localizer.text(.browserStartEdit) : nil,
                                   actionID: "browser.favorites.edit") {
                         editing = true
                     }
                     favorites
+                    #if WOOWTECHBOT
+                    if frequentSites.contains(where: \.signedIn) { signedInLegend }
+                    #endif
                     sectionHeader(localizer.text(.browserStartRecent),
                                   action: workspace.library.history.isEmpty ? nil : localizer.text(.browserStartClear),
                                   actionID: "browser.start.history.clear") {
@@ -99,7 +111,7 @@ struct BrowserStartPageView: View {
                 withAnimation(.easeInOut(duration: 0.12).repeatForever(autoreverses: true)) { jiggle = true }
             }
         }
-        .onChange(of: workspace.library.bookmarks.isEmpty) { _, empty in if empty { editing = false } }
+        .onChange(of: hasFavorites) { _, has in if !has { editing = false } }
     }
 
     /// Android's short notice at the bottom (a toast), gone after two seconds.
@@ -129,6 +141,11 @@ struct BrowserStartPageView: View {
 
     private var favorites: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 14) {
+            #if WOOWTECHBOT
+            ForEach(Array(frequentSites.enumerated()), id: \.element.id) { index, site in
+                siteCell(site, index: index)
+            }
+            #else
             ForEach(Array(workspace.library.bookmarks.enumerated()), id: \.element.id) { index, page in
                 ZStack(alignment: .topLeading) {
                     Button {
@@ -161,6 +178,7 @@ struct BrowserStartPageView: View {
                 }
                 .rotationEffect(.degrees(editing && jiggle ? (index.isMultiple(of: 2) ? 2 : -2) : 0))
             }
+            #endif
             if !editing {
                 Button { show(localizer.text(.browserStartAddBookmarkHelp)) } label: {
                     VStack(spacing: 7) {
@@ -178,6 +196,69 @@ struct BrowserStartPageView: View {
         }
         .accessibilityIdentifier("browser.favorites")
     }
+
+    #if WOOWTECHBOT
+    /// Play's SiteCell: a bookmark keeps its page, title and identifiers; a site from the registry
+    /// shows its host. Signed in, the tile carries Play's green dot at its bottom right.
+    private func siteCell(_ site: BrowserFrequentSite, index: Int) -> some View {
+        let name = site.bookmark.map { localizer.stored($0.title) } ?? site.host
+        let openID = site.bookmark.map { "browser.favorite.open.\($0.id)" } ?? "sites.favorite.open.\(site.site)"
+        let removeID = site.bookmark.map { "browser.favorite.remove.\($0.id)" } ?? "sites.favorite.remove.\(site.site)"
+        return ZStack(alignment: .topLeading) {
+            Button {
+                if !editing { onOpenSite(site) }
+            } label: {
+                VStack(spacing: 7) {
+                    siteTile(site.host, size: 54)
+                        .overlay(alignment: .bottomTrailing) { if site.signedIn { signedInDot(size: 15).offset(x: 3, y: 3) } }
+                    Text(verbatim: name).font(.caption).foregroundStyle(palette.secondary)
+                        .lineLimit(1).frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.plain)
+            // Android: a long press on a site opens the editing mode too.
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in if !editing { editing = true } })
+            .accessibilityLabel(name)
+            .accessibilityValue(site.signedIn ? localizer.text(.sitesLoginLegend) : "")
+            .accessibilityIdentifier(openID)
+            if editing {
+                Button(role: .destructive) {
+                    workspace.removeFrequentSite(site)
+                    show(localizer.text(.browserRemoved(name: name)))
+                } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.bold))
+                        .foregroundStyle(palette.background)
+                        .frame(width: 22, height: 22).background(palette.secondary, in: Circle())
+                }
+                .accessibilityLabel(localizer.text(.browserStartRemoveBookmark(name: name)))
+                .accessibilityIdentifier(removeID)
+                .offset(x: -5, y: -5)
+            }
+        }
+        .rotationEffect(.degrees(editing && jiggle ? (index.isMultiple(of: 2) ? 2 : -2) : 0))
+    }
+
+    /// Play's dot: the ok colour inside a ring of the page colour.
+    private func signedInDot(size: CGFloat) -> some View {
+        Circle().fill(MikaVisualPalette(colorScheme).ok)
+            .padding(size > 10 ? 2.5 : 0)
+            .background(palette.background, in: Circle())
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+
+    /// Play's BROWSER_LOGIN_LEGEND under the grid while a tile is signed in.
+    private var signedInLegend: some View {
+        HStack(spacing: 6) {
+            signedInDot(size: 9)
+            Text(localizer.text(.sitesLoginLegend)).scaledFont(size: 12).foregroundStyle(palette.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 14)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("sites.legend")
+    }
+    #endif
 
     // Keep identifiers on the content rows: iOS 26 exposes the empty Text as
     // this container's element when a container identifier is set here.

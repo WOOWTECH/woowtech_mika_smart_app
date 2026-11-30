@@ -1312,3 +1312,16 @@
 "mcp.transport.sse" = "SSE";
 "mcp.transport.legacySSE" = "Use legacy HTTP+SSE transport (2024-11-05)";
 "mcp.trustAnnotations" = "Trust the server’s read-only annotations";
+"sites.login.legend" = "Signed in — woowtech agent can use it directly for tasks";
+"sites.login.for.agent" = "Sign in for woowtech agent";
+"sites.login.for.agent.sub" = " · opens the %1$@ version woowtech agent uses for tasks; once you sign in woowtech agent can use it too";
+"sites.login.done" = "Signed in";
+"sites.logged.in" = "Signed in — woowtech agent can use it for tasks too.";
+"sites.not.logged.in" = "The page doesn’t look signed in yet. Sign in, then tap “Signed in”.";
+"sites.none" = "No sites visited yet";
+"sites.none.detail" = "Sites appear here after woowtech agent works on them or you sign in here";
+"sites.challenged" = "Hit a check or block";
+"sites.agent.visited" = "woowtech agent has visited this site.";
+"sites.challenged.note" = "woowtech agent recently hit a CAPTCHA or access block on this site. If it keeps happening, clear this site’s data (cookies and web storage) and sign in again.";
+"sites.clear.site" = "Clear this site’s data";
+"sites.cleared" = "Cleared cookies and web storage for %1$@; you’ll need to sign in again. Some data may remain; use “Sign out of all” to clear everything.";

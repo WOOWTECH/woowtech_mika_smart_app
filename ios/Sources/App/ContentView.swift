@@ -235,6 +235,12 @@ struct ContentView: View {
                 environment.onSignInObserved = { [weak browserWorkspace] url, state in
                     browserWorkspace?.observeSignIn(url, state)
                 }
+                environment.onSiteVisited = { [weak browserWorkspace] url, source in
+                    browserWorkspace?.recordSiteVisit(url, source: source)
+                }
+                environment.onSiteChallenged = { [weak browserWorkspace] url, kind in
+                    browserWorkspace?.recordSiteChallenge(url, kind)
+                }
                 environment.downloads = browserWorkspace.downloads
                 #if DEBUG
                 if let fixture = ChatWebTaskFixture.shared {

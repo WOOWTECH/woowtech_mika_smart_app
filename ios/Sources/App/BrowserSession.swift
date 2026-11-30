@@ -95,6 +95,9 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     }
     private var userStoppedNavigation: WKNavigation?
     @Published var address = ""
+    /// b14 (Play's BrowserPage.loginFor): the site this page is open for 給渥屋助理登入,
+    /// until another address opens. Its pages load the version web tasks use.
+    @Published var signInFor: String?
     @Published var goal = ""
     @Published private(set) var status = "輸入網址開始瀏覽"
     @Published private(set) var error: String?
@@ -160,13 +163,14 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         super.init()
     }
 
-    func openAddress() {
+    func openAddress(signingInFor host: String? = nil) {
         guard !isRunning, !isInteracting else { return }
         guard !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         guard let url = manualAddressURL(), manualPermitted(url) else {
             error = "請輸入搜尋文字或公開 HTTPS 網址；不接受本機網址、網址帳密或過長的查詢。"; return
         }
         answer = nil
+        signInFor = host.flatMap(BrowserSignInSite.key)
         manualNavigation(to: url) {
             if fixtureMode { loadFixture(url: url); return trackedNavigation }
             return webView.load(URLRequest(url: url))
@@ -851,7 +855,8 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
             return
         }
         if navigationAction.targetFrame?.isMainFrame == true {
-            preferences?.preferredContentMode = automated ? .recommended
+            // b14: signing in for the assistant uses the version its web tasks get (Play's BrowserIdentity).
+            preferences?.preferredContentMode = automated || signInFor != nil ? .recommended
                 : (manualSiteMode(url.host) == .desktop ? .desktop : .mobile)
         }
         if !automated, [.linkActivated, .formSubmitted, .backForward, .reload, .formResubmitted].contains(navigationAction.navigationType),
@@ -1082,6 +1087,12 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
                 }
             }
         }
+    }
+
+    /// b14's 登入好了: what the page shown now says; nil while it loads or changes.
+    func readCurrentSignInState() async -> BrowserSignInState? {
+        guard let url = storedWebView?.url else { return nil }
+        return await readSignInState(url, generation: pageGeneration)
     }
 
     /// nil when the page changed or could not be read.
@@ -1384,6 +1395,12 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
             """
         } else if url.path == "/interaction" {
             html = Self.interactionFixtureHTML
+        } else if url.path == "/sites-fixture" {
+            // BrowserSitesUITests (b14): a 登入 entry in the header until it is pressed.
+            html = """
+            <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sites sign-in</title></head>
+            <body><header><button type="button" onclick="this.textContent='登出'">登入</button></header><h1>SITES_SIGN_IN</h1></body></html>
+            """
         } else {
             html = "<html><head><title>Research guide</title></head><body><h1>Website guide</h1><p>Section \(url.lastPathComponent). Verified marker WOOW_WEB_GUIDE. Each section explains its own step.</p>\(links)</body></html>"
         }

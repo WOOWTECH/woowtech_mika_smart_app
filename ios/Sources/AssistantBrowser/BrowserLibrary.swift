@@ -59,9 +59,13 @@ public struct BrowserLibraryState: Codable, Equatable, Sendable {
     public private(set) var history: [BrowserSavedPage] = []
     public private(set) var userSiteModes = BrowserUserSiteModes()
     public private(set) var searchSettings = BrowserSearchSettings()
-    /// Play's 網站登入 list for the person's own browsing (see BrowserSignInSite).
+    /// Play's SiteRegistry: the 網站登入 list, and the sites 常用網站 fills itself
+    /// with (see BrowserSignInSite and BrowserSiteRegistry).
     public private(set) var signInSites: [BrowserSignInSite] = []
     public static let maximumSignInSites = 200
+    /// Play's FavoriteEdits.hidden: websites (BrowserSiteKey) × took out of 常用網站.
+    public private(set) var hiddenSites: [String] = []
+    public static let maximumHiddenSites = 300
 
     public init() {
         let tab = BrowserTab(title: "新分頁")
@@ -69,7 +73,7 @@ public struct BrowserLibraryState: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, tabs, selectedID, bookmarks, history, userSiteModes, searchSettings, signInSites
+        case version, tabs, selectedID, bookmarks, history, userSiteModes, searchSettings, signInSites, hiddenSites
     }
 
     public init(from decoder: Decoder) throws {
@@ -87,6 +91,8 @@ public struct BrowserLibraryState: Codable, Equatable, Sendable {
             ? try values.decode(BrowserSearchSettings.self, forKey: .searchSettings) : .init()
         signInSites = values.contains(.signInSites)
             ? try values.decode([BrowserSignInSite].self, forKey: .signInSites) : []
+        hiddenSites = values.contains(.hiddenSites)
+            ? try values.decode([String].self, forKey: .hiddenSites) : []
     }
 
     public mutating func setManualSiteMode(_ mode: BrowserManualSiteMode, for host: String) throws {
@@ -109,7 +115,10 @@ public struct BrowserLibraryState: Codable, Equatable, Sendable {
         }
         guard signInSites.count <= Self.maximumSignInSites,
               Set(signInSites.map(\.host)).count == signInSites.count,
-              signInSites.allSatisfy({ BrowserSignInSite.key($0.host) == $0.host && $0.lastVisit.timeIntervalSince1970.isFinite })
+              signInSites.allSatisfy({ BrowserSignInSite.key($0.host) == $0.host && $0.lastVisit.timeIntervalSince1970.isFinite
+                  && $0.challengedAt?.timeIntervalSince1970.isFinite != false }),
+              hiddenSites.count <= Self.maximumHiddenSites, Set(hiddenSites).count == hiddenSites.count,
+              hiddenSites.allSatisfy({ BrowserSignInSite.key($0) == $0 })
         else { throw BrowserLibraryError.invalidState }
         for entries in [bookmarks, history] {
             guard Set(entries.map(\.id)).count == entries.count,
@@ -166,6 +175,8 @@ public struct BrowserLibraryState: Codable, Equatable, Sendable {
         bookmarks.removeAll { $0.url == retained }
         bookmarks.insert(BrowserSavedPage(url: retained, title: Self.title(title, fallback: retained), date: date), at: 0)
         bookmarks = Array(bookmarks.prefix(300))
+        // Play's BrowserFavorites.add: a website taken out of 常用網站 shows again.
+        if let site = Self.frequentSite(of: retained.host) { hiddenSites.removeAll { $0 == site } }
     }
     public mutating func renameBookmark(_ id: UUID, title: String) throws {
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -184,11 +195,64 @@ public struct BrowserLibraryState: Codable, Equatable, Sendable {
             return
         }
         guard signedIn else { return }
-        signInSites.append(BrowserSignInSite(host: key, lastVisit: date, signedIn: true))
-        if signInSites.count > Self.maximumSignInSites,
-           let oldest = signInSites.indices.min(by: { signInSites[$0].lastVisit < signInSites[$1].lastVisit }) {
+        appendSite(BrowserSignInSite(host: key, lastVisit: date, signedIn: true, sources: [.you]))
+    }
+    /// Play's SiteRegistry.visited (b13): a web task loaded a page of [host]; a new
+    /// site is listed, a listed one gets this visit.
+    public mutating func recordVisit(host: String, source: BrowserSiteSource, at date: Date = .now) throws {
+        guard let key = BrowserSignInSite.key(host), date.timeIntervalSince1970.isFinite else { throw BrowserLibraryError.invalidURL }
+        if let index = signInSites.firstIndex(where: { $0.host == key }) {
+            signInSites[index].lastVisit = date
+            signInSites[index].sources.insert(source)
+            return
+        }
+        appendSite(BrowserSignInSite(host: key, lastVisit: date, signedIn: false, sources: [source]))
+    }
+    /// Play's SiteRegistry.markLoggedIn (b14): the person said they signed in here (登入好了).
+    public mutating func markSignedIn(host: String, at date: Date = .now) throws {
+        guard let key = BrowserSignInSite.key(host), date.timeIntervalSince1970.isFinite else { throw BrowserLibraryError.invalidURL }
+        if let index = signInSites.firstIndex(where: { $0.host == key }) {
+            signInSites[index].signedIn = true
+            signInSites[index].lastVisit = date
+            signInSites[index].sources.insert(.you)
+            return
+        }
+        appendSite(BrowserSignInSite(host: key, lastVisit: date, signedIn: true, sources: [.you]))
+    }
+    /// Play's SiteRegistry.challenged (b13): a web task met a human check or an access
+    /// block on [host]. The same kind within ten minutes is not written again.
+    public mutating func recordChallenge(host: String, _ kind: BrowserSiteChallenge, at date: Date = .now) throws {
+        guard let key = BrowserSignInSite.key(host), date.timeIntervalSince1970.isFinite else { throw BrowserLibraryError.invalidURL }
+        guard let index = signInSites.firstIndex(where: { $0.host == key }) else {
+            appendSite(BrowserSignInSite(host: key, lastVisit: date, signedIn: false, challengedAt: date, challenge: kind,
+                                         sources: [.webTask]))
+            return
+        }
+        if signInSites[index].challenge == kind, let last = signInSites[index].challengedAt,
+           date.timeIntervalSince(last) < BrowserSiteChallenge.refresh { return }
+        signInSites[index].challengedAt = date
+        signInSites[index].challenge = kind
+    }
+    /// Over 200 sites the oldest visit goes, one not signed in before one that is.
+    private mutating func appendSite(_ site: BrowserSignInSite) {
+        signInSites.append(site)
+        guard signInSites.count > Self.maximumSignInSites else { return }
+        let signedOut = signInSites.indices.filter { !signInSites[$0].signedIn }
+        let candidates = signedOut.isEmpty ? Array(signInSites.indices) : signedOut
+        if let oldest = candidates.min(by: { signInSites[$0].lastVisit < signInSites[$1].lastVisit }) {
             signInSites.remove(at: oldest)
         }
+    }
+    /// Play's BrowserFavorites.remove (b13): × takes [host]'s website out of 常用網站
+    /// only; its sign-in, website data and registry entry stay.
+    public mutating func hideFrequentSite(host: String) {
+        guard let site = Self.frequentSite(of: host), BrowserSignInSite.key(site) == site,
+              !hiddenSites.contains(site) else { return }
+        hiddenSites.append(site)
+        if hiddenSites.count > Self.maximumHiddenSites { hiddenSites.removeFirst(hiddenSites.count - Self.maximumHiddenSites) }
+    }
+    private static func frequentSite(of host: String?) -> String? {
+        host.flatMap(BrowserSignInSite.key).map(BrowserSiteKey.of)
     }
     /// A page of a listed site finished loading.
     public mutating func touchSignInSite(host: String?, at date: Date = .now) {
@@ -211,7 +275,13 @@ public struct BrowserLibraryState: Codable, Equatable, Sendable {
             first.signedIn != second.signedIn ? first.signedIn : first.lastVisit > second.lastVisit
         }
     }
-    public mutating func removeBookmark(_ id: UUID) { bookmarks.removeAll { $0.id == id } }
+    /// Like Play's BrowserFavorites.remove, the website also stays out of 常用網站
+    /// until a page of it is added again.
+    public mutating func removeBookmark(_ id: UUID) {
+        guard let page = bookmarks.first(where: { $0.id == id }) else { return }
+        bookmarks.removeAll { $0.id == id }
+        hideFrequentSite(host: page.url.host ?? "")
+    }
     public mutating func removeHistory(_ id: UUID) { history.removeAll { $0.id == id } }
     public mutating func clearHistory() { history = [] }
     private static func title(_ text: String, fallback url: URL) -> String {

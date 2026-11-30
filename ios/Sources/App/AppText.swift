@@ -1333,6 +1333,19 @@ enum AppText: Equatable {
     case mcpTransportSSE
     case mcpTransportLegacySSE
     case mcpTrustAnnotations
+    case sitesLoginLegend
+    case sitesLoginForAgent
+    case sitesLoginForAgentSub(version: String)
+    case sitesLoginDone
+    case sitesLoggedIn
+    case sitesNotLoggedIn
+    case sitesNone
+    case sitesNoneDetail
+    case sitesChallenged
+    case sitesAgentVisited
+    case sitesChallengedNote
+    case sitesClearSite
+    case sitesCleared(host: String)
 
     var key: String {
         switch self {
@@ -2666,6 +2679,19 @@ enum AppText: Equatable {
         case .mcpTransportSSE: return "mcp.transport.sse"
         case .mcpTransportLegacySSE: return "mcp.transport.legacySSE"
         case .mcpTrustAnnotations: return "mcp.trustAnnotations"
+        case .sitesLoginLegend: return "sites.login.legend"
+        case .sitesLoginForAgent: return "sites.login.for.agent"
+        case .sitesLoginForAgentSub: return "sites.login.for.agent.sub"
+        case .sitesLoginDone: return "sites.login.done"
+        case .sitesLoggedIn: return "sites.logged.in"
+        case .sitesNotLoggedIn: return "sites.not.logged.in"
+        case .sitesNone: return "sites.none"
+        case .sitesNoneDetail: return "sites.none.detail"
+        case .sitesChallenged: return "sites.challenged"
+        case .sitesAgentVisited: return "sites.agent.visited"
+        case .sitesChallengedNote: return "sites.challenged.note"
+        case .sitesClearSite: return "sites.clear.site"
+        case .sitesCleared: return "sites.cleared"
         }
     }
 
@@ -2832,6 +2858,8 @@ enum AppText: Equatable {
         case .chatConversationTokens(let amount): return [amount]
         case .chatConversationTokensPartial(let amount): return [amount]
         case .signinOpenRouterName(let name): return [name]
+        case .sitesLoginForAgentSub(let version): return [version]
+        case .sitesCleared(let host): return [host]
         default: return []
         }
     }
@@ -4169,6 +4197,19 @@ enum AppText: Equatable {
         case .mcpTransportSSE: return "SSE"
         case .mcpTransportLegacySSE: return "使用舊版 HTTP+SSE 傳輸（2024-11-05）"
         case .mcpTrustAnnotations: return "信任伺服器的唯讀註解"
+        case .sitesLoginLegend: return "已登入，渥屋助理辦事時也能直接用"
+        case .sitesLoginForAgent: return "給渥屋助理登入"
+        case .sitesLoginForAgentSub: return " · 用渥屋助理辦事時的%1$@開啟，登入好了渥屋助理也能用"
+        case .sitesLoginDone: return "登入好了"
+        case .sitesLoggedIn: return "已登入，渥屋助理辦事時也能用了。"
+        case .sitesNotLoggedIn: return "頁面上看著還沒登入，登入好了再點「登入好了」。"
+        case .sitesNone: return "還沒有造訪過的網站"
+        case .sitesNoneDetail: return "渥屋助理在網頁上辦過事、或你在這裡登入過之後會列在這裡"
+        case .sitesChallenged: return "碰到過驗證或攔截"
+        case .sitesAgentVisited: return "渥屋助理造訪過這個網站。"
+        case .sitesChallengedNote: return "渥屋助理最近在這個網站上碰到過人機驗證或存取攔截。如果一直這樣，可以清除這個網站的資料（Cookie 與網頁儲存）後重新登入。"
+        case .sitesClearSite: return "清除這個網站的資料"
+        case .sitesCleared: return "已清除 %1$@ 的 Cookie 與網頁儲存，下次用要重新登入。個別資料可能仍在，如需徹底清除請用「全部登出」。"
         }
     }
 }
