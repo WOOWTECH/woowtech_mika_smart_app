@@ -1106,14 +1106,10 @@ private struct MemoryEditDialog: View {
             }
             .padding(.top, 20)
         }
-        .toolbar {
-            // q7: no 清空, but 完成 stays (an iPhone keyboard has no key to put it away).
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button { focused = nil } label: {
-                    Text(copy.text(.doneTyping)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("memory.editor.done")
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // The system keyboard toolbar can compress its controls below 44pt.
+            if focused != nil {
+                MikaKeyboardDoneBar(title: copy.text(.doneTyping), identifier: "memory.editor.done") { focused = nil }
             }
         }
     }
@@ -1199,13 +1195,9 @@ private struct SkillEditDialog: View {
             }
             .padding(.top, 20)
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button { focused = false } label: {
-                    Text(copy.text(.doneTyping)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("skills.editor.done")
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if focused {
+                MikaKeyboardDoneBar(title: copy.text(.doneTyping), identifier: "skills.editor.done") { focused = false }
             }
         }
     }
