@@ -266,7 +266,7 @@ class BotServiceActivity : ComponentActivity() {
         val sheetWindow = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnBackPress = false)
         if (choosing) Dialog(onDismissRequest = { choosing = false }, properties = sheetWindow) {
             NoDialogDim()
-            val nativeServices = remember { runCatching { BotNativeStore(this@BotServiceActivity).all().map { it.id to it.origin } } }
+            val nativeServices = remember { runCatching { BotNativeStore(this@BotServiceActivity).visible().map { it.id to it.origin } } }
             BotServicesScreen(registry, onLocal = { choosing = false; finish() }, onOpen = { id ->
                 choosing = false
                 if (id != selectedService) {

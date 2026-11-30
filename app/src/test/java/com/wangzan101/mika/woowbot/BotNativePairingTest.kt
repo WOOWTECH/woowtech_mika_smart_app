@@ -74,6 +74,7 @@ class BotNativePairingTest {
         val calls = AtomicInteger()
         val client = client { chain ->
             calls.incrementAndGet()
+            assertEquals("/api/bots?messages=50", chain.request().url.encodedPath + "?" + chain.request().url.encodedQuery)
             assertEquals("Bearer example-token", chain.request().header("Authorization"))
             assertNull(chain.request().header("Cookie"))
             response(chain, 200, "{\"bots\":[]}")
@@ -82,6 +83,14 @@ class BotNativePairingTest {
         BotNativeApi(entry, client).bots()
         assertEquals(1, calls.get())
         assertFalse(entry.toString().contains("example-token"))
+    }
+
+    @Test fun nativeApiRejectsAResponseWithoutABotList() {
+        val entry = BotNativeConnection("id", "https://bot.example", "example-token", "{}")
+        listOf("{}", "{\"bots\":{}}").forEach { body ->
+            val client = client { chain -> response(chain, 200, body) }
+            assertTrue(runCatching { BotNativeApi(entry, client).bots() }.isFailure)
+        }
     }
 
     @Test fun streamDisplaysAssistantDeltasAndIgnoresReasoning() {
