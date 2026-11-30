@@ -197,9 +197,11 @@ def verify_settings(rows):
     # App Store Connect rejects an extension whose version or build differs from its app's.
     extensions = [r["buildSettings"] for r in rows
                   if r.get("buildSettings", {}).get("PRODUCT_BUNDLE_IDENTIFIER") == EXTENSION_BUNDLE_ID]
-    if len(extensions) != 1 or any(extensions[0].get(key) != app.get(key)
-                                   for key in ("MARKETING_VERSION", "CURRENT_PROJECT_VERSION")):
-        raise ReleaseError("通知擴充功能須唯一，且版本與建置編號和 App 相同。")
+    if len(extensions) != 1:
+        raise ReleaseError("通知擴充功能的建置設定缺少或不唯一。")
+    if any(extensions[0].get(key) != app.get(key)
+           for key in ("MARKETING_VERSION", "CURRENT_PROJECT_VERSION")):
+        raise ReleaseError("通知擴充功能的版本或建置編號與 App 不同。")
 
 
 def verify_macho(output):
@@ -415,7 +417,18 @@ def resolve_and_verify_settings(common, child_env):
     run(locked + ["-resolvePackageDependencies"], "解析固定版本套件", timeout=1200, env=child_env)
     settings = run(locked + ["-showBuildSettings", "-json"], "檢查實際最低系統設定",
                    timeout=300, env=child_env)
-    verify_settings(json.loads(settings))
+    rows = json.loads(settings)
+    # -showBuildSettings for a scheme can omit implicit dependencies. Query the
+    # extension target explicitly when it was omitted, with the same SDK,
+    # configuration and build-number override, before enforcing all checks.
+    if not any(row.get("target") == "BotNotificationService" for row in rows):
+        extension_args = list(locked)
+        scheme_index = extension_args.index("-scheme")
+        extension_args[scheme_index:scheme_index + 2] = ["-target", "BotNotificationService"]
+        extension = run(extension_args + ["-showBuildSettings", "-json"], "檢查通知擴充功能設定",
+                        timeout=300, env=child_env)
+        rows.extend(json.loads(extension))
+    verify_settings(rows)
 
 
 def build(root, output, signed, method, build_number=None):
