@@ -37,6 +37,7 @@ import com.wangzan101.mika.record.RunStore
 import com.wangzan101.mika.settings.FeatureFlags
 import com.wangzan101.mika.settings.ThemeMode
 import com.wangzan101.mika.ui.MainActivity
+import com.wangzan101.mika.woowbot.push.BotPushSettingsActivity
 import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -243,6 +244,30 @@ class BotChatSettingsDeviceTest {
         compose.onNodeWithText(settings).performClick()
         awaitTag("bot_settings_close")
         compose.onNodeWithTag("bot_settings_close").assertIsDisplayed().assertHasClickAction()
+    }
+
+    @Test fun serviceAndNotificationSheetsKeepTheirActions() {
+        for (mode in listOf(ThemeMode.Dark, ThemeMode.Light)) {
+            flags.setThemeMode(mode)
+            val suffix = if (mode == ThemeMode.Dark) "dark" else "light"
+            ActivityScenario.launch(BotServicesActivity::class.java).use {
+                awaitText("切換助理／服務", substring = false)
+                awaitText("Chat QA", substring = false)
+                compose.onNodeWithText("新增 woowtechbot 服務").assertIsDisplayed().assertHasClickAction()
+                compose.onNodeWithContentDescription("管理登入／移除服務").assertHasClickAction()
+                shot("service-settings-$suffix")
+                compose.onNodeWithText("新增 woowtechbot 服務").performClick()
+                awaitText("服務網址", substring = true)
+                compose.onNodeWithText("取消").performClick()
+            }
+            ActivityScenario.launch(BotPushSettingsActivity::class.java).use {
+                awaitText("機器人通知", substring = false)
+                awaitText("Chat QA", substring = false)
+                compose.onNodeWithContentDescription("允許機器人通知").assertIsDisplayed()
+                compose.onNodeWithText("Android 通知設定").assertHasClickAction()
+                shot("notification-settings-$suffix")
+            }
+        }
     }
 
     private fun walk() {

@@ -43,11 +43,9 @@ import androidx.compose.ui.unit.sp
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.R
 import com.wangzan101.mika.i18n.AppLanguage
-import com.wangzan101.mika.ui.BotUiCard
-import com.wangzan101.mika.ui.BotUiCardDivider
+import com.wangzan101.mika.ui.BotUiHomeRow
 import com.wangzan101.mika.ui.BotUiPillButton
 import com.wangzan101.mika.ui.BotUiSectionLabel
-import com.wangzan101.mika.ui.BotUiSettingsRow
 import com.wangzan101.mika.ui.BotUiSheet
 import com.wangzan101.mika.ui.BotUiTextField
 import com.wangzan101.mika.ui.components.Adaptive
@@ -96,27 +94,24 @@ fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen:
     var adding by remember { mutableStateOf(startAdding) }
     var error by remember { mutableStateOf(false) }
     LaunchedEffect(registry) { runCatching { BotServices.cleanRetired(registry) }.onFailure { error = true } }
-    BotUiSheet(stringResource(R.string.bot_ui_services), onDismissRequest = onClose) {
+    BotUiSheet(stringResource(R.string.bot_ui_services), onDismissRequest = onClose, settingsHome = true) {
         val c = MikaTheme.colors
         Text(stringResource(R.string.bot_workspace_hint), Modifier.padding(horizontal = 8.dp), color = c.ink2, fontSize = 14.sp, lineHeight = 20.sp)
         BotUiSectionLabel(stringResource(R.string.bot_workspace_device))
-        BotUiCard {
-            BotUiSettingsRow(
-                title = stringResource(R.string.app_name), subtitle = stringResource(R.string.bot_workspace_local_detail),
-                icon = MikaIcons.Chats, onClick = onLocal,
-                trailing = {
-                    Icon(if (selectedId == null) MikaIcons.Check else MikaIcons.Chevron,
-                        if (selectedId == null) stringResource(R.string.bot_ui_selected) else null, Modifier.size(18.dp), tint = if (selectedId == null) c.ink else c.ink3)
-                },
-            )
-        }
+        BotUiHomeRow(
+            title = stringResource(R.string.app_name), subtitle = stringResource(R.string.bot_workspace_local_detail),
+            icon = MikaIcons.Chats, onClick = onLocal,
+            trailing = {
+                Icon(if (selectedId == null) MikaIcons.Check else MikaIcons.Chevron,
+                    if (selectedId == null) stringResource(R.string.bot_ui_selected) else null, Modifier.size(18.dp), tint = if (selectedId == null) c.ink else c.ink3)
+            },
+        )
         BotUiSectionLabel(stringResource(R.string.bot_services_title))
         if (!supported) Text(stringResource(R.string.bot_services_unsupported), Modifier.padding(horizontal = 8.dp), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
         if (error) Text(stringResource(R.string.bot_services_action_error), Modifier.padding(horizontal = 8.dp), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
-        if (state.services.isNotEmpty()) BotUiCard {
-            state.services.forEachIndexed { index, service ->
-                if (index > 0) BotUiCardDivider()
-                BotUiSettingsRow(
+        if (state.services.isNotEmpty()) {
+            state.services.forEach { service ->
+                BotUiHomeRow(
                     title = service.name,
                     subtitle = if (service.enabled) service.origin else service.origin + "\n" + stringResource(R.string.bot_services_disconnected),
                     icon = MikaIcons.Link, enabled = supported,
@@ -124,8 +119,8 @@ fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen:
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (selectedId == service.id) Icon(MikaIcons.Check, stringResource(R.string.bot_ui_selected), Modifier.size(18.dp), tint = c.ink)
-                            Box(Modifier.size(40.dp).clip(CircleShape).clickable(enabled = supported) { onManage(service.id) }, contentAlignment = Alignment.Center) {
-                                Icon(MikaIcons.More, stringResource(R.string.bot_services_manage_session), Modifier.size(20.dp), tint = c.ink2)
+                            Box(Modifier.size(48.dp).clip(CircleShape).clickable(enabled = supported) { onManage(service.id) }, contentAlignment = Alignment.Center) {
+                                Icon(MikaIcons.More, stringResource(R.string.bot_services_manage_session), Modifier.size(16.dp), tint = c.ink2)
                             }
                         }
                     },
