@@ -136,7 +136,8 @@ class BotUiFormatTest {
     @Test fun retryOnlySendsPlainWordsAgain() {
         fun ex(goal: String, status: ExchangeStatus) = Exchange(goal, emptyList(), status, live = false)
         assertTrue(botUiRetryable(ex("黎曼假設", ExchangeStatus.Failed("usage limit"))))
-        assertTrue(botUiRetryable(ex("關燈", ExchangeStatus.Cancelled())))
+        assertFalse(botUiRetryable(ex("關燈", ExchangeStatus.Cancelled())))
+        assertTrue(botUiRetryable(ex("關燈", ExchangeStatus.Cancelled("已執行的操作"))))
         assertFalse(botUiRetryable(ex("黎曼假設", ExchangeStatus.Done("答案", null))))
         assertFalse(botUiRetryable(ex(" ", ExchangeStatus.Failed("x"))))
         // A message that carried files is not sent again without them.
