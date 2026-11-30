@@ -306,24 +306,13 @@ data class ChatUi(
 @Suppress("UNUSED_PARAMETER")
 internal fun canRetryBotUi(ui: ChatUi): Boolean = false
 
-/** Keep saved joined steers even if the terminal event beat their flow collector. */
+/**
+ * Turn only stores joined texts, without live IDs. When live notes exist, neither matching text
+ * nor appending unmatched saved notes can establish identity or relative order. Keep the live
+ * snapshot intact; use the stored joined sequence only when there are no live notes at all.
+ */
 internal fun mergeSavedSteers(live: List<SteerNote>, saved: List<SteerNote>): List<SteerNote> {
-    val result = live.toMutableList()
-    val matched = mutableSetOf<Int>()
-    saved.forEach { note ->
-        val index = result.indices.firstOrNull { i -> i !in matched && result[i].id == note.id }
-            ?: if (note.id.startsWith("turn-")) result.indices.firstOrNull { i -> i !in matched && result[i].text == note.text } else null
-        if (index == null) {
-            result.add(note)
-            matched.add(result.lastIndex)
-        } else {
-            val existing = result[index]
-            result[index] = existing.copy(state = note.state, interrupted = existing.interrupted ?: note.interrupted,
-                finished = existing.finished ?: note.finished)
-            matched.add(index)
-        }
-    }
-    return result
+    return live.ifEmpty { saved }
 }
 
 /**

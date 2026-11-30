@@ -263,20 +263,56 @@ class ChatViewModelTest {
         assertTrue(calls.isEmpty())
     }
 
-    @Test fun savedSteerMergeKeepsExistingNotesAndDoesNotDuplicateLegacyIds() {
-        val first = SteerNote("live-1", "same text", SteerState.Received, interrupted = "earlier reply")
-        val second = SteerNote("live-2", "same text", SteerState.Pending)
-        val saved = listOf(
-            SteerNote("turn-0", "same text", SteerState.Joined, finished = "saved reply"),
-            SteerNote("turn-1", "same text", SteerState.Joined),
-            SteerNote("turn-2", "new correction", SteerState.Joined),
+    @Test fun savedSteersDoNotOverwriteLiveDuplicatesOrAppendEarlierMissingNotes() = runTest {
+        val store = ConversationStore(tmp.newFolder())
+        val ended = MutableStateFlow<String?>(null)
+        val vm = ChatViewModel(backgroundScope, state, stage, actions, store, endedRunId = ended, steers = steerFlow)
+        runCurrent()
+        assertTrue(vm.send("original request", ok))
+        val id = requireNotNull(vm.ui.value.conversationId)
+        emit(TaskState.Running(1, "", "phone_launch_app"))
+        val live = listOf(
+            SteerNote("live-withdrawn", "same text", SteerState.Withdrawn, remote = true),
+            SteerNote("live-joined", "same text", SteerState.Joined, interrupted = "live reply", remote = true),
         )
-        val merged = mergeSavedSteers(listOf(first, second), saved)
-        assertEquals(listOf("live-1", "live-2", "turn-2"), merged.map { it.id })
-        assertEquals("earlier reply", merged.first().interrupted)
-        assertEquals("saved reply", merged.first().finished)
-        assertEquals(listOf(SteerState.Joined, SteerState.Joined, SteerState.Joined), merged.map { it.state })
-        assertEquals(merged, mergeSavedSteers(merged, saved))
+        steerFlow.value = live
+        runCurrent()
+        ended.value = "r1"
+        emit(TaskState.Failed("failed", FailKind.GaveUp))
+        assertEquals(live, vm.ui.value.exchanges.single().steers)
+
+        // The first joined note was missed by the live collector; the second has duplicate text.
+        store.append(id, Turn("original request", "failed", "failed", runId = "r1",
+            steers = listOf("earlier missing", "same text"), finishedReplies = listOf("", "saved reply")))
+        runCurrent()
+        assertEquals(live, vm.ui.value.exchanges.single().steers)
+        store.updateTurn(id, "r1") { it.copy(outcome = "updated") }
+        runCurrent()
+        assertEquals(live, vm.ui.value.exchanges.single().steers)
+        assertFalse(canRetryBotUi(vm.ui.value))
+        calls.clear()
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun savedSteersAreUsedInStoredOrderWhenNoLiveNotesWereSeen() {
+        val saved = listOf(
+            SteerNote("turn-0", "earlier", SteerState.Joined),
+            SteerNote("turn-1", "later", SteerState.Joined),
+        )
+        assertEquals(saved, mergeSavedSteers(emptyList(), saved))
+    }
+
+    @Test fun savedSequenceDoesNotReorderLiveNotesOrTreatSyntheticIdsAsIdentity() {
+        val live = listOf(
+            SteerNote("turn-1", "B", SteerState.Withdrawn),
+            SteerNote("turn-0", "A", SteerState.Joined),
+        )
+        val saved = listOf(
+            SteerNote("turn-0", "A", SteerState.Joined),
+            SteerNote("turn-1", "B", SteerState.Joined),
+        )
+        assertEquals(live, mergeSavedSteers(live, saved))
     }
 
     @Test fun showsStepsFromState() = runTest {
