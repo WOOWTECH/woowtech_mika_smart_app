@@ -541,6 +541,10 @@ fun ChatWithDrawer(
     onReopened: () -> Unit = {},
     /** A notification/deep-link request should reveal the conversation beneath an open drawer. */
     externalOpenRevision: Int = 0,
+    /** WOOWTECH full-page history's woowtechbot controls (services ⇄, bot notifications 🔔, add service); the parent owns them. */
+    onBotServices: () -> Unit = {},
+    onBotNotifications: () -> Unit = {},
+    onBotAddService: () -> Unit = onBotServices,
     /** WOOWTECH bot panel (owner 2026-11-29): its model, skills and website sign-ins rows; the parent owns these destinations. */
     onBotModels: () -> Unit = onSettings,
     onBotSkills: () -> Unit = onMemory,
@@ -550,6 +554,7 @@ fun ChatWithDrawer(
     if (botUiEnabled(LocalContext.current)) {
         BotUiHistoryHost(vm, conversations, conversationChanges, onPlans, onMemory, onBrowser,
             onMcpServers, onComputerAccess, onScreens, onSettings, onAbout,
+            onBotServices = onBotServices, onBotNotifications = onBotNotifications, onBotAddService = onBotAddService,
             reopen = reopen, onReopened = onReopened, externalOpenRevision = externalOpenRevision,
             check = check, onModels = onBotModels, onSkills = onBotSkills, onWebLogins = onBotWebLogins, content = content)
         return

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_servers_allow_loopback_http">允许这台手机上的 HTTP</string>
+    <string name="mcp_validation_https_required_play">手机以外的服务器请使用 HTTPS；HTTP 仅可用于 127.0.0.1 或 localhost。</string>
+    <string name="model_url_https_required_play">手机以外的服务请使用 HTTPS；HTTP 仅可用于 127.0.0.1 或 localhost。</string>
+    <string name="welcome_chat">AI 对话</string>
+    <string name="welcome_chat_body">提问并继续之前的对话</string>
+    <string name="welcome_memory">记忆</string>
+    <string name="welcome_memory_body">记住有用的信息，供后续对话使用</string>
+    <string name="welcome_voice">语音输入</string>
+    <string name="welcome_voice_body">说话来输入消息</string>
+</resources>

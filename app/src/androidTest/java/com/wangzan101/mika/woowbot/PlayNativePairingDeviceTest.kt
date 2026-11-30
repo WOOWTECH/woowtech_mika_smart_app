@@ -1,0 +1,49 @@
+package com.wangzan101.mika.woowbot
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.wangzan101.mika.BuildConfig
+import com.wangzan101.mika.R
+import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Emulator-only cancellation coverage; this does not substitute for a real camera or HA server. */
+@RunWith(AndroidJUnit4::class)
+class PlayNativePairingDeviceTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun manualConfirmationCanBeCancelledWithoutAnExchangeOrNewConnection() {
+        assumeTrue(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = BotNativeStore(context)
+        val before = store.all().map { it.id }.toSet()
+        PairingExchangeAudit.reset()
+        ActivityScenario.launch(BotServicesActivity::class.java).use {
+            compose.onNodeWithText(context.getString(R.string.bot_services_add)).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(androidx.compose.ui.test.hasText(context.getString(R.string.bot_native_continue)))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(context.getString(R.string.bot_services_scan_qr)).assertIsDisplayed()
+            compose.onNodeWithContentDescription(context.getString(R.string.bot_services_address)).performScrollTo().performTextInput("https://bot.example")
+            compose.onNodeWithContentDescription(context.getString(R.string.bot_native_code)).performScrollTo().performTextInput("7KQ2M9XDH4TP")
+            compose.onNodeWithText(context.getString(R.string.bot_native_continue)).performScrollTo().performClick()
+            compose.onNodeWithText(context.getString(R.string.bot_services_pair_confirm)).assertIsDisplayed()
+            compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
+            compose.waitForIdle()
+            assertEquals(0 to 0, PairingExchangeAudit.counts())
+            assertEquals(before, store.all().map { entry -> entry.id }.toSet())
+        }
+    }
+}

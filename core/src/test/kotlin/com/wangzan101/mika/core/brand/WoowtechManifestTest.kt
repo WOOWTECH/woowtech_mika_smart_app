@@ -46,14 +46,23 @@ class WoowtechManifestTest {
     }
 
     private fun assertOnlyRemovesDataSync(path: String) {
-        assertEquals(setOf("android.permission.FOREGROUND_SERVICE_DATA_SYNC"), permissions(path).keys)
-        val removed = manifest(path).getElementsByTagName("uses-permission").item(0) as Element
+        assertEquals(setOf("android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.CAMERA"), permissions(path).keys)
+        val nodes = manifest(path).getElementsByTagName("uses-permission")
+        val removed = (0 until nodes.length).map { nodes.item(it) as Element }
+            .single { it.getAttributeNS(androidNs, "name") == "android.permission.FOREGROUND_SERVICE_DATA_SYNC" }
         assertEquals("remove", removed.getAttributeNS("http://schemas.android.com/tools", "node"))
+        val features = manifest(path).getElementsByTagName("uses-feature")
+        val camera = (0 until features.length).map { features.item(it) as Element }
+            .single { it.getAttributeNS(androidNs, "name") == "android.hardware.camera" }
+        assertEquals("false", camera.getAttributeNS(androidNs, "required"))
         // The flavor manifest has a higher priority than src/main; the package comes from the module's namespace.
         assertFalse(manifest(path).hasAttribute("package"))
     }
 
-    /** Both Play flavors take the same src/main components out (sandbox preparation, pairing-code receiver). */
+    /**
+     * Both Play flavors take the same components out: src/main's sandbox preparation and pairing-code receiver, and Firebase's
+     * init provider (woowtechbot, owner 2026-11-29: Firebase starts only when the user turns bot notifications on).
+     */
     @Test
     fun playFlavorsRemoveTheSameComponents() {
         fun removed(path: String): Set<String> = listOf("service", "receiver", "provider", "activity").flatMap { tag ->
@@ -61,8 +70,34 @@ class WoowtechManifestTest {
             (0 until nodes.length).map { nodes.item(it) as Element }
         }.filter { it.getAttributeNS("http://schemas.android.com/tools", "node") == "remove" }
             .map { it.getAttributeNS(androidNs, "name") }.toSet()
-        assertEquals(setOf(".sandbox.SandboxService", ".setup.PairingCodeReceiver"), removed("woowtech/AndroidManifest.xml"))
+        assertEquals(setOf(".sandbox.SandboxService", ".setup.PairingCodeReceiver", "com.google.firebase.provider.FirebaseInitProvider"),
+            removed("woowtech/AndroidManifest.xml"))
         assertEquals(removed("woowtech/AndroidManifest.xml"), removed("apporoplay/AndroidManifest.xml"))
+    }
+
+    /**
+     * woowtechbot in both Play editions (owner 2026-11-29): the same components, none exported, and Firebase's auto-init and
+     * analytics collection off, so push enrols only after the user turns bot notifications on.
+     */
+    @Test
+    fun playFlavorsDeclareTheSameUnexportedWoowtechbotComponents() {
+        fun declared(path: String): Map<String, String> = listOf("service", "provider", "activity").flatMap { tag ->
+            val nodes = manifest(path).getElementsByTagName(tag)
+            (0 until nodes.length).map { nodes.item(it) as Element }
+        }.filter { it.getAttributeNS(androidNs, "name").startsWith(".woowbot.") }
+            .associate { it.getAttributeNS(androidNs, "name") to it.getAttributeNS(androidNs, "exported") }
+        val woowtech = declared("woowtech/AndroidManifest.xml")
+        assertEquals(setOf(".woowbot.BotServicesActivity", ".woowbot.BotServiceActivity", ".woowbot.BotNativeActivity", ".woowbot.push.BotPushSettingsActivity",
+            ".woowbot.push.BotPushRefreshJob", ".woowbot.push.BotFirebaseMessagingService"), woowtech.keys)
+        assertTrue(woowtech.toString(), woowtech.values.all { it == "false" })
+        assertEquals(woowtech, declared("apporoplay/AndroidManifest.xml"))
+        for (flavor in listOf("woowtech", "apporoplay")) {
+            val metas = manifest("$flavor/AndroidManifest.xml").getElementsByTagName("meta-data")
+            val values = (0 until metas.length).map { metas.item(it) as Element }
+                .associate { it.getAttributeNS(androidNs, "name") to it.getAttributeNS(androidNs, "value") }
+            assertEquals(flavor, "false", values["firebase_messaging_auto_init_enabled"])
+            assertEquals(flavor, "false", values["firebase_analytics_collection_enabled"])
+        }
     }
 
     /** PlayTransportPolicy's HTTPS rule holds at the platform too: no cleartext except to this phone (src/main allows it). */
@@ -218,8 +253,13 @@ class WoowtechManifestTest {
     private fun assertIsolatedBrowserEntry(path: String, activityName: String) {
         val root = manifest(path)
         val activities = root.getElementsByTagName("activity")
-        assertEquals(1, activities.length)
-        val entry = activities.item(0) as Element
+        // The browser entry is the one exported activity; woowtechbot's pages (owner 2026-11-29) take no outside intents.
+        val entries = (0 until activities.length).map { activities.item(it) as Element }
+        val entry = entries.single { it.getAttributeNS(androidNs, "name") == activityName }
+        entries.filter { it !== entry }.forEach {
+            assertEquals("Internal activities must not be exported", "false", it.getAttributeNS(androidNs, "exported"))
+            assertEquals("Internal activities must not accept external intents", 0, it.getElementsByTagName("intent-filter").length)
+        }
         assertEquals(activityName, entry.getAttributeNS(androidNs, "name"))
         assertEquals("true", entry.getAttributeNS(androidNs, "exported"))
         assertEquals("true", entry.getAttributeNS(androidNs, "noHistory"))

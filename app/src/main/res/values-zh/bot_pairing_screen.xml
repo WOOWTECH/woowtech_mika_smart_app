@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bot_pair_title">连接至电脑</string>
+    <string name="bot_pair_success">已与 woowtechbot 配对</string>
+    <string name="bot_pair_connected">已连接</string>
+    <string name="bot_pair_open">打开对话</string>
+    <string name="bot_pair_scan_hint">扫描 woowtechbot 设置中的手机配对二维码。</string>
+    <string name="bot_pair_link_label">或粘贴配对链接</string>
+    <string name="bot_pair_link_placeholder">粘贴配对链接</string>
+    <string name="bot_pair_link_continue">使用链接继续</string>
+    <string name="bot_pair_code_hint">输入服务器配对页面上的 12 位配对码。</string>
+    <string name="bot_pair_camera_permission">请允许相机权限以扫描二维码，或手动输入配对码。</string>
+    <string name="bot_pair_torch_on">打开闪光灯</string>
+    <string name="bot_pair_torch_off">关闭闪光灯</string>
+</resources>
