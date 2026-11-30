@@ -4,11 +4,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
+import org.junit.Test
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 
 class AudioScoreTest {
     @Test fun rendersTwoMinutesOfAudibleWavAndRepeatsThePattern() {
@@ -21,13 +21,13 @@ class AudioScoreTest {
         assertEquals(44 + 120 * 22050 * 2, bytes.size)
         assertTrue(bytes.copyOfRange(44, 44 + 22050).any { it != 0.toByte() })
         val patternBytes = 20 * 22050 * 2
-        assertContentEquals(bytes.copyOfRange(44, 44 + 22050), bytes.copyOfRange(44 + patternBytes, 44 + patternBytes + 22050))
+        assertArrayEquals(bytes.copyOfRange(44, 44 + 22050), bytes.copyOfRange(44 + patternBytes, 44 + patternBytes + 22050))
     }
 
     @Test fun refusesExcessiveDurationAndWork() {
         val long = Json.parseToJsonElement("""{"durationMs":180001,"notes":[{"startMs":0,"durationMs":100,"midi":60}]}""").jsonObject
-        assertFailsWith<IllegalArgumentException> { AudioScore.render(long) }
+        assertThrows(IllegalArgumentException::class.java) { AudioScore.render(long) }
         val dense = Json.parseToJsonElement("""{"durationMs":180000,"repeatMs":100,"notes":[{"startMs":0,"durationMs":10000,"midi":60}]}""").jsonObject
-        assertFailsWith<IllegalArgumentException> { AudioScore.render(dense) }
+        assertThrows(IllegalArgumentException::class.java) { AudioScore.render(dense) }
     }
 }
