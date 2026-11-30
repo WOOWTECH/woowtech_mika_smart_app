@@ -1,8 +1,27 @@
 # Firebase dependency graphs for the Xcode regression matrix
 
-Status: **proposal only**. No second lockfile has been resolved or validated;
-the Xcode 16.4 lanes remain broken at package resolution. Do not treat the
-candidate below as an implemented fix or an acceptance result.
+Status: **isolated candidate, not enabled**. A separate XcodeGen spec and
+read-only preflight now exist; no second lockfile has been resolved or validated,
+and the Xcode 16.4 lanes remain broken at package resolution. Do not treat this
+candidate as an implemented CI fix or an acceptance result.
+
+`project-xcode16-validation.yml` inherits the production project, changes the
+Firebase pin to 12.11.0 and adds `SUPPORTED_PLATFORMS: iphonesimulator`. The
+XcodeGen merge test verifies the rest of the resolved spec and both Firebase
+products remain unchanged. A build-setting override can bypass that platform
+setting: it is not a signing or release security boundary. No workflow or
+release entry point selects this file, and the candidate does not generate a
+project, invoke a build or resolve packages.
+
+`scripts/firebase_xcode16_candidate.py --sdk iphonesimulator` is a read-only
+preflight that checks the actual `xcodebuild -version`, the explicitly supplied
+SDK, the presence of the separately named lock, the Firebase version/source/tag
+revision and basic pin structure. It rejects missing or mismatched inputs and
+labels a passing result `unverified-candidate`. It does **not** prove the spec,
+lock provenance, a complete or safe dependency graph, package checksums,
+compatibility, or device/release isolation. Fixture locks used in unit tests are
+not candidate lockfiles. The actual legacy lock remains absent, and the tool is
+not wired into CI.
 
 ## Evidence and coverage
 
@@ -83,6 +102,7 @@ closed. Live workflows must not be run merely to generate a lockfile.
   requires its separate established authorization and cannot be inferred from
   fixture UI tests.
 
-The previous local draft was not validated and must not be applied as-is: it
-has no Xcode 16.4-generated lock and its project-level simulator restriction
-alone does not prove release isolation.
+The previous local draft was not validated and was not applied as-is: it has no
+Xcode 16.4-generated lock and its project-level simulator restriction alone does
+not prove release isolation. This candidate intentionally stops before CI
+selection until the missing lock and isolation/acceptance checks are available.
