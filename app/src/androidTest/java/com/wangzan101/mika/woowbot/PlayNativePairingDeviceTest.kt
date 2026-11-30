@@ -3,6 +3,7 @@ package com.wangzan101.mika.woowbot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -13,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -22,6 +24,25 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PlayNativePairingDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun pairingScreenDoesNotListOrDeleteSavedServices() {
+        assumeTrue(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = BotNativeStore(context)
+        val saved = store.add("https://saved-pairing-fixture.example", BotPairingSession("fixture-token", "{}"))
+        try {
+            ActivityScenario.launch(BotNativeActivity::class.java).use { scenario ->
+                var title = ""
+                scenario.onActivity { title = it.getString(R.string.bot_pair_title) }
+                compose.waitUntil(10_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+                assertTrue(compose.onAllNodesWithText(saved.origin).fetchSemanticsNodes().isEmpty())
+                assertTrue(store.all().any { it.id == saved.id })
+            }
+        } finally {
+            store.retire(saved.id)
+            store.forgetRetired(saved.id)
+        }
+    }
 
     @Test fun manualConfirmationCanBeCancelledWithoutAnExchangeOrNewConnection() {
         assumeTrue(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)

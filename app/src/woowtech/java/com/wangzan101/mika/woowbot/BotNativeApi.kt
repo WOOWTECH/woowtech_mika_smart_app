@@ -3,6 +3,7 @@ package com.wangzan101.mika.woowbot
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -22,9 +23,12 @@ internal class BotNativeApi(private val connection: BotNativeConnection, private
         return Request.Builder().url(connection.origin + path).header("Authorization", "Bearer ${connection.token}")
     }
 
-    fun bots(): JsonObject = execute(request("/api/bots").get().build())
+    // The server returns the complete history when messages is omitted. Request a bounded page.
+    fun bots(): JsonObject = execute(request("/api/bots?messages=50").get().build()).also {
+        if (it["bots"] !is JsonArray) throw IOException("invalid bots response")
+    }
 
-    /** Server logout is attempted only after any recorded native device DELETE is acknowledged. */
+    /** Acknowledgement transfers pending push cleanup to the server's session-revocation hook. */
     fun logout() {
         val request = request("/api/auth/logout").post("{}".toRequestBody(JSON)).build()
         client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build().newCall(request).execute().use {
