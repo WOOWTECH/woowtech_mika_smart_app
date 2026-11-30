@@ -102,6 +102,8 @@ enum MikaSettingsIcon {
     case spark, globe, bell, key, heart, link, info, wrench, bug, shield, copy, mic, plus, trash, message
     /// Android MikaIcons.Eye (看圖模型) and Leaf (輕量模型).
     case eye, leaf
+    /// Android MikaIcons.Chart (Token 用量).
+    case chart
 }
 
 struct MikaSettingsIconTile: View {
@@ -413,6 +415,11 @@ struct MikaSettingsIconShape: Shape {
             path.addArc(center: CGPoint(x: 13, y: 13.7), radius: 8.18,
                         startAngle: .degrees(168), endAngle: .degrees(348), clockwise: false)
             path.closeSubpath()
+        case .chart:
+            path.move(to: CGPoint(x: 4, y: 20)); path.addLine(to: CGPoint(x: 20, y: 20))
+            for (x, top) in [(7.0, 12.0), (12, 6), (17, 9)] {
+                path.move(to: CGPoint(x: x, y: 16)); path.addLine(to: CGPoint(x: x, y: top))
+            }
         }
         return path.applying(CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24)
             .translatedBy(x: rect.minX, y: rect.minY))

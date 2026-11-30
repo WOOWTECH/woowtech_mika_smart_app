@@ -83,12 +83,20 @@ struct ChatEntry: Identifiable {
     /// A reply that did not come: 沒有完成 with its reason, or 已停止。 Like the
     /// Play build these stay in the conversation; nil is an answer.
     let outcome: ArchivedConversationTurn.Outcome?
+    /// An ended turn's elapsed time and tokens, on its assistant entry (the line above the answer).
+    let metrics: ArchivedTurnMetrics?
     init(id: UUID = UUID(), role: String, content: String, pdf: ArchivedPDFAnswer? = nil,
-         attachments: [ChatAttachmentItem] = [], outcome: ArchivedConversationTurn.Outcome? = nil) {
+         attachments: [ChatAttachmentItem] = [], outcome: ArchivedConversationTurn.Outcome? = nil,
+         metrics: ArchivedTurnMetrics? = nil) {
         self.id = id; self.role = role; self.content = content
         self.pdf = pdf
         self.attachments = attachments
         self.outcome = outcome
+        self.metrics = metrics
+    }
+
+    func with(metrics: ArchivedTurnMetrics?) -> ChatEntry {
+        ChatEntry(id: id, role: role, content: content, pdf: pdf, attachments: attachments, outcome: outcome, metrics: metrics)
     }
 }
 
@@ -243,6 +251,8 @@ final class ChatSession: ObservableObject {
     private var checkpointedRequestID: UUID?
     /// When the request on its way started; the working row shows the time since.
     @Published private(set) var requestStartedAt: Date?
+    /// What the request's validated model replies reported, side calls included (owner 11/29); sealed when its turn ends.
+    private var requestTally: ModelUsageTally?
     @Published private(set) var archiveNotice: String?
     private var pendingArchiveSave: (record: ArchivedConversation, expected: ArchivedConversation?, replacingLastTurn: Bool)?
     var canRetryArchiveSave: Bool { pendingArchiveSave != nil && !isSubmitting }
@@ -472,6 +482,8 @@ final class ChatSession: ObservableObject {
     /// isolation. The provider choice remains unavailable in the public UI.
     var voiceModelRepository: ModelSettingsRepository { repository }
     private let client: any ChatModelClient
+    /// The Token usage ledger: every metered model request of this app (Settings › 模型 › Token 用量).
+    let usageLedger: ModelUsageLedger
     private let assistantQuoteText: @MainActor (String) -> String
     private var request: Task<Void, Never>?
     private var deadline: Task<Void, Never>?
@@ -498,12 +510,13 @@ final class ChatSession: ObservableObject {
         archive = ConversationArchiveStore()
         attachmentStore = ChatAttachmentStore.live()
         createdFileStore = ChatCreatedFileStore.live()
+        usageLedger = Self.liveUsageLedger()
         var bootstrapFailure: String?
         #if DEBUG
         precondition(!(arguments.contains("-UITestMode") && arguments.contains("-LiveModelUITest")), "Choose one UI test mode")
         if arguments.contains("-LiveModelUITest") {
             repository = LiveModelUITestSupport.repository(arguments: arguments)
-            client = Self.providerClient(repository)
+            client = Self.providerClient(repository, usage: usageLedger)
             isUITestMode = false
             do {
                 if arguments.contains("-LiveModelUITestCleanup") {
@@ -520,17 +533,20 @@ final class ChatSession: ObservableObject {
             isUITestMode = true
         } else {
             repository = Self.liveRepository()
-            client = Self.providerClient(repository)
+            client = Self.providerClient(repository, usage: usageLedger)
             isUITestMode = false
         }
         #else
         repository = Self.liveRepository()
-        client = Self.providerClient(repository)
+        client = Self.providerClient(repository, usage: usageLedger)
         isUITestMode = false
         #endif
         loadSettings()
         createdFiles = createdFileStore.load()
         if let bootstrapFailure { settingsError = "Live UI 測試設定未完成。\(bootstrapFailure)" }
+        #if DEBUG
+        if arguments.contains(UITestModelFixture.usageFlag) { UITestModelFixture.seedUsage(usageLedger, repository: repository) }
+        #endif
     }
 
     /// Dependency boundary for exercising actual App transactions and request
@@ -546,6 +562,7 @@ final class ChatSession: ObservableObject {
             .appendingPathComponent("ChatAttachments-" + UUID().uuidString, isDirectory: true))
         self.createdFileStore = createdFileStore ?? ChatCreatedFileStore(folder: PendingFileFolder(root: FileManager.default
             .temporaryDirectory.appendingPathComponent("CreatedFiles-" + UUID().uuidString, isDirectory: true)))
+        usageLedger = ModelUsageLedger(fileURL: nil)
         self.repository = repository
         self.client = client
         self.assistantQuoteText = assistantQuoteText
@@ -952,7 +969,7 @@ final class ChatSession: ObservableObject {
         entries = record.turns.flatMap { [ChatEntry(id: $0.userID, role: "user", content: $0.userText, pdf: $0.pdf,
                                                    attachments: $0.attachments.map(ChatAttachmentItem.init(archived:))),
                                          ChatEntry(id: $0.assistantID, role: "assistant", content: $0.assistantText,
-                                                   outcome: $0.outcome)] }
+                                                   outcome: $0.outcome, metrics: $0.metrics)] }
         chatNotice = "已開啟保存的對話；尚未傳送任何訊息。"
         return true
     }
@@ -1391,7 +1408,11 @@ final class ChatSession: ObservableObject {
         let attachmentStore = self.attachmentStore
         let attachmentBudget = ChatAttachmentPreparation.textBudget(promptBytes: prompt.utf8.count,
                                                                      contextBytes: context.reduce(0) { $0 + $1.content.utf8.count })
-        request = Task { [weak self] in
+        // Every model reply of this request counts toward its turn, side calls included (vision, MCP, web tasks;
+        // owner 11/29). The Task takes the tally from here; endTurn seals it, so a late reply changes nothing.
+        let tally = ModelUsageTally()
+        requestTally = tally
+        request = ModelUsageScope.$tally.withValue(tally) { Task { [weak self] in
             do {
                 var outgoing = messages
                 if !attachmentsAtStart.isEmpty, let last = outgoing.popLast() {
@@ -1559,7 +1580,7 @@ final class ChatSession: ObservableObject {
                         : "個人檔案已儲存，但後續模型回覆未完成。")
                 }
             }
-        }
+        } }
         // Like the Play build ordinary chat has no fixed time limit; a stalled
         // connection ends through the HTTP client's own timeouts. The MCP step
         // keeps a host deadline from when it starts (runMCP).
@@ -1646,6 +1667,7 @@ final class ChatSession: ObservableObject {
     private func endTurn(id: UUID, assistant: ChatEntry) {
         guard requestID == id else { return }
         if let turn = pendingTurn, turn.requestID == id, entries.last?.id == turn.user.id {
+            let assistant = assistant.with(metrics: sealedTurnMetrics())
             archiveTurn(turn, assistant: assistant)
             entries.append(assistant)
             attachCreatedFiles(to: assistant.id)
@@ -1653,6 +1675,17 @@ final class ChatSession: ObservableObject {
         replyPreview = nil
         finish(id: id)
         followUpsAfterTurn(assistant)
+    }
+
+    /// The ended turn's line above its answer (Android RunMetrics): the time since it was sent and the tokens its
+    /// validated replies reported. Sealing makes a reply that arrives later count for nothing.
+    private func sealedTurnMetrics() -> ArchivedTurnMetrics? {
+        guard let tally = requestTally else { return nil }
+        let counted = tally.seal()
+        let elapsed = requestStartedAt.map { max(0, Date().timeIntervalSince($0)) } ?? 0
+        return try? ArchivedTurnMetrics(elapsedMilliseconds: Int64((elapsed * 1000).rounded()), inputTokens: counted.input,
+                                        outputTokens: counted.output, cachedTokens: counted.cached,
+                                        replies: counted.replies, unreported: counted.unreported)
     }
 
     /// Saves the whole conversation with this turn. Conversations that gave way
@@ -1665,7 +1698,8 @@ final class ChatSession: ObservableObject {
         let turns = try stride(from: 0, to: all.count, by: 2).map { index in
             try ArchivedConversationTurn(userID: all[index].id, assistantID: all[index + 1].id,
                 userText: all[index].content, assistantText: all[index + 1].content, pdf: all[index].pdf,
-                attachments: all[index].attachments.map { try $0.archived() }, outcome: all[index + 1].outcome)
+                attachments: all[index].attachments.map { try $0.archived() }, outcome: all[index + 1].outcome,
+                metrics: all[index + 1].metrics)
         }
         return try ArchivedConversation(id: turn.archiveID, destination: destination, updatedAt: Date(), turns: turns)
     }
@@ -2586,8 +2620,25 @@ final class ChatSession: ObservableObject {
 
     /// The client each provider's kind chooses: chat/completions with the key
     /// for API-key providers, Responses with the account's token for a sign-in.
-    private static func providerClient(_ repository: ModelSettingsRepository) -> any ChatModelClient {
-        ModelProviderClient(accounts: ModelAccountTokens(repository: repository))
+    /// Every request it makes lands in the Token usage ledger.
+    private static func providerClient(_ repository: ModelSettingsRepository, usage: ModelUsageLedger) -> any ChatModelClient {
+        ModelProviderClient(accounts: ModelAccountTokens(repository: repository), usageSink: usage)
+    }
+
+    /// Application Support/TokenUsage/<scope>/usage-v1.json, in the conversation archive's scope ("personal", or an
+    /// isolated UI test namespace, cleared with it); written out when the app goes to the background.
+    private static func liveUsageLedger(arguments: [String] = ProcessInfo.processInfo.arguments) -> ModelUsageLedger {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let location = try? ConversationArchiveStore.location(arguments: arguments)
+        let scope = location?.url.deletingLastPathComponent().lastPathComponent ?? "personal"
+        let file = support.appendingPathComponent("TokenUsage/" + scope, isDirectory: true).appendingPathComponent("usage-v1.json")
+        if location?.reset == true { try? FileManager.default.removeItem(at: file) }
+        let ledger = ModelUsageLedger(fileURL: file)
+        #if canImport(UIKit)
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil,
+                                                   queue: nil) { _ in try? ledger.flush() }
+        #endif
+        return ledger
     }
 
     private static func liveRepository() -> ModelSettingsRepository {

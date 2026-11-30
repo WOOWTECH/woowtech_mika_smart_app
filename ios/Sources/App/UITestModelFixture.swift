@@ -14,9 +14,11 @@ import Foundation
 // -UITestLongHistoryFixture -UITestLongHistoryTurns <999|1000>: seed a bounded synthetic
 // encrypted archive on reset; relaunch without reset before opening it through the drawer.
 // -UITestKeychainWriteFailure: fail writes before changing the test Keychain/config.
+// -UITestUsageFixture: synthetic Token usage rows in the namespace's ledger (seedUsage).
 // Prompts: [fixture:wait] waits cancellably; [fixture:error-once] fails once per launch.
 // [fixture:wait-short] answers after 8 s, for words sent while a reply runs.
 // A new chat whose first message has [fixture:title] is titled 測試標題; others get no title.
+// [fixture:usage] reports synthetic token usage for its reply.
 // Every other prompt returns "測試回覆：<prompt>". Keys entered by tests are dummy strings.
 enum UITestModelFixture {
     /// Plain chat sends the identity line and safety rules first (AISafetyRules); the
@@ -69,6 +71,26 @@ enum UITestModelFixture {
             catch { preconditionFailure("Cannot prepare isolated synthetic long-history archive") }
         }
         return repository
+    }
+
+    static let usageFlag = "-UITestUsageFixture"
+
+    /// The usage page's fixture, written once into an empty ledger: the main provider's model 2 hours and 3 days
+    /// ago (one call there without usage), and a deleted provider 5 days ago. 24 hours: 1.23 萬 Token;
+    /// 7 days: 6.58 萬 Token, 8000 cache hits, 4 calls.
+    static func seedUsage(_ ledger: ModelUsageLedger, repository: ModelSettingsRepository, now: Date = Date()) {
+        guard ledger.snapshot().rows.isEmpty else { return }
+        let provider = (try? repository.document())?.providers.first
+        let id = provider?.id.uuidString ?? "uitest-provider", name = provider?.name ?? "Fixture"
+        func add(hoursAgo: Double, _ providerID: String, _ providerName: String, _ model: String, _ usage: ModelTokenUsage?) {
+            ledger.record(providerID: providerID, providerName: providerName, model: model, purpose: .chat, usage: usage,
+                          dispatched: true, at: now.addingTimeInterval(-hoursAgo * 3_600))
+        }
+        add(hoursAgo: 2, id, name, "fixture", ModelTokenUsage(inputTokens: 12_000, outputTokens: 345, cachedInputTokens: 8_000))
+        add(hoursAgo: 72, id, name, "fixture", ModelTokenUsage(inputTokens: 50_000, outputTokens: 2_000))
+        add(hoursAgo: 72, id, name, "fixture", nil)
+        add(hoursAgo: 120, "uitest-deleted", "Old provider", "old-model", ModelTokenUsage(inputTokens: 1_000, outputTokens: 500))
+        try? ledger.flush()
     }
 
     private struct FailingWrites: ModelCredentialStoring {
@@ -358,6 +380,10 @@ actor UITestChatModelClient: ChatModelClient {
             try await Task.sleep(nanoseconds: 250_000_000)
         }
         try Task.checkCancellation()
+        if prompt == "[fixture:usage]" {
+            // What a provider would report for this reply: the turn's line and the chat's total show it.
+            ModelUsageScope.reply(ModelTokenUsage(inputTokens: 12_000, outputTokens: 345, cachedInputTokens: 8_000))
+        }
         if prompt == "[fixture:error-once]", !failedOnce {
             failedOnce = true
             throw URLError(.cannotConnectToHost)

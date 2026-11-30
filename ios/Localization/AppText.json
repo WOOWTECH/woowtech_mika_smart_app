@@ -12402,6 +12402,499 @@
         "zh-Hant": "重置",
         "en": "Reset"
       }
+    },
+    {
+      "case": "usageTitle",
+      "key": "usage.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "Token 用量",
+        "en": "Token usage"
+      }
+    },
+    {
+      "case": "usageRangeDay",
+      "key": "usage.range.day",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "24 小時",
+        "en": "24 hours"
+      }
+    },
+    {
+      "case": "usageRangeWeek",
+      "key": "usage.range.week",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "7 天",
+        "en": "7 days"
+      }
+    },
+    {
+      "case": "usageRangeMonth",
+      "key": "usage.range.month",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "30 天",
+        "en": "30 days"
+      }
+    },
+    {
+      "case": "usageRangeQuarter",
+      "key": "usage.range.quarter",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "90 天",
+        "en": "90 days"
+      }
+    },
+    {
+      "case": "usageRangeCustom",
+      "key": "usage.range.custom",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "自訂",
+        "en": "Custom"
+      }
+    },
+    {
+      "case": "usageEmptyTitle",
+      "key": "usage.empty.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "這段時間還沒有用量",
+        "en": "No usage in this period"
+      }
+    },
+    {
+      "case": "usageEmptyBody",
+      "key": "usage.empty.body",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "讓渥屋助理辦件事，這裡就會記下用了多少 Token。",
+        "en": "Ask woowtech agent to do something and the tokens used will be recorded here."
+      }
+    },
+    {
+      "case": "usageNote",
+      "key": "usage.note",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "數字以服務商返回的為準，只存在這台裝置上。",
+        "en": "Numbers are as reported by your providers and stay on this device only."
+      }
+    },
+    {
+      "case": "usageTotal",
+      "key": "usage.total",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "總用量",
+        "en": "Total"
+      }
+    },
+    {
+      "case": "usageTrend",
+      "key": "usage.trend",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "用量趨勢",
+        "en": "Trend"
+      }
+    },
+    {
+      "case": "usageTrendDescription",
+      "key": "usage.trend.description",
+      "parameters": [
+        {
+          "name": "step",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "用量趨勢，%1$@",
+        "en": "Trend, %1$@"
+      }
+    },
+    {
+      "case": "usageByProvider",
+      "key": "usage.byProvider",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "按服務商",
+        "en": "By provider"
+      }
+    },
+    {
+      "case": "usageByProviderHint",
+      "key": "usage.byProvider.hint",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "點一家看它的模型",
+        "en": "Tap one to see its models"
+      }
+    },
+    {
+      "case": "usageByModel",
+      "key": "usage.byModel",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "按模型",
+        "en": "By model"
+      }
+    },
+    {
+      "case": "usageAll",
+      "key": "usage.all",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "全部",
+        "en": "All"
+      }
+    },
+    {
+      "case": "usageAllProviders",
+      "key": "usage.allProviders",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "全部服務商",
+        "en": "All providers"
+      }
+    },
+    {
+      "case": "usageOthers",
+      "key": "usage.others",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "其他",
+        "en": "Other"
+      }
+    },
+    {
+      "case": "usageDeletedName",
+      "key": "usage.deletedName",
+      "parameters": [
+        {
+          "name": "name",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$@（已刪除）",
+        "en": "%1$@ (deleted)"
+      }
+    },
+    {
+      "case": "usageChangeDates",
+      "key": "usage.changeDates",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "改日期",
+        "en": "Change dates"
+      }
+    },
+    {
+      "case": "usageMissing",
+      "key": "usage.missing",
+      "parameters": [
+        {
+          "name": "count",
+          "type": "Int"
+        }
+      ],
+      "plural": "count",
+      "translations": {
+        "zh-Hant": {
+          "other": "有 %lld 次呼叫服務商沒報用量，沒算進去。"
+        },
+        "en": {
+          "one": "%lld call had no usage reported by the provider and isn’t counted.",
+          "other": "%lld calls had no usage reported by the provider and aren’t counted."
+        }
+      }
+    },
+    {
+      "case": "usageHourly",
+      "key": "usage.hourly",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "每小時",
+        "en": "Hourly"
+      }
+    },
+    {
+      "case": "usageDaily",
+      "key": "usage.daily",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "每天",
+        "en": "Daily"
+      }
+    },
+    {
+      "case": "usageWeekly",
+      "key": "usage.weekly",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "每週",
+        "en": "Weekly"
+      }
+    },
+    {
+      "case": "usagePast24Hours",
+      "key": "usage.past24Hours",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "過去 24 小時",
+        "en": "Past 24 hours"
+      }
+    },
+    {
+      "case": "usageUntilToday",
+      "key": "usage.untilToday",
+      "parameters": [
+        {
+          "name": "from",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$@ – 今天",
+        "en": "%1$@ – today"
+      }
+    },
+    {
+      "case": "usageNow",
+      "key": "usage.now",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "現在",
+        "en": "Now"
+      }
+    },
+    {
+      "case": "usageToday",
+      "key": "usage.today",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "今天",
+        "en": "Today"
+      }
+    },
+    {
+      "case": "usageInput",
+      "key": "usage.input",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "輸入",
+        "en": "Input"
+      }
+    },
+    {
+      "case": "usageOutput",
+      "key": "usage.output",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "輸出",
+        "en": "Output"
+      }
+    },
+    {
+      "case": "usageCached",
+      "key": "usage.cached",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "快取命中",
+        "en": "Cache hits"
+      }
+    },
+    {
+      "case": "usageCalls",
+      "key": "usage.calls",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "呼叫",
+        "en": "Calls"
+      }
+    },
+    {
+      "case": "usageCallCount",
+      "key": "usage.callCount",
+      "parameters": [
+        {
+          "name": "count",
+          "type": "Int"
+        }
+      ],
+      "plural": "count",
+      "translations": {
+        "zh-Hant": {
+          "other": "%lld 次"
+        },
+        "en": {
+          "one": "%lld time",
+          "other": "%lld times"
+        }
+      }
+    },
+    {
+      "case": "usageTokenAmount",
+      "key": "usage.tokenAmount",
+      "parameters": [
+        {
+          "name": "amount",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$@ Token",
+        "en": "%1$@ Token"
+      }
+    },
+    {
+      "case": "usageTokenUnit",
+      "key": "usage.tokenUnit",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "Token",
+        "en": "Token"
+      }
+    },
+    {
+      "case": "usageDateMonthDay",
+      "key": "usage.date.monthDay",
+      "parameters": [
+        {
+          "name": "month",
+          "type": "String"
+        },
+        {
+          "name": "day",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$@ 月 %2$lld 日",
+        "en": "%1$@ %2$lld"
+      }
+    },
+    {
+      "case": "usageDateYearMonthDay",
+      "key": "usage.date.yearMonthDay",
+      "parameters": [
+        {
+          "name": "year",
+          "type": "Int"
+        },
+        {
+          "name": "month",
+          "type": "String"
+        },
+        {
+          "name": "day",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$lld 年 %2$@ 月 %3$lld 日",
+        "en": "%2$@ %3$lld, %1$lld"
+      }
+    },
+    {
+      "case": "usageRangeFrom",
+      "key": "usage.range.from",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "開始日期",
+        "en": "Start date"
+      }
+    },
+    {
+      "case": "usageRangeTo",
+      "key": "usage.range.to",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "結束日期",
+        "en": "End date"
+      }
+    },
+    {
+      "case": "usageView",
+      "key": "usage.view",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "檢視",
+        "en": "View"
+      }
+    },
+    {
+      "case": "settingsHomeModelUsageDetail",
+      "key": "settings.home.model.usageDetail",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "模型、服務商與 Token 用量",
+        "en": "Models, providers & Token usage"
+      }
+    },
+    {
+      "case": "chatTurnSeconds",
+      "key": "chat.turn.seconds",
+      "parameters": [
+        {
+          "name": "seconds",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$lld 秒",
+        "en": "%1$lld s"
+      }
+    },
+    {
+      "case": "chatTurnMinutesSeconds",
+      "key": "chat.turn.minutesSeconds",
+      "parameters": [
+        {
+          "name": "minutes",
+          "type": "Int"
+        },
+        {
+          "name": "seconds",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$lld 分 %2$lld 秒",
+        "en": "%1$lld min %2$lld s"
+      }
+    },
+    {
+      "case": "chatConversationTokens",
+      "key": "chat.conversationTokens",
+      "parameters": [
+        {
+          "name": "amount",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "本對話共 %1$@",
+        "en": "This chat: %1$@"
+      }
+    },
+    {
+      "case": "chatConversationTokensPartial",
+      "key": "chat.conversationTokensPartial",
+      "parameters": [
+        {
+          "name": "amount",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "本對話至少 %1$@",
+        "en": "This chat: at least %1$@"
+      }
     }
   ]
 }

@@ -277,9 +277,9 @@ private actor ArchiveModel: ChatModelClient {
         var a = Assertions(); let e = try ArchiveEnvironment(); defer { e.close() }
         let first = e.session(ArchiveModel(["First saved reply"]))
         try await send(first, "First saved request")
-        try a.check(try encodedArchiveVersion(e.archive.state) == 2
-                    && encodedArchiveVersion(e.reopen().state) == 2,
-                    "actual encrypted unrenamed write and reload stay v2")
+        try a.check(try encodedArchiveVersion(e.archive.state) == 7
+                    && encodedArchiveVersion(e.reopen().state) == 7,
+                    "actual encrypted write with the turn's time and tokens is v7, also after reload")
         guard let original = e.archive.conversations.first else { throw Failure(name: "saved row for rename") }
         let gate = ArchiveGate(); let model = ArchiveModel(["Second saved reply"], gate: gate)
         let active = e.session(model)
@@ -291,9 +291,9 @@ private actor ArchiveModel: ChatModelClient {
         try a.check(e.archive.conversations[0].title == "我的加密對話"
                     && e.archive.conversations[0].turns == original.turns,
                     "rename publishes only metadata while reply is in flight")
-        try a.check(try encodedArchiveVersion(e.archive.state) == 3
-                    && encodedArchiveVersion(e.reopen().state) == 3,
-                    "actual encrypted title write upgrades to v3 before late answer")
+        try a.check(try encodedArchiveVersion(e.archive.state) == 7
+                    && encodedArchiveVersion(e.reopen().state) == 7,
+                    "actual encrypted title write keeps v7 before late answer")
         await gate.release(); await task.value
         let saved = e.archive.conversations[0]
         try a.check(saved.title == "我的加密對話" && saved.turns.count == 2
@@ -329,9 +329,9 @@ private actor ArchiveModel: ChatModelClient {
         try FileManager.default.moveItem(at: backup, to: e.file)
         try a.check(e.reopen().conversations[0] == saved, "failed rename cannot damage a subsequent reload")
         try a.check(e.archive.delete(id: saved.id)
-                    && (try encodedArchiveVersion(e.archive.state)) == 3
-                    && (try encodedArchiveVersion(e.reopen().state)) == 3,
-                    "encrypted v3 never downgrades after last titled row is deleted")
+                    && (try encodedArchiveVersion(e.archive.state)) == 7
+                    && (try encodedArchiveVersion(e.reopen().state)) == 7,
+                    "encrypted v7 never downgrades after last titled row is deleted")
         return a.count
     }
 
@@ -340,8 +340,8 @@ private actor ArchiveModel: ChatModelClient {
         let first = e.session(ArchiveModel(["First saved reply"]))
         try await send(first, "First saved request")
         guard let original = e.archive.conversations.first else { throw Failure(name: "saved row for pin") }
-        try a.check(original.pinnedAt == nil && (try encodedArchiveVersion(e.reopen().state)) == 2,
-                    "actual encrypted record remains v2 until user metadata is saved")
+        try a.check(original.pinnedAt == nil && (try encodedArchiveVersion(e.reopen().state)) == 7,
+                    "actual encrypted record is v7 for its turn's time and tokens before user metadata is saved")
         let gate = ArchiveGate(); let model = ArchiveModel(["Continued saved reply"], gate: gate)
         let active = e.session(model)
         try a.check(active.openConversation(id: original.id), "open saved row before delayed pin and reply")
@@ -352,8 +352,8 @@ private actor ArchiveModel: ChatModelClient {
         guard let pinTime = e.archive.conversations[0].pinnedAt else { throw Failure(name: "saved pin time") }
         try a.check(e.archive.conversations[0].turns == original.turns
                     && e.archive.conversations[0].updatedAt == original.updatedAt
-                    && (try encodedArchiveVersion(e.reopen().state)) == 4,
-                    "actual encrypted pin upgrades v4 without changing transcript or activity date")
+                    && (try encodedArchiveVersion(e.reopen().state)) == 7,
+                    "actual encrypted pin keeps v7 without changing transcript or activity date")
         try e.archive.rename(id: original.id, expectedTitle: nil, to: "Pinned title")
         try a.check(e.archive.conversations[0].pinnedAt == pinTime
                     && e.archive.conversations[0].turns == original.turns,
@@ -406,7 +406,7 @@ private actor ArchiveModel: ChatModelClient {
                     && unpinned.conversations[0].turns[2].userText == "After unpin request"
                     && unpinned.conversations[0].turns[2].assistantText == "After unpin reply"
                     && later.archiveNotice == nil && !later.canRetryArchiveSave
-                    && (try encodedArchiveVersion(unpinned.state)) == 4,
+                    && (try encodedArchiveVersion(unpinned.state)) == 7,
                     "late reply cannot re-pin, downgrade or erase the concurrent title")
         return a.count
     }

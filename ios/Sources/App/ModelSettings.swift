@@ -23,6 +23,10 @@ struct SavedModelSettings: Codable {
     /// accepts (Android ClientSetup); nil in a single record.
     var reasoningEffort: String? = nil
     var thinkingTypes: [String]? = nil
+    /// What the Token usage ledger files this model's requests under: the
+    /// provider's id and its name now, kept after it is removed (Android
+    /// UsageSource). Nil in a single record, which the ledger keeps by host.
+    var usageSource: ModelUsageSource? = nil
 
     // Exactly the v1 record's keys; the provider never enters that record.
     private enum CodingKeys: String, CodingKey { case baseURL, model, credentialAccount, seesImages }
@@ -42,7 +46,7 @@ struct SavedModelSettings: Codable {
                                   vision: seesImages.map { $0 ? .supported : .unsupported } ?? .unknown,
                                   requiresKey: requiresKey, sessionHeader: header, account: accountRoute,
                                   api: providerKind?.api ?? .chatCompletions, reasoningEffort: reasoningEffort,
-                                  thinkingTypes: thinkingTypes, providerID: providerID)
+                                  thinkingTypes: thinkingTypes, providerID: providerID, usageSource: usageSource)
     }
 
     /// The signed-in account the main model's requests use; nil for a key.
@@ -652,7 +656,8 @@ final class ModelSettingsRepository {
         return SavedModelSettings(baseURL: provider.baseURL, model: ref.model,
                                   credentialAccount: provider.credentialAccount?.uuidString ?? "",
                                   seesImages: document.seesImages(ref), providerID: provider.id,
-                                  sessionHeader: provider.sessionHeader, providerKind: provider.kind)
+                                  sessionHeader: provider.sessionHeader, providerKind: provider.kind,
+                                  usageSource: ModelUsageSource(providerID: provider.id.uuidString, providerName: provider.name))
     }
 
     /// The vision or light role's own model (Android modelFor(role)); nil
