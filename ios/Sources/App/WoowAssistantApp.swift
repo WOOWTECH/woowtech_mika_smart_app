@@ -1,4 +1,5 @@
 import SwiftUI
+import AssistantPersistence
 
 @main
 struct WoowAssistantApp: App {
@@ -8,6 +9,7 @@ struct WoowAssistantApp: App {
         // Before anything opens the Keychain: ContentView's state objects (chat,
         // MCP, browser and learning stores) do only later; the delegate never does.
         FreshInstallKeychainReset.live()?.run()
+        BotNativeTemporaryFile.startAbandonedFileCleanup()
     }
 
     #if DEBUG && targetEnvironment(simulator)

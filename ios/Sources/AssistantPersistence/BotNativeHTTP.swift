@@ -11,14 +11,6 @@ public enum BotNativeAttachmentError: Error, Equatable {
     case invalid, unavailable, unsupportedType, tooLarge
 }
 
-/// Owns a private, protected temporary directory for the lifetime of its consumer.
-public final class BotNativeTemporaryFile {
-    public let url: URL
-    private let directory: URL
-    fileprivate init(url: URL, directory: URL) { self.url = url; self.directory = directory }
-    deinit { try? FileManager.default.removeItem(at: directory) }
-}
-
 public struct BotNativeAttachmentData {
     public let data: Data
     public let file: BotNativeTemporaryFile?
@@ -149,12 +141,9 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
         if streamAudioToFile {
             guard ["public.mp3", "public.mpeg-4-audio", "com.microsoft.waveform-audio"].contains(type)
             else { throw BotNativeAttachmentError.unsupportedType }
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("bot-audio-" + UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
-                                                    attributes: [.posixPermissions: 0o700])
             let ext = type == "public.mp3" ? "mp3" : (type == "public.mpeg-4-audio" ? "m4a" : "wav")
-            let url = directory.appendingPathComponent("audio." + ext)
-            let owner = BotNativeTemporaryFile(url: url, directory: directory)
+            let owner = try BotNativeAudioTempStore.shared.create(extension: ext)
+            let url = owner.url
             var attributes: [FileAttributeKey: Any] = [.posixPermissions: 0o600]
             #if os(iOS)
             attributes[.protectionKey] = FileProtectionType.complete
