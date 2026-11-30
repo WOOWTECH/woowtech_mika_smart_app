@@ -233,6 +233,11 @@ final class MemoryUITests: XCTestCase {
         assertKeyboardDoneDismisses("skills.editor.done", in: app)
         XCTAssertEqual(app.descendants(matching: .any)["skills.editor.markdown"].firstMatch.value as? String, markdown(version: "VersionOne"))
         saveSkillEditor()
+        let notice = app.staticTexts["memory.notice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertTrue(notice.label.contains("已匯入"))
+        tap("memory.notice.done")
+        waitForAbsence(notice)
         select("pending")
         XCTAssertTrue(app.buttons["skills.draft.notes-test"].firstMatch.exists)
         select("skills")
@@ -618,10 +623,10 @@ final class MemoryUITests: XCTestCase {
     }
 
     private func setSwitch(_ element: XCUIElement, value: String) {
-        let native = element.switches.firstMatch
-        let target = native.exists ? native : element
-        waitUntilHittable(target)
-        target.tap()
+        // The caller passes the identified switch itself. A nested switch can
+        // be a separate accessibility representation of another control.
+        waitUntilHittable(element)
+        element.tap()
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
         assertNoMemoryProblem(in: app)

@@ -1977,11 +1977,13 @@ private struct ChatView: View {
             // button exists only when there is something to send - both ink circles with page-coloured glyphs. While a reply
             // runs stop stays, and words typed meanwhile can be sent: they wait under the reply (b1). Talking to the running
             // reply (Android's hold-to-talk steer) is not here, so the mic waits for the reply to end.
-            if !session.isWorking && (session.draft.isEmpty || isEditingDraft) {
+            // Keep the UIKit control and keyboard in place throughout a hold;
+            // dismissing the keyboard moves the button underneath the gesture.
+            if !session.isWorking && (session.draft.isEmpty || isEditingDraft || voice.isActive) {
                 ChatVoicePressControl(label: localizer.text(.voiceLabel), hint: localizer.text(.voiceHint),
                                       cancelLabel: localizer.text(.voiceAccessibilityCancel),
                                       active: voice.isActive, enabled: !session.isSubmitting,
-                                      begin: { time in isEditingDraft = false; voice.begin(startedAt: time) },
+                                      begin: { time in voice.begin(startedAt: time) },
                                       drag: { voice.drag($0) }, release: { voice.release() },
                                       cancel: { voice.cancel() })
                     .frame(width: 40, height: 40)
@@ -2018,7 +2020,7 @@ private struct ChatView: View {
             ChatVoicePressControl(label: localizer.text(.voiceLabel), hint: localizer.text(.voiceHint),
                                   cancelLabel: localizer.text(.voiceAccessibilityCancel),
                                   active: voice.isActive, enabled: !session.isSubmitting,
-                                  begin: { time in isEditingDraft = false; voice.begin(startedAt: time) },
+                                  begin: { time in voice.begin(startedAt: time) },
                                   drag: { voice.drag($0) }, release: { voice.release() },
                                   cancel: { voice.cancel() })
                 .frame(width: 40, height: 40)

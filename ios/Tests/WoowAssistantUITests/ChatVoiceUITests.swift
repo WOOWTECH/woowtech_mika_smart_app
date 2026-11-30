@@ -168,7 +168,8 @@ final class ChatVoiceUITests: XCTestCase {
     private func draft() -> XCUIElement { chatDraftControl(in: app) }
     private func voice() -> XCUIElement {
         let mic = app.buttons["chat.voice"].firstMatch
-        XCTAssertTrue(mic.waitForExistence(timeout: 10) && mic.isHittable)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: mic)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, "The microphone did not become available")
         return mic
     }
     private func tap(_ identifier: String) {

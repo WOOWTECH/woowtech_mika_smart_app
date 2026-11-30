@@ -1,0 +1,14 @@
+# Xcode 16.4 simulator regression candidate only; release/device builds must not select it.
+# Firebase 12.11 graph was resolved and smoke-tested; the full regression is still pending.
+include:
+  - project.yml
+
+packages:
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk.git
+    exactVersion: 12.11.0
+
+# Defense in depth only: command-line build settings can override this value.
+settings:
+  base:
+    SUPPORTED_PLATFORMS: iphonesimulator

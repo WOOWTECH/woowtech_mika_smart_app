@@ -132,6 +132,7 @@ jobs:
       matrix: ${{ fromJSON(needs.full-regression-plan.outputs.build_matrix) }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      WOOW_XCODE_VERSION: ${{ matrix.xcode }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -143,12 +144,15 @@ jobs:
         run: |
           mkdir -p build/full-products
           xcodebuild -version
-          xcodegen generate
+          bash scripts/ci_simulator_project.sh prepare
+          package_options=()
+          if [ "$WOOW_XCODE_VERSION" = 16.4 ]; then package_options+=(-onlyUsePackageVersionsFromResolvedFile); fi
           xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/DerivedData -testProductsPath build/WoowAssistant.xctestproducts \
-            build-for-testing CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
+            "${package_options[@]}" build-for-testing CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
             2>&1 | tee build/full-products/build-for-testing.log
+          bash scripts/ci_simulator_project.sh verify
       - name: Verify built Files configuration and package with source checksum
         run: |
           products_dir="$(python3 scripts/ci_full_regression.py product-directory --bundle build/WoowAssistant.xctestproducts)"
@@ -162,7 +166,9 @@ jobs:
           ditto -c -k --keepParent build/WoowAssistant.xctestproducts build/full-products/WoowAssistant.xctestproducts.zip
           git rev-parse HEAD > build/full-products/source-commit.txt
           xcodebuild -version > build/full-products/xcode-version.txt
+          if [ "$WOOW_XCODE_VERSION" = 16.4 ]; then cp Configuration/Xcode16Firebase-Package.resolved build/full-products/; fi
           (cd build/full-products && shasum -a 256 WoowAssistant.xctestproducts.zip source-commit.txt xcode-version.txt > SHA256SUMS.txt)
+          if [ "$WOOW_XCODE_VERSION" = 16.4 ]; then (cd build/full-products && shasum -a 256 Xcode16Firebase-Package.resolved >> SHA256SUMS.txt); fi
       - name: Preserve portable test products
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -210,6 +216,7 @@ jobs:
         run: |
           (cd build/full-products && shasum -a 256 --check SHA256SUMS.txt)
           test "$(cat build/full-products/source-commit.txt)" = "$(git rev-parse HEAD)"
+          if [ "${{ matrix.xcode }}" = 16.4 ]; then cmp Configuration/Xcode16Firebase-Package.resolved build/full-products/Xcode16Firebase-Package.resolved; fi
           case "$(head -1 build/full-products/xcode-version.txt)" in
             "Xcode ${{ matrix.xcode }}") ;;
             *) echo 'Portable build Xcode mismatch' >&2; exit 1 ;;
@@ -338,6 +345,7 @@ jobs:
         include: ${{ github.event_name == 'workflow_dispatch' && inputs.current_only && fromJSON('[{"label":"ios26-current","xcode":"26.2","runtime":"iOS-26-2","device":"iPhone 17"}]') || github.event_name == 'workflow_dispatch' && inputs.compact_only && fromJSON('[{"label":"ios18-compact","xcode":"16.4","runtime":"iOS-18-5","device":"iPhone SE (3rd generation)"}]') || github.event_name == 'workflow_dispatch' && inputs.large_only && fromJSON('[{"label":"ios18-large","xcode":"16.4","runtime":"iOS-18-5","device":"iPhone 16 Pro Max"}]') || fromJSON('[{"label":"ios18-compact","xcode":"16.4","runtime":"iOS-18-5","device":"iPhone SE (3rd generation)"},{"label":"ios18-large","xcode":"16.4","runtime":"iOS-18-5","device":"iPhone 16 Pro Max"},{"label":"ios26-current","xcode":"26.2","runtime":"iOS-26-2","device":"iPhone 17"}]') }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+      WOOW_XCODE_VERSION: ${{ matrix.xcode }}
       WOOW_SIM_RUNTIME: ${{ matrix.runtime }}
       WOOW_SIM_DEVICE: ${{ matrix.device }}
       WOOW_FRESH_SIMULATOR: ${{ inputs.fresh_simulator && 'true' || 'false' }}
@@ -382,15 +390,22 @@ jobs:
           unzip -q "$tool_dir/xcodegen.artifactbundle.zip" -d "$tool_dir"
           echo "$tool_dir/xcodegen.artifactbundle/xcodegen-2.44.1-macosx/bin" >> "$GITHUB_PATH"
       - name: Generate project
-        run: xcodegen generate
+        run: bash scripts/ci_simulator_project.sh prepare
       - name: Show destinations
-        run: xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant -showdestinations
+        run: |
+          package_options=()
+          if [ "$WOOW_XCODE_VERSION" = 16.4 ]; then package_options+=(-onlyUsePackageVersionsFromResolvedFile); fi
+          xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant "${package_options[@]}" -showdestinations
+          bash scripts/ci_simulator_project.sh verify
       - name: Build
         run: |
+          package_options=()
+          if [ "$WOOW_XCODE_VERSION" = 16.4 ]; then package_options+=(-onlyUsePackageVersionsFromResolvedFile); fi
           xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/DerivedData build CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
+            -derivedDataPath build/DerivedData "${package_options[@]}" build CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
             2>&1 | tee build/ios-build.log
+          bash scripts/ci_simulator_project.sh verify
       - name: Verify built native Files configuration
         run: |
           python3 - <<'PY'
@@ -482,11 +497,14 @@ jobs:
               test_filters=(-only-testing:AssistantMemoryTests -only-testing:AssistantSkillsTests -only-testing:AssistantPersistenceTests)
               ;;
           esac
+          package_options=()
+          if [ "$WOOW_XCODE_VERSION" = 16.4 ]; then package_options+=(-onlyUsePackageVersionsFromResolvedFile); fi
           xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant \
-            -destination "platform=iOS Simulator,id=$device_id" \
+            "${package_options[@]}" -destination "platform=iOS Simulator,id=$device_id" \
             -derivedDataPath build/DerivedData -resultBundlePath build/Tests.xcresult \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance "$maximum_case_seconds" "${test_filters[@]}" test CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
             2>&1 | tee build/ios-tests.log
+          bash scripts/ci_simulator_project.sh verify
       - name: Export simulator evidence
         if: always()
         run: |
@@ -566,7 +584,9 @@ jobs:
     # installable until the device owner signs it with a compatible profile.
     if: github.event_name == 'pull_request'
     runs-on: macos-15-intel
-    timeout-minutes: 50
+    # Cold package resolution has a separate 20-minute bound before the
+    # existing 40-minute build bound; leave room for settings and artifacts.
+    timeout-minutes: 75
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     steps:

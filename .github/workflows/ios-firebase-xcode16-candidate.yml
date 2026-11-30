@@ -1,0 +1,55 @@
+name: iOS Firebase Xcode 16 candidate
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [ios/team-1129/codex-integrate]
+    paths:
+      - .github/workflows/ios-firebase-xcode16-candidate.yml
+      - ios/project-xcode16-validation.yml
+      - ios/project.yml
+      - ios/Configuration/BotFirebase-Package.resolved
+      - ios/scripts/firebase_xcode16_candidate.py
+      - ios/scripts/firebase_xcode16_runner.py
+      - ios/scripts/test_firebase_xcode16_candidate.py
+      - ios/scripts/test_firebase_xcode16_runner.py
+      - ios/Tests/AssistantPersistenceTests/BotPushTests.swift
+      - ios/docs/firebase-xcode16-validation-plan.md
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: >-
+      ${{ github.repository == 'WOOWTECH/woowtech_mika_smart_app' &&
+          (github.event_name == 'workflow_dispatch' ||
+           (github.event_name == 'pull_request' && github.event.pull_request.number == 89 &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            github.event.pull_request.head.ref == 'ios/team-1129/voice-keep-active')) }}
+    runs-on: macos-15
+    timeout-minutes: 105
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Resolve and test isolated candidate
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_ASKPASS: /usr/bin/false
+          SSH_ASKPASS: /usr/bin/false
+        run: python3 -B ios/scripts/firebase_xcode16_runner.py
+      - name: Preserve candidate evidence, including failures
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: firebase-xcode16-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/firebase-xcode16-${{ github.run_id }}-${{ github.run_attempt }}/evidence
+          if-no-files-found: warn
+          retention-days: 7
