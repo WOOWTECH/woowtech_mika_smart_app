@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -199,6 +200,49 @@ class BotChatSettingsDeviceTest {
         compose.onNodeWithTag("bot_ui_show_full").assertTextEquals(str(R.string.bot_ui_show_full)).performClick()
         compose.onNodeWithTag("bot_ui_show_full").performScrollTo().assertTextEquals(str(R.string.bot_ui_show_less)).performClick()
         compose.onNodeWithTag("bot_ui_show_full").assertTextEquals(str(R.string.bot_ui_show_full))
+    }
+
+    @Test fun settingsPagesOpenAndReturnToTheSheet() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        toChat()
+        compose.onNodeWithContentDescription(str(R.string.bot_ui_history)).performClick()
+        awaitTag("bot_ui_history")
+        val settings = str(R.string.settings_title)
+        compose.onNodeWithContentDescription(settings).performClick()
+        awaitText(settings, substring = false)
+        compose.onNodeWithText(settings).performClick()
+        awaitTag("bot_settings_sheet")
+        for (id in listOf(
+            R.string.settings_model, R.string.settings_phone_ops, R.string.settings_during_work,
+            R.string.settings_language_appearance, R.string.settings_memory_data, R.string.settings_advanced,
+        )) {
+            val title = str(id)
+            awaitText(title, substring = false)
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            awaitTag("bot_settings_back")
+            compose.onNodeWithTag("bot_settings_back").assertIsDisplayed().performClick()
+            awaitGone("bot_settings_back")
+            awaitTag("bot_settings_sheet")
+        }
+        compose.onNodeWithTag("bot_settings_close").performClick()
+        awaitGone("bot_settings_sheet")
+        awaitTag("bot_ui_history")
+    }
+
+    @Test fun primaryChatAndSettingsControlsExposeAccessibleActions() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        toChat()
+        compose.onNodeWithTag("composer-plus").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithTag("composer-mic").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithTag("bot_ui_rename").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithContentDescription(str(R.string.bot_ui_history)).assertHasClickAction().performClick()
+        awaitTag("bot_ui_history")
+        val settings = str(R.string.settings_title)
+        compose.onNodeWithContentDescription(settings).performClick()
+        awaitText(settings, substring = false)
+        compose.onNodeWithText(settings).performClick()
+        awaitTag("bot_settings_close")
+        compose.onNodeWithTag("bot_settings_close").assertIsDisplayed().assertHasClickAction()
     }
 
     private fun walk() {

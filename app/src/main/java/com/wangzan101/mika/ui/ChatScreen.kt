@@ -163,6 +163,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -1742,7 +1744,13 @@ internal fun Composer(
                                     if (vh != null) Modifier.holdToTalk(vh) { vh.toast = holdHint }
                                     else Modifier.clickable(role = Role.Button, onClickLabel = voiceLabel, onClick = onPickSpeech),
                                 )
-                                .semantics { contentDescription = voiceLabel }.testTag("composer-mic"),
+                                .semantics {
+                                    contentDescription = voiceLabel
+                                    role = Role.Button
+                                    // The hold gesture has no click semantics of its own. Expose the same hint as a
+                                    // physical tap so screen-reader users can discover how to use the control.
+                                    if (vh != null) onClick(label = voiceLabel) { vh.toast = holdHint; true }
+                                }.testTag("composer-mic"),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(MikaIcons.AudioLines, null, Modifier.size(16.dp), tint = c.bg)
