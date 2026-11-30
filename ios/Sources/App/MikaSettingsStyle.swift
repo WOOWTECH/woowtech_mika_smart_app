@@ -223,7 +223,7 @@ struct MikaSettingsRow: View {
 
     private var standardRow: some View {
         let colors = MikaSettingsPalette(scheme: scheme)
-        HStack(spacing: 14) {
+        return HStack(spacing: 14) {
             MikaSettingsIconTile(icon: icon)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: title).font(.body).foregroundStyle(colors.ink)
