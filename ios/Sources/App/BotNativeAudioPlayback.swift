@@ -11,6 +11,7 @@ struct NativeAttachmentKey: Hashable {
 struct NativeAttachmentPayload {
     let data: Data
     let typeIdentifier: String
+    var file: BotNativeTemporaryFile? = nil
 }
 
 struct NativeSharedData: Identifiable {
@@ -19,17 +20,19 @@ struct NativeSharedData: Identifiable {
 }
 
 @MainActor protocol NativeAudioEngine: AnyObject {
-    func play(_ data: Data, finished: @escaping @MainActor (Bool) -> Void) throws -> Bool
+    func play(_ payload: NativeAttachmentPayload, finished: @escaping @MainActor (Bool) -> Void) throws -> Bool
     func stop()
 }
 
-/// Uses bounded in-memory data without changing audio-session configuration; AVAudioPlayer may activate the session.
+/// Plays a local file or bounded in-memory data without changing audio-session configuration.
 @MainActor final class NativeAVAudioEngine: NSObject, NativeAudioEngine, AVAudioPlayerDelegate {
     private var player: AVAudioPlayer?
     private var finished: (@MainActor (Bool) -> Void)?
 
-    func play(_ data: Data, finished: @escaping @MainActor (Bool) -> Void) throws -> Bool {
-        let player = try AVAudioPlayer(data: data)
+    func play(_ payload: NativeAttachmentPayload, finished: @escaping @MainActor (Bool) -> Void) throws -> Bool {
+        let player: AVAudioPlayer
+        if let file = payload.file { player = try AVAudioPlayer(contentsOf: file.url) }
+        else { player = try AVAudioPlayer(data: payload.data) }
         self.player = player
         self.finished = finished
         player.delegate = self
@@ -76,6 +79,7 @@ struct NativeSharedData: Identifiable {
     private let makeEngine: @MainActor () -> any NativeAudioEngine
     private var engine: (any NativeAudioEngine)?
     private var operation: Task<Void, Never>?
+    private var playingPayload: NativeAttachmentPayload?
     private var generation = UUID()
     private var presentedShare: UUID?
     private var awaitingShareDismissal = false
@@ -96,7 +100,7 @@ struct NativeSharedData: Identifiable {
                 let payload = try await fetch()
                 try Task.checkCancellation()
                 guard generation == current else { return }
-                guard payload.data.count <= 8 * 1024 * 1024 else { throw BotNativeAttachmentError.tooLarge }
+                guard payload.file != nil || payload.data.count <= 8 * 1024 * 1024 else { throw BotNativeAttachmentError.tooLarge }
                 switch intent {
                 case .share:
                     state = .sharing(key)
@@ -107,9 +111,11 @@ struct NativeSharedData: Identifiable {
                     let engine = makeEngine()
                     self.engine = engine
                     do {
-                        let started = try engine.play(payload.data) { [weak self] success in
+                        playingPayload = payload
+                        let started = try engine.play(payload) { [weak self] success in
                             guard let self, self.generation == current, self.state == .playing(key) else { return }
                             self.engine = nil
+                            self.playingPayload = nil
                             self.state = success ? .idle : .failed(key, .playback)
                         }
                         guard started else { throw PlaybackFailure() }
@@ -120,7 +126,7 @@ struct NativeSharedData: Identifiable {
                 // A stopped or superseded request does not surface an error.
             } catch {
                 guard generation == current else { return }
-                engine?.stop(); engine = nil
+                engine?.stop(); engine = nil; playingPayload = nil
                 let failure: Failure
                 switch error as? BotNativeAttachmentError {
                 case .tooLarge?: failure = .tooLarge
@@ -139,7 +145,7 @@ struct NativeSharedData: Identifiable {
     func stopAndDismiss() {
         generation = UUID()
         operation?.cancel(); operation = nil
-        engine?.stop(); engine = nil
+        engine?.stop(); engine = nil; playingPayload = nil
         if let shared, presentedShare == shared.id { awaitingShareDismissal = true }
         shared = nil
         state = .idle

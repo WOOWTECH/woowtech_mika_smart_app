@@ -5,9 +5,10 @@ import UIKit
 @MainActor private final class NativeAttachmentItem: NSObject, UIActivityItemSource {
     let payload: NativeAttachmentPayload
     init(_ payload: NativeAttachmentPayload) { self.payload = payload }
-    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any { payload.data }
+    private var item: Any { if let file = payload.file { return file.url }; return payload.data }
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any { item }
     func activityViewController(_ activityViewController: UIActivityViewController,
-                                itemForActivityType activityType: UIActivity.ActivityType?) -> Any? { payload.data }
+                                itemForActivityType activityType: UIActivity.ActivityType?) -> Any? { item }
     func activityViewController(_ activityViewController: UIActivityViewController,
                                 dataTypeIdentifierForActivityType activityType: UIActivity.ActivityType?) -> String {
         payload.typeIdentifier
@@ -59,7 +60,7 @@ struct NativeAttachmentControls: View {
 
     private func errorText(_ failure: NativeAttachmentCoordinator.Failure) -> String {
         switch failure {
-        case .tooLarge: return t("附件超過 8 MiB，無法在此使用。", "This attachment exceeds the 8 MiB limit.")
+        case .tooLarge: return t("附件超過允許大小，無法在此使用。", "This attachment exceeds the allowed size.")
         case .unsupported: return t("此附件格式尚無法在此使用。", "This attachment format is not supported here.")
         case .download: return t("無法取得附件，請稍後重試。", "Could not retrieve the attachment. Try again later.")
         case .playback: return t("無法播放此音訊，請確認檔案及裝置音訊狀態。", "Could not play this audio. Check the file and device audio.")

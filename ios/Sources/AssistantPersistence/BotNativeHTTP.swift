@@ -11,8 +11,17 @@ public enum BotNativeAttachmentError: Error, Equatable {
     case invalid, unavailable, unsupportedType, tooLarge
 }
 
+/// Owns a private, protected temporary directory for the lifetime of its consumer.
+public final class BotNativeTemporaryFile {
+    public let url: URL
+    private let directory: URL
+    fileprivate init(url: URL, directory: URL) { self.url = url; self.directory = directory }
+    deinit { try? FileManager.default.removeItem(at: directory) }
+}
+
 public struct BotNativeAttachmentData {
     public let data: Data
+    public let file: BotNativeTemporaryFile?
     /// A fixed UTI chosen from the response MIME allowlist, never from a server filename.
     public let typeIdentifier: String
 }
@@ -109,7 +118,8 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
     /// Explicit user-initiated, message-scoped retrieval; never fetch the attachment path as a URL.
     /// A hard cap applies while bytes arrive, even without a Content-Length header.
     public func attachment(origin: BotServiceOrigin, threadID: String, messageID: String, reference: String,
-                           audioOnly: Bool, token: String, limit: Int = 8 * 1024 * 1024) async throws -> BotNativeAttachmentData {
+                           audioOnly: Bool, token: String, limit: Int = 8 * 1024 * 1024,
+                           streamAudioToFile: Bool = false) async throws -> BotNativeAttachmentData {
         func validID(_ id: String) -> Bool {
             !id.isEmpty && id.utf8.count <= 128 && id.utf8.allSatisfy {
                 (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
@@ -118,7 +128,7 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
         guard validID(threadID), validID(messageID), Self.validToken(token),
               !reference.isEmpty, reference.utf8.count <= 16_384,
               !reference.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
-              (1...(8 * 1024 * 1024)).contains(limit),
+              (1...(streamAudioToFile ? 64 * 1024 * 1024 : 8 * 1024 * 1024)).contains(limit),
               let url = URL(string: origin.value + "/api/threads/\(threadID)/messages/\(messageID)/file"), origin.allows(url)
         else { throw BotNativeAttachmentError.invalid }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
@@ -136,6 +146,40 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
         let type = try Self.attachmentType(response.mimeType, audioOnly: audioOnly)
         let declared = response.expectedContentLength
         guard declared < 0 || declared <= Int64(limit) else { throw BotNativeAttachmentError.tooLarge }
+        if streamAudioToFile {
+            guard ["public.mp3", "public.mpeg-4-audio", "com.microsoft.waveform-audio"].contains(type)
+            else { throw BotNativeAttachmentError.unsupportedType }
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("bot-audio-" + UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                    attributes: [.posixPermissions: 0o700])
+            let ext = type == "public.mp3" ? "mp3" : (type == "public.mpeg-4-audio" ? "m4a" : "wav")
+            let url = directory.appendingPathComponent("audio." + ext)
+            let owner = BotNativeTemporaryFile(url: url, directory: directory)
+            var attributes: [FileAttributeKey: Any] = [.posixPermissions: 0o600]
+            #if os(iOS)
+            attributes[.protectionKey] = FileProtectionType.complete
+            #endif
+            guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: attributes)
+            else { throw BotNativeAttachmentError.unavailable }
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            var buffer = Data(), prefix = Data(), count = 0
+            buffer.reserveCapacity(64 * 1024)
+            for try await byte in bytes {
+                try Task.checkCancellation()
+                guard count < limit else { throw BotNativeAttachmentError.tooLarge }
+                count += 1
+                if prefix.count < 12 { prefix.append(byte) }
+                buffer.append(byte)
+                if buffer.count == 64 * 1024 { try handle.write(contentsOf: buffer); buffer.removeAll(keepingCapacity: true) }
+            }
+            try Task.checkCancellation()
+            guard declared < 0 || Int64(count) == declared else { throw BotNativeAttachmentError.unavailable }
+            guard Self.plausibleAttachment(prefix, type: type) else { throw BotNativeAttachmentError.unsupportedType }
+            if !buffer.isEmpty { try handle.write(contentsOf: buffer) }
+            try Task.checkCancellation()
+            return BotNativeAttachmentData(data: Data(), file: owner, typeIdentifier: type)
+        }
         var data = Data()
         if declared > 0 { data.reserveCapacity(Int(declared)) }
         for try await byte in bytes {
@@ -146,7 +190,7 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
         try Task.checkCancellation()
         guard declared < 0 || Int64(data.count) == declared else { throw BotNativeAttachmentError.unavailable }
         guard Self.plausibleAttachment(data, type: type) else { throw BotNativeAttachmentError.unsupportedType }
-        return BotNativeAttachmentData(data: data, typeIdentifier: type)
+        return BotNativeAttachmentData(data: data, file: nil, typeIdentifier: type)
     }
 
     /// Minimal magic checks; these do not prove that a document or audio stream is valid or playable.
@@ -167,7 +211,7 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
         switch mime?.lowercased() {
         case "audio/mpeg": return "public.mp3"
         case "audio/mp4": return "public.mpeg-4-audio"
-        case "audio/wav": return "com.microsoft.waveform-audio"
+        case "audio/wav", "audio/x-wav", "audio/wave": return "com.microsoft.waveform-audio"
         case "application/pdf" where !audioOnly: return "com.adobe.pdf"
         case "text/plain" where !audioOnly: return "public.plain-text"
         default: throw BotNativeAttachmentError.unsupportedType

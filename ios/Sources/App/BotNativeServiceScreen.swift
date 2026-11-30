@@ -105,7 +105,9 @@ private enum NativeChatError {
               messages.contains(where: { $0.id == messageID && $0.permitsAttachmentRequest && $0.attachments.contains(attachment) })
         else { throw BotNativeAttachmentError.invalid }
         let result = try await http.attachment(origin: service.policy, threadID: bot.threadID, messageID: messageID,
-                                               reference: attachment.reference, audioOnly: attachment.audioOnly, token: credential.token)
+                                               reference: attachment.reference, audioOnly: attachment.audioOnly, token: credential.token,
+                                               limit: attachment.isAudioCandidate ? 64 * 1024 * 1024 : 8 * 1024 * 1024,
+                                               streamAudioToFile: attachment.isAudioCandidate)
         try Task.checkCancellation()
         guard selected == bot.id, bots.contains(where: { $0.id == bot.id && $0.threadID == bot.threadID }),
               self.credential?.sessionID == credential.sessionID, self.credential?.environmentID == credential.environmentID,
@@ -325,7 +327,7 @@ struct BotNativeServiceScreen: View {
                                 key: NativeAttachmentKey(messageID: message.id, index: index),
                                 offersPlayback: attachment.isAudioCandidate, coordinator: attachments) {
                                 let payload = try await model.attachment(attachment, messageID: message.id)
-                                return NativeAttachmentPayload(data: payload.data, typeIdentifier: payload.typeIdentifier)
+                                return NativeAttachmentPayload(data: payload.data, typeIdentifier: payload.typeIdentifier, file: payload.file)
                             }
                         } else {
                             Text(t("此附件無法在此分享。", "This attachment cannot be shared here."))

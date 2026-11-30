@@ -10,7 +10,7 @@ import AssistantPersistence
     var accepted = true
     var throwOnPlay = false
     var completion: (@MainActor (Bool) -> Void)?
-    func play(_ data: Data, finished: @escaping @MainActor (Bool) -> Void) throws -> Bool {
+    func play(_ payload: NativeAttachmentPayload, finished: @escaping @MainActor (Bool) -> Void) throws -> Bool {
         playCalls += 1; completion = finished
         if throwOnPlay { throw CocoaError(.fileReadCorruptFile) }
         return accepted

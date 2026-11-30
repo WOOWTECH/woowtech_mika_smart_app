@@ -1,5 +1,6 @@
 #if canImport(Darwin)
 import Foundation
+import AVFoundation
 import XCTest
 @testable import AssistantPersistence
 
@@ -12,6 +13,8 @@ private final class AttachmentProtocol: URLProtocol {
     static var onStart: (() -> Void)?
     static var onStop: (() -> Void)?
     static var hold = false
+    static var holdAfterBody = false
+    static var afterBody: (() -> Void)?
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
@@ -33,7 +36,8 @@ private final class AttachmentProtocol: URLProtocol {
         let response = HTTPURLResponse(url: request.url!, statusCode: Self.status, httpVersion: nil, headerFields: Self.headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Self.data)
-        client?.urlProtocolDidFinishLoading(self)
+        Self.afterBody?()
+        if !Self.holdAfterBody { client?.urlProtocolDidFinishLoading(self) }
     }
     override func stopLoading() { Self.onStop?() }
 }
@@ -49,6 +53,7 @@ final class BotNativeAttachmentTests: XCTestCase {
         AttachmentProtocol.headers = ["Content-Type": "application/pdf"]
         AttachmentProtocol.status = 200; AttachmentProtocol.hold = false
         AttachmentProtocol.onStart = nil; AttachmentProtocol.onStop = nil
+        AttachmentProtocol.holdAfterBody = false; AttachmentProtocol.afterBody = nil
     }
     private func transport() -> BotNativeHTTP {
         let configuration = URLSessionConfiguration.ephemeral
@@ -144,6 +149,85 @@ final class BotNativeAttachmentTests: XCTestCase {
         AttachmentProtocol.headers["Content-Length"] = "7"
         do { _ = try await fetch(transport()); XCTFail("truncated body accepted") }
         catch { XCTAssertEqual(error as? BotNativeAttachmentError, .unavailable) }
+    }
+
+    private func audioFile(limit: Int) async throws -> BotNativeAttachmentData {
+        try await transport().attachment(origin: origin, threadID: "thread-1", messageID: "message_1",
+            reference: "/api/attachments/audio", audioOnly: true, token: token,
+            limit: limit, streamAudioToFile: true)
+    }
+
+    func testTwoMinutePCMExceedingOldLimitUsesTemporaryFileAndCleansUp() async throws {
+        let size = 120 * 44_100 * 2 * 2 + 44
+        AttachmentProtocol.headers = ["Content-Type": "audio/wav", "Content-Length": String(size)]
+        func le16(_ n: UInt16) -> [UInt8] { [UInt8(truncatingIfNeeded: n), UInt8(truncatingIfNeeded: n >> 8)] }
+        func le32(_ n: UInt32) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded: n >> (8 * $0)) } }
+        var header = Array("RIFF".utf8)
+        header += le32(UInt32(size - 8)); header += Array("WAVEfmt ".utf8); header += le32(16)
+        header += le16(1); header += le16(2); header += le32(44_100); header += le32(44_100 * 4)
+        header += le16(4); header += le16(16); header += Array("data".utf8); header += le32(UInt32(size - 44))
+        AttachmentProtocol.data = Data(header) + Data(repeating: 0, count: size - header.count)
+        var result: BotNativeAttachmentData? = try await audioFile(limit: 64 * 1024 * 1024)
+        let url = try XCTUnwrap(result?.file?.url)
+        XCTAssertTrue(result?.data.isEmpty == true)
+        XCTAssertEqual(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size)
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        #if os(iOS)
+        XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .complete)
+        #endif
+        XCTAssertEqual(result?.typeIdentifier, "com.microsoft.waveform-audio")
+        let decoded = try AVAudioFile(forReading: url)
+        XCTAssertEqual(decoded.length, AVAudioFramePosition(120 * 44_100))
+        XCTAssertEqual(decoded.fileFormat.sampleRate, 44_100)
+        result = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testAudioStreamBoundsTypeAndTruncatedBody() async throws {
+        AttachmentProtocol.headers = ["Content-Type": "audio/wav", "Content-Length": "65"]
+        do { _ = try await audioFile(limit: 64); XCTFail("declared size accepted") }
+        catch { XCTAssertEqual(error as? BotNativeAttachmentError, .tooLarge) }
+        AttachmentProtocol.headers = ["Content-Type": "audio/wav"]
+        AttachmentProtocol.data = Data("RIFF0000WAVE".utf8) + Data(repeating: 0, count: 53)
+        do { _ = try await audioFile(limit: 64); XCTFail("stream size accepted") }
+        catch { XCTAssertEqual(error as? BotNativeAttachmentError, .tooLarge) }
+        AttachmentProtocol.data = Data("not a wave".utf8)
+        do { _ = try await audioFile(limit: 64); XCTFail("mismatched signature accepted") }
+        catch { XCTAssertEqual(error as? BotNativeAttachmentError, .unsupportedType) }
+        AttachmentProtocol.data = Data("RIFF0000WAVE".utf8)
+        AttachmentProtocol.headers["Content-Length"] = "20"
+        do { _ = try await audioFile(limit: 64); XCTFail("truncated body accepted") }
+        catch { XCTAssertEqual(error as? BotNativeAttachmentError, .unavailable) }
+        AttachmentProtocol.headers = ["Content-Type": "audio/x-wav"]
+        _ = try await audioFile(limit: 64)
+        AttachmentProtocol.headers = ["Content-Type": "text/plain"]
+        do { _ = try await audioFile(limit: 64); XCTFail("non-audio accepted") }
+        catch { XCTAssertEqual(error as? BotNativeAttachmentError, .unsupportedType) }
+    }
+
+    func testCancelledAudioStreamCleansPartialFile() async throws {
+        let root = FileManager.default.temporaryDirectory
+        func directories() throws -> Set<String> {
+            Set(try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasPrefix("bot-audio-") })
+        }
+        let before = try directories()
+        AttachmentProtocol.headers = ["Content-Type": "audio/wav"]
+        AttachmentProtocol.data = Data("RIFF0000WAVE".utf8)
+        AttachmentProtocol.holdAfterBody = true
+        let delivered = expectation(description: "partial data delivered")
+        AttachmentProtocol.afterBody = { delivered.fulfill() }
+        let task = Task { try await self.audioFile(limit: 64) }
+        await fulfillment(of: [delivered], timeout: 3)
+        // Wait until the response has created the temporary file before cancellation.
+        for _ in 0..<100 {
+            if try !directories().subtracting(before).isEmpty { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(try directories().subtracting(before).count, 1)
+        task.cancel()
+        do { _ = try await task.value; XCTFail("cancelled stream completed") } catch { }
+        XCTAssertEqual(try directories(), before)
     }
 
     func testRedirectDelegateRejectsEvenSameOrigin() {
