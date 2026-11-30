@@ -708,10 +708,11 @@ private fun LazyListScope.siteChatExchange(
     learningNotes(index, ex, vm)
 }
 
-/** Retry only when resending the original words cannot discard a correction or an unfinished stop summary. */
+/** Content-level exclusions only; these do not prove a turn is safe for automatic retry. */
 internal fun botUiRetryable(ex: Exchange): Boolean {
     if (ex.status !is ExchangeStatus.Failed && ex.status !is ExchangeStatus.Cancelled) return false
-    if (ex.steers.isNotEmpty() || (ex.status as? ExchangeStatus.Cancelled)?.summarizing == true) return false
+    val cancelled = ex.status as? ExchangeStatus.Cancelled
+    if (ex.steers.isNotEmpty() || (cancelled != null && (cancelled.summarizing || cancelled.summary.isNullOrBlank()))) return false
     if (ex.goal.isBlank() || UserScreenMessage.has(ex.goal)) return false
     val paged = AttachedPage.parse(ex.goal)
     if (paged.page != null) return false
