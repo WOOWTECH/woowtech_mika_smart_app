@@ -21,6 +21,8 @@ struct BotServicesSheet: View {
     let onManage: (UUID) -> Void
     let onClose: () -> Void
     @State private var adding: Bool
+    @State private var nativePairing = false
+    @State private var nativePairingStartsWithCamera = false
     @State private var failed = false
     @Environment(\.colorScheme) private var scheme
     private func t(_ zh: String, _ en: String) -> String { botText(localizer, zh, en) }
@@ -103,7 +105,14 @@ struct BotServicesSheet: View {
                           enabled: workspace.available && workspace.services.count < 20, identifier: "bot.services.add") { adding = true }
         }
         .botDialog(isPresented: adding, dismiss: { adding = false }) {
-            BotAddServiceDialog(workspace: workspace, localizer: localizer) { adding = false }
+            BotAddServiceDialog(workspace: workspace, localizer: localizer, pair: { scan in
+                adding = false; nativePairingStartsWithCamera = scan; nativePairing = true
+            }) { adding = false }
+        }
+        .sheet(isPresented: $nativePairing) {
+            BotNativePairingView(workspace: workspace, localizer: localizer, startWithCamera: nativePairingStartsWithCamera) { id in
+                nativePairing = false; onOpen(id)
+            }
         }
     }
 
@@ -121,6 +130,7 @@ struct BotServicesSheet: View {
 private struct BotAddServiceDialog: View {
     @ObservedObject var workspace: BotWorkspaceStore
     let localizer: AppLocalizer
+    let pair: (Bool) -> Void
     let done: () -> Void
     @State private var name = ""
     @State private var address = ""
@@ -135,6 +145,12 @@ private struct BotAddServiceDialog: View {
         BotDialogSurface {
             BotDialogTitle(text: t("新增 woowtechbot 服務", "Add woowtechbot service"), size: 19)
             VStack(alignment: .leading, spacing: 12) {
+                BotPillButton(title: t("掃描 QR 配對", "Scan pairing QR"), symbol: "camera",
+                              identifier: "bot.add.scanPair") { pair(true) }
+                BotPillButton(title: t("輸入伺服器網址與配對碼", "Enter server and pairing code"),
+                              identifier: "bot.add.manualPair") { pair(false) }
+                Text(t("或新增舊版網頁服務", "Or add a legacy web service"))
+                    .scaledFont(size: 13).foregroundStyle(palette.secondaryInk)
                 BotTextField(label: t("服務名稱", "Service name"), text: Binding(get: { name }, set: { name = String($0.prefix(80)) }),
                              identifier: "bot.add.name", look: .app)
                 BotTextField(label: t("服務網址（https://bot.example.com）", "Service origin (https://bot.example.com)"),
