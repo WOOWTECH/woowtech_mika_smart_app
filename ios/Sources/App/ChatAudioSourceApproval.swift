@@ -2,9 +2,8 @@ import AssistantDocuments
 import Combine
 import Foundation
 
-/// Presentation state for a future request-owned audio source sheet. The owner
-/// must supply the live request check and retain the host after either outcome.
-/// No model, attachment, or chat entry point instantiates this coordinator yet.
+/// Presentation state for an operation-owned audio source sheet. The owner
+/// supplies the live context check and retains the host after either outcome.
 @MainActor
 final class ChatAudioSourceApproval: ObservableObject {
     typealias Host = AudioMixSelectedSource
@@ -46,7 +45,7 @@ final class ChatAudioSourceApproval: ObservableObject {
         self.retainForCleanup = retainForCleanup
     }
 
-    /// The owner must use the request's actual IDs, not a draft or a future ID.
+    /// The owner supplies the actual active operation's IDs.
     func start() {
         guard !ended, !transferred, (!started && phase == .starting) || isFailure else { return }
         guard isCurrent(context) else { end(); return }

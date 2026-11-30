@@ -1,6 +1,10 @@
 # Assistant audio mixing: authorization and delivery contract
 
-Status: no assistant mixing tool is offered. Audited against `26e78672`; the single-use authorization and source hosts have independently testable primitives. They are not wired to ChatSession or a model; the feature remains blocked on host integration described below.
+Status: the chat attachment panel offers a user-initiated local mix. It uses a
+fresh operation context, explicit source selection and separate one-use consent,
+then shows a temporary local card with playback and sharing. Audio is never sent
+to the model by this action. No model-invoked assistant mixing tool is offered;
+that separate integration remains blocked on the contracts described below.
 
 ## Request-bound render stage
 
@@ -20,8 +24,9 @@ building block, not an integrated chat delivery: it cannot prove the caller's
 request is current, reserve a created-file quota, persist a reply/card, hold a
 share lease, or recover leftover files after process termination. The caller
 must serialize request changes with handoff and retain the session until both
-its and the source host's cleanup have drained. No UI, model or chat tool is
-wired to it, and it must not be exposed until those remaining contracts exist.
+its and the source host's cleanup have drained. A local chat action uses this
+stage; no model or chat tool can invoke it. Model exposure still requires those
+remaining contracts.
 Each render session requires its own selected-source host; neither object may be
 shared with another concurrent request. A host must also wait for cancellation
 and any in-flight renderer to drain before beginning another request.
@@ -56,7 +61,7 @@ be tested together before advertising the tool.
 
 ## Work still required before offering the tool
 
-- Connect the dedicated audio picker and approval sheet to a request owner without weakening existing text/image attachment checks. Connect ChatSession request, cancellation, switch and source-replacement events to the source host. The candidate UI is currently unmounted: host methods and view construction alone are not proof that a person approved. The speech screen must lease its source through the copy.
+- Connect a dedicated audio approval to the actual model request owner without weakening existing text/image attachment checks. The local chat action instead owns a separate operation and does not provide its result as a model attachment. Model integration must connect request cancellation, switch and source-replacement events to the source host. The speech screen must lease its source through the copy.
 - Connect the bounded worker to request cancellation and stale-result checks; add bounded, protected, atomic file adoption to the created-file store and CAF presentation. The current detached `file_create` task and its `Data`-based store interface are not a complete cancellation or streaming handoff for this operation.
 - Add integration tests for real picker access and denial, source replacement/revocation, provider coordination and cancellation, worker output cleanup, quota/disk failures, stale completions, and result/share lifetimes. Validate real picker, playback and share behavior separately on supported iOS versions before release.
 
@@ -177,9 +182,13 @@ Chinese text follows the App's injected locale. Only the trusted local host
 receives the file URL; the sheet never puts audio or paths in attachments,
 model messages or logs.
 
-The sheet and `ChatAudioSourceApproval` are **not mounted** in the App. A
-future request owner must construct a fresh, dedicated source host, supply the
-actual active conversation/request IDs, and publish changes to `activeContext`.
+The chat attachment panel mounts the sheet through `ChatAudioMix`, which owns
+a fresh host and a conversation-bound local operation ID, cancels on chat
+switch, screen exit or background, and keeps failed cleanup under retry. The
+card is temporary and is not sent to the model or persisted as a transcript
+attachment. A future model request owner must separately construct a fresh,
+dedicated source host, supply the actual active conversation/request IDs, and
+publish changes to `activeContext`.
 Its synchronous `isCurrent` check must reflect the true ChatSession state.
 The `accept` callback must synchronously confirm the same request and retain
 both host and handle before returning true; it must not consume the handle or

@@ -1062,6 +1062,7 @@ private struct ChatView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var messageFontSize: CGFloat = 15.5
     @StateObject private var voice = ChatVoiceViewModel()
+    @StateObject private var audioMix = ChatAudioMix()
     #if DEBUG
     @ObservedObject private var voiceFixture = VoiceUITestFixture.shared
     #endif
@@ -1079,6 +1080,7 @@ private struct ChatView: View {
     @State private var reportTarget: AIResponseReportTarget?
     @State private var documentTarget: DocumentExportSource?
     @State private var createdFileDelivery: ChatCreatedFileDelivery?
+    @State private var audioMixShare: ChatAudioMix.Share?
     @State private var messageToast: ChatToast?
     /// The transcript's visible height; see blockedCardFitsTranscript.
     @State private var transcriptViewportHeight: CGFloat = 0
@@ -1173,6 +1175,7 @@ private struct ChatView: View {
 
     /// Notices, the copying caption and the tray above the input bar (Android ChatScreen).
     @ViewBuilder private var attachmentRows: some View {
+        ChatAudioMixCard(audio: audioMix, localizer: localizer, colors: attachmentColors) { audioMixShare = $0 }
         if let notice = session.attachmentNotice {
             ChatAttachmentNoticeRow(notice: notice, colors: attachmentColors, text: attachmentText) { session.dismissAttachmentNotice() }
         }
@@ -1225,9 +1228,21 @@ private struct ChatView: View {
     /// Android's attach panel takes the keyboard's place under the input bar.
     @ViewBuilder private var attachPanel: some View {
         if showsAttachPanel {
-            ChatAttachPanel(colors: attachmentColors, text: attachmentText, onCamera: openCamera, onAlbum: openAlbum,
-                            onFiles: { attachPicker = .files })
-                .frame(height: 320)
+            VStack(alignment: .leading, spacing: 4) {
+                ChatAttachPanel(colors: attachmentColors, text: attachmentText, onCamera: openCamera, onAlbum: openAlbum,
+                                onFiles: { attachPicker = .files })
+                    .frame(height: 96)
+                Button {
+                    showsAttachPanel = false
+                    audioMix.open(conversationID: session.conversationID) { session.isCurrentConversation(id: $0) }
+                } label: {
+                    Label(localizer.text(.chatAudioMixEntry), systemImage: "waveform")
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                }
+                .accessibilityIdentifier("chat.audioMix.open")
+                .disabled(session.isWorking || session.isAddingAttachments || audioMix.state == .mixing)
+            }
+                .frame(height: 320, alignment: .top)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
@@ -2193,6 +2208,12 @@ private struct ChatView: View {
                 loadingStarted: { session.attachmentsLoadingStarted() }))
             .modifier(ChatCreatedFilePresentations(delivery: $createdFileDelivery,
                                                    finish: { session.finishCreatedFile($0, as: $1) }))
+            .sheet(item: $audioMix.sheet, onDismiss: { audioMix.sheetDismissed() }) { sheet in
+                ChatAudioSourceApprovalView(approval: sheet.controller, activeContext: sheet.context)
+            }
+            .sheet(item: $audioMixShare, onDismiss: { audioMix.endShare() }) { target in
+                DocumentSharePicker(url: target.url) { _, _ in audioMixShare = nil }
+            }
             .onChange(of: isEditingDraft) { _, editing in
                 if editing { showsAttachPanel = false }
                 composerLayoutChanged()
@@ -2238,9 +2259,10 @@ private struct ChatView: View {
             .onAppear { voice.attach(session: session) }
             // Like Android's chat screen: reports waiting on this device are sent while the chat is shown.
             .task { await AIResponseReportService.shared.deliverDueWhileVisible() }
-            .onDisappear { voice.cancel() }
+            .onDisappear { voice.cancel(); audioMix.cancel() }
             .onChange(of: session.conversationID) { _, _ in
                 voice.cancel()
+                audioMix.cancel()
                 // An explicit conversation reset owns disposal of unsent copies.
                 // Do not leave its old URL presented in the new conversation.
                 attachmentPreview = nil
@@ -2248,6 +2270,7 @@ private struct ChatView: View {
             .onChange(of: session.isSubmitting) { _, submitting in if submitting { voice.cancel() } }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { voice.cancel(interrupted: true) }
+                if phase == .background { audioMix.cancel() }
             }
             .task(id: voice.isActive) {
                 while voice.isActive && !Task.isCancelled {

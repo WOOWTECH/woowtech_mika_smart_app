@@ -1407,6 +1407,30 @@ enum AppText: Equatable {
     case botSavedServicesNote
     case botSavedServicesEmpty
     case botSavedServicesError
+    case chatAudioMixEntry
+    case chatAudioMixResult
+    case chatAudioMixPrivacy
+    case chatAudioSourceTitle
+    case chatAudioSourcePurpose
+    case chatAudioSourceLimits
+    case chatAudioSourceConfirmation
+    case chatAudioSourceChoose
+    case chatAudioSourceChooseAnother
+    case chatAudioSourceApprove
+    case chatAudioSourceCancel
+    case chatAudioSourceRetry
+    case chatAudioSourceWorking
+    case chatAudioSourceFile
+    case chatAudioSourceUnnamed
+    case chatAudioSourceSize
+    case chatAudioSourceDuration
+    case chatAudioSourceSecondsUnit
+    case chatAudioSourceTooLarge
+    case chatAudioSourceTooLong
+    case chatAudioSourceUnsupported
+    case chatAudioSourceSpace
+    case chatAudioSourceCleanup
+    case chatAudioSourceUnavailable
 
     var key: String {
         switch self {
@@ -2814,6 +2838,30 @@ enum AppText: Equatable {
         case .botSavedServicesNote: return "bot.savedServices.note"
         case .botSavedServicesEmpty: return "bot.savedServices.empty"
         case .botSavedServicesError: return "bot.savedServices.error"
+        case .chatAudioMixEntry: return "chat.audioMix.entry"
+        case .chatAudioMixResult: return "chat.audioMix.result"
+        case .chatAudioMixPrivacy: return "chat.audioMix.privacy"
+        case .chatAudioSourceTitle: return "chat.audioSource.title"
+        case .chatAudioSourcePurpose: return "chat.audioSource.purpose"
+        case .chatAudioSourceLimits: return "chat.audioSource.limits"
+        case .chatAudioSourceConfirmation: return "chat.audioSource.confirmation"
+        case .chatAudioSourceChoose: return "chat.audioSource.choose"
+        case .chatAudioSourceChooseAnother: return "chat.audioSource.chooseAnother"
+        case .chatAudioSourceApprove: return "chat.audioSource.approve"
+        case .chatAudioSourceCancel: return "chat.audioSource.cancel"
+        case .chatAudioSourceRetry: return "chat.audioSource.retry"
+        case .chatAudioSourceWorking: return "chat.audioSource.working"
+        case .chatAudioSourceFile: return "chat.audioSource.file"
+        case .chatAudioSourceUnnamed: return "chat.audioSource.unnamed"
+        case .chatAudioSourceSize: return "chat.audioSource.size"
+        case .chatAudioSourceDuration: return "chat.audioSource.duration"
+        case .chatAudioSourceSecondsUnit: return "chat.audioSource.secondsUnit"
+        case .chatAudioSourceTooLarge: return "chat.audioSource.tooLarge"
+        case .chatAudioSourceTooLong: return "chat.audioSource.tooLong"
+        case .chatAudioSourceUnsupported: return "chat.audioSource.unsupported"
+        case .chatAudioSourceSpace: return "chat.audioSource.space"
+        case .chatAudioSourceCleanup: return "chat.audioSource.cleanup"
+        case .chatAudioSourceUnavailable: return "chat.audioSource.unavailable"
         }
     }
 
@@ -4397,6 +4445,30 @@ enum AppText: Equatable {
         case .botSavedServicesNote: return "切換清單只顯示已完成配對驗證的服務。此處可管理保留的紀錄。"
         case .botSavedServicesEmpty: return "尚無已保存的服務"
         case .botSavedServicesError: return "無法儲存變更，請稍後再試。"
+        case .chatAudioMixEntry: return "本機音訊混音"
+        case .chatAudioMixResult: return "本機混音結果"
+        case .chatAudioMixPrivacy: return "此音檔不會傳給模型；分享由你自行操作。離開對話後，暫存結果會清除。"
+        case .chatAudioSourceTitle: return "選擇音訊來源"
+        case .chatAudioSourcePurpose: return "選擇一個音檔，為這次操作在裝置上混音。音訊不會傳給模型。"
+        case .chatAudioSourceLimits: return "加上 100 BPM 簡易節奏、每 20 秒重拍；較大的人聲或雜音會降低伴奏。音檔須已下載，最多 120 秒、32 MiB。"
+        case .chatAudioSourceConfirmation: return "確認後只允許這次本機操作使用副本一次；選取檔案本身不代表同意。"
+        case .chatAudioSourceChoose: return "選擇音檔"
+        case .chatAudioSourceChooseAnother: return "選擇其他音檔"
+        case .chatAudioSourceApprove: return "同意本次本機混音"
+        case .chatAudioSourceCancel: return "取消"
+        case .chatAudioSourceRetry: return "重試"
+        case .chatAudioSourceWorking: return "正在準備音訊…"
+        case .chatAudioSourceFile: return "音檔"
+        case .chatAudioSourceUnnamed: return "已選音檔"
+        case .chatAudioSourceSize: return "大小"
+        case .chatAudioSourceDuration: return "長度"
+        case .chatAudioSourceSecondsUnit: return "秒"
+        case .chatAudioSourceTooLarge: return "音檔超過 32 MiB。"
+        case .chatAudioSourceTooLong: return "音檔超過 120 秒。"
+        case .chatAudioSourceUnsupported: return "不支援此音訊格式。"
+        case .chatAudioSourceSpace: return "裝置儲存空間不足。"
+        case .chatAudioSourceCleanup: return "暫存音訊尚未清理完成，請稍後重試。"
+        case .chatAudioSourceUnavailable: return "無法使用此音訊，或這次操作已結束。"
         }
     }
 }

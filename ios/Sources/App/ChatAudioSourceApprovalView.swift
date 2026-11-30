@@ -3,8 +3,7 @@ import AssistantDocuments
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// An opt-in sheet for a *currently active* request. This view is deliberately
-/// not mounted until ChatSession owns the grant and its cancellation lifecycle.
+/// An opt-in sheet for a currently active local audio operation.
 @MainActor
 struct ChatAudioSourceApprovalView: View {
     @ObservedObject var approval: ChatAudioSourceApproval
@@ -12,11 +11,12 @@ struct ChatAudioSourceApprovalView: View {
     let activeContext: ChatAudioSourceApproval.Context?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
+    @Environment(\.appLocalizer) private var localizer
     @Environment(\.scenePhase) private var scenePhase
     @State private var choosing = false
 
     private var text: AudioSourceApprovalText {
-        AudioSourceApprovalText(chinese: ["zh", "yue"].contains(locale.language.languageCode?.identifier ?? ""))
+        AudioSourceApprovalText(localizer: localizer)
     }
 
     var body: some View {
@@ -90,35 +90,35 @@ struct ChatAudioSourceApprovalView: View {
     }
 
     private func duration(_ seconds: TimeInterval) -> String {
-        String(format: text.seconds, locale: locale, seconds)
+        String(format: "%.1f", locale: locale, seconds) + " " + text.seconds
     }
 }
 
 private struct AudioSourceApprovalText {
-    let chinese: Bool
-    var title: String { chinese ? "選擇音訊來源" : "Choose audio source" }
-    var purpose: String { chinese ? "選擇一個音檔供本次對話請求在裝置上混音。這個畫面不會把音訊上傳給模型。" : "Choose one audio file for a local mix in this conversation request. This screen does not upload the audio to a model." }
-    var limits: String { chinese ? "最多 120 秒、32 MiB；須已下載至裝置。" : "Up to 120 seconds and 32 MiB; the file must already be downloaded." }
-    var confirmation: String { chinese ? "確認後只允許本次請求使用這個副本一次；選取檔案本身不代表同意。" : "Confirm one use of this copy for the current request. Choosing a file alone does not grant permission." }
-    var choose: String { chinese ? "選擇音檔" : "Choose audio" }
-    var chooseAnother: String { chinese ? "選擇其他音檔" : "Choose another audio file" }
-    var approve: String { chinese ? "同意本次本機混音" : "Allow one local mix" }
-    var cancel: String { chinese ? "取消" : "Cancel" }
-    var retry: String { chinese ? "重試" : "Try again" }
-    var working: String { chinese ? "正在準備音訊…" : "Preparing audio…" }
-    var file: String { chinese ? "音檔" : "Audio" }
-    var unnamed: String { chinese ? "已選音檔" : "Selected audio" }
-    var size: String { chinese ? "大小" : "Size" }
-    var duration: String { chinese ? "長度" : "Duration" }
-    var seconds: String { chinese ? "%.1f 秒" : "%.1f seconds" }
+    let localizer: AppLocalizer
+    var title: String { localizer.text(.chatAudioSourceTitle) }
+    var purpose: String { localizer.text(.chatAudioSourcePurpose) }
+    var limits: String { localizer.text(.chatAudioSourceLimits) }
+    var confirmation: String { localizer.text(.chatAudioSourceConfirmation) }
+    var choose: String { localizer.text(.chatAudioSourceChoose) }
+    var chooseAnother: String { localizer.text(.chatAudioSourceChooseAnother) }
+    var approve: String { localizer.text(.chatAudioSourceApprove) }
+    var cancel: String { localizer.text(.chatAudioSourceCancel) }
+    var retry: String { localizer.text(.chatAudioSourceRetry) }
+    var working: String { localizer.text(.chatAudioSourceWorking) }
+    var file: String { localizer.text(.chatAudioSourceFile) }
+    var unnamed: String { localizer.text(.chatAudioSourceUnnamed) }
+    var size: String { localizer.text(.chatAudioSourceSize) }
+    var duration: String { localizer.text(.chatAudioSourceDuration) }
+    var seconds: String { localizer.text(.chatAudioSourceSecondsUnit) }
     func message(_ problem: ChatAudioSourceApproval.Problem) -> String {
         switch problem {
-        case .tooLarge: return chinese ? "音檔超過 32 MiB。" : "The audio exceeds 32 MiB."
-        case .tooLong: return chinese ? "音檔超過 120 秒。" : "The audio exceeds 120 seconds."
-        case .unsupported: return chinese ? "不支援此音訊格式。" : "This audio format isn’t supported."
-        case .insufficientSpace: return chinese ? "裝置儲存空間不足。" : "There isn’t enough storage."
-        case .cleanup: return chinese ? "暫存音訊尚未清理完成，請稍後重試。" : "Temporary audio cleanup hasn’t finished. Try again later."
-        case .unavailable: return chinese ? "無法使用此音訊，或本次請求已結束。" : "The audio is unavailable or this request has ended."
+        case .tooLarge: return localizer.text(.chatAudioSourceTooLarge)
+        case .tooLong: return localizer.text(.chatAudioSourceTooLong)
+        case .unsupported: return localizer.text(.chatAudioSourceUnsupported)
+        case .insufficientSpace: return localizer.text(.chatAudioSourceSpace)
+        case .cleanup: return localizer.text(.chatAudioSourceCleanup)
+        case .unavailable: return localizer.text(.chatAudioSourceUnavailable)
         }
     }
 }

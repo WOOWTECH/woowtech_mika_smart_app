@@ -7,3 +7,12 @@ The voice settings screen also offers Chinese speech rendering using available s
 The speech screen can mix a locally available recording selected in Files, or the current speech result, with a simple fixed 100 BPM synthesized pulse and an accent every 20 seconds. For a full two-minute source, accents begin at 0, 20, 40, 60, 80 and 100 seconds; the output ends with the source. Processing converts supported audio to 32 kHz mono CAF in 4,096-frame chunks, with a 120-second and 32 MiB input limit, and lowers the pulse in response to input level. Two minutes of 32 kHz mono float output uses about 14.65 MiB of PCM; some uncompressed stereo inputs can exceed the input-byte limit even at 120 seconds. This is not voice isolation, an automatic mastering system, text-to-music or singing: noise can trigger the ducking and very quiet speech may still need adjustment elsewhere. Selected Files URLs use a security scope when available and a coordinated read; inaccessible URLs fail. iCloud items not downloaded are rejected; other file providers may download data to satisfy a selection. Cancel and screen dismissal cancel pending coordination and request cooperative cancellation during processing; a file-provider read already blocked inside the accessor cannot be interrupted until it returns. The source and access scope remain live until processing exits. Failure or cancellation triggers partial-output cleanup; if removal fails, the temporary-file store retries it later. The source is left intact.
 
 Simulator builds and automated buffer tests do not establish physical playback, intelligibility, sharing, background behavior or device acceptance; those require separate verification. Remote native-chat audio attachment playback and sharing remain separate work.
+
+The chat attachment panel also provides a separate user-initiated local mix:
+select an audio source, explicitly approve one use, and play or share the
+temporary result from the local card. It does not send the source or result to
+the model, add a transcript attachment, or invoke an HA tool. Leaving the chat,
+switching conversations or entering the background cancels work and retires
+the card; an active share retains its file until the share sheet closes and its
+grace period ends. It is a synthesized pulse with level-based ducking, not a
+text-to-music model, natural singing or voice isolation.

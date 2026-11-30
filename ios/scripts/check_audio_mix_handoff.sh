@@ -6,7 +6,8 @@ trap 'rm -rf "$scratch"' EXIT
 sources=("$root/Sources/AssistantDocuments/AudioMixAuthorization.swift"
          "$root/Sources/AssistantDocuments/AudioSpeechMixer.swift"
          "$root/Sources/AssistantDocuments/AudioMixSelectedSource.swift"
-         "$root/Sources/AssistantDocuments/AudioMixRenderSession.swift")
+         "$root/Sources/AssistantDocuments/AudioMixRenderSession.swift"
+         "$root/Sources/AssistantDocuments/AudioSpeechTemporaryFiles.swift")
 
 swiftc -swift-version 5 -parse-as-library "${sources[0]}" \
     "$root/Tests/AudioMixAuthorizationStandalone/AudioMixCommitChecks.swift" -o "$scratch/commit"
@@ -23,6 +24,11 @@ swiftc -swift-version 5 -parse-as-library -I "$scratch" -L "$scratch" -lAssistan
     "$root/Sources/App/ChatAudioSourceApproval.swift" \
     "$root/Tests/ChatAudioApprovalStandalone/ChatAudioApprovalChecks.swift" -o "$scratch/approval"
 DYLD_LIBRARY_PATH="$scratch" "$scratch/approval"
+swiftc -swift-version 5 -parse-as-library -I "$scratch" -L "$scratch" -lAssistantDocuments \
+    "$root/Sources/App/AppText.swift" "$root/Sources/App/ChatAudioSourceApproval.swift" \
+    "$root/Sources/App/ChatAudioMix.swift" \
+    "$root/Tests/ChatAudioApprovalStandalone/ChatAudioMixFlowChecks.swift" -o "$scratch/flow"
+DYLD_LIBRARY_PATH="$scratch" "$scratch/flow"
 
 # Check the actual SwiftUI view and host against the iOS 17 simulator target.
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
@@ -32,5 +38,9 @@ swiftc -swift-version 5 -target arm64-apple-ios17.0-simulator -sdk "$sdk" \
     -emit-module-path "$scratch/ios/AssistantDocuments.swiftmodule"
 swiftc -swift-version 5 -target arm64-apple-ios17.0-simulator -sdk "$sdk" \
     -parse-as-library -typecheck -I "$scratch/ios" \
-    "$root/Sources/App/ChatAudioSourceApproval.swift" "$root/Sources/App/ChatAudioSourceApprovalView.swift"
+    "$root/Sources/App/AppText.swift" "$root/Sources/App/AppLanguage.swift" \
+    "$root/Sources/App/AppLanguagePreferences.swift" "$root/Sources/App/AppLanguageStore.swift" \
+    "$root/Sources/App/AppLocalizer.swift" "$root/Sources/App/AppLanguageEnvironment.swift" \
+    "$root/Sources/App/ChatAudioMix.swift" "$root/Sources/App/ChatAudioSourceApproval.swift" \
+    "$root/Sources/App/ChatAudioSourceApprovalView.swift"
 printf '%s\n' 'iOS 17 simulator audio approval sources typechecked'
