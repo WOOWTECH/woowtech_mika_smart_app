@@ -223,18 +223,24 @@ final class BotNativeAttachmentTests: XCTestCase {
         }
         let before = try directories()
         AttachmentProtocol.headers = ["Content-Type": "audio/wav"]
-        AttachmentProtocol.data = Data("RIFF0000WAVE".utf8)
+        AttachmentProtocol.data = Data("RIFF0000WAVE".utf8) + Data(repeating: 0, count: 128 * 1024)
         AttachmentProtocol.holdAfterBody = true
         let delivered = expectation(description: "partial data delivered")
         AttachmentProtocol.afterBody = { delivered.fulfill() }
-        let task = Task { try await self.audioFile(limit: 64) }
+        let task = Task { try await self.audioFile(limit: 256 * 1024) }
         await fulfillment(of: [delivered], timeout: 3)
-        // Wait until the response has created the temporary file before cancellation.
-        for _ in 0..<100 {
-            if try !directories().subtracting(before).isEmpty { break }
+        // Ensure actual bytes have reached the file, not just an empty directory.
+        var writtenBytes: Int64 = 0
+        for _ in 0..<300 {
+            if let name = try directories().subtracting(before).first {
+                let file = root.appendingPathComponent(name).appendingPathComponent("audio.wav")
+                writtenBytes = ((try? FileManager.default.attributesOfItem(atPath: file.path)[.size]) as? NSNumber)?.int64Value ?? 0
+                if writtenBytes >= 64 * 1024 { break }
+            }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(try directories().subtracting(before).count, 1)
+        XCTAssertGreaterThanOrEqual(writtenBytes, 64 * 1024)
         task.cancel()
         do { _ = try await task.value; XCTFail("cancelled stream completed") } catch { }
         XCTAssertEqual(try directories(), before)
