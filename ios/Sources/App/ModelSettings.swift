@@ -484,12 +484,13 @@ final class ModelSettingsRepository {
     /// Saves the add-provider form (Android ModelSetupViewModel.testAndSave and
     /// saveWithoutTest through ProviderStore.connect). A typed key goes in
     /// under a new account first, then the document is published, and a
-    /// replaced key's item is deleted last. The typed model becomes the main
-    /// model only while none is chosen, and only with the user's consent
-    /// (`consentedAt`), which is recorded in the same document.
+    /// replaced key's item is deleted last. The typed model, or the one that
+    /// passed "測試並儲存"'s probe (`probe`), becomes the main model only while
+    /// none is chosen, and only with the user's consent (`consentedAt`), which
+    /// is recorded in the same document.
     func addProvider(name: String, baseURL: String, sessionHeader: String?, keyRequired: Bool, key: String,
                      model: String?, tested: Bool, consentedAt: Date?,
-                     kind: ModelProviderKind = .openAICompatible) throws -> ModelProviderSaved {
+                     kind: ModelProviderKind = .openAICompatible, probe: ModelSetupSave? = nil) throws -> ModelProviderSaved {
         try Self.withSpeechDispatchLock {
             guard providers != nil else { throw ModelSettingsError.missingModel }
             let url = try Self.validatedAddress(baseURL)
@@ -502,7 +503,7 @@ final class ModelSettingsRepository {
             let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = trimmedName.isEmpty ? ModelProviderPresets.displayName(for: url) : trimmedName
             let draft = ModelProviderDraft(name: name, baseURL: url, sessionHeader: sessionHeader, keyRequired: keyRequired,
-                                           hasNewKey: !key.isEmpty, model: model, tested: tested, kind: kind)
+                                           hasNewKey: !key.isEmpty, model: model, tested: tested, kind: kind, probe: probe)
             let document = try documentLocked() ?? ModelProvidersDocument()
             let addition: ModelProviderAddition
             do { addition = try document.addingProvider(draft, consentedAt: consentedAt) }

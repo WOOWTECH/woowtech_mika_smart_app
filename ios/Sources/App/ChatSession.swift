@@ -1067,23 +1067,25 @@ final class ChatSession: ObservableObject {
     /// Saves the add-provider form: "測試並儲存" after its test passed
     /// (`tested`) or "不測試，直接儲存". `consented`: the user agreed on the
     /// consent screen just now; a save that makes the first main model needs
-    /// it. Returns whether the provider was saved.
+    /// it. `probe`: what "測試並儲存" listed and tried (ModelSetupProbe).
+    /// Returns whether the provider was saved.
     @discardableResult
     func addProvider(name: String, baseURL: String, sessionHeader: String?, keyRequired: Bool, key: String,
-                     model: String?, tested: Bool, consented: Bool, kind: ModelProviderKind = .openAICompatible) -> Bool {
+                     model: String?, tested: Bool, consented: Bool, kind: ModelProviderKind = .openAICompatible,
+                     probe: ModelSetupSave? = nil) -> Bool {
         guard beginProviderChange() else { return false }
         do {
             let saved = try repository.addProvider(name: name, baseURL: baseURL, sessionHeader: sessionHeader,
                                                    keyRequired: keyRequired, key: key, model: model, tested: tested,
-                                                   consentedAt: consented ? Date() : nil, kind: kind)
+                                                   consentedAt: consented ? Date() : nil, kind: kind, probe: probe)
             // Also when the main model's own provider was saved again with a new key.
             if saved.becameMain || saved.main?.providerID == saved.providerID { adoptMain(saved.main) }
             reloadProviders()
             // Android: a save whose test passed says nothing (Q7).
             providerNotice = tested ? nil : .modelSavedUntested(name: saved.providerName)
-            // Android saveWithoutTest: with no main model yet, choose one from this
-            // provider; the picker tests it before it becomes the main model.
-            pickMainProvider = !tested && providerDocument.roles.main == nil ? saved.providerID : nil
+            // Android saveWithoutTest, and testAndSave when no model passed: with no main
+            // model yet, choose one from this provider; the picker tests it first.
+            pickMainProvider = (!tested || probe?.noneUsable == true) && providerDocument.roles.main == nil ? saved.providerID : nil
             if saved.cleanupFailed { settingsError = Self.cleanupFailure }
             return true
         } catch {

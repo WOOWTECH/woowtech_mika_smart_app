@@ -38,6 +38,9 @@ extension MikaModelSettingsDetailView {
             }
             .padding(.bottom, 12)
             MikaSettingsCard { formFields }
+            #if WOOWTECHBOT
+            ModelSetupFormNotes(form: $form, localizer: localizer, palette: palette)
+            #endif
             formHints
             formButtons
         }
@@ -126,11 +129,13 @@ extension MikaModelSettingsDetailView {
                     .accessibilityIdentifier("setup.showKey")
             }
             keyField
-            fieldLabel(.modelManualName)
-            TextField(localizer.text(form.modelExample), text: $form.model)
-                .keyboardType(.URL)
-                .focused($field, equals: .model)
-                .accessibilityIdentifier("settings.model")
+            if modelFieldShown {
+                fieldLabel(.modelManualName)
+                TextField(localizer.text(form.modelExample), text: $form.model)
+                    .keyboardType(.URL)
+                    .focused($field, equals: .model)
+                    .accessibilityIdentifier("settings.model")
+            }
         }
         .textFieldStyle(.roundedBorder)
         .padding(16)
@@ -189,7 +194,21 @@ extension MikaModelSettingsDetailView {
             .accessibilityIdentifier(id)
     }
 
+    // "測試並儲存": Android's probe on the Bot app (ModelAddProviderProbe.swift), the single connection test otherwise.
+    #if WOOWTECHBOT
+    private var testing: Bool { setupTester.running }
+    private var canTest: Bool { form.canProbe }
+    private var testFailure: String? { setupFailureText }
+    private var testNote: AppText { .modelProbeTestNote }
+    #else
     private var testing: Bool { tester.state == .testing }
+    private var canTest: Bool { form.canTest }
+    private var testFailure: String? {
+        guard case .failed(let failure) = tester.state else { return nil }
+        return localizer.text(failure.reason)
+    }
+    private var testNote: AppText { .modelTestNote }
+    #endif
 
     private var formButtons: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -197,10 +216,10 @@ extension MikaModelSettingsDetailView {
                 Text(verbatim: localizer.text(testing ? .modelTesting : .modelTestSave)).frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
-            .disabled(!form.canTest || testing || session.isSubmitting)
+            .disabled(!canTest || testing || session.isSubmitting)
             .accessibilityIdentifier("setup.test")
-            if case .failed(let failure) = tester.state {
-                Text(verbatim: localizer.text(.modelFailed(reason: localizer.text(failure.reason))))
+            if let testFailure {
+                Text(verbatim: localizer.text(.modelFailed(reason: testFailure)))
                     .font(.footnote).foregroundStyle(palette.bad)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)
@@ -213,7 +232,7 @@ extension MikaModelSettingsDetailView {
             .buttonStyle(.bordered)
             .disabled(!form.canSaveUntested || testing || session.isSubmitting)
             .accessibilityIdentifier("settings.save")
-            Text(verbatim: localizer.text(.modelTestNote))
+            Text(verbatim: localizer.text(testNote))
                 .font(.footnote).foregroundStyle(palette.hint)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16)
@@ -224,8 +243,12 @@ extension MikaModelSettingsDetailView {
     private func startTest() {
         field = nil
         declinedName = nil
+        #if WOOWTECHBOT
+        startProbe()
+        #else
         guard let configuration = form.testConfiguration else { return }
         tester.start(client: session.connectionTestClient, configuration: configuration, apiKey: form.trimmedKey)
+        #endif
     }
 
     func testPassed() { requestSave(.tested) }
@@ -234,8 +257,9 @@ extension MikaModelSettingsDetailView {
     /// (App Review 5.1.2(i)); declining saves nothing.
     func requestSave(_ kind: SaveKind) {
         declinedName = nil
+        setupNote = nil; probeFirst = nil
         let snapshot = form
-        guard let draft = snapshot.draft(tested: kind == .tested) else { return }
+        guard let draft = kind.probe.map({ snapshot.draft(probe: $0) }) ?? snapshot.draft(tested: kind == .tested) else { return }
         guard session.providerDocument.consentRequirement(forAdding: draft) != nil else {
             save(snapshot, kind: kind, consented: false)
             return
@@ -250,21 +274,22 @@ extension MikaModelSettingsDetailView {
         let saved = session.addProvider(
             name: snapshot.providerName, baseURL: snapshot.address?.absoluteString ?? snapshot.baseURL,
             sessionHeader: snapshot.sessionHeader, keyRequired: snapshot.keyRequired, key: snapshot.trimmedKey,
-            model: snapshot.trimmedModel.isEmpty ? nil : snapshot.trimmedModel, tested: kind == .tested, consented: consented,
-            kind: snapshot.providerKind)
+            model: kind.probe == nil && !snapshot.trimmedModel.isEmpty ? snapshot.trimmedModel : nil, tested: kind != .untested,
+            consented: consented, kind: snapshot.providerKind, probe: kind.probe)
         tester.reset()
         declinedName = nil
         // Android: a saved provider clears and folds the form, and its models are listed.
         if saved {
             form = ModelProviderFormInput(); formOpen = false; showsKey = false; field = nil
             signIn.ensureListed(session: session)
+            if let probe = kind.probe { setupSaved(probe, example: snapshot.modelExample) }
         }
     }
 
     private func closeForm() {
-        tester.reset()
+        tester.reset(); setupTester.reset()
         form = ModelProviderFormInput()
-        formOpen = false; showsKey = false; field = nil; declinedName = nil
+        formOpen = false; showsKey = false; field = nil; declinedName = nil; setupBlock = nil
     }
 
     // MARK: Account sign-ins

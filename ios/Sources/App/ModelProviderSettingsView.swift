@@ -74,6 +74,13 @@ struct MikaModelSettingsDetailView: View {
     @State var confirmsUntested = false
     @State var consent: ModelConsentRequest?
     @State var declinedName: String?
+    // "測試並儲存"'s probe (ModelAddProviderProbe.swift): the run, why it saved nothing, the note after a
+    // save, the form change it made itself, and the provider whose main model is tried before it is used.
+    @StateObject var setupTester = ModelSetupTester()
+    @State var setupBlock: ModelSetupBlock?
+    @State var setupNote: ModelSetupNoteState?
+    @State var probeForm: ModelProviderFormInput?
+    @State var probeFirst: UUID?
     @State private var pageVisible = false
     @State private var deviceRecognition = VoiceSettingsView.deviceRecognitionAvailable()
     @FocusState var field: Field?
@@ -81,7 +88,7 @@ struct MikaModelSettingsDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     enum Field: Hashable { case baseURL, name, key, model }
-    enum SaveKind { case tested, untested }
+    enum SaveKind: Equatable { case tested, untested, probed(ModelSetupSave) }
     var palette: MikaSettingsPalette { MikaSettingsPalette(scheme: colorScheme) }
     var localizer: AppLocalizer { AppLocalizer(language: languages.resolved) }
     var providers: [ModelProvider] { session.providerDocument.providers }
@@ -134,14 +141,14 @@ struct MikaModelSettingsDetailView: View {
         .onChange(of: session.providerDocument) { _, _ in signIn.reload(session) }
         .onDisappear {
             pageVisible = false
-            tester.reset(); form.key = ""; showsKey = false
-            declinedName = nil; session.clearProviderNotice()
+            tester.reset(); setupTester.reset(); form.key = ""; showsKey = false
+            declinedName = nil; setupNote = nil; session.clearProviderNotice()
         }
         // Android edit(): any change to the form drops a running test and its result.
-        .onChange(of: form) { _, _ in tester.reset(); declinedName = nil }
+        .onChange(of: form) { old, new in tester.reset(); declinedName = nil; formEdited(from: old, to: new) }
         .onChange(of: tester.state) { _, state in if state == .passed { testPassed() } }
-        .onChange(of: session.isSubmitting) { _, submitting in if submitting { tester.reset() } }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { tester.reset() } }
+        .onChange(of: session.isSubmitting) { _, submitting in if submitting { tester.reset(); setupTester.reset() } }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { tester.reset(); setupTester.reset() } }
         .alert(localizer.text(.modelSaveUntestedTitle), isPresented: $confirmsUntested) {
             // The consent sheet comes after the alert has gone.
             Button(localizer.text(.modelSaveUntestedConfirm)) { DispatchQueue.main.async { requestSave(.untested) } }
@@ -254,7 +261,7 @@ struct MikaModelSettingsDetailView: View {
                 .accessibilityIdentifier("models.role.main")
         } else {
             NavigationLink {
-                ModelMainPickerView(session: session, languages: languages, addProvider: { formOpen = true })
+                ModelMainPickerView(session: session, languages: languages, probeFirst: probeFirst, addProvider: { formOpen = true })
             } label: { card }
                 .buttonStyle(.plain)
                 .disabled(session.isSubmitting)
@@ -422,7 +429,7 @@ struct MikaModelSettingsDetailView: View {
         // model is chosen; the picker tests the chosen model first.
         if session.pickMainProvider != nil && session.providerDocument.roles.main == nil {
             NavigationLink {
-                ModelMainPickerView(session: session, languages: languages, addProvider: { formOpen = true })
+                ModelMainPickerView(session: session, languages: languages, probeFirst: probeFirst, addProvider: { formOpen = true })
             } label: {
                 Text(verbatim: localizer.text(.modelPickMain)).font(.footnote.weight(.medium))
             }
@@ -440,6 +447,7 @@ struct MikaModelSettingsDetailView: View {
 
     private var displayedNotice: String? {
         if let declinedName { return localizer.text(.modelNotSavedDeclined(name: declinedName)) }
+        if let setupNoteText { return setupNoteText }
         if let notice = session.providerNotice { return localizer.text(notice) }
         return session.settingsNotice.map(localizer.modelSettingsDisplayMessage)
     }
@@ -457,11 +465,17 @@ struct ModelMainPickerView: View {
     @ObservedObject var languages: AppLanguageStore
     /// nil picks the main model.
     var role: ModelSideRole? = nil
+    /// Android pickToProbe: the provider just saved with no model passing
+    /// "測試並儲存"; its model is tried before it becomes the main one.
+    var probeFirst: UUID? = nil
     let addProvider: () -> Void
     @StateObject private var tester = ModelConnectionTester()
+    @StateObject private var setupTester = ModelSetupTester()
     @ObservedObject private var signIn = ModelAccountSignIn.shared
     @State private var manual: [UUID: String] = [:]
     @State private var trial: ModelRef?
+    /// The probe's answer for the trial model when it can't be used.
+    @State private var trialProblem: ModelProbeOutcome?
     @State private var consent: ModelConsentRequest?
     @State private var filter = ""
     @Environment(\.colorScheme) private var colorScheme
@@ -546,9 +560,9 @@ struct ModelMainPickerView: View {
         // Android ensureListed: a provider not listed yet is listed now.
         .onAppear { signIn.ensureListed(session: session) }
         .onChange(of: tester.state) { _, state in if state == .passed { trialPassed() } }
-        .onChange(of: manual) { _, _ in tester.reset() }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { tester.reset() } }
-        .onDisappear { tester.reset() }
+        .onChange(of: manual) { _, _ in tester.reset(); setupTester.reset(); trialProblem = nil }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { tester.reset(); setupTester.reset() } }
+        .onDisappear { tester.reset(); setupTester.reset() }
         .sheet(item: $consent) { request in
             ModelConsentSheet(prompt: request.prompt, localizer: localizer,
                               agree: { consent = nil; request.agree() },
@@ -591,8 +605,9 @@ struct ModelMainPickerView: View {
                         let ref = ModelRef(providerID: provider.id, model: model)
                         ModelPickRow(model: model, tags: document.capabilityTags(of: ref, localizer, forVision: role == .vision),
                                      selected: isSelected(ref)) {
-                            // Android probeBeforePick: a provider saved without a test is tried first.
-                            if provider.savedUntested { tryManual(provider, model: model) }
+                            // Android probeBeforePick: a provider saved without a test is tried first, and
+                            // so is the main model of one where no model passed "測試並儲存".
+                            if provider.savedUntested || probesFirst(provider) { tryManual(provider, model: model) }
                             else { choose(ref, typed: false, verified: false) }
                         }
                         .disabled(session.isSubmitting)
@@ -602,10 +617,10 @@ struct ModelMainPickerView: View {
                     manualRow(provider)
                 }
             }
-            if trial?.providerID == provider.id, case .failed(let failure) = tester.state {
-                footnote(localizer.text(.modelFailed(reason: localizer.text(failure.reason))), color: palette.bad)
+            if trial?.providerID == provider.id, let failure = trialFailure {
+                footnote(localizer.text(.modelFailed(reason: failure)), color: palette.bad)
                     .accessibilityIdentifier("picker.failed." + provider.name)
-            } else if trial?.providerID == provider.id, tester.state == .testing {
+            } else if trial?.providerID == provider.id, trialRunning {
                 footnote(localizer.text(.modelTesting), color: palette.hint)
                     .accessibilityIdentifier("picker.testing." + provider.name)
             } else if signIn.listing[provider.id] == .running {
@@ -625,7 +640,7 @@ struct ModelMainPickerView: View {
     /// Android ManualModel: a name from the provider's docs; 使用 makes one
     /// test call first and chooses it only if the call works.
     private func manualRow(_ provider: ModelProvider) -> some View {
-        let running = trial?.providerID == provider.id && tester.state == .testing
+        let running = trial?.providerID == provider.id && trialRunning
         let name = (manual[provider.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         // Android ManualModel: 模型名, an unframed field with an example, and 使用 on the right.
         return VStack(alignment: .leading, spacing: 4) {
@@ -656,11 +671,65 @@ struct ModelMainPickerView: View {
     private func tryManual(_ provider: ModelProvider, model: String) {
         guard !model.isEmpty else { return }
         trial = ModelRef(providerID: provider.id, model: model)
+        #if WOOWTECHBOT
+        probeTrial(provider, model: model)
+        #else
         do {
             let key = try session.providerKey(id: provider.id)
             tester.start(client: session.connectionTestClient, configuration: provider.testConfiguration(model: model), apiKey: key)
         } catch { tester.credentialsUnavailable() }
+        #endif
     }
+
+    /// Android probeBeforePick with pickToProbe: the main model only, while none is chosen.
+    private func probesFirst(_ provider: ModelProvider) -> Bool {
+        role == nil && provider.id == probeFirst && document.roles.main == nil
+    }
+
+    /// Why the trial model can't be used: the probe's words on the Bot app, the connection test's otherwise.
+    private var trialFailure: String? {
+        #if WOOWTECHBOT
+        guard let trial, let trialProblem else { return nil }
+        switch trialProblem {
+        case .failed(let failure):
+            let example = document.provider(id: trial.providerID).map { ModelNameExample.of($0.baseURL) } ?? .modelExampleCompat
+            return localizer.probeFailure(trial.model, failure, example: example)
+        case .noToolCall: return localizer.text(.modelProbeNoToolsPick(model: trial.model))
+        case .passed: return nil
+        }
+        #else
+        guard case .failed(let failure) = tester.state else { return nil }
+        return localizer.text(failure.reason)
+        #endif
+    }
+
+    private var trialRunning: Bool {
+        #if WOOWTECHBOT
+        return setupTester.running
+        #else
+        return tester.state == .testing
+        #endif
+    }
+
+    #if WOOWTECHBOT
+    /// Android pickManual: one probe call first, and a main model must call the
+    /// tool; a model the list lacks is remembered as typed.
+    private func probeTrial(_ provider: ModelProvider, model: String) {
+        trialProblem = nil
+        let key: String
+        do { key = try session.providerKey(id: provider.id) } catch {
+            trialProblem = .failed(.credentials)
+            return
+        }
+        setupTester.probe(provider.testConfiguration(model: model), apiKey: key,
+                          client: ModelSetupTester.client(session.connectionTestClient, uiTest: session.isUITestMode)) { outcome in
+            if case .failed = outcome { trialProblem = outcome; return }
+            if outcome == .noToolCall && role == nil { trialProblem = outcome; return }
+            let listed = provider.models?.contains { $0.id == model } == true
+            choose(ModelRef(providerID: provider.id, model: model), typed: !listed, verified: true)
+        }
+    }
+    #endif
 
     private func trialPassed() {
         guard let trial else { return }
@@ -1051,7 +1120,12 @@ struct ModelProviderDetailView: View {
                      color: palette.warn)
                     .accessibilityIdentifier("provider.unverified")
             }
+            #if WOOWTECHBOT
+            // The probe, as 測試並儲存 (Android retest).
+            if !unverified.isEmpty { ModelProbeRetestSection(session: session, provider: provider, models: unverified, localizer: localizer) }
+            #else
             if !unverified.isEmpty { retestSection(provider, models: unverified) }
+            #endif
             // A provider saved without a test never listed: that is not "no list".
             if provider.models?.isEmpty == true && !provider.savedUntested {
                 note(localizer.text(.modelsNoListNote), color: palette.hint).accessibilityIdentifier("provider.noList")
