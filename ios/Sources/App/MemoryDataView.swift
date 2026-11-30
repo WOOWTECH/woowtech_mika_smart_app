@@ -1110,7 +1110,10 @@ private struct MemoryEditDialog: View {
             // q7: no 清空, but 完成 stays (an iPhone keyboard has no key to put it away).
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button(copy.text(.doneTyping)) { focused = nil }.accessibilityIdentifier("memory.editor.done")
+                Button { focused = nil } label: {
+                    Text(copy.text(.doneTyping)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("memory.editor.done")
             }
         }
     }
@@ -1199,7 +1202,10 @@ private struct SkillEditDialog: View {
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button(copy.text(.doneTyping)) { focused = false }.accessibilityIdentifier("skills.editor.done")
+                Button { focused = false } label: {
+                    Text(copy.text(.doneTyping)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("skills.editor.done")
             }
         }
     }

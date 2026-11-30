@@ -62,11 +62,11 @@ final class ProviderSpeechUITests: XCTestCase {
         waitValue(chatDraftControl(in: app), "語音測試")
 
         // After a restart the choice records at once, without another trial or consent.
-        clearDraft()
         app.terminate()
         app.launchArguments.removeAll { $0 == "-UITestResetStorage" }
         app.launch()
         enterChat(in: app)
+        tapNewConversation(in: app)
         holdToTalk()
         waitValue(chatDraftControl(in: app), "語音測試")
     }
@@ -82,11 +82,11 @@ final class ProviderSpeechUITests: XCTestCase {
         holdToTalk()
         waitValue(chatDraftControl(in: app), "語音測試")
 
-        clearDraft()
         app.terminate()
         app.launchArguments.removeAll { $0 == "-UITestResetStorage" }
         app.launch()
         enterChat(in: app)
+        tapNewConversation(in: app)
         holdToTalk()
         waitValue(chatDraftControl(in: app), "語音測試")
     }
@@ -161,14 +161,6 @@ final class ProviderSpeechUITests: XCTestCase {
         let mic = app.buttons["chat.voice"].firstMatch
         XCTAssertTrue(mic.waitForExistence(timeout: 15) && mic.isHittable && mic.isEnabled)
         mic.press(forDuration: 1.2)
-    }
-
-    private func clearDraft() {
-        let field = chatDraftControl(in: app)
-        XCTAssertTrue(field.waitForExistence(timeout: 10) && field.isHittable)
-        field.tap()
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12))
-        tap("chat.dismissKeyboard")
     }
 
     private func tap(_ identifier: String) {

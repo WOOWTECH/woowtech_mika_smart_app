@@ -815,8 +815,8 @@ private actor ArchiveModel: ChatModelClient {
                     && branch.branchOrigin?.parentID == source.id && branch.branchOrigin?.parentTurn == 0
                     && branch.customTitle == "Original · 分支" && branch.pinnedAt == nil,
                     "branch persists provenance and title without changing the source")
-        try a.check(try encodedArchiveVersion(e.archive.state) == 5 && e.reopen().state == e.archive.state,
-                    "encrypted v5 provenance survives actual reload")
+        try a.check(try encodedArchiveVersion(e.archive.state) == 7 && e.reopen().state == e.archive.state,
+                    "encrypted v7 provenance survives actual reload")
         try await send(session, "Continue branch")
         let continued = e.archive.state.conversations.first { $0.id == branchID }!
         try a.check(continued.turns.count == 2 && continued.branchOrigin == branch.branchOrigin
@@ -992,14 +992,15 @@ private actor ArchiveModel: ChatModelClient {
         waiting.draft = "Retry after cancellation"
         let externalStore = e.reopen()
         try externalStore.rename(id: latest.id, expectedTitle: nil, to: "Changed after quote selection")
+        e.archive.reload()
+        try a.check(waiting.canSend && waiting.pendingQuote != nil,
+                    "renaming display metadata does not invalidate an unchanged quote")
+        try a.check(externalStore.delete(id: latest.id), "remove the quoted source in another store")
         let beforeStale = externalStore.state
         waiting.send()
         try a.check(waiting.capturedArchiveRequest == nil && !waiting.canSend && waiting.pendingQuote != nil
                     && waiting.draft == "Retry after cancellation" && waiting.chatError != nil
-                    && e.archive.state == beforeStale, "changed quote source is rejected again at send, with draft retained")
-        let renamed = e.archive.state.conversations[0]
-        try a.check(waiting.selectQuote(messageID: renamed.turns[0].userID, expectedContent: renamed.turns[0].userText, in: renamed.id)
-                    && waiting.canSend, "reselecting the current source restores send eligibility")
+                    && e.archive.state == beforeStale, "deleted quote source is rejected at send, with draft retained")
         return a.count
     }
 

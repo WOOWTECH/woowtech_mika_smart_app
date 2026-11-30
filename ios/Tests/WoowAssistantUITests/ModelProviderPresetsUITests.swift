@@ -5,7 +5,7 @@ import XCTest
 /// local port, and the provider page naming the interface it was saved with. Launches in zh-Hant with
 /// the UI-test fixtures; nothing reaches a network (saving without a test sends nothing).
 final class ModelProviderPresetsUITests: XCTestCase {
-    private let namespace = "presets-" + UUID().uuidString.lowercased()
+    private let namespace = UUID().uuidString
 
     override func setUp() {
         continueAfterFailure = false
@@ -82,12 +82,7 @@ final class ModelProviderPresetsUITests: XCTestCase {
 
     /// The woowtechbot app's way in: the history's gear, 設定, then 模型 (no provider yet, so its add form is open).
     private func openModelPage(in app: XCUIApplication) {
-        let gear = app.buttons["bot.history.settings"]
-        XCTAssertTrue(gear.waitForExistence(timeout: 30))
-        gear.tap()
-        let settings = app.buttons["bot.popover.settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 10))
-        settings.tap()
+        navigateMikaSection("settings", in: app)
         let models = app.buttons["settings.modelJump"]
         XCTAssertTrue(models.waitForExistence(timeout: 10))
         models.tap()
