@@ -167,7 +167,7 @@ final class ModelUsageLedgerTests: XCTestCase {
     /// The real transport: a metered request through HTTPChatModelClient lands under the configuration's source.
     func testAMeteredRequestReachesTheLedgerWithItsSource() async throws {
         let ledger = makeLedger()
-        let body = #"{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":12,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":4}}}"#
+        let body = #"{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":4}}}"#
         let base = ModelProtocolFixture.register(.init(chunks: [Data(body.utf8)]))
         defer { ModelProtocolFixture.remove(base) }
         let client = HTTPChatModelClient(session: ModelProtocolFixture.session(), usageSink: ledger)
