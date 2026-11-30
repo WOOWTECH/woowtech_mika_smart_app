@@ -10,14 +10,24 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.wangzan101.mika.BuildConfig
@@ -25,6 +35,12 @@ import com.wangzan101.mika.R
 import com.wangzan101.mika.i18n.AppLanguage
 import com.wangzan101.mika.ui.BotUiPillButton
 import com.wangzan101.mika.ui.BotUiTextField
+import com.wangzan101.mika.ui.BotUiBubblePalette
+import com.wangzan101.mika.ui.BotUiType
+import com.wangzan101.mika.ui.CornerGradient
+import com.wangzan101.mika.ui.MarkdownText
+import com.wangzan101.mika.ui.hugAtMost
+import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.appearanceDark
 import kotlinx.coroutines.Dispatchers
@@ -56,10 +72,10 @@ class BotNativeActivity : ComponentActivity() {
         var busy by remember { mutableStateOf(false) }
         var scanning by remember { mutableStateOf(false) }
         val c = MikaTheme.colors
-        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(stringResource(R.string.bot_native_title), color = c.ink)
-            if (selected == null) {
+        if (selected == null) {
+            Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(stringResource(R.string.bot_native_title), color = c.ink)
                 entries.forEach { entry ->
                     Text(entry.origin, Modifier.fillMaxWidth().clickable { selected = entry }.padding(12.dp), color = c.ink)
                 }
@@ -81,11 +97,9 @@ class BotNativeActivity : ComponentActivity() {
                     invite = runCatching { BotPairingInvite.manual(address, code) }.getOrNull()
                     error = if (invite == null) R.string.bot_native_invalid else null
                 })
-            } else {
-                NativeChat(selected!!, onBack = { selected = null })
+                error?.let { Text(stringResource(it), color = c.bad) }
             }
-            error?.let { Text(stringResource(it), color = c.bad) }
-        }
+        } else NativeChat(selected!!, onBack = { selected = null })
         invite?.let { current ->
             AlertDialog(
                 onDismissRequest = { if (!busy) invite = null },
@@ -160,35 +174,57 @@ class BotNativeActivity : ComponentActivity() {
             onDispose { stopped = true; call?.cancel(); handler.removeCallbacks(update); handler.removeCallbacks(reconnect) }
         }
         val c = MikaTheme.colors
-        TextButton(onClick = onBack) { Text(stringResource(R.string.bot_native_back)) }
-        Text(connection.origin, color = c.ink2)
-        if (error) {
-            Text(stringResource(R.string.bot_native_failed), color = c.bad)
-            TextButton(onClick = { refresh++ }) { Text(stringResource(R.string.bot_services_retry)) }
-        }
-        bots.forEach { value ->
-            val bot = value as? JsonObject ?: return@forEach
-            val id = bot["id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-            val name = bot["name"]?.jsonPrimitive?.contentOrNull ?: id
-            Text(name, Modifier.fillMaxWidth().clickable { currentBot = id }.padding(12.dp), color = c.ink)
-        }
         val bot = bots.mapNotNull { it as? JsonObject }.firstOrNull { it["id"]?.jsonPrimitive?.contentOrNull == currentBot }
-        if (bot != null) {
-            val messages = (bot["messages"] as? JsonArray).orEmpty()
-            messages.forEach { value ->
-                val obj = value as? JsonObject ?: return@forEach
-                val text = obj["text"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-                Text(text, Modifier.fillMaxWidth().padding(vertical = 6.dp), color = c.ink)
+        Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(c.surface).border(1.dp, c.hair, CircleShape)
+                    .clickable { if (bot == null) onBack() else currentBot = null }, contentAlignment = Alignment.Center) {
+                    Icon(MikaIcons.Back, stringResource(R.string.bot_native_back), Modifier.size(20.dp), tint = c.ink)
+                }
+                Text(bot?.get("name")?.jsonPrimitive?.contentOrNull ?: connection.origin,
+                    Modifier.clip(CircleShape).background(c.surface).padding(horizontal = 14.dp, vertical = 6.dp),
+                    style = BotUiType.Title15, color = c.ink, maxLines = 1)
             }
-            val thread = bot["threadId"]?.jsonPrimitive?.contentOrNull
-            val storedItems = messages.mapNotNull { (it as? JsonObject)?.get("itemId") as? JsonPrimitive }.mapNotNull { it.contentOrNull }.toSet()
-            live.filter { it.thread == thread && it.item !in storedItems }.forEach {
-                Text(it.text, Modifier.fillMaxWidth().padding(vertical = 6.dp), color = c.ink)
+            if (error) {
+                Text(stringResource(R.string.bot_native_failed), Modifier.padding(horizontal = 20.dp), color = c.bad)
+                TextButton(onClick = { refresh++ }) { Text(stringResource(R.string.bot_services_retry)) }
             }
-            BotUiTextField(stringResource(R.string.bot_native_message), message, { message = it.take(10000) })
-            BotUiPillButton(stringResource(R.string.bot_native_send), enabled = !busy && message.isNotBlank(), onClick = {
-                val id = bot["id"]?.jsonPrimitive?.contentOrNull
+            if (bot == null) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    bots.forEach { value ->
+                        val item = value as? JsonObject ?: return@forEach
+                        val id = item["id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                        val name = item["name"]?.jsonPrimitive?.contentOrNull ?: id
+                        Text(name, Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface)
+                            .clickable { currentBot = id }.padding(16.dp), style = BotUiType.Title15, color = c.ink)
+                    }
+                }
+            } else {
+                val messages = (bot["messages"] as? JsonArray).orEmpty()
                 val thread = bot["threadId"]?.jsonPrimitive?.contentOrNull
+                val storedItems = messages.mapNotNull { (it as? JsonObject)?.get("itemId") as? JsonPrimitive }.mapNotNull { it.contentOrNull }.toSet()
+                val scroll = rememberScrollState()
+                LaunchedEffect(currentBot) {
+                    var previousMax = 0
+                    snapshotFlow { scroll.maxValue }.collect { maximum ->
+                        if (previousMax == 0 || scroll.value >= previousMax - 10) scroll.scrollTo(maximum)
+                        previousMax = maximum
+                    }
+                }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    messages.forEach { value ->
+                        val obj = value as? JsonObject ?: return@forEach
+                        val text = obj["text"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                        NativeMessage(text, obj["role"]?.jsonPrimitive?.contentOrNull == "user")
+                    }
+                    live.filter { it.thread == thread && it.item !in storedItems }.forEach { NativeMessage(it.text, false, streaming = true) }
+                    Spacer(Modifier.height(8.dp))
+                }
+                val send: () -> Unit = {
+                val id = bot["id"]?.jsonPrimitive?.contentOrNull
                 if (id != null && thread != null) {
                     val sent = message
                     busy = true
@@ -198,7 +234,38 @@ class BotNativeActivity : ComponentActivity() {
                         result.onSuccess { if (message == sent) message = ""; refresh++ }.onFailure { error = true }
                     }
                 } else error = true
-            })
+                }
+                Row(Modifier.fillMaxWidth().background(c.bg).imePadding().padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BasicTextField(message, { message = it.take(10000) }, Modifier.weight(1f).clip(CircleShape).background(c.surface)
+                        .padding(horizontal = 16.dp, vertical = 12.dp), textStyle = BotUiType.Message.copy(color = c.ink),
+                        cursorBrush = SolidColor(c.accent), decorationBox = { inner ->
+                            Box { if (message.isEmpty()) Text(stringResource(R.string.bot_native_message), color = c.ink3, style = BotUiType.Message); inner() }
+                        })
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(if (!busy && message.isNotBlank()) c.accent else c.surface)
+                        .clickable(enabled = !busy && message.isNotBlank(), onClick = send), contentAlignment = Alignment.Center) {
+                        Icon(MikaIcons.Up, stringResource(R.string.bot_native_send), Modifier.size(20.dp), tint = c.ink)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable private fun NativeMessage(text: String, fromUser: Boolean, streaming: Boolean = false) {
+        val c = MikaTheme.colors
+        val shape = RoundedCornerShape(22.dp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (fromUser) Arrangement.End else Arrangement.Start) {
+            if (fromUser) {
+                val bubble = BotUiBubblePalette[1]
+                Box(Modifier.hugAtMost().background(CornerGradient(Color(bubble.background), Color(bubble.deep)), shape)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text(text, style = BotUiType.Message, color = Color(bubble.ink))
+                }
+            } else {
+                Box(Modifier.hugAtMost().background(c.surface, shape).padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    MarkdownText(text, BotUiType.Message.copy(color = c.ink), streaming = streaming)
+                }
+            }
         }
     }
 
