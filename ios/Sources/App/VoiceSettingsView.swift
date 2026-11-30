@@ -81,7 +81,7 @@ struct VoiceSettingsView: View {
                         .accessibilityIdentifier("settings.voice.saveFailed")
                 }
                 NavigationLink { AudioSpeechCreationView() } label: {
-                    Label("中文朗讀 / Chinese speech", systemImage: "waveform")
+                    Label(localizer.text(.audioSpeechTitle), systemImage: "waveform")
                 }
                 .padding(.vertical, 16)
                 .accessibilityIdentifier("settings.voice.chineseSpeech")

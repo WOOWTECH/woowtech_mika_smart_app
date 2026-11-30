@@ -10,7 +10,12 @@ private final class AudioSpeechCreation: ObservableObject {
     @Published var language = "zh-TW"
     @Published private(set) var working = false
     @Published private(set) var result: URL?
-    @Published private(set) var error: String?
+    @Published private(set) var error: AppText?
+    private static let files = AudioSpeechTemporaryFiles(
+        directory: FileManager.default.temporaryDirectory.appendingPathComponent("AudioSpeech", isDirectory: true),
+        legacyDirectory: FileManager.default.temporaryDirectory)
+    private var pendingURL: URL?
+    private var shareURL: URL?
     private var synthesizer: AVSpeechSynthesizer?
     private var writer: AudioSpeechFileWriter?
     private var player: AVAudioPlayer?
@@ -22,23 +27,29 @@ private final class AudioSpeechCreation: ObservableObject {
         guard !working else { return }
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty, content.count <= Self.limit, content.utf8.count <= 4_000 else {
-            error = "請輸入 1–300 個字。 / Enter 1–300 characters."
+            error = .audioSpeechInvalidText
             return
         }
         guard let voice = AVSpeechSynthesisVoice(language: language) else {
-            error = "此裝置沒有可用的所選中文語音。 / The selected Chinese voice is unavailable."
+            error = .audioSpeechVoiceUnavailable
             return
         }
         player?.stop()
-        result = nil
+        if let old = result {
+            result = nil
+            guard Self.files.retire(old) else { error = .audioSpeechCleanupFailed; return }
+        }
+        let url: URL
+        do { url = try Self.files.reserve() }
+        catch { self.error = .audioSpeechStorageUnavailable; return }
         error = nil
         working = true
         let id = UUID(); operation = id
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("speech-\(id.uuidString).caf")
+        pendingURL = url
         let sink = AudioSpeechFileWriter(url: url) { [weak self] outcome in
             DispatchQueue.main.async {
                 if let self { self.finished(outcome, id: id) }
-                else if case .success(let url) = outcome { try? FileManager.default.removeItem(at: url) }
+                else { Self.files.retire(url) }
             }
         }
         writer = sink
@@ -50,34 +61,57 @@ private final class AudioSpeechCreation: ObservableObject {
         timeout = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 120_000_000_000)
             guard !Task.isCancelled, let self, self.operation == id, self.working else { return }
-            self.stop(message: "語音產生逾時，請縮短文字再試。 / Speech generation timed out; try shorter text.")
+            self.stop(message: .audioSpeechTimedOut)
         }
     }
 
     private func finished(_ outcome: Result<URL, Error>, id: UUID) {
         guard operation == id, working else {
-            if case .success(let url) = outcome { try? FileManager.default.removeItem(at: url) }
+            if case .success(let url) = outcome { Self.files.retire(url) }
             return
         }
         timeout?.cancel(); timeout = nil
-        writer = nil; working = false
+        let urlForFailure = pendingURL
+        writer = nil; pendingURL = nil; working = false
         switch outcome {
         case .success(let url): result = url
         case .failure:
             synthesizer?.stopSpeaking(at: .immediate)
-            error = "無法產生語音，請縮短文字或換個語音再試。 / Could not generate speech; try shorter text or another voice."
+            if let urlForFailure { Self.files.retire(urlForFailure) }
+            error = .audioSpeechFailed
         }
         synthesizer = nil
     }
 
-    func stop(message: String? = nil) {
+    func stop(message: AppText? = nil) {
         operation = UUID()
         timeout?.cancel(); timeout = nil
         synthesizer?.stopSpeaking(at: .immediate)
         writer?.cancel(); writer = nil; synthesizer = nil
+        if let pendingURL { Self.files.retire(pendingURL); self.pendingURL = nil }
         player?.stop(); player = nil
         working = false
         error = message
+    }
+
+    func cleanExpired() { Self.files.clean() }
+
+    func close() {
+        stop()
+        if let result { Self.files.retire(result); self.result = nil }
+    }
+
+    func beginShare() -> URL? {
+        guard let result, shareURL == nil else { return nil }
+        Self.files.beginShare(result)
+        shareURL = result
+        return result
+    }
+
+    func endShare() {
+        guard let shareURL else { return }
+        Self.files.endShare(shareURL)
+        self.shareURL = nil
     }
 
     func play() {
@@ -86,7 +120,7 @@ private final class AudioSpeechCreation: ObservableObject {
             player = try AVAudioPlayer(contentsOf: result)
             guard player?.play() == true else { throw CocoaError(.fileReadUnknown) }
         } catch {
-            self.error = "無法播放此檔案。 / Could not play the file."
+            self.error = .audioSpeechPlaybackFailed
         }
     }
 }
@@ -94,44 +128,56 @@ private final class AudioSpeechCreation: ObservableObject {
 struct AudioSpeechCreationView: View {
     @StateObject private var speech = AudioSpeechCreation()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appLocalizer) private var localizer
+    @State private var share: SpeechShareTarget?
+    private struct SpeechShareTarget: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
     var body: some View {
         Form {
             Section {
-                Text("使用裝置的中文系統語音產生朗讀檔案；這不是歌唱。音色依裝置提供。 / Create spoken audio using an available Chinese system voice, not singing.")
+                Text(verbatim: localizer.text(.audioSpeechHint))
                     .font(.footnote)
-                Picker("語音 / Voice", selection: $speech.language) {
-                    Text("中文（台灣）").tag("zh-TW")
-                    Text("中文（中國大陸）").tag("zh-CN")
-                    Text("粵語（香港）").tag("zh-HK")
+                Picker(localizer.text(.audioSpeechVoice), selection: $speech.language) {
+                    Text(verbatim: localizer.text(.audioSpeechTaiwan)).tag("zh-TW")
+                    Text(verbatim: localizer.text(.audioSpeechMainland)).tag("zh-CN")
+                    Text(verbatim: localizer.text(.audioSpeechCantonese)).tag("zh-HK")
                 }.disabled(speech.working)
                 TextEditor(text: $speech.text)
                     .frame(minHeight: 130)
-                    .accessibilityLabel("朗讀文字 / Text to speak")
+                    .accessibilityLabel(localizer.text(.audioSpeechText))
                     .disabled(speech.working)
                 Text("\(speech.text.count) / 300")
                     .font(.caption).foregroundStyle(speech.text.count > 300 ? .red : .secondary)
                 if speech.working {
-                    ProgressView("正在產生語音… / Generating speech…")
-                    Button("取消 / Cancel") { speech.stop() }
+                    ProgressView(localizer.text(.audioSpeechGenerating))
+                    Button(localizer.text(.audioSpeechCancel)) { speech.stop() }
                 } else {
-                    Button("產生朗讀 / Generate speech") { speech.render() }
+                    Button(localizer.text(.audioSpeechGenerate)) { speech.render() }
                         .disabled(speech.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || speech.text.count > 300)
                 }
-                if let error = speech.error { Text(error).foregroundStyle(.red) }
+                if let error = speech.error { Text(verbatim: localizer.text(error)).foregroundStyle(.red) }
             }
-            if let url = speech.result {
+            if speech.result != nil {
                 Section {
-                    Button("播放 / Play") { speech.play() }
-                    Button("停止播放 / Stop playback") { speech.stop() }
-                    ShareLink(item: url) { Label("儲存或分享 / Save or share", systemImage: "square.and.arrow.up") }
-                    Text("CAF 音訊為暫存檔；請使用分享選單儲存。 / This CAF file is temporary; save it using the share menu.")
+                    Button(localizer.text(.audioSpeechPlay)) { speech.play() }
+                    Button(localizer.text(.audioSpeechStop)) { speech.stop() }
+                    Button {
+                        if let url = speech.beginShare() { share = SpeechShareTarget(url: url) }
+                    } label: { Label(localizer.text(.audioSpeechShare), systemImage: "square.and.arrow.up") }
+                    Text(verbatim: localizer.text(.audioSpeechTemporary))
                         .font(.footnote)
                 }
             }
         }
-        .navigationTitle("中文朗讀 / Chinese speech")
+        .navigationTitle(localizer.text(.audioSpeechTitle))
         .navigationBarTitleDisplayMode(.inline)
-        .onDisappear { speech.stop() }
+        .sheet(item: $share, onDismiss: { speech.endShare() }) { target in
+            DocumentSharePicker(url: target.url) { _, _ in share = nil }
+        }
+        .onAppear { speech.cleanExpired() }
+        .onDisappear { speech.close() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { speech.stop() } }
     }
 }

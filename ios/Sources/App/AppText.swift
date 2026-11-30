@@ -1371,6 +1371,27 @@ enum AppText: Equatable {
     case voiceConsentLead(provider: String, host: String)
     case voiceConsentItemRecording
     case voiceConsentDecline
+    case audioSpeechTitle
+    case audioSpeechHint
+    case audioSpeechVoice
+    case audioSpeechTaiwan
+    case audioSpeechMainland
+    case audioSpeechCantonese
+    case audioSpeechText
+    case audioSpeechGenerating
+    case audioSpeechCancel
+    case audioSpeechGenerate
+    case audioSpeechPlay
+    case audioSpeechStop
+    case audioSpeechShare
+    case audioSpeechTemporary
+    case audioSpeechInvalidText
+    case audioSpeechVoiceUnavailable
+    case audioSpeechCleanupFailed
+    case audioSpeechStorageUnavailable
+    case audioSpeechTimedOut
+    case audioSpeechFailed
+    case audioSpeechPlaybackFailed
 
     var key: String {
         switch self {
@@ -2742,6 +2763,27 @@ enum AppText: Equatable {
         case .voiceConsentLead: return "voice.consent.lead"
         case .voiceConsentItemRecording: return "voice.consent.item.recording"
         case .voiceConsentDecline: return "voice.consent.decline"
+        case .audioSpeechTitle: return "audio.speech.title"
+        case .audioSpeechHint: return "audio.speech.hint"
+        case .audioSpeechVoice: return "audio.speech.voice"
+        case .audioSpeechTaiwan: return "audio.speech.taiwan"
+        case .audioSpeechMainland: return "audio.speech.mainland"
+        case .audioSpeechCantonese: return "audio.speech.cantonese"
+        case .audioSpeechText: return "audio.speech.text"
+        case .audioSpeechGenerating: return "audio.speech.generating"
+        case .audioSpeechCancel: return "audio.speech.cancel"
+        case .audioSpeechGenerate: return "audio.speech.generate"
+        case .audioSpeechPlay: return "audio.speech.play"
+        case .audioSpeechStop: return "audio.speech.stop"
+        case .audioSpeechShare: return "audio.speech.share"
+        case .audioSpeechTemporary: return "audio.speech.temporary"
+        case .audioSpeechInvalidText: return "audio.speech.invalidText"
+        case .audioSpeechVoiceUnavailable: return "audio.speech.voiceUnavailable"
+        case .audioSpeechCleanupFailed: return "audio.speech.cleanupFailed"
+        case .audioSpeechStorageUnavailable: return "audio.speech.storageUnavailable"
+        case .audioSpeechTimedOut: return "audio.speech.timedOut"
+        case .audioSpeechFailed: return "audio.speech.failed"
+        case .audioSpeechPlaybackFailed: return "audio.speech.playbackFailed"
         }
     }
 
@@ -4289,6 +4331,27 @@ enum AppText: Equatable {
         case .voiceConsentLead: return "%1$@（%2$@）會收到下面這些內容，好讓它的模型轉成文字："
         case .voiceConsentItemRecording: return "按住說話時的錄音：放開後整段送去轉成文字"
         case .voiceConsentDecline: return "不同意的話，什麼都不會傳出去，語音轉文字維持不變。"
+        case .audioSpeechTitle: return "中文朗讀"
+        case .audioSpeechHint: return "使用裝置的中文系統語音產生朗讀檔案；音色依裝置提供，僅供朗讀。"
+        case .audioSpeechVoice: return "語音"
+        case .audioSpeechTaiwan: return "中文（台灣）"
+        case .audioSpeechMainland: return "中文（中國大陸）"
+        case .audioSpeechCantonese: return "粵語（香港）"
+        case .audioSpeechText: return "朗讀文字"
+        case .audioSpeechGenerating: return "正在產生語音…"
+        case .audioSpeechCancel: return "取消"
+        case .audioSpeechGenerate: return "產生朗讀"
+        case .audioSpeechPlay: return "播放"
+        case .audioSpeechStop: return "停止播放"
+        case .audioSpeechShare: return "儲存或分享"
+        case .audioSpeechTemporary: return "CAF 音訊為暫存檔，請使用分享選單儲存。"
+        case .audioSpeechInvalidText: return "請輸入 1–300 個字，且不超過 4,000 個 UTF-8 位元組。"
+        case .audioSpeechVoiceUnavailable: return "此裝置沒有可用的所選中文語音。"
+        case .audioSpeechCleanupFailed: return "無法移除先前的暫存語音，請稍後再試。"
+        case .audioSpeechStorageUnavailable: return "暫存語音空間不足或無法使用，請稍後再試。"
+        case .audioSpeechTimedOut: return "語音產生逾時，請縮短文字再試。"
+        case .audioSpeechFailed: return "無法產生語音，請縮短文字或換個語音再試。"
+        case .audioSpeechPlaybackFailed: return "無法播放此檔案。"
         }
     }
 }
