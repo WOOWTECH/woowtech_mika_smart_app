@@ -136,6 +136,7 @@ class BotNativeActivity : ComponentActivity() {
         var error by remember(connection.id) { mutableStateOf(false) }
         var busy by remember(connection.id) { mutableStateOf(false) }
         var refresh by remember(connection.id) { mutableIntStateOf(0) }
+        var live by remember(connection.id) { mutableStateOf<List<BotLiveReply.Item>>(emptyList()) }
         LaunchedEffect(api, refresh) {
             val result = withContext(Dispatchers.IO) { runCatching { api.bots() } }
             result.onSuccess { bots = it["bots"] as? JsonArray ?: JsonArray(emptyList()); error = false }
@@ -149,7 +150,8 @@ class BotNativeActivity : ComponentActivity() {
             val reconnect = object : Runnable {
                 override fun run() {
                     if (stopped) return
-                    call = api.events(onFrame = {
+                    call = api.events(onFrame = { frame ->
+                        handler.post { live = BotLiveReply.update(live, frame) }
                         if (updatePending.compareAndSet(false, true)) handler.postDelayed(update, 300)
                     }, onClosed = { handler.postDelayed(this, 3000) })
                 }
@@ -172,10 +174,16 @@ class BotNativeActivity : ComponentActivity() {
         }
         val bot = bots.mapNotNull { it as? JsonObject }.firstOrNull { it["id"]?.jsonPrimitive?.contentOrNull == currentBot }
         if (bot != null) {
-            (bot["messages"] as? JsonArray).orEmpty().forEach { value ->
+            val messages = (bot["messages"] as? JsonArray).orEmpty()
+            messages.forEach { value ->
                 val obj = value as? JsonObject ?: return@forEach
                 val text = obj["text"]?.jsonPrimitive?.contentOrNull ?: return@forEach
                 Text(text, Modifier.fillMaxWidth().padding(vertical = 6.dp), color = c.ink)
+            }
+            val thread = bot["threadId"]?.jsonPrimitive?.contentOrNull
+            val storedItems = messages.mapNotNull { (it as? JsonObject)?.get("itemId") as? JsonPrimitive }.mapNotNull { it.contentOrNull }.toSet()
+            live.filter { it.thread == thread && it.item !in storedItems }.forEach {
+                Text(it.text, Modifier.fillMaxWidth().padding(vertical = 6.dp), color = c.ink)
             }
             BotUiTextField(stringResource(R.string.bot_native_message), message, { message = it.take(10000) })
             BotUiPillButton(stringResource(R.string.bot_native_send), enabled = !busy && message.isNotBlank(), onClick = {

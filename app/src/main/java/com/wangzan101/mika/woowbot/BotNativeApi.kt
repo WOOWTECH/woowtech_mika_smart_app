@@ -40,7 +40,7 @@ internal class BotNativeApi(private val connection: BotNativeConnection, private
     }
 
     /** Caller owns the returned call, and must cancel it when the screen goes away. */
-    fun events(onFrame: () -> Unit, onClosed: () -> Unit): Call {
+    fun events(onFrame: (String) -> Unit, onClosed: () -> Unit): Call {
         val call = client.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
             .newCall(request("/api/events").header("Accept", "text/event-stream").get().build())
         call.enqueue(object : Callback {
@@ -52,7 +52,7 @@ internal class BotNativeApi(private val connection: BotNativeConnection, private
                         val source = it.body?.source() ?: return@use
                         while (!call.isCanceled()) {
                             val line = source.readUtf8LineStrict(256 * 1024L)
-                            if (line.startsWith("data:")) onFrame()
+                            if (line.startsWith("data:")) onFrame(line.removePrefix("data:").trimStart())
                         }
                     }
                 } catch (_: IOException) { /* reconnect is controlled by the caller */ }
