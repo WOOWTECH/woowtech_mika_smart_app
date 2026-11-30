@@ -332,6 +332,7 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
     val screenStates = rememberSaveableStateHolder()
     val shown = nav.stack
     val sheetFrom = if (BuildConfig.FLAVOR == "woowtech" && botUiEnabled(context)) shown.indexOf(Route.Settings) else -1
+    LaunchedEffect(sheetFrom) { if (sheetFrom < 0) screenStates.removeState(Route.Settings.name) }
     val sheetRoute = if (sheetFrom > 0 && shown.drop(sheetFrom).all { it in PlaySettingsSheetRoutes }) shown.last() else null
     val baseRoute = if (sheetRoute != null) shown[sheetFrom - 1] else shown.last()
     @Composable fun page(route: Route) {
