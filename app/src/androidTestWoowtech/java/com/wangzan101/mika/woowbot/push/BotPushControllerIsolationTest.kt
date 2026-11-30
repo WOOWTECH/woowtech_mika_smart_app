@@ -14,7 +14,7 @@ import java.util.UUID
 /** Isolated preferences and fake token source; no Firebase, network or real credentials. */
 @RunWith(AndroidJUnit4::class)
 class BotPushControllerIsolationTest {
-    @Test fun unconfirmedCleanupIsReportedWithoutFirebaseAndClearsAfterRecovery() = runBlocking {
+    @Test fun unconfirmedCleanupIsReportedWithoutFirebaseAndClearsAfterRecovery(): Unit = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val prefix = "push-cleanup-${UUID.randomUUID()}-"
         val context = object : ContextWrapper(base) {
