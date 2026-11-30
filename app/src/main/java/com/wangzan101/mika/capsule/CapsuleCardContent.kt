@@ -75,6 +75,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -96,6 +97,11 @@ import com.wangzan101.mika.ui.MarkdownText
 import com.wangzan101.mika.ui.ScreenCopy
 import com.wangzan101.mika.ui.ScreenThumb
 import com.wangzan101.mika.ui.UserMessage
+import com.wangzan101.mika.ui.botUiEnabled
+import com.wangzan101.mika.ui.botUiBubbleColors
+import com.wangzan101.mika.ui.BotUiBubblePalette
+import com.wangzan101.mika.ui.CornerGradient
+import com.wangzan101.mika.chat.ConversationStore
 import androidx.compose.ui.graphics.ImageBitmap
 import com.wangzan101.mika.ui.components.ButtonKind
 import com.wangzan101.mika.ui.components.ButtonSize
@@ -111,6 +117,8 @@ import com.wangzan101.mika.voice.HoldToTalk
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val CardShape = RoundedCornerShape(22.dp)
 private val ScreenShape = RoundedCornerShape(14.dp)
@@ -455,9 +463,11 @@ private fun cardWidth() = minOf(CardWidth, (LocalConfiguration.current.screenWid
 @Composable
 private fun CardFrame(height: Dp, fixed: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val c = MikaTheme.colors
+    val site = botUiEnabled(LocalContext.current)
     Column(
         Modifier.testTag("capsule-card").width(cardWidth()).then(if (fixed) Modifier.height(height) else Modifier.heightIn(max = height))
-            .glass(c, CardShape, need = false).padding(12.dp),
+            .then(if (site) Modifier.clip(CardShape).background(c.surface).border(1.dp, c.glassEdge, CardShape)
+                else Modifier.glass(c, CardShape, need = false)).padding(12.dp),
         content = content,
     )
 }
@@ -691,6 +701,14 @@ private fun FooterLinks(actions: CardActions, primary: Pair<String, () -> Unit>?
 @Composable
 internal fun ThreadList(thread: ChatThread, conversationId: String?, actions: CardActions, footer: (@Composable () -> Unit)? = null) {
     val c = MikaTheme.colors
+    val context = LocalContext.current
+    val site = botUiEnabled(context)
+    val bubble by produceState(BotUiBubblePalette[1], conversationId, site) {
+        value = BotUiBubblePalette[1]
+        value = if (site && conversationId != null) withContext(Dispatchers.IO) {
+            runCatching { botUiBubbleColors(ConversationStore.shared(context).botUiProfile(conversationId)) }.getOrDefault(BotUiBubblePalette[1])
+        } else BotUiBubblePalette[1]
+    }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = thread.anchor)
     var following by remember { mutableStateOf(false) }
     LaunchedEffect(state) {
@@ -732,8 +750,10 @@ internal fun ThreadList(thread: ChatThread, conversationId: String?, actions: Ca
                         UserMessage(conversationId, item.text, ThreadThumbWidth) { text ->
                             Text(
                                 text,
-                                Modifier.widthIn(max = maxWidth * 0.8f).background(c.accent, BubbleShape).padding(horizontal = 11.dp, vertical = 7.dp),
-                                style = Body, color = c.onAccent,
+                                Modifier.widthIn(max = maxWidth * 0.8f)
+                                    .then(if (site) Modifier.background(CornerGradient(Color(bubble.background), Color(bubble.deep)), RoundedCornerShape(18.dp))
+                                        else Modifier.background(c.accent, BubbleShape)).padding(horizontal = 11.dp, vertical = 7.dp),
+                                style = Body, color = if (site) Color(bubble.ink) else c.onAccent,
                             )
                         }
                         // 插的话的去向(已收到、已加入、下一件事)
@@ -746,7 +766,10 @@ internal fun ThreadList(thread: ChatThread, conversationId: String?, actions: Ca
                 )
                 // 表格、代码块在自己那块里左右滑,不撑宽卡片;链接另开任务打开,浮层里也能点
                 is ThreadItem.Answer -> if (!item.cut) {
-                    MarkdownText(item.text, Body.copy(color = c.ink), Modifier.fillMaxWidth().padding(bottom = 8.dp), streaming = item.streaming)
+                    val answerModifier = if (site) Modifier.fillMaxWidth(.88f).padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(16.dp)).background(c.fill).padding(12.dp)
+                    else Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    MarkdownText(item.text, Body.copy(color = c.ink), answerModifier, streaming = item.streaming)
                 } else Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     // 被插话打断的那段:淡色,下面一行小字(和对话页同一句话)
                     MarkdownText(item.text, Body.copy(color = c.ink2), Modifier.fillMaxWidth(), streaming = false)

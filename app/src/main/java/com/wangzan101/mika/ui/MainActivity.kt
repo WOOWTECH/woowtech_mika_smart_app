@@ -346,14 +346,19 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
     val botUi = botUiEnabled(context)
     val aboutDialog = botUi && nav.current == Route.About
     val shown = if (aboutDialog) nav.stack.dropLast(1) else nav.stack
-    val sheetFrom = if (botUi) shown.indexOf(Route.Settings) else -1
+    val settingsFrom = if (botUi) shown.indexOf(Route.Settings) else -1
+    // Phone setup also opens from the chat's repair prompt. Keep onboarding full-screen.
+    val sheetFrom = if (settingsFrom < 0 && botUi && shown.size > 1 && shown.last() == Route.PhoneSetup &&
+        onboarding != OnboardingStep.Phone) shown.lastIndex else settingsFrom
     val sheetRoute = if (sheetFrom > 0 && shown.drop(sheetFrom).all { it in SettingsSheetRoutes }) shown.last() else null
     val baseRoute = if (sheetRoute != null) shown[sheetFrom - 1] else shown.last()
+    val phoneSheetCleanup = remember { arrayOfNulls<() -> Unit>(1) }
 
     @Composable
     fun page(route: Route) {
         when (route) {
-            Route.PhoneSetup -> PhoneSetupScreen(status, setupRepair, onFix, onboarding = onboarding == OnboardingStep.Phone) {
+            Route.PhoneSetup -> PhoneSetupScreen(status, setupRepair, onFix, onboarding = onboarding == OnboardingStep.Phone,
+                onCleanupReady = { phoneSheetCleanup[0] = it }) {
                 phoneSetup.markGuideSeen()
                 if (onboarding == OnboardingStep.Phone) goOnboarding(null) else nav.back()
             }
@@ -548,8 +553,9 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
         BotUiSettingsSheet(
             backLabel = settingsRouteLabel(shown.getOrNull(shown.lastIndex - 1)),
             canPop = sheetRoute != Route.Settings,
-            onPop = { nav.back() },
+            onPop = { if (sheetRoute == Route.PhoneSetup) phoneSheetCleanup[0]?.invoke(); nav.back() },
             onDismissed = { while (nav.stack.size > sheetFrom && nav.back()) { } },
+            onBeforeDismiss = { if (sheetRoute == Route.PhoneSetup) phoneSheetCleanup[0]?.invoke() },
         ) { page(sheetRoute) }
     }
     if (aboutDialog) BotUiAboutDialog(
@@ -561,7 +567,7 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
 }
 
 /** WOOWTECH fork: the routes shown inside the settings sheet when they are opened from settings. */
-private val SettingsSheetRoutes = setOf(Route.Settings, Route.Models, Route.SpeechModel, Route.Usage, Route.Memory, Route.About, Route.License)
+private val SettingsSheetRoutes = setOf(Route.Settings, Route.Models, Route.SpeechModel, Route.Usage, Route.Memory, Route.About, Route.License, Route.PhoneSetup)
 
 /** The name of the page a sheet page goes back to ("‹ 設定", "‹ 模型" …). */
 @Composable

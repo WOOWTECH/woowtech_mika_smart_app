@@ -34,6 +34,7 @@ TESTS = [
     'com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest',
     'com.wangzan101.mika.woowbot.NativeServiceListDeviceTest',
     'com.wangzan101.mika.ui.BotUiConversationDeviceTest',
+    'com.wangzan101.mika.ui.PhoneSetupSheetDeviceTest',
 ]
 # The download test page runs on this host; the emulator reaches it as 10.0.2.2 (a LAN address for the app).
 FIXTURE_PORT = 8766
