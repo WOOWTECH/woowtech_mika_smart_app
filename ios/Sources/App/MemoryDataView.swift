@@ -1075,7 +1075,14 @@ private struct MemoryEditDialog: View {
     var body: some View {
         let palette = MikaVisualPalette(scheme)
         BotDialogSurface {
-            BotDialogTitle(text: copy.text(item == nil ? .memoryEditorAddTitle : .memoryEditorEditTitle))
+            HStack {
+                BotDialogTitle(text: copy.text(item == nil ? .memoryEditorAddTitle : .memoryEditorEditTitle))
+                if focused != nil {
+                    Button { focused = nil } label: {
+                        Text(copy.text(.doneTyping)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityIdentifier("memory.editor.done")
+                }
+            }
             if item == nil {
                 HStack(spacing: 0) {
                     ForEach(memoryKinds, id: \.rawValue) { value in
@@ -1105,12 +1112,6 @@ private struct MemoryEditDialog: View {
                 BotDialogButton(title: copy.text(.save), kind: .confirm, identifier: "memory.editor.save") { save() }
             }
             .padding(.top, 20)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            // The system keyboard toolbar can compress its controls below 44pt.
-            if focused != nil {
-                MikaKeyboardDoneBar(title: copy.text(.doneTyping), identifier: "memory.editor.done") { focused = nil }
-            }
         }
     }
 
@@ -1166,7 +1167,14 @@ private struct SkillEditDialog: View {
     var body: some View {
         let palette = MikaVisualPalette(scheme)
         BotDialogSurface {
-            BotDialogTitle(text: copy.text(draft == nil ? .skillEditorImportTitle : .skillEditorEditTitle))
+            HStack {
+                BotDialogTitle(text: copy.text(draft == nil ? .skillEditorImportTitle : .skillEditorEditTitle))
+                if focused {
+                    Button { focused = false } label: {
+                        Text(copy.text(.doneTyping)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityIdentifier("skills.editor.done")
+                }
+            }
             // Kept for App Review on 改一改再試用: it is text, never code or tool access (Q7).
             Text(copy.text(draft == nil ? .skillEditorImportHelp : .skillEditorEditHelp))
                 .scaledFont(size: 12).foregroundStyle(palette.hintInk)
@@ -1194,11 +1202,6 @@ private struct SkillEditDialog: View {
                     .disabled(draft == nil && markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(.top, 20)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if focused {
-                MikaKeyboardDoneBar(title: copy.text(.doneTyping), identifier: "skills.editor.done") { focused = false }
-            }
         }
     }
 
