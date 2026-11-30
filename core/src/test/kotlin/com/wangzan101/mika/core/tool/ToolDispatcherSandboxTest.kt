@@ -31,12 +31,24 @@ import com.wangzan101.mika.core.assembly.toolDispatcher
 private var seq = 0
 private fun call(name: String, args: JsonObject) = Part.ToolCall("c${++seq}", name, args.toString())
 private fun JsonObject.s(k: String) = this[k]!!.jsonPrimitive.content
-private val SANDBOX_NAMES = setOf("run_command", "run_bundled_script", "read_file", "write_file", "search_files", "create_document", "share_file")
+private val SANDBOX_NAMES = setOf("run_command", "run_bundled_script", "read_file", "write_file", "search_files", "create_audio", "create_document", "share_file")
 
 class ToolDispatcherSandboxTest {
     private val sb = FakeSandbox()
     private fun dispatcher(vision: Boolean = false) = toolDispatcher(FakeScreen(), vision, sandbox = sb, workspace = { "conv1" })
     private val ws get() = sb.workspaceDir("conv1")
+
+    @Test fun audioCreatesAndSharesARealWav() = runTest {
+        val args = kotlinx.serialization.json.Json.parseToJsonElement("""{"name":"beat.wav","score":{"durationMs":1000,"notes":[{"startMs":0,"durationMs":200,"midi":60}]}}""").jsonObject
+        val d = dispatcher()
+        val result = d.execute(call("create_audio", args)).content
+        assertEquals("true", result.s("ok"))
+        val file = File(ws, result.s("path").removePrefix("/workspace/"))
+        assertEquals("RIFF", file.inputStream().use { it.readNBytes(4).decodeToString() })
+        val shared = d.execute(call("share_file", buildJsonObject { put("path", result.s("path")) })).content
+        assertEquals("true", shared.s("ok"))
+        assertEquals(file.canonicalFile, sb.shared.single().first.canonicalFile)
+    }
 
     @Test fun documentCreatesUniqueFileThenExportsAttachment() = runTest {
         val args = kotlinx.serialization.json.Json.parseToJsonElement("""{"format":"html","document":{"title":"中文報告","sections":[{"type":"paragraph","text":"實測 <script>"}]}}""").jsonObject
