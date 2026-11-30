@@ -145,7 +145,7 @@ class BotTabletLayoutDeviceTest {
         awaitText(context.getString(R.string.bot_native_title))
         compose.onNodeWithText(context.getString(R.string.bot_services_scan_qr)).assertHasClickAction()
         compose.onNodeWithText(context.getString(R.string.bot_native_code)).assertExists()
-        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(UiAutomation.GLOBAL_ACTION_BACK)
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         awaitText(context.getString(R.string.bot_services_add))
         // Closing the sheet finishes its activity after the exit motion; the docked inbox is in front again.
         compose.onNodeWithContentDescription(context.getString(R.string.bot_ui_close)).performClick()

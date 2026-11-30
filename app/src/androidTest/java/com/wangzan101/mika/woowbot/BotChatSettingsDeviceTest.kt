@@ -267,7 +267,7 @@ class BotChatSettingsDeviceTest {
                 awaitText(context.getString(R.string.bot_services_pair_confirm), substring = false)
                 compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
                 org.junit.Assert.assertEquals(before, BotNativeStore(context).all().size)
-                instrumentation.uiAutomation.performGlobalAction(UiAutomation.GLOBAL_ACTION_BACK)
+                instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
             }
             ActivityScenario.launch(BotPushSettingsActivity::class.java).use {
                 awaitText("機器人通知", substring = false)
