@@ -7,6 +7,16 @@ public enum BotNativeError: Error, Equatable {
     case rejected, rateLimited, unavailable, tls, invalidResponse, storage
 }
 
+public enum BotNativeAttachmentError: Error, Equatable {
+    case invalid, unavailable, unsupportedType, tooLarge
+}
+
+public struct BotNativeAttachmentData {
+    public let data: Data
+    /// A fixed UTI chosen from the response MIME allowlist, never from a server filename.
+    public let typeIdentifier: String
+}
+
 #if DEBUG
 /// Only the two fixed exchange categories are exposed to an explicitly
 /// enabled local diagnostic. No address, body or credential is captured.
@@ -96,6 +106,74 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
     }
 
     #if canImport(Darwin)
+    /// Explicit user-initiated, message-scoped retrieval; never fetch the attachment path as a URL.
+    /// A hard cap applies while bytes arrive, even without a Content-Length header.
+    public func attachment(origin: BotServiceOrigin, threadID: String, messageID: String, reference: String,
+                           audioOnly: Bool, token: String, limit: Int = 8 * 1024 * 1024) async throws -> BotNativeAttachmentData {
+        func validID(_ id: String) -> Bool {
+            !id.isEmpty && id.utf8.count <= 128 && id.utf8.allSatisfy {
+                (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+            }
+        }
+        guard validID(threadID), validID(messageID), Self.validToken(token),
+              !reference.isEmpty, reference.utf8.count <= 16_384,
+              !reference.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+              (1...(8 * 1024 * 1024)).contains(limit),
+              let url = URL(string: origin.value + "/api/threads/\(threadID)/messages/\(messageID)/file"), origin.allows(url)
+        else { throw BotNativeAttachmentError.invalid }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        request.httpMethod = "POST"; request.httpShouldHandleCookies = false
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["path": reference])
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        try Task.checkCancellation()
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let response = response as? HTTPURLResponse, response.statusCode == 200,
+              response.url == url else { throw BotNativeAttachmentError.unavailable }
+        let type = try Self.attachmentType(response.mimeType, audioOnly: audioOnly)
+        let declared = response.expectedContentLength
+        guard declared < 0 || declared <= Int64(limit) else { throw BotNativeAttachmentError.tooLarge }
+        var data = Data()
+        if declared > 0 { data.reserveCapacity(Int(declared)) }
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard data.count < limit else { throw BotNativeAttachmentError.tooLarge }
+            data.append(byte)
+        }
+        try Task.checkCancellation()
+        guard declared < 0 || Int64(data.count) == declared else { throw BotNativeAttachmentError.unavailable }
+        guard Self.plausibleAttachment(data, type: type) else { throw BotNativeAttachmentError.unsupportedType }
+        return BotNativeAttachmentData(data: data, typeIdentifier: type)
+    }
+
+    /// Minimal magic checks; these do not prove that a document or audio stream is valid or playable.
+    static func plausibleAttachment(_ data: Data, type: String) -> Bool {
+        switch type {
+        case "com.adobe.pdf": return data.starts(with: Data("%PDF-".utf8))
+        case "public.plain-text": return !data.contains(0) && String(data: data, encoding: .utf8) != nil
+        case "public.mp3":
+            return data.starts(with: Data("ID3".utf8)) || (data.count >= 2 && data[0] == 0xff && data[1] & 0xe0 == 0xe0)
+        case "com.microsoft.waveform-audio":
+            return data.count >= 12 && data.starts(with: Data("RIFF".utf8)) && data[8..<12] == Data("WAVE".utf8)
+        case "public.mpeg-4-audio": return data.count >= 8 && data[4..<8] == Data("ftyp".utf8)
+        default: return false
+        }
+    }
+
+    static func attachmentType(_ mime: String?, audioOnly: Bool) throws -> String {
+        switch mime?.lowercased() {
+        case "audio/mpeg": return "public.mp3"
+        case "audio/mp4": return "public.mpeg-4-audio"
+        case "audio/wav": return "com.microsoft.waveform-audio"
+        case "application/pdf" where !audioOnly: return "com.adobe.pdf"
+        case "text/plain" where !audioOnly: return "public.plain-text"
+        default: throw BotNativeAttachmentError.unsupportedType
+        }
+    }
+
     /// A bounded SSE connection; the caller owns reconnection and its cursor.
     public func events(origin: BotServiceOrigin, token: String, cursor: String?,
                        receive: @escaping (String?, Data) async -> Void) async throws {

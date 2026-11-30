@@ -102,6 +102,20 @@ private enum NativeChatError {
         }
     }
 
+    func attachment(_ attachment: BotNativeMessage.Attachment, messageID: String) async throws -> BotNativeAttachmentData {
+        guard let credential, let bot = bots.first(where: { $0.id == selected }),
+              messages.contains(where: { $0.id == messageID && $0.permitsAttachmentRequest && $0.attachments.contains(attachment) })
+        else { throw BotNativeAttachmentError.invalid }
+        let result = try await http.attachment(origin: service.policy, threadID: bot.threadID, messageID: messageID,
+                                               reference: attachment.reference, audioOnly: attachment.audioOnly, token: credential.token)
+        try Task.checkCancellation()
+        guard selected == bot.id, bots.contains(where: { $0.id == bot.id && $0.threadID == bot.threadID }),
+              self.credential?.sessionID == credential.sessionID, self.credential?.environmentID == credential.environmentID,
+              messages.contains(where: { $0.id == messageID && $0.permitsAttachmentRequest && $0.attachments.contains(attachment) })
+        else { throw BotNativeAttachmentError.unavailable }
+        return result
+    }
+
     func stream() async {
         while !Task.isCancelled {
             guard let credential else { return }
@@ -280,15 +294,13 @@ struct BotNativeServiceScreen: View {
                 ForEach(Array(message.attachments.enumerated()), id: \.offset) { index, attachment in
                     VStack(alignment: .leading, spacing: 5) {
                         switch attachment {
-                        case .file(let name):
+                        case .file(let name, _):
                             Label {
                                 Text(verbatim: name).lineLimit(2).truncationMode(.middle)
                             } icon: {
                                 Image(systemName: "doc")
                             }
-                            Text(t("此版本尚無法開啟檔案。", "Opening files is not available in this version."))
-                                .font(.caption)
-                        case .audio(let transcript):
+                        case .audio(let transcript, _):
                             Label(t("音訊", "Audio"), systemImage: "waveform")
                             Text(t("此版本尚無法播放音訊。", "Audio playback is not available in this version."))
                                 .font(.caption)
@@ -297,6 +309,14 @@ struct BotNativeServiceScreen: View {
                                     Text(verbatim: transcript).frame(maxWidth: .infinity, alignment: .leading)
                                 }.font(.caption)
                             }
+                        }
+                        if message.permitsAttachmentRequest {
+                            NativeAttachmentShare(localizer: localizer) {
+                                try await model.attachment(attachment, messageID: message.id)
+                            }
+                        } else {
+                            Text(t("此附件無法在此分享。", "This attachment cannot be shared here."))
+                                .font(.caption)
                         }
                     }
                     .padding(10)
