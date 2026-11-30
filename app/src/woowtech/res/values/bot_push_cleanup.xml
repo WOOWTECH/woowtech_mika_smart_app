@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="bot_push_cleanup_unconfirmed">Sign-out or notification removal for a disconnected service is unconfirmed. The service may still allow access. Check the service and retry.</string>
+    <string name="woow_bot_push_cleanup_unconfirmed">Sign-out or notification removal for a disconnected service is unconfirmed. The service may still allow access. Check the service and retry.</string>
 </resources>

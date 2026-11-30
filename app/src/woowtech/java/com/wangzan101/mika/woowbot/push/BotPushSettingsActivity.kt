@@ -83,7 +83,7 @@ class BotPushSettingsActivity : ComponentActivity() {
                         },
                     )
                     if (cleanupPending) {
-                        Text(stringResource(R.string.bot_push_cleanup_unconfirmed), Modifier.padding(horizontal = 8.dp),
+                        Text(stringResource(R.string.woow_bot_push_cleanup_unconfirmed), Modifier.padding(horizontal = 8.dp),
                             color = c.ink2, fontSize = 14.sp, lineHeight = 20.sp)
                     }
                     if (cleanupPending || state == BotPushState.RETRY_REQUIRED || state == BotPushState.SERVER_NOT_READY) {
