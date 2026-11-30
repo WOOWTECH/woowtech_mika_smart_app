@@ -121,6 +121,18 @@ final class BotNativeAttachmentFileTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: file.path))
     }
 
+    func testLimitedPassLeavesRemainingFilesForLaterPass() throws {
+        let first = try put("audio.wav", in: makeDirectory())
+        let second = try put("audio.wav", in: makeDirectory())
+        let store = BotNativeAudioTempStore(root: root)
+        try store.cleanup(limit: 1)
+        let deleted = [first, second].filter { !fm.fileExists(atPath: $0.path) }.count
+        XCTAssertLessThanOrEqual(deleted, 1)
+        try store.cleanup()
+        XCTAssertFalse(fm.fileExists(atPath: first.path))
+        XCTAssertFalse(fm.fileExists(atPath: second.path))
+    }
+
     func testUnknownNamesAndInvalidExtensionAreIgnored() throws {
         let unrelated = root.appendingPathComponent("bot-audio-not-a-uuid", isDirectory: true)
         try fm.createDirectory(at: unrelated, withIntermediateDirectories: false)
