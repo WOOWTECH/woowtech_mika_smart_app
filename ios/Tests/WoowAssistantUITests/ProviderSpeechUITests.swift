@@ -40,7 +40,9 @@ final class ProviderSpeechUITests: XCTestCase {
         let field = app.textFields["speech.manual." + provider]
         revealLearningElement(field, in: app)
         field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         field.typeText("whisper-typed")
+        XCTAssertEqual(field.value as? String, "whisper-typed")
         tap("speech.use." + provider)
         agreeToModelConsent(in: app)
         waitSelected(row("whisper-typed"))
