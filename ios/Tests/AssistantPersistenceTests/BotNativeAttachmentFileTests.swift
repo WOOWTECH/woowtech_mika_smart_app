@@ -108,12 +108,12 @@ final class BotNativeAttachmentFileTests: XCTestCase {
         let stale = try makeDirectory()
         let file = try put("audio.wav", in: stale)
         let store = BotNativeAudioTempStore(root: root)
-        let gate = DispatchSemaphore(value: 0)
+        let (stream, continuation) = AsyncStream<Void>.makeStream()
         let task = Task.detached {
-            gate.wait()
+            for await _ in stream { break }
             try store.cleanup()
         }
-        task.cancel(); gate.signal()
+        task.cancel(); continuation.yield(); continuation.finish()
         do { try await task.value; XCTFail("cancelled cleanup unexpectedly succeeded") }
         catch { XCTAssertTrue(error is CancellationError) }
         XCTAssertTrue(fm.fileExists(atPath: file.path))
