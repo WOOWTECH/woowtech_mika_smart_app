@@ -1,7 +1,7 @@
 import Foundation
 
 public enum DocumentCreationFormat: String, CaseIterable, Equatable, Sendable {
-    case pdf, docx, xlsx, pptx, zip
+    case pdf, docx, xlsx, pptx, zip, wav
 }
 
 /// Stable failure cases. Each becomes a code and an instruction for the model
@@ -59,6 +59,7 @@ public struct DocumentCreationCommand: Equatable, Sendable {
         case sheets([SpreadsheetSheet])
         case slides([PresentationSlide])
         case entries([DocumentZipItem])
+        case beat(AudioBeat)
     }
     public static let action = "file_create"
     public let format: DocumentCreationFormat
@@ -92,6 +93,7 @@ public struct DocumentCreationCommand: Equatable, Sendable {
         case .xlsx: content = "sheets"
         case .pptx: content = "slides"
         case .zip: content = "entries"
+        case .wav: content = "beat"
         }
         let keys = Set(arguments.keys)
         guard keys.isSuperset(of: ["format", "file_name", content]),
@@ -120,8 +122,22 @@ public struct DocumentCreationCommand: Equatable, Sendable {
         case .xlsx: parsed = .sheets(try sheets(arguments["sheets"]))
         case .pptx: parsed = .slides(try slides(arguments["slides"]))
         case .zip: parsed = .entries(try entries(arguments["entries"]))
+        case .wav: parsed = .beat(try beat(arguments["beat"]))
         }
         return DocumentCreationCommand(format: format, fileName: fileName, title: title, content: parsed)
+    }
+
+    private static func beat(_ value: Any?) throws -> AudioBeat {
+        guard let object = value as? [String: Any], Set(object.keys) == ["seconds", "bpm", "accent_every_seconds"] else {
+            throw DocumentCreationError.invalidCommand
+        }
+        func integer(_ key: String) throws -> Int {
+            guard let n = object[key] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+                  n.doubleValue.isFinite, n.doubleValue.rounded() == n.doubleValue,
+                  n.doubleValue >= 0, n.doubleValue <= 1_000 else { throw DocumentCreationError.invalidCommand }
+            return n.intValue
+        }
+        return try AudioBeat(seconds: integer("seconds"), bpm: integer("bpm"), accentEvery: integer("accent_every_seconds"))
     }
 
     private static func sheets(_ value: Any?) throws -> [SpreadsheetSheet] {
@@ -297,6 +313,8 @@ public enum DocumentCreation {
             data = try SpreadsheetWriter.xlsx(title: command.title, sheets: sheets, modified: modified)
         case .slides(let slides):
             data = try PresentationWriter.pptx(title: command.title, slides: slides, modified: modified)
+        case .beat(let beat):
+            data = try beat.wav()
         case .entries(let items):
             var zip = DocumentZipWriter(modified: modified)
             var total = 0
@@ -348,7 +366,7 @@ public enum DocumentCreationResult {
         switch error as? DocumentCreationError {
         case .invalidCommand?: return ("invalid_arguments", "the arguments do not match file_create for this format. Use exactly the keys shown for it.")
         case .commandTooLarge?: return ("command_too_large", "the command is longer than \(limits.maximumCommandBytes / 1_024) KB. Make the file shorter, or make several files and bundle them in a ZIP.")
-        case .invalidFormat?: return ("invalid_format", "format must be pdf, docx, xlsx, pptx or zip.")
+        case .invalidFormat?: return ("invalid_format", "format must be pdf, docx, xlsx, pptx, zip or wav.")
         case .invalidFileName?: return ("invalid_file_name", "file_name must be 1-\(limits.maximumFileNameCharacters) characters.")
         case .invalidTitle?: return ("invalid_title", "title must be one line of at most \(limits.maximumTitleCharacters) characters.")
         case .invalidText?: return ("invalid_text", "the text has control characters a file cannot hold.")
@@ -396,16 +414,18 @@ public enum DocumentCreationPrompts {
     pptx: up to 50 slides, each a title and up to 12 short bullets.
     {"action":"file_create","arguments":{"format":"zip","file_name":"name","entries":[{"name":"notes.txt","text":"…"},{"name":"Report.pdf","file":"Report.pdf"}]}}
     zip: up to 32 entries, each a text file (text) or a file you made earlier in this conversation (file: the file_name its result gave). Make those files first.
+    {"action":"file_create","arguments":{"format":"wav","file_name":"beat","beat":{"seconds":120,"bpm":120,"accent_every_seconds":20}}}
+    wav makes a simple synthesized instrumental rhythm, not a text-to-music model and not voice or singing. seconds 1–180, bpm 60–180, accent_every_seconds 1–60. Do not claim it has speech or a natural vocal.
     file_name has no folder; the format sets its extension. Write the content in the language of the user's request.
     Only an ok result means the file was made: then answer briefly and name the file; do not repeat its content. Nothing is saved or sent until the user taps 存到檔案 (Save to Files) or 分享 (Share) on its card, so never say it was saved or sent. On a failure say it was not made and why, or correct the arguments once.
     """
 
     /// How the offer in an ordinary chat begins.
-    public static let lead = "Files: when the user asks for a file (a PDF, Word .docx, Excel .xlsx, PowerPoint .pptx or ZIP), make it with file_create instead of writing its content into your answer. Reply with exactly this JSON object and nothing else; the host makes the file on this device and shows it under your answer as a card the user can preview, save to Files or share."
+    public static let lead = "Files: when the user asks for a file (a PDF, Word .docx, Excel .xlsx, PowerPoint .pptx, ZIP or simple synthesized WAV rhythm), make it with file_create instead of writing its content into your answer. Reply with exactly this JSON object and nothing else; the host makes the file on this device and shows it under your answer as a card the user can preview, save to Files or share."
 
     /// Offered in an ordinary chat request, beside the skill tools.
     public static let offer = lead + "\n" + commands
 
     /// Offered inside a step that already runs the host's commands (the skill tools step, the MCP step).
-    public static let inStep = "You may also make a file when the user asks for one (a PDF, Word, Excel, PowerPoint or ZIP file): reply with exactly one file_create object; the host makes the file and shows it to the user as a card.\n" + commands
+    public static let inStep = "You may also make a file when the user asks for one (a PDF, Word, Excel, PowerPoint, ZIP or simple WAV rhythm): reply with exactly one file_create object; the host makes the file and shows it to the user as a card.\n" + commands
 }

@@ -34,7 +34,7 @@ struct ChatCreatedFileCards: View {
                     ChatCreatedFileThumbnail(file: file, accent: colors.accent, noExtension: localizer.text(.chatAttachFiles))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: file.name).scaledFont(size: 14, weight: .medium).foregroundStyle(colors.ink).lineLimit(2)
-                        Text(verbatim: localizer.text(kind(file)) + " · " + ChatAttachmentFormat.byteString(file.byteCount))
+                        Text(verbatim: kind(file) + " · " + ChatAttachmentFormat.byteString(file.byteCount))
                             .scaledFont(size: 12).foregroundStyle(colors.secondaryInk)
                     }
                     Spacer(minLength: 0)
@@ -73,13 +73,14 @@ struct ChatCreatedFileCards: View {
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(colors.hair, lineWidth: 0.5))
     }
 
-    private func kind(_ file: ChatCreatedFile) -> AppText {
+    private func kind(_ file: ChatCreatedFile) -> String {
         switch file.format {
-        case "pdf": return .chatFileKindPDF
-        case "docx": return .chatFileKindWord
-        case "xlsx": return .chatFileKindExcel
-        case "pptx": return .chatFileKindPowerPoint
-        default: return .chatFileKindZIP
+        case "pdf": return localizer.text(.chatFileKindPDF)
+        case "docx": return localizer.text(.chatFileKindWord)
+        case "xlsx": return localizer.text(.chatFileKindExcel)
+        case "pptx": return localizer.text(.chatFileKindPowerPoint)
+        case "wav": return localizer.language == .english ? "WAV audio" : "WAV 音訊"
+        default: return localizer.text(.chatFileKindZIP)
         }
     }
 
