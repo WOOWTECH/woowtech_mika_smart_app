@@ -1,17 +1,16 @@
 # Firebase dependency graphs for the Xcode regression matrix
 
-Status: **isolated candidate, not enabled**. A separate XcodeGen spec and
-read-only preflight now exist; no second lockfile has been resolved or validated,
-and the Xcode 16.4 lanes remain broken at package resolution. Do not treat this
-candidate as an implemented CI fix or an acceptance result.
+Status: **isolated experiment, not run**. A separate XcodeGen spec, read-only
+preflight and manual GitHub workflow now exist; no second lockfile has been
+resolved or validated, and the existing Xcode 16.4 lanes remain broken at package
+resolution. Do not treat this candidate as an implemented CI fix or acceptance.
 
 `project-xcode16-validation.yml` inherits the production project, changes the
 Firebase pin to 12.11.0 and adds `SUPPORTED_PLATFORMS: iphonesimulator`. The
 XcodeGen merge test verifies the rest of the resolved spec and both Firebase
 products remain unchanged. A build-setting override can bypass that platform
-setting: it is not a signing or release security boundary. No workflow or
-release entry point selects this file, and the candidate does not generate a
-project, invoke a build or resolve packages.
+setting: it is not a signing or release security boundary. Only the separate
+manual experiment selects this file. Existing CI and release entry points do not.
 
 `scripts/firebase_xcode16_candidate.py --sdk iphonesimulator` is a read-only
 preflight that checks the actual `xcodebuild -version`, the explicitly supplied
@@ -20,8 +19,55 @@ revision and basic pin structure. It rejects missing or mismatched inputs and
 labels a passing result `unverified-candidate`. It does **not** prove the spec,
 lock provenance, a complete or safe dependency graph, package checksums,
 compatibility, or device/release isolation. Fixture locks used in unit tests are
-not candidate lockfiles. The actual legacy lock remains absent, and the tool is
-not wired into CI.
+not candidate lockfiles. The actual legacy lock remains absent from the repository.
+
+### Manual GitHub experiment
+
+`.github/workflows/ios-firebase-xcode16-candidate.yml` invokes
+`ios/scripts/firebase_xcode16_runner.py` only on `workflow_dispatch`, separately
+from the existing matrix and release jobs. After this workflow is available on
+the repository's default branch, an authorized operator can select the desired
+trusted ref in Actions (or use `gh workflow run ios-firebase-xcode16-candidate.yml
+--ref <trusted-ref>`). GitHub requires the workflow file on the default branch
+for manual dispatch. This document does not authorize pushing or dispatching it.
+See [GitHub's workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onworkflow_dispatch).
+
+The job uses GitHub-hosted `macos-15`, checks `xcodebuild -version` is 16.4 and
+selects exactly one available iPhone 16 on iOS 18.5. It installs the same pinned,
+checksum-verified XcodeGen release as the repository's other workflows. It
+generates into a unique runner-temp directory, initially resolves Firebase
+12.11.0 there, saves the resulting candidate lock as evidence, performs basic
+preflight, and re-resolves with `-onlyUsePackageVersionsFromResolvedFile`.
+It verifies lock bytes after resolution, app build and one selected XCTest; the
+app and test use Debug and simulator SDK with `CODE_SIGNING_ALLOWED=NO`. An xcresult
+summary and the exact completed test line must both prove one pass, zero skips,
+failures and expected failures. This one test checks the mechanics of the graph
+and is **not** the full iOS regression matrix or a Firebase delivery test.
+The [macOS 15 runner image inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md)
+lists Xcode 16.4 and iOS 18.5 as of this review; hosted images may change.
+
+Each phase has a time limit and its own log. `status.json` distinguishes a
+command timeout from a nonzero command exit and records its phase; an error in a
+download or resolution phase can be network-related, but is not automatically
+classified as network failure. The job attempts to upload status, logs, candidate
+lock and xcresult even after a failed step. A runner or job cancellation/timeout
+can prevent artifact upload; absence of evidence is not success. Inspect the
+Actions job outcome and phase logs. Candidate lock provenance, revisions,
+checksums and transitive tools requirements still need review before use.
+
+The job has only `contents: read` and checkout does not persist credentials.
+GitHub automatically provides its scoped `GITHUB_TOKEN` to the checkout action;
+no user secrets, signing credentials, release job or cache action is referenced.
+Git config and interactive prompts are disabled. Flags direct package checkouts,
+support cache, generated project and DerivedData to the unique temporary folder;
+the repository cache is disabled. Whether every Xcode 16.4 subcache obeys those
+flags remains to be verified on the hosted runner. The job checks the checkout matches the
+dispatched SHA and remains clean. The artifact contains evidence, not package
+checkouts or build products. A hosted runner executes downloaded package code;
+this isolation is not a substitute for reviewing that code or its network access.
+The experiment is unrun: Xcode 16.4 support for every flag, simulator availability,
+network timeouts, graph resolution, app build, XCTest, and artifact upload have
+not been established by local fixture tests.
 
 ## Evidence and coverage
 
