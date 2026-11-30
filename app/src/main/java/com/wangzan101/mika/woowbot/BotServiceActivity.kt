@@ -281,7 +281,7 @@ class BotServiceActivity : ComponentActivity() {
                     startTransition(list = true, R.string.bot_services_opening_list)
                 }
                 managing = true
-            })
+            }, onNative = { choosing = false; startActivity(BotNativeActivity.intent(this)) })
         }
         if (managing) Dialog(onDismissRequest = { managing = false }, properties = sheetWindow) {
             NoDialogDim()

@@ -61,6 +61,7 @@ class BotServicesActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (!BuildConfig.WOOWTECHBOT_ENABLED) { finish(); return }
         val startAdding = intent.getBooleanExtra(EXTRA_ADD, false)
+        if (startAdding) { startActivity(BotNativeActivity.intent(this)); finish(); return }
         setContent {
             val dark = appearanceDark()
             SideEffect { systemBarsFor(dark) }
@@ -72,7 +73,7 @@ class BotServicesActivity : ComponentActivity() {
                     finish()
                 }, onClose = { finish() }, onManage = {
                     startActivity(BotServiceActivity.intent(this, it).putExtra(BotServiceActivity.EXTRA_MANAGE, true)); finish()
-                }, startAdding = startAdding, onNative = { startActivity(BotNativeActivity.intent(this)) })
+                }, onNative = { startActivity(BotNativeActivity.intent(this)) })
             }
         }
     }
@@ -128,9 +129,8 @@ fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen:
                 )
             }
         }
-        BotUiPillButton(stringResource(R.string.bot_services_add), onClick = { adding = true }, icon = MikaIcons.Plus,
+        BotUiPillButton(stringResource(R.string.bot_services_add), onClick = { if (onNative != null) onNative() else adding = true }, icon = MikaIcons.Plus,
             enabled = state.services.size < BotServiceRegistry.MAX_SERVICES)
-        onNative?.let { BotUiPillButton(stringResource(R.string.bot_native_title), onClick = it, icon = MikaIcons.Plus) }
     }
     if (adding) AddServiceDialog(registry) { adding = false }
 }
