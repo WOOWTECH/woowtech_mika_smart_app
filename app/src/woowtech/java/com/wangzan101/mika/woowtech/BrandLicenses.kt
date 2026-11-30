@@ -2,6 +2,8 @@
 package com.wangzan101.mika.woowtech
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.wangzan101.mika.R
 import com.wangzan101.mika.core.brand.Brand
@@ -55,6 +57,12 @@ object BrandLicenses {
         }
         // The Play edition omits cross-app OCR and the executable sandbox, including its GPL runtime.
         val omitted = setOf("PRoot", "talloc", "scrcpy", "Alpine Linux")
-        return upstream.filter { it.name !in omitted }
+        val context = LocalContext.current
+        val ofl = remember { context.assets.open("licenses/Geist-OFL-1.1.txt").bufferedReader().use { it.readText().trim() } }
+        val geist = Licenses.Entry(
+            stringResource(R.string.woow_lic_geist_name), stringResource(R.string.woow_lic_geist_license),
+            stringResource(R.string.woow_lic_geist) + "\n\n" + ofl,
+        )
+        return upstream.filter { it.name !in omitted } + geist
     }
 }

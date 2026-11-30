@@ -27,8 +27,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.R
 import com.wangzan101.mika.chat.BotUiProfile
 import com.wangzan101.mika.ui.theme.MikaTheme
+import com.wangzan101.mika.woowtech.BrandChatFont
+import com.wangzan101.mika.woowtech.BrandLicenses
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -121,5 +124,21 @@ class SiteChatLookDeviceTest {
         compose.onNodeWithTag("bot_ui_rename_field").performTextReplacement("New name")
         compose.onNodeWithTag("bot_ui_rename_field").performImeAction()
         compose.runOnIdle { assertEquals("New name", saved) }
+    }
+
+    @Test fun geistIsBundledWithItsCompleteLicenseAndPlayOmissionsRemain() {
+        assertNotNull(BrandChatFont.sans)
+        var entries: List<Licenses.Entry> = emptyList()
+        compose.setContent {
+            MikaTheme {
+                entries = BrandLicenses.thirdParty(listOf(Licenses.Entry("PRoot", "license", "note")), emptyList())
+            }
+        }
+        compose.runOnIdle {
+            val geist = entries.single { it.license == "SIL Open Font License 1.1" }
+            assertTrue(geist.note.contains("SIL OPEN FONT LICENSE Version 1.1"))
+            assertTrue(geist.note.contains("The Geist Project Authors"))
+            assertTrue(entries.none { it.name == "PRoot" })
+        }
     }
 }
