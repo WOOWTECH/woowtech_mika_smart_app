@@ -93,6 +93,7 @@
     <string name="bot_ui_today">今天</string>
     <string name="bot_ui_yesterday">昨天</string>
     <string name="bot_ui_jump_latest">跳至最新訊息</string>
+    <string name="bot_ui_steer_order_unknown">與已儲存訊息的先後順序不明</string>
     <string name="bot_ui_dur_ms">%1$s 毫秒</string>
     <string name="bot_ui_dur_s">%1$s 秒</string>
     <string name="bot_ui_dur_m">%1$s 分鐘</string>

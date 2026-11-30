@@ -689,7 +689,9 @@ private fun LazyListScope.siteChatExchange(
     fun steer(n: SteerNote) {
         n.finished?.takeIf(String::isNotBlank)?.let { done -> item("a$index-${n.id}") { FinishedReply(done, "a$index-${n.id}") } }
         n.interrupted?.takeIf(String::isNotBlank)?.let { cut -> item("i$index-${n.id}") { InterruptedReply(cut) } }
-        item("m$index-${n.id}") { UserBubble(n.text, conversationId, steerLabel(n.state), "m$index-${n.id}") }
+        item("m$index-${n.id}") {
+            UserBubble(n.text, conversationId, siteSteerLabel(n), "m$index-${n.id}")
+        }
     }
     val (joined, waiting) = steersAroundDraft(ex.steers)
     joined.forEach(::steer)
@@ -707,6 +709,11 @@ private fun LazyListScope.siteChatExchange(
     keptPageRow(index, ex, kept, vm::closeKeptPage)
     learningNotes(index, ex, vm)
 }
+
+@Composable
+internal fun siteSteerLabel(note: SteerNote): String? =
+    listOfNotNull(steerLabel(note.state), if (note.relativeOrderUnknown) stringResource(R.string.bot_ui_steer_order_unknown) else null)
+        .joinToString("\n").ifEmpty { null }
 
 /** Content-level exclusions only; these do not prove a turn is safe for automatic retry. */
 internal fun botUiRetryable(ex: Exchange): Boolean {

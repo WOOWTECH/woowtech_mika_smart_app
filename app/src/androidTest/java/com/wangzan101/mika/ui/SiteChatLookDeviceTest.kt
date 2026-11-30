@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.wangzan101.mika.R
 import com.wangzan101.mika.chat.BotUiProfile
+import com.wangzan101.mika.task.SteerNote
+import com.wangzan101.mika.task.SteerState
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.woowtech.BrandChatFont
 import com.wangzan101.mika.woowtech.BrandLicenses
@@ -214,5 +216,15 @@ class SiteChatLookDeviceTest {
         compose.onNodeWithText("Connection failed").assertIsDisplayed()
         compose.onNodeWithText("Open page").performClick()
         compose.onNodeWithText("example.org", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun uncertainSteerOrderIsVisibleToTheUser() {
+        compose.setContent {
+            MikaTheme {
+                UserBubble("Additional message", null,
+                    siteSteerLabel(SteerNote("live", "Additional message", SteerState.Next, relativeOrderUnknown = true)))
+            }
+        }
+        compose.onNodeWithText(string(R.string.bot_ui_steer_order_unknown), substring = true).assertIsDisplayed()
     }
 }

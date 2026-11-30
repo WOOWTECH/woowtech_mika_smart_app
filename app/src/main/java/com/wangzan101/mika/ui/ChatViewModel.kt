@@ -306,24 +306,48 @@ data class ChatUi(
 @Suppress("UNUSED_PARAMETER")
 internal fun canRetryBotUi(ui: ChatUi): Boolean = false
 
-/** Keep saved joined steers even if the terminal event beat their flow collector. */
+/** Saved order is authoritative; never infer identity from equal text. */
 internal fun mergeSavedSteers(live: List<SteerNote>, saved: List<SteerNote>): List<SteerNote> {
-    val result = live.toMutableList()
+    if (saved.isEmpty()) return live
     val matched = mutableSetOf<Int>()
-    saved.forEach { note ->
-        val index = result.indices.firstOrNull { i -> i !in matched && result[i].id == note.id }
-            ?: if (note.id.startsWith("turn-")) result.indices.firstOrNull { i -> i !in matched && result[i].text == note.text } else null
-        if (index == null) {
-            result.add(note)
-            matched.add(result.lastIndex)
-        } else {
-            val existing = result[index]
-            result[index] = existing.copy(state = note.state, interrupted = existing.interrupted ?: note.interrupted,
-                finished = existing.finished ?: note.finished, savedIndex = note.savedIndex)
+    val occupiedIds = live.map { it.id }.toMutableSet()
+    val ordered = saved.map { note ->
+        val index = live.indices.firstOrNull { i ->
+            i !in matched && if (note.savedIdKnown == true) {
+                live[i].savedIdKnown != false && live[i].id == note.id
+            } else {
+                live[i].savedIdKnown == false && live[i].savedIndex == note.savedIndex
+            }
+        }
+        if (index != null) {
             matched.add(index)
+            val existing = live[index]
+            existing.copy(state = note.state, interrupted = existing.interrupted ?: note.interrupted,
+                finished = existing.finished ?: note.finished, savedIndex = note.savedIndex,
+                savedIdKnown = note.savedIdKnown, relativeOrderUnknown = false)
+        } else if (note.savedIdKnown == true || note.id !in occupiedIds) {
+            occupiedIds.add(note.id)
+            note
+        } else {
+            // A synthetic legacy ID can coincide with an unrelated live ID.
+            var id = "turn-${note.savedIndex}-saved"
+            while (id in occupiedIds) id += "-saved"
+            occupiedIds.add(id)
+            note.copy(id = id)
         }
     }
-    return result
+    val orderedIds = ordered.map { it.id }.toSet()
+    val unmatched = live.filterIndexed { i, _ -> i !in matched }.map { note ->
+        if (note.id !in orderedIds) note.copy(relativeOrderUnknown = true)
+        else {
+            // Only a legacy synthetic ID can collide with an authoritative stable ID.
+            var id = "turn-${note.savedIndex}-saved"
+            while (id in occupiedIds) id += "-saved"
+            occupiedIds.add(id)
+            note.copy(id = id, relativeOrderUnknown = true)
+        }
+    }
+    return ordered + unmatched
 }
 
 /**
@@ -408,6 +432,8 @@ class ChatViewModel(
     private val branchTitle: (String) -> String = { it },
     /** 读写对话记录、复制分支在哪儿做。 */
     private val io: CoroutineContext = Dispatchers.IO,
+    /** Keep this reconciliation scoped to the woowtech Play chat. */
+    private val reconcileSavedSteers: Boolean = siteChatLookEnabled,
 ) {
     /** 用户在对话页上关掉留在后台的那一页。 */
     fun closeKeptPage() = closeKept()
@@ -956,7 +982,7 @@ class ChatViewModel(
                     ?: return@map s
                 tracked.remove(mine)
                 // 停止后补上的交代记在存下的那份里
-                val withSteers = mine.copy(steers = mergeSavedSteers(mine.steers, s.steers))
+                val withSteers = if (reconcileSavedSteers) mine.copy(steers = mergeSavedSteers(mine.steers, s.steers)) else mine
                 val m = if (mine.status is ExchangeStatus.Cancelled && s.status is ExchangeStatus.Cancelled && s.status.summary != null) withSteers.copy(status = s.status) else withSteers
                 // 留页的记录(留下的站点、后来关掉的原因)也只在存下的那份里
                 val k = if (s.keptPage != null) m.copy(keptPage = s.keptPage, keptPageClosed = s.keptPageClosed) else m
@@ -1460,7 +1486,7 @@ class ChatViewModel(
                 steers = t.steers.mapIndexed { i, text ->
                     val ids = t.steerIds.takeIf { it.size == t.steers.size && it.all(String::isNotBlank) && it.toSet().size == it.size }
                     SteerNote(ids?.get(i) ?: "turn-$i", text, SteerState.Joined, t.interruptedReplies.getOrNull(i)?.takeIf(String::isNotEmpty),
-                        t.finishedReplies.getOrNull(i)?.takeIf(String::isNotEmpty), savedIndex = i)
+                        t.finishedReplies.getOrNull(i)?.takeIf(String::isNotEmpty), savedIndex = i, savedIdKnown = ids != null)
                 })
         }
 

@@ -235,7 +235,7 @@ class ChatViewModelTest {
     @Test fun terminalBeforeSteerCollectorStillMergesSavedCorrectionAndCannotRetry() = runTest {
         val store = ConversationStore(tmp.newFolder())
         val ended = MutableStateFlow<String?>(null)
-        val vm = ChatViewModel(backgroundScope, state, stage, actions, store, endedRunId = ended, steers = steerFlow)
+        val vm = ChatViewModel(backgroundScope, state, stage, actions, store, endedRunId = ended, steers = steerFlow, reconcileSavedSteers = true)
         runCurrent()
         assertTrue(vm.send("original request", ok))
         val id = requireNotNull(vm.ui.value.conversationId)
@@ -263,19 +263,86 @@ class ChatViewModelTest {
         assertTrue(calls.isEmpty())
     }
 
-    @Test fun savedSteerMergeKeepsExistingNotesAndDoesNotDuplicateLegacyIds() {
-        val first = SteerNote("live-1", "same text", SteerState.Received, interrupted = "earlier reply")
-        val second = SteerNote("live-2", "same text", SteerState.Pending)
+    @Test fun savedLegacyTextNeverConvertsAWithdrawnDuplicateIntoAJoinedMessage() {
+        val withdrawn = SteerNote("live-x", "X", SteerState.Withdrawn)
+        val saved = listOf(SteerNote("turn-0", "X", SteerState.Joined, savedIndex = 0, savedIdKnown = false))
+        val merged = mergeSavedSteers(listOf(withdrawn), saved)
+        assertEquals(listOf("turn-0", "live-x"), merged.map { it.id })
+        assertEquals(SteerState.Joined, merged[0].state)
+        assertEquals(SteerState.Withdrawn, merged[1].state)
+        assertTrue(merged[1].relativeOrderUnknown)
+        assertEquals(merged, mergeSavedSteers(merged, saved))
+    }
+
+    @Test fun legacySyntheticIdCollisionDoesNotMergeDifferentMessages() {
+        val live = listOf(SteerNote("turn-0", "live message", SteerState.Next))
+        val saved = listOf(SteerNote("turn-0", "saved message", SteerState.Joined, savedIndex = 0, savedIdKnown = false))
+        val merged = mergeSavedSteers(live, saved)
+        assertEquals(listOf("saved message", "live message"), merged.map { it.text })
+        assertEquals(2, merged.map { it.id }.toSet().size)
+        assertTrue(merged.last().relativeOrderUnknown)
+        assertEquals(merged, mergeSavedSteers(merged, saved))
+    }
+
+    @Test fun savedRunReconciliationUsesPersistedOrderWhenLiveMissesFirstSteer() = runTest {
+        val store = ConversationStore(tmp.newFolder())
+        val ended = MutableStateFlow<String?>(null)
+        val vm = ChatViewModel(backgroundScope, state, stage, actions, store, endedRunId = ended, reconcileSavedSteers = true)
+        runCurrent()
+        assertTrue(vm.send("original", ok))
+        val id = requireNotNull(vm.ui.value.conversationId)
+        emit(TaskState.Running(1, "", "phone_launch_app"))
+        assertTrue(vm.send("B", ok))
+        val b = steerIds.single()
+        ended.value = "r1"
+        emit(TaskState.Failed("failed", FailKind.GaveUp))
+        store.append(id, Turn("original", "failed", "failed", runId = "r1",
+            steers = listOf("A", "B"), steerIds = listOf("a", b)))
+        runCurrent()
+        val merged = vm.ui.value.exchanges.single().steers
+        assertEquals(listOf("A", "B"), merged.map { it.text })
+        assertTrue(merged.none { it.relativeOrderUnknown })
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original", ok))
+    }
+
+    @Test fun savedOrderWinsWhenLiveSnapshotMissesAnEarlierSteer() {
         val saved = listOf(
-            SteerNote("turn-0", "same text", SteerState.Joined, finished = "saved reply", savedIndex = 0),
-            SteerNote("turn-1", "same text", SteerState.Joined, savedIndex = 1),
-            SteerNote("turn-2", "new correction", SteerState.Joined, savedIndex = 2),
+            SteerNote("a", "A", SteerState.Joined, savedIndex = 0, savedIdKnown = true),
+            SteerNote("b", "B", SteerState.Joined, savedIndex = 1, savedIdKnown = true),
         )
-        val merged = mergeSavedSteers(listOf(first, second), saved)
-        assertEquals(listOf("live-1", "live-2", "turn-2"), merged.map { it.id })
-        assertEquals("earlier reply", merged.first().interrupted)
-        assertEquals("saved reply", merged.first().finished)
-        assertEquals(listOf(SteerState.Joined, SteerState.Joined, SteerState.Joined), merged.map { it.state })
+        for (withIds in listOf(true, false)) {
+            val records = if (withIds) saved else saved.mapIndexed { i, note -> note.copy(id = "turn-$i", savedIdKnown = false) }
+            val merged = mergeSavedSteers(listOf(SteerNote("b", "B", SteerState.Joined)), records)
+            assertEquals(listOf("A", "B"), merged.take(2).map { it.text })
+            if (withIds) {
+                assertEquals(listOf("a", "b"), merged.map { it.id })
+                assertTrue(merged.none { it.relativeOrderUnknown })
+            } else {
+                // Without IDs the additional live B cannot safely be identified with the saved B.
+                assertEquals(listOf("A", "B", "B"), merged.map { it.text })
+                assertTrue(merged.last().relativeOrderUnknown)
+            }
+            assertEquals(merged, mergeSavedSteers(merged, records))
+        }
+    }
+
+    @Test fun stableIdsReconcileDetailsAndMarkOnlyUnmatchedLiveOrderUnknown() {
+        val live = listOf(
+            SteerNote("b", "B", SteerState.Received, interrupted = "earlier reply"),
+            SteerNote("c", "C", SteerState.Next),
+        )
+        val saved = listOf(
+            SteerNote("a", "A", SteerState.Joined, savedIndex = 0, savedIdKnown = true),
+            SteerNote("b", "B", SteerState.Joined, finished = "saved reply", savedIndex = 1, savedIdKnown = true),
+        )
+        val merged = mergeSavedSteers(live, saved)
+        assertEquals(listOf("A", "B", "C"), merged.map { it.text })
+        assertEquals("earlier reply", merged[1].interrupted)
+        assertEquals("saved reply", merged[1].finished)
+        assertEquals(SteerState.Joined, merged[1].state)
+        assertFalse(merged[1].relativeOrderUnknown)
+        assertTrue(merged[2].relativeOrderUnknown)
         assertEquals(merged, mergeSavedSteers(merged, saved))
     }
 
