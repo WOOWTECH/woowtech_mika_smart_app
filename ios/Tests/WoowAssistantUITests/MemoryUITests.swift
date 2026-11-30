@@ -255,8 +255,16 @@ final class MemoryUITests: XCTestCase {
         tap("skills.item.notes-test", scroll: true)
         let share = app.buttons["skills.action.share"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
-        share.swipeDown()
+        // The action row is not the sheet's drag handle. Dismiss the native
+        // sheet by tapping its dimmed backdrop, well above the sheet title.
+        let sheetTitle = app.staticTexts["memory.sheet.title"].firstMatch
+        XCTAssertTrue(sheetTitle.waitForExistence(timeout: 5))
+        let backdrop = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        XCTAssertLessThan(backdrop.screenPoint.y, sheetTitle.frame.minY - 44,
+                          "The dismissal tap must be outside the action sheet.")
+        backdrop.tap()
         XCTAssertTrue(share.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "1")
         launch(reset: false)
         openMemory()
         select("skills")
