@@ -16,6 +16,7 @@ import sys
 import time
 
 TESTS = [
+    'com.wangzan101.mika.ui.SiteChatMarkdownTest',
     'com.wangzan101.mika.ui.PlaySettingsSheetDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest',
     'com.wangzan101.mika.woowbot.PlayNativePairingDeviceTest',

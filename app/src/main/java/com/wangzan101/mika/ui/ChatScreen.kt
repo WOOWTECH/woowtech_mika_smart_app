@@ -2,6 +2,7 @@ package com.wangzan101.mika.ui
 
 import androidx.compose.foundation.gestures.scrollBy
 import com.wangzan101.mika.core.agent.QuoteMessage
+import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.core.record.ConversationTokens
 import com.wangzan101.mika.core.cap.web.AttachedPage
 import com.wangzan101.mika.ui.components.DirectionalIcon
@@ -685,12 +686,16 @@ private fun LiftedMessage(shape: Shape, color: Color, content: @Composable () ->
 /** 对话页里截图缩略图的宽。 */
 private val ChatThumbWidth = 110.dp
 
+// This branch's woowtech flavor is the Play edition. Apporo Play shares botUiEnabled,
+// but must not inherit the WOOWTECH conversation's new visual treatment.
+private val siteChatMarkdown get() = BuildConfig.PLAY_EDITION && BuildConfig.FLAVOR == "woowtech"
+
 /** 正在生成的回答:和完成后的回答一样放在淡灰底上。 */
 @Composable
 private fun DraftText(text: String, generating: Boolean) {
     MarkdownText(
         text, AnswerText.copy(color = MikaTheme.colors.ink),
-        Modifier.fillMaxWidth().padding(bottom = 12.dp).answerSurface(), streaming = generating,
+        Modifier.fillMaxWidth().padding(bottom = 12.dp).answerSurface(), streaming = generating, site = siteChatMarkdown,
     )
 }
 
@@ -699,7 +704,7 @@ private fun DraftText(text: String, generating: Boolean) {
 private fun FinishedReply(text: String, key: String) {
     Box(Modifier.padding(bottom = 4.dp)) {
         AnswerArea(key, text, Modifier.fillMaxWidth().answerSurface()) {
-            MarkdownText(text, AnswerText.copy(color = MikaTheme.colors.ink), streaming = false)
+            MarkdownText(text, AnswerText.copy(color = MikaTheme.colors.ink), streaming = false, site = siteChatMarkdown)
         }
     }
 }
@@ -715,7 +720,7 @@ private fun AnswerArea(key: String, answer: String, modifier: Modifier, content:
         key, QuoteMessage.From.Mika, plain, "selectable-answer", modifier,
         lifted = {
             LiftedMessage(MikaShapes.AnswerBubble, MikaTheme.colors.surface) {
-                MarkdownText(answer, AnswerText.copy(color = MikaTheme.colors.ink), Modifier.padding(horizontal = 14.dp, vertical = 12.dp), streaming = false)
+                MarkdownText(answer, AnswerText.copy(color = MikaTheme.colors.ink), Modifier.padding(horizontal = 14.dp, vertical = 12.dp), streaming = false, site = siteChatMarkdown)
             }
         },
     ) { content() }
@@ -725,7 +730,7 @@ private fun AnswerArea(key: String, answer: String, modifier: Modifier, content:
 @Composable
 private fun InterruptedReply(text: String) {
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        MarkdownText(text, AnswerText.copy(color = MikaTheme.colors.ink2), Modifier.fillMaxWidth().answerSurface(), streaming = false)
+        MarkdownText(text, AnswerText.copy(color = MikaTheme.colors.ink2), Modifier.fillMaxWidth().answerSurface(), streaming = false, site = siteChatMarkdown)
         Text(stringResource(R.string.steer_interrupted_reply), Modifier.padding(top = 3.dp, start = 4.dp), style = MikaType.Hint, color = MikaTheme.colors.ink3)
     }
 }
@@ -1054,7 +1059,7 @@ private fun StatusCard(
                             Text(line, style = MikaType.Caption, fontWeight = FontWeight.SemiBold, color = MikaTheme.colors.ink2)
                         }
                     }
-                    MarkdownText(status.answer, AnswerText.copy(color = MikaTheme.colors.ink))
+                    MarkdownText(status.answer, AnswerText.copy(color = MikaTheme.colors.ink), site = siteChatMarkdown)
                     // 来源:旧记录里模型写的依据文字,或运行记录里代码记下的来源;都没有就不显示
                     if (status.evidence != null || runId != null) SourceChip(status.evidence, runId, loadSource, openSource)
                 }
@@ -1076,7 +1081,7 @@ private fun StatusCard(
             status.summary?.let { summary ->
                 Box(Modifier.padding(top = 8.dp)) {
                     AnswerArea(key, summary, Modifier.fillMaxWidth().answerSurface()) {
-                        MarkdownText(summary, AnswerText.copy(color = MikaTheme.colors.ink))
+                        MarkdownText(summary, AnswerText.copy(color = MikaTheme.colors.ink), site = siteChatMarkdown)
                     }
                 }
             }
