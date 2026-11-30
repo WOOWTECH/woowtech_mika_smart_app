@@ -11,6 +11,9 @@ public struct NativePushLifecycle {
 
     public private(set) var optedIn = false
     public private(set) var authorization: Authorization = .unknown
+    /// Volatile transport gate. A future adapter must validate its own iOS contract for this identity;
+    /// consent, an Android capability or a previous launch never opens it.
+    public private(set) var transportAvailable = false
     public private(set) var tokenRevision: UUID?
     /// A conservative cleanup marker, including a PUT whose result was lost. Never proof of registration.
     public private(set) var mayExistOnServer: Bool
@@ -36,6 +39,12 @@ public struct NativePushLifecycle {
         if value != .allowed { confirmedRevision = nil }
     }
 
+    public mutating func setTransportAvailable(_ available: Bool) {
+        if transportAvailable != available { generation = UUID() }
+        transportAvailable = available
+        if !available { confirmedRevision = nil }
+    }
+
     /// A fresh random local revision identifies token changes; it is not the token or its digest.
     public mutating func setTokenRevision(_ revision: UUID?) {
         if tokenRevision != revision { generation = UUID(); confirmedRevision = nil }
@@ -45,7 +54,7 @@ public struct NativePushLifecycle {
     /// Returns at most one operation. Persist the cleanup marker before executing a returned register.
     /// A failed/ambiguous register must be reconciled by revoke before another register is attempted.
     public mutating func beginNextOperation() -> Operation? {
-        guard inFlight == nil else { return nil }
+        guard transportAvailable, inFlight == nil else { return nil }
         let eligible = optedIn && authorization == .allowed && tokenRevision != nil
         if mayExistOnServer && (!eligible || confirmedRevision != tokenRevision) {
             let operation = Operation.revoke(id: UUID())
@@ -70,7 +79,7 @@ public struct NativePushLifecycle {
         operationGeneration = nil
         switch operation {
         case .register(_, let revision):
-            if confirmed && current && optedIn && authorization == .allowed && tokenRevision == revision {
+            if confirmed && current && transportAvailable && optedIn && authorization == .allowed && tokenRevision == revision {
                 confirmedRevision = revision
             } else {
                 confirmedRevision = nil

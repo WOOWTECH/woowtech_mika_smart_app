@@ -4,6 +4,7 @@ import XCTest
 
 final class NativePushLifecycleTests: XCTestCase {
     private func ready(_ model: inout NativePushLifecycle, revision: UUID) {
+        model.setTransportAvailable(true)
         model.setOptedIn(true)
         model.setAuthorization(.allowed)
         model.setTokenRevision(revision)
@@ -11,6 +12,7 @@ final class NativePushLifecycleTests: XCTestCase {
 
     func testOptInAndPermissionAreRequiredAndRegistrationIsNotDelivery() throws {
         var model = NativePushLifecycle()
+        model.setTransportAvailable(true)
         let revision = UUID()
         model.setTokenRevision(revision)
         model.setAuthorization(.allowed)
@@ -68,6 +70,8 @@ final class NativePushLifecycleTests: XCTestCase {
         XCTAssertTrue(model.mayExistOnServer)
         var restored = NativePushLifecycle(mayExistOnServer: model.mayExistOnServer)
         XCTAssertFalse(restored.optedIn)
+        XCTAssertNil(restored.beginNextOperation())
+        restored.setTransportAvailable(true)
         let revoke = try XCTUnwrap(restored.beginNextOperation())
         restored.finish(revoke, confirmed: false)
         XCTAssertTrue(restored.mayExistOnServer)
@@ -91,5 +95,40 @@ final class NativePushLifecycleTests: XCTestCase {
         XCTAssertEqual(second.confirmedRevision, other)
         guard case .revoke = try XCTUnwrap(first.beginNextOperation()) else { return XCTFail("expected cleanup") }
         XCTAssertNil(second.beginNextOperation())
+    }
+
+    func testCapabilityLossBlocksDispatchAndInvalidatesLateRegistration() throws {
+        var model = NativePushLifecycle()
+        ready(&model, revision: UUID())
+        let register = try XCTUnwrap(model.beginNextOperation())
+        model.setTransportAvailable(false)
+        model.finish(register, confirmed: true)
+        XCTAssertNil(model.confirmedRevision)
+        XCTAssertTrue(model.mayExistOnServer)
+        XCTAssertNil(model.beginNextOperation())
+        model.setTransportAvailable(true)
+        guard case .revoke = try XCTUnwrap(model.beginNextOperation()) else { return XCTFail("expected cleanup") }
+    }
+
+    func testConsentAndPermissionCannotOpenTransportGate() throws {
+        var model = NativePushLifecycle()
+        model.setOptedIn(true)
+        model.setAuthorization(.allowed)
+        model.setTokenRevision(UUID())
+        XCTAssertNil(model.beginNextOperation())
+        XCTAssertFalse(model.mayExistOnServer)
+        model.setTransportAvailable(true)
+        guard case .register = try XCTUnwrap(model.beginNextOperation()) else { return XCTFail("expected registration") }
+    }
+
+    func testReopenedGateCannotValidateAnEarlierRegistration() throws {
+        var model = NativePushLifecycle()
+        ready(&model, revision: UUID())
+        let registration = try XCTUnwrap(model.beginNextOperation())
+        model.setTransportAvailable(false)
+        model.setTransportAvailable(true)
+        model.finish(registration, confirmed: true)
+        XCTAssertNil(model.confirmedRevision)
+        guard case .revoke = try XCTUnwrap(model.beginNextOperation()) else { return XCTFail("expected cleanup") }
     }
 }

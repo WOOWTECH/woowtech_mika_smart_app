@@ -65,6 +65,13 @@ records start opted out; corrupt, unknown-version and wrong-profile records fail
 closed. Restore never restores OS authorization, token revision, in-flight work
 or a registration confirmation. The wrapper writes the marker before returning
 a registration intent and retains in-flight cleanup if a later write fails.
+Transport availability is an in-memory gate that defaults closed on every
+launch. A future adapter must open it only after validating a native iOS
+contract for this identity. Unavailability prevents both registration and
+cleanup dispatch without clearing the cleanup marker; losing it during a
+registration makes a late success insufficient to confirm registration. This
+boolean is a scheduling safeguard, not protocol discovery or a substitute for
+identity-bound capability and acknowledgement. No current app code opens it.
 Opt-out invalidates in-memory eligibility immediately even when persistence
 fails; the caller must report and retry the failed write, since a restart can
 otherwise recover the old preference.

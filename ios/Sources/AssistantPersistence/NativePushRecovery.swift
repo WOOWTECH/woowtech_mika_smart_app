@@ -95,6 +95,9 @@ public struct NativePushRecovery {
     public mutating func setAuthorization(_ value: NativePushLifecycle.Authorization) { lifecycle.setAuthorization(value) }
     public mutating func setTokenRevision(_ revision: UUID?) { lifecycle.setTokenRevision(revision) }
 
+    /// Never persisted: the adapter must validate the native iOS contract again after each launch.
+    public mutating func setTransportAvailable(_ available: Bool) { lifecycle.setTransportAvailable(available) }
+
     /// A register is returned only after the conservative cleanup marker has been written.
     public mutating func beginNextOperation() throws -> NativePushLifecycle.Operation? {
         var candidate = lifecycle
