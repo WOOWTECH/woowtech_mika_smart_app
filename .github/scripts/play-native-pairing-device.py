@@ -32,6 +32,11 @@ SERIAL = 'emulator-5554'
 STATUS = {'0': 'passed', '-1': 'error', '-2': 'failed', '-3': 'ignored', '-4': 'skipped (assumption)'}
 
 
+def display_focus(dump):
+    """Read actual per-display focus; a visible launcher or IME target alone is insufficient."""
+    return next((line.strip() for line in dump.splitlines() if 'mCurrentFocus=' in line), '')
+
+
 def systemui_wait_button(xml):
     """Locate only the system ANR dialog's Wait button, never an arbitrary app control."""
     try:
@@ -190,12 +195,17 @@ def main():
         ready_deadline = time.monotonic() + 90
         stable_focus = 0
         recovered_systemui = False
+        recovery_pending = False
         while time.monotonic() < ready_deadline:
-            windows = device('shell', 'dumpsys', 'window', 'windows', timeout=20)
-            focus = next((line.strip() for line in windows.splitlines() if 'mCurrentFocus=' in line), '')
+            # Focus is reported per display on API 35/36; `dumpsys window windows` omits mCurrentFocus.
+            windows = device('shell', 'dumpsys', 'window', 'displays', timeout=20)
+            focus = display_focus(windows)
             if 'Application Not Responding: com.android.systemui' in focus:
                 if recovered_systemui:
-                    raise RuntimeError('SystemUI ANR recurred before instrumentation')
+                    if not recovery_pending:
+                        raise RuntimeError('SystemUI ANR recurred before instrumentation')
+                    time.sleep(2)
+                    continue
                 device('shell', 'uiautomator', 'dump', '/sdcard/woowtech-preflight-window.xml', timeout=30)
                 xml = device('shell', 'cat', '/sdcard/woowtech-preflight-window.xml', timeout=10)
                 save('systemui-anr-window.xml', xml)
@@ -205,13 +215,16 @@ def main():
                     raise RuntimeError('SystemUI ANR dialog: Wait button not found; see preflight evidence')
                 device('shell', 'input', 'tap', str(point[0]), str(point[1]))
                 recovered_systemui = True
+                recovery_pending = True
                 summary['systemui_anr_recovery'] = 'Wait pressed once before tests'
                 stable_focus = 0
             elif 'com.android.launcher3/' in focus:
+                recovery_pending = False
                 stable_focus += 1
                 if stable_focus >= 3:
                     break
             else:
+                recovery_pending = False
                 stable_focus = 0
             time.sleep(2)
         else:
