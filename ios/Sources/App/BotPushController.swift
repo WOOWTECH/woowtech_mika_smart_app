@@ -205,7 +205,11 @@ enum BotPushStatus {
         // Discovery is useful on simulators, but simulator injection is never reported as FCM delivery.
         // Services are asked side by side, each within its own time limit (BotPushHTTP), so one unreachable service holds
         // back the others by seconds, not by the sum of every timeout (Android woow.26: two unreachable PaaS labs).
-        let https = records.filter { $0.origin.hasPrefix("https://") }
+        // The existing registration contract requires a website cookie. A
+        // native bearer session has no such cookie and needs its own backend
+        // authorization contract; do not try to register it as a web session.
+        let https = records.filter { $0.origin.hasPrefix("https://") && $0.nativePairing != true }
+        for service in records where service.nativePairing == true { services[service.id] = .serverNotReady }
         for service in records where !service.origin.hasPrefix("https://") { services[service.id] = .httpsRequired }
         let found = await withTaskGroup(of: (UUID, Result<BotPushSession, Error>).self) { group in
             for service in https {

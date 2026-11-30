@@ -213,8 +213,11 @@ struct BotWorkspaceSnapshot: Codable {
             if selectedService == id { selectedService = nil }
             var revoked = false
             if let credential {
-                revoked = (try? await BotNativeHTTP().request(origin: record.policy, path: "/api/auth/logout", method: "POST",
-                                                               body: Data("{}".utf8), token: credential.token)) != nil
+                if let result = try? await BotNativeHTTP().request(origin: record.policy, path: "/api/auth/logout", method: "POST",
+                                                                 body: Data("{}".utf8), token: credential.token),
+                   let body = try? JSONSerialization.jsonObject(with: result) as? [String: Any] {
+                    revoked = body["ok"] as? Bool == true
+                }
             }
             await cleanRetiredProfiles()
             notice = state.registry.retiredProfiles.contains(record.profileID) ? .changesUnsaved : (revoked ? .signedOut : .remoteLogoutUnconfirmed)
