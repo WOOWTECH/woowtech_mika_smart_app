@@ -220,7 +220,10 @@ struct ModelVersion: Equatable {
             var rest = digits
             if let found = rest.firstIndex(of: year) { rest.remove(at: found) }
             let monthDay = rest.prefix(2).map { Int64($0.prefix(2)) ?? 0 }
-            return (Int64(year) ?? 0) * 10_000 + (monthDay.first ?? 0) * 100 + (monthDay.dropFirst().first ?? 0)
+            let yearValue: Int64 = Int64(year) ?? 0
+            let month: Int64 = monthDay.first ?? 0
+            let day: Int64 = monthDay.dropFirst().first ?? 0
+            return yearValue * 10_000 + month * 100 + day
         }
         let joined = String(digits.joined().prefix(14))
         let value = Int64(joined) ?? 0
