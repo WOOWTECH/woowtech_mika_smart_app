@@ -163,8 +163,7 @@ internal object CreateAudio : SandboxTool {
     override val entry = Entry.Opens
     override val risk = Risk.Write
     override val def = ToolDef("create_audio",
-        "Create a simple instrumental WAV from explicit notes, locally and without a music-generation model. " +
-            "This does not produce speech or singing. Call share_file on the returned path.",
+        Prompts.tool("create_audio"),
         mapOf(
             "name" to str("Plain output file name (optional)."),
             "score" to buildJsonObject {

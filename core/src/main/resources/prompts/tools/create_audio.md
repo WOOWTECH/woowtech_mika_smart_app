@@ -1,0 +1,1 @@
+Create a simple instrumental WAV locally from explicit notes. Choose the total duration and optional pattern repetition interval in milliseconds, and give each note a start, duration, MIDI pitch, velocity and tone. This does not synthesize speech or singing and is not a music-generation model. Use share_file on the returned path to offer the file to the user.
