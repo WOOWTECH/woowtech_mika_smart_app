@@ -158,11 +158,17 @@ enum UserProfilePersistenceChecks {
         try check(try Data(contentsOf: file) == bytesBeforeClear && Set(keys.values.keys) == keysBeforeClear, "Failed rotation preserves vault/key")
         keys.failInsert = false
         try check(store.clearAll(), "Confirmed clear-all succeeds")
-        try check(store.profile.entries.isEmpty && store.memory.memories.isEmpty && store.skills.installed.isEmpty
-                  && store.websites.lessons.isEmpty && store.routes.routes.isEmpty, "Clear-all removes profile history and all learning data")
+        try check(store.profile.entries.isEmpty && store.memory.memories.isEmpty && store.skills.installed.isEmpty,
+                  "Clear-all removes profile history, memory and skills")
+        // Like Android's wipeAll, saved routes (they have their own Clear all) and what was learned about websites
+        // stay, re-saved under the new key (Q5, dc1b1e2a).
+        try check(!store.websites.lessons.isEmpty && !store.routes.routes.isEmpty
+                  && store.websites == expectedWebsites && store.routes == expectedRoutes, "Clear-all keeps websites and saved routes")
         try check(keys.values.count == 1 && Set(keys.values.keys) != keysBeforeClear, "Clear-all actually rotates and retires keys")
         let cleared = LearningStore(vault: vault())
         try check(cleared.profile == store.profile && cleared.profile.entries.isEmpty, "Cleared exact profile revision survives relaunch")
+        try check(cleared.websites == expectedWebsites && cleared.routes == expectedRoutes,
+                  "Kept websites and routes survive relaunch under the new key")
         try check(!cleared.memory.preferences.useMemory, "Clear-all preserves master switch")
 
         for version in [1, 2] {

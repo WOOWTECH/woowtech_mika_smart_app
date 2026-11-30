@@ -28,8 +28,10 @@ import XCTest
         // Play build, so their three strings are no longer shown or listed here.
         // The address pill shows a results page's search words, as Play's page bar
         // does, in place of the separate 搜尋：…（…） line. Like Play, the screen
-        // has no explanation paragraph or automation notice.
-        XCTAssertEqual(messages.count, 46)
+        // has no explanation paragraph or automation notice. The start page's
+        // suggestion help went with Android woow.27's start page (ccd80fd2), and
+        // 3ecb024b took it off this list.
+        XCTAssertEqual(messages.count, 45)
         for language in AppDisplayLanguage.allCases {
             let localizer = AppLocalizer(language: language)
             for message in messages {

@@ -96,8 +96,13 @@ import XCTest
                                         availableCapacity: { 2 * 1024 * 1024 * 1024 })
         let large = try picked("large.bin", bytes: UInt64(ChatAttachmentLimits.maximumFileBytes + 1), under: root)
         let small = try picked("small.txt", under: root)
-        let outcome = store.importFiles([large, small], conversationID: "chat", existing: [])
-        XCTAssertEqual(outcome.refused, [.init(name: "large.bin", reason: .tooLarge)])
+        // Read when it is added (37e3c5e8): NUL bytes are not text, so the model would get nothing.
+        let binary = try picked("binary.txt", bytes: 8, text: false, under: root)
+        let outcome = store.importFiles([large, small, binary], conversationID: "chat", existing: [])
+        XCTAssertEqual(outcome.refused, [
+            .init(name: "large.bin", reason: .tooLarge),
+            .init(name: "binary.txt", reason: .unreadable(ChatAttachmentReader.ChatAttachmentText.notText))
+        ])
         XCTAssertEqual(outcome.added.map(\.name), ["small.txt"])
         XCTAssertTrue(store.exists(try XCTUnwrap(outcome.added.first)))
         XCTAssertEqual(outcome.overflow, 0)
@@ -109,11 +114,14 @@ import XCTest
         return root
     }
 
-    private func picked(_ name: String, bytes: UInt64 = 1, under root: URL) throws -> ChatPickedFile {
+    /// Since 37e3c5e8 the store reads a file when it is added and refuses NUL bytes as 不是文字檔, so a
+    /// picked file starts with text unless `text` is false; past that it stays sparse.
+    private func picked(_ name: String, bytes: UInt64 = 1, text: Bool = true, under root: URL) throws -> ChatPickedFile {
         let folder = root.appendingPathComponent("incoming/" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent(name)
-        XCTAssertTrue(FileManager.default.createFile(atPath: url.path, contents: Data()))
+        let head = Data(repeating: UInt8(ascii: "a"), count: text ? Int(min(bytes, 64)) : 0)
+        XCTAssertTrue(FileManager.default.createFile(atPath: url.path, contents: head))
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
         try handle.truncate(atOffset: bytes)
