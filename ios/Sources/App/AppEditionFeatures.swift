@@ -5,7 +5,7 @@ import Foundation
 enum AppEditionFeatures {
     /// 語音轉文字 with a provider's speech model (b12); off in the App Store app until the privacy
     /// policy says so.
-    static let providerSpeech = feature("WoowFeatureProviderSpeech", testArgument: "-UITestEnableProviderSpeech")
+    static let providerSpeech = feature("WoowFeatureProviderSpeech", testArgument: "-UITestProviderSpeech")
     /// The browser's 「問這一頁」 (b6); off in the App Store app until the privacy policy says so.
     static let askThisPage = feature("WoowFeatureAskThisPage", testArgument: "-UITestEnableAskThisPage")
     /// 🔔 and the other push entry points; off in the App Store app until its push relay is live.
