@@ -132,17 +132,20 @@ final class MemoryUITests: XCTestCase {
         waitUntilHittable(content)
         content.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        // A single 201-key burst previously saved only 199 characters on iOS 18.
+        // Even 50-key bursts can lose input under simulator load. Keep the
+        // segments short and verify every one before exercising validation.
         // Verify every input segment; do not retry or silently repair lost input.
         var entered = ""
-        for count in [1, 50, 50, 50, 50] {
+        for count in Array(repeating: 20, count: 10) + [1] {
             let segment = String(repeating: "a", count: count)
             content.typeText(segment)
             entered += segment
             let received = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "value == %@", entered), object: content)
-            XCTAssertEqual(XCTWaiter.wait(for: [received], timeout: 5), .completed,
-                           "The editor must receive the exact validation input before Save.")
+            let result = XCTWaiter.wait(for: [received], timeout: 5)
+            let receivedCount = (content.value as? String)?.count ?? -1
+            XCTAssertEqual(result, .completed,
+                           "The editor must receive the exact validation input before Save (expected \(entered.count), received \(receivedCount)).")
         }
         XCTAssertEqual(content.value as? String, invalid)
         assertKeyboardDoneDismisses("memory.editor.done", in: app)
