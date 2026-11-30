@@ -8,13 +8,6 @@ private struct NativeBot: Identifiable {
     let threadID: String
 }
 
-private struct NativeMessage: Identifiable {
-    let id: String
-    let role: String
-    let text: String
-    let hasUnsupportedContent: Bool
-}
-
 private enum NativeChatError {
     case connection, refresh, sentRefresh, sendUnconfirmed
     func text(english: Bool) -> String {
@@ -31,12 +24,11 @@ private enum NativeChatError {
     }
 }
 
-/// A small native text client. Other message types remain available in the
-/// service, but are not represented as interactive controls here.
+/// A native text client with read-only activity details.
 @MainActor private final class NativeChatModel: ObservableObject {
     @Published var bots: [NativeBot] = []
     @Published var selected: String?
-    @Published var messages: [NativeMessage] = []
+    @Published var messages: [BotNativeMessage] = []
     @Published var draft = ""
     @Published var error: NativeChatError?
     @Published var connected = false
@@ -93,14 +85,7 @@ private enum NativeChatError {
         let page = try object(await http.request(origin: service.policy, path: "/api/threads/\(bot.threadID)/messages?limit=50", token: credential.token))
         guard let rows = page["messages"] as? [[String: Any]] else { throw BotNativeError.invalidResponse }
         guard selected == bot.id else { return }
-        messages = rows.compactMap { row in
-            guard let id = row["id"] as? String, let role = row["role"] as? String,
-                  ["user", "bot"].contains(role), let kind = row["kind"] as? String else { return nil }
-            let text = kind == "text" ? (row["text"] as? String ?? "") : ""
-            let unsupported = kind != "text" || !(row["attachments"] as? [Any] ?? []).isEmpty
-            guard !text.isEmpty || unsupported else { return nil }
-            return NativeMessage(id: id, role: role, text: text, hasUnsupportedContent: unsupported)
-        }
+        messages = rows.compactMap(BotNativeMessage.parse)
     }
 
     func scheduleRefresh() {
@@ -243,7 +228,7 @@ struct BotNativeServiceScreen: View {
         }
     }
 
-    @ViewBuilder private func nativeBubble(_ message: NativeMessage, palette: MikaVisualPalette) -> some View {
+    @ViewBuilder private func nativeBubble(_ message: BotNativeMessage, palette: MikaVisualPalette) -> some View {
         let user = message.role == "user"
         let reply = user ? nil : ChatReplyMarkdown.parse(message.text)
         HStack {
@@ -266,6 +251,31 @@ struct BotNativeServiceScreen: View {
                     } else {
                         Text(user ? AttributedString(message.text) : reply?.text ?? AttributedString())
                     }
+                }
+                if let activity = message.activity {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(activity.name, systemImage: "wrench.and.screwdriver")
+                            .font(.subheadline.weight(.semibold))
+                        if let ok = activity.ok {
+                            Text(ok ? t("步驟回報成功", "Step reported success") : t("步驟未成功", "Step did not succeed"))
+                                .font(.caption)
+                        }
+                        if let summary = activity.summary {
+                            Text(verbatim: summary).font(.subheadline)
+                        }
+                        if let output = activity.output {
+                            DisclosureGroup(t("檢視步驟輸出", "View step output")) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(verbatim: output).font(.caption)
+                                    if activity.outputClipped {
+                                        Text(t("僅顯示部分輸出。", "Partial output shown."))
+                                            .font(.caption)
+                                    }
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }.font(.caption)
+                        }
+                    }
+                    .accessibilityIdentifier("bot.native.activity.\(message.id)")
                 }
                 if message.hasUnsupportedContent {
                     Text(t("這則訊息含有此版本尚未支援的卡片或附件。", "This message contains a card or attachment not yet supported in this version."))
