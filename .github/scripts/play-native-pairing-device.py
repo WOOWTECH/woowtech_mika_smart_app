@@ -18,6 +18,7 @@ import time
 TESTS = [
     'com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest',
     'com.wangzan101.mika.woowbot.PlayNativePairingDeviceTest',
+    'com.wangzan101.mika.woowbot.PlayServiceListDeviceTest',
 ]
 
 # The download test page runs on this host; the emulator reaches it as 10.0.2.2 (a LAN address for the app).
