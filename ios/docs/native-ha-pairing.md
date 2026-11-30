@@ -4,7 +4,7 @@ The woowtechbot service picker provides native QR and manual HTTPS origin plus c
 
 The legacy `openmausbot://pair` form is accepted only when it carries an HTTPS `address` and either a supported short `code` or the verified `omb_pair_` credential in `token`. The latter is exchanged as `credential` through `/api/pair`, not reinterpreted as a short code. Invitations containing unsupported fields, including E2E or alternate endpoint descriptors, are rejected; they need an implementation of those protections before they can be supported.
 
-This first native client covers text messages and event-driven refresh. Other rich cards, attachments, CSV workflows and native push registration are separate work. In particular, HA rc.28's Android push endpoint requires a cookie session and rejects the native bearer credential; a native push contract must be agreed separately. Do not infer push support from a successful chat session.
+The native client covers text messages and event-driven refresh; the current candidate also renders supported activity steps and expandable tool output, with standalone parser checks but no integrated app validation yet. Other rich cards, attachments, CSV workflows and native push registration are separate work. In particular, HA rc.28's Android push endpoint requires a cookie session and rejects the native bearer credential; an iOS APNs contract must be agreed separately. Do not infer push support from a successful chat session.
 
 ## Acceptance still required
 
