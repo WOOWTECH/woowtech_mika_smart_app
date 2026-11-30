@@ -67,22 +67,15 @@ final class ModelSetupTester: ObservableObject {
     }
 
     /// Android ProviderStore.listModels for a provider being added or saved:
-    /// `GET {base}/models` with its key and a fresh session header value.
-    /// Anthropic's and Gemini's own lists come with their clients; until then
-    /// they list nothing, so a typed name is what gets tried.
+    /// Each provider lists models using its interface and a fresh session header value.
     static func lister(api: ModelAPI = .chatCompletions, base: URL, key: String, sessionHeader: String?,
                        uiTest: Bool) -> @Sendable () async throws -> [ListedModel] {
         #if DEBUG
         if uiTest { return ModelSetupProbeFixture.lister(key: key) }
         #endif
-        switch api {
-        case .chatCompletions, .responses:
-            var headers: [String: String] = [:]
-            if let name = sessionHeader, let header = ModelSessionHeader.fresh(name: name) { headers[header.name] = header.value }
-            return { [headers] in try await AccountModelList.fetch(base: base, accessToken: key, headers: headers) }
-        case .anthropicMessages, .geminiGenerateContent:
-            return { throw AccountModelList.Failure.notSupported }
-        }
+        var headers: [String: String] = [:]
+        if let name = sessionHeader, let header = ModelSessionHeader.fresh(name: name) { headers[header.name] = header.value }
+        return { [headers] in try await ModelCatalog.fetch(api: api, base: base, apiKey: key, headers: headers) }
     }
 
     /// The client test calls go to: the session's (the UI test fixture in UI test

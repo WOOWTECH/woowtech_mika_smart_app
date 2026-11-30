@@ -38,7 +38,7 @@ extension MikaModelSettingsDetailView {
         let snapshot = form
         let uiTest = session.isUITestMode
         setupTester.setup(request, client: ModelSetupTester.client(session.connectionTestClient, uiTest: uiTest),
-                          lister: ModelSetupTester.lister(base: address, key: snapshot.trimmedKey,
+                          lister: ModelSetupTester.lister(api: snapshot.providerKind.api, base: address, key: snapshot.trimmedKey,
                                                           sessionHeader: snapshot.sessionHeader, uiTest: uiTest)) { result in
             probeFinished(result, for: snapshot)
         }

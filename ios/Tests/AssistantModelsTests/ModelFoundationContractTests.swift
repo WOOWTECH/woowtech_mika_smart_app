@@ -253,19 +253,29 @@ final class ModelFoundationContractTests: XCTestCase {
     }
 
     func testListingFollowsTheKind() async throws {
-        for kind in [ModelProviderKind.openAICompatible, .openAIResponses] { XCTAssertTrue(ModelListing.canList(kind)) }
-        for kind in [ModelProviderKind.anthropic, .gemini, .chatGPTAccount, .xaiAccount] { XCTAssertFalse(ModelListing.canList(kind)) }
+        for kind in [ModelProviderKind.openAICompatible, .openAIResponses, .anthropic, .gemini] { XCTAssertTrue(ModelListing.canList(kind)) }
+        for kind in [ModelProviderKind.chatGPTAccount, .xaiAccount] { XCTAssertFalse(ModelListing.canList(kind)) }
         let server = AccountProtocolFixture.register([.json(200, #"{"data":[{"id":"gpt-x"},{"id":"gpt-y"}]}"#)])
         let models = try await ModelListing.fetch(kind: .openAIResponses, base: server.base.appendingPathComponent("v1"),
                                                   key: "fixture-key-not-real", http: AccountProtocolFixture.http())
         XCTAssertEqual(models.map(\.id), ["gpt-x", "gpt-y"])
         XCTAssertEqual(server.requests.first?.url.path, "/v1/models")
         XCTAssertEqual(server.requests.first?.header("Authorization"), "Bearer fixture-key-not-real")
+        let anthropic = AccountProtocolFixture.register([.json(200, #"{"data":[{"id":"claude-fixture"}],"has_more":false}"#)])
+        let anthropicModels = try await ModelListing.fetch(kind: .anthropic, base: anthropic.base, key: "fixture-key-not-real",
+                                                            http: AccountProtocolFixture.http())
+        XCTAssertEqual(anthropicModels.map(\.id), ["claude-fixture"])
+        XCTAssertEqual(anthropic.requests.first?.header("x-api-key"), "fixture-key-not-real")
+        let gemini = AccountProtocolFixture.register([.json(200, #"{"models":[{"name":"models/gemini-fixture"}]}"#)])
+        let geminiModels = try await ModelListing.fetch(kind: .gemini, base: gemini.base, key: "fixture-key-not-real",
+                                                         http: AccountProtocolFixture.http())
+        XCTAssertEqual(geminiModels.map(\.id), ["gemini-fixture"])
+        XCTAssertEqual(gemini.requests.first?.header("x-goog-api-key"), "fixture-key-not-real")
         let unused = AccountProtocolFixture.register([])
         do {
-            _ = try await ModelListing.fetch(kind: .anthropic, base: unused.base, key: "fixture-key-not-real",
+            _ = try await ModelListing.fetch(kind: .chatGPTAccount, base: unused.base, key: "fixture-key-not-real",
                                              http: AccountProtocolFixture.http())
-            XCTFail("Anthropic is not listed yet")
+            XCTFail("Account providers use the account listing flow")
         } catch {
             XCTAssertEqual(error as? AccountModelList.Failure, .notSupported)
         }
