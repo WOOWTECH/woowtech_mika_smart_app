@@ -1,0 +1,14 @@
+# Candidate for isolated simulator validation only. Not selected by CI or release.
+# The Xcode 16.4-generated lockfile and actual build validation do not yet exist.
+include:
+  - project.yml
+
+packages:
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk.git
+    exactVersion: 12.11.0
+
+# Defense in depth only: command-line build settings can override this value.
+settings:
+  base:
+    SUPPORTED_PLATFORMS: iphonesimulator
