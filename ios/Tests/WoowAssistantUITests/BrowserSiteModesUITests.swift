@@ -23,8 +23,15 @@ final class BrowserSiteModesUITests: XCTestCase {
         openWorkspace()
         let note = app.webViews.textFields["Tab note"]
         XCTAssertTrue(note.waitForExistence(timeout: 75))
-        note.tap(); note.typeText("Retain this note")
-        XCTAssertEqual(note.value as? String, "Retain this note")
+        note.tap()
+        var typed = ""
+        for part in ["Retain", " this", " note"] {
+            note.typeText(part)
+            typed += part
+            let received = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", typed), object: note)
+            XCTAssertEqual(XCTWaiter.wait(for: [received], timeout: 5), .completed,
+                           "The WebKit field must receive each complete input segment")
+        }
         try dismissWebKeyboard()
         try chooseMode("desktop", from: "手機版")
         try waitForMode("電腦版")
