@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="bot_native_logout_help">This connection will close on this device. The app will retry server logout and push removal if offline. Server-side removal is not confirmed until the service responds.</string>
     <string name="bot_pair_title">Connect to computer</string>
     <string name="bot_pair_success">Paired with woowtechbot</string>
     <string name="bot_pair_connected">Connected</string>
