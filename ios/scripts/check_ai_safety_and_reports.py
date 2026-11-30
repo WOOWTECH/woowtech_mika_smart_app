@@ -58,11 +58,14 @@ EXEMPT = {
 # Android's conversation titler (ConversationTitler.kt, also without rules in Play) only names the
 # user's own first message; with the rules a refusal would become the chat's name.
 EXEMPT_FILES = {'Sources/AssistantModels/ModelConnectionCheck.swift', 'Sources/AssistantSkills/ChatOutcomeJudge.swift',
-                'Sources/AssistantSkills/ConversationTitler.swift'}
+                'Sources/AssistantSkills/ConversationTitler.swift',
+                # Fixed tool-call probe; only its success or failure classification is shown.
+                'Sources/AssistantModels/ModelSetupProbe.swift'}
 # Clients that only pass a request on (the provider router hands each one to
 # chat/completions or Responses unchanged), and the test fixture.
 PASS_THROUGH = {'Sources/App/LearningRunContext.swift', 'Sources/App/UITestModelFixture.swift',
-                'Sources/AssistantModels/ModelProviderClient.swift'}
+                'Sources/App/ModelSetupProbeFixture.swift', 'Sources/AssistantModels/ModelProviderClient.swift',
+                'Sources/AssistantModels/AnthropicModelClient.swift', 'Sources/AssistantModels/GeminiModelClient.swift'}
 REQUEST = re.compile(r'\.(complete|stream)\(\s*messages:')
 SYSTEM = re.compile(r'role: *"system"')
 INSTRUCTIONS = re.compile(r'static let [A-Za-z]*[Ii]nstructions = (.*)$')
