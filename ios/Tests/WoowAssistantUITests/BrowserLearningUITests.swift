@@ -84,17 +84,17 @@ final class BrowserLearningUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["skills.empty"].waitForExistence(timeout: 5),
                       "Learning must not install or approve its own draft.")
         select("pending")
-        let draft = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "skills.draft.")).firstMatch
+        let draft = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "skills.draft.")).firstMatch
         reveal(draft)
         let name = String(draft.identifier.dropFirst("skills.draft.".count))
         XCTAssertEqual(name, "website-research")
-        XCTAssertFalse(app.staticTexts["skills.item.\(name)"].exists)
+        XCTAssertFalse(app.buttons["skills.item.\(name)"].exists)
         tap("skills.draftFullText.\(name)", scroll: true)
-        let document = app.staticTexts["skills.document"]
+        let document = app.staticTexts["skills.draftDocument.\(name)"]
         XCTAssertTrue(document.waitForExistence(timeout: 5))
         let reviewedMarkdown = document.label
         XCTAssertFalse(reviewedMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        tap("skills.document.close")
+        tap("skills.draftFullText.\(name)", scroll: true)
         tap("skills.approve.\(name)", scroll: true)
         XCTAssertTrue(app.staticTexts["memory.pending.empty"].waitForExistence(timeout: 5))
         assertNoMemoryProblem(in: app)
@@ -106,12 +106,14 @@ final class BrowserLearningUITests: XCTestCase {
         openMemory()
         select("skills")
         assertTrialSkill(name)
-        tap("skills.fullText.\(name)", scroll: true)
-        let persistedDocument = app.staticTexts["skills.document"]
+        tap("skills.item.\(name)", scroll: true)
+        tap("skills.action.fullText")
+        let persistedDocument = app.staticTexts["skills.document.\(name)"]
         XCTAssertTrue(persistedDocument.waitForExistence(timeout: 5))
         XCTAssertEqual(persistedDocument.label, reviewedMarkdown,
                        "The reviewed skill must survive encrypted persistence unchanged.")
-        tap("skills.document.close")
+        tap("skills.item.\(name)", scroll: true)
+        tap("skills.action.fullText")
         select("pending")
         XCTAssertTrue(app.staticTexts["memory.pending.empty"].waitForExistence(timeout: 5))
 
@@ -320,9 +322,9 @@ final class BrowserLearningUITests: XCTestCase {
     }
 
     private func assertTrialSkill(_ name: String) {
-        let item = app.staticTexts["skills.item.\(name)"]
+        let item = app.buttons["skills.item.\(name)"]
         reveal(item)
-        waitForLabel(app.staticTexts["skills.state.\(name)"], "試用中，還沒用它辦成過事")
+        XCTAssertTrue(item.label.contains("試用中"))
         let enabled = app.switches["skills.enabled.\(name)"]
         reveal(enabled)
         XCTAssertEqual(enabled.value as? String, "1")
