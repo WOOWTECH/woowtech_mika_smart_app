@@ -1,6 +1,8 @@
 package com.wangzan101.mika.ui
 
 import com.wangzan101.mika.chat.BotUiProfile
+import com.wangzan101.mika.task.SteerNote
+import com.wangzan101.mika.task.SteerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -139,5 +141,18 @@ class BotUiFormatTest {
         assertFalse(botUiRetryable(ex(" ", ExchangeStatus.Failed("x"))))
         // A message that carried files is not sent again without them.
         assertFalse(botUiRetryable(ex("看這個\n附件:/workspace/inbox/a.pdf(1 KB)", ExchangeStatus.Failed("x"))))
+    }
+
+    @Test fun retryRejectsEverySteerStateAndAnUnfinishedStopSummary() {
+        for (status in listOf(ExchangeStatus.Failed("failed"), ExchangeStatus.Cancelled())) {
+            for (steerState in SteerState.values()) {
+                val ex = Exchange("original", emptyList(), status, live = false,
+                    steers = listOf(SteerNote("s", "correction", steerState)))
+                assertFalse("$status / $steerState", botUiRetryable(ex))
+            }
+        }
+        assertFalse(botUiRetryable(Exchange("original", emptyList(), ExchangeStatus.Cancelled(summarizing = true), live = true)))
+        assertFalse(botUiRetryable(Exchange("original", emptyList(), ExchangeStatus.Cancelled("partial summary", true), live = true)))
+        assertTrue(botUiRetryable(Exchange("original", emptyList(), ExchangeStatus.Cancelled("completed summary"), live = true)))
     }
 }

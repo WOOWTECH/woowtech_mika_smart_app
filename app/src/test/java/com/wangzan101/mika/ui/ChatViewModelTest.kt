@@ -152,6 +152,65 @@ class ChatViewModelTest {
         assertEquals(listOf("start:original request"), calls)
     }
 
+    @Test fun retryRejectsCorrectionsInLiveAndSavedTurns() = runTest {
+        val store = ConversationStore(tmp.newFolder())
+        val vm = vm(store)
+        assertTrue(vm.send("original request", ok))
+        emit(TaskState.Running(1, "", "phone_launch_app"))
+        assertTrue(vm.send("corrected request", ok))
+        emit(TaskState.Failed("failed", FailKind.GaveUp))
+        val id = vm.ui.value.conversationId
+        assertEquals(listOf("corrected request"), vm.ui.value.exchanges.single().steers.map { it.text })
+        calls.clear()
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+        assertTrue(calls.isEmpty())
+
+        for (status in listOf("failed", "cancelled")) {
+            val saved = store.newConversation()
+            store.append(saved, Turn("original request", "failed", status, steers = listOf("corrected request")))
+            vm.openConversation(saved)
+            assertFalse(canRetryBotUi(vm.ui.value))
+            assertFalse(vm.retryBotUi(saved, "original request", ok))
+            assertEquals(listOf("corrected request"), vm.ui.value.exchanges.single().steers.map { it.text })
+            assertTrue(calls.isEmpty())
+        }
+    }
+
+    @Test fun retryRechecksSummaryFlowBeforeUiCollectorAndWaitsForCompletion() = runTest {
+        val summarizing = MutableStateFlow<Set<String>>(emptySet())
+        val store = ConversationStore(tmp.newFolder())
+        val id = store.newConversation()
+        store.append(id, Turn("original request", "已取消", "cancelled", runId = "r1"))
+        val vm = ChatViewModel(backgroundScope, state, stage, actions, store, summarizing = summarizing)
+        runCurrent()
+        vm.openConversation(id)
+        assertTrue(canRetryBotUi(vm.ui.value))
+        // Simulate a click from the old composition after the service starts a summary but before collection.
+        summarizing.value = setOf("r1")
+        assertTrue(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+        assertTrue(calls.isEmpty())
+        runCurrent()
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+
+        // A summary can be saved before the service removes the run from its in-progress set.
+        store.updateTurn(id, "r1") { it.copy(outcome = "completed actions") }
+        runCurrent()
+        assertEquals(ExchangeStatus.Cancelled("completed actions", summarizing = true), vm.ui.value.exchanges.single().status)
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+        assertTrue(calls.isEmpty())
+
+        summarizing.value = emptySet()
+        runCurrent()
+        assertEquals(ExchangeStatus.Cancelled("completed actions"), vm.ui.value.exchanges.single().status)
+        assertTrue(canRetryBotUi(vm.ui.value))
+        assertTrue(vm.retryBotUi(id, "original request", ok))
+        assertEquals(listOf("start:original request"), calls)
+    }
+
     @Test fun showsStepsFromState() = runTest {
         val vm = vm()
         vm.send("打开设置看电量", ok)
