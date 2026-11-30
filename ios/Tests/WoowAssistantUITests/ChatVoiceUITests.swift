@@ -182,7 +182,10 @@ final class ChatVoiceUITests: XCTestCase {
     private func observation(contains text: String) {
         let element = app.staticTexts["voice.fixture.observation"].firstMatch
         let predicate = NSPredicate(format: "label CONTAINS %@", text)
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: 10), .completed)
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: 10)
+        // The isolated fixture contains only synthetic event counts, so include
+        // those counts when a gesture or its accessibility activation fails.
+        XCTAssertEqual(result, .completed, "Expected \(text); fixture counters: \(element.label)")
     }
     private func waitValue(_ element: XCUIElement, _ value: String) {
         let predicate = NSPredicate(format: "value == %@", value)
