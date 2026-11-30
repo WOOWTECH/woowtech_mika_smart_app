@@ -1,0 +1,38 @@
+name: Audio snapshot refresh (temporary)
+on:
+  pull_request:
+    branches: [feat/chat-settings-like-site-1129]
+permissions:
+  contents: read
+jobs:
+  snapshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare verified private compiler repository
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Generate snapshots
+        env:
+          UPDATE_GOLDEN: '1'
+        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :core:test --tests '*PromptSurface*' --tests '*LoopScenarioTest' --tests '*SystemPromptAssemblyTest' -PupdateSnapshots --stacktrace
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: audio-refreshed-snapshots
+          path: |
+            core/src/test/resources/prompts/golden
+            core/src/test/resources/prompt-surface
+            core/src/test/resources/loop-snapshots
+            core/build/test-results/test
+          retention-days: 2
