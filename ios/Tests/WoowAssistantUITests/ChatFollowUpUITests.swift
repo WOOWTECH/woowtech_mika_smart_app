@@ -2,7 +2,7 @@ import XCTest
 
 /// b1 回覆中也能打字 in the Bot app (queue version, owner 11/29): while a reply runs the composer takes words,
 /// 停止 and 傳送 both show, and what is sent waits under the reply (將作為下一件事) until it ends, then goes as the next
-/// message; 收回訊息 takes it back and 停止 cancels it (已取消). [fixture:wait-short] answers after 8 s.
+/// message; 收回訊息 takes it back and 停止 cancels it (已取消). [fixture:wait] answers after 60 s.
 final class ChatFollowUpUITests: XCTestCase {
     private let app = XCUIApplication()
     private let namespace = UUID().uuidString
@@ -12,7 +12,7 @@ final class ChatFollowUpUITests: XCTestCase {
 
     func testWordsSentDuringAReplyGoWhenItEnds() {
         launch()
-        send("[fixture:wait-short]")
+        send("[fixture:wait]")
         let draft = chatDraftControl(in: app)
         type("Tomorrow too", into: draft)
         XCTAssertTrue(app.buttons["chat.cancel"].firstMatch.exists, "停止 stays while a reply runs")
@@ -21,8 +21,8 @@ final class ChatFollowUpUITests: XCTestCase {
         expect(app.staticTexts["chat.followUp.0.status"].firstMatch, labelContains: "將作為下一件事")
         // The composer is empty again (an empty field reads its hint).
         XCTAssertNotEqual(draft.value as? String, "Tomorrow too")
-        // The reply ends after 8 s; the words then go as the next message.
-        expect(app.staticTexts["chat.message.1.assistant"].firstMatch, labelContains: "測試回覆：[fixture:wait-short]", timeout: 30)
+        // Leave time for CI to type and inspect the queue before the first reply completes.
+        expect(app.staticTexts["chat.message.1.assistant"].firstMatch, labelContains: "測試回覆：[fixture:wait]", timeout: 90)
         expect(app.staticTexts["chat.message.2.user"].firstMatch, labelContains: "Tomorrow too", timeout: 30)
         expect(app.staticTexts["chat.message.3.assistant"].firstMatch, labelContains: "測試回覆：Tomorrow too", timeout: 30)
         XCTAssertFalse(app.descendants(matching: .any)["chat.followUp.0"].firstMatch.exists)

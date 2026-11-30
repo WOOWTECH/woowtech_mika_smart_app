@@ -531,7 +531,8 @@ private enum CheckProfileChatApp {
                 try check(reopened.profile.snapshot().entries.isEmpty && !reopened.memory.preferences.useMemory,
                           "both writes made during the executor are durable")
                 if mode == "success" {
-                    try check(requests.count == 2 && session.entries.count == 2, "the turn completes after the changes")
+                    try check(requests.count == 2 && session.entries.count == 2,
+                              "the turn completes after the changes (requests=\(requests.count), entries=\(session.entries.count), error=\(session.chatError != nil))")
                 } else if mode == "failure" {
                     // Like Android, a failed request goes back to the model as an error result.
                     try check(requests.count == 2 && session.mcpSteps.count == 1 && session.mcpSteps[0].isError
@@ -966,7 +967,7 @@ private enum CheckProfileChatApp {
             await running.value
             try check(session.chatError == nil && !session.isSubmitting && session.draft.isEmpty
                       && session.entries.last?.content == answers[index],
-                      "Each of twenty actual App responses completes and clears only its sent draft")
+                      "Turn \(index + 1) completes and clears its sent draft (error=\(session.chatError != nil), submitting=\(session.isSubmitting), draftEmpty=\(session.draft.isEmpty), answerMatches=\(session.entries.last?.content == answers[index]))")
         }
         let requests = await model.requests
         let expectedHistory = prompts.indices.flatMap { index in
