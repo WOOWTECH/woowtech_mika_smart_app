@@ -33,7 +33,10 @@ public final class AudioSpeechTemporaryFiles {
         cleanLocked(now: now)
         let scan = managedFiles(in: directory)
         // Refuse new files when the bounded scan cannot account for the directory.
-        guard !scan.incomplete, Set(scan.files).union(reserved).count < maximumFiles else { throw Failure.capacity }
+        // Foundation may enumerate /var/... as /private/var/... on macOS.
+        // Within this one directory the filename is the stable file identity.
+        let names = Set(scan.files.map(\.lastPathComponent)).union(reserved.map(\.lastPathComponent))
+        guard !scan.incomplete, names.count < maximumFiles else { throw Failure.capacity }
         let url = directory.appendingPathComponent("speech-\(UUID().uuidString).caf")
         reserved.insert(url)
         return url
@@ -83,8 +86,12 @@ public final class AudioSpeechTemporaryFiles {
         for url in retired where !sharing.contains(url) && (grace[url] ?? .distantPast) <= now {
             _ = removeLocked(url)
         }
+        let reservedNames = Set(reserved.map(\.lastPathComponent))
         for root in [directory, legacyDirectory].compactMap({ $0 }) {
-            for url in managedFiles(in: root).files where !reserved.contains(url) {
+            for url in managedFiles(in: root).files {
+                // Directory enumeration can resolve an ancestor symlink even
+                // though the URL returned by reserve() still uses its alias.
+                if root == directory && reservedNames.contains(url.lastPathComponent) { continue }
                 guard let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                       now.timeIntervalSince(modified) >= Self.retention else { continue }
                 try? FileManager.default.removeItem(at: url)

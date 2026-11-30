@@ -18,6 +18,11 @@ final class AudioSpeechTemporaryFilesTests: XCTestCase {
         try fixture { _, _, files in
             let old = try files.reserve()
             try Data("private audio".utf8).write(to: old)
+            // A reservation and its enumerated file count as one even if
+            // Foundation spells their ancestor paths differently.
+            let second = try files.reserve()
+            XCTAssertThrowsError(try files.reserve())
+            XCTAssertTrue(files.retire(second))
             XCTAssertTrue(files.retire(old))
             XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
             let cancelled = try files.reserve()
@@ -80,7 +85,9 @@ final class AudioSpeechTemporaryFilesTests: XCTestCase {
             files.clean(now: now)
             XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
             XCTAssertNoThrow(try FileManager.default.destinationOfSymbolicLink(atPath: link.path))
-            for url in [unrelated, recent, active] { XCTAssertTrue(FileManager.default.fileExists(atPath: url.path)) }
+            XCTAssertTrue(FileManager.default.fileExists(atPath: unrelated.path), "Unrelated file must remain")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: recent.path), "Recent speech file must remain")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: active.path), "Reserved speech file must remain")
         }
     }
 }
