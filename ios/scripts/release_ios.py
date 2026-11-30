@@ -422,9 +422,14 @@ def resolve_and_verify_settings(common, child_env):
     # extension target explicitly when it was omitted, with the same SDK,
     # configuration and build-number override, before enforcing all checks.
     if not any(row.get("target") == "BotNotificationService" for row in rows):
-        extension_args = list(locked)
-        scheme_index = extension_args.index("-scheme")
-        extension_args[scheme_index:scheme_index + 2] = ["-target", "BotNotificationService"]
+        # -destination and -derivedDataPath belong to scheme invocations.
+        # Construct the target command explicitly instead of inheriting them.
+        extension_args = [common[0], "-project", common[common.index("-project") + 1],
+                          "-target", "BotNotificationService",
+                          "-configuration", common[common.index("-configuration") + 1],
+                          "-sdk", common[common.index("-sdk") + 1],
+                          "-onlyUsePackageVersionsFromResolvedFile"]
+        extension_args.extend(arg for arg in common if arg.startswith("CURRENT_PROJECT_VERSION="))
         extension = run(extension_args + ["-showBuildSettings", "-json"], "檢查通知擴充功能設定",
                         timeout=300, env=child_env)
         rows.extend(json.loads(extension))
