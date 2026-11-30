@@ -257,8 +257,17 @@ class BotChatSettingsDeviceTest {
                 compose.onNodeWithContentDescription("管理登入／移除服務").assertHasClickAction()
                 shot("service-settings-$suffix")
                 compose.onNodeWithText("新增 woowtechbot 服務").performClick()
-                awaitText("服務網址", substring = true)
-                compose.onNodeWithText("取消").performClick()
+                awaitText("在這支手機連接 woowtechbot", substring = false)
+                compose.onNodeWithText("掃描配對 QR").assertHasClickAction()
+                compose.onNodeWithText("配對碼").assertExists()
+                val before = BotNativeStore(context).all().size
+                compose.onNodeWithContentDescription(context.getString(R.string.bot_services_address)).performTextReplacement("https://pairing.example")
+                compose.onNodeWithContentDescription(context.getString(R.string.bot_native_code)).performTextReplacement("7KQ2-M9XD-H4TP")
+                compose.onNodeWithText(context.getString(R.string.bot_native_continue)).performScrollTo().performClick()
+                awaitText(context.getString(R.string.bot_services_pair_confirm), substring = false)
+                compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
+                org.junit.Assert.assertEquals(before, BotNativeStore(context).all().size)
+                instrumentation.uiAutomation.performGlobalAction(UiAutomation.GLOBAL_ACTION_BACK)
             }
             ActivityScenario.launch(BotPushSettingsActivity::class.java).use {
                 awaitText("機器人通知", substring = false)
