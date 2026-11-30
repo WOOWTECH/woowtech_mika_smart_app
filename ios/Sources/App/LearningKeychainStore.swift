@@ -39,6 +39,16 @@ struct LearningKeychainStore: LearningKeyStore {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw LearningFileError.unavailable }
     }
 
+    /// Replace one existing item atomically without a delete/reinsert gap.
+    func replace(_ data: Data, id: String) throws {
+        var request = query
+        request[kSecAttrAccount as String] = id
+        let attributes = [kSecValueData as String: data]
+        guard SecItemUpdate(request as CFDictionary, attributes as CFDictionary) == errSecSuccess else {
+            throw LearningFileError.unavailable
+        }
+    }
+
     func removeAll(except id: String) throws {
         var request = query
         request[kSecReturnAttributes as String] = true

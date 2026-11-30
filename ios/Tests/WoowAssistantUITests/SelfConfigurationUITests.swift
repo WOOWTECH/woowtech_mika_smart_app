@@ -34,6 +34,31 @@ final class SelfConfigurationUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["selfConfiguration.appliedScheme"].label, "dark", "dark survives relaunch")
     }
 
+    /// Large text still has separate, tappable settings rows and a usable selected control.
+    func testSettingsRowsAndAppearanceSelectionAtAccessibilitySize() {
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
+                               "-UITestMode", "-UITestNamespace", namespace, "-UITestResetStorage", "-WoowSkipOnboarding",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        navigateMikaSection("settings", in: app)
+        for id in ["settings.modelJump", "settings.appearance", "settings.notifications"] {
+            let row = app.buttons[id]
+            revealLearningElement(row, in: app)
+            XCTAssertTrue(row.isHittable, id)
+            XCTAssertGreaterThanOrEqual(row.frame.height, 44, id)
+            XCTAssertFalse(row.label.isEmpty, id)
+        }
+        let appearance = app.buttons["settings.appearance"]
+        revealLearningElement(appearance, in: app); appearance.tap()
+        assertSelected("system")
+        let dark = app.buttons["selfConfiguration.appearance.dark"]
+        revealLearningElement(dark, in: app)
+        XCTAssertTrue(dark.isHittable)
+        XCTAssertGreaterThanOrEqual(dark.frame.height, 44)
+        dark.tap()
+        assertSelected("dark")
+    }
+
     private func assertSelected(_ value: String) {
         let row = app.buttons["selfConfiguration.appearance." + value]
         revealLearningElement(row, in: app)

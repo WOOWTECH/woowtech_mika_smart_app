@@ -314,6 +314,61 @@ class IsolationTests(unittest.TestCase):
 
 
 class BuildTests(unittest.TestCase):
+    def test_settings_check_resolves_locked_packages_first_and_stops_on_failure(self):
+        common = ["xcodebuild", "-project", "fixture.xcodeproj"]
+        env = {"PATH": "/fixture"}
+        with patch.object(release, "run", side_effect=[b"", b'[{"target":"BotNotificationService"}]']) as runner, \
+             patch.object(release, "verify_settings") as verify:
+            release.resolve_and_verify_settings(common, env)
+        self.assertEqual(runner.call_count, 2)
+        self.assertIn("-resolvePackageDependencies", runner.call_args_list[0].args[0])
+        self.assertIn("-showBuildSettings", runner.call_args_list[1].args[0])
+        for call in runner.call_args_list:
+            self.assertIn("-onlyUsePackageVersionsFromResolvedFile", call.args[0])
+            self.assertEqual(call.kwargs["env"], env)
+        self.assertEqual(runner.call_args_list[0].kwargs["timeout"], 1200)
+        self.assertEqual(runner.call_args_list[1].kwargs["timeout"], 300)
+        verify.assert_called_once_with([{"target": "BotNotificationService"}])
+        with patch.object(release, "run", side_effect=release.ReleaseToolError("fixture", "timeout")) as runner, \
+             patch.object(release, "verify_settings") as verify:
+            with self.assertRaises(release.ReleaseToolError):
+                release.resolve_and_verify_settings(common, env)
+            self.assertEqual(runner.call_count, 1)
+            verify.assert_not_called()
+
+    def test_settings_fetches_missing_implicit_extension_without_weakening_validation(self):
+        common = ["xcodebuild", "-project", "fixture.xcodeproj", "-scheme", "WoowAssistant",
+                  "-configuration", "Release", "-sdk", "iphoneos", "-destination", "generic/platform=iOS",
+                  "-derivedDataPath", "/isolated/DerivedData", "CURRENT_PROJECT_VERSION=293"]
+        env = {"PATH": "/fixture"}
+        app = {"PRODUCT_BUNDLE_IDENTIFIER": release.BUNDLE_ID, "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+               "MARKETING_VERSION": "0.3.0", "CURRENT_PROJECT_VERSION": "293"}
+        app_rows = [{"target": "WoowAssistant", "buildSettings": app}]
+        extension = {"target": "BotNotificationService", "buildSettings": dict(
+            app, PRODUCT_BUNDLE_IDENTIFIER=release.EXTENSION_BUNDLE_ID)}
+        with patch.object(release, "run", side_effect=[b"", json.dumps(app_rows).encode(),
+                                                       json.dumps([extension]).encode()]) as runner:
+            release.resolve_and_verify_settings(common, env)
+        arguments = runner.call_args_list[2].args[0]
+        self.assertEqual(arguments, ["xcodebuild", "-project", "fixture.xcodeproj", "-target", "BotNotificationService",
+                                     "-configuration", "Release", "-sdk", "iphoneos",
+                                     "-onlyUsePackageVersionsFromResolvedFile", "CURRENT_PROJECT_VERSION=293",
+                                     "-showBuildSettings", "-json"])
+        self.assertEqual(runner.call_args_list[2].kwargs["env"], env)
+        for bad in ([], [dict(extension, buildSettings=dict(extension["buildSettings"], CURRENT_PROJECT_VERSION="294"))],
+                    [extension, extension]):
+            with self.subTest(extension=bad), patch.object(release, "run", side_effect=[
+                    b"", json.dumps(app_rows).encode(), json.dumps(bad).encode()]):
+                with self.assertRaises(release.ReleaseError):
+                    release.resolve_and_verify_settings(common, env)
+
+        # Omitting a build-number override retains the project's default.
+        without_override = common[:-1]
+        with patch.object(release, "run", side_effect=[b"", json.dumps(app_rows).encode(),
+                                                       json.dumps([extension]).encode()]) as runner:
+            release.resolve_and_verify_settings(without_override, env)
+        self.assertFalse(any(arg.startswith("CURRENT_PROJECT_VERSION=") for arg in runner.call_args_list[2].args[0]))
+
     def test_unsigned_build_failure_can_preserve_opt_in_diagnostics(self):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "device-build.log"
@@ -535,10 +590,10 @@ class BuildTests(unittest.TestCase):
         for key, value in [("MARKETING_VERSION", "0.2.0"), ("CURRENT_PROJECT_VERSION", "295")]:
             bad = copy.deepcopy(rows)
             bad[1]["buildSettings"][key] = value
-            with self.subTest(key=key), self.assertRaises(release.ReleaseError):
+            with self.subTest(key=key), self.assertRaisesRegex(release.ReleaseError, "版本或建置編號"):
                 release.verify_settings(bad)
         for bad in (rows[:1], rows + [copy.deepcopy(rows[1])]):
-            with self.subTest(rows=len(bad)), self.assertRaises(release.ReleaseError):
+            with self.subTest(rows=len(bad)), self.assertRaisesRegex(release.ReleaseError, "缺少或不唯一"):
                 release.verify_settings(bad)
 
     def test_binary_minimum_is_checked_not_only_project_yaml(self):

@@ -90,7 +90,13 @@ struct ContentView: View {
         shell
         #if WOOWTECHBOT
         .fullScreenCover(isPresented: Binding(get: { botWorkspace.selectedService != nil }, set: { if !$0 { botWorkspace.selectedService = nil } })) {
-            if let id = botWorkspace.selectedService, let web = botWorkspace.session(id) {
+            if let id = botWorkspace.selectedService,
+               let record = botWorkspace.services.first(where: { $0.id == id && $0.enabled }),
+               record.nativePairing == true {
+                BotNativeServiceScreen(service: record, workspace: botWorkspace, localizer: localizer,
+                    close: { botWorkspace.forgetResume(); botWorkspace.selectedService = nil })
+                    .id(record.profileID)
+            } else if let id = botWorkspace.selectedService, let web = botWorkspace.session(id) {
                 BotServiceScreen(web: web, chat: session, notifications: notifications, localizer: localizer,
                     close: { botWorkspace.forgetResume(); botWorkspace.selectedService = nil }, attach: { url in
                         let attached = await attachDownload(url)

@@ -77,6 +77,7 @@ struct BotWorkspaceSnapshot: Codable {
     private var dataStores: [UUID: WKWebsiteDataStore] = [:]
     private var cleaning = Set<UUID>()
     var services: [BotServiceRecord] { state.registry.services }
+    private let nativeKeys = LearningKeychainStore(service: "io.woowtech.assistant.woowtechbot.native-session.v1")
 
     init(vault: EncryptedLearningFile? = nil) {
         let file: EncryptedLearningFile?
@@ -118,10 +119,42 @@ struct BotWorkspaceSnapshot: Codable {
         try change { try $0.registry.add(record) }; return record.id
     }
 
+    /// The caller has already obtained an explicit confirmation and redeemed
+    /// the one-time code. Never put the server token in workspace metadata.
+    @discardableResult func installNative(_ record: BotServiceRecord, credential: BotNativeCredential) throws -> UUID {
+        var native = record
+        native.nativePairing = true
+        let data = try JSONSerialization.data(withJSONObject: ["token": credential.token, "sessionID": credential.sessionID])
+        try nativeKeys.insert(data, id: native.profileID.uuidString)
+        do { try change { try $0.registry.add(native) } }
+        catch { try? nativeKeys.remove(id: native.profileID.uuidString); throw error }
+        return native.id
+    }
+
+    func nativeCredential(_ record: BotServiceRecord) throws -> BotNativeCredential {
+        guard record.nativePairing == true, let data = try nativeKeys.read(id: record.profileID.uuidString),
+              let object = try JSONSerialization.jsonObject(with: data) as? [String: String],
+              let token = object["token"], BotNativeHTTP.validToken(token), let id = object["sessionID"],
+              UUID(uuidString: id) != nil else { throw BotNativeError.storage }
+        return BotNativeCredential(token: token, sessionID: id, environmentID: object["environmentID"])
+    }
+
+    func bindNativeEnvironment(_ record: BotServiceRecord, credential: BotNativeCredential, environmentID: String) throws -> BotNativeCredential {
+        guard (1...200).contains(environmentID.utf8.count), environmentID.utf8.allSatisfy({
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [45, 46, 58, 95].contains($0)
+        }), credential.environmentID == nil || credential.environmentID == environmentID,
+              services.contains(where: { $0.id == record.id && $0.profileID == record.profileID && $0.enabled }) else { throw BotNativeError.rejected }
+        if credential.environmentID == nil {
+            let data = try JSONSerialization.data(withJSONObject: ["token": credential.token, "sessionID": credential.sessionID, "environmentID": environmentID])
+            try nativeKeys.replace(data, id: record.profileID.uuidString)
+        }
+        return BotNativeCredential(token: credential.token, sessionID: credential.sessionID, environmentID: environmentID)
+    }
+
     /// Opening or switching to a service lands on its bot list, behind the transition page (owner 2026-11-27).
     func openService(_ id: UUID, manage: Bool = false) {
         manageOnOpen = manage
-        session(id)?.openList()
+        if services.first(where: { $0.id == id })?.nativePairing != true { session(id)?.openList() }
         selectedService = id
     }
 
@@ -147,12 +180,16 @@ struct BotWorkspaceSnapshot: Codable {
     func resumeIfNeeded() {
         guard !resumeSuppressed, let id = state.resume else { return }
         forgetResume()
-        guard selectedService == nil, let web = session(id) else { return }
-        web.openResume(); selectedService = id
+        guard selectedService == nil, let service = services.first(where: { $0.id == id && $0.enabled }) else { return }
+        if service.nativePairing != true {
+            guard let web = session(id) else { return }
+            web.openResume()
+        }
+        selectedService = id
     }
 
     func session(_ id: UUID) -> BotWebSession? {
-        guard available, let record = services.first(where: { $0.id == id && $0.enabled }) else { return nil }
+        guard available, let record = services.first(where: { $0.id == id && $0.enabled && $0.nativePairing != true }) else { return nil }
         if let current = sessions[id], current.service.profileID == record.profileID { return current }
         let session = BotWebSession(service: record, dataStore: websiteDataStore(record.profileID))
         sessions[id] = session
@@ -182,6 +219,22 @@ struct BotWorkspaceSnapshot: Codable {
     /// the old profile, even if the server is unreachable.
     func retire(_ id: UUID, remove: Bool) async throws {
         guard let record = services.first(where: { $0.id == id }) else { throw BotServiceError.stale }
+        if record.nativePairing == true {
+            let credential = try? nativeCredential(record)
+            try change { _ = try $0.registry.retire(id, remove: remove); if $0.resume == id { $0.resume = nil } }
+            if selectedService == id { selectedService = nil }
+            var revoked = false
+            if let credential {
+                if let result = try? await BotNativeHTTP().request(origin: record.policy, path: "/api/auth/logout", method: "POST",
+                                                                 body: Data("{}".utf8), token: credential.token),
+                   let body = try? JSONSerialization.jsonObject(with: result) as? [String: Any] {
+                    revoked = body["ok"] as? Bool == true
+                }
+            }
+            await cleanRetiredProfiles()
+            notice = state.registry.retiredProfiles.contains(record.profileID) ? .changesUnsaved : (revoked ? .signedOut : .remoteLogoutUnconfirmed)
+            return
+        }
         let dataStore = websiteDataStore(record.profileID)
         try change { _ = try $0.registry.retire(id, remove: remove); if $0.resume == id { $0.resume = nil } }
         if selectedService == id { selectedService = nil }
@@ -199,6 +252,7 @@ struct BotWorkspaceSnapshot: Codable {
             cleaning.insert(id)
             dataStores.removeValue(forKey: id)
             do {
+                try nativeKeys.remove(id: id.uuidString)
                 try await WKWebsiteDataStore.remove(forIdentifier: id)
                 try change { $0.registry.acknowledgeRemoval(id) }
             } catch { /* In-use profiles remain queued for the next process. */ }

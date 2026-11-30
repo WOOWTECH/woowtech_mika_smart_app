@@ -633,7 +633,11 @@ struct BotServiceScreen: View {
         }
         .sheet(isPresented: $sharing) { BotShareSheet(text: web.service.origin).presentationDetents([.medium, .large]) }
         .sheet(isPresented: $showsPairing) {
-            BotPairingView(service: web.service, localizer: localizer, connect: web.open)
+            BotNativePairingView(workspace: workspace, localizer: localizer, initialOrigin: web.service.origin,
+                                 startWithCamera: true) { id in
+                showsPairing = false
+                workspace.openService(id)
+            }
         }
         .botDialog(isPresented: retiring != nil || web.externalURL != nil || web.externalDownload != nil,
                    dismiss: { retiring = nil; web.externalURL = nil; web.externalDownload = nil }) {

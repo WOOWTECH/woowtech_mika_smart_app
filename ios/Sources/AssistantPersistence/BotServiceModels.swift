@@ -83,6 +83,8 @@ public struct BotServiceRecord: Codable, Equatable, Identifiable, Sendable {
     public let allowHTTPLAN: Bool
     public var enabled: Bool
     public var profileID: UUID
+    /// Nil for services created before native bearer pairing was introduced.
+    public var nativePairing: Bool?
     public var policy: BotServiceOrigin { try! BotServiceOrigin(origin, allowHTTPLAN: allowHTTPLAN) }
 
     public init(name: String, address: String, allowHTTPLAN: Bool = false) throws {
@@ -99,7 +101,8 @@ public struct BotServiceRecord: Codable, Equatable, Identifiable, Sendable {
         !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
     }
     public func validate() throws {
-        guard Self.validName(name), try BotServiceOrigin(origin, allowHTTPLAN: allowHTTPLAN).value == origin,
+        guard Self.validName(name), !(nativePairing == true && allowHTTPLAN),
+              try BotServiceOrigin(origin, allowHTTPLAN: allowHTTPLAN).value == origin,
               profileID.uuidString != "00000000-0000-0000-0000-000000000000" else { throw BotServiceError.invalidData }
     }
 }

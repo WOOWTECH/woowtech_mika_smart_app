@@ -1,0 +1,88 @@
+import CoreFoundation
+import Foundation
+
+/// The native transcript accepts only the wire fields it can present safely.
+/// HA rc.28 pins OpenMausBot b832de78c43c8d76e92d6f50fb1a8d33be364480.
+/// WireMessage/WireTool and server/host/message-pages.ts define these activity fields.
+struct BotNativeMessage: Identifiable {
+    /// Display metadata only. Paths and MIME types are deliberately not retained:
+    /// neither a filename nor an attachment record proves that a file is accessible.
+    enum Attachment: Equatable {
+        case file(name: String)
+        case audio(transcript: String?)
+    }
+    struct Activity {
+        let name: String
+        let summary: String?
+        let output: String?
+        let outputClipped: Bool
+        let ok: Bool?
+    }
+
+    let id: String
+    let role: String
+    let text: String
+    let activity: Activity?
+    let attachments: [Attachment]
+    let hasUnsupportedContent: Bool
+
+    static func parse(_ row: [String: Any]) -> BotNativeMessage? {
+        guard let id = row["id"] as? String, let role = row["role"] as? String,
+              ["user", "bot"].contains(role), let kind = row["kind"] as? String else { return nil }
+        let text = row["text"] as? String ?? ""
+        var activity: Activity?
+        if kind == "activity", let tool = row["tool"] as? [String: Any],
+           let toolName = nonempty(tool["name"]) {
+            activity = Activity(name: nonempty(tool["label"]) ?? toolName, summary: nonempty(tool["summary"]),
+                                output: nonempty(tool["output"]),
+                                outputClipped: jsonBool(tool["clipped"]) == true,
+                                ok: jsonBool(tool["ok"]))
+        }
+        var attachments: [Attachment] = []
+        var unsupported = kind != "text" && activity == nil
+        if let raw = row["attachments"], !(raw is NSNull) {
+            if let list = raw as? [Any] {
+                for item in list {
+                    guard let fields = item as? [String: Any],
+                          nonempty(fields["path"]) != nil, nonempty(fields["mime"]) != nil,
+                          let attachmentKind = fields["kind"] as? String else { unsupported = true; continue }
+                    switch attachmentKind {
+                    case "file":
+                        if let name = displayFilename(fields["name"]) { attachments.append(.file(name: name)) }
+                        else { unsupported = true }
+                    case "audio":
+                        attachments.append(.audio(transcript: nonempty(fields["text"])))
+                    default:
+                        unsupported = true
+                    }
+                }
+            } else { unsupported = true }
+        }
+        guard !text.isEmpty || activity != nil || !attachments.isEmpty || unsupported else { return nil }
+        return BotNativeMessage(id: id, role: role, text: text, activity: activity,
+                                attachments: attachments, hasUnsupportedContent: unsupported)
+    }
+
+    private static func displayFilename(_ value: Any?) -> String? {
+        guard let name = value as? String else { return nil }
+        let basename = name.replacingOccurrences(of: "\\", with: "/")
+            .split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        let scalars = basename.unicodeScalars.filter {
+            !CharacterSet.controlCharacters.contains($0) && !(0x202A...0x202E).contains($0.value)
+                && !(0x2066...0x2069).contains($0.value)
+        }
+        let clean = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, clean != ".", clean != ".." else { return nil }
+        return String(clean.prefix(160))
+    }
+
+    private static func nonempty(_ value: Any?) -> String? {
+        guard let text = value as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
+    }
+
+    private static func jsonBool(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number.boolValue
+    }
+}
