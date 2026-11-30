@@ -321,7 +321,9 @@ public enum AccountModelList {
         return Array(models.prefix(ModelProvidersDocument.maximumListedModels).compactMap { model in
             ModelProviderAddress.isModelName(model.id)
                 ? ListedModel(id: model.id, contextTokens: model.contextTokens.flatMap { $0 > 0 ? $0 : nil }, vision: model.vision,
-                              tools: model.tools)
+                              tools: model.tools, reasoning: model.reasoning,
+                              // A level this build cannot store is left out rather than failing the list.
+                              reasoningEfforts: model.reasoningEfforts.map { $0.filter(ModelRoles.isEffort) })
                 : nil
         })
     }

@@ -460,6 +460,9 @@ final class ChatSession: ObservableObject {
     /// The servers this request connected, while it runs.
     private var mcpRequestCatalog: MCPChatCatalog?
     private var mcpSentCount = 0
+    /// b10: the last compression of this conversation's history (Android
+    /// ContextCompressor's view); the next requests append to it.
+    private var contextCompaction: (conversationID: String, value: ChatContextCompaction)?
 
     #if DEBUG
     #endif
@@ -1197,6 +1200,35 @@ final class ChatSession: ObservableObject {
         reloadProviders()
     }
 
+    /// b9 思考強度 for one role (Android ModelSetupViewModel.setReasoningEffort):
+    /// the next request takes it.
+    @discardableResult
+    func setReasoningEffort(_ level: String?, for role: ModelRole) -> Bool {
+        guard !isSubmitting else { return false }
+        defer { reloadProviders() }
+        do {
+            let main = try repository.setReasoningEffort(level, for: role)
+            if let main, main.providerID == savedSettings?.providerID, main.model == savedSettings?.model {
+                savedSettings = main
+            }
+            settingsError = nil
+            return true
+        } catch {
+            settingsError = Self.settingsMessage(error)
+            return false
+        }
+    }
+
+    /// b10 上下文與壓縮 for a provider's model (Android ModelSetupViewModel.setModelContext);
+    /// false leaves the dialog to say it was not saved.
+    @discardableResult
+    func setModelContext(_ settings: ModelContextSettings, for ref: ModelRef) -> Bool {
+        guard !isSubmitting else { return false }
+        defer { reloadProviders() }
+        do { try repository.setContextSettings(settings, for: ref) } catch { return false }
+        return true
+    }
+
     /// The consent asked on the model page for a main model whose provider was
     /// never agreed to: recorded on agreement, nothing changes otherwise.
     func agreeToMainProvider() {
@@ -1272,16 +1304,22 @@ final class ChatSession: ObservableObject {
             chatError = (learning.error ?? "無法讀取學習資料，請重新讀取後再試。") + "草稿已保留。"
             return
         }
+        // b10 上下文與壓縮: the main model's own lines, and Android's compression of older turns.
         let window: ChatContextWindow
         do {
+            let overhead = contextOverheadTokens(mcpInstructions: mcpRequestCatalog?.instructions, attachments: attachmentsAtStart,
+                                                 promptBytes: prompt.utf8.count, contextBytes: context.reduce(0) { $0 + $1.content.utf8.count })
             window = try ChatContextWindow(
                 history: Self.modelHistory(entries),
-                context: context, prompt: prompt)
+                context: context, prompt: prompt,
+                budget: ChatContextBudget(limits: mainContextLimits(), overheadTokens: overhead),
+                previous: contextCompaction?.conversationID == conversationID ? contextCompaction?.value : nil)
         } catch {
             chatError = ((error as? ChatContextWindowError)?.errorDescription ?? "無法準備本次對話。")
                 + "草稿已保留。"
             return
         }
+        contextCompaction = window.compaction.map { (conversationID, $0) }
         let messages = window.messages
         learning.clearSkillNotes()
         let learningGeneration = learning.generation

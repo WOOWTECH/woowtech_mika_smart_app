@@ -16,22 +16,44 @@ public enum ChatContextWindowError: Error, LocalizedError, Equatable, Sendable {
 
 /// A value-only window for model input, not a change to displayed conversation
 /// history. Keep the complete current context and prompt, then the most recent
-/// contiguous complete turns. Content is never rewritten or split.
+/// contiguous complete turns. Content is never rewritten or split, except by
+/// the budgeted window, which compresses older turns as Android does.
 public struct ChatContextWindow: Sendable {
     public let messages: [ModelMessage]
     public let retainedTurns: Int
     public let omittedTurns: Int
+    /// Turns sent as lines of one summary instead of whole (budgeted window only).
+    public let foldedTurns: Int
+    /// The compression the next request of this conversation builds on; nil
+    /// while nothing had to be compressed.
+    public let compaction: ChatContextCompaction?
+    /// This request rewrote the history it sends (a new compression).
+    public let compacted: Bool
+
+    /// The model's own budget (Android ContextLimits and ContextCompressor):
+    /// the whole current turn, then the history as `previous` left it plus the
+    /// turns after it, compressed again only when the request crosses the
+    /// trigger. A current turn over the usable window is refused.
+    public init(history: [ModelMessage], context: [ModelMessage], prompt: String,
+                budget: ChatContextBudget, previous: ChatContextCompaction?) throws {
+        try Self.validate(history)
+        let current = context + [ModelMessage(role: "user", content: prompt)]
+        let fixed = ModelTokenEstimate.of(current) + budget.overheadTokens
+        guard ChatContextCompressor.scaled(fixed) <= budget.limits.usable else { throw ChatContextWindowError.currentTurnTooLarge }
+        let outcome = ChatContextCompressor.send(history: history, fixedTokens: fixed, limits: budget.limits, previous: previous)
+        messages = outcome.messages + current
+        retainedTurns = outcome.retainedTurns
+        omittedTurns = outcome.omittedTurns
+        foldedTurns = outcome.foldedTurns
+        compaction = outcome.compaction
+        compacted = outcome.compacted
+    }
 
     public init(history: [ModelMessage], context: [ModelMessage], prompt: String) throws {
         // Validate even the history that will be omitted. Otherwise a malformed
         // role sequence could silently be reinterpreted as different turns.
-        guard history.count.isMultiple(of: 2) else { throw ChatContextWindowError.invalidHistory }
-        for index in stride(from: 0, to: history.count, by: 2) {
-            guard history[index].role == "user", history[index + 1].role == "assistant" else {
-                throw ChatContextWindowError.invalidHistory
-            }
-        }
-
+        try Self.validate(history)
+        foldedTurns = 0; compaction = nil; compacted = false
         // These limits cover the returned messages' content bytes, not JSON
         // serialization or any instructions later prepended by another layer.
         guard context.count < 32 else { throw ChatContextWindowError.currentTurnTooLarge }
@@ -61,5 +83,14 @@ public struct ChatContextWindow: Sendable {
         omittedTurns = firstRetainedIndex / 2
         messages = Array(history[firstRetainedIndex...]) + context
             + [ModelMessage(role: "user", content: prompt)]
+    }
+
+    private static func validate(_ history: [ModelMessage]) throws {
+        guard history.count.isMultiple(of: 2) else { throw ChatContextWindowError.invalidHistory }
+        for index in stride(from: 0, to: history.count, by: 2) {
+            guard history[index].role == "user", history[index + 1].role == "assistant" else {
+                throw ChatContextWindowError.invalidHistory
+            }
+        }
     }
 }
