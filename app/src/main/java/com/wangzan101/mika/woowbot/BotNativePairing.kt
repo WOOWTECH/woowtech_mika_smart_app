@@ -84,7 +84,7 @@ internal class BotPairingAttempt(
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw BotPairingFailure(when (response.code) {
-                    400, 401, 403, 404, 409, 410 -> BotPairingFailure.Kind.EXPIRED_OR_USED
+                    401, 404, 410 -> BotPairingFailure.Kind.EXPIRED_OR_USED
                     429 -> BotPairingFailure.Kind.RATE_LIMITED
                     else -> BotPairingFailure.Kind.OTHER
                 })
