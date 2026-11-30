@@ -16,6 +16,8 @@ struct MikaSettingsPalette {
     var hint: Color { ink.opacity(scheme == .dark ? 145.0 / 255 : 166.0 / 255) }
     var border: Color { ink.opacity(scheme == .dark ? 15.0 / 255 : 31.0 / 255) }
     var tile: Color { direct.glass }
+    /// Foreground on the selected accent, including the dark-mode blue.
+    var onAccent: Color { direct.onAccent }
     var ok: Color { scheme == .dark ? Color(red: 56/255, green: 213/255, blue: 145/255) : Color(red: 0, green: 122/255, blue: 68/255) }
     var warn: Color { scheme == .dark ? .orange : Color(red: 184/255, green: 110/255, blue: 0) }
     var bad: Color { scheme == .dark ? Color(red: 1, green: 86/255, blue: 103/255) : Color(red: 205/255, green: 40/255, blue: 52/255) }
@@ -30,6 +32,7 @@ struct MikaSettingsPalette {
     var hint: Color { scheme == .dark ? Color(red: 108/255, green: 109/255, blue: 117/255) : Color(red: 154/255, green: 155/255, blue: 163/255) }
     var border: Color { scheme == .dark ? .white.opacity(0.06) : .black.opacity(0.05) }
     var tile: Color { scheme == .dark ? .white.opacity(0.08) : .black.opacity(0.045) }
+    var onAccent: Color { .white }
     // Status text: Android ok, warn and bad.
     var ok: Color { scheme == .dark ? Color(red: 60/255, green: 207/255, blue: 122/255) : Color(red: 31/255, green: 157/255, blue: 85/255) }
     var warn: Color { scheme == .dark ? Color(red: 255/255, green: 179/255, blue: 64/255) : Color(red: 184/255, green: 110/255, blue: 0) }
@@ -156,6 +159,7 @@ struct MikaSettingsRow: View {
             MikaSettingsIconTile(icon: icon)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: title).font(.body).foregroundStyle(colors.ink)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let subtitle {
                     Text(verbatim: subtitle).font(.caption).foregroundStyle(colors.hint)
                         .fixedSize(horizontal: false, vertical: true)
@@ -178,7 +182,7 @@ struct MikaSettingsRow: View {
                     .foregroundStyle(colors.hint).accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 16).padding(.vertical, 10)
         .frame(minHeight: 52)
         .contentShape(Rectangle())
     }
@@ -208,7 +212,7 @@ struct MikaSettingsRadioRow<Below: View>: View {
                 ZStack {
                     if selected {
                         Circle().fill(.tint)
-                        Circle().fill(.white).frame(width: 10, height: 10)
+                        Circle().fill(colors.onAccent).frame(width: 10, height: 10)
                     } else {
                         Circle().strokeBorder(colors.hair, lineWidth: 1.6)
                     }
