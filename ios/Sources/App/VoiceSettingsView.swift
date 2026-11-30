@@ -80,6 +80,11 @@ struct VoiceSettingsView: View {
                         .padding(.horizontal, 16).padding(.top, 8)
                         .accessibilityIdentifier("settings.voice.saveFailed")
                 }
+                NavigationLink { AudioSpeechCreationView() } label: {
+                    Label("中文朗讀 / Chinese speech", systemImage: "waveform")
+                }
+                .padding(.vertical, 16)
+                .accessibilityIdentifier("settings.voice.chineseSpeech")
                 #if WOOWTECHBOT
                 if providerSpeech {
                     ForEach(session.providerDocument.speechGroups, id: \.provider.id) { group in
