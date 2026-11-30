@@ -19,6 +19,14 @@ struct BotNativeMessage: Identifiable {
             if case .audio = self { return true }
             return false
         }
+        /// A filename only decides whether to offer the button; the response MIME and bytes are still checked.
+        var isAudioCandidate: Bool {
+            switch self {
+            case .audio: return true
+            case .file(let name, _):
+                return ["mp3", "wav", "m4a"].contains((name as NSString).pathExtension.lowercased())
+            }
+        }
     }
     struct Activity {
         let name: String

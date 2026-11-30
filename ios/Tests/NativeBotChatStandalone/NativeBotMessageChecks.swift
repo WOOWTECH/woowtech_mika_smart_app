@@ -56,6 +56,10 @@ import Foundation
                                     .audio(transcript: nil, reference: "/api/attachments/other")],
               "file and audio display metadata in wire order")
         check(!files.hasUnsupportedContent && files.text.isEmpty && files.permitsAttachmentRequest, "metadata-only bot messages remain visible")
+        check(!files.attachments[0].isAudioCandidate && files.attachments[1].isAudioCandidate,
+              "only explicit audio or a known audio filename offers playback")
+        check(BotNativeMessage.Attachment.file(name: "SOUND.MP3", reference: "p").isAudioCandidate,
+              "audio filename recognition is case insensitive")
         let partial = BotNativeMessage.parse(try row("""
           {"id":"partial","role":"user","kind":"text","text":"see files","attachments":[
             {"kind":"file","path":"p","mime":"application/pdf","name":"C:\\\\private\\\\safe.pdf"},

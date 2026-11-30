@@ -1,0 +1,162 @@
+import AVFoundation
+import Combine
+import Foundation
+import AssistantPersistence
+
+struct NativeAttachmentKey: Hashable {
+    let messageID: String
+    let index: Int
+}
+
+struct NativeAttachmentPayload {
+    let data: Data
+    let typeIdentifier: String
+}
+
+struct NativeSharedData: Identifiable {
+    let id = UUID()
+    let payload: NativeAttachmentPayload
+}
+
+@MainActor protocol NativeAudioEngine: AnyObject {
+    func play(_ data: Data, finished: @escaping @MainActor (Bool) -> Void) throws -> Bool
+    func stop()
+}
+
+/// Uses bounded in-memory data without changing audio-session configuration; AVAudioPlayer may activate the session.
+@MainActor final class NativeAVAudioEngine: NSObject, NativeAudioEngine, AVAudioPlayerDelegate {
+    private var player: AVAudioPlayer?
+    private var finished: (@MainActor (Bool) -> Void)?
+
+    func play(_ data: Data, finished: @escaping @MainActor (Bool) -> Void) throws -> Bool {
+        let player = try AVAudioPlayer(data: data)
+        self.player = player
+        self.finished = finished
+        player.delegate = self
+        guard player.play() else { stop(); return false }
+        return true
+    }
+
+    func stop() {
+        player?.delegate = nil
+        player?.stop()
+        player = nil
+        finished = nil
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let identity = ObjectIdentifier(player)
+        Task { @MainActor [weak self] in self?.finish(identity, success: flag) }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        let identity = ObjectIdentifier(player)
+        Task { @MainActor [weak self] in self?.finish(identity, success: false) }
+    }
+
+    private func finish(_ identity: ObjectIdentifier, success: Bool) {
+        guard let player, ObjectIdentifier(player) == identity else { return }
+        let callback = finished
+        stop()
+        callback?(success)
+    }
+}
+
+/// Owns only one request, player or share per screen. No action begins until the person taps a control.
+@MainActor final class NativeAttachmentCoordinator: ObservableObject {
+    enum Intent: Equatable { case play, share }
+    enum Failure: Equatable { case tooLarge, unsupported, download, playback }
+    enum State: Equatable {
+        case idle, loading(NativeAttachmentKey, Intent), playing(NativeAttachmentKey)
+        case sharing(NativeAttachmentKey), failed(NativeAttachmentKey, Failure)
+    }
+
+    @Published private(set) var state: State = .idle
+    @Published var shared: NativeSharedData?
+    private let makeEngine: @MainActor () -> any NativeAudioEngine
+    private var engine: (any NativeAudioEngine)?
+    private var operation: Task<Void, Never>?
+    private var generation = UUID()
+    private var presentedShare: UUID?
+    private var awaitingShareDismissal = false
+
+    init(makeEngine: @escaping @MainActor () -> any NativeAudioEngine = { NativeAVAudioEngine() }) {
+        self.makeEngine = makeEngine
+    }
+
+    func start(_ key: NativeAttachmentKey, intent: Intent,
+               fetch: @escaping @MainActor () async throws -> NativeAttachmentPayload) {
+        // The share controller owns its data until dismissed. Do not replace it under an active share.
+        guard shared == nil, !isSharing, !awaitingShareDismissal else { return }
+        stopAndDismiss()
+        let current = UUID(); generation = current
+        state = .loading(key, intent)
+        operation = Task { @MainActor in
+            do {
+                let payload = try await fetch()
+                try Task.checkCancellation()
+                guard generation == current else { return }
+                guard payload.data.count <= 8 * 1024 * 1024 else { throw BotNativeAttachmentError.tooLarge }
+                switch intent {
+                case .share:
+                    state = .sharing(key)
+                    shared = NativeSharedData(payload: payload)
+                case .play:
+                    guard ["public.mp3", "public.mpeg-4-audio", "com.microsoft.waveform-audio"].contains(payload.typeIdentifier)
+                    else { throw BotNativeAttachmentError.unsupportedType }
+                    let engine = makeEngine()
+                    self.engine = engine
+                    do {
+                        let started = try engine.play(payload.data) { [weak self] success in
+                            guard let self, self.generation == current, self.state == .playing(key) else { return }
+                            self.engine = nil
+                            self.state = success ? .idle : .failed(key, .playback)
+                        }
+                        guard started else { throw PlaybackFailure() }
+                        state = .playing(key)
+                    } catch { throw PlaybackFailure() }
+                }
+            } catch is CancellationError {
+                // A stopped or superseded request does not surface an error.
+            } catch {
+                guard generation == current else { return }
+                engine?.stop(); engine = nil
+                let failure: Failure
+                switch error as? BotNativeAttachmentError {
+                case .tooLarge?: failure = .tooLarge
+                case .unsupportedType?: failure = .unsupported
+                default: failure = intent == .play && error is PlaybackFailure ? .playback : .download
+                }
+                state = .failed(key, failure)
+            }
+            if generation == current { operation = nil }
+        }
+    }
+
+    private struct PlaybackFailure: Error { }
+    private var isSharing: Bool { if case .sharing = state { return true }; return false }
+
+    func stopAndDismiss() {
+        generation = UUID()
+        operation?.cancel(); operation = nil
+        engine?.stop(); engine = nil
+        if let shared, presentedShare == shared.id { awaitingShareDismissal = true }
+        shared = nil
+        state = .idle
+    }
+
+    /// Backgrounding must stop playback without invalidating data already handed to the share sheet.
+    func enteredBackground() {
+        if !isSharing { stopAndDismiss() }
+    }
+
+    func sharePresented(_ id: UUID) {
+        if shared?.id == id { presentedShare = id }
+    }
+
+    func shareDismissed() {
+        awaitingShareDismissal = false
+        presentedShare = nil
+        if isSharing { shared = nil; state = .idle }
+    }
+}

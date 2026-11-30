@@ -1,17 +1,10 @@
 #if WOOWTECHBOT
-import AssistantPersistence
 import SwiftUI
 import UIKit
 
-/// Share the bounded bytes as typed data. There is no persistent local file or automatic playback.
-private struct NativeSharedData: Identifiable {
-    let id = UUID()
-    let payload: BotNativeAttachmentData
-}
-
 @MainActor private final class NativeAttachmentItem: NSObject, UIActivityItemSource {
-    let payload: BotNativeAttachmentData
-    init(_ payload: BotNativeAttachmentData) { self.payload = payload }
+    let payload: NativeAttachmentPayload
+    init(_ payload: NativeAttachmentPayload) { self.payload = payload }
     func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any { payload.data }
     func activityViewController(_ activityViewController: UIActivityViewController,
                                 itemForActivityType activityType: UIActivity.ActivityType?) -> Any? { payload.data }
@@ -21,74 +14,55 @@ private struct NativeSharedData: Identifiable {
     }
 }
 
-private struct NativeAttachmentActivity: UIViewControllerRepresentable {
-    let payload: BotNativeAttachmentData
+struct NativeAttachmentActivity: UIViewControllerRepresentable {
+    let payload: NativeAttachmentPayload
     func makeUIViewController(context: Context) -> UIActivityViewController {
         UIActivityViewController(activityItems: [NativeAttachmentItem(payload)], applicationActivities: nil)
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) { }
 }
 
-struct NativeAttachmentShare: View {
+struct NativeAttachmentControls: View {
     let localizer: AppLocalizer
-    let fetch: @MainActor () async throws -> BotNativeAttachmentData
-    @State private var operation: Task<Void, Never>?
-    @State private var generation = UUID()
-    @State private var shared: NativeSharedData?
-    @State private var error: BotNativeAttachmentError?
+    let key: NativeAttachmentKey
+    let offersPlayback: Bool
+    @ObservedObject var coordinator: NativeAttachmentCoordinator
+    let fetch: @MainActor () async throws -> NativeAttachmentPayload
     private func t(_ zh: String, _ en: String) -> String { localizer.language == .english ? en : zh }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if operation == nil {
-                Button(t("取得並分享", "Get and share")) { start() }
-                    .accessibilityIdentifier("bot.native.attachment.share")
-            } else {
-                HStack {
+            HStack(spacing: 12) {
+                if offersPlayback {
+                    if coordinator.state == .playing(key) || coordinator.state == .loading(key, .play) {
+                        Button(t("停止", "Stop")) { coordinator.stopAndDismiss() }
+                            .accessibilityIdentifier("bot.native.attachment.stop")
+                    } else {
+                        Button(t("播放", "Play")) { coordinator.start(key, intent: .play, fetch: fetch) }
+                            .accessibilityIdentifier("bot.native.attachment.play")
+                    }
+                }
+                if coordinator.state == .loading(key, .share) {
                     ProgressView()
-                    Button(t("取消取得", "Cancel download")) { cancel() }
+                    Button(t("取消取得", "Cancel download")) { coordinator.stopAndDismiss() }
+                } else {
+                    Button(t("取得並分享", "Get and share")) { coordinator.start(key, intent: .share, fetch: fetch) }
+                        .accessibilityIdentifier("bot.native.attachment.share")
                 }
             }
-            if let error {
-                Text(errorText(error)).font(.caption)
+            if case let .failed(failedKey, failure) = coordinator.state, failedKey == key {
+                Text(errorText(failure)).font(.caption)
                     .accessibilityIdentifier("bot.native.attachment.error")
             }
         }
-        .sheet(item: $shared) { item in NativeAttachmentActivity(payload: item.payload) }
-        .onDisappear { cancel() }
     }
 
-    private func start() {
-        guard operation == nil else { return }
-        error = nil
-        let current = UUID(); generation = current
-        operation = Task { @MainActor in
-            do {
-                let payload = try await fetch()
-                try Task.checkCancellation()
-                guard generation == current else { return }
-                shared = NativeSharedData(payload: payload)
-            } catch is CancellationError {
-                // No error or sheet after an explicit cancellation.
-            } catch {
-                guard generation == current else { return }
-                self.error = (error as? BotNativeAttachmentError) ?? .unavailable
-            }
-            if generation == current { operation = nil }
-        }
-    }
-
-    private func cancel() {
-        generation = UUID()
-        operation?.cancel()
-        operation = nil
-    }
-
-    private func errorText(_ error: BotNativeAttachmentError) -> String {
-        switch error {
-        case .tooLarge: return t("檔案超過 8 MiB，無法在此分享。", "This file exceeds the 8 MiB sharing limit.")
-        case .unsupportedType: return t("此檔案類型尚無法在此分享。", "This file type cannot be shared here yet.")
-        case .invalid, .unavailable: return t("無法取得附件，請稍後重試。", "Could not retrieve the attachment. Try again later.")
+    private func errorText(_ failure: NativeAttachmentCoordinator.Failure) -> String {
+        switch failure {
+        case .tooLarge: return t("附件超過 8 MiB，無法在此使用。", "This attachment exceeds the 8 MiB limit.")
+        case .unsupported: return t("此附件格式尚無法在此使用。", "This attachment format is not supported here.")
+        case .download: return t("無法取得附件，請稍後重試。", "Could not retrieve the attachment. Try again later.")
+        case .playback: return t("無法播放此音訊，請確認檔案及裝置音訊狀態。", "Could not play this audio. Check the file and device audio.")
         }
     }
 }

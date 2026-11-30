@@ -1,4 +1,5 @@
 #if WOOWTECHBOT
+import AVFoundation
 import AssistantPersistence
 import SwiftUI
 
@@ -160,11 +161,13 @@ struct BotNativeServiceScreen: View {
     let localizer: AppLocalizer
     let close: () -> Void
     @StateObject private var model: NativeChatModel
+    @StateObject private var attachments = NativeAttachmentCoordinator()
     @State private var retryGeneration = 0
     @State private var showManagement = false
     @State private var confirmRemoval = false
     @State private var expandedMessages: Set<String> = []
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
 
     init(service: BotServiceRecord, workspace: BotWorkspaceStore, localizer: AppLocalizer, close: @escaping () -> Void) {
         self.service = service; self.workspace = workspace; self.localizer = localizer; self.close = close
@@ -185,7 +188,7 @@ struct BotNativeServiceScreen: View {
                 if !model.bots.isEmpty {
                     Picker(t("助理", "Assistant"), selection: $model.selected) {
                         ForEach(model.bots) { bot in Text(bot.name).tag(Optional(bot.id)) }
-                    }.onChange(of: model.selected) { _, _ in model.scheduleRefresh() }
+                    }
                 }
                 if let error = model.error {
                     Text(error.text(english: localizer.language == .english)).foregroundStyle(.red).font(.caption).accessibilityIdentifier("bot.native.error")
@@ -240,6 +243,18 @@ struct BotNativeServiceScreen: View {
                 .onAppear { if workspace.manageOnOpen { workspace.manageOnOpen = false; showManagement = true } }
                 .task(id: retryGeneration) { await model.start(); await model.stream() }
         }
+        .sheet(item: $attachments.shared, onDismiss: { attachments.shareDismissed() }) { item in
+            NativeAttachmentActivity(payload: item.payload)
+                .onAppear { attachments.sharePresented(item.id) }
+        }
+        .onChange(of: model.selected) { _, _ in attachments.stopAndDismiss(); model.scheduleRefresh() }
+        .onChange(of: service.id) { _, _ in attachments.stopAndDismiss() }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { attachments.enteredBackground() } }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
+            if let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+               raw == AVAudioSession.InterruptionType.began.rawValue { attachments.enteredBackground() }
+        }
+        .onDisappear { attachments.stopAndDismiss() }
     }
 
     @ViewBuilder private func nativeBubble(_ message: BotNativeMessage, palette: MikaVisualPalette) -> some View {
@@ -302,8 +317,6 @@ struct BotNativeServiceScreen: View {
                             }
                         case .audio(let transcript, _):
                             Label(t("音訊", "Audio"), systemImage: "waveform")
-                            Text(t("此版本尚無法播放音訊。", "Audio playback is not available in this version."))
-                                .font(.caption)
                             if let transcript {
                                 DisclosureGroup(t("顯示逐字稿", "Show transcript")) {
                                     Text(verbatim: transcript).frame(maxWidth: .infinity, alignment: .leading)
@@ -311,8 +324,11 @@ struct BotNativeServiceScreen: View {
                             }
                         }
                         if message.permitsAttachmentRequest {
-                            NativeAttachmentShare(localizer: localizer) {
-                                try await model.attachment(attachment, messageID: message.id)
+                            NativeAttachmentControls(localizer: localizer,
+                                key: NativeAttachmentKey(messageID: message.id, index: index),
+                                offersPlayback: attachment.isAudioCandidate, coordinator: attachments) {
+                                let payload = try await model.attachment(attachment, messageID: message.id)
+                                return NativeAttachmentPayload(data: payload.data, typeIdentifier: payload.typeIdentifier)
                             }
                         } else {
                             Text(t("此附件無法在此分享。", "This attachment cannot be shared here."))

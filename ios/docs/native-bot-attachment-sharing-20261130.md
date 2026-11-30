@@ -1,5 +1,7 @@
 # Native Bot message attachment sharing — 2026-11-30
 
+Historical implementation note: a later [playback change](native-bot-attachment-playback-20261130.md) adds user-initiated audio playback. The statements below about playback describe the earlier sharing-only candidate.
+
 Base: PR #95 commit `794d1496914a50ba2515c0f36e163078dd522f1a`. Existing project documentation identifies HA rc.28 with OpenMausBot `b832de78c43c8d76e92d6f50fb1a8d33be364480`; this audit examined those pinned sources, not a live HA service.
 
 ## Source contract
