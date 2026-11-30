@@ -159,7 +159,7 @@ internal object SearchFiles : SandboxTool {
 
 internal object CreateAudio : SandboxTool {
     override val verb = Verb.WriteFile
-    override val label = "生成音訊"
+    override val label = "处理文件"
     override val entry = Entry.Opens
     override val risk = Risk.Write
     override val def = ToolDef("create_audio",
