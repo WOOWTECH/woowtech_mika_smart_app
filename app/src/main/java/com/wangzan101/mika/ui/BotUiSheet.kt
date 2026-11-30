@@ -12,6 +12,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -108,6 +110,7 @@ private val SheetEasing = CubicBezierEasing(.22f, 1f, .36f, 1f)
 internal fun BotUiSheet(
     title: String,
     onDismissRequest: () -> Unit,
+    settingsHome: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = if (MikaTheme.colors.isDark) WoowSheetDarkColors else WoowSheetLightColors
@@ -125,6 +128,7 @@ internal fun BotUiSheet(
     BackHandler(onBack = dismiss)
     val reduce = MikaTheme.reduceMotion
     val rise = with(LocalDensity.current) { 32.dp.roundToPx() }
+    val popRise = with(LocalDensity.current) { 6.dp.roundToPx() }
     // WOOWTECH fork: on a tablet-wide window the sheet is a centred window 580 dp wide, like an iPad form sheet
     // (owner 2026-11-28); it keeps its header and close button, without the grabber or the drag-down gesture.
     val wide = Adaptive.sheetWindow(windowWidth())
@@ -144,10 +148,13 @@ internal fun BotUiSheet(
             AnimatedVisibility(
                 visibleState = visible,
                 modifier = Modifier.align(if (wide) Alignment.Center else Alignment.BottomCenter),
-                enter = if (reduce) EnterTransition.None else fadeIn(tween(260, easing = SheetEasing)) +
-                    slideInVertically(tween(260, easing = SheetEasing)) { rise },
-                exit = if (reduce) ExitTransition.None else fadeOut(tween(200, easing = SheetEasing)) +
-                    slideOutVertically(tween(200, easing = SheetEasing)) { rise },
+                enter = if (reduce) EnterTransition.None else if (settingsHome)
+                    fadeIn(tween(200, easing = SheetEasing)) + scaleIn(tween(200, easing = SheetEasing), initialScale = .96f) +
+                        slideInVertically(tween(200, easing = SheetEasing)) { popRise }
+                else fadeIn(tween(260, easing = SheetEasing)) + slideInVertically(tween(260, easing = SheetEasing)) { rise },
+                exit = if (reduce) ExitTransition.None else if (settingsHome)
+                    fadeOut(tween(200, easing = SheetEasing)) + scaleOut(tween(200, easing = SheetEasing), targetScale = .96f)
+                else fadeOut(tween(200, easing = SheetEasing)) + slideOutVertically(tween(200, easing = SheetEasing)) { rise },
             ) {
                 Column(
                     (if (wide) Modifier.width(Adaptive.SheetWindow).heightIn(max = windowHeight * .86f)
@@ -170,10 +177,12 @@ internal fun BotUiSheet(
                         if (wide) Spacer(Modifier.height(8.dp))
                         else Box(Modifier.padding(top = 8.dp).size(width = 32.dp, height = 4.dp).clip(RoundedCornerShape(2.dp))
                             .background(colors.ink.copy(alpha = .15f)))
-                        Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(44.dp))
-                            Text(title, Modifier.weight(1f).semantics { heading() }, color = colors.ink, fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.fillMaxWidth().height(if (settingsHome) 48.dp else 44.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (!settingsHome) Box(Modifier.size(44.dp))
+                            Text(title, color = colors.ink, fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold, textAlign = if (settingsHome) TextAlign.Start else TextAlign.Center,
+                                modifier = Modifier.weight(1f).then(if (settingsHome) Modifier.padding(start = 10.dp) else Modifier).semantics { heading() },
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = dismiss), contentAlignment = Alignment.Center) {
                                 Icon(MikaIcons.Close, stringResource(R.string.bot_ui_close), Modifier.size(18.dp), tint = colors.ink)
                             }
@@ -181,14 +190,38 @@ internal fun BotUiSheet(
                     }
                     Column(
                         Modifier.weight(1f, fill = !wide).fillMaxWidth().verticalScroll(rememberScrollState())
-                            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp)
+                            .padding(start = if (settingsHome) 8.dp else 16.dp, end = if (settingsHome) 8.dp else 16.dp, top = 6.dp, bottom = 24.dp)
                             .then(if (wide) Modifier else Modifier.navigationBarsPadding()).imePadding(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (settingsHome) 2.dp else 10.dp),
                         content = content,
                     )
                 }
             }
         }
+    }
+}
+
+/** Compact, unboxed settings-home row, with a full-size touch target. */
+@Composable
+internal fun BotUiHomeRow(
+    title: String, subtitle: String? = null, icon: ImageVector? = null,
+    enabled: Boolean = true, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
+) {
+    val c = MikaTheme.colors
+    Row(
+        Modifier.fillMaxWidth().sizeIn(minHeight = 48.dp).clip(RoundedCornerShape(12.dp))
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier)
+            .alpha(if (enabled) 1f else .5f).padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (icon != null) Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(16.dp), tint = c.ink2)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = c.ink, fontSize = 14.sp, lineHeight = 20.sp)
+            if (subtitle != null) Text(subtitle, color = c.ink2, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        trailing?.invoke()
     }
 }
 

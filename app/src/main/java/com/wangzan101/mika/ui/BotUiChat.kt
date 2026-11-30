@@ -11,6 +11,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -79,14 +82,27 @@ internal fun BotUiButton(icon: ImageVector, label: String, enabled: Boolean = tr
 }
 
 @Composable
-internal fun BotUiRoundButton(icon: ImageVector, label: String, enabled: Boolean = true, diameter: Dp = 40.dp, onClick: () -> Unit) {
+internal fun BotUiRoundButton(
+    icon: ImageVector, label: String, enabled: Boolean = true, diameter: Dp = 40.dp, iconSize: Dp = 20.dp, onClick: () -> Unit,
+) {
     val c = MikaTheme.colors
     // `.icon-button`: a 40 dp circle on the card colour with a hairline, inside a 48 dp touch target. The inbox's tools
-    // button is the website's 44 dp `size-11` circle.
-    Box(Modifier.size(maxOf(48.dp, diameter)), contentAlignment = Alignment.Center) {
-        IconButton(onClick, enabled = enabled, modifier = Modifier.size(diameter)
-            .clip(CircleShape).background(c.surface).border(1.dp, c.hair, CircleShape)) {
-            Icon(icon, label, Modifier.size(20.dp), tint = c.ink.copy(alpha = if (enabled) 1f else .4f))
+    // button is the website's 44 dp `size-11` circle; the chat header's are 36 (woowtechbot's `.chat-header .icon-button`).
+    // WOOWTECH fork (spec §2.1): the circle is drawn at [diameter] itself. It was a Material IconButton, whose own 48 dp minimum
+    // stretched the drawn circle to 48 whatever the diameter.
+    val press = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(maxOf(48.dp, diameter))
+            .clickable(interactionSource = press, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(diameter).clip(CircleShape).background(c.surface).border(1.dp, c.hair, CircleShape)
+                .indication(press, LocalIndication.current),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, Modifier.size(iconSize), tint = c.ink.copy(alpha = if (enabled) 1f else .4f))
         }
     }
 }

@@ -1,7 +1,10 @@
 package com.wangzan101.mika.ui
 
 import com.wangzan101.mika.i18n.AppLanguage
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Modifier
 import com.wangzan101.mika.ui.components.KeyboardDismissArea
 import android.Manifest
@@ -44,6 +47,7 @@ import com.wangzan101.mika.cap.web.WebSites
 import com.wangzan101.mika.browser.UserBrowser
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.MikaApp
+import com.wangzan101.mika.R
 import com.wangzan101.mika.about.Diagnostics
 import com.wangzan101.mika.about.DiagnosticsCollector
 import com.wangzan101.mika.about.MikaLinks
@@ -328,191 +332,244 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
     val back: () -> Unit = { nav.back() }
     // 聊天页离开组合树时保留列表位置和输入内容，返回设置页等子页面后原样恢复。
     val screenStates = rememberSaveableStateHolder()
-    when (nav.current) {
-        Route.PhoneSetup -> PhoneSetupScreen(status, setupRepair, onFix, onboarding = onboarding == OnboardingStep.Phone) {
-            phoneSetup.markGuideSeen()
-            if (onboarding == OnboardingStep.Phone) goOnboarding(null) else nav.back()
-        }
-        Route.Welcome -> WelcomeScreen { goOnboarding(OnboardingStep.Model) }
-        Route.ModelSetup -> {
-            val inOnboarding = onboarding == OnboardingStep.Model
-            ModelSetupScreen(
-                store, onboarding = inOnboarding,
-                onBack = { if (inOnboarding) goOnboarding(OnboardingStep.Welcome) else nav.back() },
-                onDone = {
-                    if (inOnboarding) {
-                        onboardingState.markModelSetupDone()
-                        goOnboarding(Onboarding.next(OnboardingStep.Model, onboardingInputs()))
-                    } else nav.back()
-                },
-            )
-        }
-        Route.Chat -> screenStates.SaveableStateProvider(Route.Chat.name) {
-            // 对话页重新看得见(回到前台、从别的页面回来):补上别处存进来的轮次,接上别处开始的任务
-            LifecycleStartEffect(Unit) {
-                app.chat.refresh()
-                onStopOrDispose {}
+    val issueUrl = remember {
+        MikaLinks.issueUrl(
+            MikaLinks.Device(
+                Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE, Build.VERSION.SDK_INT,
+                BuildConfig.VERSION_NAME, BuildConfig.GIT_HASH,
+            ),
+        )
+    }
+    // WOOWTECH fork (owner 2026-11-29, chat-settings-alignment-spec §3): settings is woowtechbot's sheet over the page it was
+    // opened from, and so are the pages opened from it (models, memory, licenses …); About is the site's dialog. Other brands
+    // keep one full page at a time.
+    val botUi = botUiEnabled(context)
+    val aboutDialog = botUi && nav.current == Route.About
+    val shown = if (aboutDialog) nav.stack.dropLast(1) else nav.stack
+    val sheetFrom = if (botUi) shown.indexOf(Route.Settings) else -1
+    val sheetRoute = if (sheetFrom > 0 && shown.drop(sheetFrom).all { it in SettingsSheetRoutes }) shown.last() else null
+    val baseRoute = if (sheetRoute != null) shown[sheetFrom - 1] else shown.last()
+
+    @Composable
+    fun page(route: Route) {
+        when (route) {
+            Route.PhoneSetup -> PhoneSetupScreen(status, setupRepair, onFix, onboarding = onboarding == OnboardingStep.Phone) {
+                phoneSetup.markGuideSeen()
+                if (onboarding == OnboardingStep.Phone) goOnboarding(null) else nav.back()
             }
-            ChatWithDrawer(
-                vm = app.chat,
-                check = check,
-                reduceMotion = MikaTheme.reduceMotion,
-                conversations = { ConversationStore.shared(context).list() },
-                conversationChanges = ConversationStore.shared(context).changes,
-                conversationTitle = { ConversationStore.shared(context).title(it) },
-                onPlans = { nav.pushFromDrawer(Route.Plans) },
-                onMemory = { nav.pushFromDrawer(Route.Memory) },
-                onMcpServers = { nav.pushFromDrawer(Route.McpServers) },
-                onComputerAccess = { nav.pushFromDrawer(Route.ComputerAccess) },
-                onSettings = { nav.pushFromDrawer(Route.Settings) },
-                onBrowser = { nav.pushFromDrawer(Route.Browser) },
-                onScreens = { nav.pushFromDrawer(Route.Screens) },
-                onAbout = { nav.pushFromDrawer(Route.About) },
-                updateAvailable = AboutCopy.drawerDot(updateState),
-                reopen = nav.reopenDrawer,
-                onReopened = nav::drawerReopened,
-                externalOpenRevision = conversationOpenRevision,
-                onBotServices = { context.startActivity(com.wangzan101.mika.woowbot.BotServicesActivity.intent(context)) },
-                onBotAddService = { context.startActivity(com.wangzan101.mika.woowbot.BotServicesActivity.intent(context).putExtra(com.wangzan101.mika.woowbot.BotServicesActivity.EXTRA_ADD, true)) },
-                onBotNotifications = { context.startActivity(Intent(context, com.wangzan101.mika.woowbot.push.BotPushSettingsActivity::class.java)) },
-                onBotModels = { nav.pushFromDrawer(Route.Models) },
-                onBotSkills = { memorySegment = Segment.Skills; nav.pushFromDrawer(Route.Memory) },
-                onBotWebLogins = { nav.pushFromDrawer(Route.WebLogins) },
-            ) { openDrawer ->
-                ChatScreen(
+            Route.Welcome -> WelcomeScreen { goOnboarding(OnboardingStep.Model) }
+            Route.ModelSetup -> {
+                val inOnboarding = onboarding == OnboardingStep.Model
+                ModelSetupScreen(
+                    store, onboarding = inOnboarding,
+                    onBack = { if (inOnboarding) goOnboarding(OnboardingStep.Welcome) else nav.back() },
+                    onDone = {
+                        if (inOnboarding) {
+                            onboardingState.markModelSetupDone()
+                            goOnboarding(Onboarding.next(OnboardingStep.Model, onboardingInputs()))
+                        } else nav.back()
+                    },
+                )
+            }
+            Route.Chat -> screenStates.SaveableStateProvider(Route.Chat.name) {
+                // 对话页重新看得见(回到前台、从别的页面回来):补上别处存进来的轮次,接上别处开始的任务
+                LifecycleStartEffect(Unit) {
+                    app.chat.refresh()
+                    onStopOrDispose {}
+                }
+                ChatWithDrawer(
                     vm = app.chat,
                     check = check,
-                    frames = app.taskState.frames,
-                    webOpen = app.tasks.webScreenOpen,
                     reduceMotion = MikaTheme.reduceMotion,
-                    onOpenDrawer = openDrawer,
-                    openSettings = { nav.push(Route.Settings) },
-                    openRun = { runId = it; nav.push(Route.Run) },
-                    phoneSetupNeeded = phoneSetupNeeded && status.builtinShell != BuiltinShellStatus.Running,
-                    openPhoneSetup = { onFix(Fix.OpenPhoneSetup) },
-                    loadSource = { id ->
-                        withContext(Dispatchers.IO) { evidenceSource(RunStore(context).events(id)) { ConfirmationNotifier.appLabel(context, it) } }
-                    },
-                    openSource = { id, legacy ->
-                        sourceRunId = id
-                        sourceLegacyText = legacy
-                        nav.push(Route.Source)
-                    },
-                    voice = app.voice,
-                    openSpeechModel = { nav.push(Route.SpeechModel) },
+                    conversations = { ConversationStore.shared(context).list() },
+                    conversationChanges = ConversationStore.shared(context).changes,
+                    conversationTitle = { ConversationStore.shared(context).title(it) },
+                    onPlans = { nav.pushFromDrawer(Route.Plans) },
+                    onMemory = { nav.pushFromDrawer(Route.Memory) },
+                    onMcpServers = { nav.pushFromDrawer(Route.McpServers) },
+                    onComputerAccess = { nav.pushFromDrawer(Route.ComputerAccess) },
+                    onSettings = { nav.pushFromDrawer(Route.Settings) },
+                    onBrowser = { nav.pushFromDrawer(Route.Browser) },
+                    onScreens = { nav.pushFromDrawer(Route.Screens) },
+                    onAbout = { nav.pushFromDrawer(Route.About) },
+                    updateAvailable = AboutCopy.drawerDot(updateState),
+                    reopen = nav.reopenDrawer,
+                    onReopened = nav::drawerReopened,
+                    externalOpenRevision = conversationOpenRevision,
+                    onBotServices = { context.startActivity(com.wangzan101.mika.woowbot.BotServicesActivity.intent(context)) },
+                    onBotAddService = { context.startActivity(com.wangzan101.mika.woowbot.BotServicesActivity.intent(context).putExtra(com.wangzan101.mika.woowbot.BotServicesActivity.EXTRA_ADD, true)) },
+                    onBotNotifications = { context.startActivity(Intent(context, com.wangzan101.mika.woowbot.push.BotPushSettingsActivity::class.java)) },
+                    onBotModels = { nav.pushFromDrawer(Route.Models) },
+                    onBotSkills = { memorySegment = Segment.Skills; nav.pushFromDrawer(Route.Memory) },
+                    onBotWebLogins = { nav.pushFromDrawer(Route.WebLogins) },
+                ) { openDrawer ->
+                    ChatScreen(
+                        vm = app.chat,
+                        check = check,
+                        frames = app.taskState.frames,
+                        webOpen = app.tasks.webScreenOpen,
+                        reduceMotion = MikaTheme.reduceMotion,
+                        onOpenDrawer = openDrawer,
+                        openSettings = { nav.push(Route.Settings) },
+                        openRun = { runId = it; nav.push(Route.Run) },
+                        phoneSetupNeeded = phoneSetupNeeded && status.builtinShell != BuiltinShellStatus.Running,
+                        openPhoneSetup = { onFix(Fix.OpenPhoneSetup) },
+                        loadSource = { id ->
+                            withContext(Dispatchers.IO) { evidenceSource(RunStore(context).events(id)) { ConfirmationNotifier.appLabel(context, it) } }
+                        },
+                        openSource = { id, legacy ->
+                            sourceRunId = id
+                            sourceLegacyText = legacy
+                            nav.push(Route.Source)
+                        },
+                        voice = app.voice,
+                        openSpeechModel = { nav.push(Route.SpeechModel) },
+                    )
+                }
+            }
+            Route.Settings -> {
+                val autonomous by app.approvals.autonomous.collectAsState()
+                SettingsScreen(store, status, release, onFix, onBack = back, onOpenMemory = { nav.push(Route.Memory) },
+                    onOpenModels = { nav.push(Route.Models) },
+                    autonomous = autonomous, onAutonomous = app.approvalControl::setAutonomous,
+                    updateVersion = updateState.update?.version, onOpenAbout = { nav.push(Route.About) },
+                    mcpServers = app.mcpServers,
+                    // WOOWTECH fork: woowtechbot's 說明 section, with About as its dialog (spec §3.5).
+                    help = if (botUi) ({
+                        BotUiHelpSection(
+                            updateState, BuildConfig.VERSION_NAME, BuildConfig.GIT_HASH, BuildConfig.BETA, issueUrl,
+                            onCheck = app.updates::checkInBackground, onOpenUrl = { openInBrowser(context, it) },
+                            onOpenLicense = { nav.push(Route.License) },
+                            diagnostics = { Diagnostics.render(DiagnosticsCollector.collect(context, status)) },
+                        )
+                    }) else null)
+            }
+            Route.Models -> ModelsScreen(store, onBack = back, onOpenSpeech = { nav.push(Route.SpeechModel) }, onOpenUsage = { nav.push(Route.Usage) })
+            Route.Usage -> UsageScreen(app.usage, store.providers, onBack = back)
+            Route.SpeechModel -> SpeechModelScreen(store, onBack = back)
+            Route.About -> AboutScreen(
+                versionName = BuildConfig.VERSION_NAME, build = BuildConfig.GIT_HASH, beta = BuildConfig.BETA,
+                update = updateState,
+                issueUrl = issueUrl,
+                onCheck = app.updates::checkInBackground,
+                onOpenUrl = { openInBrowser(context, it) },
+                onOpenLicense = { nav.push(Route.License) },
+                onBack = back,
+                diagnostics = {
+                    Diagnostics.render(DiagnosticsCollector.collect(context, status))
+                },
+            )
+            Route.License -> LicensesScreen(onBack = back)
+            Route.McpServers -> McpServersScreen(app.mcpServers, onBack = back)
+            Route.ComputerAccess -> McpScreen(app.mcp, onBack = back)
+            // WOOWTECH fork (owner 2026-11-29): the bot panel's 網站登入 opens the sign-ins page itself; back returns to the chat.
+            Route.WebLogins -> {
+                val sites by remember { WebSites.registry(context) }.entries.collectAsState()
+                WebSitesScreen(
+                    WebSitesState(
+                        sites = sites,
+                        onOpenLogin = { WebHandover.showLogin(context, it) },
+                        onLogout = { WebSites.login(context).logout(it) },
+                        onLogoutAll = { WebSites.logoutAll(context) },
+                    ),
+                    onBack = back,
                 )
             }
-        }
-        Route.Settings -> {
-            val autonomous by app.approvals.autonomous.collectAsState()
-            SettingsScreen(store, status, release, onFix, onBack = back, onOpenMemory = { nav.push(Route.Memory) },
-                onOpenModels = { nav.push(Route.Models) },
-                autonomous = autonomous, onAutonomous = app.approvalControl::setAutonomous,
-                updateVersion = updateState.update?.version, onOpenAbout = { nav.push(Route.About) },
-                mcpServers = app.mcpServers)
-        }
-        Route.Models -> ModelsScreen(store, onBack = back, onOpenSpeech = { nav.push(Route.SpeechModel) }, onOpenUsage = { nav.push(Route.Usage) })
-        Route.Usage -> UsageScreen(app.usage, store.providers, onBack = back)
-        Route.SpeechModel -> SpeechModelScreen(store, onBack = back)
-        Route.About -> AboutScreen(
-            versionName = BuildConfig.VERSION_NAME, build = BuildConfig.GIT_HASH, beta = BuildConfig.BETA,
-            update = updateState,
-            issueUrl = remember {
-                MikaLinks.issueUrl(
-                    MikaLinks.Device(
-                        Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE, Build.VERSION.SDK_INT,
-                        BuildConfig.VERSION_NAME, BuildConfig.GIT_HASH,
-                    ),
-                )
-            },
-            onCheck = app.updates::checkInBackground,
-            onOpenUrl = { openInBrowser(context, it) },
-            onOpenLicense = { nav.push(Route.License) },
-            onBack = back,
-            diagnostics = {
-                Diagnostics.render(DiagnosticsCollector.collect(context, status))
-            },
-        )
-        Route.License -> LicensesScreen(onBack = back)
-        Route.McpServers -> McpServersScreen(app.mcpServers, onBack = back)
-        Route.ComputerAccess -> McpScreen(app.mcp, onBack = back)
-        // WOOWTECH fork (owner 2026-11-29): the bot panel's 網站登入 opens the sign-ins page itself; back returns to the chat.
-        Route.WebLogins -> {
-            val sites by remember { WebSites.registry(context) }.entries.collectAsState()
-            WebSitesScreen(
-                WebSitesState(
+            Route.Browser -> BrowserScreen(remember { UserBrowser.of(context) }, onBack = back)
+            Route.Memory -> {
+                val registry = remember { WebSites.registry(context) }
+                val sites by registry.entries.collectAsState()
+                val webSites = WebSitesState(
                     sites = sites,
                     onOpenLogin = { WebHandover.showLogin(context, it) },
                     onLogout = { WebSites.login(context).logout(it) },
                     onLogoutAll = { WebSites.logoutAll(context) },
-                ),
-                onBack = back,
-            )
-        }
-        Route.Browser -> BrowserScreen(remember { UserBrowser.of(context) }, onBack = back)
-        Route.Memory -> {
-            val registry = remember { WebSites.registry(context) }
-            val sites by registry.entries.collectAsState()
-            val webSites = WebSitesState(
-                sites = sites,
-                onOpenLogin = { WebHandover.showLogin(context, it) },
-                onLogout = { WebSites.login(context).logout(it) },
-                onLogoutAll = { WebSites.logoutAll(context) },
-            )
-            val routeStore = remember { FileRouteStore.shared(context) }
-            var routeCount by remember { mutableStateOf<Int?>(null) }
-            // 第一次取记忆要读盘解密,放到后台线程;页面的协程跟着这一屏走
-            val vmScope = rememberCoroutineScope()
-            LaunchedEffect(Unit) { routeCount = withContext(Dispatchers.IO) { runCatching { routeStore.count() }.getOrNull() } }
-            val vm by produceState<MemoryViewModel?>(null) {
-                value = withContext(Dispatchers.IO) {
-                    val bundled = GuideCatalog.loadBundled()
-                    MemoryViewModel(
-                        memoryRuntime.store(), memoryRuntime.settings(), memoryRuntime.skills(),
-                        vmScope, memoryRuntime.file().brokenNotice,
-                        wipe = { memoryRuntime.scope.launch(Dispatchers.IO) { memoryRuntime.wipeAll() } },
-                        onForgotten = { id -> memoryRuntime.scope.launch(Dispatchers.IO) { memoryRuntime.stripMemory(setOf(id)) } },
-                        runnableScripts = bundled.runnableScripts(),
-                        appDrafts = memoryRuntime.appKnowledge(),
-                        builtinSkillNames = bundled.items.map { it.name }.toSet(),
+                )
+                val routeStore = remember { FileRouteStore.shared(context) }
+                var routeCount by remember { mutableStateOf<Int?>(null) }
+                // 第一次取记忆要读盘解密,放到后台线程;页面的协程跟着这一屏走
+                val vmScope = rememberCoroutineScope()
+                LaunchedEffect(Unit) { routeCount = withContext(Dispatchers.IO) { runCatching { routeStore.count() }.getOrNull() } }
+                val vm by produceState<MemoryViewModel?>(null) {
+                    value = withContext(Dispatchers.IO) {
+                        val bundled = GuideCatalog.loadBundled()
+                        MemoryViewModel(
+                            memoryRuntime.store(), memoryRuntime.settings(), memoryRuntime.skills(),
+                            vmScope, memoryRuntime.file().brokenNotice,
+                            wipe = { memoryRuntime.scope.launch(Dispatchers.IO) { memoryRuntime.wipeAll() } },
+                            onForgotten = { id -> memoryRuntime.scope.launch(Dispatchers.IO) { memoryRuntime.stripMemory(setOf(id)) } },
+                            runnableScripts = bundled.runnableScripts(),
+                            appDrafts = memoryRuntime.appKnowledge(),
+                            builtinSkillNames = bundled.items.map { it.name }.toSet(),
+                        )
+                    }
+                }
+                vm?.let { m ->
+                    // 从结果卡片的「看看」进来:直接看待确认分段。WOOWTECH fork(和 iOS 对齐,owner 2026-11-28):新学的技能草稿在「待确认」,
+                    // 上游打开的「技能」只有收下了的技能,看不到这份草稿
+                    LaunchedEffect(m) { if (memoryRuntime.openRequest.value != null) m.select(Segment.Pending) }
+                    LaunchedEffect(m) { memorySegment?.let { m.select(it); memorySegment = null } }
+                    MemoryDataScreen(
+                        m, webSites, routeCount,
+                        onClearRoutes = {
+                            vmScope.launch { routeCount = withContext(Dispatchers.IO) { routeStore.clear(); routeStore.count() } }
+                        },
+                        onBack = { memoryRuntime.requestOpen(null); nav.back() },
                     )
                 }
             }
-            vm?.let { m ->
-                // 从结果卡片的「看看」进来:直接看待确认分段。WOOWTECH fork(和 iOS 对齐,owner 2026-11-28):新学的技能草稿在「待确认」,
-                // 上游打开的「技能」只有收下了的技能,看不到这份草稿
-                LaunchedEffect(m) { if (memoryRuntime.openRequest.value != null) m.select(Segment.Pending) }
-                LaunchedEffect(m) { memorySegment?.let { m.select(it); memorySegment = null } }
-                MemoryDataScreen(
-                    m, webSites, routeCount,
-                    onClearRoutes = {
-                        vmScope.launch { routeCount = withContext(Dispatchers.IO) { routeStore.clear(); routeStore.count() } }
-                    },
-                    onBack = { memoryRuntime.requestOpen(null); nav.back() },
-                )
+            Route.Run -> {
+                val id = runId
+                val vm = remember(id) { id?.let { RunTimelineViewModel(
+                        RunStore(context), it, resolveMemory = app.chat::usedMemoryTexts,
+                        alive = { run -> app.taskState.runs.value.any { r -> r.runId.value == run } },
+                    ) } }
+                if (vm != null) RunTimelineScreen(vm, back) else LaunchedEffect(Unit) { nav.back() }
             }
-        }
-        Route.Run -> {
-            val id = runId
-            val vm = remember(id) { id?.let { RunTimelineViewModel(
-                    RunStore(context), it, resolveMemory = app.chat::usedMemoryTexts,
-                    alive = { run -> app.taskState.runs.value.any { r -> r.runId.value == run } },
-                ) } }
-            if (vm != null) RunTimelineScreen(vm, back) else LaunchedEffect(Unit) { nav.back() }
-        }
-        Route.Source -> {
-            val vm = remember(sourceRunId, sourceLegacyText) {
-                SourceViewModel(RunStore(context), sourceRunId, sourceLegacyText) { ConfirmationNotifier.appLabel(context, it) }
+            Route.Source -> {
+                val vm = remember(sourceRunId, sourceLegacyText) {
+                    SourceViewModel(RunStore(context), sourceRunId, sourceLegacyText) { ConfirmationNotifier.appLabel(context, it) }
+                }
+                SourceScreen(vm, back)
             }
-            SourceScreen(vm, back)
+            Route.Plans -> PlansScreen(context, onBack = back, onOpenConversation = {
+                app.chat.openConversation(it)
+                nav.reset()
+            })
+            Route.Screens -> ScreensScreen(app.taskState, onBack = back, onOpenConversation = {
+                app.chat.openConversation(it)
+                nav.reset()
+            })
         }
-        Route.Plans -> PlansScreen(context, onBack = back, onOpenConversation = {
-            app.chat.openConversation(it)
-            nav.reset()
-        })
-        Route.Screens -> ScreensScreen(app.taskState, onBack = back, onOpenConversation = {
-            app.chat.openConversation(it)
-            nav.reset()
-        })
     }
+
+    Box(Modifier.fillMaxSize().then(if (sheetRoute != null) Modifier.clearAndSetSemantics {} else Modifier)) { page(baseRoute) }
+    if (sheetRoute != null) {
+        BotUiSettingsSheet(
+            backLabel = settingsRouteLabel(shown.getOrNull(shown.lastIndex - 1)),
+            canPop = sheetRoute != Route.Settings,
+            onPop = { nav.back() },
+            onDismissed = { while (nav.stack.size > sheetFrom && nav.back()) { } },
+        ) { page(sheetRoute) }
+    }
+    if (aboutDialog) BotUiAboutDialog(
+        BuildConfig.VERSION_NAME, BuildConfig.GIT_HASH, BuildConfig.BETA,
+        onOpenUrl = { openInBrowser(context, it) },
+        onOpenLicense = { nav.push(Route.License) },
+        onDismiss = { nav.back() },
+    )
 }
+
+/** WOOWTECH fork: the routes shown inside the settings sheet when they are opened from settings. */
+private val SettingsSheetRoutes = setOf(Route.Settings, Route.Models, Route.SpeechModel, Route.Usage, Route.Memory, Route.About, Route.License)
+
+/** The name of the page a sheet page goes back to ("‹ 設定", "‹ 模型" …). */
+@Composable
+private fun settingsRouteLabel(route: Route?): String = stringResource(
+    when (route) {
+        Route.Models -> R.string.settings_model
+        Route.Memory -> R.string.settings_memory_data
+        Route.About -> R.string.settings_about
+        else -> R.string.settings_title
+    },
+)

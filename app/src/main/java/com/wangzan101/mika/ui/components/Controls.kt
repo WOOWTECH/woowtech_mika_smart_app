@@ -69,6 +69,11 @@ fun MikaSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    // WOOWTECH fork: woowtechbot's 32 x 20 switch in the settings sheet.
+    if (settingsLook()) {
+        SiteSwitch(checked, onCheckedChange, modifier, enabled)
+        return
+    }
     val c = MikaTheme.colors
     val reduce = MikaTheme.reduceMotion
     val position by animateFloatAsState(if (checked) 1f else 0f, MikaMotion.switch(reduce), label = "switch")
@@ -104,6 +109,17 @@ enum class PillTone { Ok, Warn, Neutral, Accent }
 @Composable
 fun StatusPill(text: String, tone: PillTone = PillTone.Neutral, modifier: Modifier = Modifier) {
     val c = MikaTheme.colors
+    // WOOWTECH fork: the settings sheet writes a state as a 6 dp dot and 13/20 secondary text ("● 可用"), not a filled pill.
+    if (settingsLook()) {
+        val dot = when (tone) {
+            PillTone.Ok -> c.ok
+            PillTone.Warn -> c.warn
+            PillTone.Accent -> c.accent
+            PillTone.Neutral -> null
+        }
+        DotLine(text, dot, SettingsType.Value, c.ink2, modifier, maxLines = 1)
+        return
+    }
     val (bg, fg) = when (tone) {
         PillTone.Ok -> c.okSoft to c.ok
         PillTone.Warn -> c.warnSoft to c.warn
@@ -116,7 +132,7 @@ fun StatusPill(text: String, tone: PillTone = PillTone.Neutral, modifier: Modifi
     )
 }
 
-private val PillText = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+private val PillText = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, fontFamily = MikaType.font)
 
 // ---------- 按钮 ----------
 
@@ -125,9 +141,9 @@ enum class ButtonKind { Primary, Secondary, Tonal, Text }
 
 /** 大:页面底部 52;中:卡片里并排 42;小:行内 32 的胶囊。 */
 enum class ButtonSize(val height: Dp, val shape: RoundedCornerShape, val text: TextStyle, val padding: Dp) {
-    Large(MikaSize.Button, MikaShapes.Button, TextStyle(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold), 20.dp),
-    Medium(42.dp, RoundedCornerShape(12.dp), TextStyle(fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold), 14.dp),
-    Small(32.dp, RoundedCornerShape(16.dp), TextStyle(fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold), 14.dp),
+    Large(MikaSize.Button, MikaShapes.Button, TextStyle(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = MikaType.font), 20.dp),
+    Medium(42.dp, RoundedCornerShape(12.dp), TextStyle(fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, fontFamily = MikaType.font), 14.dp),
+    Small(32.dp, RoundedCornerShape(16.dp), TextStyle(fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, fontFamily = MikaType.font), 14.dp),
 }
 
 /** 按钮。宽度由 [modifier] 定。重要操作可用 [wrapLabel] 保留完整文字，并让高度随大字体增长。 */
@@ -141,6 +157,19 @@ fun MikaButton(
     enabled: Boolean = true,
     wrapLabel: Boolean = false,
 ) {
+    // WOOWTECH fork: in the settings sheet buttons are woowtechbot's `.ui-button` pills (28 tall in rows); primary is ink with
+    // the page colour's text, others a 5 % ink fill, text buttons the quiet secondary style.
+    if (settingsLook()) {
+        SettingsPill(
+            text, onClick, modifier, primary = kind == ButtonKind.Primary, quiet = kind == ButtonKind.Text, enabled = enabled,
+            height = when (size) {
+                ButtonSize.Small -> 28.dp
+                ButtonSize.Medium -> 36.dp
+                ButtonSize.Large -> 40.dp
+            },
+        )
+        return
+    }
     val c = MikaTheme.colors
     val shape = size.shape
     val (bg, fg) = when (kind) {
@@ -209,7 +238,7 @@ fun SegmentedControl(
 
 private val SegmentOuter = RoundedCornerShape(10.dp)
 private val SegmentInner = RoundedCornerShape(8.dp)
-private val SegmentText = TextStyle(fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+private val SegmentText = TextStyle(fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, fontFamily = MikaType.font)
 
 /** Mirrors horizontal navigation symbols in RTL while leaving non-directional artwork unchanged. */
 @Composable
@@ -270,6 +299,11 @@ fun TopBar(
     subtitleColor: Color = Color.Unspecified,
     background: Color = MikaTheme.colors.bg,
 ) {
+    // WOOWTECH fork: a page shown inside the settings sheet gets the sheet's header ("‹ 設定", centred title, ✕) instead.
+    LocalSettingsSheetPage.current?.let { page ->
+        SettingsSheetHeader(title, if (left != null) onLeft else null, page, right)
+        return
+    }
     val c = MikaTheme.colors
     Box(Modifier.fillMaxWidth().background(background).windowInsetsPadding(WindowInsets.statusBars)) {
         Row(
@@ -324,8 +358,8 @@ fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
 }
 
 private val SmallChipShape = RoundedCornerShape(8.dp)
-private val ChipText = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
-private val SmallChipText = TextStyle(fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+private val ChipText = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, fontFamily = MikaType.font)
+private val SmallChipText = TextStyle(fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, fontFamily = MikaType.font)
 
 // ---------- 小标签 ----------
 
@@ -341,7 +375,7 @@ fun CapabilityTag(text: String, tone: TagTone = TagTone.Neutral, wrapLabel: Bool
 }
 
 private val TagShape = RoundedCornerShape(7.dp)
-private val TagText = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold)
+private val TagText = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = MikaType.font)
 
 // ---------- 分页点 ----------
 

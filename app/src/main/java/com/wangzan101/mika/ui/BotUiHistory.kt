@@ -195,9 +195,11 @@ internal fun BotUiHistoryHost(
                     Box {
                         BotUiRoundButton(MikaIcons.Gear, stringResource(R.string.settings_title)) { accountMenu = !accountMenu }
                         BotUiPopover(accountMenu, { accountMenu = false }, PopoverPlacement.BelowStart, minWidth = 220.dp) {
-                            BotUiPopoverItem(MikaIcons.Gear, stringResource(R.string.settings_title), onClick = { accountMenu = false; leave(onSettings) })
+                            // WOOWTECH fork (owner 2026-11-29): settings is a sheet and About a dialog over the inbox, which stays open
+                            // under them, as on woowtechbot's site.
+                            BotUiPopoverItem(MikaIcons.Gear, stringResource(R.string.settings_title), onClick = { accountMenu = false; leftFromPanel = false; onSettings() })
                             BotUiPopoverDivider()
-                            BotUiPopoverItem(MikaIcons.Info, AboutCopy.TITLE + if (updateAvailable) " •" else "", onClick = { accountMenu = false; leave(onAbout) })
+                            BotUiPopoverItem(MikaIcons.Info, AboutCopy.TITLE + if (updateAvailable) " •" else "", onClick = { accountMenu = false; leftFromPanel = false; onAbout() })
                         }
                     }
                     BotUiRoundButton(MikaIcons.WorkspaceSwitch, stringResource(R.string.bot_ui_services)) { onBotServices() }

@@ -10,6 +10,9 @@ import com.wangzan101.mika.ui.components.MikaDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.ColumnScope
+import com.wangzan101.mika.ui.components.LocalSettingsSheetPage
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -84,6 +87,8 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit = {},
     /** 外部 MCP server 设置(outbound);为空时不显示入口。 */
     mcpServers: com.wangzan101.mika.settings.McpServerStore? = null,
+    /** WOOWTECH fork: woowtechbot's 說明 section in place of the About row (see SettingsContent). */
+    help: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val configs by store.configs.collectAsState()
     val roles by store.roles.collectAsState()
@@ -157,6 +162,19 @@ fun SettingsScreen(
         page == SettingsPage.Root && !rootState.suPresent -> SettingsPage.Advanced
         else -> page
     }
+    // WOOWTECH fork (owner 2026-11-29): in woowtechbot's settings sheet the home page's header is the title with ✕; every other
+    // page goes back to the page above it (‹ 設定, or ‹ 進階與其他 for the pages under it).
+    val sheet = LocalSettingsSheetPage.current
+    val parentTitle = stringResource(
+        when (visiblePage) {
+            SettingsPage.Sandbox, SettingsPage.Recovery, SettingsPage.ComputerAccess, SettingsPage.McpServers, SettingsPage.Root,
+            SettingsPage.Developer -> R.string.settings_advanced
+            SettingsPage.SelfCheck -> R.string.settings_recovery
+            SettingsPage.RunStats -> R.string.settings_developer
+            else -> R.string.settings_title
+        },
+    )
+    CompositionLocalProvider(LocalSettingsSheetPage provides sheet?.copy(root = visiblePage == SettingsPage.Home, backLabel = parentTitle)) {
     when (visiblePage) {
         SettingsPage.Home -> SettingsContent(
             status = status, androidRelease = androidRelease,
@@ -170,7 +188,7 @@ fun SettingsScreen(
             language = language, onOpenLanguage = { page = SettingsPage.Language },
             onOpenMemory = onOpenMemory,
             onOpenAdvanced = { page = SettingsPage.Advanced },
-            versionName = BuildConfig.VERSION_NAME, updateVersion = updateVersion, onOpenAbout = onOpenAbout,
+            versionName = BuildConfig.VERSION_NAME, updateVersion = updateVersion, onOpenAbout = onOpenAbout, help = help,
         )
         SettingsPage.Advanced -> AdvancedSettingsContent(
             proxy = proxy, proxyNote = proxy?.let { NetProxyCopy.subtitle(it, browserProxy) }, onOpenProxy = { editingProxy = true },
@@ -212,6 +230,7 @@ fun SettingsScreen(
             onOpenRunStats = { page = SettingsPage.RunStats },
         )
         SettingsPage.RunStats -> RunStatsScreen(remember { RunStore(context).metrics }, onBack = back)
+    }
     }
 
     if (editingProxy) NetProxyDialog(
@@ -269,6 +288,8 @@ fun SettingsContent(
     versionName: String = "",
     updateVersion: String? = null,
     onOpenAbout: () -> Unit = {},
+    /** WOOWTECH fork: woowtechbot's 說明 section (updates, feedback, 關於 as its dialog) instead of the About row. */
+    help: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val check = Prerequisites.check(status, hasMainModel = mainModel != null)
     PageScaffold(stringResource(R.string.settings_title), onBack) {
@@ -312,7 +333,7 @@ fun SettingsContent(
         GroupCard {
             ListRow(MikaIcons.Wrench, stringResource(R.string.settings_advanced), stringResource(R.string.settings_advanced_sub), first = true, onClick = onOpenAdvanced) { RowChevron() }
         }
-        GroupCard {
+        if (help != null) help() else GroupCard {
             ListRow(MikaIcons.Info, stringResource(R.string.settings_about), first = true, onClick = onOpenAbout) {
                 TrailingValue(AboutCopy.settingsValue(updateVersion, versionName))
                 RowChevron()

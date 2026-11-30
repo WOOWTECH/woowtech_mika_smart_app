@@ -4,6 +4,7 @@ import android.app.UiAutomation
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isDialog
@@ -139,14 +140,13 @@ class BotTabletLayoutDeviceTest {
         compose.onNodeWithContentDescription(context.getString(R.string.bot_ui_services)).performClick()
         awaitText(context.getString(R.string.bot_services_add))
         shot("2-landscape-services-window")
-        // Its add-service dialog: centred.
+        // Native pairing offers scanning and manual entry without opening a web pairing page.
         compose.onNodeWithText(context.getString(R.string.bot_services_add)).performClick()
-        awaitText(context.getString(R.string.bot_services_cancel))
-        val dialog = compose.onNode(isDialog()).getUnclippedBoundsInRoot().width
-        assertTrue("the add-service dialog is $dialog wide, more than ${Adaptive.DialogMax}", dialog <= Adaptive.DialogMax + 1.dp)
-        shot("3-landscape-add-service-dialog")
-        compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
-        gone(context.getString(R.string.bot_services_cancel))
+        awaitText(context.getString(R.string.bot_native_title))
+        compose.onNodeWithText(context.getString(R.string.bot_services_scan_qr)).assertHasClickAction()
+        compose.onNodeWithText(context.getString(R.string.bot_native_code)).assertExists()
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        awaitText(context.getString(R.string.bot_services_add))
         // Closing the sheet finishes its activity after the exit motion; the docked inbox is in front again.
         compose.onNodeWithContentDescription(context.getString(R.string.bot_ui_close)).performClick()
         awaitTag("bot_ui_history")

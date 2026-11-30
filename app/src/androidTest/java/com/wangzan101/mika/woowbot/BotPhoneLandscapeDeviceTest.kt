@@ -83,7 +83,7 @@ class BotPhoneLandscapeDeviceTest {
     }
 
     private fun rotate(rotation: Int) {
-        instrumentation.uiAutomation.setRotation(rotation)
+        assertTrue("the system must accept the requested rotation", instrumentation.uiAutomation.setRotation(rotation))
         settle()
     }
 
@@ -108,8 +108,11 @@ class BotPhoneLandscapeDeviceTest {
 
     private fun walk() {
         // A phone's natural orientation is portrait; a quarter turn makes it landscape.
-        rotate(UiAutomation.ROTATION_FREEZE_90)
         scenario = ActivityScenario.launch(MainActivity::class.java)
+        // Rotate the resumed app: launching an activity after freezing the launcher can restore the previous orientation
+        // on API 35, leaving the test waiting for a dock that cannot exist in a portrait window.
+        rotate(UiAutomation.ROTATION_FREEZE_90)
+        compose.waitUntil(20_000) { windowWidthDp() >= Adaptive.DockMin.value }
         awaitTag("bot_ui_history")
         val landscape = windowWidthDp()
         assertTrue("landscape $landscape dp should reach the dock threshold", landscape >= Adaptive.DockMin.value)

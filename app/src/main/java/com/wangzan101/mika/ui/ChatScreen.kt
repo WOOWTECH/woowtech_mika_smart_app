@@ -154,6 +154,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalTime
 import com.wangzan101.mika.ui.components.Adaptive
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.draw.drawWithContent
+import java.time.ZoneId
+import com.wangzan101.mika.ui.components.fade
+import com.wangzan101.mika.core.userscreen.UserScreenMessage
 import com.wangzan101.mika.ui.components.windowWidth
 
 /**
@@ -240,6 +258,13 @@ fun ChatScreen(
         previousConversation = ui.conversationId
         if (changedConversation) followingTail = true
         if (!firstEntry && !changedConversation && !followingTail) return@LaunchedEffect
+        // WOOWTECH fork: this runs before the frame's layout, when the list still holds the previous conversation, or nothing
+        // yet if the chat opens with its conversation already loaded (the app opening on the inbox, then 返回對話). Wait for a
+        // layout of this content, so the chat starts at its latest message as woowtechbot's does.
+        if (botUi) {
+            withFrameNanos { }
+            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
+        }
         val count = listState.layoutInfo.totalItemsCount
         if (count > 0) {
             if (firstEntry || changedConversation || reduceMotion) listState.scrollToItem(count - 1)
@@ -271,9 +296,18 @@ fun ChatScreen(
     // 已结束各轮的运行小结:每轮结束那一行写这一轮的 token,顶栏闲着时写这个对话合起来的
     val endedRuns = ui.exchanges.filter { !it.status.isActive() }.mapNotNull { it.runId }
     val runMetrics = rememberRunMetrics(endedRuns)
+    // WOOWTECH fork (spec §2.2, §2.6): the day lines and the "工作了 X" chips come with the run records, a moment after the chat
+    // is laid out, and grow it above its end; a chat that follows its end goes back there.
+    if (botUi) LaunchedEffect(runMetrics) {
+        if (runMetrics.isEmpty() || !followingTail) return@LaunchedEffect
+        withFrameNanos { }
+        val count = listState.layoutInfo.totalItemsCount
+        if (count > 0 && followingTail && !listState.isScrollInProgress) listState.scrollToItem(count - 1)
+    }
 
     val c = MikaTheme.colors
-    val backdrop = rememberGlassBackdrop()
+    // WOOWTECH fork: woowtechbot's composer has no blur, so nothing records the chat behind it.
+    val backdrop = if (botUi) null else rememberGlassBackdrop()
     val context = LocalContext.current
     /** 长按了的那条消息;菜单开着(收起的动画放完才清掉)。 */
     var menu by remember { mutableStateOf<MessageTarget?>(null) }
@@ -300,26 +334,45 @@ fun ChatScreen(
     // itself stays full width so the margins scroll. A docked inbox takes its own width first, and so does a docked bot panel.
     val chatWidth = windowWidth() - (if (LocalBotUiInboxDocked.current) Adaptive.DockWidth + 1.dp else 0.dp) -
         (if (LocalBotUiPanel.current?.docked == true) Adaptive.PanelWidth else 0.dp)
-    val side = Adaptive.side(chatWidth, 16.dp)
+    // WOOWTECH fork (owner 2026-11-29, chat-settings-alignment-spec §2): woowtechbot's chat column is 20 in from each side and
+    // spaces every message 12 apart; the conversation's name and colour reach the bubbles, the work row and the composer; a
+    // day line goes before each day's first turn (its start time, or its run record's for older turns).
+    val side = Adaptive.side(chatWidth, if (botUi) 20.dp else 16.dp)
+    val identity = if (botUi) rememberBotUiIdentity(vm, ui).value else null
+    val look = identity?.let { BotUiChatLook(it.first, it.second) }
+    val starts = if (botUi) ui.exchanges.map { ex -> ex.startedAt.takeIf { it > 0 } ?: ex.runId?.let { runMetrics[it]?.startedAtMs }?.takeIf { it > 0 } } else emptyList()
+    val dayLines = remember(starts) { BotUiFormat.daySeparators(starts, ZoneId.systemDefault()) }
+    // The site's 重試 on the last turn's error card or stop line sends the same words again (only plain words, while idle).
+    val retry: (() -> Unit)? = last?.takeIf { botUi && canRetryBotUi(ui) }?.let { ex ->
+        { vm.retryBotUi(ui.conversationId, ex.goal, check); Unit }
+    }
     PageBackground {
-        CompositionLocalProvider(LocalMessageMenu provides menuHost) {
+        CompositionLocalProvider(LocalMessageMenu provides menuHost, LocalBotUiChatLook provides look) {
             LazyColumn(
-                Modifier.fillMaxSize().behindMenu(menuOpen) { lift.value }.voiceDim(voiceHolding, reduceMotion).glassSource(backdrop),
+                Modifier.fillMaxSize().behindMenu(menuOpen) { lift.value }.voiceDim(voiceHolding, reduceMotion).glassSource(backdrop)
+                    .then(if (botUi) Modifier.testTag("bot_ui_chat_list") else Modifier),
                 state = listState,
                 contentPadding = with(density) {
                     PaddingValues(
-                        start = side, end = side, top = topHeight.toDp() + 4.dp, bottom = composerHeight.toDp() + 12.dp,
+                        start = side, end = side, top = topHeight.toDp() + (if (botUi) 8.dp else 4.dp), bottom = composerHeight.toDp() + 12.dp,
                     )
                 },
+                verticalArrangement = if (botUi) Arrangement.spacedBy(12.dp) else Arrangement.Top,
             ) {
                 if (ui.exchanges.isEmpty() && ui.blocked == null) {
                     item("empty") { EmptyState(ui.conversationId) { input = it } }
                 }
                 ui.exchanges.forEachIndexed { i, ex ->
                     val backgroundNote = i == ui.exchanges.lastIndex && ui.operatingPhone
-                    exchange(
+                    val tokens = ConversationTokens.turn(ex.runId?.let(runMetrics::get))
+                    if (botUi) botUiExchange(
                         i, ex, ui.conversationId, ui.takeoverStage, vm, reduceMotion, backgroundNote, openRun, loadSource, openSource, kept,
-                        tokens = ConversationTokens.turn(ex.runId?.let(runMetrics::get)),
+                        tokens = tokens, dayAt = starts.getOrNull(i)?.takeIf { i in dayLines },
+                        workedMs = ex.elapsedMs ?: ex.runId?.let { runMetrics[it]?.totalMs }?.takeIf { it > 0 },
+                        onRetry = retry.takeIf { i == ui.exchanges.lastIndex },
+                    ) else exchange(
+                        i, ex, ui.conversationId, ui.takeoverStage, vm, reduceMotion, backgroundNote, openRun, loadSource, openSource, kept,
+                        tokens = tokens,
                     )
                 }
                 if (phoneSetupNeeded && ui.exchanges.isNotEmpty()) item("phone-setup") { PhoneSetupLine(openPhoneSetup) }
@@ -370,23 +423,14 @@ fun ChatScreen(
             hasHistory = ui.exchanges.isNotEmpty(),
             onSend = { if (vm.send(input, check)) input = "" },
             onStop = vm::cancel,
-            attachPanel = if (botUi) ({
-                Column(Modifier.fillMaxSize()) {
-                    Row {
-                        androidx.compose.material3.TextButton(onClick = onBotModels) {
-                            Icon(MikaIcons.Spark, null); Text(stringResource(R.string.settings_model))
-                        }
-                        androidx.compose.material3.TextButton(onClick = openSpeechModel) {
-                            Icon(MikaIcons.Mic, null); Text(stringResource(R.string.bot_ui_voice))
-                        }
-                    }
-                    if (ui.attachEnabled && ui.composer == ComposerMode.Idle) {
-                        AttachPanelHost(ui.attachments, onPicked = vm::attach, onToggle = vm::toggleAttachment, modifier = Modifier.weight(1f))
-                    }
-                }
-            }) else if (ui.attachEnabled && ui.composer == ComposerMode.Idle) ({
+            // WOOWTECH fork: the model and voice entries moved from this panel to the "+" menu (woowtechbot's), which opens it as
+            // 照片與檔案.
+            attachPanel = if (ui.attachEnabled && ui.composer == ComposerMode.Idle) ({
                 AttachPanelHost(ui.attachments, onPicked = vm::attach, onToggle = vm::toggleAttachment)
             }) else null,
+            messageTo = look?.name,
+            sendColors = look?.bubble,
+            botModels = if (botUi) onBotModels else null,
             attachments = ui.attachments,
             importing = ui.importing,
             rejected = ui.rejectedAttachments,
@@ -404,6 +448,25 @@ fun ChatScreen(
             onVoiceHolding = { voiceHolding = it },
             editRequest = editRequest,
         )
+
+        // WOOWTECH fork (spec §2.12): 跳至最新 while the latest message is out of sight, 8 above the composer's bar.
+        if (botUi) {
+            val awayFromEnd by remember(tailThresholdPx) { derivedStateOf { listState.canScrollForward && !listState.nearTail(tailThresholdPx) } }
+            BotUiJumpToLatest(
+                visible = awayFromEnd && ui.exchanges.isNotEmpty(),
+                onClick = {
+                    followingTail = true
+                    scope.launch {
+                        val count = listState.layoutInfo.totalItemsCount
+                        if (count > 0) {
+                            if (reduceMotion) listState.scrollToItem(count - 1) else listState.animateScrollToItem(count - 1)
+                            listState.scrollBy(JUMP_TO_END_PX)
+                        }
+                    }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { composerHeight.toDp() }),
+            )
+        }
 
         AgentPip(
             pip = ui.pip,
@@ -425,7 +488,8 @@ fun ChatScreen(
             onAttention = {
                 vm.attendPip()
                 val count = listState.layoutInfo.totalItemsCount
-                val after = (if (last?.files?.isNotEmpty() == true) 1 else 0) + (if (phoneSetupNeeded) 1 else 0)
+                // WOOWTECH fork: in woowtechbot's order the work row follows the card (and its files).
+                val after = (if (last?.files?.isNotEmpty() == true) 1 else 0) + (if (phoneSetupNeeded) 1 else 0) + (if (botUi) 1 else 0)
                 val card = count - 1 - after
                 if (card >= 0) scope.launch { if (reduceMotion) listState.scrollToItem(card) else listState.animateScrollToItem(card) }
             },
@@ -587,6 +651,52 @@ private fun LazyListScope.exchange(
 }
 
 /**
+ * WOOWTECH fork (owner 2026-11-29, chat-settings-alignment-spec §2): one exchange in woowtechbot's order. The day line, the user's
+ * bubble, the reply (or the card that needs you), its files, then the digest chip; while the turn runs its work row comes last.
+ * Every item draws something, since the list spaces items 12 apart.
+ */
+private fun LazyListScope.botUiExchange(
+    index: Int, ex: Exchange, conversationId: String?, stage: Takeover.Stage, vm: ChatViewModel, reduceMotion: Boolean, backgroundNote: Boolean,
+    openRun: (String) -> Unit, loadSource: suspend (String) -> EvidenceSource?, openSource: (String?, String?) -> Unit,
+    kept: KeptPage?, tokens: Long?, dayAt: Long?, workedMs: Long?, onRetry: (() -> Unit)?,
+) {
+    if (dayAt != null) item("day$index") { BotUiDaySeparator(dayAt) }
+    if (ex.goal.isNotEmpty()) item("u$index") { UserBubble(ex.goal, conversationId, key = "u$index") }
+    val active = ex.status.isActive()
+    val answering = ex.status == ExchangeStatus.Working && !ex.draft.isNullOrBlank()
+    fun steer(n: SteerNote) {
+        n.finished?.takeIf(String::isNotBlank)?.let { done -> item("a$index-${n.id}") { FinishedReply(done, "a$index-${n.id}") } }
+        n.interrupted?.takeIf(String::isNotBlank)?.let { cut -> item("i$index-${n.id}") { InterruptedReply(cut) } }
+        item("m$index-${n.id}") { UserBubble(n.text, conversationId, steerLabel(n.state), "m$index-${n.id}") }
+    }
+    val (joined, waiting) = steersAroundDraft(ex.steers)
+    joined.forEach(::steer)
+    ex.draft?.takeIf(String::isNotBlank)?.let { draft -> item("d$index") { DraftText(draft, ex.waitingForModel) } }
+    waiting.forEach(::steer)
+    if (ex.status != ExchangeStatus.Working) {
+        item("r$index") { StatusCard(ex.status, stage, vm, ex.runId, loadSource, openSource, "r$index", onRetry) }
+    }
+    if (ex.files.isNotEmpty()) item("f$index") { FileCards(ex.files) }
+    if (active) {
+        if (!answering) item("s$index") { BotUiWorkBlock(ex, reduceMotion, backgroundNote, openRun) }
+    } else if (ex.steps.isNotEmpty() || ex.runId != null) {
+        item("s$index") { BotUiDoneLine(ex, reduceMotion, openRun, tokens, workedMs) }
+    }
+    keptPageRow(index, ex, kept, vm::closeKeptPage)
+    learningNotes(index, ex, vm)
+}
+
+/** WOOWTECH fork: 重試 sends a failed or stopped turn's words again only when they are plain words (no page, quote, file or screen). */
+internal fun botUiRetryable(ex: Exchange): Boolean {
+    if (ex.status !is ExchangeStatus.Failed && ex.status !is ExchangeStatus.Cancelled) return false
+    if (ex.goal.isBlank() || UserScreenMessage.has(ex.goal)) return false
+    val paged = AttachedPage.parse(ex.goal)
+    if (paged.page != null) return false
+    val quoted = QuoteMessage.parse(paged.words)
+    return quoted.quote == null && !AttachmentMessage.parse(quoted.words).hasAttachments
+}
+
+/**
  * 插话分成两段:第一句还没交给模型的([SteerState.unconsumed])之前的,和它连同之后的。
  * 正在长出来的回答排在两段中间。
  */
@@ -618,12 +728,20 @@ private fun ExchangeStatus.isActive() =
 internal fun UserBubble(text: String, conversationId: String?, note: String? = null, key: String = "") {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val bubbleShape = if (botUiEnabled(context)) RoundedCornerShape(18.dp) else MikaShapes.UserBubble
+    // WOOWTECH fork (owner 2026-11-29, spec §1.2, §2.4): woowtechbot's advanced-mode bubble: the conversation colour as a gradient
+    // (top right to bottom left) with a 1 dp light line along the top, 22 / 16 corners all round, at most min(560, 80 %),
+    // 16 x 10 inside, 15/26.25 text in the bubble's ink; the note on where a mid-turn message went sits inside it.
+    val botUi = botUiEnabled(context)
+    val bubbleShape = if (botUi) RoundedCornerShape(BotUiRadius.bubble(MikaTheme.colors)) else MikaShapes.UserBubble
+    val bubble = if (botUi) botUiBubble() else null
     val paged = remember(text) { AttachedPage.parse(text) }
     val quoted = remember(text) { QuoteMessage.parse(paged.words) }
     val attached = remember(text) { AttachmentMessage.parse(quoted.words) }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp), contentAlignment = Alignment.CenterEnd) {
-        val max = maxWidth * 0.8f
+    val showsBubble = (!attached.hasAttachments || attached.words.isNotEmpty()) && (paged.page == null || quoted.words.isNotEmpty())
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().then(if (botUi) Modifier else Modifier.padding(top = 12.dp, bottom = 14.dp)), contentAlignment = Alignment.CenterEnd,
+    ) {
+        val max = if (botUi) minOf(maxWidth * 0.8f, 560.dp) else maxWidth * 0.8f
         Column(horizontalAlignment = Alignment.End) {
             paged.page?.let { SentPage(it, max) }
             quoted.quote?.let { SentQuote(it, max) }
@@ -638,32 +756,87 @@ internal fun UserBubble(text: String, conversationId: String?, note: String? = n
                 }
             }
             if (attached.hasAttachments && attached.words.isNotEmpty()) Spacer(Modifier.size(6.dp))
-            if ((!attached.hasAttachments || attached.words.isNotEmpty()) && (paged.page == null || quoted.words.isNotEmpty())) UserMessage(conversationId, attached.words.takeIf { attached.hasAttachments } ?: quoted.words, ChatThumbWidth) { words ->
-                // 选择文字时蓝底上选中的底色用白色半透明,把手照旧是蓝色(画在气泡外面)
+            if (showsBubble) UserMessage(conversationId, attached.words.takeIf { attached.hasAttachments } ?: quoted.words, ChatThumbWidth) { words ->
                 val colors = MikaTheme.colors
-                CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(colors.accent, colors.onAccent.copy(alpha = 0.35f))) {
-                    MessageArea(
-                        key, QuoteMessage.From.You, words, "selectable-user",
-                        Modifier.widthIn(max = max).background(if (botUiEnabled(context)) { if (colors.isDark) Color(0xFF5A5A5A) else Color(0xFF1C1C1C) } else colors.accent, bubbleShape),
-                        lifted = { LiftedMessage(bubbleShape, if (botUiEnabled(context)) { if (colors.isDark) Color(0xFF5A5A5A) else Color(0xFF1C1C1C) } else colors.accent) { UserBubbleText(words) } },
-                    ) { UserBubbleText(words) }
+                if (bubble != null) {
+                    val ink = Color(bubble.ink)
+                    val brush = remember(bubble) { CornerGradient(Color(bubble.background), Color(bubble.deep)) }
+                    CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(ink, ink.copy(alpha = 0.35f))) {
+                        MessageArea(
+                            key, QuoteMessage.From.You, words, "selectable-user",
+                            Modifier.widthIn(max = max).background(brush, bubbleShape).topHighlight(bubbleShape, BubbleHighlight),
+                            lifted = { LiftedMessage(bubbleShape, brush) { BotUiUserText(words, note, bubble, null) } },
+                        ) { BotUiUserText(words, note, bubble, key) }
+                    }
+                } else {
+                    // 选择文字时蓝底上选中的底色用白色半透明,把手照旧是蓝色(画在气泡外面)
+                    CompositionLocalProvider(LocalTextSelectionColors provides TextSelectionColors(colors.accent, colors.onAccent.copy(alpha = 0.35f))) {
+                        MessageArea(
+                            key, QuoteMessage.From.You, words, "selectable-user",
+                            Modifier.widthIn(max = max).background(colors.accent, bubbleShape),
+                            lifted = { LiftedMessage(bubbleShape, colors.accent) { UserBubbleText(words) } },
+                        ) { UserBubbleText(words) }
+                    }
                 }
             }
-            note?.let { Text(it, Modifier.padding(top = 3.dp, end = 4.dp), style = MikaType.Hint, color = MikaTheme.colors.ink3) }
+            if (bubble == null || !showsBubble) note?.let { Text(it, Modifier.padding(top = 3.dp, end = 4.dp), style = MikaType.Hint, color = MikaTheme.colors.ink3) }
         }
     }
 }
 
 @Composable
 private fun UserBubbleText(words: String) {
-    Text(words, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = BubbleText, color = if (botUiEnabled(LocalContext.current)) Color(0xFFF5F5F5) else MikaTheme.colors.onAccent)
+    Text(words, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = BubbleText, color = MikaTheme.colors.onAccent)
 }
+
+/** The bubble's top line, `inset 0 1px #ffffff29`. */
+private val BubbleHighlight = Color(0x29FFFFFF)
+
+/**
+ * WOOWTECH fork (spec §2.4): the text inside woowtechbot's user bubble. More than 600 characters or 8 lines fold to 160 dp,
+ * fading out, with 顯示完整訊息 (13, the bubble's second ink) under it; [note] (where a mid-turn message went) follows in 11 in
+ * its third ink. [key] is null for the lifted copy under the long-press menu, which never folds.
+ */
+@Composable
+private fun BotUiUserText(words: String, note: String?, bubble: BotUiBubbleColors, key: String?) {
+    val folds = key != null && remember(words) { BotUiFormat.collapsible(words) }
+    var full by rememberSaveable(key) { mutableStateOf(false) }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(
+            words,
+            if (folds && !full) Modifier.heightIn(max = 160.dp).clipToBounds().fadeOutBottom() else Modifier,
+            style = BotUiType.Message, color = Color(bubble.ink),
+        )
+        if (folds) Text(
+            stringResource(if (full) R.string.bot_ui_show_less else R.string.bot_ui_show_full),
+            Modifier.padding(top = 2.dp).clip(MikaShapes.Pill).clickable(role = Role.Button) { full = !full }.testTag("bot_ui_show_full"),
+            style = BotUiType.Body13, color = Color(bubble.secondary),
+        )
+        note?.let { Text(it, Modifier.padding(top = 2.dp), style = BotUiType.Tiny11, color = Color(bubble.tertiary)) }
+    }
+}
+
+/** The folded message's last lines fade out, as the site's mask does. */
+private fun Modifier.fadeOutBottom(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(Brush.verticalGradient(.55f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+    }
 
 /** 长按抬起的那条消息:[color] 底、带阴影;太长时(最高半屏)只露开头,下面裁掉。 */
 @Composable
 private fun LiftedMessage(shape: Shape, color: Color, content: @Composable () -> Unit) {
     Box(
         Modifier.floatShadow(MikaTheme.colors, shape).background(color, shape).clip(shape)
+            .wrapContentHeight(Alignment.Top, unbounded = true),
+    ) { content() }
+}
+
+/** WOOWTECH fork: the lifted copy of a gradient bubble. */
+@Composable
+private fun LiftedMessage(shape: Shape, brush: Brush, content: @Composable () -> Unit) {
+    Box(
+        Modifier.floatShadow(MikaTheme.colors, shape).background(brush, shape).clip(shape)
             .wrapContentHeight(Alignment.Top, unbounded = true),
     ) { content() }
 }
@@ -675,17 +848,18 @@ private val ChatThumbWidth = 110.dp
 @Composable
 private fun DraftText(text: String, generating: Boolean) {
     MarkdownText(
-        text, AnswerText.copy(color = MikaTheme.colors.ink),
-        Modifier.fillMaxWidth().padding(bottom = 12.dp).answerSurface(), streaming = generating,
+        text, answerText().copy(color = MikaTheme.colors.ink),
+        if (botUiEnabled(LocalContext.current)) answerFrame() else Modifier.fillMaxWidth().padding(bottom = 12.dp).answerSurface(),
+        streaming = generating,
     )
 }
 
 /** 插话交给模型之前已经说完的回复:和回答一样的底和字,长按一样能复制、引用、选择文字。 */
 @Composable
 private fun FinishedReply(text: String, key: String) {
-    Box(Modifier.padding(bottom = 4.dp)) {
-        AnswerArea(key, text, Modifier.fillMaxWidth().answerSurface()) {
-            MarkdownText(text, AnswerText.copy(color = MikaTheme.colors.ink), streaming = false)
+    Box(if (botUiEnabled(LocalContext.current)) Modifier else Modifier.padding(bottom = 4.dp)) {
+        AnswerArea(key, text, answerFrame()) {
+            MarkdownText(text, answerText().copy(color = MikaTheme.colors.ink), streaming = false)
         }
     }
 }
@@ -697,11 +871,18 @@ private fun FinishedReply(text: String, key: String) {
 @Composable
 private fun AnswerArea(key: String, answer: String, modifier: Modifier, content: @Composable () -> Unit) {
     val plain = remember(answer) { MarkdownModel.toPlainText(answer) }
+    // WOOWTECH fork: the lifted copy keeps woowtechbot's bubble shape and padding.
+    val botUi = botUiEnabled(LocalContext.current)
+    val c = MikaTheme.colors
     MessageArea(
         key, QuoteMessage.From.Mika, plain, "selectable-answer", modifier,
         lifted = {
-            LiftedMessage(MikaShapes.AnswerBubble, MikaTheme.colors.surface) {
-                MarkdownText(answer, AnswerText.copy(color = MikaTheme.colors.ink), Modifier.padding(horizontal = 14.dp, vertical = 12.dp), streaming = false)
+            LiftedMessage(if (botUi) RoundedCornerShape(BotUiRadius.bubble(c)) else MikaShapes.AnswerBubble, if (botUi) c.answer else c.surface) {
+                MarkdownText(
+                    answer, answerText().copy(color = c.ink),
+                    if (botUi) Modifier.padding(horizontal = 16.dp, vertical = 10.dp) else Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    streaming = false,
+                )
             }
         },
     ) { content() }
@@ -710,8 +891,8 @@ private fun AnswerArea(key: String, answer: String, modifier: Modifier, content:
 /** 被插话打断的那段回复:和回答同样的底,字用次要色,下面一行小字「被你的新消息打断」。 */
 @Composable
 private fun InterruptedReply(text: String) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        MarkdownText(text, AnswerText.copy(color = MikaTheme.colors.ink2), Modifier.fillMaxWidth().answerSurface(), streaming = false)
+    Column(Modifier.fillMaxWidth().then(if (botUiEnabled(LocalContext.current)) Modifier else Modifier.padding(bottom = 4.dp))) {
+        MarkdownText(text, answerText().copy(color = MikaTheme.colors.ink2), answerFrame(), streaming = false)
         Text(stringResource(R.string.steer_interrupted_reply), Modifier.padding(top = 3.dp, start = 4.dp), style = MikaType.Hint, color = MikaTheme.colors.ink3)
     }
 }
@@ -720,6 +901,21 @@ private fun InterruptedReply(text: String) {
 @Composable
 private fun Modifier.answerSurface(): Modifier =
     background(MikaTheme.colors.answer, MikaShapes.AnswerBubble).padding(horizontal = 14.dp, vertical = 12.dp)
+
+/**
+ * The reply's frame. WOOWTECH fork (owner 2026-11-29, spec §2.5): woowtechbot's reply bubble hugs its text (at most
+ * min(560, 80 %)), card colour, 22 / 16 corners all round with no tail, 16 x 10 inside; elsewhere the full-width answer surface.
+ */
+@Composable
+private fun answerFrame(): Modifier =
+    if (botUiEnabled(LocalContext.current)) {
+        Modifier.hugAtMost().background(MikaTheme.colors.answer, RoundedCornerShape(BotUiRadius.bubble(MikaTheme.colors)))
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    } else Modifier.fillMaxWidth().answerSurface()
+
+/** The reply's type: woowtechbot's 15/26.25 in the woowtech build, 15.5/26 elsewhere. */
+@Composable
+private fun answerText(): TextStyle = if (botUiEnabled(LocalContext.current)) BotUiType.Message else AnswerText
 
 // ---------- 进度 ----------
 
@@ -767,6 +963,60 @@ private fun WorkBlock(ex: Exchange, reduceMotion: Boolean, backgroundNote: Boole
                 Text(ChatCopy.BACKGROUND_NOTE, style = NoteText, color = c.ink3)
             }
         }
+    }
+}
+
+/**
+ * WOOWTECH fork (owner 2026-11-29, spec §2.7): a running turn as woowtechbot shows it: its tool steps as rows (the latest few, the
+ * rest behind 顯示每個步驟), then the work row last: the conversation's avatar, 工作中 · 12s · what it is doing now. The
+ * background note follows in 12/16 secondary with a 13 dp eye.
+ */
+@Composable
+private fun BotUiWorkBlock(ex: Exchange, reduceMotion: Boolean, backgroundNote: Boolean, openRun: (String) -> Unit) {
+    val c = MikaTheme.colors
+    val paused = ChatCopy.paused(ex.status)
+    val elapsed = rememberElapsed(ex.startedAt)
+    val working = stringResource(R.string.chat_working)
+    val now = liveLine(ex)?.takeIf { it != working }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (ex.steps.isNotEmpty()) BotUiSteps(ex.steps, ex.stepActions, live = true, paused = paused, reduceMotion = reduceMotion)
+        BotUiWorkRow(stringResource(if (paused) R.string.chat_paused else R.string.bot_ui_working), elapsed, now)
+        // This app can show the run while it goes; woowtechbot only after. The link stays, in the site's accent text.
+        ex.runId?.let { id ->
+            Text(
+                stringResource(R.string.bot_ui_view_trace),
+                Modifier.padding(start = 44.dp).clip(MikaShapes.Pill).clickable(role = Role.Button) { openRun(id) }
+                    .padding(horizontal = 4.dp, vertical = 2.dp).testTag("work-view-process"),
+                style = BotUiType.Medium12, color = c.accent,
+            )
+        }
+        if (backgroundNote) {
+            Row(Modifier.padding(start = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(MikaIcons.Eye, null, Modifier.size(13.dp), tint = c.ink2)
+                Text(ChatCopy.BACKGROUND_NOTE, style = BotUiType.Small12, color = c.ink2)
+            }
+        }
+    }
+}
+
+/**
+ * WOOWTECH fork (spec §2.6): a finished turn's digest chip: 工作了 {time} · its steps · its tokens, and 查看執行過程. A tap on the
+ * words still opens this app's step list under it, now as woowtechbot's step rows.
+ */
+@Composable
+private fun BotUiDoneLine(ex: Exchange, reduceMotion: Boolean, openRun: (String) -> Unit, tokens: Long?, workedMs: Long?) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val worked = workedMs?.let { stringResource(R.string.bot_ui_worked_for, botUiDuration(it)) }
+    val steps = ex.steps.size.takeIf { it > 0 }?.let { botUiSteps(it) }
+    val text = listOfNotNull(worked, steps, tokens?.let(ChatTokensCopy::amount)).joinToString(" · ").ifEmpty { null }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BotUiDigestChip(
+            text,
+            onToggle = if (ex.steps.isNotEmpty()) ({ open = !open }) else null,
+            toggleLabel = stringResource(if (open) R.string.chat_collapse_steps else R.string.chat_expand_steps),
+            onTrace = ex.runId?.let { id -> { openRun(id) } },
+        )
+        Reveal(open && ex.steps.isNotEmpty(), reduceMotion) { BotUiSteps(ex.steps, ex.stepActions, live = false, paused = false, reduceMotion = reduceMotion) }
     }
 }
 
@@ -979,7 +1229,10 @@ private fun StatusCard(
     loadSource: suspend (String) -> EvidenceSource?, openSource: (String?, String?) -> Unit,
     /** 回答的长按菜单认这一条用的(见 [MessageArea])。 */
     key: String,
+    /** WOOWTECH fork: 重試 on woowtechbot's error card and stop line (the last turn only, see botUiRetryable). */
+    onRetry: (() -> Unit)? = null,
 ) {
+    val botUi = botUiEnabled(LocalContext.current)
     when (status) {
         ExchangeStatus.Working -> Unit
         ExchangeStatus.WaitingUnlock -> NeedCard(stringResource(R.string.chat_wait_unlock), stringResource(R.string.chat_unlock_body))
@@ -1010,7 +1263,10 @@ private fun StatusCard(
                 // 和接管卡一样放在最下面一行小字,不和选项混在一起
                 footer = if (options.isEmpty()) null else ({ TextLink(cancel, vm::cancel) }),
                 options = if (options.isEmpty()) null else ({
-                    options.forEach { o -> MikaButton(o, { vm.answer(o) }, Modifier.fillMaxWidth(), kind = ButtonKind.Tonal, size = ButtonSize.Medium, wrapLabel = true) }
+                    options.forEach { o ->
+                        if (botUi) BotUiQuestionButton(o, primary = false, Modifier.fillMaxWidth()) { vm.answer(o) }
+                        else MikaButton(o, { vm.answer(o) }, Modifier.fillMaxWidth(), kind = ButtonKind.Tonal, size = ButtonSize.Medium, wrapLabel = true)
+                    }
                 }),
                 buttons = if (options.isEmpty()) ({ CardButton(cancel, onClick = vm::cancel) }) else null,
             )
@@ -1025,12 +1281,12 @@ private fun StatusCard(
             if (status.resumable) CardButton(stringResource(R.string.chat_continue), primary = true, onClick = vm::resume)
         }
         // 排队等开始:轮到时自动开始,点继续不能插队,只给取消
-        is ExchangeStatus.Queued -> NeedCard(stringResource(R.string.chat_queued), status.why) {
+        is ExchangeStatus.Queued -> NeedCard(stringResource(R.string.chat_queued), status.why, attention = false) {
             CardButton(stringResource(R.string.action_cancel_task), onClick = vm::cancel)
         }
         // 长按整块回答弹菜单;复制、引用的只是回答的字,不带上面的提示和下面的来源
-        is ExchangeStatus.Done -> Box(Modifier.padding(bottom = 12.dp)) {
-            AnswerArea(key, status.answer, Modifier.fillMaxWidth().answerSurface()) {
+        is ExchangeStatus.Done -> Box(if (botUi) Modifier else Modifier.padding(bottom = 12.dp)) {
+            AnswerArea(key, status.answer, answerFrame()) {
                 Column {
                     status.unverifiedLine?.let { line ->
                         Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1040,21 +1296,34 @@ private fun StatusCard(
                             Text(line, style = MikaType.Caption, fontWeight = FontWeight.SemiBold, color = MikaTheme.colors.ink2)
                         }
                     }
-                    MarkdownText(status.answer, AnswerText.copy(color = MikaTheme.colors.ink))
+                    MarkdownText(status.answer, answerText().copy(color = MikaTheme.colors.ink))
                     // 来源:旧记录里模型写的依据文字,或运行记录里代码记下的来源;都没有就不显示
                     if (status.evidence != null || runId != null) SourceChip(status.evidence, runId, loadSource, openSource)
                 }
             }
         }
-        is ExchangeStatus.Failed -> Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, bottom = 12.dp)) {
+        // WOOWTECH fork (spec §2.8): woowtechbot's error card, the error itself as its text, with 重試.
+        is ExchangeStatus.Failed -> if (botUi) BotUiErrorCard(status.reason, onRetry) else Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(8.dp).background(MikaTheme.colors.bad, CircleShape))
                 Text(stringResource(R.string.chat_not_done), style = MikaType.BodyStrong, color = MikaTheme.colors.ink)
             }
             Text(status.reason, Modifier.padding(top = 4.dp), style = CardBody, color = MikaTheme.colors.ink2)
         }
-        // 停止后补上的交代当作这一轮的回答,排在「已停止」下面;还在写时一行小字
-        is ExchangeStatus.Cancelled -> Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        // WOOWTECH fork (spec §2.10): woowtechbot's stop line: 已停止 in 13 secondary, then an outlined 重試 pill.
+        is ExchangeStatus.Cancelled -> if (botUi) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val c = MikaTheme.colors
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.bot_ui_stopped), style = BotUiType.Body13, color = c.ink2)
+                if (onRetry != null) BotUiOutlinePill(stringResource(R.string.bot_ui_retry), null, c.ink, c.hair.fade(.4f), onRetry)
+            }
+            if (status.summarizing) Text(StatusCopy.STOP_SUMMARIZING, style = BotUiType.Small12, color = c.ink3)
+            status.summary?.let { summary ->
+                AnswerArea(key, summary, answerFrame()) {
+                    MarkdownText(summary, answerText().copy(color = c.ink))
+                }
+            }
+        } else Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
             Text(stringResource(R.string.chat_stopped), Modifier.padding(start = 2.dp), style = MikaType.Body, color = MikaTheme.colors.ink2)
             if (status.summarizing) Text(
                 StatusCopy.STOP_SUMMARIZING, Modifier.padding(start = 2.dp, top = 4.dp), style = MikaType.Caption, color = MikaTheme.colors.ink3,
@@ -1076,6 +1345,14 @@ private fun SourceChip(text: String?, runId: String?, loadSource: suspend (Strin
     val source by produceState<EvidenceSource?>(null, runId) { value = runId?.let { loadSource(it) } }
     if (text == null && source?.items.isNullOrEmpty() && source?.screenshots.isNullOrEmpty()) return
     val c = MikaTheme.colors
+    // WOOWTECH fork (spec §2.10): a `ui-pill` (28, a 40 % hairline on the panel colour, 13/500 secondary).
+    if (botUiEnabled(LocalContext.current)) {
+        BotUiPill(Modifier.padding(top = 10.dp), onClick = { openSource(runId, text) }, onClickLabel = stringResource(R.string.chat_view_source)) {
+            Icon(MikaIcons.Link, null, Modifier.size(13.dp), tint = c.ink2)
+            Text(sourceLabel(source), style = BotUiType.Medium13, color = c.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        return
+    }
     Row(
         Modifier.padding(top = 12.dp).heightIn(min = 30.dp)
             .cardSurface(c, MikaShapes.Pill).clip(MikaShapes.Pill)
@@ -1099,9 +1376,38 @@ private fun NeedCard(
     body: String,
     footer: (@Composable () -> Unit)? = null,
     options: (@Composable () -> Unit)? = null,
+    /** WOOWTECH fork: the card needs you (a 16 dp warning sign before the title); not while it only waits its turn. */
+    attention: Boolean = true,
     buttons: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val c = MikaTheme.colors
+    // WOOWTECH fork (owner 2026-11-29, spec §2.10): woowtechbot's question card: at most 560 wide, 18 dp corners on the composer
+    // colour with a 0.5 dp ring of 10 % ink, 16 at the sides, 12 above and 14 below; title 15/22/500, text 14/20 secondary 4 below
+    // it; the buttons at the end as 32 dp pills, 8 apart, 12 below.
+    if (botUiEnabled(LocalContext.current)) {
+        val shape = RoundedCornerShape(18.dp)
+        Column(
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().clip(shape).background(c.glass).border(0.5.dp, c.ink.fade(.1f), shape)
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp).testTag("bot_ui_question_card"),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (attention) Icon(MikaIcons.Warning, null, Modifier.padding(top = 3.dp).size(16.dp), tint = c.warn)
+                Text(title, style = BotUiType.Title15, color = c.ink)
+            }
+            Text(body, Modifier.padding(top = 4.dp), style = BotUiType.Body14.copy(lineHeight = 20.sp), color = c.ink2)
+            if (options != null) {
+                Column(Modifier.padding(top = 12.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { options() }
+            }
+            if (buttons != null) {
+                Row(
+                    Modifier.padding(top = 12.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) { buttons() }
+            }
+            footer?.let { Box(Modifier.padding(top = 10.dp).fillMaxWidth(), contentAlignment = Alignment.Center) { it() } }
+        }
+        return
+    }
     MikaCard(Modifier.padding(top = 8.dp, bottom = 12.dp)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1122,11 +1428,32 @@ private fun NeedCard(
 
 @Composable
 private fun RowScope.CardButton(text: String, primary: Boolean = false, onClick: () -> Unit) {
+    if (botUiEnabled(LocalContext.current)) {
+        BotUiQuestionButton(text, primary, Modifier, onClick)
+        return
+    }
     MikaButton(
         text, onClick, Modifier.weight(1f),
         kind = if (primary) ButtonKind.Primary else ButtonKind.Tonal, size = ButtonSize.Medium,
         wrapLabel = true,
     )
+}
+
+/**
+ * WOOWTECH fork: a question card's button: a pill at least 32 tall, 14/400; the main one is ink with the page colour's text,
+ * the others 4 % ink with a 1 dp ring of 10 % ink.
+ */
+@Composable
+private fun BotUiQuestionButton(text: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = MikaTheme.colors
+    Box(
+        modifier.heightIn(min = 32.dp).clip(CircleShape).background(if (primary) c.ink else c.ink.fade(.04f))
+            .then(if (primary) Modifier else Modifier.border(1.dp, c.ink.fade(.1f), CircleShape))
+            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = BotUiType.Button14, color = if (primary) c.bg else c.ink, textAlign = TextAlign.Center)
+    }
 }
 
 @Composable
@@ -1139,6 +1466,11 @@ private fun TextLink(text: String, onClick: () -> Unit) {
 private fun FileCards(files: List<SharedFile>) {
     val context = LocalContext.current
     val c = MikaTheme.colors
+    // WOOWTECH fork (spec §2.9): woowtechbot's file rows under the reply.
+    if (botUiEnabled(context)) {
+        BotUiFileRows(files) { openShared(context, it) }
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (f in files) {
             Row(
@@ -1210,16 +1542,26 @@ internal fun Composer(
     steerTarget: String? = null,
     /** 按着说话时为 true:对话内容跟着虚化。 */
     onVoiceHolding: (Boolean) -> Unit = {},
+    /** WOOWTECH fork: the conversation's name for woowtechbot's placeholder 「傳訊息給 {名稱}」. */
+    messageTo: String? = null,
+    /** WOOWTECH fork: the conversation colour of the send button (the user bubble's colours). */
+    sendColors: BotUiBubbleColors? = null,
+    /** WOOWTECH fork: 模型 in the "+" menu. */
+    botModels: (() -> Unit)? = null,
 ) {
     val c = MikaTheme.colors
     val botUi = botUiEnabled(LocalContext.current)
+    var plusMenu by remember { mutableStateOf(false) }
+    // woowtechbot's composer is solid from its bar's middle down and clear above it; the bar's middle in root coordinates.
+    var composerTop by remember { mutableFloatStateOf(0f) }
+    var barMiddle by remember { mutableFloatStateOf(Float.NaN) }
     val vh = rememberVoiceHold(voice, onVoiceText)
     val vState = voiceState(vh)
     val voiceHolding = vh?.holding == true
     LaunchedEffect(voiceHolding) { onVoiceHolding(voiceHolding) }
     var fieldFocused by remember { mutableStateOf(false) }
     // 底部从页面底色淡出到透明,输入栏是浮在上面的玻璃
-    val fade = remember(c) { Brush.verticalGradient(0f to c.bg.copy(alpha = 0f), 0.6f to c.bg, 1f to c.bg) }
+    val fadeBrush = remember(c) { Brush.verticalGradient(0f to c.bg.copy(alpha = 0f), 0.6f to c.bg, 1f to c.bg) }
     val busy = mode == ComposerMode.Busy
     val density = LocalDensity.current
     val focus = LocalFocusManager.current
@@ -1281,9 +1623,17 @@ internal fun Composer(
     val turn by animateFloatAsState(if (panel == Panel.Open) 45f else 0f, if (reduceMotion) snap() else tween(200), label = "plus")
     Box(
         modifier.fillMaxWidth()
-            .background(fade)
+            .then(
+                if (botUi) {
+                    Modifier.onGloballyPositioned { composerTop = it.positionInRoot().y }.drawBehind {
+                        val from = (barMiddle - composerTop).takeIf { !it.isNaN() }?.coerceIn(0f, size.height) ?: return@drawBehind
+                        drawRect(c.bg, Offset(0f, from), Size(size.width, size.height - from))
+                    }
+                } else Modifier.background(fadeBrush),
+            )
             .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
+            // WOOWTECH fork (spec §2.11): woowtechbot's composer is 20 in from each side and 12 above the navigation bar.
+            .padding(start = if (botUi) 20.dp else 12.dp, end = if (botUi) 20.dp else 12.dp, top = 10.dp, bottom = if (botUi) 12.dp else 6.dp),
         // WOOWTECH fork: the composer lines up with the 720 dp conversation column on a wide window.
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -1311,16 +1661,118 @@ internal fun Composer(
                 VoiceFloat(vh, vState, title, backdrop, reduceMotion)
             }
             Box(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (botUi) 8.dp else 0.dp)) {
-            if (botUi && attachPanel != null) {
-                val label = if (panel == Panel.Open) AttachCopy.CLOSE else AttachCopy.ADD
-                Box(Modifier.size(48.dp).background(c.surface, CircleShape).clip(CircleShape)
-                    .clickable(enabled = !importing, onClickLabel = label, onClick = togglePanel), contentAlignment = Alignment.Center) {
-                    Icon(MikaIcons.Plus, label, Modifier.size(MikaSize.Icon).graphicsLayer { rotationZ = turn }, tint = c.ink)
+            if (botUi) Row(
+                Modifier.fillMaxWidth().onGloballyPositioned { barMiddle = it.positionInRoot().y + it.size.height / 2f },
+                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // WOOWTECH fork (owner 2026-11-29, spec §2.11): woowtechbot's "+": 44 dp with a 1 dp composer ring, 5 % ink over the
+                // page (12 % while pressed or open); its menu opens above it: photos and files (this app's attachment panel), model,
+                // voice. While the panel is open it is × and closes the panel.
+                Box {
+                    val press = remember { MutableInteractionSource() }
+                    val pressed by press.collectIsPressedAsState()
+                    val panelOpen = panel == Panel.Open
+                    val label = if (panelOpen) AttachCopy.CLOSE else AttachCopy.ADD
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(c.ink.fade(if (pressed || panelOpen || plusMenu) .12f else .05f))
+                            .border(1.dp, c.glassEdge, CircleShape)
+                            .clickable(interactionSource = press, indication = null, enabled = !importing, onClickLabel = label, role = Role.Button) {
+                                if (panelOpen) togglePanel() else plusMenu = !plusMenu
+                            }
+                            .testTag("composer-plus"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(MikaIcons.Plus, label, Modifier.size(22.dp).graphicsLayer { rotationZ = turn }, tint = c.ink)
+                    }
+                    BotUiPopover(plusMenu, { plusMenu = false }, PopoverPlacement.AboveStart) {
+                        if (attachPanel != null) BotUiPopoverItem(MikaIcons.Paperclip, stringResource(R.string.bot_ui_attach_files), onClick = { plusMenu = false; togglePanel() })
+                        if (botModels != null) BotUiPopoverItem(MikaIcons.Spark, stringResource(R.string.settings_model), onClick = { plusMenu = false; botModels() })
+                        BotUiPopoverItem(MikaIcons.Mic, stringResource(R.string.bot_ui_voice), onClick = { plusMenu = false; onPickSpeech() })
+                    }
                 }
-            }
-            GlassBar(Modifier.weight(1f).keepsKeyboard(), backdrop, shape = if (botUi) RoundedCornerShape(27.dp) else MikaShapes.Pill) {
-                if (!botUi && attachPanel != null) {
+                // The bar: at least 48 tall, 24 dp corners (fully round on one line), the composer colour with a 0.5 dp ring of 10 %
+                // ink, 12 x 6 inside; no blur, no shadow on Midnight, the site's float shadow on Daylight.
+                val barShape = RoundedCornerShape(24.dp)
+                Row(
+                    Modifier.weight(1f).keepsKeyboard().floatShadow(c, barShape).clip(barShape).background(c.glass)
+                        .border(0.5.dp, c.ink.fade(.1f), barShape).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    // The field: 15/24, 4 in, up to six lines; the placeholder names the conversation at the start, in the third
+                    // ink. Holding the unfocused field still talks (the voice gesture lies over it, as before).
+                    Box(Modifier.weight(1f).heightIn(min = 36.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
+                        val converting = vState is HoldToTalk.State.Converting
+                        if (text.isEmpty() && !converting) Text(
+                            if (messageTo.isNullOrBlank()) ChatCopy.placeholder(mode, hasHistory) else stringResource(R.string.bot_ui_message_to, messageTo),
+                            style = ComposerText, color = c.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        BasicTextField(
+                            shownValue,
+                            { v -> fieldValue = v; if (v.text != text) onText(v.text) },
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("composer-field").focusRequester(field)
+                                .alpha(if (converting) 0f else 1f)
+                                .onFocusChanged {
+                                    fieldFocused = it.isFocused
+                                    if (it.isFocused && panel == Panel.Open) panel = Panel.Yielding
+                                },
+                            textStyle = ComposerText.copy(color = c.ink),
+                            cursorBrush = SolidColor(c.accent),
+                            maxLines = 6,
+                        )
+                        if (converting) VoiceConverting(Modifier.align(Alignment.CenterStart))
+                        if (voiceGesture && vh != null) {
+                            Box(Modifier.matchParentSize().holdToTalk(vh) { field.requestFocus(); keyboard?.show() })
+                        }
+                    }
+                    // While a turn runs: stop, 32 dp with no fill, a small square in the secondary ink.
+                    if (busy) Box(
+                        Modifier.padding(bottom = 2.dp).size(32.dp).clip(CircleShape)
+                            .clickable(onClickLabel = stringResource(R.string.chat_stop), role = Role.Button, onClick = onStop),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(MikaIcons.Stop, stringResource(R.string.chat_stop), Modifier.size(20.dp), tint = c.ink2)
+                    }
+                    // Voice: always there, a 36 dp ink circle with the page-coloured sound wave; it is this app's hold-to-talk
+                    // (a tap says to hold). Without a speech engine it opens the speech settings and carries a 6 dp warning dot.
+                    val holdHint = stringResource(R.string.voice_hold_to_talk)
+                    val voiceLabel = if (vh != null) holdHint else stringResource(R.string.bot_ui_voice)
+                    Box(Modifier.size(36.dp)) {
+                        Box(
+                            Modifier.matchParentSize().clip(CircleShape).background(c.ink)
+                                .then(
+                                    if (vh != null) Modifier.holdToTalk(vh) { vh.toast = holdHint }
+                                    else Modifier.clickable(role = Role.Button, onClickLabel = voiceLabel, onClick = onPickSpeech),
+                                )
+                                .semantics {
+                                    contentDescription = voiceLabel
+                                    role = Role.Button
+                                    // The hold gesture has no click semantics of its own. Expose the same hint as a
+                                    // physical tap so screen-reader users can discover how to use the control.
+                                    if (vh != null) onClick(label = voiceLabel) { vh.toast = holdHint; true }
+                                }.testTag("composer-mic"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(MikaIcons.AudioLines, null, Modifier.size(16.dp), tint = c.bg)
+                        }
+                        if (vh == null) Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(c.warn, CircleShape))
+                    }
+                    // Send: only with something to send, 32 dp in the conversation colour with its ink, a 16 dp arrow.
+                    if (AttachTray.canSend(text, attachments, importing)) {
+                        val send = sendColors ?: BotUiBubblePalette[1]
+                        Box(
+                            Modifier.padding(bottom = 2.dp).size(32.dp).clip(CircleShape).background(Color(send.background))
+                                .clickable(onClickLabel = stringResource(R.string.chat_send), role = Role.Button) { panel = Panel.Closed; onSend() }
+                                .testTag("composer-send"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(MikaIcons.Up, stringResource(R.string.chat_send), Modifier.size(16.dp), tint = Color(send.ink))
+                        }
+                    }
+                }
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+            GlassBar(Modifier.weight(1f).keepsKeyboard(), backdrop, shape = MikaShapes.Pill) {
+                if (attachPanel != null) {
                     val label = if (panel == Panel.Open) AttachCopy.CLOSE else AttachCopy.ADD
                     Box(
                         Modifier.size(MikaSize.IconButton).clip(CircleShape)
@@ -1358,7 +1810,7 @@ internal fun Composer(
                 }
                 val canSend = AttachTray.canSend(text, attachments, importing)
                 // 键盘出来以后长按输入框留给系统选字;话筒按住才听,点一下只提示按住
-                if ((fieldFocused || (botUi && !canSend && !busy)) && vh != null) {
+                if (fieldFocused && vh != null) {
                     val hint = stringResource(R.string.voice_hold_to_talk)
                     Box(
                         Modifier.size(MikaSize.IconButton).testTag("composer-mic").holdToTalk(vh) { vh.toast = hint },
@@ -1377,18 +1829,15 @@ internal fun Composer(
                         Icon(MikaIcons.Stop, stringResource(R.string.chat_stop), Modifier.size(26.dp), tint = c.bg)
                     }
                 }
-                if (botUi && !canSend && !busy && vh == null) {
-                    BotUiButton(MikaIcons.Mic, stringResource(R.string.bot_ui_voice), onClick = onPickSpeech)
-                }
-                if ((!busy || canSend) && (!botUi || canSend)) {
+                if (!busy || canSend) {
                     Box(
                         Modifier.size(MikaSize.IconButton)
-                            .background(if (canSend) { if (botUi) c.ink else c.accent } else c.greySoft, CircleShape)
+                            .background(if (canSend) c.accent else c.greySoft, CircleShape)
                             .clip(CircleShape)
                             .clickable(enabled = canSend, onClickLabel = stringResource(R.string.chat_send)) { panel = Panel.Closed; onSend() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(MikaIcons.Up, stringResource(R.string.chat_send), Modifier.size(20.dp), tint = if (canSend) { if (botUi) c.bg else c.onAccent } else c.ink3)
+                        Icon(MikaIcons.Up, stringResource(R.string.chat_send), Modifier.size(20.dp), tint = if (canSend) c.onAccent else c.ink3)
                     }
                 }
             }
@@ -1424,19 +1873,23 @@ private const val YIELD_MS = 700L
 private val StepRail = 8.dp
 
 private val FileTileShape = RoundedCornerShape(10.dp)
-private val EmptyLead = TextStyle(fontSize = 15.sp, lineHeight = 21.sp)
-private val ExampleText = TextStyle(fontSize = 15.sp, lineHeight = 21.sp)
-private val BubbleText = TextStyle(fontSize = 15.5.sp, lineHeight = 22.5.sp)
+private val EmptyLead = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontFamily = MikaType.font)
+private val ExampleText = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontFamily = MikaType.font)
+private val BubbleText = TextStyle(fontSize = 15.5.sp, lineHeight = 22.5.sp, fontFamily = MikaType.font)
 /** 回答:正文字号,行距放宽到 1.7。 */
-private val AnswerText = TextStyle(fontSize = 15.5.sp, lineHeight = 26.sp)
-private val NowText = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
-private val ClockText = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontFeatureSettings = "tnum")
-private val StepText = TextStyle(fontSize = 14.sp, lineHeight = 19.sp)
-private val StepCurrentText = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium)
-private val NoteText = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp)
-private val DoneText = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
-private val NeedTitle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
-private val CardBody = TextStyle(fontSize = 14.sp, lineHeight = 21.5.sp)
-private val PillText = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
-private val FileName = TextStyle(fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
-private val FileMeta = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp)
+private val AnswerText = TextStyle(fontSize = 15.5.sp, lineHeight = 26.sp, fontFamily = MikaType.font)
+private val NowText = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, fontFamily = MikaType.font)
+private val ClockText = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontFeatureSettings = "tnum", fontFamily = MikaType.font)
+private val StepText = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontFamily = MikaType.font)
+private val StepCurrentText = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium, fontFamily = MikaType.font)
+private val NoteText = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontFamily = MikaType.font)
+private val DoneText = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFamily = MikaType.font)
+private val NeedTitle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, fontFamily = MikaType.font)
+private val CardBody = TextStyle(fontSize = 14.sp, lineHeight = 21.5.sp, fontFamily = MikaType.font)
+private val PillText = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFamily = MikaType.font)
+private val FileName = TextStyle(fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, fontFamily = MikaType.font)
+private val FileMeta = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontFamily = MikaType.font)
+/** WOOWTECH fork: woowtechbot's composer text, 15/24. */
+private val ComposerText = TextStyle(fontSize = 15.sp, lineHeight = 24.sp, fontFamily = MikaType.font)
+/** Scrolled after landing on the last item so a long last reply shows its end; the list stops at its end. */
+private const val JUMP_TO_END_PX = 1_000_000f

@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,7 +67,7 @@ import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.MikaType
 
 /** 关于页上点开的底部面板。 */
-private enum class AboutSheet { Update, Changelog, Feedback, Diagnostics }
+internal enum class AboutSheet { Update, Changelog, Feedback, Diagnostics }
 
 /**
  * 关于 Mika:顶上图标、名字、一句话介绍、版本(Beta 标记、构建编号);下面是检查更新与更新记录、
@@ -88,21 +89,8 @@ fun AboutScreen(
     diagnostics: () -> String = { "" },
 ) {
     val c = MikaTheme.colors
-    val context = LocalContext.current
     var sheet by rememberSaveable { mutableStateOf<AboutSheet?>(null) }
-    // 点了「检查更新」后等这一轮结果:有新版直接弹出说明,没有就提示一句
-    var waitingRound by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(update.manualRounds) {
-        if (waitingRound >= 0 && update.manualRounds > waitingRound) {
-            waitingRound = -1
-            when {
-                update.update != null -> sheet = AboutSheet.Update
-                update.status == CheckStatus.Failed ->
-                    Toast.makeText(context, AboutCopy.OFFLINE_TOAST, Toast.LENGTH_SHORT).show()
-                else -> Toast.makeText(context, AboutCopy.UP_TO_DATE_TOAST, Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
+    val check = rememberUpdateCheck(update, onCheck) { sheet = it }
     PageScaffold(AboutCopy.TITLE, onBack) {
         Hero(versionName, build, beta)
 
@@ -110,13 +98,7 @@ fun AboutScreen(
             val v = AboutCopy.checkValue(update)
             ListRow(
                 MikaIcons.Refresh, AboutCopy.CHECK, if (update.hasUpdate) AboutCopy.CHECK_SUB_NEW else AboutCopy.CHECK_SUB, first = true,
-                onClick = {
-                    if (update.hasUpdate) sheet = AboutSheet.Update
-                    else if (update.status != CheckStatus.Checking) {
-                        waitingRound = update.manualRounds
-                        onCheck()
-                    }
-                },
+                onClick = check,
             ) {
                 TrailingValue(v)
                 RowChevron()
@@ -155,7 +137,56 @@ fun AboutScreen(
         }
     }
 
-    val close = { sheet = null }
+    AboutSheets(sheet, { sheet = it }, update, versionName, beta, issueUrl, onOpenUrl, diagnostics)
+}
+
+/**
+ * 「检查更新」:有新版时直接弹出说明;否则查一轮,等这一轮结果到了([UpdateState.manualRounds] 变了)再弹说明或提示一句。
+ * WOOWTECH fork: also the woowtech settings' 說明 section (BotUiHelpSection), so both share the one behaviour.
+ */
+@Composable
+internal fun rememberUpdateCheck(update: UpdateState, onCheck: () -> Unit, onSheet: (AboutSheet) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    var waitingRound by remember { mutableIntStateOf(-1) }
+    val showSheet by rememberUpdatedState(onSheet)
+    val check by rememberUpdatedState(onCheck)
+    val latest by rememberUpdatedState(update)
+    LaunchedEffect(update.manualRounds) {
+        if (waitingRound >= 0 && update.manualRounds > waitingRound) {
+            waitingRound = -1
+            when {
+                update.update != null -> showSheet(AboutSheet.Update)
+                update.status == CheckStatus.Failed ->
+                    Toast.makeText(context, AboutCopy.OFFLINE_TOAST, Toast.LENGTH_SHORT).show()
+                else -> Toast.makeText(context, AboutCopy.UP_TO_DATE_TOAST, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    return remember {
+        {
+            val u = latest
+            if (u.hasUpdate) showSheet(AboutSheet.Update)
+            else if (u.status != CheckStatus.Checking) {
+                waitingRound = u.manualRounds
+                check()
+            }
+        }
+    }
+}
+
+/** The About page's sheets (update, changelog, feedback, diagnostics); [onSheet] switches or (null) closes them. */
+@Composable
+internal fun AboutSheets(
+    sheet: AboutSheet?,
+    onSheet: (AboutSheet?) -> Unit,
+    update: UpdateState,
+    versionName: String,
+    beta: Boolean,
+    issueUrl: String,
+    onOpenUrl: (String) -> Unit,
+    diagnostics: () -> String,
+) {
+    val close = { onSheet(null) }
     when (sheet) {
         AboutSheet.Update -> update.update?.let { r ->
             UpdateSheet(r, versionName, beta, onOpenUrl = { close(); onOpenUrl(it) }, onDismiss = close)
@@ -163,7 +194,7 @@ fun AboutScreen(
         AboutSheet.Changelog -> ChangelogSheet(update.latest, onOpenAll = { close(); onOpenUrl(MikaLinks.RELEASES) }, onDismiss = close)
         AboutSheet.Feedback -> FeedbackSheet(
             onGitHub = { close(); onOpenUrl(issueUrl) },
-            onDiagnostics = { sheet = AboutSheet.Diagnostics },
+            onDiagnostics = { onSheet(AboutSheet.Diagnostics) },
             onDismiss = close,
         )
         AboutSheet.Diagnostics -> DiagnosticsSheet(diagnostics, onDismiss = close)

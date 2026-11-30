@@ -19,15 +19,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.R
 import com.wangzan101.mika.i18n.AppLanguage
-import com.wangzan101.mika.ui.BotUiCard
-import com.wangzan101.mika.ui.BotUiCardDivider
+import com.wangzan101.mika.ui.BotUiHomeRow
 import com.wangzan101.mika.ui.BotUiSectionLabel
-import com.wangzan101.mika.ui.BotUiSettingsRow
 import com.wangzan101.mika.ui.BotUiSheet
 import com.wangzan101.mika.ui.BotUiSwitch
 import com.wangzan101.mika.ui.theme.MikaIcons
@@ -55,50 +55,45 @@ class BotPushSettingsActivity : ComponentActivity() {
                 val state = controller?.state?.collectAsState()?.value ?: BotPushState.NOT_CONFIGURED
                 val discovery = controller?.discovery?.collectAsState()?.value.orEmpty()
                 val services by remember { BotServices.registry(this) }.state.collectAsState()
-                BotUiSheet(stringResource(R.string.bot_push_settings_title), onDismissRequest = { finish() }) {
+                BotUiSheet(stringResource(R.string.bot_push_settings_title), onDismissRequest = { finish() }, settingsHome = true) {
                     val c = MikaTheme.colors
+                    val notificationLabel = stringResource(R.string.bot_push_enable)
                     Text(stringResource(R.string.bot_push_settings_privacy), Modifier.padding(horizontal = 8.dp), color = c.ink2, fontSize = 14.sp, lineHeight = 20.sp)
-                    BotUiCard {
-                        BotUiSettingsRow(
-                            title = stringResource(R.string.bot_push_enable),
-                            subtitle = stringResource(if (controller?.configured != true) R.string.bot_push_not_configured else statusText(state)),
-                            icon = MikaIcons.Bell,
-                            trailing = {
-                                BotUiSwitch(
-                                    checked = controller?.optedIn == true,
-                                    onCheckedChange = {
-                                        if (controller?.optedIn == true) BotPushBootstrap.setOptIn(this@BotPushSettingsActivity, false)
-                                        else if (Build.VERSION.SDK_INT >= 33 && !BotPushBootstrap.permissionGranted(this@BotPushSettingsActivity))
-                                            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                        else BotPushBootstrap.setOptIn(this@BotPushSettingsActivity, true)
-                                    },
-                                    enabled = (controller?.configured == true || controller?.optedIn == true) && state != BotPushState.PENDING,
-                                )
-                            },
-                        )
-                        if (state == BotPushState.RETRY_REQUIRED || state == BotPushState.SERVER_NOT_READY) {
-                            BotUiCardDivider()
-                            BotUiSettingsRow(
-                                title = stringResource(R.string.bot_push_retry), icon = MikaIcons.Refresh,
-                                onClick = { BotPushBootstrap.refresh(this@BotPushSettingsActivity) },
-                                trailing = { Icon(MikaIcons.Chevron, null, Modifier.size(18.dp), tint = c.ink3) },
+                    BotUiHomeRow(
+                        title = notificationLabel,
+                        subtitle = stringResource(if (controller?.configured != true) R.string.bot_push_not_configured else statusText(state)),
+                        icon = MikaIcons.Bell,
+                        trailing = {
+                            BotUiSwitch(
+                                checked = controller?.optedIn == true,
+                                modifier = Modifier.semantics { contentDescription = notificationLabel },
+                                onCheckedChange = {
+                                    if (controller?.optedIn == true) BotPushBootstrap.setOptIn(this@BotPushSettingsActivity, false)
+                                    else if (Build.VERSION.SDK_INT >= 33 && !BotPushBootstrap.permissionGranted(this@BotPushSettingsActivity))
+                                        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    else BotPushBootstrap.setOptIn(this@BotPushSettingsActivity, true)
+                                },
+                                enabled = (controller?.configured == true || controller?.optedIn == true) && state != BotPushState.PENDING,
                             )
-                        }
-                        BotUiCardDivider()
-                        BotUiSettingsRow(
-                            title = stringResource(R.string.bot_push_system_settings), icon = MikaIcons.Gear,
-                            onClick = { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) },
+                        },
+                    )
+                    if (state == BotPushState.RETRY_REQUIRED || state == BotPushState.SERVER_NOT_READY) {
+                        BotUiHomeRow(
+                            title = stringResource(R.string.bot_push_retry), icon = MikaIcons.Refresh,
+                            onClick = { BotPushBootstrap.refresh(this@BotPushSettingsActivity) },
                             trailing = { Icon(MikaIcons.Chevron, null, Modifier.size(18.dp), tint = c.ink3) },
                         )
                     }
+                    BotUiHomeRow(
+                        title = stringResource(R.string.bot_push_system_settings), icon = MikaIcons.Gear,
+                        onClick = { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) },
+                        trailing = { Icon(MikaIcons.Chevron, null, Modifier.size(18.dp), tint = c.ink3) },
+                    )
                     val enabledServices = services.services.filter { it.enabled }
                     if (enabledServices.isNotEmpty()) {
                         BotUiSectionLabel(stringResource(R.string.bot_services_title))
-                        BotUiCard {
-                            enabledServices.forEachIndexed { index, service ->
-                                if (index > 0) BotUiCardDivider()
-                                BotUiSettingsRow(title = service.name, subtitle = stringResource(discoveryText(discovery[service.id])), icon = MikaIcons.Link)
-                            }
+                        enabledServices.forEach { service ->
+                            BotUiHomeRow(title = service.name, subtitle = stringResource(discoveryText(discovery[service.id])), icon = MikaIcons.Link)
                         }
                     }
                 }
