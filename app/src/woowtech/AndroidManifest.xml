@@ -25,6 +25,9 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
     <!-- No maxSdkVersion: the system ignores a permission on any API level above it. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 

@@ -142,7 +142,7 @@ class BotTabletLayoutDeviceTest {
         shot("2-landscape-services-window")
         // Native pairing offers scanning and manual entry without opening a web pairing page.
         compose.onNodeWithText(context.getString(R.string.bot_services_add)).performClick()
-        awaitText(context.getString(R.string.bot_native_title))
+        awaitText(context.getString(R.string.bot_pair_title))
         compose.onNodeWithText(context.getString(R.string.bot_services_scan_qr)).assertHasClickAction()
         compose.onNodeWithText(context.getString(R.string.bot_native_code)).assertExists()
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)

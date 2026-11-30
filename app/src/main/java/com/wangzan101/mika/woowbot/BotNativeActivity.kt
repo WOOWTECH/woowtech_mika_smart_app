@@ -1,6 +1,8 @@
 package com.wangzan101.mika.woowbot
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -8,6 +10,9 @@ import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -30,6 +35,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.viewinterop.AndroidView
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.R
 import com.wangzan101.mika.i18n.AppLanguage
@@ -66,40 +76,97 @@ class BotNativeActivity : ComponentActivity() {
         var entries by remember { mutableStateOf(initial.getOrDefault(emptyList())) }
         var selected by remember { mutableStateOf(initial.getOrDefault(emptyList()).firstOrNull { it.id == intent.getStringExtra(EXTRA_CONNECTION_ID) }) }
         var invite by remember { mutableStateOf<BotPairingInvite?>(null) }
+        var connected by remember { mutableStateOf<BotNativeConnection?>(null) }
+        var link by remember { mutableStateOf("") }
         var address by remember { mutableStateOf("") }
         var code by remember { mutableStateOf("") }
         var error by remember { mutableStateOf<Int?>(if (initial.isFailure) R.string.bot_services_storage_error else null) }
         var busy by remember { mutableStateOf(false) }
         var scanning by remember { mutableStateOf(false) }
+        var torch by remember { mutableStateOf(false) }
+        val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            scanning = granted
+            if (!granted) error = R.string.bot_pair_camera_permission
+        }
         val c = MikaTheme.colors
-        if (selected == null) {
-            Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        SideEffect {
+            if (selected == null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        if (selected != null) {
+            NativeChat(selected!!, onBack = {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                selected = null
+            })
+        } else if (connected != null) {
+            Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                PairingHeader { finish() }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.surface).padding(30.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.size(58.dp).clip(CircleShape).background(Color(0xFF1C4535)), contentAlignment = Alignment.Center) {
+                        Icon(MikaIcons.Check, null, Modifier.size(32.dp), tint = Color(0xFF35D390))
+                    }
+                    Text(stringResource(R.string.bot_pair_success), color = c.ink, fontSize = 23.sp)
+                    Text(stringResource(R.string.bot_pair_connected), color = c.ink2)
+                }
+                BotUiPillButton(stringResource(R.string.bot_pair_open), primary = true, onClick = {
+                    selected = connected
+                    connected = null
+                })
+            }
+        } else {
+            Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(stringResource(R.string.bot_native_title), color = c.ink)
+                PairingHeader { finish() }
                 entries.forEach { entry ->
                     Text(entry.origin, Modifier.fillMaxWidth().clickable { selected = entry }.padding(12.dp), color = c.ink)
                 }
-                BotUiPillButton(stringResource(R.string.bot_services_scan_qr), enabled = initial.isSuccess && !busy && !scanning, onClick = {
-                    scanning = true
-                    runCatching { BotQrScanner.create().scan(this@BotNativeActivity, { raw ->
-                        scanning = false
-                        if (!isDestroyed && raw != null) {
-                            invite = runCatching { BotPairingInvite.qr(raw) }.getOrNull()
-                            error = if (invite == null) R.string.bot_native_invalid else null
+                Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(24.dp)).background(c.surface)) {
+                    if (scanning && invite == null) {
+                        val scanner = remember {
+                            runCatching { BotInlineScanner.create(this@BotNativeActivity, { raw ->
+                                scanning = false
+                                invite = runCatching { BotPairingInvite.qr(raw) }.getOrNull()
+                                error = if (invite == null) R.string.bot_native_invalid else null
+                            }, { scanning = false; error = R.string.bot_services_qr_failed }) }.getOrNull()
                         }
-                    }, { scanning = false; error = R.string.bot_services_qr_failed }) }
-                        .onFailure { scanning = false; error = R.string.bot_services_qr_failed }
+                        if (scanner != null) {
+                            DisposableEffect(scanner) { onDispose { scanner.close() } }
+                            AndroidView(factory = { scanner.view }, modifier = Modifier.fillMaxSize())
+                            Text("⚡", Modifier.align(Alignment.BottomEnd).padding(16.dp).clip(CircleShape)
+                                .background(c.surface).clickable { torch = !torch; scanner.setTorch(torch) }.padding(14.dp), color = c.ink)
+                        } else Text(stringResource(R.string.bot_services_qr_failed), Modifier.align(Alignment.Center), color = c.bad)
+                    } else {
+                        Column(Modifier.align(Alignment.Center).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(MikaIcons.Camera, null, Modifier.size(40.dp), tint = c.ink2)
+                            BotUiPillButton(stringResource(R.string.bot_services_scan_qr), enabled = initial.isSuccess && !busy, onClick = {
+                                if (ContextCompat.checkSelfPermission(this@BotNativeActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+                                    scanning = true
+                                else cameraPermission.launch(Manifest.permission.CAMERA)
+                            })
+                        }
+                    }
+                }
+                Text(stringResource(R.string.bot_pair_scan_hint), color = c.ink2, fontSize = 14.sp)
+                Text(stringResource(R.string.bot_pair_link_label), color = c.ink2)
+                PairingField(stringResource(R.string.bot_pair_link_placeholder), link) { link = it.take(BotOrigin.MAX_URL) }
+                BotUiPillButton(stringResource(R.string.bot_pair_link_continue), enabled = link.isNotBlank() && !busy, onClick = {
+                    invite = runCatching { BotPairingInvite.qr(link.trim()) }.getOrNull()
+                    error = if (invite == null) R.string.bot_native_invalid else null
                 })
-                Text(stringResource(R.string.bot_native_manual), color = c.ink)
-                BotUiTextField(stringResource(R.string.bot_services_address), address, { address = it.take(BotOrigin.MAX_URL) })
-                BotUiTextField(stringResource(R.string.bot_native_code), code, { code = it.take(256) })
+                Text(stringResource(R.string.bot_native_manual), color = c.ink2)
+                PairingField(stringResource(R.string.bot_services_address), address) { address = it.take(BotOrigin.MAX_URL) }
+                PairingField(stringResource(R.string.bot_native_code), code) { code = it.take(256) }
+                Text(stringResource(R.string.bot_pair_code_hint), color = c.ink2, fontSize = 14.sp)
                 BotUiPillButton(stringResource(R.string.bot_native_continue), enabled = initial.isSuccess && !busy, onClick = {
                     invite = runCatching { BotPairingInvite.manual(address, code) }.getOrNull()
                     error = if (invite == null) R.string.bot_native_invalid else null
                 })
                 error?.let { Text(stringResource(it), color = c.bad) }
             }
-        } else NativeChat(selected!!, onBack = { selected = null })
+        }
         invite?.let { current ->
             AlertDialog(
                 onDismissRequest = { if (!busy) invite = null },
@@ -121,9 +188,10 @@ class BotNativeActivity : ComponentActivity() {
                             busy = false
                             result.onSuccess {
                                 entries = runCatching { store.all() }.getOrDefault(entries)
-                                selected = it
+                                connected = it
                                 invite = null
                                 code = ""
+                                link = ""
                             }.onFailure {
                                 invite = null
                                 error = when ((it as? BotPairingFailure)?.kind) {
@@ -138,6 +206,26 @@ class BotNativeActivity : ComponentActivity() {
                 dismissButton = { TextButton(enabled = !busy, onClick = { invite = null }) { Text(stringResource(R.string.bot_services_cancel)) } },
             )
         }
+    }
+
+    @Composable private fun PairingHeader(onClose: () -> Unit) {
+        val c = MikaTheme.colors
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.bot_pair_title), color = c.ink, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+            Box(Modifier.size(48.dp).clip(CircleShape).background(c.surface).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                Icon(MikaIcons.Close, stringResource(R.string.bot_services_cancel), Modifier.size(22.dp), tint = c.ink)
+            }
+        }
+    }
+
+    @Composable private fun PairingField(label: String, value: String, onChange: (String) -> Unit) {
+        val c = MikaTheme.colors
+        BasicTextField(value, onChange, singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = c.ink, fontSize = 18.sp),
+            cursorBrush = SolidColor(c.accent),
+            modifier = Modifier.fillMaxWidth().height(54.dp).semantics { contentDescription = label }
+                .clip(RoundedCornerShape(18.dp)).background(c.surface).padding(horizontal = 18.dp, vertical = 15.dp),
+            decorationBox = { inner -> Box { if (value.isEmpty()) Text(label, color = c.ink3, fontSize = 18.sp); inner() } })
     }
 
     @Composable private fun NativeChat(connection: BotNativeConnection, onBack: () -> Unit) {

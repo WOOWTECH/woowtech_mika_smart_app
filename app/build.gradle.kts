@@ -210,4 +210,8 @@ androidComponents {
 dependencies {
     add("woowtechImplementation", "com.google.firebase:firebase-messaging:26.0.2")
     add("woowtechImplementation", "com.google.android.gms:play-services-code-scanner:16.1.0")
+    add("woowtechImplementation", "androidx.camera:camera-camera2:1.4.2")
+    add("woowtechImplementation", "androidx.camera:camera-lifecycle:1.4.2")
+    add("woowtechImplementation", "androidx.camera:camera-view:1.4.2")
+    add("woowtechImplementation", "com.google.mlkit:barcode-scanning:17.3.0")
 }
