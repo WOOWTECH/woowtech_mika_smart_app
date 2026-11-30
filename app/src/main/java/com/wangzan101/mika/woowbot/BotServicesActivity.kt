@@ -57,7 +57,17 @@ import com.wangzan101.mika.ui.theme.systemBarsFor
 
 /** Translucent host ([R.style.Theme_Mika_Sheet]): the sheet rises over whatever opened it and finishes after its exit motion. */
 class BotServicesActivity : ComponentActivity() {
+    private var nativeServices by mutableStateOf<List<Pair<String, String>>>(emptyList())
+    private var nativeStorageError by mutableStateOf(false)
+
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
+    override fun onResume() {
+        super.onResume()
+        if (!BuildConfig.WOOWTECHBOT_ENABLED) return
+        runCatching { BotNativeStore(this).all().map { it.id to it.origin } }
+            .onSuccess { nativeServices = it; nativeStorageError = false }
+            .onFailure { nativeStorageError = true }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!BuildConfig.WOOWTECHBOT_ENABLED) { finish(); return }
@@ -74,7 +84,9 @@ class BotServicesActivity : ComponentActivity() {
                     finish()
                 }, onClose = { finish() }, onManage = {
                     startActivity(BotServiceActivity.intent(this, it).putExtra(BotServiceActivity.EXTRA_MANAGE, true)); finish()
-                }, onNative = { startActivity(BotNativeActivity.intent(this)) })
+                }, onNative = { startActivity(BotNativeActivity.intent(this)) },
+                    nativeServices = nativeServices, nativeStorageError = nativeStorageError,
+                    onNativeOpen = { startActivity(BotNativeActivity.intent(this, it)) })
             }
         }
     }
@@ -91,7 +103,8 @@ class BotServicesActivity : ComponentActivity() {
 @Composable
 fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen: (String) -> Unit,
     onClose: () -> Unit = onLocal, selectedId: String? = null, onManage: (String) -> Unit = onOpen, startAdding: Boolean = false,
-    onNative: (() -> Unit)? = null) {
+    onNative: (() -> Unit)? = null, nativeServices: List<Pair<String, String>> = emptyList(),
+    nativeStorageError: Boolean = false, onNativeOpen: ((String) -> Unit)? = null) {
     val state by registry.state.collectAsState()
     val supported = remember { BotServices.supportsIsolation() }
     var adding by remember { mutableStateOf(startAdding) }
@@ -112,6 +125,11 @@ fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen:
         BotUiSectionLabel(stringResource(R.string.bot_services_title))
         if (!supported) Text(stringResource(R.string.bot_services_unsupported), Modifier.padding(horizontal = 8.dp), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
         if (error) Text(stringResource(R.string.bot_services_action_error), Modifier.padding(horizontal = 8.dp), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
+        if (nativeStorageError) Text(stringResource(R.string.bot_services_storage_error), Modifier.padding(horizontal = 8.dp), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
+        if (onNativeOpen != null) nativeServices.forEach { (id, origin) ->
+            BotUiHomeRow(title = origin, icon = MikaIcons.Link, onClick = { onNativeOpen(id) },
+                trailing = { Icon(MikaIcons.Chevron, null, Modifier.size(18.dp), tint = c.ink3) })
+        }
         if (state.services.isNotEmpty()) {
             state.services.forEach { service ->
                 BotUiHomeRow(
