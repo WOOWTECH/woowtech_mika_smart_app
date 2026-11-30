@@ -38,7 +38,14 @@ struct MCPServerDialog: View {
     var body: some View {
         let palette = MikaVisualPalette(scheme)
         BotDialogSurface {
-            BotDialogTitle(text: localizer.text(serverID == nil ? .mcpAddServer : .mcpEditTitle))
+            HStack {
+                BotDialogTitle(text: localizer.text(serverID == nil ? .mcpAddServer : .mcpEditTitle))
+                if focused != nil {
+                    Button { focused = nil } label: {
+                        Text(localizer.text(.keyboardDone)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityIdentifier("mcp.dialog.done")
+                }
+            }
             field(.mcpFieldName, text: $name, focus: 0, id: "mcp.dialog.name")
             MCPTransportPicker(transport: $transport) { feedback = nil }
             field(.mcpFieldURL, text: $url, focus: 1, id: "mcp.dialog.url", isURL: true)
@@ -92,12 +99,6 @@ struct MCPServerDialog: View {
             .padding(.top, 20)
         }
         .onAppear(perform: load)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button(localizer.text(.keyboardDone)) { focused = nil }.accessibilityIdentifier("mcp.dialog.done")
-            }
-        }
     }
 
     private func load() {
