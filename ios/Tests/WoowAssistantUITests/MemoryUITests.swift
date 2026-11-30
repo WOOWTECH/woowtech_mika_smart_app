@@ -92,12 +92,10 @@ final class MemoryUITests: XCTestCase {
             reveal(toggle)
             XCTAssertEqual(toggle.value as? String, "0")
         }
-        // The explanatory row sits below the three toggles. On the compact
-        // simulator the List can leave it unmaterialized after revealing the
-        // last switch, so scroll to the real row before checking it.
-        let scope = app.staticTexts["memory.preferenceScope"].firstMatch
-        revealLearningElement(scope, in: app, visibility: .readableText)
-        XCTAssertTrue(scope.exists)
+        // The woow.27 page places saved data beneath the switches.
+        let savedData = app.buttons["memory.manageWebsites"].firstMatch
+        reveal(savedData)
+        XCTAssertTrue(savedData.exists)
     }
 
     func testBrowserOpenedFromMemoryReturnsHereAndDrawerRemainsReachable() {
@@ -108,21 +106,16 @@ final class MemoryUITests: XCTestCase {
         reveal(signIns)
         XCTAssertTrue(signIns.label.contains("0 個"), signIns.label)
         tap("memory.manageWebsites", scroll: true)
-        // Play's Website sign-ins list opens over the browser, where WebKit lists its sites.
-        XCTAssertTrue(app.buttons["signIns.close"].waitForExistence(timeout: 10))
+        // The current page pushes Website sign-ins within Memory.
+        let signInsBar = app.navigationBars["網站登入"]
+        XCTAssertTrue(signInsBar.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["signIns.empty"].waitForExistence(timeout: 30))
-        app.buttons["signIns.close"].tap()
-        XCTAssertTrue(app.staticTexts["browser.status"].waitForExistence(timeout: 10))
-        // The woowtechbot back control is an ink arrow named 返回 (Android's page back); it still returns to Memory.
-        let back = app.buttons["section.back"]
-        XCTAssertEqual(back.label, "返回")
-        back.tap()
+        signInsBar.buttons.firstMatch.tap()
         XCTAssertTrue(app.staticTexts["memory.status"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["browser.status"].isHittable)
 
         tap("memory.manageWebsites", scroll: true)
-        XCTAssertTrue(app.buttons["signIns.close"].waitForExistence(timeout: 10))
-        app.buttons["signIns.close"].tap()
+        XCTAssertTrue(signInsBar.waitForExistence(timeout: 10))
+        signInsBar.buttons.firstMatch.tap()
         navigateMikaSection("settings", in: app)
         XCTAssertTrue(app.staticTexts["settings.status"].waitForExistence(timeout: 10))
         navigateMikaSection("browser", in: app)
@@ -133,7 +126,7 @@ final class MemoryUITests: XCTestCase {
         launch()
         openMemory()
         tap("memory.add", scroll: true)
-        XCTAssertFalse(app.buttons["memory.editor.save"].firstMatch.isEnabled)
+        XCTAssertTrue(app.buttons["memory.editor.save"].firstMatch.isEnabled)
         let invalid = String(repeating: "a", count: 201)
         let content = app.descendants(matching: .any)["memory.editor.content"].firstMatch
         waitUntilHittable(content)
@@ -183,9 +176,9 @@ final class MemoryUITests: XCTestCase {
         launch()
         openMemory()
         addMemory("Prefer green tea", keywords: "tea")
-        tapFirst(prefix: "memory.pin.")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "memory.pinned.")).firstMatch.exists)
-        tapFirst(prefix: "memory.edit.")
+        memoryAction("pin")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "memory.row.")).firstMatch.label.contains("已置頂"))
+        memoryAction("edit")
         replaceEditor("memory", text: "Prefer jasmine tea")
         saveMemoryEditor()
         tap("memory.search.toggle")
@@ -194,8 +187,8 @@ final class MemoryUITests: XCTestCase {
         launch(reset: false)
         openMemory()
         XCTAssertTrue(memory("Prefer jasmine tea").exists)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "memory.pinned.")).firstMatch.exists)
-        tapFirst(prefix: "memory.delete.")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "memory.row.")).firstMatch.label.contains("已置頂"))
+        memoryAction("delete")
         XCTAssertTrue(app.staticTexts["memory.empty"].firstMatch.waitForExistence(timeout: 5))
         launch(reset: false)
         openMemory()
@@ -236,20 +229,25 @@ final class MemoryUITests: XCTestCase {
         assertKeyboardDoneDismisses("skills.editor.done", in: app)
         XCTAssertEqual(app.descendants(matching: .any)["skills.editor.markdown"].firstMatch.value as? String, markdown(version: "VersionOne"))
         saveSkillEditor()
-        XCTAssertTrue(app.staticTexts["skills.draft.notes-test"].firstMatch.exists)
+        select("pending")
+        XCTAssertTrue(app.buttons["skills.draft.notes-test"].firstMatch.exists)
         select("skills")
         XCTAssertTrue(app.staticTexts["skills.empty"].firstMatch.exists)
         select("pending")
         tap("skills.edit.notes-test", scroll: true)
         replaceEditor("skills", text: markdown(version: "ReviewedVersion"))
         saveSkillEditor()
-        XCTAssertTrue(app.staticTexts["skills.item.notes-test"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["skills.item.notes-test"].firstMatch.exists)
         let enabled = app.switches["skills.enabled.notes-test"].firstMatch
         reveal(enabled)
         setSwitch(enabled, value: "0")
-        XCTAssertEqual(app.staticTexts["skills.state.notes-test"].firstMatch.label, "匯入的 · 已停用")
+        XCTAssertTrue(app.buttons["skills.item.notes-test"].firstMatch.label.contains("已停用"))
         setSwitch(enabled, value: "1")
-        XCTAssertTrue(app.buttons["skills.share.notes-test"].firstMatch.exists)
+        tap("skills.item.notes-test", scroll: true)
+        let share = app.buttons["skills.action.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        share.swipeDown()
+        XCTAssertTrue(share.waitForNonExistence(timeout: 5))
         launch(reset: false)
         openMemory()
         select("skills")
@@ -264,13 +262,14 @@ final class MemoryUITests: XCTestCase {
         importSkill(version: "VersionOne")
         tap("skills.approve.notes-test", scroll: true)
         importSkill(version: "RejectedVersion")
-        XCTAssertTrue(app.staticTexts["skills.update.notes-test"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["skills.draft.notes-test"].firstMatch.exists)
         tap("skills.reject.notes-test", scroll: true)
         XCTAssertTrue(app.staticTexts["memory.pending.empty"].firstMatch.waitForExistence(timeout: 5))
         importSkill(version: "VersionTwo")
         tap("skills.approve.notes-test", scroll: true)
         select("skills")
-        tap("skills.rollback.notes-test", scroll: true)
+        tap("skills.item.notes-test", scroll: true)
+        tap("skills.action.restore")
         assertSkillText(contains: "VersionOne")
         launch(reset: false)
         openMemory()
@@ -278,33 +277,20 @@ final class MemoryUITests: XCTestCase {
         assertSkillText(contains: "VersionOne")
     }
 
-    func testInstalledSkillDeletionRequiresConfirmationAndPersists() {
+    func testInstalledSkillDeletionPersists() {
         launch()
         openMemory()
         importSkill(version: "DeleteReview")
         tap("skills.approve.notes-test", scroll: true)
         select("skills")
-        let skill = app.staticTexts["skills.item.notes-test"].firstMatch
+        let skill = app.buttons["skills.item.notes-test"].firstMatch
         XCTAssertTrue(skill.waitForExistence(timeout: 5))
-
-        tap("skills.delete.notes-test", scroll: true)
-        let alert = app.alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        XCTAssertTrue(alert.staticTexts["刪除技能？"].exists)
-        XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "notes-test")).firstMatch.exists)
-        XCTAssertFalse(app.staticTexts["skills.empty"].exists)
-        tap("skills.delete.cancel")
-        XCTAssertFalse(alert.exists)
-        XCTAssertTrue(skill.exists, "Cancelling must leave the approved skill installed")
-
         launch(reset: false)
         openMemory()
         select("skills")
-        XCTAssertTrue(app.staticTexts["skills.item.notes-test"].firstMatch.waitForExistence(timeout: 5),
-                      "Cancellation must survive a vault reload")
-        tap("skills.delete.notes-test", scroll: true)
-        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
-        tap("skills.delete.confirm")
+        XCTAssertTrue(skill.waitForExistence(timeout: 5), "The approved skill survives a vault reload")
+        tap("skills.item.notes-test", scroll: true)
+        tap("skills.action.delete")
         XCTAssertTrue(app.staticTexts["skills.empty"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.switches["skills.enabled.notes-test"].firstMatch.exists)
         launch(reset: false)
@@ -315,19 +301,8 @@ final class MemoryUITests: XCTestCase {
     }
 
     func testTwoStepClearCancellationAndModelSettingsIsolation() {
-        launch()
-        navigateMikaSection("settings", in: app)
-        openModelSettings(in: app)
-        enter("https://model.example.invalid/v1\n", into: app.textFields["settings.baseURL"].firstMatch)
-        reveal(app.textFields["settings.model"].firstMatch)
-        enter("fixture-model\n", into: app.textFields["settings.model"].firstMatch)
-        reveal(app.secureTextFields["settings.apiKey"].firstMatch)
-        enter("fixture-only-not-a-real-key\n", into: app.secureTextFields["settings.apiKey"].firstMatch)
-        tap("setup.test", scroll: true)
-        agreeToModelConsent(in: app)
-        // Android: a save whose test passed says nothing; the form folds (Q7).
-        XCTAssertTrue(app.buttons["setup.test"].firstMatch.waitForNonExistence(timeout: 5))
-        returnFromModelSettings(in: app)
+        launch(configureModel: true)
+        assertChatModelConfigured(true, in: app)
         openMemory()
         addMemory("Keep until both confirmations")
         XCTAssertTrue(memory("Keep until both confirmations").waitForExistence(timeout: 5),
@@ -343,7 +318,7 @@ final class MemoryUITests: XCTestCase {
         select("memories")
         XCTAssertTrue(memory("Keep until both confirmations").exists)
         select("pending")
-        XCTAssertTrue(app.staticTexts["skills.draft.notes-test"].firstMatch.exists)
+        XCTAssertTrue(app.buttons["skills.draft.notes-test"].firstMatch.exists)
         tap("memory.clear", scroll: true)
         tap("memory.clear.continue")
         tap("memory.clear.confirm")
@@ -362,11 +337,12 @@ final class MemoryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["memory.empty"].firstMatch.exists)
     }
 
-    private func launch(reset: Bool = true) {
+    private func launch(reset: Bool = true, configureModel: Bool = false) {
         app.terminate()
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding"]
         if reset { app.launchArguments.append("-UITestResetStorage") }
+        if configureModel { app.launchArguments.append("-UITestTranscriptFixture") }
         app.launch()
         enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)
@@ -386,7 +362,7 @@ final class MemoryUITests: XCTestCase {
     private func addMemory(_ text: String, procedure: Bool = false, keywords: String? = nil) {
         tap("memory.add", scroll: true)
         if procedure {
-            let kind = app.segmentedControls.buttons["做法"].firstMatch
+            let kind = app.buttons["memory.kind.procedure"].firstMatch
             waitUntilHittable(kind)
             kind.tap()
         }
@@ -439,14 +415,15 @@ final class MemoryUITests: XCTestCase {
         tap("skills.import", scroll: true)
         enter(markdown(version: version), into: app.descendants(matching: .any)["skills.editor.markdown"].firstMatch)
         saveSkillEditor()
+        select("pending")
     }
 
     private func assertSkillText(contains value: String) {
-        tap("skills.fullText.notes-test", scroll: true)
-        let document = app.staticTexts["skills.document"].firstMatch
+        tap("skills.item.notes-test", scroll: true)
+        tap("skills.action.fullText")
+        let document = app.staticTexts["skills.document.notes-test"].firstMatch
         XCTAssertTrue(document.waitForExistence(timeout: 5))
         XCTAssertTrue(document.label.contains(value))
-        tap("skills.document.close")
     }
 
     private func markdown(version: String) -> String {
@@ -470,6 +447,13 @@ final class MemoryUITests: XCTestCase {
 
     private func memory(_ content: String) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "memory.item.", content)).firstMatch
+    }
+
+    private func memoryAction(_ action: String) {
+        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "memory.row.")).firstMatch
+        reveal(row)
+        row.tap()
+        tap("memory.action." + action)
     }
 
     /// The woowtechbot dialogs have no 清空 (q7): the caret goes to the end of the text, which is then deleted.
@@ -546,7 +530,7 @@ final class MemoryUITests: XCTestCase {
         // 267 passed import, but the shared full swipe skipped rollback too.
         // Speed does not bound distance: measure the gap, drag only inside the
         // uncovered List viewport, and hold before releasing to avoid inertia.
-        let list = app.collectionViews.firstMatch
+        let list = app.scrollViews.firstMatch
         waitUntilHittable(list)
         var previousTargetWasPresent = false
         var searchUp = true
