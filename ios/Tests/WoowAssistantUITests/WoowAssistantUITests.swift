@@ -1129,8 +1129,16 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertTrue(nameField.waitForExistence(timeout: 5))
         enter(name, into: nameField, submit: false)
         if checkKeyboardDone { assertKeyboardDoneDismisses("mcp.dialog.done", in: app) }
+        _ = dismissSystemPasswordSavePrompt()
         let endpointField = mcpDialogField("mcp.dialog.url", in: app)
         enter(endpoint, into: endpointField, submit: false)
+        // iOS may offer to save the earlier fixture token when its secure
+        // field loses focus. Resume the interrupted entry only in that case.
+        if dismissSystemPasswordSavePrompt(), (endpointField.value as? String) != endpoint {
+            endpointField.tap()
+            let current = endpointField.value as? String ?? ""
+            endpointField.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count) + endpoint)
+        }
         let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", endpoint), object: endpointField)
         XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 10), .completed, "The address field keeps every typed character")
         if let token {
@@ -1140,6 +1148,15 @@ final class WoowAssistantUITests: XCTestCase {
         let save = app.buttons["mcp.dialog.save"]
         waitUntilHittable(save)
         save.tap()
+    }
+
+    @discardableResult
+    private func dismissSystemPasswordSavePrompt() -> Bool {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let later = springboard.buttons.matching(NSPredicate(format: "label IN %@", ["稍後再說", "Not Now"])).firstMatch
+        guard later.waitForExistence(timeout: 2) else { return false }
+        later.tap()
+        return true
     }
 
     private func assertMCPFeedback(contains text: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
