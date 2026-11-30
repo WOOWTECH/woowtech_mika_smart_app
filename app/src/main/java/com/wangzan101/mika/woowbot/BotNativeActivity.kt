@@ -46,12 +46,13 @@ class BotNativeActivity : ComponentActivity() {
     @Composable private fun Screen() {
         val scope = rememberCoroutineScope()
         val store = remember { BotNativeStore(this) }
-        var entries by remember { mutableStateOf(runCatching { store.all() }.getOrDefault(emptyList())) }
+        val initial = remember { runCatching { store.all() } }
+        var entries by remember { mutableStateOf(initial.getOrDefault(emptyList())) }
         var selected by remember { mutableStateOf<BotNativeConnection?>(null) }
         var invite by remember { mutableStateOf<BotPairingInvite?>(null) }
         var address by remember { mutableStateOf("") }
         var code by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf<Int?>(null) }
+        var error by remember { mutableStateOf<Int?>(if (initial.isFailure) R.string.bot_services_storage_error else null) }
         var busy by remember { mutableStateOf(false) }
         var scanning by remember { mutableStateOf(false) }
         val c = MikaTheme.colors
@@ -62,7 +63,7 @@ class BotNativeActivity : ComponentActivity() {
                 entries.forEach { entry ->
                     Text(entry.origin, Modifier.fillMaxWidth().clickable { selected = entry }.padding(12.dp), color = c.ink)
                 }
-                BotUiPillButton(stringResource(R.string.bot_services_scan_qr), enabled = !busy && !scanning, onClick = {
+                BotUiPillButton(stringResource(R.string.bot_services_scan_qr), enabled = initial.isSuccess && !busy && !scanning, onClick = {
                     scanning = true
                     runCatching { BotQrScanner.create().scan(this@BotNativeActivity, { raw ->
                         scanning = false
@@ -76,7 +77,7 @@ class BotNativeActivity : ComponentActivity() {
                 Text(stringResource(R.string.bot_native_manual), color = c.ink)
                 BotUiTextField(stringResource(R.string.bot_services_address), address, { address = it.take(BotOrigin.MAX_URL) })
                 BotUiTextField(stringResource(R.string.bot_native_code), code, { code = it.take(256) })
-                BotUiPillButton(stringResource(R.string.bot_native_continue), enabled = !busy, onClick = {
+                BotUiPillButton(stringResource(R.string.bot_native_continue), enabled = initial.isSuccess && !busy, onClick = {
                     invite = runCatching { BotPairingInvite.manual(address, code) }.getOrNull()
                     error = if (invite == null) R.string.bot_native_invalid else null
                 })
