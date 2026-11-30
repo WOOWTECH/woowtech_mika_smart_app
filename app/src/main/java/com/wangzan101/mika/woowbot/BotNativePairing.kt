@@ -71,7 +71,7 @@ internal class BotPairingFailure(val kind: Kind) : Exception() {
 internal class BotPairingAttempt(
     private val invite: BotPairingInvite,
     private val client: OkHttpClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-        .retryOnConnectionFailure(false).build(),
+        .retryOnConnectionFailure(false).addNetworkInterceptor(PairingExchangeAudit.interceptor()).build(),
 ) {
     private val started = AtomicBoolean(false)
 

@@ -81,7 +81,7 @@ class WoowtechManifestTest {
         }.filter { it.getAttributeNS(androidNs, "name").startsWith(".woowbot.") }
             .associate { it.getAttributeNS(androidNs, "name") to it.getAttributeNS(androidNs, "exported") }
         val woowtech = declared("woowtech/AndroidManifest.xml")
-        assertEquals(setOf(".woowbot.BotServicesActivity", ".woowbot.BotServiceActivity", ".woowbot.push.BotPushSettingsActivity",
+        assertEquals(setOf(".woowbot.BotServicesActivity", ".woowbot.BotServiceActivity", ".woowbot.BotNativeActivity", ".woowbot.push.BotPushSettingsActivity",
             ".woowbot.push.BotPushRefreshJob", ".woowbot.push.BotFirebaseMessagingService"), woowtech.keys)
         assertTrue(woowtech.toString(), woowtech.values.all { it == "false" })
         assertEquals(woowtech, declared("apporoplay/AndroidManifest.xml"))
