@@ -101,7 +101,7 @@ final class ProviderSpeechUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
                                "-UITestMode", "-UITestNamespace", UUID().uuidString,
-                               "-UITestResetStorage", "-UITestProviderSpeech", "-WoowSkipOnboarding"]
+                               "-UITestResetStorage", "-UITestProviderSpeech", "-UITestEnableProviderSpeech", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
         XCTAssertTrue(app.buttons["chat.menu"].waitForExistence(timeout: 15))

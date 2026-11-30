@@ -93,7 +93,8 @@ final class BrowserPageAskUITests: XCTestCase {
     private func launch() {
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
-                               "-UITestNamespace", namespace, "-UITestResetStorage", "-UITestChatWeb", "-WoowSkipOnboarding"]
+                               "-UITestNamespace", namespace, "-UITestResetStorage", "-UITestChatWeb",
+                               "-UITestEnableAskThisPage", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
     }
