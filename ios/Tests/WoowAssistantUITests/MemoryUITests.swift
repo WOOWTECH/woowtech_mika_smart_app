@@ -418,6 +418,11 @@ final class MemoryUITests: XCTestCase {
         tap("skills.import", scroll: true)
         enter(markdown(version: version), into: app.descendants(matching: .any)["skills.editor.markdown"].firstMatch)
         saveSkillEditor()
+        let notice = app.staticTexts["memory.notice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertTrue(notice.label.contains("已匯入"))
+        tap("memory.notice.done")
+        waitForAbsence(notice)
         select("pending")
     }
 
