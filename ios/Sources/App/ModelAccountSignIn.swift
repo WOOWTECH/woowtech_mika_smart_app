@@ -18,6 +18,38 @@ struct ModelAccountBrowserPage: Identifiable, Equatable {
     let url: URL
 }
 
+/// The sign-ins 用帳號登入 offers (Android SignInKind and SignInTarget). ChatGPT and xAI sign in
+/// to an account (ModelAccountKind); OpenRouter's sign-in hands over an API key of the person's
+/// own, saved to an ordinary provider marked as signed in (ModelKeySource.openRouter).
+enum ModelSignInTarget: String, CaseIterable {
+    case chatGPT, xai, openRouter
+
+    init(_ kind: ModelAccountKind) {
+        switch kind {
+        case .chatGPT: self = .chatGPT
+        case .xai: self = .xai
+        }
+    }
+
+    /// The sign-in behind a provider; nil for one with a typed key.
+    init?(provider: ModelProvider) {
+        if let kind = provider.kind.account { self.init(kind) }
+        else if provider.signIn == .openRouter { self = .openRouter }
+        else { return nil }
+    }
+
+    var account: ModelAccountKind? {
+        switch self {
+        case .chatGPT: return .chatGPT
+        case .xai: return .xai
+        case .openRouter: return nil
+        }
+    }
+
+    /// The row's brand name, the same in every language (Android SignInKind.label).
+    var label: String { account?.providerName ?? "OpenRouter" }
+}
+
 /// 用帳號登入 · 不用填 Key, as on the Android direct-download edition
 /// (ModelSetupViewModel.signInWithChatGpt, signInWithAccount and
 /// ChatGptSignIns): one sign-in at a time, started only from the explanation
@@ -27,10 +59,13 @@ struct ModelAccountBrowserPage: Identifiable, Equatable {
 /// ASWebAuthenticationSession; the App stays in front, and the listener opens
 /// again if iOS took it away while the App was in the background. xAI: a
 /// device code, xAI's page in an in-app browser (SFSafariViewController) so
-/// the App keeps polling, and the code with copy and reopen.
+/// the App keeps polling, and the code with copy and reopen. OpenRouter: its
+/// authorize page the way ChatGPT's is shown, coming back to the same listener
+/// as `localhost`, and the code exchanged for a key.
 ///
-/// Sessions go only into the provider's Keychain item (ModelSettingsRepository);
-/// no token, code or address is ever logged or shown.
+/// Sessions and keys go only into the provider's Keychain item
+/// (ModelSettingsRepository); no token, key, code or address is ever logged or
+/// shown.
 @MainActor
 final class ModelAccountSignIn: ObservableObject {
     static let shared = ModelAccountSignIn()
@@ -45,15 +80,15 @@ final class ModelAccountSignIn: ObservableObject {
     /// A sign-in that just finished; the model page opens the provider.
     struct Finished: Identifiable, Equatable {
         let id = UUID()
-        let kind: ModelAccountKind
+        let kind: ModelSignInTarget
         let providerID: UUID
     }
 
     enum Listing: Equatable { case running, failed }
 
-    @Published private(set) var running: ModelAccountKind?
+    @Published private(set) var running: ModelSignInTarget?
     @Published private(set) var deviceCode: DeviceCode?
-    @Published private(set) var failures: [ModelAccountKind: AppText] = [:]
+    @Published private(set) var failures: [ModelSignInTarget: AppText] = [:]
     @Published var finished: Finished?
     @Published private(set) var statuses: [UUID: ModelAccountStatus] = [:]
     @Published private(set) var listing: [UUID: Listing] = [:]
@@ -87,18 +122,23 @@ final class ModelAccountSignIn: ObservableObject {
 
     // MARK: State for the screens
 
-    /// Each account provider's status, read again from its Keychain item.
+    /// Each signed-in provider's status, read again from its Keychain item: an
+    /// account's sign-in, or whether OpenRouter's key is still on this device
+    /// (Android: it has a key).
     func reload(_ session: ChatSession) {
         let repository = session.voiceModelRepository
         var next: [UUID: ModelAccountStatus] = [:]
         for provider in session.providerDocument.providers {
-            switch provider.kind.account {
+            switch ModelSignInTarget(provider: provider) {
             case .chatGPT?:
                 let saved = try? repository.accountSession(ChatGPTSession.self, providerID: provider.id)
                 next[provider.id] = ModelAccountStatus(signedIn: saved?.signedIn == true, label: saved?.email ?? "")
             case .xai?:
                 let saved = try? repository.accountSession(XAISession.self, providerID: provider.id)
                 next[provider.id] = ModelAccountStatus(signedIn: saved?.signedIn == true, label: saved?.label ?? "")
+            case .openRouter?:
+                // A Keychain that cannot list its items says nothing about the sign-in.
+                next[provider.id] = ModelAccountStatus(signedIn: session.keyedProviders.map { $0.contains(provider.id) } ?? true, label: "")
             case nil:
                 continue
             }
@@ -109,18 +149,20 @@ final class ModelAccountSignIn: ObservableObject {
     func status(_ providerID: UUID) -> ModelAccountStatus? { statuses[providerID] }
 
     /// The provider of this kind signed in on this device, if there is one.
-    func signedInProvider(_ kind: ModelAccountKind, in document: ModelProvidersDocument) -> UUID? {
-        guard let provider = document.accountProvider(kind), statuses[provider.id]?.signedIn == true else { return nil }
+    func signedInProvider(_ kind: ModelSignInTarget, in document: ModelProvidersDocument) -> UUID? {
+        let provider: ModelProvider?
+        if let account = kind.account { provider = document.accountProvider(account) } else { provider = document.openRouterAccount }
+        guard let provider, statuses[provider.id]?.signedIn == true else { return nil }
         return provider.id
     }
 
-    func clearFailure(_ kind: ModelAccountKind) { failures[kind] = nil }
+    func clearFailure(_ kind: ModelSignInTarget) { failures[kind] = nil }
 
     // MARK: Signing in
 
     /// Starts a sign-in after the person continued on the explanation sheet.
     /// Only one runs at a time (Android signin_busy).
-    func start(_ kind: ModelAccountKind, session: ChatSession, localizer: AppLocalizer) {
+    func start(_ kind: ModelSignInTarget, session: ChatSession, localizer: AppLocalizer) {
         guard running == nil else { return }
         failures[kind] = nil
         revokeUnconfirmed = false
@@ -135,9 +177,11 @@ final class ModelAccountSignIn: ObservableObject {
                 switch kind {
                 case .chatGPT: result = try await self.signInWithChatGPT(session: session, localizer: localizer)
                 case .xai: result = try await self.signInWithXAI(session: session)
+                case .openRouter: result = try await self.signInWithOpenRouter(session: session, localizer: localizer)
                 }
                 session.reloadProviders()
                 self.reload(session)
+                if kind == .openRouter { Self.restoreMainKey(providerID: result.providerID, session: session) }
                 guard self.attempt == attempt else { return }
                 self.end()
                 self.listing[result.providerID] = result.listFailed ? .failed : nil
@@ -229,6 +273,43 @@ final class ModelAccountSignIn: ObservableObject {
         return (provider.id, models == nil)
     }
 
+    /// Android connectOpenRouter: OpenRouter's authorize page as ChatGPT's is
+    /// shown, the key the code buys, its models and the one provider signed in
+    /// this way. A list that could not be read keeps the models from before.
+    private func signInWithOpenRouter(session: ChatSession, localizer: AppLocalizer) async throws -> (providerID: UUID, listFailed: Bool) {
+        let repository = session.voiceModelRepository
+        #if DEBUG
+        if let fixture {
+            guard try await fixture.decision() else { throw OpenRouterSignInError(.denied, code: "access_denied") }
+            let models = ModelAccountSignInFixture.openRouterModels
+            return (try repository.connectOpenRouter(key: ModelAccountSignInFixture.openRouterKey, models: models).id, false)
+        }
+        #endif
+        let server = try await LoopbackCallbackServer.open()
+        self.server = server
+        defer {
+            server.close()
+            self.server = nil
+        }
+        let pages = ModelAccountCallbackPage(localizer: localizer)
+        let key = try await OpenRouterSignIn.signIn(
+            auth: OpenRouterAuthClient(), server: server,
+            openBrowser: { [weak self] url in await self?.presentAuthPage(url) },
+            page: { error in pages.html(error) })
+        closePages()
+        let models = try? await AccountModelList.fetch(base: OpenRouterSignIn.apiBase, accessToken: key)
+        let provider = try repository.connectOpenRouter(key: key, models: models)
+        return (provider.id, models == nil)
+    }
+
+    /// The chat stops counting a main model whose key it could not read: one
+    /// on OpenRouter's signed-in provider after signing out. With the key back,
+    /// it reads the main model again (the same model: nothing else changes).
+    private static func restoreMainKey(providerID: UUID, session: ChatSession) {
+        guard let main = session.providerDocument.roles.main, main.providerID == providerID, !session.hasStoredKey else { return }
+        session.chooseMainModel(providerID: providerID, model: main.model, typed: false, verified: false, consented: false)
+    }
+
     private func show(_ challenge: XAIDeviceChallenge, openPage: Bool) {
         let url = URL(string: challenge.openURL)
         deviceCode = DeviceCode(userCode: challenge.userCode, openURL: url,
@@ -257,14 +338,17 @@ final class ModelAccountSignIn: ObservableObject {
     /// How long the system takes to close OpenAI's page or the in-app browser.
     private static let pageCloseNanoseconds: UInt64 = 700_000_000
 
-    /// No page ever redirects here; OpenAI sends the browser back to the loopback listener.
+    /// No page ever redirects here; OpenAI and OpenRouter send the browser back to the loopback listener.
     static let unusedCallbackScheme = "io.woowtech.assistant.signin"
+
+    /// The sign-ins whose page is shown in ASWebAuthenticationSession, over the loopback listener.
+    private var usesAuthPage: Bool { running == .chatGPT || running == .openRouter }
 
     private func authPageClosed(_ error: Error?) {
         guard authSession != nil else { return }
         authSession = nil
-        // Closing OpenAI's page before signing in cancels the sign-in.
-        if running == .chatGPT, (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { cancel() }
+        // Closing OpenAI's or OpenRouter's page before signing in cancels the sign-in.
+        if usesAuthPage, (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { cancel() }
     }
 
     private func closePages() {
@@ -278,7 +362,7 @@ final class ModelAccountSignIn: ObservableObject {
     /// iOS may take a suspended App's listening socket away; the authorize
     /// request named this port, so listen on it again.
     private func listenAgainIfNeeded() {
-        guard running == .chatGPT, let server, !server.isListening else { return }
+        guard usesAuthPage, let server, !server.isListening else { return }
         Task { try? await server.reopen() }
     }
 
@@ -286,9 +370,10 @@ final class ModelAccountSignIn: ObservableObject {
 
     /// Clears the sign-in on this device only; the provider, its models and
     /// the roles that use it stay. ChatGPT's refresh token is also revoked;
-    /// xAI's grant is disconnected in the xAI account settings.
+    /// xAI's grant is disconnected in the xAI account settings, and
+    /// OpenRouter's key deleted on its Keys page.
     func signOut(providerID: UUID, session: ChatSession) {
-        guard let provider = session.providerDocument.provider(id: providerID), let kind = provider.kind.account else { return }
+        guard let provider = session.providerDocument.provider(id: providerID), let kind = ModelSignInTarget(provider: provider) else { return }
         let repository = session.voiceModelRepository
         revokeUnconfirmed = false
         listing[providerID] = nil
@@ -307,6 +392,10 @@ final class ModelAccountSignIn: ObservableObject {
             }
         case .xai:
             _ = try? repository.signOutAccount(XAISession.self, providerID: providerID)
+            reload(session)
+        case .openRouter:
+            try? repository.signOutOpenRouter(providerID: providerID)
+            session.reloadProviders()
             reload(session)
         }
     }
@@ -392,12 +481,12 @@ final class ModelAccountSignIn: ObservableObject {
     }
 
     /// Android ensureListed: a provider whose models were never listed is
-    /// listed once when a picker or the models page opens. An account signed
+    /// listed once when a picker or the models page opens. A sign-in signed
     /// out on this device waits for its sign-in.
     func ensureListed(session: ChatSession) {
         for provider in session.providerDocument.providers
         where (provider.models == nil || Self.listedWithoutInputs(provider)) && listing[provider.id] == nil {
-            if provider.kind.account != nil, status(provider.id)?.signedIn != true { continue }
+            if provider.usesSignIn, status(provider.id)?.signedIn != true { continue }
             refreshModels(providerID: provider.id, session: session)
         }
     }
@@ -421,7 +510,7 @@ final class ModelAccountSignIn: ObservableObject {
 
     /// Android ModelsCopy.chatGptFailure and accountFailure; only a server's
     /// error code (never a secret) is named.
-    nonisolated static func failureText(_ kind: ModelAccountKind, _ error: Error) -> AppText {
+    nonisolated static func failureText(_ kind: ModelSignInTarget, _ error: Error) -> AppText {
         switch kind {
         case .chatGPT:
             guard let error = error as? ChatGPTSignInError else { return .chatgptFailNetwork }
@@ -449,6 +538,15 @@ final class ModelAccountSignIn: ObservableObject {
             case .network: return .accountFailNetwork
             case .badIssuer: return .accountFailIssuer
             }
+        case .openRouter:
+            guard let error = error as? OpenRouterSignInError else { return .accountFailNetwork }
+            switch error.reason {
+            case .denied: return .accountFailDenied
+            case .expired: return .accountFailExpired
+            case .timedOut: return .accountFailTimedOut
+            case .rejected: return .accountFailRejected(code: shownCode(error.code))
+            case .network: return .accountFailNetwork
+            }
         }
     }
 
@@ -467,6 +565,11 @@ struct ModelAccountCallbackPage: @unchecked Sendable {
 
     func html(_ error: ChatGPTSignInError?) -> String {
         html(message: error.map { localizer.text(ModelAccountSignIn.failureText(.chatGPT, $0)) } ?? localizer.text(.chatgptPageDone))
+    }
+
+    /// OpenRouter's page: nil is signed in.
+    func html(_ error: OpenRouterSignInError?) -> String {
+        html(failure: error.map { ModelAccountSignIn.failureText(.openRouter, $0) })
     }
 
     /// Another sign-in's page (an MCP server's): nil is signed in.
@@ -513,8 +616,9 @@ struct ModelAccountSafariView: UIViewControllerRepresentable {
 #if DEBUG
 /// DEBUG-only UI-test fixture: -UITestAccountSignIn with -UITestMode. The
 /// sign-ins open no page and reach no server; a test approves or refuses them
-/// with the fixture buttons on the sign-in sheet. Its sessions hold dummy
-/// strings, never a real token, and go into the test's own Keychain service.
+/// with the fixture buttons on the sign-in sheet. Its sessions and key hold
+/// dummy strings, never a real token or key, and go into the test's own
+/// Keychain service.
 @MainActor
 final class ModelAccountSignInFixture: ObservableObject {
     static let flag = "-UITestAccountSignIn"
@@ -544,6 +648,10 @@ final class ModelAccountSignInFixture: ObservableObject {
 
     static let chatGPTModels = [ListedModel(id: "gpt-fixture", vision: true), ListedModel(id: "gpt-fixture-mini", vision: false)]
     static let xaiModels = [ListedModel(id: "grok-fixture", vision: false)]
+    /// What the fake OpenRouter account hands over: a dummy key and two listed models.
+    static let openRouterKey = "fixture-openrouter-key-not-a-key"
+    static let openRouterModels = [ListedModel(id: "fixture/router-model", contextTokens: 128_000, vision: true, tools: true),
+                                   ListedModel(id: "fixture/router-mini", vision: false, tools: true)]
     static let xaiChallenge = XAIDeviceChallenge(userCode: "WOOW-FIX1", verificationURI: XAISignIn.fallbackVerify,
                                                  verificationURIComplete: nil, expiresIn: 900, interval: 5)
 

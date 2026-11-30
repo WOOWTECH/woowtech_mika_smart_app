@@ -1298,3 +1298,13 @@
 "chat.turn.minutesSeconds" = "%1$lld min %2$lld s";
 "chat.conversationTokens" = "This chat: %1$@";
 "chat.conversationTokensPartial" = "This chat: at least %1$@";
+"signin.row.openrouter" = "One account for hundreds of models, paid from your own balance";
+"signin.openrouter.title" = "Sign in with OpenRouter";
+"signin.openrouter.body" = "Opens OpenRouter’s authorization page. Once you approve, OpenRouter gives woowtech agent a key of your own; usage comes out of your OpenRouter balance, and hundreds of models are ready at once.";
+"signin.openrouter.note" = "This is OpenRouter’s official sign-in for third-party apps. The key is stored encrypted on this device; if you no longer want it, delete it on OpenRouter’s Keys page.";
+"signin.openrouter.authorize" = "Authorize on OpenRouter";
+"signin.openrouter.waiting" = "Approve in the browser, then come back to woowtech agent.";
+"signin.openrouter.manage" = "Open OpenRouter’s Keys page";
+"signin.openrouter.signedInNote" = "Usage comes out of your OpenRouter balance. The key is stored encrypted on this device; to stop using it, delete the key named “woowtech agent” on OpenRouter’s Keys page.";
+"signin.openrouter.signedOutNote" = "The key was deleted from this device. It still exists on OpenRouter; delete it on the Keys page. Model choices are kept.";
+"signin.openrouter.name" = "%1$@ (signed in)";

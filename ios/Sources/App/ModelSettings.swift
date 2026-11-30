@@ -943,6 +943,51 @@ extension ModelSettingsRepository {
     }
 }
 
+// MARK: - OpenRouter sign-in (Android ProviderStore.connectOpenRouter and signOutOpenRouter)
+
+extension ModelSettingsRepository {
+    /// The key an OpenRouter sign-in bought, saved with the models just listed
+    /// (nil keeps the previous list) to the one provider signed in this way; an
+    /// OpenRouter provider with a typed key stays as it is beside it. A new
+    /// provider's key goes in before the document; signing in again writes the
+    /// key in place, under the account it always had, so a main model on it
+    /// keeps its record. Chooses no main model.
+    func connectOpenRouter(key: String, models: [ListedModel]?) throws -> ModelProvider {
+        let key = try Self.checkedKey(key)
+        guard !key.isEmpty else { throw ModelSettingsError.missingKey }
+        return try Self.withSpeechDispatchLock {
+            guard providers != nil else { throw ModelSettingsError.missingModel }
+            let document = try documentLocked() ?? ModelProvidersDocument()
+            let connection: ModelAccountConnection
+            do { connection = try document.connectingOpenRouter(models: models) }
+            catch let error as ModelProvidersError { throw Self.settingsError(error) }
+            let data = try connection.document.encoded()
+            if connection.isNew {
+                try credentials.insert(key, account: connection.account.uuidString)
+                try publish(data, insertedAccount: connection.account)
+            } else {
+                try credentials.replace(key, account: connection.account.uuidString)
+                try publish(data, insertedAccount: nil)
+            }
+            return connection.provider
+        }
+    }
+
+    /// Signing out deletes the key on this device only; the one on OpenRouter
+    /// is deleted on its Keys page. The provider keeps its models, its roles and
+    /// its Keychain account, so it never becomes a provider without a key: its
+    /// calls find the key missing until it is signed in again.
+    func signOutOpenRouter(providerID: UUID) throws {
+        try Self.withSpeechDispatchLock {
+            guard let provider = try documentLocked()?.provider(id: providerID), provider.signIn == .openRouter,
+                  let account = provider.credentialAccount else { return }
+            // As remove(): work staged with the key notices before the item goes.
+            defaults.set(UUID().uuidString, forKey: Self.revisionKey)
+            try credentials.remove(account: account.uuidString)
+        }
+    }
+}
+
 /// The token gates of one repository's signed-in providers, made on first use.
 final class ModelAccountGateRegistry: @unchecked Sendable {
     private let lock = NSLock()

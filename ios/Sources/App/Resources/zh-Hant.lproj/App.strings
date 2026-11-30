@@ -1298,3 +1298,13 @@
 "chat.turn.minutesSeconds" = "%1$lld 分 %2$lld 秒";
 "chat.conversationTokens" = "本對話共 %1$@";
 "chat.conversationTokensPartial" = "本對話至少 %1$@";
+"signin.row.openrouter" = "一個帳號接幾百個模型，用你自己的餘額";
+"signin.openrouter.title" = "用 OpenRouter 帳號登入";
+"signin.openrouter.body" = "會打開 OpenRouter 的授權頁。你同意後，OpenRouter 給渥屋助理一把屬於你的 Key，用量從你的 OpenRouter 餘額裡扣，一次就能用上幾百個模型。";
+"signin.openrouter.note" = "這是 OpenRouter 官方給第三方應用程式的登入方式。Key 加密存在這台裝置上；不想用了，可以在 OpenRouter 的 Keys 頁面刪掉它。";
+"signin.openrouter.authorize" = "去 OpenRouter 授權";
+"signin.openrouter.waiting" = "請在瀏覽器裡同意授權，再回到渥屋助理。";
+"signin.openrouter.manage" = "打開 OpenRouter 的 Keys 頁面";
+"signin.openrouter.signedInNote" = "用量從你的 OpenRouter 餘額裡扣。Key 加密存在這台裝置上；不想用了，可以在 OpenRouter 的 Keys 頁面刪掉名為「woowtech agent」的那把。";
+"signin.openrouter.signedOutNote" = "這台裝置上的 Key 已刪掉。OpenRouter 那邊的這把 Key 還在，可以在 Keys 頁面刪掉。選好的模型都還在。";
+"signin.openrouter.name" = "%1$@（帳號登入）";

@@ -294,10 +294,10 @@ extension MikaModelSettingsDetailView {
 
     // MARK: Account sign-ins
 
-    /// Android SignInSheetActions.useApiKey: the xAI preset in the key form.
-    func useXAIKey() {
+    /// Android SignInSheetActions.useApiKey: the sign-in's preset (xAI, OpenRouter) in the key form.
+    func useKey(_ preset: String) {
         signInSheet = nil
-        form = ModelProviderFormInput(preset: "xAI", key: form.key)
+        form = ModelProviderFormInput(preset: preset, key: form.key)
         formOpen = true
     }
 
