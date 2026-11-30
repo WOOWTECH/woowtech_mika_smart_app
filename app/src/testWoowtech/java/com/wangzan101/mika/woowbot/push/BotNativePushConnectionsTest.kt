@@ -43,12 +43,16 @@ class BotNativePushConnectionsTest {
         var environment = "environment-a"
         var sessionId = "paired-session"
         var online = true
+        var deleteFails = false
         var logoutOnline = true
         var logoutCalls = 0
+        var loggedOut = false
+        val cleanupCalls = mutableListOf<String>()
         val puts = mutableListOf<String>()
         val api = BotNativePushConnections(store, ledger::read, BotNativePushTransport { _, method, path, body, beforeSend ->
             beforeSend()
             if (!online) throw java.io.IOException("synthetic offline")
+            if (loggedOut) return@BotNativePushTransport BotPushHttpResponse(401, "{}")
             if (path == "/api/auth/session") BotPushHttpResponse(200, """{"kind":"session","via":"bearer","id":"$sessionId",
                 "environmentId":"$environment","scopes":["client"],"cookieOnly":false,"capabilities":{"woowtechAndroidPush":1},
                 "woowtechAndroidPush":{"nativeDevicePath":"${BotNativePushHttpApi.PATH}","nativeAuth":"bearer",
@@ -56,8 +60,17 @@ class BotNativePushConnectionsTest {
             else if (method == "PUT") {
                 puts.add(Json.parseToJsonElement(body!!).jsonObject["token"]!!.jsonPrimitive.content)
                 BotPushHttpResponse(200, """{"v":1,"serviceId":"$service","registrationId":"$registration","state":"registered","registered":true}""")
-            } else BotPushHttpResponse(200, """{"v":1,"serviceId":null,"registrationId":null,"state":"absent","registered":false}""")
-        }, logout = { logoutCalls++; if (!logoutOnline) throw java.io.IOException("offline") })
+            } else {
+                cleanupCalls.add("DELETE")
+                if (deleteFails) BotPushHttpResponse(503, """{"code":"relay_unavailable"}""")
+                else BotPushHttpResponse(200, """{"v":1,"serviceId":null,"registrationId":null,"state":"absent","registered":false}""")
+            }
+        }, logout = {
+            cleanupCalls.add("logout")
+            logoutCalls++
+            if (!logoutOnline) throw java.io.IOException("offline")
+            loggedOut = true // The server invalidates the Bearer token on success.
+        })
         val lifecycle = BotPushLifecycle(api.api, ledger)
     }
     @Test fun pairingPinsEnvironmentAndRotationKeepsOneIdentity() = runBlocking {
@@ -93,7 +106,7 @@ class BotNativePushConnectionsTest {
         assertTrue(f.api.cleanup(f.lifecycle))
         assertTrue(f.store.entries.isEmpty())
         assertTrue(f.ledger.entries.isEmpty())
-        assertEquals(2, f.logoutCalls)
+        assertEquals(1, f.logoutCalls)
     }
     @Test fun sessionMismatchCannotPinEnvironment() = runBlocking {
         val f = Fixture(); f.sessionId = "other-session"
@@ -102,16 +115,49 @@ class BotNativePushConnectionsTest {
         assertTrue(f.api.bindings().isEmpty())
         assertTrue(f.puts.isEmpty())
     }
-    @Test fun logoutDoesNotClaimAmbiguousDeviceRevocation() = runBlocking {
+    @Test fun failedDeleteRetainsBearerUntilRetryThenLogsOut() = runBlocking {
         val f = Fixture(); f.api.prepare(); val binding = f.api.bindings().single()
         val peer = BotPushBinding("other-service", "other-identity")
         assertTrue(f.lifecycle.reconcile(firstFcm, setOf(binding)))
         f.ledger.entries += peer
         f.store.entries = f.store.entries.map { it.copy(retired = true) }
-        f.online = false // DELETE is ambiguous; logout is independently acknowledged.
+        f.deleteFails = true
         assertFalse(f.api.cleanup(f.lifecycle))
-        assertEquals(1, f.logoutCalls)
+        assertEquals(listOf("DELETE"), f.cleanupCalls)
+        assertEquals(0, f.logoutCalls)
+        assertFalse(f.loggedOut)
         assertEquals(setOf(peer, binding), f.ledger.entries)
+        assertEquals(1, f.store.retired().size)
+        f.deleteFails = false
+        assertTrue(f.api.cleanup(f.lifecycle))
+        assertEquals(listOf("DELETE", "DELETE", "logout"), f.cleanupCalls)
+        assertTrue(f.loggedOut)
+        assertEquals(setOf(peer), f.ledger.entries)
+        assertTrue(f.store.retired().isEmpty())
+    }
+    @Test fun successfulDeleteIsNotRepeatedWhileLogoutRetries() = runBlocking {
+        val f = Fixture(); f.api.prepare(); val binding = f.api.bindings().single()
+        assertTrue(f.lifecycle.reconcile(firstFcm, setOf(binding)))
+        f.store.entries = f.store.entries.map { it.copy(retired = true) }
+        f.logoutOnline = false
+        assertFalse(f.api.cleanup(f.lifecycle))
+        assertEquals(listOf("DELETE", "logout"), f.cleanupCalls)
+        assertTrue(f.ledger.entries.isEmpty())
+        assertEquals(1, f.store.retired().size)
+        f.logoutOnline = true
+        assertTrue(f.api.cleanup(f.lifecycle))
+        assertEquals(listOf("DELETE", "logout", "logout"), f.cleanupCalls)
+        assertTrue(f.loggedOut)
+        assertTrue(f.store.retired().isEmpty())
+    }
+    @Test fun unknownRecordedIdentityNeverLogsOutOrDropsItsLedger() = runBlocking {
+        val f = Fixture(); f.api.prepare()
+        val unknown = BotPushBinding(service, "unexpected-identity")
+        f.ledger.entries = setOf(unknown)
+        f.store.entries = f.store.entries.map { it.copy(retired = true) }
+        assertFalse(f.api.cleanup(f.lifecycle))
+        assertTrue(f.cleanupCalls.isEmpty())
+        assertEquals(setOf(unknown), f.ledger.entries)
         assertEquals(1, f.store.retired().size)
     }
     @Test fun tapRequiresLiveOriginalSessionEnvironmentAndLedger() = runBlocking {

@@ -134,10 +134,15 @@ internal class BotNativePushConnections(
                 sessions[c.binding] = c
                 lifecycle.revokeBindings(setOf(c.binding))
             } else false
+            // Keep the original Bearer session usable until every recorded device DELETE is acknowledged.
+            if (!revoked) {
+                complete = false
+                continue
+            }
             val loggedOut = try { logout(entry); true }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { false }
-            if (loggedOut && revoked) {
+            if (loggedOut) {
                 withContext(Dispatchers.IO) { store.forgetRetired(entry.id) }
                 sessions.keys.removeAll(owned)
             } else complete = false
