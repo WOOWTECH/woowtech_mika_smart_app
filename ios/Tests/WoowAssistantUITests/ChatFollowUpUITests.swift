@@ -30,7 +30,8 @@ final class ChatFollowUpUITests: XCTestCase {
 
     func testWithdrawnWordsDoNotGoAndStopCancelsTheRest() {
         launch()
-        send("[fixture:wait-short]")
+        // Keep the reply running while UI automation opens the context menu and types twice.
+        send("[fixture:wait]")
         let draft = chatDraftControl(in: app)
         type("First idea", into: draft)
         tap("chat.send")
