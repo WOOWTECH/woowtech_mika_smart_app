@@ -2,6 +2,7 @@ package com.wangzan101.mika.ui
 
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,6 +24,12 @@ internal object BotUiType {
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     )
     val Title15 = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+    val Body14 = TextStyle(fontSize = 14.sp, lineHeight = 21.sp)
+    val Body13 = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+    val Medium13 = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+    val Small12 = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+    val Medium12 = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+    val Mono12 = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace)
 }
 
 /** Match the website's top-right to bottom-left bubble gradient. */

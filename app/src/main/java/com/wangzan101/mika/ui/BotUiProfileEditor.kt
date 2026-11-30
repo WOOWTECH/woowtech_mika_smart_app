@@ -96,6 +96,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.wangzan101.mika.R
 import com.wangzan101.mika.chat.BotUiProfile
 import com.wangzan101.mika.chat.ConversationStore
+import com.wangzan101.mika.woowtech.BrandChatFont
 import com.wangzan101.mika.ui.components.contentColumn
 import com.wangzan101.mika.ui.components.floatShadow
 import com.wangzan101.mika.ui.theme.MikaIcons
@@ -308,7 +309,7 @@ private fun SiteRenameField(name: String, label: String, onDone: (String?) -> Un
     BackHandler { finish(null) }
     BasicTextField(
         value, { value = it.copy(text = it.text.take(60)) }, singleLine = true,
-        textStyle = TextStyle(color = c.ink, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+        textStyle = TextStyle(color = c.ink, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = BrandChatFont.sans),
         cursorBrush = SolidColor(c.accent),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { finish(value.text) }),

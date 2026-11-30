@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.wangzan101.mika.core.agent.QuoteMessage
+import com.wangzan101.mika.core.userscreen.UserScreenMessage
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.core.record.ConversationTokens
 import com.wangzan101.mika.core.cap.web.AttachedPage
@@ -69,6 +70,7 @@ import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +78,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -157,6 +161,7 @@ import com.wangzan101.mika.ui.viewer.FileViewer
 import com.wangzan101.mika.ui.theme.MikaType
 import com.wangzan101.mika.voice.HoldToTalk
 import com.wangzan101.mika.voice.VoiceSource
+import com.wangzan101.mika.woowtech.BrandChatFont
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -165,6 +170,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalTime
+import java.time.ZoneId
 import com.wangzan101.mika.ui.components.Adaptive
 import com.wangzan101.mika.ui.components.windowWidth
 
@@ -252,6 +258,10 @@ fun ChatScreen(
         previousConversation = ui.conversationId
         if (changedConversation) followingTail = true
         if (!firstEntry && !changedConversation && !followingTail) return@LaunchedEffect
+        if (siteChatLookEnabled) {
+            withFrameNanos { }
+            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
+        }
         val count = listState.layoutInfo.totalItemsCount
         if (count > 0) {
             if (firstEntry || changedConversation || reduceMotion) listState.scrollToItem(count - 1)
@@ -283,6 +293,12 @@ fun ChatScreen(
     // 已结束各轮的运行小结:每轮结束那一行写这一轮的 token,顶栏闲着时写这个对话合起来的
     val endedRuns = ui.exchanges.filter { !it.status.isActive() }.mapNotNull { it.runId }
     val runMetrics = rememberRunMetrics(endedRuns)
+    if (siteChatLookEnabled) LaunchedEffect(runMetrics) {
+        if (runMetrics.isEmpty() || !followingTail) return@LaunchedEffect
+        withFrameNanos { }
+        val count = listState.layoutInfo.totalItemsCount
+        if (count > 0 && followingTail && !listState.isScrollInProgress) listState.scrollToItem(count - 1)
+    }
 
     val c = MikaTheme.colors
     val backdrop = rememberGlassBackdrop()
@@ -323,6 +339,15 @@ fun ChatScreen(
         (if (LocalBotUiPanel.current?.docked == true) Adaptive.PanelWidth else 0.dp)
     val side = Adaptive.side(chatWidth, if (siteChatLookEnabled) 20.dp else 16.dp)
     val siteIdentity = if (siteChatLookEnabled) rememberBotUiIdentity(vm, ui).value else null
+    val starts = if (siteChatLookEnabled) ui.exchanges.map { ex ->
+        ex.startedAt.takeIf { it > 0 } ?: ex.runId?.let { runMetrics[it]?.startedAtMs }?.takeIf { it > 0 }
+    } else emptyList()
+    val dayLines = remember(starts) { BotUiFormat.daySeparators(starts, ZoneId.systemDefault()) }
+    val retry: (() -> Unit)? = last?.takeIf { siteChatLookEnabled && input.isBlank() && canRetryBotUi(ui) }?.let { ex ->
+        { if (input.isBlank()) vm.retryBotUi(ui.conversationId, ex.goal, check); Unit }
+    }
+    val chatTextStyle = LocalTextStyle.current.let { if (siteChatLookEnabled) it.copy(fontFamily = BrandChatFont.sans) else it }
+    CompositionLocalProvider(LocalTextStyle provides chatTextStyle) {
     PageBackground {
         CompositionLocalProvider(LocalMessageMenu provides menuHost, LocalSiteChatProfile provides siteIdentity?.second) {
             LazyColumn(
@@ -330,18 +355,24 @@ fun ChatScreen(
                 state = listState,
                 contentPadding = with(density) {
                     PaddingValues(
-                        start = side, end = side, top = topHeight.toDp() + 4.dp, bottom = composerHeight.toDp() + 12.dp,
+                        start = side, end = side, top = topHeight.toDp() + (if (siteChatLookEnabled) 8.dp else 4.dp), bottom = composerHeight.toDp() + 12.dp,
                     )
                 },
+                verticalArrangement = if (siteChatLookEnabled) Arrangement.spacedBy(12.dp) else Arrangement.Top,
             ) {
                 if (ui.exchanges.isEmpty() && ui.blocked == null) {
                     item("empty") { EmptyState(ui.conversationId) { input = it } }
                 }
                 ui.exchanges.forEachIndexed { i, ex ->
                     val backgroundNote = i == ui.exchanges.lastIndex && ui.operatingPhone
-                    exchange(
+                    val tokens = ConversationTokens.turn(ex.runId?.let(runMetrics::get))
+                    if (siteChatLookEnabled) siteChatExchange(
                         i, ex, ui.conversationId, ui.takeoverStage, vm, reduceMotion, backgroundNote, openRun, loadSource, openSource, kept,
-                        tokens = ConversationTokens.turn(ex.runId?.let(runMetrics::get)),
+                        tokens, starts.getOrNull(i)?.takeIf { i in dayLines },
+                        ex.elapsedMs ?: ex.runId?.let { runMetrics[it]?.totalMs }?.takeIf { it > 0 }, retry.takeIf { i == ui.exchanges.lastIndex },
+                    ) else exchange(
+                        i, ex, ui.conversationId, ui.takeoverStage, vm, reduceMotion, backgroundNote, openRun, loadSource, openSource, kept,
+                        tokens = tokens,
                     )
                 }
                 if (phoneSetupNeeded && ui.exchanges.isNotEmpty()) item("phone-setup") { PhoneSetupLine(openPhoneSetup) }
@@ -434,6 +465,12 @@ fun ChatScreen(
             siteModels = if (siteChatLookEnabled) onBotModels else null,
         )
 
+        if (siteChatLookEnabled) {
+            SiteChatJumpToLatest(listState, tailThresholdPx, ui.exchanges.isNotEmpty(), reduceMotion,
+                onFollow = { followingTail = true },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { composerHeight.toDp() }))
+        }
+
         AgentPip(
             pip = ui.pip,
             frame = frame,
@@ -454,7 +491,7 @@ fun ChatScreen(
             onAttention = {
                 vm.attendPip()
                 val count = listState.layoutInfo.totalItemsCount
-                val after = (if (last?.files?.isNotEmpty() == true) 1 else 0) + (if (phoneSetupNeeded) 1 else 0)
+                val after = (if (last?.files?.isNotEmpty() == true) 1 else 0) + (if (phoneSetupNeeded) 1 else 0) + (if (siteChatLookEnabled && last != null && last.status.isActive() && (last.status != ExchangeStatus.Working || last.draft.isNullOrBlank())) 1 else 0)
                 val card = count - 1 - after
                 if (card >= 0) scope.launch { if (reduceMotion) listState.scrollToItem(card) else listState.animateScrollToItem(card) }
             },
@@ -526,6 +563,26 @@ fun ChatScreen(
             AiResponseReportDialog(reference, response) { reportDraft = null }
         }
     }
+    }
+}
+
+@Composable
+internal fun SiteChatJumpToLatest(
+    listState: LazyListState, thresholdPx: Int, hasMessages: Boolean, reduceMotion: Boolean,
+    onFollow: () -> Unit, modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val awayFromEnd by remember(listState, thresholdPx) { derivedStateOf { listState.canScrollForward && !listState.nearTail(thresholdPx) } }
+    BotUiJumpToLatest(visible = awayFromEnd && hasMessages, onClick = {
+        onFollow()
+        scope.launch {
+            val count = listState.layoutInfo.totalItemsCount
+            if (count > 0) {
+                if (reduceMotion) listState.scrollToItem(count - 1) else listState.animateScrollToItem(count - 1)
+                listState.scrollBy(1_000_000f)
+            }
+        }
+    }, modifier = modifier)
 }
 
 /** 最后一项可能是一段很长的答复，仅仅看到它的开头不代表用户正在看末尾。 */
@@ -618,6 +675,47 @@ private fun LazyListScope.exchange(
     keptPageRow(index, ex, kept, vm::closeKeptPage)
     if (ex.files.isNotEmpty()) item("f$index") { FileCards(ex.files) }
     learningNotes(index, ex, vm)
+}
+
+private fun LazyListScope.siteChatExchange(
+    index: Int, ex: Exchange, conversationId: String?, stage: Takeover.Stage, vm: ChatViewModel, reduceMotion: Boolean, backgroundNote: Boolean,
+    openRun: (String) -> Unit, loadSource: suspend (String) -> EvidenceSource?, openSource: (String?, String?) -> Unit,
+    kept: KeptPage?, tokens: Long?, dayAt: Long?, workedMs: Long?, onRetry: (() -> Unit)?,
+) {
+    if (dayAt != null) item("day$index") { BotUiDaySeparator(dayAt) }
+    if (ex.goal.isNotEmpty()) item("u$index") { UserBubble(ex.goal, conversationId, key = "u$index") }
+    val active = ex.status.isActive()
+    val answering = ex.status == ExchangeStatus.Working && !ex.draft.isNullOrBlank()
+    fun steer(n: SteerNote) {
+        n.finished?.takeIf(String::isNotBlank)?.let { done -> item("a$index-${n.id}") { FinishedReply(done, "a$index-${n.id}") } }
+        n.interrupted?.takeIf(String::isNotBlank)?.let { cut -> item("i$index-${n.id}") { InterruptedReply(cut) } }
+        item("m$index-${n.id}") { UserBubble(n.text, conversationId, steerLabel(n.state), "m$index-${n.id}") }
+    }
+    val (joined, waiting) = steersAroundDraft(ex.steers)
+    joined.forEach(::steer)
+    ex.draft?.takeIf(String::isNotBlank)?.let { draft -> item("d$index") { DraftText(draft, ex.waitingForModel) } }
+    waiting.forEach(::steer)
+    if (ex.status != ExchangeStatus.Working) {
+        item("r$index") { StatusCard(ex.status, stage, vm, ex.runId, loadSource, openSource, "r$index", onRetry) }
+    }
+    if (ex.files.isNotEmpty()) item("f$index") { FileCards(ex.files) }
+    if (active) {
+        if (!answering) item("s$index") { SiteChatWorkBlock(ex, reduceMotion, backgroundNote, openRun) }
+    } else if (ex.steps.isNotEmpty() || ex.runId != null) {
+        item("s$index") { SiteChatDoneLine(ex, reduceMotion, openRun, tokens, workedMs) }
+    }
+    keptPageRow(index, ex, kept, vm::closeKeptPage)
+    learningNotes(index, ex, vm)
+}
+
+/** WOOWTECH fork: 重試 sends a failed or stopped turn's words again only when they are plain words (no page, quote, file or screen). */
+internal fun botUiRetryable(ex: Exchange): Boolean {
+    if (ex.status !is ExchangeStatus.Failed && ex.status !is ExchangeStatus.Cancelled) return false
+    if (ex.goal.isBlank() || UserScreenMessage.has(ex.goal)) return false
+    val paged = AttachedPage.parse(ex.goal)
+    if (paged.page != null) return false
+    val quoted = QuoteMessage.parse(paged.words)
+    return quoted.quote == null && !AttachmentMessage.parse(quoted.words).hasAttachments
 }
 
 /**
@@ -877,6 +975,55 @@ private fun WorkBlock(ex: Exchange, reduceMotion: Boolean, backgroundNote: Boole
     }
 }
 
+@Composable
+private fun SiteChatWorkBlock(ex: Exchange, reduceMotion: Boolean, backgroundNote: Boolean, openRun: (String) -> Unit) {
+    val c = MikaTheme.colors
+    val paused = ChatCopy.paused(ex.status)
+    val elapsed = rememberElapsed(ex.startedAt)
+    val working = stringResource(R.string.chat_working)
+    val now = liveLine(ex)?.takeIf { it != working }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (ex.steps.isNotEmpty()) BotUiSteps(ex.steps, ex.stepActions, live = true, paused = paused, reduceMotion = reduceMotion)
+        BotUiWorkRow(stringResource(if (paused) R.string.chat_paused else R.string.bot_ui_working), elapsed, now)
+        // This app can show the run while it goes; woowtechbot only after. The link stays, in the site's accent text.
+        ex.runId?.let { id ->
+            Text(
+                stringResource(R.string.bot_ui_view_trace),
+                Modifier.padding(start = 44.dp).clip(MikaShapes.Pill).clickable(role = Role.Button) { openRun(id) }
+                    .padding(horizontal = 4.dp, vertical = 2.dp).testTag("work-view-process"),
+                style = BotUiType.Medium12, color = c.accent,
+            )
+        }
+        if (backgroundNote) {
+            Row(Modifier.padding(start = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(MikaIcons.Eye, null, Modifier.size(13.dp), tint = c.ink2)
+                Text(ChatCopy.BACKGROUND_NOTE, style = BotUiType.Small12, color = c.ink2)
+            }
+        }
+    }
+}
+
+/**
+ * WOOWTECH fork (spec §2.6): a finished turn's digest chip: 工作了 {time} · its steps · its tokens, and 查看執行過程. A tap on the
+ * words still opens this app's step list under it, now as woowtechbot's step rows.
+ */
+@Composable
+private fun SiteChatDoneLine(ex: Exchange, reduceMotion: Boolean, openRun: (String) -> Unit, tokens: Long?, workedMs: Long?) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val worked = workedMs?.let { stringResource(R.string.bot_ui_worked_for, botUiDuration(it)) }
+    val steps = ex.steps.size.takeIf { it > 0 }?.let { botUiSteps(it) }
+    val text = listOfNotNull(worked, steps, tokens?.let(ChatTokensCopy::amount)).joinToString(" · ").ifEmpty { null }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BotUiDigestChip(
+            text,
+            onToggle = if (ex.steps.isNotEmpty()) ({ open = !open }) else null,
+            toggleLabel = stringResource(if (open) R.string.chat_collapse_steps else R.string.chat_expand_steps),
+            onTrace = ex.runId?.let { id -> { openRun(id) } },
+        )
+        Reveal(open && ex.steps.isNotEmpty(), reduceMotion) { BotUiSteps(ex.steps, ex.stepActions, live = false, paused = false, reduceMotion = reduceMotion) }
+    }
+}
+
 /** 从 [startedAt] 起的用时,每秒更新;不知道开始时刻(为 0)时为 null。 */
 @Composable
 private fun rememberElapsed(startedAt: Long): Long? {
@@ -1086,6 +1233,7 @@ private fun StatusCard(
     loadSource: suspend (String) -> EvidenceSource?, openSource: (String?, String?) -> Unit,
     /** 回答的长按菜单认这一条用的(见 [MessageArea])。 */
     key: String,
+    onRetry: (() -> Unit)? = null,
 ) {
     when (status) {
         ExchangeStatus.Working -> Unit
@@ -1136,7 +1284,7 @@ private fun StatusCard(
             CardButton(stringResource(R.string.action_cancel_task), onClick = vm::cancel)
         }
         // 长按整块回答弹菜单;复制、引用的只是回答的字,不带上面的提示和下面的来源
-        is ExchangeStatus.Done -> Box(Modifier.padding(bottom = 12.dp)) {
+        is ExchangeStatus.Done -> Box(if (siteChatLookEnabled) Modifier else Modifier.padding(bottom = 12.dp)) {
             AnswerArea(key, status.answer, if (siteChatLookEnabled) siteAnswerFrame() else Modifier.fillMaxWidth().answerSurface()) {
                 Column {
                     status.unverifiedLine?.let { line ->
@@ -1153,7 +1301,7 @@ private fun StatusCard(
                 }
             }
         }
-        is ExchangeStatus.Failed -> Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, bottom = 12.dp)) {
+        is ExchangeStatus.Failed -> if (siteChatLookEnabled) BotUiErrorCard(status.reason, onRetry) else Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(8.dp).background(MikaTheme.colors.bad, CircleShape))
                 Text(stringResource(R.string.chat_not_done), style = MikaType.BodyStrong, color = MikaTheme.colors.ink)
@@ -1162,7 +1310,10 @@ private fun StatusCard(
         }
         // 停止后补上的交代当作这一轮的回答,排在「已停止」下面;还在写时一行小字
         is ExchangeStatus.Cancelled -> Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-            Text(stringResource(R.string.chat_stopped), Modifier.padding(start = 2.dp), style = MikaType.Body, color = MikaTheme.colors.ink2)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.chat_stopped), Modifier.padding(start = 2.dp), style = MikaType.Body, color = MikaTheme.colors.ink2)
+                if (siteChatLookEnabled && onRetry != null) BotUiOutlinePill(stringResource(R.string.bot_ui_retry), null, MikaTheme.colors.ink, MikaTheme.colors.hair, onRetry)
+            }
             if (status.summarizing) Text(
                 StatusCopy.STOP_SUMMARIZING, Modifier.padding(start = 2.dp, top = 4.dp), style = MikaType.Caption, color = MikaTheme.colors.ink3,
             )
@@ -1662,4 +1813,4 @@ private val PillText = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
 private val FileName = TextStyle(fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
 private val FileMeta = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp)
 
-private val SiteComposerText = TextStyle(fontSize = 15.sp, lineHeight = 24.sp)
+private val SiteComposerText = TextStyle(fontSize = 15.sp, lineHeight = 24.sp, fontFamily = BrandChatFont.sans)

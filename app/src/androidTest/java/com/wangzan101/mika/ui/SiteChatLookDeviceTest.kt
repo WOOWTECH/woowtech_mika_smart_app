@@ -2,7 +2,11 @@ package com.wangzan101.mika.ui
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -19,9 +23,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.R
@@ -140,5 +146,59 @@ class SiteChatLookDeviceTest {
             assertTrue(geist.note.contains("The Geist Project Authors"))
             assertTrue(entries.none { it.name == "PRoot" })
         }
+    }
+
+    @Test fun dateErrorAndWorkDigestKeepTheirActions() {
+        var retries = 0
+        var toggles = 0
+        var traces = 0
+        compose.setContent {
+            MikaTheme(reduceMotion = true) {
+                Column {
+                    BotUiDaySeparator(System.currentTimeMillis())
+                    BotUiErrorCard("Example failure", onRetry = { retries++ })
+                    BotUiDigestChip("Worked 4 seconds", { toggles++ }, "Expand steps", { traces++ })
+                }
+            }
+        }
+        compose.onNodeWithTag("bot_ui_day").assertIsDisplayed()
+        compose.onNodeWithTag("bot_ui_error_card").assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.bot_ui_retry)).performClick()
+        compose.onNodeWithText("Worked 4 seconds").performClick()
+        compose.onNodeWithTag("bot_ui_view_trace").performClick()
+        compose.runOnIdle { assertEquals(1, retries); assertEquals(1, toggles); assertEquals(1, traces) }
+    }
+
+    @Test fun jumpToLatestScrollsToBottomAndReappearsWhenReadingHistory() {
+        var followed = 0
+        compose.setContent {
+            MikaTheme(reduceMotion = true) {
+                val state = rememberLazyListState()
+                Box {
+                    LazyColumn(Modifier.height(180.dp).testTag("timeline"), state = state) {
+                        items(40) { Text("Row $it", Modifier.height(50.dp).testTag("row-$it")) }
+                    }
+                    SiteChatJumpToLatest(state, 0, hasMessages = true, reduceMotion = true, onFollow = { followed++ })
+                }
+            }
+        }
+        compose.onNodeWithTag("bot_ui_jump_latest").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("row-39").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, followed) }
+        compose.onNodeWithTag("timeline").performScrollToIndex(0)
+        compose.onNodeWithTag("bot_ui_jump_latest").assertIsDisplayed()
+    }
+
+    @Test fun failedStepKeepsItsExplanationAndExpandableActions() {
+        compose.setContent {
+            MikaTheme(reduceMotion = true) {
+                BotUiSteps(listOf(StepRow(1, "Open page", "Connection failed", StepState.Dim)),
+                    mapOf(1 to listOf(StepAction("Open", "example.org", "failed", true))),
+                    live = false, paused = false, reduceMotion = true)
+            }
+        }
+        compose.onNodeWithText("Connection failed").assertIsDisplayed()
+        compose.onNodeWithText("Open page").performClick()
+        compose.onNodeWithText("example.org", substring = true).assertIsDisplayed()
     }
 }

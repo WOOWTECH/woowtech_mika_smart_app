@@ -211,6 +211,28 @@ object MikaIcons {
         "M16.2 8.4 a5.1 5.1 0 0 1 0 7.2 M19.2 5.4 a9.2 9.2 0 0 1 0 13.2",
     )
 
+    // WOOWTECH fork: the shapes woowtechbot's chat uses (Lucide audio-lines, clipboard-list, triangle-alert, arrow-down,
+    // download), drawn in this set's stroke.
+    /** 声波:输入栏的语音入口。 */
+    val AudioLines = stroke("audio-lines", "M2 10 v3", "M6 6 v11", "M10 3 v18", "M14 8 v7", "M18 5 v13", "M22 10 v3")
+    /** 写字板清单:回合结束那颗小胶囊。 */
+    val ClipboardList = stroke(
+        "clipboard-list",
+        "M9 2 h6 a1 1 0 0 1 1 1 v2 a1 1 0 0 1 -1 1 h-6 a1 1 0 0 1 -1 -1 v-2 a1 1 0 0 1 1 -1 z",
+        "M16 4 h2 a2 2 0 0 1 2 2 v14 a2 2 0 0 1 -2 2 H6 a2 2 0 0 1 -2 -2 V6 a2 2 0 0 1 2 -2 h2",
+        "M12 11 h4 M12 16 h4 M8 11 h0.01 M8 16 h0.01",
+    )
+    /** 三角警告:出错卡片。 */
+    val Warning = stroke(
+        "warning",
+        "M21.73 18 l-8 -14 a2 2 0 0 0 -3.48 0 l-8 14 A2 2 0 0 0 4 21 h16 a2 2 0 0 0 1.73 -3 z",
+        "M12 9 v4 M12 17 h0.01",
+    )
+    /** 向下:跳到最新。 */
+    val ArrowDown = stroke("arrow-down", "M12 5 v14", "M19 12 l-7 7 l-7 -7")
+    /** 下载:不能在 App 里看的文件。 */
+    val Download = stroke("download", "M21 15 v4 a2 2 0 0 1 -2 2 H5 a2 2 0 0 1 -2 -2 v-4", "M7 10 l5 5 l5 -5", "M12 15 V3")
+
     /** 实心:停止。 */
     val Stop = filled(
         "stop",

@@ -124,6 +124,34 @@ class ChatViewModelTest {
         assertEquals(listOf("start:查天气"), calls)
     }
 
+    @Test fun retryDoesNotConsumePendingQuoteOrAttachment() = runTest {
+        val store = ConversationStore(tmp.newFolder())
+        store.append("retry", Turn("original request", "failed", "failed"))
+        val vm = ChatViewModel(backgroundScope, state, stage, actions, store, sandboxReady = MutableStateFlow(true))
+        runCurrent()
+        vm.openConversation("retry")
+        runCurrent()
+        calls.clear()
+        vm.quote(QuoteMessage.From.Mika, "pending quote")
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi("retry", "original request", ok))
+        assertEquals("pending quote", vm.ui.value.quote?.text)
+        assertTrue(calls.isEmpty())
+        vm.clearQuote()
+        val attachment = PendingAttachment("content://m/1", "pending.pdf", 1L)
+        assertTrue(vm.toggleAttachment(attachment))
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi("retry", "original request", ok))
+        assertEquals(listOf(attachment), vm.ui.value.attachments)
+        assertTrue(calls.isEmpty())
+        vm.removeAttachment(attachment.uri)
+        assertFalse(vm.retryBotUi("another-conversation", "original request", ok))
+        assertFalse(vm.retryBotUi("retry", "another request", ok))
+        assertTrue(canRetryBotUi(vm.ui.value))
+        assertTrue(vm.retryBotUi("retry", "original request", ok))
+        assertEquals(listOf("start:original request"), calls)
+    }
+
     @Test fun showsStepsFromState() = runTest {
         val vm = vm()
         vm.send("打开设置看电量", ok)

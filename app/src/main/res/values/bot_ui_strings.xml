@@ -85,4 +85,20 @@
     <string name="bot_ui_show_full">Show full message</string>
     <string name="bot_ui_show_less">Show less</string>
     <string name="bot_ui_rename">Rename</string>
+    <string name="bot_ui_worked_for">Worked for %1$s</string>
+    <string name="bot_ui_view_trace">View trace</string>
+    <string name="bot_ui_working">Working</string>
+    <string name="bot_ui_show_steps">Show every step</string>
+    <string name="bot_ui_retry">Retry</string>
+    <string name="bot_ui_today">Today</string>
+    <string name="bot_ui_yesterday">Yesterday</string>
+    <string name="bot_ui_jump_latest">Jump to latest messages</string>
+    <string name="bot_ui_dur_ms">%1$sms</string>
+    <string name="bot_ui_dur_s">%1$ss</string>
+    <string name="bot_ui_dur_m">%1$sm</string>
+    <string name="bot_ui_dur_h">%1$sh</string>
+    <plurals name="bot_ui_step_count">
+        <item quantity="one">%1$d step</item>
+        <item quantity="other">%1$d steps</item>
+    </plurals>
 </resources>

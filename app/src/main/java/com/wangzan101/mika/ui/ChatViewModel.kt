@@ -299,6 +299,11 @@ data class ChatUi(
         get() = pip.visible && pip.mode == PipMode.Running && exchanges.lastOrNull()?.status == ExchangeStatus.Working
 }
 
+/** Retry never consumes a pending quote or attachment. */
+internal fun canRetryBotUi(ui: ChatUi): Boolean =
+    ui.composer == ComposerMode.Idle && !ui.importing && ui.quote == null && ui.attachments.isEmpty() &&
+        ui.exchanges.lastOrNull()?.let(::botUiRetryable) == true
+
 /**
  * 聊天界面的状态。步骤列表来自运行事件里实际做过的事(活动);进展那一行是模型这一步的话,
  * 等待模型时仅显示状态。任务在跑时输入框发的话交给这个任务(插话)。
@@ -674,6 +679,13 @@ class ChatViewModel(
     }
 
     fun clearQuote() = _ui.update { it.copy(quote = null) }
+
+    /** Recheck identity and pending content when the retry button is actually pressed. */
+    fun retryBotUi(conversationId: String?, goal: String, check: Prerequisites.Check): Boolean {
+        val ui = _ui.value
+        if (ui.conversationId != conversationId || ui.exchanges.lastOrNull()?.goal != goal || !canRetryBotUi(ui)) return false
+        return send(goal, check)
+    }
 
     /** 发送输入框里的话;有引用时引用写在话的前面(见 [QuoteMessage]),发出去后清掉。返回 false 表示没发出去(条件不满足,或任务在跑)。 */
     fun send(text: String, check: Prerequisites.Check): Boolean {
