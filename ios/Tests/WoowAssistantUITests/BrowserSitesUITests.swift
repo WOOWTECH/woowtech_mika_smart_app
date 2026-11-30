@@ -45,7 +45,7 @@ final class BrowserSitesUITests: XCTestCase {
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
         remove.tap()
         let removed = app.staticTexts["browser.toast"].firstMatch
-        XCTAssertTrue(removed.waitForExistence(timeout: 3))
+        XCTAssertTrue(removed.exists || removed.waitForExistence(timeout: 3))
         XCTAssertEqual(removed.label, "已移除「news.example.org」")
         app.buttons["browser.favorites.done"].tap()
         waitUntilGone(searched)
