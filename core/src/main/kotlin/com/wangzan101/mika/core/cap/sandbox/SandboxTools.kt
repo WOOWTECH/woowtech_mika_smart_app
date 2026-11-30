@@ -57,7 +57,7 @@ private const val SEARCH_FILE_MAX = 8 * MB
 private val IMAGE_TYPES = mapOf("png" to "image/png", "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "webp" to "image/webp")
 private val KNOWN_TYPES = IMAGE_TYPES + mapOf(
     "gif" to "image/gif", "pdf" to "application/pdf", "zip" to "application/zip", "gz" to "application/gzip",
-    "mp3" to "audio/mpeg", "mp4" to "video/mp4", "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "mp3" to "audio/mpeg", "wav" to "audio/wav", "mp4" to "video/mp4", "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 )
 
@@ -389,6 +389,30 @@ internal class SandboxTools(
     private fun sandboxPathOf(base: String, root: Path, p: Path): String {
         if (p == root) return base
         return "$base/" + p.relativeTo(root).joinToString("/") { it.name }
+    }
+
+    internal suspend fun createAudio(a: Args, ws: String): ToolExecution {
+        val score = a.o["score"] as? JsonObject ?: throw ArgError("score", "Expected a score object")
+        val rawName = a.str("name", max = 120)?.trim().orEmpty().ifEmpty { "music" }
+        if (!ShareRules.plainName(rawName)) throw ArgError("name", "Use a plain file name")
+        val fileName = ShareRules.fitName(rawName.removeSuffix(".wav") + ".wav")
+        val bytes = try { com.wangzan101.mika.core.audio.AudioScore.render(score) }
+        catch (e: IllegalArgumentException) { throw ArgError("score", e.message ?: "Invalid score") }
+        if (sandbox.freeBytes() < MIN_FREE || sandbox.workspaceBytes(ws) + bytes.size > WORKSPACE_MAX)
+            return fail("storage_low", "Insufficient audio storage")
+        val target = resolve(ws, "/workspace/audio", write = true) ?: return outside()
+        val (name, handle) = sandbox.files.createNumbered(target.root, target.rel, fileName)
+        handle.use {
+            try { it.write(bytes) } catch (e: Exception) {
+                try { it.delete() } catch (cleanup: Exception) { e.addSuppressed(cleanup) }
+                throw e
+            }
+        }
+        return ToolExecution(okObj {
+            put("path", "/workspace/audio/$name")
+            put("bytesWritten", bytes.size)
+            put("next", "Use share_file with this path to offer the WAV. This is simple instrumental synthesis, not generated singing or spoken vocals.")
+        })
     }
 
     internal suspend fun createDocument(a: Args, ws: String): ToolExecution {
