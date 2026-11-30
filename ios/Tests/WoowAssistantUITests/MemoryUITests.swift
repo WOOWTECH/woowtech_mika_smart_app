@@ -482,6 +482,14 @@ final class MemoryUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         let current = editor.value as? String ?? ""
         editor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 4))
+        // 26e78672: the immediate AX value still held all but one character,
+        // while the failure screenshot and AX later showed an empty editor
+        // and disabled import. Wait for that same exact empty value; do not
+        // send extra deletes or type the replacement while clearing is pending.
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", ""), object: editor)
+        let clearResult = XCTWaiter.wait(for: [cleared], timeout: 15)
+        XCTAssertEqual(clearResult, .completed, "The editor must receive every delete before replacement.")
+        guard clearResult == .completed else { return }
         XCTAssertEqual(editor.value as? String, "")
         if prefix == "memory" {
             // 776 SE recording: clear left an empty focused editor, but one
