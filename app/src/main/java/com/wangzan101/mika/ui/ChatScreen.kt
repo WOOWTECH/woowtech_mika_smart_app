@@ -341,7 +341,9 @@ fun ChatScreen(
     val starts = if (botUi) ui.exchanges.map { ex -> ex.startedAt.takeIf { it > 0 } ?: ex.runId?.let { runMetrics[it]?.startedAtMs }?.takeIf { it > 0 } } else emptyList()
     val dayLines = remember(starts) { BotUiFormat.daySeparators(starts, ZoneId.systemDefault()) }
     // The site's 重試 on the last turn's error card or stop line sends the same words again (only plain words, while idle).
-    val retry: (() -> Unit)? = last?.takeIf { botUi && ui.composer == ComposerMode.Idle && botUiRetryable(it) }?.let { ex -> { vm.send(ex.goal, check); Unit } }
+    val retry: (() -> Unit)? = last?.takeIf { botUi && canRetryBotUi(ui) }?.let { ex ->
+        { vm.retryBotUi(ui.conversationId, ex.goal, check); Unit }
+    }
     PageBackground {
         CompositionLocalProvider(LocalMessageMenu provides menuHost, LocalBotUiChatLook provides look) {
             LazyColumn(
