@@ -43,7 +43,7 @@ final class ModelAccountSignInUITests: XCTestCase {
         let signOut = app.buttons["provider.account.signOut"]
         revealLearningElement(signOut, in: app)
         signOut.tap()
-        waitLabel(app.staticTexts["provider.account.status"], "已退出登入")
+        waitLabel(app.staticTexts["provider.account.status"], "已登出")
         // Only this device's sign-in is cleared: the provider and its models stay.
         XCTAssertTrue(app.buttons["provider.account.signIn"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["provider.model.gpt-fixture"].exists)

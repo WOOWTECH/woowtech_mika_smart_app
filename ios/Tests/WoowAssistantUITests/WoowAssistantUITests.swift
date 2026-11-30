@@ -467,12 +467,12 @@ final class WoowAssistantUITests: XCTestCase {
         returnFromModelSettings(in: app)
         openSection("chat", in: app)
         let cases = [
-            ("reply", "幫我寫一則友善的訊息回覆"),
-            ("news", "在內建瀏覽器找一篇最近的 AI 新聞，摘要三個重點"),
-            ("web", "在 104 人力銀行搜尋台北的 AI 產品經理職缺，挑五個幫我比較"),
-            ("shopping", "在 momo 購物找 1,000 元以內、4.5 星以上的無線耳機，比較三款的優缺點"),
-            ("remember", "記住我偏好使用繁體中文，回答簡短一點"),
-            ("recall", "你記得我有哪些偏好？")
+            ("reply", "幫我寫一則給老師的請假訊息：孩子發燒，明天在家休息一天"),
+            ("news", "在內建瀏覽器找這個週末台北適合親子的活動，整理三個給我"),
+            ("web", "查台北市垃圾車和資源回收的收運時間，附上來源"),
+            ("shopping", "在 momo 購物找 1,000 元以內、4.5 星以上的兒童保溫瓶，比較三款的優缺點"),
+            ("remember", "記住我們家小孩對花生過敏，推薦餐廳或食譜時要避開"),
+            ("recall", "你記得我們家有哪些要注意的事？")
         ]
         for (id, text) in cases {
             let example = app.buttons["chat.emptyExample." + id]
@@ -510,12 +510,12 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertTrue(microphone.waitForExistence(timeout: 10))
         XCTAssertEqual(microphone.label, "語音輸入")
         let cases = [
-            ("reply", "幫我寫一則友善的訊息回覆"),
-            ("news", "在內建瀏覽器找一篇最近的 AI 新聞，摘要三個重點"),
-            ("web", "在 104 人力銀行搜尋台北的 AI 產品經理職缺，挑五個幫我比較"),
-            ("shopping", "在 momo 購物找 1,000 元以內、4.5 星以上的無線耳機，比較三款的優缺點"),
-            ("remember", "記住我偏好使用繁體中文，回答簡短一點"),
-            ("recall", "你記得我有哪些偏好？")
+            ("reply", "幫我寫一則給老師的請假訊息：孩子發燒，明天在家休息一天"),
+            ("news", "在內建瀏覽器找這個週末台北適合親子的活動，整理三個給我"),
+            ("web", "查台北市垃圾車和資源回收的收運時間，附上來源"),
+            ("shopping", "在 momo 購物找 1,000 元以內、4.5 星以上的兒童保溫瓶，比較三款的優缺點"),
+            ("remember", "記住我們家小孩對花生過敏，推薦餐廳或食譜時要避開"),
+            ("recall", "你記得我們家有哪些要注意的事？")
         ]
         for (index, item) in cases.enumerated() {
             let button = app.buttons["chat.emptyExample." + item.0].firstMatch
@@ -1267,8 +1267,15 @@ final class WoowAssistantUITests: XCTestCase {
     }
 
     private func assertSaved(in app: XCUIApplication, tested: Bool = true) {
-        XCTAssertTrue(app.staticTexts["settings.notice"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["settings.notice"].label.contains(tested ? "測試通過" : "沒有測試過"))
+        if tested {
+            // A successful tested save folds the add form without a success notice.
+            XCTAssertTrue(app.buttons["setup.test"].waitForNonExistence(timeout: 10))
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "models.provider.")).firstMatch.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.staticTexts["settings.notice"].exists)
+        } else {
+            XCTAssertTrue(app.staticTexts["settings.notice"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["settings.notice"].label.contains("沒有測試過"))
+        }
         XCTAssertFalse(app.staticTexts["settings.error"].exists)
     }
 
