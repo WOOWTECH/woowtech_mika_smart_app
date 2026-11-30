@@ -219,12 +219,12 @@ struct MikaModelSettingsDetailView: View {
                     if !onboarding {
                         Divider().padding(.leading, 70)
                         NavigationLink {
-                            VoiceSettingsView(languages: languages)
+                            VoiceSettingsView(session: session, languages: languages)
                         } label: {
                             let speech = speechLine
                             ModelRoleCard(icon: .mic, label: localizer.text(.voiceChoiceTitle) + " · " + localizer.text(.roleSpeechWhat),
                                           title: speech.title, subtitle: speech.subtitle, subtitleOk: speech.ok,
-                                          isModel: false, unset: speech.unset)
+                                          isModel: speech.model, unset: speech.unset)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("settings.voice.open")
@@ -239,17 +239,24 @@ struct MikaModelSettingsDetailView: View {
 
     /// Android ModelsCopy.speechLine (SpeechOptions.summary): the choice, and
     /// under the device's recognizer whether it can be used. iOS records only
-    /// with on-device recognition, so a usable one works offline (green).
-    private var speechLine: (title: String, subtitle: String?, ok: Bool, unset: Bool) {
+    /// with on-device recognition, so a usable one works offline (green). A
+    /// provider's model shows with its provider's name; once that provider is
+    /// gone it is 未設定.
+    private var speechLine: (title: String, subtitle: String?, ok: Bool, unset: Bool, model: Bool) {
         let system = localizer.text(.voiceChoiceSystem)
         switch voice.choice {
         case .automatic, .system:
-            if deviceRecognition { return (system, localizer.text(.voiceChoiceSystemOffline), true, false) }
+            if deviceRecognition { return (system, localizer.text(.voiceChoiceSystemOffline), true, false, false) }
             // Chosen but missing here: say so. The default without one shows 未設定.
-            if voice.choice == .system { return (system, localizer.text(.voiceChoiceSystemGone), false, false) }
-            return (localizer.text(.settingsModelNotSet), nil, false, true)
-        case .off: return (localizer.text(.voiceChoiceOff), nil, false, false)
-        case .unavailable: return (localizer.text(.settingsModelNotSet), nil, false, true)
+            if voice.choice == .system { return (system, localizer.text(.voiceChoiceSystemGone), false, false, false) }
+            return (localizer.text(.settingsModelNotSet), nil, false, true, false)
+        case .off: return (localizer.text(.voiceChoiceOff), nil, false, false, false)
+        case .unavailable: return (localizer.text(.settingsModelNotSet), nil, false, true, false)
+        case .provider(let id, let model):
+            guard let provider = session.providerDocument.provider(id: id) else {
+                return (localizer.text(.settingsModelNotSet), nil, false, true, false)
+            }
+            return (model, provider.name, false, false, true)
         }
     }
 
@@ -1395,6 +1402,7 @@ struct ModelConsentSheet: View {
         case .switchMain: return .consentDeclineSwitch
         case .send: return .consentDeclineSend
         case .role: return .consentDeclineRole
+        case .speech: return .voiceConsentDecline
         }
     }
 
@@ -1407,10 +1415,10 @@ struct ModelConsentSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("consent.title")
-                paragraph(localizer.text(.consentLead(provider: prompt.providerName, host: prompt.host)), id: "consent.body")
+                paragraph(localizer.text(prompt.lead), id: "consent.body")
                 // The one list of what can be sent (ModelSharedContent), as the privacy policy has it.
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(ModelSharedContent.allCases, id: \.self) { item in
+                    ForEach(prompt.sharedContent, id: \.self) { item in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(verbatim: "•").foregroundStyle(palette.hint).accessibilityHidden(true)
                             Text(verbatim: localizer.text(item.text))
@@ -1420,18 +1428,21 @@ struct ModelConsentSheet: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("consent.item." + item.rawValue)
                     }
+                    if prompt.purpose == .speech { ModelSpeechConsentItem(localizer: localizer) }
                 }
                 // Web tasks from chat, after the ten items; the privacy policy has the same section.
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: localizer.text(.chatWebConsentTitle))
-                        .font(.callout.weight(.semibold)).foregroundStyle(palette.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: localizer.text(.chatWebConsentBody))
-                        .font(.callout).foregroundStyle(palette.ink)
-                        .fixedSize(horizontal: false, vertical: true)
+                if !prompt.sharedContent.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: localizer.text(.chatWebConsentTitle))
+                            .font(.callout.weight(.semibold)).foregroundStyle(palette.ink)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(verbatim: localizer.text(.chatWebConsentBody))
+                            .font(.callout).foregroundStyle(palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("consent.webTasks")
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("consent.webTasks")
                 paragraph(localizer.text(.consentThirdParty(provider: prompt.providerName)), id: "consent.thirdParty")
                 paragraph(localizer.text(declineText), id: "consent.decline.note")
                 if prompt.purpose != .send {

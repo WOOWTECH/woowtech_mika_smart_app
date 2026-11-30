@@ -1363,6 +1363,14 @@ enum AppText: Equatable {
     case browserAskCollapse
     case browserAskContinueLast
     case browserAskHintContinue
+    case voiceChoiceHintProvider
+    case voiceChoiceFooter
+    case voiceChoiceTagSpeech
+    case voiceChoicePickFailed(reason: String)
+    case voiceChoicePickTimeout(model: String, seconds: Int)
+    case voiceConsentLead(provider: String, host: String)
+    case voiceConsentItemRecording
+    case voiceConsentDecline
 
     var key: String {
         switch self {
@@ -2726,6 +2734,14 @@ enum AppText: Equatable {
         case .browserAskCollapse: return "browser.ask.collapse"
         case .browserAskContinueLast: return "browser.ask.continueLast"
         case .browserAskHintContinue: return "browser.ask.hintContinue"
+        case .voiceChoiceHintProvider: return "voice.choice.hintProvider"
+        case .voiceChoiceFooter: return "voice.choice.footer"
+        case .voiceChoiceTagSpeech: return "voice.choice.tagSpeech"
+        case .voiceChoicePickFailed: return "voice.choice.pickFailed"
+        case .voiceChoicePickTimeout: return "voice.choice.pickTimeout"
+        case .voiceConsentLead: return "voice.consent.lead"
+        case .voiceConsentItemRecording: return "voice.consent.item.recording"
+        case .voiceConsentDecline: return "voice.consent.decline"
         }
     }
 
@@ -2895,6 +2911,9 @@ enum AppText: Equatable {
         case .sitesLoginForAgentSub(let version): return [version]
         case .sitesCleared(let host): return [host]
         case .browserAskContinuing(let title): return [title]
+        case .voiceChoicePickFailed(let reason): return [reason]
+        case .voiceChoicePickTimeout(let model, let seconds): return [model, Int64(seconds)]
+        case .voiceConsentLead(let provider, let host): return [provider, host]
         default: return []
         }
     }
@@ -3625,7 +3644,7 @@ enum AppText: Equatable {
         case .voiceMicrophoneDenied: return "麥克風權限已關閉，請至設定開啟後再試。"
         case .voiceSpeechDenied: return "語音辨識權限已關閉，請至設定開啟後再試。"
         case .voiceSpeechRestricted: return "此裝置的語音辨識受到限制，請檢查裝置限制。"
-        case .voiceUnavailable: return "目前無法使用裝置上語音辨識，請使用鍵盤；服務商語音轉文字尚未支援。"
+        case .voiceUnavailable: return "目前無法使用語音輸入，請使用鍵盤；也可以到「設定 › 模型 › 語音轉文字」換一個。"
         case .voiceAudioError: return "音訊無法使用或已中斷，請檢查麥克風及音訊裝置後再試。"
         case .chatSkillFind: return "查詢技能"
         case .chatSkillRead: return "檢視技能"
@@ -4262,6 +4281,14 @@ enum AppText: Equatable {
         case .browserAskCollapse: return "收起"
         case .browserAskContinueLast: return "接著上次聊"
         case .browserAskHintContinue: return "接著說…"
+        case .voiceChoiceHintProvider: return "可使用裝置自帶識別，或說完再轉的服務商模型；線上服務使用你的服務商額度。"
+        case .voiceChoiceFooter: return "只列像語音模型的；列表裡沒有的可以手填模型名稱，選的時候先試轉一小段。"
+        case .voiceChoiceTagSpeech: return "語音"
+        case .voiceChoicePickFailed: return "這個模型沒能轉寫：%1$@"
+        case .voiceChoicePickTimeout: return "%1$@ 試轉一小段，%2$lld 秒沒有回應"
+        case .voiceConsentLead: return "%1$@（%2$@）會收到下面這些內容，好讓它的模型轉成文字："
+        case .voiceConsentItemRecording: return "按住說話時的錄音：放開後整段送去轉成文字"
+        case .voiceConsentDecline: return "不同意的話，什麼都不會傳出去，語音轉文字維持不變。"
         }
     }
 }

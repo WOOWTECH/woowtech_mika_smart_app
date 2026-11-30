@@ -7,6 +7,16 @@ Android source reviewed at main worktree `220cadf` (the speech source matches
 this worktree's Android snapshot). This worktree starts from iOS candidate
 `970ee8f`; it does not include subsequent work on the main worktree.
 
+Update 2026-11-29 (b12): the core is now connected behind
+`AppEditionFeatures.providerSpeech` (on in the Bot app; off in the App Store
+app until its privacy policy names recordings). The speech page lists the
+providers that can transcribe (`ProviderSpeechCatalog.swift`); a pick asks the
+recordings' consent, then runs the 20-second trial (`SpeechMethodDetector`);
+the choice binds the provider by id, address and Keychain item, so it survives
+a restart and other settings changes without another trial
+(`ConfiguredProviderSpeech`). HTTPS only, as below. Real microphones and
+services are still to be verified on devices.
+
 ## Android behavior
 
 `SpeechModelScreen.kt` is reachable from model settings or the chat voice entry.

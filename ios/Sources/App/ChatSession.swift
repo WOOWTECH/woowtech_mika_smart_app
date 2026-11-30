@@ -32,6 +32,9 @@ struct ModelConsentPrompt: Identifiable, Equatable {
         case send
         /// Choosing a vision or light model of a provider not agreed to yet.
         case role
+        /// Choosing a provider's model for 語音轉文字 (b12): it receives only
+        /// the recordings (ModelSpeechConsentItem), none of ModelSharedContent.
+        case speech
     }
     let id = UUID()
     let providerName: String
@@ -49,6 +52,16 @@ struct ModelConsentPrompt: Identifiable, Equatable {
     init(provider: ModelProvider, purpose: Purpose) {
         self.init(name: provider.name, baseURL: provider.baseURL, purpose: purpose)
     }
+
+    /// The opening line: a speech model turns what it receives into text.
+    var lead: AppText {
+        purpose == .speech ? .voiceConsentLead(provider: providerName, host: host)
+            : .consentLead(provider: providerName, host: host)
+    }
+
+    /// What the consent lists: everything below for the chat's models; a
+    /// speech model receives only the recordings, its own item.
+    var sharedContent: [ModelSharedContent] { purpose == .speech ? [] : ModelSharedContent.allCases }
 }
 
 /// Everything the App can send to the main model's provider, in the order the

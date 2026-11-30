@@ -27,11 +27,16 @@ final class ChatVoiceViewModel: ObservableObject {
         let driver: any VoiceInputDriver
         if let selectedDriver { driver = selectedDriver }
         else {
+            #if DEBUG
+            ProviderSpeechUITestFixture.selected()?.prepare(session)
+            #endif
             let router = CandidateSpeechRouterFactory.make(repository: session.voiceModelRepository,
                                                             defaults: preferences.routingDefaults)
             candidateRouter = router
             driver = router
         }
+        // A provider transcribes after the release (ProviderPCMVoiceDriver allows
+        // 30 seconds); the device's recognizer still ends its own wait after 5.
         let controller = ChatVoiceController(driver: driver, conversation: { [weak session] in
             session?.conversationID ?? ""
         }, readDraft: { [weak session] in session?.draft ?? "" }, writeDraft: { [weak session] in
@@ -39,7 +44,7 @@ final class ChatVoiceViewModel: ObservableObject {
         }, voiceAuthorization: { [weak preferences, weak session] in
             guard let authorization = preferences?.authorization, let session else { return nil }
             return authorization + ":" + session.voiceModelRepository.revision
-        })
+        }, finishTimeout: candidateRouter == nil ? 5 : TimeInterval(ProviderPCMVoiceDriver.transcribeSeconds + 2))
         controller.onStateChange = { [weak self] in self?.state = $0 }
         self.controller = controller
         preferenceBinding = ChatVoicePreferenceBinding(preferences: preferences, controller: controller,
@@ -126,12 +131,12 @@ struct ChatVoicePressControl: UIViewRepresentable {
     func updateUIView(_ button: VoicePressButton, context: Context) {
         context.coordinator.parent = self
         button.accessibilityLabel = label
-        button.accessibilityHint = voicePreferences.choice.allowsDeviceRecognition
+        button.accessibilityHint = voicePreferences.choice.acceptsVoice
             ? hint : localizer.text(.voiceChoiceDisabledHint)
         button.accessibilityCustomActions = active
             ? [UIAccessibilityCustomAction(name: cancelLabel, target: button, selector: #selector(VoicePressButton.cancelVoice(_:)))]
             : nil
-        let accepts = enabled && voicePreferences.choice.allowsDeviceRecognition
+        let accepts = enabled && voicePreferences.choice.acceptsVoice
         button.isEnabled = accepts
         // Traits set by the app replace UIKit's own, so a disabled microphone
         // must say so itself; otherwise VoiceOver and UI tests see it as usable.

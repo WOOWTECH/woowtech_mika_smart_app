@@ -18,13 +18,14 @@ class ProviderSpeechCIGateTest(unittest.TestCase):
             for name in patterns:
                 if re.search(r"\b" + name + r"\s*\(", source):
                     callers.setdefault(name, set()).add(path.name)
+        # b12: the speech page's picker selects; the DEBUG fixture builds its own simulator-only route.
         self.assertEqual(callers, {
             "makeProviderPCMDriver": {"AppleMixedVoiceAudioSession.swift", "CandidateSpeechRouterFactory.swift"},
-            "ProviderPCMVoiceDriver": {"AppleMixedVoiceAudioSession.swift"},
+            "ProviderPCMVoiceDriver": {"AppleMixedVoiceAudioSession.swift", "ProviderSpeechUITestFixture.swift"},
             "AppleProviderPCMSource": {"AppleMixedVoiceAudioSession.swift"},
-            "ConfiguredProviderSpeech": {"CandidateSpeechRouterFactory.swift"},
-            "CandidateSpeechRouter": {"CandidateSpeechRouterFactory.swift"},
-            "selectProvider": {"CandidateSpeechRouter.swift"},
+            "ConfiguredProviderSpeech": {"CandidateSpeechRouterFactory.swift", "ProviderSpeechUITestFixture.swift"},
+            "CandidateSpeechRouter": {"CandidateSpeechRouterFactory.swift", "ProviderSpeechUITestFixture.swift"},
+            "selectProvider": {"CandidateSpeechRouter.swift", "SpeechProviderPicker.swift"},
         }, "Review provider entry exposure before adding new production callers")
 
     def run_fixture(self, failure=None):

@@ -1,58 +1,87 @@
 import AssistantModels
 import Foundation
 
-/// An isolated integration seam, not yet connected to the composer or settings UI.
-/// The owner must cancel it on settings, scene, and gesture changes before use
-/// with real audio. Its transport may already have received bytes when canceled.
+/// The provider route of 語音轉文字 (b12, Android Transcriber): one provider
+/// picked on the speech page, bound by its id, address and Keychain item, so
+/// the choice outlives a restart and other settings changes. A trial or a
+/// recording is sent only while that provider is still the same: a new key,
+/// its removal or a cancellation stops a request before dispatch. The owner
+/// still cancels it on settings, scene and gesture changes; its transport may
+/// already have received bytes when canceled.
 @MainActor
 final class ConfiguredProviderSpeech {
     enum Failure: Error, Equatable { case unavailable, stale, invalidAttempt }
     typealias DispatchGate = (@escaping @MainActor () throws -> Void) throws -> Void
 
+    /// The provider as a trial or recording found it. Its address never
+    /// changes and a new key gets a new account, so a change cannot come back.
     private struct Binding: Equatable {
-        let base: String
-        let chatModel: String
-        let account: String
-        let revision: String
+        let providerID: UUID
+        let baseURL: String
+        let account: UUID?
+        let kind: SpeechProviderKind
     }
-    private struct Verified {
+    private struct Bound {
         let binding: Binding
         let endpoint: SpeechProviderEndpoint
         let selection: SpeechProviderSelection
     }
+    /// The trial running now; its transport dispatches through it.
+    private struct Trial {
+        let id: UUID
+        let binding: Binding
+        let key: String
+        let generation: UUID
+        let gate: DispatchGate?
+    }
+    /// The detector's requests go out through this flow's dispatch boundary.
+    private struct TrialTransport: SpeechProviderTransport {
+        let flow: ConfiguredProviderSpeech
+        let trial: UUID
+        func send(_ request: URLRequest) async throws -> (Data, Int) {
+            try await flow.dispatchTrial(request, trial: trial)
+        }
+    }
     private let repository: ModelSettingsRepository
     private let transport: any AuthorizedSpeechProviderTransport
+    private let sleep: @Sendable (Duration) async throws -> Void
     private var generation = UUID()
-    private var verified: Verified?
+    private var bound: Bound?
     private var attempt: UUID?
-    private var pending: (id: UUID, task: Task<String, Error>)?
+    private var trial: Trial?
+    private var pending: (id: UUID, task: Task<(Data, Int), Error>)?
 
-    init(repository: ModelSettingsRepository, transport: any AuthorizedSpeechProviderTransport) {
+    init(repository: ModelSettingsRepository, transport: any AuthorizedSpeechProviderTransport,
+         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.repository = repository
         self.transport = transport
+        self.sleep = sleep
     }
 
-    private func current() throws -> (SavedModelSettings, Binding) {
-        guard let record = try repository.load() else { throw Failure.unavailable }
-        return (record, Binding(base: record.baseURL.absoluteString, chatModel: record.model,
-                                account: record.credentialAccount, revision: repository.revision))
+    private func current(_ providerID: UUID) throws -> (ModelProvider, Binding) {
+        guard let provider = try repository.document()?.provider(id: providerID),
+              let kind = SpeechProviderKind(provider: provider) else { throw Failure.unavailable }
+        return (provider, Binding(providerID: provider.id, baseURL: provider.baseURL.absoluteString,
+                                  account: provider.credentialAccount, kind: kind))
     }
     private func check(_ binding: Binding, generation: UUID) throws {
         try Task.checkCancellation()
-        guard self.generation == generation, let (_, now) = try? current(), now == binding else {
+        guard self.generation == generation, let (_, now) = try? current(binding.providerID), now == binding else {
             throw Failure.stale
         }
     }
 
-    private func send(endpoint: SpeechProviderEndpoint, selection: SpeechProviderSelection,
-                      key: String, wav: Data, binding: Binding, generation: UUID,
-                      dispatchGate: DispatchGate? = nil) async throws -> String {
+    /// Inside the repository's lock, at the dispatch operation itself: the
+    /// provider is unchanged and still holds the key the request carries.
+    private func dispatch(_ request: URLRequest, binding: Binding, key: String, generation: UUID,
+                          dispatchGate: DispatchGate?) async throws -> (Data, Int) {
         let id = UUID()
-        let request = try SpeechProviderRequest.make(endpoint: endpoint, selection: selection, apiKey: key, wav: wav)
+        let repository = self.repository
         let permit = SpeechDispatchPermit { [weak self] dispatch in
             guard let self else { throw Failure.stale }
             try ModelSettingsRepository.withSpeechDispatchLock {
                 try self.check(binding, generation: generation)
+                guard (try? repository.storedKey(forProvider: binding.providerID)) == key else { throw Failure.stale }
                 if let dispatchGate { try dispatchGate(dispatch) }
                 else { try dispatch() }
             }
@@ -60,9 +89,9 @@ final class ConfiguredProviderSpeech {
         let transport = self.transport
         let task = Task {
             try await withTaskCancellationHandler {
-                let (data, status) = try await transport.send(request, permit: permit)
+                let reply = try await transport.send(request, permit: permit)
                 try Task.checkCancellation()
-                return try SpeechProviderRequest.parse(data, status: status, method: selection.method)
+                return reply
             } onCancel: { permit.cancellation.cancel() }
         }
         pending = (id, task)
@@ -72,51 +101,46 @@ final class ConfiguredProviderSpeech {
         } onCancel: { task.cancel() }
     }
 
-    /// Call only in response to a user choosing to test a disclosed destination.
+    fileprivate func dispatchTrial(_ request: URLRequest, trial id: UUID) async throws -> (Data, Int) {
+        guard let trial, trial.id == id else { throw Failure.stale }
+        return try await dispatch(request, binding: trial.binding, key: trial.key, generation: trial.generation,
+                                  dispatchGate: trial.gate)
+    }
+
+    /// Call only when the user picks this provider's model on the speech page.
     /// The one-second silence can use provider quota. No request is made on init.
-    func probe(rawBaseURL: String, kind: SpeechProviderKind, model: String,
-               dispatchGate: DispatchGate? = nil) async throws -> SpeechProviderMethod {
-        // As on Android, a failed selection probe leaves the previous working
-        // choice in place; it still has to match the live settings to be used.
+    func probe(providerID: UUID, model: String, dispatchGate: DispatchGate? = nil) async throws -> SpeechProviderMethod {
+        // As on Android, a failed trial leaves the previous choice in place.
         pending?.task.cancel()
         generation = UUID()
         attempt = nil
         let operation = generation
-        let (record, binding) = try current()
-        let endpoint = try SpeechProviderEndpoint.reviewSaved(providerID: "configured-model", kind: kind,
-                                                                 rawBaseURL: rawBaseURL, savedBaseURL: record.baseURL)
-        let key = try repository.key(for: record)
-        let wav = try SpeechWAV.encode([Int16](repeating: 0, count: SpeechWAV.sampleRate))
-        let methods: [SpeechProviderMethod] = kind == .gemini ? [.geminiInline] :
-            [.audioTranscriptions, .chatInputAudio, .chatInputAudioURI, .chatInputAudioOnly]
-        for method in methods {
-            let selection = try SpeechProviderSelection(providerID: endpoint.providerID, model: model, method: method)
-            try check(binding, generation: operation)
-            do {
-                _ = try await send(endpoint: endpoint, selection: selection, key: key, wav: wav,
-                                   binding: binding, generation: operation, dispatchGate: dispatchGate)
-                try check(binding, generation: operation)
-                verified = Verified(binding: binding, endpoint: endpoint, selection: selection)
-                return method
-            } catch let error as SpeechProviderError {
-                try check(binding, generation: operation)
-                switch error {
-                case .unsupported, .invalidResponse: continue
-                default: throw error
-                }
-            }
-        }
-        throw SpeechProviderError.unsupported
+        let (provider, binding) = try current(providerID)
+        let endpoint = try SpeechProviderEndpoint.saved(provider)
+        let key = try repository.storedKey(forProvider: providerID)
+        let id = UUID()
+        trial = Trial(id: id, binding: binding, key: key, generation: operation, gate: dispatchGate)
+        defer { if trial?.id == id { trial = nil } }
+        let detector = SpeechMethodDetector(transport: TrialTransport(flow: self, trial: id), sleep: sleep)
+        let method = try await detector.detect(endpoint: endpoint, model: model, apiKey: key.isEmpty ? nil : key)
+        try check(binding, generation: operation)
+        return method
     }
 
-    /// One token per explicit recording gesture; a token is consumed before
-    /// sending and cannot authorize another recording or an automatic retry.
-    func beginRecording() throws -> UUID {
-        guard let verified else { throw Failure.unavailable }
-        try check(verified.binding, generation: generation)
+    /// One token per explicit recording gesture, bound to the chosen provider as
+    /// it is now; a token is consumed before sending and cannot authorize
+    /// another recording or an automatic retry.
+    func beginRecording(_ choice: SpeechProviderSelection) throws -> UUID {
+        guard let providerID = UUID(uuidString: choice.providerID) else { throw Failure.unavailable }
+        let (provider, binding) = try current(providerID)
+        let endpoint = try SpeechProviderEndpoint.saved(provider)
+        // A Gemini choice belongs to a Gemini provider only, as its request form does.
+        guard (binding.kind == .gemini) == (choice.method == .geminiInline) else { throw Failure.unavailable }
+        let selection = try SpeechProviderSelection(providerID: endpoint.providerID, model: choice.model, method: choice.method)
         // A newer gesture supersedes any older response still in flight.
         pending?.task.cancel()
         generation = UUID()
+        bound = Bound(binding: binding, endpoint: endpoint, selection: selection)
         let id = UUID()
         attempt = id
         return id
@@ -125,11 +149,11 @@ final class ConfiguredProviderSpeech {
     /// Live snapshot check for permission and recording gates. A host must
     /// still call invalidate when settings or scene notifications arrive.
     func isCurrentSelection() -> Bool {
-        guard let verified else { return false }
-        return (try? check(verified.binding, generation: generation)) != nil
+        guard let bound else { return false }
+        return (try? check(bound.binding, generation: generation)) != nil
     }
 
-    /// Abandon an unsent recording without discarding the verified provider.
+    /// Abandon an unsent recording without discarding the chosen provider.
     /// A stale recording must never revoke a newer gesture's authorization.
     func discardUnsentRecording(_ id: UUID) {
         guard attempt == id else { return }
@@ -138,26 +162,28 @@ final class ConfiguredProviderSpeech {
     }
 
     func transcribe(recording id: UUID, samples: [Int16], dispatchGate: DispatchGate? = nil) async throws -> String {
-        guard let verified, attempt == id else { throw Failure.invalidAttempt }
+        guard let bound, attempt == id else { throw Failure.invalidAttempt }
         attempt = nil
         let operation = generation
-        try check(verified.binding, generation: operation)
+        try check(bound.binding, generation: operation)
         // Match Android: accidental sub-500 ms recordings are not uploaded.
         if samples.count < SpeechWAV.sampleRate / 2 { return "" }
-        let (record, _) = try current()
-        let key = try repository.key(for: record)
+        let key = try repository.storedKey(forProvider: bound.binding.providerID)
         let wav = try SpeechWAV.encode(samples)
-        try check(verified.binding, generation: operation)
-        let text = try await send(endpoint: verified.endpoint, selection: verified.selection, key: key, wav: wav,
-                                  binding: verified.binding, generation: operation, dispatchGate: dispatchGate)
-        try check(verified.binding, generation: operation)
-        return text
+        let request = try SpeechProviderRequest.make(endpoint: bound.endpoint, selection: bound.selection,
+                                                     apiKey: key.isEmpty ? nil : key, wav: wav)
+        try check(bound.binding, generation: operation)
+        let (data, status) = try await dispatch(request, binding: bound.binding, key: key, generation: operation,
+                                                dispatchGate: dispatchGate)
+        try check(bound.binding, generation: operation)
+        return try SpeechProviderRequest.parse(data, status: status, method: bound.selection.method)
     }
 
     func invalidate() {
         pending?.task.cancel()
         generation = UUID()
-        verified = nil
+        bound = nil
         attempt = nil
+        trial = nil
     }
 }
