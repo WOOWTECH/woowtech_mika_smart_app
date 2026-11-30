@@ -1,7 +1,7 @@
 # Firebase dependency graphs for the Xcode regression matrix
 
 Status: **isolated experiment, not run**. A separate XcodeGen spec, read-only
-preflight and manual GitHub workflow now exist; no second lockfile has been
+preflight and restricted GitHub workflow now exist; no second lockfile has been
 resolved or validated, and the existing Xcode 16.4 lanes remain broken at package
 resolution. Do not treat this candidate as an implemented CI fix or acceptance.
 
@@ -10,7 +10,7 @@ Firebase pin to 12.11.0 and adds `SUPPORTED_PLATFORMS: iphonesimulator`. The
 XcodeGen merge test verifies the rest of the resolved spec and both Firebase
 products remain unchanged. A build-setting override can bypass that platform
 setting: it is not a signing or release security boundary. Only the separate
-manual experiment selects this file. Existing CI and release entry points do not.
+PR/manual experiment selects this file. Existing CI and release entry points do not.
 
 `scripts/firebase_xcode16_candidate.py --sdk iphonesimulator` is a read-only
 preflight that checks the actual `xcodebuild -version`, the explicitly supplied
@@ -21,15 +21,41 @@ lock provenance, a complete or safe dependency graph, package checksums,
 compatibility, or device/release isolation. Fixture locks used in unit tests are
 not candidate lockfiles. The actual legacy lock remains absent from the repository.
 
-### Manual GitHub experiment
+### Restricted GitHub experiment
 
 `.github/workflows/ios-firebase-xcode16-candidate.yml` invokes
-`ios/scripts/firebase_xcode16_runner.py` only on `workflow_dispatch`, separately
-from the existing matrix and release jobs. After this workflow is available on
-the repository's default branch, an authorized operator can select the desired
-trusted ref in Actions (or use `gh workflow run ios-firebase-xcode16-candidate.yml
---ref <trusted-ref>`). GitHub requires the workflow file on the default branch
-for manual dispatch. This document does not authorize pushing or dispatching it.
+`ios/scripts/firebase_xcode16_runner.py` for restricted `pull_request` events and
+`workflow_dispatch`, separately from the existing matrix and release jobs. The
+PR job is limited to PR #89 in `WOOWTECH/woowtech_mika_smart_app`, head from the
+same repository and `ios/team-1129/voice-keep-active`, base
+`ios/team-1129/codex-integrate`, the listed candidate-related paths, and
+opened/synchronize/reopened. The job checks these values again before downloads.
+GitHub's `branches` filter applies to the **base**, while the job condition
+checks the head. A nonmatching PR may still create a skipped workflow check; do
+not make this candidate a required check. GitHub evaluates PR path filters on
+the cumulative PR diff, not just the most recent commit, so an unrelated later
+commit can retrigger it while a listed path remains in that diff. GitHub also
+limits the number of changed files considered for path filtering.
+
+For PR events the default checkout uses GitHub's merge ref and `GITHUB_SHA` is
+the synthetic merge commit. The runner requires `refs/pull/89/merge`, matches
+checkout `HEAD` to `GITHUB_SHA`, and checks its two ordered parents against the
+event's base and head SHA. Checkout fetches depth 2 to allow this check. If the
+merge ref or event becomes stale, a parent is unavailable, or the PR has merge
+conflicts, the job fails closed or GitHub does not start it; inspect the event
+and rerun a current revision. Status records merge, base and head SHAs, never
+the full event payload. [GitHub documents PR merge checkout](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#how-the-merge-branch-affects-your-workflow).
+In the read-only 2026-11-30 PR #89 snapshot, merge commit
+[`018b69bf`](https://github.com/WOOWTECH/woowtech_mika_smart_app/commit/018b69bf1eb2f4b484ef753f228c8b7ca1b5386f)
+had ordered parents `d8d2e46fa3cc266e8187e462aa541b7d163c89f3` (base) and
+`7939127b125da6147ca948e3cc7d7055339862e6` (head). These are evidence for that
+snapshot, not constants for future events.
+
+The workflow must first be included in PR #89's head to run there. For manual
+dispatch, GitHub additionally requires the workflow on the default branch;
+an authorized operator can then select a trusted ref in Actions (or use
+`gh workflow run ios-firebase-xcode16-candidate.yml --ref <trusted-ref>`).
+This document does not authorize pushing, merging or dispatching it.
 See [GitHub's workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onworkflow_dispatch).
 
 The job uses GitHub-hosted `macos-15`, checks `xcodebuild -version` is 16.4 and
@@ -62,12 +88,19 @@ Git config and interactive prompts are disabled. Flags direct package checkouts,
 support cache, generated project and DerivedData to the unique temporary folder;
 the repository cache is disabled. Whether every Xcode 16.4 subcache obeys those
 flags remains to be verified on the hosted runner. The job checks the checkout matches the
-dispatched SHA and remains clean. The artifact contains evidence, not package
+event SHA and remains clean. The artifact contains evidence, not package
 checkouts or build products. A hosted runner executes downloaded package code;
 this isolation is not a substitute for reviewing that code or its network access.
 The experiment is unrun: Xcode 16.4 support for every flag, simulator availability,
 network timeouts, graph resolution, app build, XCTest, and artifact upload have
 not been established by local fixture tests.
+
+The filters restrict when this checked-in job runs; they are not a security
+boundary against someone who can change the trusted PR head, workflow or scripts.
+Same-repository PR code and dependencies execute on the hosted runner, so protect
+the branch and review changes. No user secrets are supplied, but GitHub's scoped
+read-only checkout token and the allowed outbound network remain available to
+the job's actions. This is not an isolated environment for untrusted code.
 
 ## Evidence and coverage
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manual hosted-runner experiment. No release, signing, secrets or shared package cache."""
+"""Restricted PR/manual hosted experiment. No release, signing or shared package cache."""
 import hashlib
 import json
 import os
@@ -17,6 +17,9 @@ XCODEGEN_SHA256 = "cfa4e1ee82fc4c95bf7bd8f7db1fda6bd073605c76a8d5cbce50c54a81867
 SELECTOR = "AssistantPersistenceTests/BotPushTests/testAndroidCapabilityDoesNotAuthorizeIOSRegistration"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-18-5"
 DEVICE = "iPhone 16"
+REPOSITORY = "WOOWTECH/woowtech_mika_smart_app"
+PR_HEAD = "ios/team-1129/voice-keep-active"
+PR_BASE = "ios/team-1129/codex-integrate"
 
 
 class ExperimentError(Exception):
@@ -55,6 +58,41 @@ def isolated_paths(env):
     return workspace, work
 
 
+def validate_event(env):
+    """Reject unrelated events before any network or build action; never log the event payload."""
+    if env.get("GITHUB_REPOSITORY") != REPOSITORY:
+        raise ExperimentError("invalid_event", "unexpected repository")
+    event = env.get("GITHUB_EVENT_NAME")
+    if event == "workflow_dispatch":
+        return None
+    if event != "pull_request" or env.get("GITHUB_REF") != "refs/pull/89/merge":
+        raise ExperimentError("invalid_event", "expected PR 89 merge ref or manual dispatch")
+    try:
+        event_path = Path(env["GITHUB_EVENT_PATH"])
+        if event_path.stat().st_size > 4 * 1024 * 1024:
+            raise ValueError("event too large")
+        payload = json.loads(event_path.read_bytes())
+        pr = payload["pull_request"]
+        head, base = pr["head"], pr["base"]
+        if (payload.get("action") not in ("opened", "synchronize", "reopened") or pr["number"] != 89
+                or pr["state"] != "open" or payload["repository"]["full_name"] != REPOSITORY
+                or head["repo"]["full_name"] != REPOSITORY or base["repo"]["full_name"] != REPOSITORY
+                or head["ref"] != PR_HEAD or base["ref"] != PR_BASE
+                or env.get("GITHUB_HEAD_REF") != PR_HEAD or env.get("GITHUB_BASE_REF") != PR_BASE):
+            raise ValueError("event does not match permitted PR")
+        base_sha, head_sha = base["sha"], head["sha"]
+        if any(not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base_sha, head_sha)):
+            raise ValueError("invalid PR parent")
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise ExperimentError("invalid_event", "PR event metadata failed validation") from error
+    return {"number": 89, "base_sha": base_sha, "head_sha": head_sha}
+
+
+def validate_merge_parents(parents, pr):
+    if parents.split() != [pr["base_sha"], pr["head_sha"]]:
+        raise ExperimentError("source_mismatch", "checked-out merge parents differ from the PR event")
+
+
 def run(argv, cwd, log, timeout):
     with log.open("wb") as output:
         proc = subprocess.Popen([str(arg) for arg in argv], cwd=cwd, stdout=output,
@@ -85,12 +123,19 @@ def run_experiment(env):
 
     try:
         ios = workspace / "ios"
+        status["stage"] = "validate-event"
+        pr = validate_event(env)
+        if pr is not None:
+            status["pull_request"] = pr
         before = stage("checkout-status-before", ["git", "status", "--porcelain", "--untracked-files=all"])
         if before.strip():
             raise ExperimentError("dirty_checkout", "tracked checkout must be clean")
-        status["source_commit"] = stage("source-commit", ["git", "rev-parse", "HEAD"]).strip()
+        status["source_commit"] = stage("source-commit", ["git", "rev-parse", "--verify", "HEAD"]).strip()
         if not re.fullmatch(r"[0-9a-f]{40}", status["source_commit"]) or status["source_commit"] != env.get("GITHUB_SHA"):
-            raise ExperimentError("source_mismatch", "checkout does not match the dispatched source commit")
+            raise ExperimentError("source_mismatch", "checkout does not match the event source commit")
+        if pr is not None:
+            parents = stage("source-parents", ["git", "show", "-s", "--format=%P", "HEAD", "--"])
+            validate_merge_parents(parents, pr)
         status["spec_sha256"] = hashlib.sha256((ios / "project-xcode16-validation.yml").read_bytes()).hexdigest()
         status["production_spec_sha256"] = hashlib.sha256((ios / "project.yml").read_bytes()).hexdigest()
         xcode = stage("xcode-version", ["xcodebuild", "-version"])
