@@ -90,14 +90,14 @@ struct BotNativePairingView: View {
             if let initialOrigin, try BotServiceOrigin(initialOrigin).value != candidate.origin.value { throw BotServiceError.invalidAddress }
             pending = candidate; code = ""; error = nil
         }
-        catch { error = t("請輸入有效 HTTPS 伺服器網址和 12 碼配對碼。", "Enter a valid HTTPS server and 12-character pairing code.") }
+        catch { self.error = t("請輸入有效 HTTPS 伺服器網址和 12 碼配對碼。", "Enter a valid HTTPS server and 12-character pairing code.") }
     }
     private func prepareScan(_ raw: String) {
         do {
             let candidate = try BotNativeInvitation.parse(raw)
             if let initialOrigin, try BotServiceOrigin(initialOrigin).value != candidate.origin.value { throw BotServiceError.invalidAddress }
             pending = candidate; origin = candidate.origin.value; code = ""; error = nil
-        } catch { error = t("QR 格式不正確，或不屬於目前伺服器。", "The QR is invalid or belongs to a different server.") }
+        } catch { self.error = t("QR 格式不正確，或不屬於目前伺服器。", "The QR is invalid or belongs to a different server.") }
     }
     private func startScanner() async {
         guard !requesting, !scanning else { return }
