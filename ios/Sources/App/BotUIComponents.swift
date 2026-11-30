@@ -307,6 +307,8 @@ struct BotTextField: View {
     var look: MikaVisualPalette.Look = .sheet
     /// A one-time code (a pairing link) is typed into a secure field and kept out of screenshots.
     var secure = false
+    /// A screen may own focus when it needs a visible keyboard-dismiss control.
+    var focus: FocusState<Bool>.Binding? = nil
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
     var body: some View {
@@ -318,10 +320,10 @@ struct BotTextField: View {
             }
                 .scaledFont(size: 16).foregroundStyle(palette.ink).tint(palette.accent)
                 .keyboardType(keyboard).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .focused($focused)
+                .focused(focus ?? $focused)
                 .padding(.horizontal, 12).padding(.vertical, 11)
                 .background(palette.inset, in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(focused ? palette.accent : palette.hair, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder((focus?.wrappedValue ?? focused) ? palette.accent : palette.hair, lineWidth: 1))
                 .accessibilityLabel(label).accessibilityIdentifier(identifier)
         }
     }
