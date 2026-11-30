@@ -92,6 +92,7 @@ struct BrowserStartPageView: View {
         }
         .mikaReadableColumn()
         .mikaPageCanvas(palette.background)
+        .accessibilityIdentifier("browser.start")
         .overlay(alignment: .bottom) {
             if let toast {
                 Text(verbatim: toast)
@@ -104,7 +105,6 @@ struct BrowserStartPageView: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: toast)
-        .accessibilityIdentifier("browser.start")
         .onChange(of: editing) { _, editing in
             jiggle = false
             if editing && !reduceMotion {
