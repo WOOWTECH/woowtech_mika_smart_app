@@ -333,6 +333,18 @@ private actor HeldProfileChatResponse: ChatModelClient {
 }
 #else
 final class UserProfileChatFlowTests: XCTestCase {
+    @MainActor func testModelBudgetedLongHistoryReachesTheClientWhole() async throws {
+        let history = (0..<20).flatMap { index in
+            [ModelMessage(role: "user", content: "question \(index)"), ModelMessage(role: "assistant", content: "answer \(index)")]
+        }
+        let input = history + [ModelMessage(role: "user", content: String(repeating: "x", count: 65_537))]
+        let flow = try UserProfileChatFlow(messages: input)
+        let model = ProfileChatResponses([ProfileChatFlowChecks.finish])
+        _ = try await flow.advance(client: model, configuration: ProfileChatFlowChecks.config, apiKey: "dummy")
+        let requests = await model.requests
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(Array(try XCTUnwrap(requests.first).dropFirst()), input)
+    }
     @MainActor func testReviewedSequenceRequiresCommittedReceipt() async throws { try await ProfileChatFlowChecks.reviewedSequence() }
     @MainActor func testMalformedCommandsCannotExecuteAndBudgetsAreCumulative() async throws { try await ProfileChatFlowChecks.malformedAndLimited() }
     @MainActor func testCancelledAndExpiredTurnsRejectLateResults() async throws { try await ProfileChatFlowChecks.cancellationAndDeadline() }

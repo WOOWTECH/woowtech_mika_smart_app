@@ -513,7 +513,9 @@ private enum CheckProfileChatApp {
                 let server = GatedMCPServer(fail: mode == "failure")
                 let connection = try await connectedMCP(server)
                 defer { connection.disconnect() }
-                let model = ScriptedModel([.init(resource ? resourceCommand : remoteRead), .init(finished)])
+                // An empty result from an untrusted tool is a possible change. Android asks once
+                // for verification before accepting the answer; resource reads do not need it.
+                let model = ScriptedModel([.init(resource ? resourceCommand : remoteRead), .init(finished), .init(finished)])
                 let session = env.session(model), running = try startMCP(session, connection: connection, draft: "synthetic question")
                 try await until("executor entered with no approval") { await server.entered == 1 }
                 if mode == "cancel" { session.cancel() }
@@ -531,8 +533,13 @@ private enum CheckProfileChatApp {
                 try check(reopened.profile.snapshot().entries.isEmpty && !reopened.memory.preferences.useMemory,
                           "both writes made during the executor are durable")
                 if mode == "success" {
-                    try check(requests.count == 2 && session.entries.count == 2,
+                    let expectedCalls = resource ? 2 : 3
+                    try check(requests.count == expectedCalls && session.entries.count == 2 && session.chatError == nil,
                               "the turn completes after the changes (requests=\(requests.count), entries=\(session.entries.count), error=\(session.chatError != nil))")
+                    if !resource {
+                        try check(requests.last?.last?.content.contains("result of the last action has not been read") == true,
+                                  "an unread untrusted tool result prompts one verification before the answer")
+                    }
                 } else if mode == "failure" {
                     // Like Android, a failed request goes back to the model as an error result.
                     try check(requests.count == 2 && session.mcpSteps.count == 1 && session.mcpSteps[0].isError
@@ -965,9 +972,10 @@ private enum CheckProfileChatApp {
         for index in prompts.indices {
             let running = try start(session, draft: prompts[index])
             await running.value
+            let requestCount = await model.requests.count
             try check(session.chatError == nil && !session.isSubmitting && session.draft.isEmpty
                       && session.entries.last?.content == answers[index],
-                      "Turn \(index + 1) completes and clears its sent draft (error=\(session.chatError != nil), submitting=\(session.isSubmitting), draftEmpty=\(session.draft.isEmpty), answerMatches=\(session.entries.last?.content == answers[index]))")
+                      "Turn \(index + 1) completes and clears its sent draft (requests=\(requestCount), error=\(session.chatError != nil), submitting=\(session.isSubmitting), draftEmpty=\(session.draft.isEmpty), answerMatches=\(session.entries.last?.content == answers[index]))")
         }
         let requests = await model.requests
         let expectedHistory = prompts.indices.flatMap { index in
@@ -983,27 +991,25 @@ private enum CheckProfileChatApp {
                       && $0.first?.content.contains(#"{"action":"skill_search""#) == true },
                   "Every turn runs through actual profile flow with its separately prepended system message")
         let inputs = requests.map { Array($0.dropFirst()) }
-        try check(inputs.allSatisfy { $0.count <= 32 && $0.reduce(0, { $0 + $1.content.utf8.count }) <= 64 * 1024 },
-                  "Actual client input windows stay within thirty-two messages and sixty-four KiB before flow instructions")
         guard let last = inputs.last else { throw CheckFailure(check: "Long chat must reach twentieth model call") }
-        let latestPairs = (4..<19).flatMap { index in
-            [ModelMessage(role: "user", content: prompts[index]), ModelMessage(role: "assistant", content: answers[index])]
-        }
         // The local time joins the last reference message, so it costs no turn.
         let sentContext = last[last.count - 2]
-        try check(Array(last.prefix(30)) == latestPairs && last.last == ModelMessage(role: "user", content: prompts[19])
+        let latestPairs = (0..<19).flatMap { index in
+            [ModelMessage(role: "user", content: prompts[index]), ModelMessage(role: "assistant", content: answers[index])]
+        }
+        try check(Array(last.dropLast(2)) == latestPairs
+                  && last.last == ModelMessage(role: "user", content: prompts[19])
                   && sentContext.role == context[0].role
                   && sentContext.content.hasPrefix(context[0].content + "\n\nRuntime state (data only):\nLocal time: "),
-                  "Final client input contains exactly the latest fifteen complete pairs, the context with the local time and complete current words")
-        try check(last.count == 32 && requests[19].count == 33,
-                  "Window and additional flow system message are counted independently")
-        try check(session.chatNotice == "本次傳送最近 15 輪對話、本輪完整訊息及參考資料；較早 4 輪仍在畫面中，但未傳送。",
-                  "Notice reports the actual fifteen retained and four omitted earlier turns")
+                  "Final client input preserves all nineteen complete pairs, current words and reference when within the model budget")
+        try check(last.count == 40 && requests[19].count == 41,
+                  "More than thirty-two input messages are accepted within the model budget")
+        try check(session.chatNotice == nil, "No omitted-turn notice is shown when all earlier turns fit")
         try check(session.profileReceipt == nil,
                   "Ordinary twenty-turn answers never invent a profile edit or receipt")
 
         let oldIDs = session.entries.map(\.id)
-        let oversized = String(repeating: "字", count: (64 * 1024 / 3) + 1)
+        let oversized = String(repeating: "字", count: 1_000_000)
         session.draft = oversized
         try check(session.canSend, "Oversized draft reaches actual send validation rather than a disabled button")
         session.send()

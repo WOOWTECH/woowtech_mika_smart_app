@@ -54,6 +54,11 @@ final class ModelEventStreamTests: XCTestCase {
         XCTAssertFalse(try ModelRequestAttachments.check(model: "m", messages: [ModelMessage(role: "user", content: "Hi")], vision: .unknown))
         XCTAssertTrue(try ModelRequestAttachments.check(model: "m", messages: [ModelMessage(userText: "a", attachment: file)], vision: .unknown),
                       "a text file needs no vision")
+        let longHistory = (0..<20).flatMap { _ in
+            [ModelMessage(role: "user", content: "question"), ModelMessage(role: "assistant", content: "answer")]
+        }
+        XCTAssertTrue(try ModelRequestAttachments.check(model: "m", messages: longHistory + [ModelMessage(userText: "a", attachment: file)], vision: .unknown),
+                      "an attachment can follow a model-budgeted conversation longer than 32 messages")
         for (vision, expected) in [(ModelVisionCapability.unknown, ModelAttachmentError.visionUnknown), (.unsupported, .visionUnsupported)] {
             XCTAssertThrowsError(try ModelRequestAttachments.check(model: "m", messages: [ModelMessage(userText: "a", attachment: image)],
                                                                    vision: vision)) {

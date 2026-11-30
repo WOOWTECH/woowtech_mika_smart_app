@@ -333,7 +333,6 @@ enum ModelRequestAttachments {
         guard let message = attached.first else { return false }
         guard message.role == "user" else { throw ModelAttachmentError.attachmentNotCurrentUserMessage }
         guard message.attachments.count <= ModelAttachment.maximumPerMessage else { throw ModelAttachmentError.multipleAttachments }
-        guard messages.count <= 32 else { throw ModelAttachmentError.requestTooLarge }
         if message.attachments.contains(where: \.isImage) {
             switch vision {
             case .unknown: throw ModelAttachmentError.visionUnknown

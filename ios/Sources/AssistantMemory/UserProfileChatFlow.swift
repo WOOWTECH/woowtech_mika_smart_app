@@ -83,12 +83,13 @@ public struct UserProfileChatSkillEntry: Sendable {
     public init(messages: [ModelMessage], timeout: Duration = UserProfileChatFlow.longestTimeout,
                 skillEntry: UserProfileChatSkillEntry? = nil, webEntry: UserProfileChatSkillEntry? = nil,
                 mcpEntry: UserProfileChatSkillEntry? = nil) throws {
+        // The host budgets the conversation against the selected model before
+        // starting this flow; fixed message/byte caps would reject valid windows.
         guard timeout > .zero, timeout <= Self.longestTimeout,
-              !messages.isEmpty, messages.count <= 32,
+              !messages.isEmpty,
               messages.allSatisfy({ ["system", "user", "assistant"].contains($0.role) }),
               messages.last?.role == "user",
-              messages.last?.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
-              messages.reduce(0, { $0 + $1.content.utf8.count }) <= 64 * 1024 else {
+              messages.last?.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
             throw UserProfileChatError.invalidInput
         }
         self.skillEntry = skillEntry

@@ -48,6 +48,9 @@ final class ModelProviderPresetsUITests: XCTestCase {
         let hint = app.descendants(matching: .any)["setup.presetHint"]
         XCTAssertTrue(hint.waitForExistence(timeout: 5))
         XCTAssertTrue(hint.label.contains("介面型別也對不上"), hint.label)
+        let done = app.buttons["settings.dismissKeyboard"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
         reveal(app.buttons["setup.kind.anthropic"], in: app).tap()
         XCTAssertTrue(app.buttons["setup.kind.anthropic"].isSelected)
         XCTAssertFalse(app.descendants(matching: .any)["setup.presetHint"].label.contains("介面型別也對不上"))
@@ -55,7 +58,6 @@ final class ModelProviderPresetsUITests: XCTestCase {
         key.tap()
         key.typeText("fixture-only-not-a-real-key")
         attach("custom-anthropic", app)
-        let done = app.buttons["settings.dismissKeyboard"]
         if done.waitForExistence(timeout: 2) { done.tap() }
         reveal(app.buttons["settings.save"], in: app).tap()
         let alert = app.alerts.firstMatch
