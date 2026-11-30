@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - name: Test emulator preflight handling
+        run: python3 .github/scripts/test_play_native_pairing_device.py -v
       - uses: actions/setup-java@v6
         with:
           distribution: temurin

@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 
 TESTS = [
     'com.wangzan101.mika.ui.SiteChatLookDeviceTest',
@@ -29,6 +30,23 @@ FIXTURE_PORT = 8766
 SERIAL = 'emulator-5554'
 # am instrument -r status codes per test.
 STATUS = {'0': 'passed', '-1': 'error', '-2': 'failed', '-3': 'ignored', '-4': 'skipped (assumption)'}
+
+
+def systemui_wait_button(xml):
+    """Locate only the system ANR dialog's Wait button, never an arbitrary app control."""
+    try:
+        nodes = ET.fromstring(xml).iter('node')
+        for node in nodes:
+            if node.get('resource-id') != 'android:id/aerr_wait':
+                continue
+            m = re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', node.get('bounds', ''))
+            if m:
+                left, top, right, bottom = map(int, m.groups())
+                if right > left and bottom > top:
+                    return ((left + right) // 2, (top + bottom) // 2)
+    except ET.ParseError:
+        pass
+    return None
 
 
 def parse_instrumentation(out, selectors):
@@ -164,6 +182,41 @@ def main():
         test_package, runner, target = match.groups()
         summary['packages'] = dict(app=target, tests=test_package)
         device('shell', 'pm', 'grant', target, 'android.permission.POST_NOTIFICATIONS')
+
+        # sys.boot_completed can precede SystemUI/launcher readiness. In particular an emulator SystemUI ANR
+        # can retain focus over every test window and deny clipboard access. Preserve the evidence and allow the
+        # system one explicit "Wait" recovery, then require the launcher to own focus before starting tests.
+        device('shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.HOME')
+        ready_deadline = time.monotonic() + 90
+        stable_focus = 0
+        recovered_systemui = False
+        while time.monotonic() < ready_deadline:
+            windows = device('shell', 'dumpsys', 'window', 'windows', timeout=20)
+            focus = next((line.strip() for line in windows.splitlines() if 'mCurrentFocus=' in line), '')
+            if 'Application Not Responding: com.android.systemui' in focus:
+                if recovered_systemui:
+                    raise RuntimeError('SystemUI ANR recurred before instrumentation')
+                device('shell', 'uiautomator', 'dump', '/sdcard/woowtech-preflight-window.xml', timeout=30)
+                xml = device('shell', 'cat', '/sdcard/woowtech-preflight-window.xml', timeout=10)
+                save('systemui-anr-window.xml', xml)
+                save('systemui-anr-focus.txt', focus)
+                point = systemui_wait_button(xml)
+                if point is None:
+                    raise RuntimeError('SystemUI ANR dialog: Wait button not found; see preflight evidence')
+                device('shell', 'input', 'tap', str(point[0]), str(point[1]))
+                recovered_systemui = True
+                summary['systemui_anr_recovery'] = 'Wait pressed once before tests'
+                stable_focus = 0
+            elif 'com.android.launcher3/' in focus:
+                stable_focus += 1
+                if stable_focus >= 3:
+                    break
+            else:
+                stable_focus = 0
+            time.sleep(2)
+        else:
+            save('preflight-window.txt', windows)
+            raise RuntimeError('emulator launcher did not gain stable focus before instrumentation')
 
         fixture_log = (args.out / 'downloads-fixture.log').open('wb')
         fixture = subprocess.Popen([sys.executable, 'tools/woowtechbot-ui/downloads-fixture.py', '--host', '127.0.0.1', '--port', str(FIXTURE_PORT)],
