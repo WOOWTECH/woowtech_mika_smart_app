@@ -8,6 +8,9 @@ final class BrowserSearchUITests: XCTestCase {
 
     func testCustomSearchQueryAndSettingsSurviveRelaunch() {
         launch()
+        // The … toolbar is shown on a page, not on the browser start page.
+        focusBrowserAddress(in: app).typeText("https://research.example.invalid/workspace-one\n")
+        XCTAssertTrue(app.webViews.staticTexts["Workspace first"].waitForExistence(timeout: 75))
         openSearchEngineSettings(expecting: "Google")
         XCTAssertTrue(app.buttons["browser.searchEngine.select.google"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons["browser.searchEngine.select.google"].value as? String, "已選取")
@@ -34,6 +37,7 @@ final class BrowserSearchUITests: XCTestCase {
         tap(add, scroll: true)
         tap(app.buttons["browser.searchEngine.close"])
         assertSearchEngine(contains: "Fixture Search")
+        tap(app.buttons["browser.closePage"])
         let address = app.textFields["browser.address"]
         enter("fixture cats & dogs/+%", in: address)
         address.typeText("\n")
@@ -66,10 +70,9 @@ final class BrowserSearchUITests: XCTestCase {
         XCTAssertFalse(query.exists)
         revealLearningElement(history, in: app)
         XCTAssertTrue(history.label.contains("搜尋：fixture cats & dogs/+%"))
-        assertSearchEngine(contains: "Fixture Search")
         tap(history)
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: searched, object: query)], timeout: 75), .completed)
-        tap(app.buttons["browser.closePage"])
+        assertSearchEngine(contains: "Fixture Search")
         openSearchEngineSettings()
         let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "browser.searchEngine.remove.custom:")).firstMatch
         tap(remove, scroll: true)
