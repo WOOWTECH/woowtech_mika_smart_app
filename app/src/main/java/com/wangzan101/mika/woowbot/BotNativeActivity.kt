@@ -204,6 +204,9 @@ class BotNativeActivity : ComponentActivity() {
             } else {
                 val messages = (bot["messages"] as? JsonArray).orEmpty()
                 val thread = bot["threadId"]?.jsonPrimitive?.contentOrNull
+                val color = bot["color"]?.jsonPrimitive?.contentOrNull
+                val palette = listOf("green", "blue", "red", "orange", "purple", "cyan", "pink", "yellow", "teal", "coral", "silver", "pearl")
+                    .indexOf(color).takeIf { it >= 0 } ?: 1
                 val storedItems = messages.mapNotNull { (it as? JsonObject)?.get("itemId") as? JsonPrimitive }.mapNotNull { it.contentOrNull }.toSet()
                 val scroll = rememberScrollState()
                 LaunchedEffect(currentBot) {
@@ -218,7 +221,7 @@ class BotNativeActivity : ComponentActivity() {
                     messages.forEach { value ->
                         val obj = value as? JsonObject ?: return@forEach
                         val text = obj["text"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-                        NativeMessage(text, obj["role"]?.jsonPrimitive?.contentOrNull == "user")
+                        NativeMessage(text, obj["role"]?.jsonPrimitive?.contentOrNull == "user", palette = palette)
                     }
                     live.filter { it.thread == thread && it.item !in storedItems }.forEach { NativeMessage(it.text, false, streaming = true) }
                     Spacer(Modifier.height(8.dp))
@@ -251,12 +254,12 @@ class BotNativeActivity : ComponentActivity() {
         }
     }
 
-    @Composable private fun NativeMessage(text: String, fromUser: Boolean, streaming: Boolean = false) {
+    @Composable private fun NativeMessage(text: String, fromUser: Boolean, streaming: Boolean = false, palette: Int = 1) {
         val c = MikaTheme.colors
         val shape = RoundedCornerShape(22.dp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = if (fromUser) Arrangement.End else Arrangement.Start) {
             if (fromUser) {
-                val bubble = BotUiBubblePalette[1]
+                val bubble = BotUiBubblePalette[palette]
                 Box(Modifier.hugAtMost().background(CornerGradient(Color(bubble.background), Color(bubble.deep)), shape)
                     .padding(horizontal = 16.dp, vertical = 10.dp)) {
                     Text(text, style = BotUiType.Message, color = Color(bubble.ink))
