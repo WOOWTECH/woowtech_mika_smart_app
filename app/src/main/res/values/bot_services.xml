@@ -60,7 +60,7 @@
     <string name="bot_native_continue">Continue</string>
     <string name="bot_native_invalid">Check the HTTPS server address and pairing code or scan a supported QR.</string>
     <string name="bot_native_expired">This code is invalid, expired, or already used. Make a new code on the server.</string>
-    <string name="bot_native_validation_pending">Pairing was accepted, but the service could not be verified. Its connection is saved securely and will be checked again when you reopen the service list.</string>
+    <string name="bot_native_validation_pending">Pairing was accepted, but the service could not be verified. Check the connection and create a new pairing code to try again.</string>
     <string name="bot_native_failed">Could not connect. Check the network and try again. If the code was used, make a new one.</string>
     <string name="bot_native_back">Back to services</string>
     <string name="bot_native_message">Message</string>
