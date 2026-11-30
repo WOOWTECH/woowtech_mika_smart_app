@@ -103,4 +103,24 @@ final class BotNativePairingTests: XCTestCase {
         XCTAssertEqual(PairingProtocol.requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer " + token)
         XCTAssertNil(PairingProtocol.requests.first?.value(forHTTPHeaderField: "Cookie"))
     }
+
+    #if DEBUG
+    @MainActor func testDiagnosticCountsOnlyTheTwoExchangeAttempts() async throws {
+        let http = transport()
+        var attempts: [BotPairExchangeAttempt] = []
+        http.exchangeAttemptObserver = { attempts.append($0) }
+        let origin = try BotServiceOrigin("https://bot.example.com")
+        _ = try await http.request(origin: origin, path: "/api/auth/session", token: token)
+        XCTAssertTrue(attempts.isEmpty)
+        PairingProtocol.status = 410
+        for path in ["/api/auth/pair", "/api/pair"] {
+            do {
+                _ = try await http.request(origin: origin, path: path, method: "POST", body: Data("{}".utf8))
+                XCTFail("Expected rejected exchange")
+            } catch { XCTAssertEqual(error as? BotNativeError, .rejected) }
+        }
+        XCTAssertEqual(attempts, [.authPair, .legacyPair])
+        XCTAssertEqual(PairingProtocol.requests.count, 3)
+    }
+    #endif
 }

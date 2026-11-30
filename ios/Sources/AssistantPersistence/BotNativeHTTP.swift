@@ -7,10 +7,21 @@ public enum BotNativeError: Error, Equatable {
     case rejected, rateLimited, unavailable, tls, invalidResponse, storage
 }
 
+#if DEBUG
+/// Only the two fixed exchange categories are exposed to an explicitly
+/// enabled local diagnostic. No address, body or credential is captured.
+public enum BotPairExchangeAttempt: Equatable, Sendable {
+    case authPair, legacyPair
+}
+#endif
+
 /// An ephemeral, cookie-free transport. Redirects are refused so neither a
 /// pairing secret nor a bearer token can be forwarded to another destination.
 public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
     private let configuration: URLSessionConfiguration
+    #if DEBUG
+    public var exchangeAttemptObserver: (@MainActor (BotPairExchangeAttempt) -> Void)?
+    #endif
     public init(configuration: URLSessionConfiguration = .ephemeral) {
         self.configuration = configuration
         self.configuration.httpShouldSetCookies = false
@@ -39,6 +50,12 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         do {
+            #if DEBUG
+            if method.uppercased() == "POST", let observer = exchangeAttemptObserver {
+                let category: BotPairExchangeAttempt? = path == "/api/auth/pair" ? .authPair : (path == "/api/pair" ? .legacyPair : nil)
+                if let category { await observer(category) }
+            }
+            #endif
             let (data, response) = try await session.data(for: request)
             guard let response = response as? HTTPURLResponse, data.count <= 2_000_000 else { throw BotNativeError.invalidResponse }
             switch response.statusCode {

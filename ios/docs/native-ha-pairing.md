@@ -14,3 +14,9 @@ This first native client covers text messages and event-driven refresh. Other ri
 - Test CSV selection, preview and sharing, Wi-Fi/cellular transitions, and the push-token lifecycle separately from the server access token.
 
 Never include a working QR, pairing code, access token, session identifier or private server response in logs, screenshots or reports.
+
+## Debug-only exchange attempt observation
+
+An explicitly instrumented Debug launch with `-UITestNativePairDiagnostics` displays per-process counts of native `POST /api/auth/pair` and `POST /api/pair` attempts. Only fixed categories and counts are retained; origin, code, headers, request and response bodies, tokens and session IDs are not recorded. The counts survive closing and reopening the pairing sheet in the same app process, and reset on process restart. Release builds do not contain this diagnostic.
+
+For a coordinated device acceptance, start a fresh instrumented process, record both zero baselines, scan and cancel, then reopen the sheet and record the counts. In the same process, explicitly confirm a fresh invitation and reopen the sheet to verify that the expected category increased as a positive control. The counter measures attempts at the app transport boundary, including failed responses; it does not independently prove server receipt. Redirects are refused. Combine this with HA's pending invitation and complete session-ID-set comparison; do not expose the QR, secret or session ID. A simulator or a fake transport is not physical camera/server evidence.

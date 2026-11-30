@@ -5,6 +5,22 @@ import SwiftUI
 import UIKit
 import VisionKit
 
+#if DEBUG
+/// Per-process counts let a device operator verify a successful exchange as
+/// a positive control after the pairing sheet closes and is reopened.
+@MainActor private final class BotPairAttemptCounts: ObservableObject {
+    static let shared = BotPairAttemptCounts()
+    @Published private(set) var auth = 0
+    @Published private(set) var legacy = 0
+    func record(_ attempt: BotPairExchangeAttempt) {
+        switch attempt {
+        case .authPair: auth += 1
+        case .legacyPair: legacy += 1
+        }
+    }
+}
+#endif
+
 /// Scanning and manual entry produce the same in-memory confirmation. No
 /// service record or request exists until the person confirms the origin.
 struct BotNativePairingView: View {
@@ -22,6 +38,9 @@ struct BotNativePairingView: View {
     @State private var requesting = false
     @State private var started = false
     @State private var error: String?
+    #if DEBUG
+    @ObservedObject private var pairCounts = BotPairAttemptCounts.shared
+    #endif
     private func t(_ zh: String, _ en: String) -> String { localizer.language == .english ? en : zh }
 
     init(workspace: BotWorkspaceStore, localizer: AppLocalizer, initialOrigin: String? = nil,
@@ -50,6 +69,12 @@ struct BotNativePairingView: View {
                 Text(error).scaledFont(size: 13).foregroundStyle(palette.destructive).padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot.nativePair.error")
             }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-UITestNativePairDiagnostics") {
+                Text("authPair=\(pairCounts.auth) legacyPair=\(pairCounts.legacy)")
+                    .font(.caption).accessibilityIdentifier("bot.nativePair.attemptCounts")
+            }
+            #endif
         }
         .interactiveDismissDisabled(requesting)
         .task {
@@ -123,6 +148,13 @@ struct BotNativePairingView: View {
         requesting = true; error = nil
         Task { @MainActor in
             let http = BotNativeHTTP()
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-UITestNativePairDiagnostics") {
+                http.exchangeAttemptObserver = { attempt in
+                    BotPairAttemptCounts.shared.record(attempt)
+                }
+            }
+            #endif
             do {
                 let credential = try await BotNativePairing.redeem(invitation, label: UIDevice.current.model + " · 渥屋助理", http: http)
                 do {

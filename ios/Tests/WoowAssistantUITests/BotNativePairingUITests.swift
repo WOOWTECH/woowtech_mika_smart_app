@@ -14,7 +14,8 @@ final class BotNativePairingUITests: XCTestCase {
 
     func testManualConfirmationCancelDoesNotAddService() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
-                               "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
+                               "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
+                               "-UITestNativePairDiagnostics"]
         app.launchEnvironment = [:]
         app.launch()
         openInbox(in: app)
@@ -33,6 +34,9 @@ final class BotNativePairingUITests: XCTestCase {
         tap("bot.nativePair.manual")
         XCTAssertTrue(app.staticTexts["https://bot.example.com"].waitForExistence(timeout: 10))
         tap("bot.nativePair.confirmCancel")
+        let counts = app.staticTexts["bot.nativePair.attemptCounts"].firstMatch
+        XCTAssertTrue(counts.waitForExistence(timeout: 10))
+        XCTAssertEqual(counts.label, "authPair=0 legacyPair=0")
         tap("bot.nativePair.cancel")
         XCTAssertTrue(app.buttons["bot.services.add"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["https://bot.example.com"].exists)
