@@ -94,9 +94,7 @@ final class BrowserSiteModesUITests: XCTestCase {
         try wait("The browser's … must be visible and hittable") { self.canTap(more) }
         more.tap()
         let item = app.buttons["browser.more.siteMode"]
-        // The medium-height sheet may put the last row below the visible list.
-        let sheet = app.sheets.firstMatch
-        if (!item.exists || !item.isHittable), sheet.waitForExistence(timeout: 5) { sheet.swipeUp() }
+        XCTAssertTrue(revealBrowserMoreItem(item, in: app), "The … list must show the site mode")
         try wait("The … sheet must offer the other site mode") { self.canTap(item) }
         XCTAssertEqual(item.label, choice == "desktop" ? "切換為電腦版" : "切換為手機版")
         item.tap()

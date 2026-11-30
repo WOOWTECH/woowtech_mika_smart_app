@@ -86,7 +86,7 @@ final class BrowserSearchUITests: XCTestCase {
     private func openSearchEngineSettings(expecting name: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
         tap(app.buttons["browser.more"])
         let engine = app.buttons["browser.searchEngine.open"]
-        XCTAssertTrue(engine.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertTrue(revealBrowserMoreItem(engine, in: app), "The … list must show the search setting", file: file, line: line)
         if let name { XCTAssertTrue(engine.label.contains(name), engine.label, file: file, line: line) }
         tap(engine)
     }
@@ -95,7 +95,7 @@ final class BrowserSearchUITests: XCTestCase {
     private func assertSearchEngine(contains name: String, file: StaticString = #filePath, line: UInt = #line) {
         tap(app.buttons["browser.more"])
         let engine = app.buttons["browser.searchEngine.open"]
-        XCTAssertTrue(engine.waitForExistence(timeout: 10), file: file, line: line)
+        XCTAssertTrue(revealBrowserMoreItem(engine, in: app), "The … list must show the search setting", file: file, line: line)
         XCTAssertTrue(engine.label.contains(name), engine.label, file: file, line: line)
         tap(app.buttons["browser.more.close"])
         XCTAssertTrue(engine.waitForNonExistence(timeout: 10), "The … sheet closes", file: file, line: line)
