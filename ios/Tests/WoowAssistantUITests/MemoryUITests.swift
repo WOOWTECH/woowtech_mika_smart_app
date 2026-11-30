@@ -221,7 +221,7 @@ final class MemoryUITests: XCTestCase {
     }
 
     func testSkillImportFailureReviewAndEnablementPersist() {
-        launch()
+        launch(skillSwitchDiagnostics: true)
         openMemory()
         select("skills")
         tap("skills.import", scroll: true)
@@ -354,12 +354,13 @@ final class MemoryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["memory.empty"].firstMatch.exists)
     }
 
-    private func launch(reset: Bool = true, configureModel: Bool = false) {
+    private func launch(reset: Bool = true, configureModel: Bool = false, skillSwitchDiagnostics: Bool = false) {
         app.terminate()
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding"]
         if reset { app.launchArguments.append("-UITestResetStorage") }
         if configureModel { app.launchArguments.append("-UITestTranscriptFixture") }
+        if skillSwitchDiagnostics { app.launchArguments.append("-UITestSkillSwitchDiagnostics") }
         app.launch()
         enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)

@@ -484,10 +484,27 @@ struct MemoryDataView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("skills.item.\(skill.name)")
                 Toggle(copy.text(.enableReference), isOn: Binding(get: { skill.isEnabled }, set: { enabled in
-                    store.mutateSkills {
+                    #if DEBUG
+                    let diagnose = ProcessInfo.processInfo.arguments.contains("-UITestSkillSwitchDiagnostics")
+                    if diagnose {
+                        let before = store.skills.installed.first(where: { $0.id == skill.id }).map { $0.isEnabled ? 1 : 0 } ?? -1
+                        NSLog("SKILL_SWITCH setter requested=%d before=%d", enabled ? 1 : 0,
+                              before)
+                    }
+                    #endif
+                    let saved = store.mutateSkills {
                         if enabled { try $0.resume(name: skill.name) }
                         else { try $0.suspend(name: skill.name) }
                     }
+                    #if DEBUG
+                    if diagnose {
+                        let after = store.skills.installed.first(where: { $0.id == skill.id }).map { $0.isEnabled ? 1 : 0 } ?? -1
+                        NSLog("SKILL_SWITCH result saved=%d after=%d error=%d", saved ? 1 : 0,
+                              after, store.error == nil ? 0 : 1)
+                    }
+                    #else
+                    _ = saved
+                    #endif
                 }))
                 .labelsHidden()
                 .accessibilityLabel(copy.text(.enableReference))
