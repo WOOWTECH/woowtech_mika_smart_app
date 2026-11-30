@@ -53,6 +53,13 @@ import com.wangzan101.mika.ui.hugAtMost
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.appearanceDark
+import com.wangzan101.mika.woowbot.push.BotPushBootstrap
+import com.wangzan101.mika.woowbot.push.BotPushRuntime
+import com.wangzan101.mika.woowbot.push.BotPushServiceIdentity
+import com.wangzan101.mika.woowbot.push.BotPushTapEntry
+import com.wangzan101.mika.core.woowbot.push.BotNativePushNavigation
+import com.wangzan101.mika.core.woowbot.push.BotNativeTapStatus
+import com.wangzan101.mika.core.woowbot.push.BotNativeTapDecision
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,9 +71,27 @@ class BotNativeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!BuildConfig.WOOWTECHBOT_ENABLED) { finish(); return }
+        val tapIdentity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+        val deliveryKey = intent.getStringExtra(EXTRA_DELIVERY_KEY)
+        if (invalidTapIntent(intent)) {
+            finish(); return
+        }
+        if (tapIdentity != null) {
+            when (BotPushServiceIdentity.nativeTapStatus(this, intent.getStringExtra(EXTRA_CONNECTION_ID).orEmpty(), tapIdentity)) {
+                BotNativeTapStatus.REJECT -> { BotPushTapEntry.finishNative(this, deliveryKey!!, tapIdentity, false); finish(); return }
+                BotNativeTapStatus.RETRY -> { finish(); return }
+                BotNativeTapStatus.VERIFIED -> Unit
+            }
+        }
         // Pairing secrets must not end up in Android's task snapshots.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent { MikaTheme(dark = appearanceDark()) { Screen() } }
+    }
+    override fun onDestroy() {
+        val key = intent.getStringExtra(EXTRA_DELIVERY_KEY)
+        val identity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+        if (key != null && identity != null) BotPushTapEntry.releaseNative(key, identity)
+        super.onDestroy()
     }
 
     @Composable private fun Screen() {
@@ -97,6 +122,17 @@ class BotNativeActivity : ComponentActivity() {
             NativeChat(selected!!, onBack = {
                 window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 selected = null
+            }, onLogout = { entry ->
+                scope.launch {
+                    val retired = runCatching { BotPushBootstrap.retireNative(this@BotNativeActivity, entry.id) }.getOrDefault(false)
+                    if (retired) {
+                        entries = runCatching { store.all() }.getOrDefault(emptyList())
+                        selected = null
+                    } else {
+                        selected = null
+                        error = R.string.bot_services_storage_error
+                    }
+                }
             })
         } else if (connected != null) {
             Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().padding(20.dp),
@@ -189,6 +225,7 @@ class BotNativeActivity : ComponentActivity() {
                             }
                             busy = false
                             result.onSuccess {
+                                BotPushBootstrap.nativeChanged(this@BotNativeActivity)
                                 entries = runCatching { store.all() }.getOrDefault(entries)
                                 connected = it
                                 invite = null
@@ -230,7 +267,7 @@ class BotNativeActivity : ComponentActivity() {
             decorationBox = { inner -> Box { if (value.isEmpty()) Text(label, color = c.ink3, fontSize = 18.sp); inner() } })
     }
 
-    @Composable private fun NativeChat(connection: BotNativeConnection, onBack: () -> Unit) {
+    @Composable private fun NativeChat(connection: BotNativeConnection, onBack: () -> Unit, onLogout: (BotNativeConnection) -> Unit) {
         val api = remember(connection.id) { BotNativeApi(connection) }
         val scope = rememberCoroutineScope()
         val handler = remember { Handler(Looper.getMainLooper()) }
@@ -241,11 +278,56 @@ class BotNativeActivity : ComponentActivity() {
         var busy by remember(connection.id) { mutableStateOf(false) }
         var refresh by remember(connection.id) { mutableIntStateOf(0) }
         var live by remember(connection.id) { mutableStateOf<List<BotLiveReply.Item>>(emptyList()) }
+        var confirmLogout by remember(connection.id) { mutableStateOf(false) }
+        var targetChecked by remember(connection.id) { mutableStateOf(false) }
         LaunchedEffect(api, refresh) {
             val result = withContext(Dispatchers.IO) { runCatching { api.bots() } }
-            result.onSuccess { bots = it["bots"] as? JsonArray ?: JsonArray(emptyList()); error = false }
+            val tapIdentity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+            if (tapIdentity != null) {
+                val status = withContext(Dispatchers.IO) {
+                    BotPushRuntime.verifyNativeTap?.invoke(connection.id, tapIdentity) ?: BotNativeTapStatus.RETRY
+                }
+                val local = BotPushServiceIdentity.nativeTapStatus(this@BotNativeActivity, connection.id, tapIdentity)
+                val decision = BotNativeTapDecision.combine(local, status)
+                if (decision == BotNativeTapStatus.REJECT) {
+                    BotPushTapEntry.finishNative(this@BotNativeActivity, intent.getStringExtra(EXTRA_DELIVERY_KEY).orEmpty(), tapIdentity, false)
+                    finish(); return@LaunchedEffect
+                }
+                if (decision != BotNativeTapStatus.VERIFIED) {
+                    finish(); return@LaunchedEffect
+                }
+            }
+            result.onSuccess {
+                bots = it["bots"] as? JsonArray ?: JsonArray(emptyList()); error = false
+                if (!targetChecked) {
+                    targetChecked = true
+                    val targetBot = intent.getStringExtra(EXTRA_BOT_ID)
+                    val targetThread = intent.getStringExtra(EXTRA_THREAD_ID)
+                    val matches = bots.any { value -> (value as? JsonObject)?.let { bot ->
+                            BotNativePushNavigation.matches(connection.id, intent.getStringExtra(EXTRA_CONNECTION_ID), targetBot, targetThread,
+                                (bot["id"] as? JsonPrimitive)?.contentOrNull, (bot["threadId"] as? JsonPrimitive)?.contentOrNull)
+                        } == true }
+                    if (tapIdentity != null) {
+                        val delivery = intent.getStringExtra(EXTRA_DELIVERY_KEY).orEmpty()
+                        if (!matches) {
+                            BotPushTapEntry.finishNative(this@BotNativeActivity, delivery, tapIdentity, false)
+                            finish(); return@LaunchedEffect
+                        }
+                        if (!BotPushTapEntry.finishNative(this@BotNativeActivity, delivery, tapIdentity, true)) {
+                            finish(); return@LaunchedEffect
+                        }
+                        clearAcknowledgedTap(intent)
+                    }
+                    if (matches) currentBot = targetBot
+                }
+            }
                 .onFailure { error = true }
         }
+        if (confirmLogout) AlertDialog(onDismissRequest = { confirmLogout = false },
+            title = { Text(stringResource(R.string.bot_services_logout)) },
+            text = { Text(stringResource(R.string.bot_native_logout_help)) },
+            confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout(connection) }) { Text(stringResource(R.string.bot_services_logout)) } },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(stringResource(R.string.bot_services_cancel)) } })
         DisposableEffect(api) {
             val updatePending = java.util.concurrent.atomic.AtomicBoolean(false)
             val update = Runnable { updatePending.set(false); refresh++ }
@@ -275,6 +357,7 @@ class BotNativeActivity : ComponentActivity() {
                 Text(bot?.get("name")?.jsonPrimitive?.contentOrNull ?: connection.origin,
                     Modifier.clip(CircleShape).background(c.surface).padding(horizontal = 14.dp, vertical = 6.dp),
                     style = BotUiType.Title15, color = c.ink, maxLines = 1)
+                TextButton(onClick = { confirmLogout = true }) { Text(stringResource(R.string.bot_services_logout)) }
             }
             if (error) {
                 Text(stringResource(R.string.bot_native_failed), Modifier.padding(horizontal = 20.dp), color = c.bad)
@@ -364,7 +447,25 @@ class BotNativeActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_CONNECTION_ID = "native_connection_id"
-        fun intent(context: Context, connectionId: String? = null) = Intent(context, BotNativeActivity::class.java)
-            .putExtra(EXTRA_CONNECTION_ID, connectionId)
+        private const val EXTRA_BOT_ID = "native_bot_id"
+        private const val EXTRA_THREAD_ID = "native_thread_id"
+        private const val EXTRA_TAP_IDENTITY = "native_tap_identity"
+        private const val EXTRA_DELIVERY_KEY = "native_tap_delivery_key"
+        internal fun invalidTapIntent(intent: Intent): Boolean {
+            val identity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+            val hasTarget = intent.getStringExtra(EXTRA_BOT_ID) != null || intent.getStringExtra(EXTRA_THREAD_ID) != null
+            return (hasTarget && identity == null) || (identity != null && intent.getStringExtra(EXTRA_DELIVERY_KEY) == null)
+        }
+        // A handled target is one-shot: leave no unauthenticated deep-link extras for recreation.
+        internal fun clearAcknowledgedTap(intent: Intent) {
+            intent.removeExtra(EXTRA_BOT_ID)
+            intent.removeExtra(EXTRA_THREAD_ID)
+            intent.removeExtra(EXTRA_TAP_IDENTITY)
+            intent.removeExtra(EXTRA_DELIVERY_KEY)
+        }
+        fun intent(context: Context, connectionId: String? = null, botId: String? = null, threadId: String? = null,
+            tapIdentity: String? = null, deliveryKey: String? = null) = Intent(context, BotNativeActivity::class.java)
+            .putExtra(EXTRA_CONNECTION_ID, connectionId).putExtra(EXTRA_BOT_ID, botId).putExtra(EXTRA_THREAD_ID, threadId)
+            .putExtra(EXTRA_TAP_IDENTITY, tapIdentity).putExtra(EXTRA_DELIVERY_KEY, deliveryKey)
     }
 }

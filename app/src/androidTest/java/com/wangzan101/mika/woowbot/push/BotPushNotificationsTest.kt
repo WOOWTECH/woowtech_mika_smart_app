@@ -112,6 +112,18 @@ class BotPushNotificationsTest {
         assertTrue(reopened.offer(target("next_event").data()))
         context.getSharedPreferences("woowbot_push_history_$name", Context.MODE_PRIVATE).edit().clear().commit()
     }
+    @Test fun capturePreservesOriginalIdentityAndRejectsMalformedIdentity() {
+        val identity = "a".repeat(64)
+        fun tap(value: String) = android.content.Intent().apply {
+            action = BotPushNotifications.TAP_ACTION
+            target().data().forEach { (key, item) -> putExtra("woowbot.push.$key", item) }
+            putExtra("woowbot.push.identity", value)
+        }
+        val router = BotPushRouter({ it == service })
+        assertFalse(BotPushNotifications.capture(tap("bad"), router))
+        assertTrue(BotPushNotifications.capture(tap(identity), router))
+        assertEquals(identity, router.snapshot().single().authIdentity)
+    }
     @Test fun persistentHistoryEvictsOldestAndSeparatesTapFromReceipt() {
         val name = "test_${UUID.randomUUID()}"
         val first = BotPushPersistentHistory(context, name, 2)

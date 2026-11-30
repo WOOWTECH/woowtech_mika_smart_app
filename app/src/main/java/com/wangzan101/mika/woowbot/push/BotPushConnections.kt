@@ -10,25 +10,35 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.ConcurrentHashMap
 
+internal interface CookiePushConnections {
+    val discovery: kotlinx.coroutines.flow.MutableStateFlow<Map<String, BotPushDiscovery>>
+    val api: BotPushDeviceApi
+    fun bindings(): Set<BotPushBinding>
+    fun hasSession(binding: BotPushBinding): Boolean
+    fun valid(): Boolean
+    suspend fun prepare()
+}
+
 /** Only cookies in process memory; durable ledger remains identity-only. All profile reads run on main. */
 internal class BotPushConnections(private val registry: BotServiceRegistry, private val pending: () -> Set<BotPushBinding>,
-    transport: BotPushHttpTransport = BotPushOkHttpTransport()) {
-    val discovery = kotlinx.coroutines.flow.MutableStateFlow<Map<String, BotPushDiscovery>>(emptyMap())
+    transport: BotPushHttpTransport = BotPushOkHttpTransport()) : CookiePushConnections {
+    override val discovery = kotlinx.coroutines.flow.MutableStateFlow<Map<String, BotPushDiscovery>>(emptyMap())
     private fun report(id: String, state: BotPushDiscovery) { discovery.value = discovery.value + (id to state) }
     private val sessions = ConcurrentHashMap<BotPushBinding, BotPushSession>()
     private val retiringCredentials = ConcurrentHashMap<String, BotPushCredentials>()
     @Volatile private var eligible: Set<BotPushBinding> = emptySet()
     @Volatile private var epoch = -1L
-    val api = BotPushHttpApi(transport, { sessions[it] }, ::current) {
+    override val api = BotPushHttpApi(transport, { sessions[it] }, ::current) {
         epoch == BotPushRuntime.epoch.get()
     }
-    fun bindings(): Set<BotPushBinding> = eligible.filterTo(mutableSetOf()) { binding ->
+    override fun bindings(): Set<BotPushBinding> = eligible.filterTo(mutableSetOf()) { binding ->
         val saved = sessions[binding] ?: return@filterTo false
         val now = registry.find(binding.serviceId)
         now?.enabled == true && now.profileId == saved.credentials.profileEpoch && now.origin == saved.credentials.origin
     }
     fun ready() = valid() && bindings().isNotEmpty()
-    fun valid() = epoch == BotPushRuntime.epoch.get()
+    override fun hasSession(binding: BotPushBinding) = sessions.containsKey(binding)
+    override fun valid() = epoch == BotPushRuntime.epoch.get()
     private fun capture(service: BotService): BotPushCredentials? {
         if (!BotServices.supportsIsolation() || !service.origin.startsWith("https://")) return null
         val store = ProfileStore.getInstance()
@@ -47,7 +57,7 @@ internal class BotPushConnections(private val registry: BotServiceRegistry, priv
         else runCatching { capture(service)?.cookie == credentials.cookie }.getOrDefault(false)
     }
     /** Serialized by the controller, including discovery, token retrieval, registration and cleanup. */
-    suspend fun prepare() {
+    override suspend fun prepare() {
         epoch = BotPushRuntime.epoch.get()
         eligible = emptySet() // Never treat an unverified cached session as authorization for a notification.
         val next = mutableSetOf<BotPushBinding>()
