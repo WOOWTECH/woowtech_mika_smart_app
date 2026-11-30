@@ -1151,7 +1151,9 @@ final class WoowAssistantUITests: XCTestCase {
 
     /// A tap on the dimmed screen around a woowtechbot dialog closes it without saving.
     private func dismissMCPDialog(in app: XCUIApplication) {
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
+        // The top 4% falls inside the system status bar on recent iPhones.
+        // Tap the dialog's 20-point side margin within the app instead.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 8, dy: 0)).tap()
         XCTAssertTrue(mcpDialogField("mcp.dialog.name", in: app).waitForNonExistence(timeout: 5), "the dialog closes")
     }
 
