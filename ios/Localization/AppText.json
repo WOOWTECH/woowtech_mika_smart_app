@@ -13406,6 +13406,195 @@
         "zh-Hant": "不同意的話，什麼都不會傳出去，語音轉文字維持不變。",
         "en": "If you don’t agree, nothing is sent and speech to text stays as it is."
       }
+    },
+    {
+      "case": "audioSpeechTitle",
+      "key": "audio.speech.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "中文朗讀",
+        "en": "Chinese speech"
+      }
+    },
+    {
+      "case": "audioSpeechHint",
+      "key": "audio.speech.hint",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "使用裝置的中文系統語音產生朗讀檔案；音色依裝置提供，僅供朗讀。",
+        "en": "Create spoken audio with an available Chinese system voice. Voices vary by device."
+      }
+    },
+    {
+      "case": "audioSpeechVoice",
+      "key": "audio.speech.voice",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "語音",
+        "en": "Voice"
+      }
+    },
+    {
+      "case": "audioSpeechTaiwan",
+      "key": "audio.speech.taiwan",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "中文（台灣）",
+        "en": "Mandarin (Taiwan)"
+      }
+    },
+    {
+      "case": "audioSpeechMainland",
+      "key": "audio.speech.mainland",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "中文（中國大陸）",
+        "en": "Mandarin (mainland China)"
+      }
+    },
+    {
+      "case": "audioSpeechCantonese",
+      "key": "audio.speech.cantonese",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "粵語（香港）",
+        "en": "Cantonese (Hong Kong)"
+      }
+    },
+    {
+      "case": "audioSpeechText",
+      "key": "audio.speech.text",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "朗讀文字",
+        "en": "Text to speak"
+      }
+    },
+    {
+      "case": "audioSpeechGenerating",
+      "key": "audio.speech.generating",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "正在產生語音…",
+        "en": "Generating speech…"
+      }
+    },
+    {
+      "case": "audioSpeechCancel",
+      "key": "audio.speech.cancel",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "取消",
+        "en": "Cancel"
+      }
+    },
+    {
+      "case": "audioSpeechGenerate",
+      "key": "audio.speech.generate",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "產生朗讀",
+        "en": "Generate speech"
+      }
+    },
+    {
+      "case": "audioSpeechPlay",
+      "key": "audio.speech.play",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "播放",
+        "en": "Play"
+      }
+    },
+    {
+      "case": "audioSpeechStop",
+      "key": "audio.speech.stop",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "停止播放",
+        "en": "Stop playback"
+      }
+    },
+    {
+      "case": "audioSpeechShare",
+      "key": "audio.speech.share",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "儲存或分享",
+        "en": "Save or share"
+      }
+    },
+    {
+      "case": "audioSpeechTemporary",
+      "key": "audio.speech.temporary",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "CAF 音訊為暫存檔，請使用分享選單儲存。",
+        "en": "This CAF file is temporary; use the share menu to save it."
+      }
+    },
+    {
+      "case": "audioSpeechInvalidText",
+      "key": "audio.speech.invalidText",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "請輸入 1–300 個字，且不超過 4,000 個 UTF-8 位元組。",
+        "en": "Enter 1–300 characters, up to 4,000 UTF-8 bytes."
+      }
+    },
+    {
+      "case": "audioSpeechVoiceUnavailable",
+      "key": "audio.speech.voiceUnavailable",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "此裝置沒有可用的所選中文語音。",
+        "en": "The selected Chinese voice is unavailable on this device."
+      }
+    },
+    {
+      "case": "audioSpeechCleanupFailed",
+      "key": "audio.speech.cleanupFailed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法移除先前的暫存語音，請稍後再試。",
+        "en": "Could not remove the previous temporary audio. Try again later."
+      }
+    },
+    {
+      "case": "audioSpeechStorageUnavailable",
+      "key": "audio.speech.storageUnavailable",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "暫存語音空間不足或無法使用，請稍後再試。",
+        "en": "Temporary audio storage is full or unavailable. Try again later."
+      }
+    },
+    {
+      "case": "audioSpeechTimedOut",
+      "key": "audio.speech.timedOut",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "語音產生逾時，請縮短文字再試。",
+        "en": "Speech generation timed out; try shorter text."
+      }
+    },
+    {
+      "case": "audioSpeechFailed",
+      "key": "audio.speech.failed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法產生語音，請縮短文字或換個語音再試。",
+        "en": "Could not generate speech; try shorter text or another voice."
+      }
+    },
+    {
+      "case": "audioSpeechPlaybackFailed",
+      "key": "audio.speech.playbackFailed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法播放此檔案。",
+        "en": "Could not play the file."
+      }
     }
   ]
 }
