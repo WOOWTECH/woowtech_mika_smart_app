@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -148,6 +149,7 @@ fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen:
             }
         }
         BotUiPillButton(stringResource(R.string.bot_services_add), onClick = { if (onNative != null) onNative() else adding = true }, icon = MikaIcons.Plus,
+            modifier = Modifier.testTag("bot_services_add"),
             enabled = state.services.size < BotServiceRegistry.MAX_SERVICES)
     }
     if (adding) AddServiceDialog(registry) { adding = false }
