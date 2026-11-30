@@ -132,6 +132,22 @@ import AssistantModels
         XCTAssertNil(MikaModelSettingsDetailView.SaveKind.untested.probe)
     }
 
+    func testProbeUsesAndSavesTheChosenProviderInterface() throws {
+        let save = ModelSetupSave(models: [ListedModel(id: "fixture")], main: "fixture", verified: ["fixture"],
+                                  typed: nil, rejected: [])
+        for (kind, api) in [(ModelProviderKind.anthropic, ModelAPI.anthropicMessages),
+                            (.gemini, .geminiGenerateContent), (.openAIResponses, .responses)] {
+            var form = ModelProviderFormInput(preset: nil)
+            form.baseURL = "https://example.invalid"
+            form.key = "fixture-key"
+            form.kind = kind
+            XCTAssertEqual(try XCTUnwrap(form.setupRequest).configuration("fixture").api, api)
+            let draft = try XCTUnwrap(form.draft(probe: save))
+            XCTAssertEqual(draft.kind, kind)
+            XCTAssertEqual(draft.probe, save)
+        }
+    }
+
     #if DEBUG
     /// The fixture the simulator script uses: each typed key gives one of the results.
     func testTheUITestFixtureGivesEachResult() async throws {
