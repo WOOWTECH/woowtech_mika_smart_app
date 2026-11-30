@@ -37,6 +37,14 @@ final class ChatVoiceViewModel: ObservableObject {
         }
         // A provider transcribes after the release (ProviderPCMVoiceDriver allows
         // 30 seconds); the device's recognizer still ends its own wait after 5.
+        let productionFinishTimeout = candidateRouter == nil ? 5 : TimeInterval(ProviderPCMVoiceDriver.transcribeSeconds + 2)
+        #if DEBUG
+        // The isolated UI fixture waits for XCTest to tap Emit. Slow simulator
+        // accessibility queries can take longer than the real driver's limit.
+        let finishTimeout = VoiceUITestFixture.selected() == nil ? productionFinishTimeout : 60
+        #else
+        let finishTimeout = productionFinishTimeout
+        #endif
         let controller = ChatVoiceController(driver: driver, conversation: { [weak session] in
             session?.conversationID ?? ""
         }, readDraft: { [weak session] in session?.draft ?? "" }, writeDraft: { [weak session] in
@@ -44,7 +52,7 @@ final class ChatVoiceViewModel: ObservableObject {
         }, voiceAuthorization: { [weak preferences, weak session] in
             guard let authorization = preferences?.authorization, let session else { return nil }
             return authorization + ":" + session.voiceModelRepository.revision
-        }, finishTimeout: candidateRouter == nil ? 5 : TimeInterval(ProviderPCMVoiceDriver.transcribeSeconds + 2))
+        }, finishTimeout: finishTimeout)
         controller.onStateChange = { [weak self] in self?.state = $0 }
         self.controller = controller
         preferenceBinding = ChatVoicePreferenceBinding(preferences: preferences, controller: controller,
