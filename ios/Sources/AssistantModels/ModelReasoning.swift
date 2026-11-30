@@ -33,7 +33,7 @@ public struct ModelReasoningOptions: Equatable, Sendable {
     public func offersChoice(saved: String?) -> Bool { !levels.isEmpty || saved != nil }
 
     /// A level is saved only from what is offered (nil, 「預設」, always is).
-    public func accepts(_ level: String?) -> Bool { level.map(levels.contains) ?? true }
+    public func accepts(_ level: String?) -> Bool { level.map { levels.contains($0) } ?? true }
 }
 
 extension ModelReasoningOptions {
