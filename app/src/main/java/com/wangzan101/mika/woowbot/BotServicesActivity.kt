@@ -61,6 +61,7 @@ class BotServicesActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (!BuildConfig.WOOWTECHBOT_ENABLED) { finish(); return }
         val startAdding = intent.getBooleanExtra(EXTRA_ADD, false)
+        if (startAdding) { startActivity(BotNativeActivity.intent(this)); finish(); return }
         setContent {
             val dark = appearanceDark()
             SideEffect { systemBarsFor(dark) }
@@ -72,7 +73,7 @@ class BotServicesActivity : ComponentActivity() {
                     finish()
                 }, onClose = { finish() }, onManage = {
                     startActivity(BotServiceActivity.intent(this, it).putExtra(BotServiceActivity.EXTRA_MANAGE, true)); finish()
-                }, startAdding = startAdding)
+                }, onNative = { startActivity(BotNativeActivity.intent(this)) })
             }
         }
     }
@@ -88,7 +89,8 @@ class BotServicesActivity : ComponentActivity() {
  */
 @Composable
 fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen: (String) -> Unit,
-    onClose: () -> Unit = onLocal, selectedId: String? = null, onManage: (String) -> Unit = onOpen, startAdding: Boolean = false) {
+    onClose: () -> Unit = onLocal, selectedId: String? = null, onManage: (String) -> Unit = onOpen, startAdding: Boolean = false,
+    onNative: (() -> Unit)? = null) {
     val state by registry.state.collectAsState()
     val supported = remember { BotServices.supportsIsolation() }
     var adding by remember { mutableStateOf(startAdding) }
@@ -127,7 +129,7 @@ fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen:
                 )
             }
         }
-        BotUiPillButton(stringResource(R.string.bot_services_add), onClick = { adding = true }, icon = MikaIcons.Plus,
+        BotUiPillButton(stringResource(R.string.bot_services_add), onClick = { if (onNative != null) onNative() else adding = true }, icon = MikaIcons.Plus,
             enabled = state.services.size < BotServiceRegistry.MAX_SERVICES)
     }
     if (adding) AddServiceDialog(registry) { adding = false }

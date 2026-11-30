@@ -80,8 +80,6 @@ class BotServiceActivity : ComponentActivity() {
     private var confirmLogout by mutableStateOf(false)
     private var confirmRemove by mutableStateOf(false)
     private var externalUrl by mutableStateOf<String?>(null)
-    private var pairing by mutableStateOf<Pair<BotService, String>?>(null)
-    private var scanning by mutableStateOf(false)
     private var integrated by mutableStateOf(false)
     /**
      * Owner 2026-11-27: no connecting screen and no bare bar with the address while a service opens; a transition page covers
@@ -281,7 +279,7 @@ class BotServiceActivity : ComponentActivity() {
                     startTransition(list = true, R.string.bot_services_opening_list)
                 }
                 managing = true
-            })
+            }, onNative = { choosing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity)) })
         }
         if (managing) Dialog(onDismissRequest = { managing = false }, properties = sheetWindow) {
             NoDialogDim()
@@ -290,7 +288,7 @@ class BotServiceActivity : ComponentActivity() {
                 Text(service.origin, Modifier.padding(horizontal = 8.dp), color = c.ink2, fontSize = 13.sp, lineHeight = 18.sp)
                 BotUiCard {
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_scan_qr), icon = MikaIcons.Camera,
-                        enabled = service.enabled && !scanning, onClick = { managing = false; scanPairing(service) })
+                        enabled = service.enabled, onClick = { managing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity)) })
                     BotUiCardDivider()
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_reload), icon = MikaIcons.Refresh, onClick = { managing = false; retry() })
                     BotUiCardDivider()
@@ -321,19 +319,6 @@ class BotServiceActivity : ComponentActivity() {
             }) { Text(stringResource(R.string.bot_services_confirm), color = if (confirmRemove) MikaTheme.colors.bad else Color.Unspecified) } },
             dismissButton = { TextButton(onClick = { confirmLogout = false; confirmRemove = false }) { Text(stringResource(R.string.bot_services_cancel)) } },
         )
-        pairing?.let { (captured, url) -> MikaDialog(
-            onDismissRequest = { pairing = null },
-            title = { Text(stringResource(R.string.bot_services_pair_confirm)) },
-            text = { Text(captured.name + "\n" + captured.origin) },
-            confirmButton = { TextButton(onClick = {
-                pairing = null
-                if (current(captured) && activeService?.profileName == captured.profileName && webView != null) {
-                    BotWebSessions.clear(captured.profileName)
-                    webView?.loadUrl(url)
-                } else status = R.string.bot_services_qr_failed
-            }) { Text(stringResource(R.string.bot_services_connect)) } },
-            dismissButton = { TextButton(onClick = { pairing = null }) { Text(stringResource(R.string.bot_services_cancel)) } },
-        ) }
         foreignDownload?.let { pending -> MikaDialog(onDismissRequest = { foreignDownload = null },
             title = { Text(stringResource(R.string.bot_services_download_foreign)) },
             text = { Text(pending.name + "\n" + pending.host) },
@@ -543,20 +528,6 @@ class BotServiceActivity : ComponentActivity() {
         }
     }
 
-    private fun scanPairing(service: BotService) {
-        if (scanning || !current(service)) return
-        scanning = true
-        runCatching { BotQrScanner.create().scan(this, { raw ->
-            scanning = false
-            if (!isDestroyed && raw != null && current(service) && activeService?.profileName == service.profileName) {
-                val validated = runCatching { BotPairingQr.validate(raw, service.policy) }.getOrNull()
-                if (validated == null) status = R.string.bot_services_qr_invalid
-                else pairing = service to validated
-            }
-        }, { scanning = false; if (!isDestroyed) status = R.string.bot_services_qr_failed }) }
-            .onFailure { scanning = false; status = R.string.bot_services_qr_failed }
-    }
-
     @Suppress("SetJavaScriptEnabled")
     private fun createWebView(service: BotService): WebView {
         check(BotServices.supportsIsolation())
@@ -714,7 +685,6 @@ class BotServiceActivity : ComponentActivity() {
         runCatching {
             val profile = ProfileStore.getInstance().getOrCreateProfile(service.profileName)
             val cookie = profile.cookieManager.getCookie(service.origin + "/api/auth/logout")
-            pairing = null
             runCatching { BotServices.beforeSessionCleared(service) }
             status = R.string.bot_services_logging_out
             if (remove) registry.remove(service.id) else registry.logout(service.id)

@@ -149,6 +149,12 @@ class BotUiConversationDeviceTest {
         assertEquals("Renamed Alpha", ConversationStore(dir).title("a"))
         assertEquals("Beta", ConversationStore(dir).title("b"))
         compose.runOnUiThread { vm.openConversation("b") }
+        // The header loads the new conversation's identity on Dispatchers.IO.
+        // Compose idleness alone does not wait for that external work.
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasTestTag("bot_ui_name_capsule") and hasText("Beta", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithTag("bot_ui_name_capsule").assertTextContains("Beta")
     }
 
