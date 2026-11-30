@@ -44,7 +44,34 @@ import Foundation
         let mixed = BotNativeMessage.parse(try row("""
           {"id":"f","role":"bot","kind":"activity","tool":{"name":"run"},"attachments":[{"kind":"audio"}]}
           """))!
-        check(mixed.activity != nil && mixed.hasUnsupportedContent, "attachments remain unsupported")
+        check(mixed.activity != nil && mixed.hasUnsupportedContent && mixed.attachments.isEmpty, "malformed attachment stays unsupported")
+        let files = BotNativeMessage.parse(try row("""
+          {"id":"files","role":"bot","kind":"text","attachments":[
+            {"kind":"file","path":"/api/attachments/private","mime":"application/pdf","name":"folder/report.pdf","source":"/private/original"},
+            {"kind":"audio","path":"/api/attachments/voice","mime":"audio/wav","durationMs":1000,"text":"A spoken note"},
+            {"kind":"audio","path":"/api/attachments/other","mime":"audio/example"}]}
+          """))!
+        check(files.attachments == [.file(name: "report.pdf"), .audio(transcript: "A spoken note"), .audio(transcript: nil)],
+              "file and audio display metadata in wire order")
+        check(!files.hasUnsupportedContent && files.text.isEmpty, "metadata-only messages remain visible")
+        let partial = BotNativeMessage.parse(try row("""
+          {"id":"partial","role":"user","kind":"text","text":"see files","attachments":[
+            {"kind":"file","path":"p","mime":"application/pdf","name":"C:\\\\private\\\\safe.pdf"},
+            {"kind":"file","path":"p","mime":"application/pdf","name":".."},
+            {"kind":"image","path":"p","mime":"image/png"},
+            {"kind":"file","mime":"application/pdf","name":"missing-path.pdf"},
+            42]}
+          """))!
+        check(partial.attachments == [.file(name: "safe.pdf")] && partial.hasUnsupportedContent,
+              "valid metadata survives alongside unknown or malformed attachments")
+        let unsafeName = BotNativeMessage.parse(try row("""
+          {"id":"safe","role":"bot","kind":"text","attachments":[
+            {"kind":"file","path":"p","mime":"x","name":"a\\u202E\\u000Ab.pdf"}]}
+          """))!
+        check(unsafeName.attachments == [.file(name: "ab.pdf")], "control and bidi characters removed from filename")
+        let boundedName = BotNativeMessage.parse(["id": "long", "role": "bot", "kind": "text", "attachments": [
+            ["kind": "file", "path": "p", "mime": "x", "name": String(repeating: "a", count: 200)]]])!
+        check(boundedName.attachments == [.file(name: String(repeating: "a", count: 160))], "filename length bounded")
         let badAttachments = BotNativeMessage.parse(try row("""
           {"id":"f2","role":"bot","kind":"text","text":"hello","attachments":{}}
           """))!
