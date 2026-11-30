@@ -20,7 +20,7 @@ Status: no assistant mixing tool is offered. Audited against `26e78672`; the sin
 
 ## Work still required before offering the tool
 
-- Integrate a dedicated audio picker and explicit request-bound approval UI without weakening the existing text/image attachment checks. Connect ChatSession request, cancellation, switch and source-replacement events to the new source host. Its methods are trusted-host interfaces, not proof that a person approved; no UI or bridge currently calls them. The speech screen must lease its source through the copy.
+- Connect the dedicated audio picker and approval sheet to a request owner without weakening existing text/image attachment checks. Connect ChatSession request, cancellation, switch and source-replacement events to the source host. The candidate UI is currently unmounted: host methods and view construction alone are not proof that a person approved. The speech screen must lease its source through the copy.
 - Connect the bounded worker to request cancellation and stale-result checks; add bounded, protected, atomic file adoption to the created-file store and CAF presentation. The current detached `file_create` task and its `Data`-based store interface are not a complete cancellation or streaming handoff for this operation.
 - Add integration tests for real picker access and denial, source replacement/revocation, provider coordination and cancellation, worker output cleanup, quota/disk failures, stale completions, and result/share lifetimes. Validate real picker, playback and share behavior separately on supported iOS versions before release.
 
@@ -125,4 +125,64 @@ swiftc -swift-version 5 -parse-as-library \
   ios/Tests/AudioMixAuthorizationStandalone/AudioMixSourceChecks.swift \
   -o "$scratch/AudioMixSourceChecks"
 "$scratch/AudioMixSourceChecks"
+```
+
+
+## App selection and confirmation candidate
+
+`ChatAudioSourceApprovalView` presents the system audio-only file importer,
+then shows the locally inspected source name, size and duration in a separate
+review. Only the explicit “Allow one local mix” action asks the source host for
+an approval. Choosing a file, cancelling the picker, retrying or dismissing the
+sheet does not approve it. Picker cancellation preserves an existing review;
+picker failure revokes it. The visible label strips controls and bidirectional
+formatting marks and is never sent to the model. English and Traditional
+Chinese text follows the App's injected locale. Only the trusted local host
+receives the file URL; the sheet never puts audio or paths in attachments,
+model messages or logs.
+
+The sheet and `ChatAudioSourceApproval` are **not mounted** in the App. A
+future request owner must construct a fresh, dedicated source host, supply the
+actual active conversation/request IDs, and publish changes to `activeContext`.
+Its synchronous `isCurrent` check must reflect the true ChatSession state.
+The `accept` callback must synchronously confirm the same request and retain
+both host and handle before returning true; it must not consume the handle or
+publish output inside the callback. If it cannot own that grant, it must return
+false. After a successful transfer, the owner—not the sheet—must revoke/cancel
+on every relevant request, source, screen and conversation transition.
+
+If the sheet ends without transfer, it requests host cancellation first and
+then calls `retainForCleanup`. The owner must retain that host until its
+`cleanupStatus` reports no imports or workers and no failed removals, retrying
+failures. A cancellation can remain in flight while a provider or worker stops.
+A closed screen is not proof that cleanup finished. The coordinator rechecks
+context after each async step and does not hand off a stale approval, but it
+cannot enforce lifecycle events the owner never supplies. Provider security
+scope, dismissal while the system picker is displayed, VoiceOver/Dynamic Type,
+background transitions, and real iPhone UI behavior require iOS testing. The
+existing ChatSession currently has neither this ownership bridge nor a safe
+output delivery transaction, so attaching a visible chat entry now would imply
+a capability that is not yet available.
+
+The sheet uses the iOS 17 file importer cancellation callback; Apple documents
+that cancelled imports do not invoke completion and that picked URLs require
+balanced security-scoped access. The source host owns that access while it
+copies. See [Apple's file importer documentation](https://developer.apple.com/documentation/swiftui/view/fileimporter%28ispresented%3Aallowedcontenttypes%3Aallowsmultipleselection%3Aoncompletion%3Aoncancellation%3A%29).
+
+For a lightweight macOS state check from the repository root:
+
+```sh
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/audio-approval-check.XXXXXX")"
+swiftc -swift-version 5 -parse-as-library -emit-module -emit-library \
+  -module-name AssistantDocuments \
+  ios/Sources/AssistantDocuments/AudioMixAuthorization.swift \
+  ios/Sources/AssistantDocuments/AudioSpeechMixer.swift \
+  ios/Sources/AssistantDocuments/AudioMixSelectedSource.swift \
+  -emit-module-path "$scratch/AssistantDocuments.swiftmodule" \
+  -o "$scratch/libAssistantDocuments.dylib"
+swiftc -swift-version 5 -parse-as-library -I "$scratch" -L "$scratch" \
+  -lAssistantDocuments ios/Sources/App/ChatAudioSourceApproval.swift \
+  ios/Tests/ChatAudioApprovalStandalone/ChatAudioApprovalChecks.swift \
+  -o "$scratch/ChatAudioApprovalChecks"
+DYLD_LIBRARY_PATH="$scratch" "$scratch/ChatAudioApprovalChecks"
 ```
