@@ -347,6 +347,8 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
     val aboutDialog = botUi && nav.current == Route.About
     val shown = if (aboutDialog) nav.stack.dropLast(1) else nav.stack
     val settingsFrom = if (botUi) shown.indexOf(Route.Settings) else -1
+    // Preserve a subpage while another route is on top, but reopen settings at its beginning after closing it.
+    LaunchedEffect(settingsFrom) { if (settingsFrom < 0) screenStates.removeState(Route.Settings.name) }
     // Phone setup also opens from the chat's repair prompt. Keep onboarding full-screen.
     val sheetFrom = if (settingsFrom < 0 && botUi && shown.size > 1 && shown.last() == Route.PhoneSetup &&
         onboarding != OnboardingStep.Phone) shown.lastIndex else settingsFrom
