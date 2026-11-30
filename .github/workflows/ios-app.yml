@@ -566,7 +566,9 @@ jobs:
     # installable until the device owner signs it with a compatible profile.
     if: github.event_name == 'pull_request'
     runs-on: macos-15-intel
-    timeout-minutes: 50
+    # Cold package resolution has a separate 20-minute bound before the
+    # existing 40-minute build bound; leave room for settings and artifacts.
+    timeout-minutes: 75
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
     steps:
