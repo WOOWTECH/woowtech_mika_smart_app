@@ -13,11 +13,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -29,7 +31,6 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.R
 import com.wangzan101.mika.chat.BotUiProfile
 import com.wangzan101.mika.ui.theme.MikaTheme
@@ -48,8 +49,17 @@ import org.junit.runner.RunWith
 class SiteChatLookDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule(order = Int.MAX_VALUE) val closeActivity = com.wangzan101.mika.CloseComposeActivity(compose)
-    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val context get() = compose.activity
     private fun string(id: Int) = context.getString(id)
+
+    private fun waitForMenuItem(label: String) {
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(label).assertIsDisplayed()
+    }
+
+    private fun waitForMenuToClose(label: String) {
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isEmpty() && compose.activity.hasWindowFocus() }
+    }
 
     @Before fun waitForWindowFocus() { compose.waitUntil(15_000) { compose.activity.hasWindowFocus() } }
 
@@ -61,7 +71,7 @@ class SiteChatLookDeviceTest {
             MikaTheme {
                 var text by remember { mutableStateOf("") }
                 Box(Modifier.fillMaxSize()) {
-                    Composer(Modifier, text, { text = it }, ComposerMode.Idle, false, { sent = text }, {},
+                    Composer(Modifier.align(Alignment.BottomCenter), text, { text = it }, ComposerMode.Idle, false, { sent = text }, {},
                         attachPanel = { Text("attachment picker", Modifier.testTag("site-attachment-panel")) },
                         siteName = "Assistant", siteModels = { models++ }, onPickSpeech = { voice++ })
                 }
@@ -69,11 +79,15 @@ class SiteChatLookDeviceTest {
         }
         compose.onNodeWithText(context.getString(R.string.bot_ui_message_to, "Assistant")).assertIsDisplayed()
         compose.onNodeWithTag("composer-plus").performClick()
+        waitForMenuItem(string(R.string.settings_model))
         compose.onNodeWithText(string(R.string.settings_model)).performClick()
         compose.runOnIdle { assertEquals(1, models) }
+        waitForMenuToClose(string(R.string.settings_model))
         compose.onNodeWithTag("composer-plus").performClick()
+        waitForMenuItem(string(R.string.bot_ui_attach_files))
         compose.onNodeWithText(string(R.string.bot_ui_attach_files)).performClick()
         compose.onNodeWithTag("site-attachment-panel").assertIsDisplayed()
+        waitForMenuToClose(string(R.string.bot_ui_attach_files))
         compose.onNodeWithTag("composer-plus").performClick()
         compose.onNodeWithTag("composer-mic").performClick()
         compose.runOnIdle { assertEquals(1, voice) }
