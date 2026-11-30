@@ -373,7 +373,7 @@ struct BotRetireDialog: View {
 // MARK: Bot notifications
 
 /// Bot notifications as a bottom sheet (Android `BotPushSettingsActivity`): a privacy line, one card with the switch, the retry
-/// row when a check is incomplete and the system settings row, then one status row per enabled service.
+/// row when a check is incomplete and the system settings row, then one status row per enabled, verified service.
 struct BotNotificationsSheet: View {
     let localizer: AppLocalizer
     let close: () -> Void
@@ -430,7 +430,7 @@ struct BotNotificationsSheet: View {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }) { BotChevron() }
             }
-            let enabled = workspace.services.filter(\.enabled)
+            let enabled = workspace.selectableServices.filter(\.enabled)
             if !enabled.isEmpty {
                 BotSectionLabel(text: t("助理與服務", "Assistants and services"))
                 BotCard {
