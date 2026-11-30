@@ -43,17 +43,17 @@ UI_SHARDS = {
     # ui-startup (37 methods) exceeded the 30-minute slice on iOS 18 CI runners; chat classes are their own shard.
     # The account sign-in fixture tests open the same model settings pages.
     "ui-startup": ["WoowAssistantUITests", "ModelAccountSignInUITests"],
-    "ui-chat": ["SelfConfigurationUITests", "ChatStreamingUITests", "ChatVoiceUITests", "ChatReturnToLatestUITests"],
-    "ui-language": ["AppLanguageUITests", "AppLanguagePhase2UITests"],
-    "ui-notifications": ["NotificationUITests"],
-    "ui-archive": ["ConversationArchiveUITests", "ChatLongHistoryUITests"],
-    "ui-workspace": ["BrowserWorkspaceUITests", "BrowserLoginUITests", "BrowserSiteModesUITests", "BrowserSearchUITests", "BrowserExternalOpenUITests"],
-    "ui-browser": ["BrowserInteractionUITests", "BrowserUploadUITests", "ChatWebTaskUITests"],
-    "ui-learning": ["BrowserLearningUITests"],
+    "ui-chat": ["SelfConfigurationUITests", "ChatStreamingUITests", "ChatVoiceUITests", "ChatReturnToLatestUITests", "ChatFollowUpUITests"],
+    "ui-language": ["AppLanguageUITests", "AppLanguagePhase2UITests", "ModelProviderPresetsUITests", "ModelSetupProbeUITests"],
+    "ui-notifications": ["NotificationUITests", "OpenRouterSignInUITests", "ProviderSpeechUITests"],
+    "ui-archive": ["ConversationArchiveUITests", "ChatLongHistoryUITests", "ChatConversationTitleUITests"],
+    "ui-workspace": ["BrowserWorkspaceUITests", "BrowserLoginUITests", "BrowserSiteModesUITests", "BrowserSearchUITests", "BrowserExternalOpenUITests", "BrowserSitesUITests"],
+    "ui-browser": ["BrowserInteractionUITests", "BrowserUploadUITests", "ChatWebTaskUITests", "BrowserPageAskUITests"],
+    "ui-learning": ["BrowserLearningUITests", "ModelRoleOptionsUITests"],
     "ui-memory": ["MemoryUITests", "MemoryRaceUITests"],
-    "ui-memory-tools": ["MemoryToolUITests"],
+    "ui-memory-tools": ["MemoryToolUITests", "TokenUsageUITests"],
     "ui-documents": ["ChatAttachmentUITests", "DocumentExportUITests"],
-    "ui-mcp": ["MCPConversationUITests", "MCPLearningUITests"],
+    "ui-mcp": ["MCPConversationUITests", "MCPLearningUITests", "MCPServerTransportUITests"],
 }
 LIVE_UI_CLASSES = {"LiveMCPUITests", "LiveMCPConversationUITests", "LiveModelUITests"}
 
