@@ -52,14 +52,26 @@ public struct MCPServerInfo: Sendable, Equatable {
     }
 }
 
+/// How a client reaches its server, as Android's server dialog offers it (McpServerConfig.transport):
+/// Streamable HTTP, or the 2024-11-05 HTTP+SSE transport (an event stream plus POSTs), b15.
+public enum MCPTransportKind: String, Codable, Sendable, CaseIterable {
+    case streamableHTTP = "streamable-http"
+    case legacySSE = "http-sse"
+}
+
 public struct MCPTool: Codable, Sendable, Equatable {
     public let name: String
     public let description: String?
     public let inputSchema: JSONValue
+    /// The server's hints (b17). Never part of the catalog the model reads, so it is not encoded.
+    public var annotations = MCPToolAnnotations()
 
-    public init(name: String, description: String? = nil, inputSchema: JSONValue) {
-        self.name = name; self.description = description; self.inputSchema = inputSchema
+    public init(name: String, description: String? = nil, inputSchema: JSONValue,
+                annotations: MCPToolAnnotations = MCPToolAnnotations()) {
+        self.name = name; self.description = description; self.inputSchema = inputSchema; self.annotations = annotations
     }
+
+    private enum CodingKeys: String, CodingKey { case name, description, inputSchema }
 }
 
 public struct MCPResource: Codable, Sendable, Equatable {

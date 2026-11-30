@@ -1308,3 +1308,7 @@
 "signin.openrouter.signedInNote" = "Usage comes out of your OpenRouter balance. The key is stored encrypted on this device; to stop using it, delete the key named “woowtech agent” on OpenRouter’s Keys page.";
 "signin.openrouter.signedOutNote" = "The key was deleted from this device. It still exists on OpenRouter; delete it on the Keys page. Model choices are kept.";
 "signin.openrouter.name" = "%1$@ (signed in)";
+"mcp.transport.http" = "HTTP";
+"mcp.transport.sse" = "SSE";
+"mcp.transport.legacySSE" = "Use legacy HTTP+SSE transport (2024-11-05)";
+"mcp.trustAnnotations" = "Trust the server’s read-only annotations";

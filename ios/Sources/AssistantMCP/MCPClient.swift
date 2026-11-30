@@ -22,8 +22,10 @@ public protocol MCPAccessTokenProviding: Sendable {
 /// performs no automatic retries, and persists no endpoint/session/arguments.
 /// The one exception: an OAuth token the server refused with 401 is refreshed and
 /// the refused request sent once more, since the server ran none of it.
-/// The 2024-11-05 version is accepted over this transport; legacy SSE endpoint
-/// discovery, sampling, elicitation and unsolicited server requests are not enabled.
+/// The 2024-11-05 version is accepted over this transport. With `.legacySSE` (b15,
+/// Android's SSE transport) the server's event stream names the address requests are
+/// POSTed to, on the same host (MCPLegacySSEChannel). Sampling, elicitation and
+/// unsolicited server requests are not enabled.
 public actor MCPClient {
     private let endpoint: URL
     /// Sent as "Authorization: Bearer <token>" on every request, like the Play
@@ -31,6 +33,12 @@ public actor MCPClient {
     private let credential: MCPCredential?
     private let transport: MCPHTTPTransport
     private let timeout: Duration
+    private let kind: MCPTransportKind
+    private let channelConfiguration: URLSessionConfiguration
+    private let channelLimits: MCPLegacySSEChannel.Limits
+    /// The legacy SSE session: its event stream and POST address.
+    private var channel: MCPLegacySSEChannel?
+    private var streamEnded: (@Sendable () -> Void)?
     private var server: MCPServerInfo?
     private var sessionID: String?
     private var nextID = 0
@@ -43,11 +51,14 @@ public actor MCPClient {
         self.init(endpoint: endpoint, credential: token.map(MCPCredential.bearer))
     }
 
-    public init(endpoint: URL, credential: MCPCredential?) {
+    public init(endpoint: URL, credential: MCPCredential?, transport kind: MCPTransportKind = .streamableHTTP) {
         self.endpoint = endpoint
         self.credential = credential
         transport = MCPHTTPTransport(configuration: .ephemeral)
         timeout = .seconds(60)
+        self.kind = kind
+        channelConfiguration = .ephemeral
+        channelLimits = MCPLegacySSEChannel.Limits()
     }
 
     // Injection is internal so production clients always use an ephemeral session.
@@ -55,18 +66,30 @@ public actor MCPClient {
         self.init(endpoint: endpoint, configuration: configuration, timeout: timeout, credential: token.map(MCPCredential.bearer))
     }
 
-    init(endpoint: URL, configuration: URLSessionConfiguration, timeout: Duration = .seconds(60), credential: MCPCredential?) {
+    init(endpoint: URL, configuration: URLSessionConfiguration, timeout: Duration = .seconds(60), credential: MCPCredential?,
+         transport kind: MCPTransportKind = .streamableHTTP,
+         channelLimits: MCPLegacySSEChannel.Limits = MCPLegacySSEChannel.Limits()) {
         self.endpoint = endpoint
         self.credential = credential
         transport = MCPHTTPTransport(configuration: configuration)
         self.timeout = max(.milliseconds(1), min(timeout, .seconds(60)))
+        self.kind = kind
+        channelConfiguration = configuration
+        self.channelLimits = channelLimits
     }
+
+    deinit { channel?.close() }
 
     public func initialize() async throws -> MCPServerInfo {
         guard !Task.isCancelled else { throw MCPError.cancelled }
-        if !inFlight, let server = server { return server }
+        // An SSE session lasts as long as its stream.
+        if !inFlight, let server = server, kind == .streamableHTTP || channel?.isOpen == true { return server }
         return try await perform { deadline in try await self.initializeSession(deadline: deadline) }
     }
+
+    /// b15: `handler` runs when an SSE server's event stream ends by itself (the server restarted, the network
+    /// dropped). That session is over; the next initialize connects again, as Android connects for each task.
+    public func observeStreamEnd(_ handler: @escaping @Sendable () -> Void) { streamEnded = handler }
 
     public func listTools() async throws -> [MCPTool] {
         try await perform { deadline in
@@ -78,7 +101,9 @@ public actor MCPClient {
                 }
                 if let description = value["description"], description != .null,
                    description.stringValue == nil { throw MCPError.invalidResponse }
-                return MCPTool(name: name, description: value["description"]?.stringValue, inputSchema: schema)
+                // b17: the hints classify the tool (MCPToolRisk); they never authorize a call.
+                return MCPTool(name: name, description: value["description"]?.stringValue, inputSchema: schema,
+                               annotations: MCPToolAnnotations(value["annotations"]))
             }
         }
     }
@@ -164,7 +189,11 @@ public actor MCPClient {
 
     /// Cancels local HTTP work. Cancellation does not promise remote tool rollback.
     /// No cancellation POST/retry is sent after a timeout or caller cancellation.
-    public func cancel() { cancelOperation?() }
+    /// An SSE session ends with its stream; the next initialize connects again.
+    public func cancel() {
+        cancelOperation?()
+        if kind == .legacySSE { closeChannel(); server = nil }
+    }
 
     private func perform<T: Sendable>(_ body: @escaping @Sendable (ContinuousClock.Instant) async throws -> T) async throws -> T {
         guard !Task.isCancelled else { throw MCPError.cancelled }
@@ -201,8 +230,10 @@ public actor MCPClient {
         sessionID = nil
         server = nil
         do {
+            // Android LegacySseMcpEndpoint: the stream and its endpoint first, then the 2024-11-05 handshake.
+            if kind == .legacySSE { try await openChannel(deadline: deadline) }
             let reply = try await request("initialize", params: .object([
-                "protocolVersion": .string("2025-03-26"), "capabilities": .object([:]),
+                "protocolVersion": .string(kind == .legacySSE ? "2024-11-05" : "2025-03-26"), "capabilities": .object([:]),
                 "clientInfo": .object(["name": .string("WoowAssistant-iOS"), "version": .string("0.1")])
             ]), deadline: deadline)
             guard let result = reply.result, let version = result["protocolVersion"]?.stringValue,
@@ -220,7 +251,33 @@ public actor MCPClient {
             server = info
             _ = try await request("notifications/initialized", params: nil, notification: true, deadline: deadline)
             return info
-        } catch { server = nil; sessionID = nil; throw error }
+        } catch { server = nil; sessionID = nil; closeChannel(); throw error }
+    }
+
+    /// b15: opens the SSE stream, refreshing an OAuth sign-in once after a 401 like any request.
+    private func openChannel(deadline: ContinuousClock.Instant) async throws {
+        closeChannel()
+        channel = try await authorized { token in
+            let next = MCPLegacySSEChannel(configuration: self.channelConfiguration, limits: self.channelLimits) { [weak self] ended in
+                Task { await self?.channelEnded(ended) }
+            }
+            do { try await next.open(self.endpoint, token: token, deadline: deadline) }
+            catch { next.close(); throw error }
+            return next
+        }
+    }
+
+    private func channelEnded(_ ended: MCPLegacySSEChannel) {
+        ended.close()
+        guard channel === ended else { return }
+        channel = nil
+        server = nil
+        streamEnded?()
+    }
+
+    private func closeChannel() {
+        channel?.close()
+        channel = nil
     }
 
     private func requireCapability(_ name: String) throws {
@@ -263,33 +320,41 @@ public actor MCPClient {
         do { data = try JSONEncoder().encode(JSONValue.object(body)) }
         catch { throw MCPError.invalidRequest }
         guard data.count <= MCPHTTPTransport.maximumResponseBytes else { throw MCPError.invalidRequest }
+        let reply = try await authorized { token in try await self.send(data, expectedID: id, token: token, deadline: deadline) }
+        if method != "initialize", let received = reply.sessionID, received != sessionID { throw MCPError.invalidResponse }
+        return reply
+    }
+
+    /// Runs `attempt` with the current token. A 401 refused the token before the server handled anything, so an
+    /// OAuth sign-in is refreshed and `attempt` runs once more; a second 401 needs a new sign-in.
+    /// TODO: step-up authorization. A 403 insufficient_scope (a token without a scope the
+    /// server now wants) stays an HTTP 403; a new sign-in does not ask for that scope yet.
+    private func authorized<T: Sendable>(_ attempt: (String?) async throws -> T) async throws -> T {
         let token = try await accessToken(rejected: nil)
-        let reply: MCPHTTPReply
         do {
-            reply = try await send(data, expectedID: id, token: token, deadline: deadline)
+            return try await attempt(token)
         } catch let refused as MCPAuthorizationFailure {
-            // A 401 refused the token before the server handled anything, so an OAuth sign-in is
-            // refreshed and the same request sent once more; a second 401 needs a new sign-in.
-            // TODO: step-up authorization. A 403 insufficient_scope (a token without a scope the
-            // server now wants) stays an HTTP 403; a new sign-in does not ask for that scope yet.
             guard refused.status == 401, case .oauth? = credential else {
                 // A server that names its OAuth sign-in wants one instead of a fixed token or none.
                 if refused.status == 401, refused.challenge?.resourceMetadata != nil { throw MCPError.signInRequired }
                 throw MCPError.sanitized(refused)
             }
             let refreshed = try await accessToken(rejected: token)
-            do { reply = try await send(data, expectedID: id, token: refreshed, deadline: deadline) }
+            do { return try await attempt(refreshed) }
             catch let again as MCPAuthorizationFailure {
                 throw again.status == 401 ? MCPError.signInRequired : MCPError.sanitized(again)
             }
         }
-        if method != "initialize", let received = reply.sessionID, received != sessionID { throw MCPError.invalidResponse }
-        return reply
     }
 
     private func send(_ body: Data, expectedID: String?, token: String?,
                       deadline: ContinuousClock.Instant) async throws -> MCPHTTPReply {
         try Task.checkCancellation()
+        if kind == .legacySSE {
+            // b15: POSTed to the stream's endpoint; no session or version header (2024-11-05).
+            guard let channel else { throw MCPError.transportFailure }
+            return try await channel.send(body, expectedID: expectedID, token: token, deadline: deadline)
+        }
         let remaining = ContinuousClock.now.duration(to: deadline)
         guard remaining > .zero else { throw MCPError.timedOut }
         let seconds = Double(remaining.components.seconds) + Double(remaining.components.attoseconds) / 1e18

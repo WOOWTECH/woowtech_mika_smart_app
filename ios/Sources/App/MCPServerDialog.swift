@@ -1,4 +1,5 @@
 #if WOOWTECHBOT
+import AssistantMCP
 import SwiftUI
 
 /// Android McpServerDialog (b3): one dialog adds or edits a server. 名稱, 伺服器位址 in plain text (Q25), the
@@ -21,6 +22,10 @@ struct MCPServerDialog: View {
     @State private var oauth = false
     /// b16: 允許本機／區域網路 HTTP.
     @State private var allowLocal = false
+    /// b15: HTTP or SSE.
+    @State private var transport = MCPTransportKind.streamableHTTP
+    /// b17: 信任伺服器的唯讀註解, off by default like Android.
+    @State private var trustAnnotations = false
     @State private var feedback: String?
     /// What the result line is waiting for.
     @State private var waiting: Waiting?
@@ -35,6 +40,7 @@ struct MCPServerDialog: View {
         BotDialogSurface {
             BotDialogTitle(text: localizer.text(serverID == nil ? .mcpAddServer : .mcpEditTitle))
             field(.mcpFieldName, text: $name, focus: 0, id: "mcp.dialog.name")
+            MCPTransportPicker(transport: $transport) { feedback = nil }
             field(.mcpFieldURL, text: $url, focus: 1, id: "mcp.dialog.url", isURL: true)
             if !oauth {
                 field(.mcpFieldToken, text: $token, focus: 2, id: "mcp.dialog.token", secret: true,
@@ -50,6 +56,7 @@ struct MCPServerDialog: View {
                     .accessibilityIdentifier("mcp.dialog.signIn")
             }
             checkRow(localizer.text(.mcpAllowLocalHTTP), isOn: $allowLocal, id: "mcp.dialog.allowLocalHTTP")
+            checkRow(localizer.text(.mcpTrustAnnotations), isOn: $trustAnnotations, id: "mcp.dialog.trustAnnotations")
             if let server {
                 MCPDialogWatcher(session: server.session) { phase, signingIn in react(phase: phase, signingIn: signingIn, server: server) }
             }
@@ -100,9 +107,13 @@ struct MCPServerDialog: View {
         allowlist = server.session.allowlistText
         oauth = server.session.authMode == .oauth
         allowLocal = server.record.allowLocalHTTP == true
+        transport = server.record.transportKind
+        trustAnnotations = server.record.serverTrust == .trustAnnotations
     }
 
     // MARK: Saving
+
+    private var trust: MCPServerTrust { trustAnnotations ? .trustAnnotations : .restricted }
 
     /// Android save(): checks and saves what the dialog says, then answers with the saved server.
     private func save() -> MCPServers.Server? {
@@ -125,6 +136,15 @@ struct MCPServerDialog: View {
                 }
                 server = fresh
             }
+            // b15: the transport picks the session's client, so it goes first too; b17 keeps the session.
+            if server.record.transportKind != transport || server.record.serverTrust != trust {
+                guard servers.setTransport(id: server.id, transport), servers.setTrust(id: server.id, trust),
+                      let fresh = servers.server(id: server.id) else {
+                    feedback = servers.errorText.map { localizer.text($0) }
+                    return nil
+                }
+                server = fresh
+            }
             let session = server.session
             let typedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
             session.endpointDraft = typedURL == (session.storedEndpointText() ?? "") ? "" : typedURL
@@ -142,7 +162,7 @@ struct MCPServerDialog: View {
         }
         let auth: MCPAuthMode = oauth ? .oauth : typedToken.isEmpty ? .none : .token
         guard let id = servers.add(name: trimmedName, endpoint: url, auth: auth, token: oauth ? "" : typedToken,
-                                   allowLocalHTTP: allowLocal) else {
+                                   allowLocalHTTP: allowLocal, transport: transport, trust: trust) else {
             feedback = servers.errorText.map { localizer.text($0) }
             return nil
         }

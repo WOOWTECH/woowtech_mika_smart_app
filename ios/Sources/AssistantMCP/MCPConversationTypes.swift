@@ -13,10 +13,14 @@ public protocol MCPConversationExecuting: Sendable {
     /// The user's name for the server behind an action, so the model can tell
     /// the results of several servers apart. Never a URL or a token.
     func serverName(of action: MCPConversationAction) -> String?
+    /// b17: Android's risk for the action (MCPToolRisk), or nil when the executor
+    /// does not classify; the runner then checks no unread change.
+    func risk(of action: MCPConversationAction) -> MCPToolRisk?
 }
 
 public extension MCPConversationExecuting {
     func serverName(of action: MCPConversationAction) -> String? { nil }
+    func risk(of action: MCPConversationAction) -> MCPToolRisk? { nil }
 }
 
 extension MCPClient: MCPConversationExecuting {}

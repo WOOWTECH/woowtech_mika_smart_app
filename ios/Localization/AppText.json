@@ -12990,6 +12990,42 @@
         "zh-Hant": "%1$@（帳號登入）",
         "en": "%1$@ (signed in)"
       }
+    },
+    {
+      "case": "mcpTransportHTTP",
+      "key": "mcp.transport.http",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "HTTP",
+        "en": "HTTP"
+      }
+    },
+    {
+      "case": "mcpTransportSSE",
+      "key": "mcp.transport.sse",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "SSE",
+        "en": "SSE"
+      }
+    },
+    {
+      "case": "mcpTransportLegacySSE",
+      "key": "mcp.transport.legacySSE",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "使用舊版 HTTP+SSE 傳輸（2024-11-05）",
+        "en": "Use legacy HTTP+SSE transport (2024-11-05)"
+      }
+    },
+    {
+      "case": "mcpTrustAnnotations",
+      "key": "mcp.trustAnnotations",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "信任伺服器的唯讀註解",
+        "en": "Trust the server’s read-only annotations"
+      }
     }
   ]
 }

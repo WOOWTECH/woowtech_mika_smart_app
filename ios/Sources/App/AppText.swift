@@ -1329,6 +1329,10 @@ enum AppText: Equatable {
     case signinOpenRouterSignedInNote
     case signinOpenRouterSignedOutNote
     case signinOpenRouterName(name: String)
+    case mcpTransportHTTP
+    case mcpTransportSSE
+    case mcpTransportLegacySSE
+    case mcpTrustAnnotations
 
     var key: String {
         switch self {
@@ -2658,6 +2662,10 @@ enum AppText: Equatable {
         case .signinOpenRouterSignedInNote: return "signin.openrouter.signedInNote"
         case .signinOpenRouterSignedOutNote: return "signin.openrouter.signedOutNote"
         case .signinOpenRouterName: return "signin.openrouter.name"
+        case .mcpTransportHTTP: return "mcp.transport.http"
+        case .mcpTransportSSE: return "mcp.transport.sse"
+        case .mcpTransportLegacySSE: return "mcp.transport.legacySSE"
+        case .mcpTrustAnnotations: return "mcp.trustAnnotations"
         }
     }
 
@@ -4157,6 +4165,10 @@ enum AppText: Equatable {
         case .signinOpenRouterSignedInNote: return "用量從你的 OpenRouter 餘額裡扣。Key 加密存在這台裝置上；不想用了，可以在 OpenRouter 的 Keys 頁面刪掉名為「woowtech agent」的那把。"
         case .signinOpenRouterSignedOutNote: return "這台裝置上的 Key 已刪掉。OpenRouter 那邊的這把 Key 還在，可以在 Keys 頁面刪掉。選好的模型都還在。"
         case .signinOpenRouterName: return "%1$@（帳號登入）"
+        case .mcpTransportHTTP: return "HTTP"
+        case .mcpTransportSSE: return "SSE"
+        case .mcpTransportLegacySSE: return "使用舊版 HTTP+SSE 傳輸（2024-11-05）"
+        case .mcpTrustAnnotations: return "信任伺服器的唯讀註解"
         }
     }
 }

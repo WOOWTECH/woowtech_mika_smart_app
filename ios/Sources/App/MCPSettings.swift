@@ -335,6 +335,11 @@ struct MCPServerRecord: Codable, Equatable, Identifiable {
     let legacy: Bool
     /// b16: 允許本機／區域網路 HTTP; nil (saved before it existed) is off.
     var allowLocalHTTP: Bool?
+    /// b15: Android McpServerConfig.transport: "http-sse" for the 2024-11-05 HTTP+SSE transport; nil (saved
+    /// before it existed) is Streamable HTTP.
+    var transport: String?
+    /// b17: Android McpServerConfig.trust: "trust-annotations" once 信任伺服器的唯讀註解 is on; nil is restricted.
+    var trust: String?
 
     /// The server id in its tools' names (MCPToolNaming): the first eight hex
     /// digits of the id, unique among the saved servers.
@@ -380,13 +385,15 @@ struct MCPServerDirectory {
     /// Writes a new server's endpoint and token or OAuth choice, then the list.
     /// When any write fails, nothing of the new server is left behind.
     func add(name: String, endpoint: String, token: String?, oauth: Data? = nil, allowLocalHTTP: Bool = false,
-             to records: [MCPServerRecord]) throws -> MCPServerRecord {
+             transport: String? = nil, trust: String? = nil, to records: [MCPServerRecord]) throws -> MCPServerRecord {
         guard records.count < Self.maximumServers else { throw MCPSettingsError.tooManyServers }
         let url = try MCPSettingsStore.validate(endpoint, allowsLocalHTTP: allowLocalHTTP)
         let token = try token.map(MCPSettingsStore.validateToken)
         let name = try Self.validateName(name, endpoint: url.absoluteString, token: token)
         var record = Self.newRecord(name: name, existing: records)
         if allowLocalHTTP { record.allowLocalHTTP = true }
+        record.transport = transport
+        record.trust = trust
         let store = store(for: record)
         do {
             try store.save(endpoint: url.absoluteString)
