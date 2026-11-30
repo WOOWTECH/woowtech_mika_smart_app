@@ -174,7 +174,17 @@ final class BotNativeAttachmentTests: XCTestCase {
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
         #if os(iOS)
-        XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .complete)
+        let rawProtection = attributes[.protectionKey]
+        let protection = (rawProtection as? FileProtectionType)?.rawValue ?? (rawProtection as? String)
+        let valueType = rawProtection.map { String(reflecting: type(of: $0)) } ?? "missing"
+        print("audio protection: present=\(rawProtection != nil), type=\(valueType), complete=\(protection == FileProtectionType.complete.rawValue)")
+        #if targetEnvironment(simulator)
+        // The simulator may omit the protection key even after setAttributes succeeds.
+        if rawProtection != nil { XCTAssertEqual(protection, FileProtectionType.complete.rawValue) }
+        #else
+        XCTAssertEqual(protection, FileProtectionType.complete.rawValue,
+                       "protection present=\(rawProtection != nil), type=\(valueType), raw=\(String(describing: rawProtection))")
+        #endif
         #endif
         XCTAssertEqual(result?.typeIdentifier, "com.microsoft.waveform-audio")
         let decoded = try AVAudioFile(forReading: url)

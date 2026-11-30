@@ -161,6 +161,15 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
             #endif
             guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: attributes)
             else { throw BotNativeAttachmentError.unavailable }
+            #if os(iOS)
+            // Set before writing any bytes and fail closed on devices if protection cannot be verified.
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+            #if !targetEnvironment(simulator)
+            let protection = try FileManager.default.attributesOfItem(atPath: url.path)[.protectionKey]
+            let value = (protection as? FileProtectionType)?.rawValue ?? (protection as? String)
+            guard value == FileProtectionType.complete.rawValue else { throw BotNativeAttachmentError.unavailable }
+            #endif
+            #endif
             let handle = try FileHandle(forWritingTo: url)
             defer { try? handle.close() }
             var buffer = Data(), prefix = Data(), count = 0
