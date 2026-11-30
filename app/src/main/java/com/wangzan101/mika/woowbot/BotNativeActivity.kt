@@ -53,6 +53,8 @@ import com.wangzan101.mika.ui.hugAtMost
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.appearanceDark
+import com.wangzan101.mika.woowbot.push.BotPushBootstrap
+import com.wangzan101.mika.core.woowbot.push.BotNativePushNavigation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,6 +99,18 @@ class BotNativeActivity : ComponentActivity() {
             NativeChat(selected!!, onBack = {
                 window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 selected = null
+            }, onLogout = { entry ->
+                scope.launch {
+                    val retired = withContext(Dispatchers.IO) { runCatching { store.retire(entry.id) }.getOrNull() }
+                    if (retired != null) {
+                        BotPushBootstrap.nativeChanged(this@BotNativeActivity, entry.id)
+                        entries = runCatching { store.all() }.getOrDefault(emptyList())
+                        selected = null
+                    } else {
+                        selected = null
+                        error = R.string.bot_services_storage_error
+                    }
+                }
             })
         } else if (connected != null) {
             Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().padding(20.dp),
@@ -189,6 +203,7 @@ class BotNativeActivity : ComponentActivity() {
                             }
                             busy = false
                             result.onSuccess {
+                                BotPushBootstrap.nativeChanged(this@BotNativeActivity)
                                 entries = runCatching { store.all() }.getOrDefault(entries)
                                 connected = it
                                 invite = null
@@ -230,7 +245,7 @@ class BotNativeActivity : ComponentActivity() {
             decorationBox = { inner -> Box { if (value.isEmpty()) Text(label, color = c.ink3, fontSize = 18.sp); inner() } })
     }
 
-    @Composable private fun NativeChat(connection: BotNativeConnection, onBack: () -> Unit) {
+    @Composable private fun NativeChat(connection: BotNativeConnection, onBack: () -> Unit, onLogout: (BotNativeConnection) -> Unit) {
         val api = remember(connection.id) { BotNativeApi(connection) }
         val scope = rememberCoroutineScope()
         val handler = remember { Handler(Looper.getMainLooper()) }
@@ -241,11 +256,29 @@ class BotNativeActivity : ComponentActivity() {
         var busy by remember(connection.id) { mutableStateOf(false) }
         var refresh by remember(connection.id) { mutableIntStateOf(0) }
         var live by remember(connection.id) { mutableStateOf<List<BotLiveReply.Item>>(emptyList()) }
+        var confirmLogout by remember(connection.id) { mutableStateOf(false) }
+        var targetChecked by remember(connection.id) { mutableStateOf(false) }
         LaunchedEffect(api, refresh) {
             val result = withContext(Dispatchers.IO) { runCatching { api.bots() } }
-            result.onSuccess { bots = it["bots"] as? JsonArray ?: JsonArray(emptyList()); error = false }
+            result.onSuccess {
+                bots = it["bots"] as? JsonArray ?: JsonArray(emptyList()); error = false
+                if (!targetChecked) {
+                    targetChecked = true
+                    val targetBot = intent.getStringExtra(EXTRA_BOT_ID)
+                    val targetThread = intent.getStringExtra(EXTRA_THREAD_ID)
+                    if (bots.any { value -> (value as? JsonObject)?.let { bot ->
+                            BotNativePushNavigation.matches(connection.id, intent.getStringExtra(EXTRA_CONNECTION_ID), targetBot, targetThread,
+                                (bot["id"] as? JsonPrimitive)?.contentOrNull, (bot["threadId"] as? JsonPrimitive)?.contentOrNull)
+                        } == true }) currentBot = targetBot
+                }
+            }
                 .onFailure { error = true }
         }
+        if (confirmLogout) AlertDialog(onDismissRequest = { confirmLogout = false },
+            title = { Text(stringResource(R.string.bot_services_logout)) },
+            text = { Text(stringResource(R.string.bot_native_logout_help)) },
+            confirmButton = { TextButton(onClick = { confirmLogout = false; onLogout(connection) }) { Text(stringResource(R.string.bot_services_logout)) } },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(stringResource(R.string.bot_services_cancel)) } })
         DisposableEffect(api) {
             val updatePending = java.util.concurrent.atomic.AtomicBoolean(false)
             val update = Runnable { updatePending.set(false); refresh++ }
@@ -275,6 +308,7 @@ class BotNativeActivity : ComponentActivity() {
                 Text(bot?.get("name")?.jsonPrimitive?.contentOrNull ?: connection.origin,
                     Modifier.clip(CircleShape).background(c.surface).padding(horizontal = 14.dp, vertical = 6.dp),
                     style = BotUiType.Title15, color = c.ink, maxLines = 1)
+                TextButton(onClick = { confirmLogout = true }) { Text(stringResource(R.string.bot_services_logout)) }
             }
             if (error) {
                 Text(stringResource(R.string.bot_native_failed), Modifier.padding(horizontal = 20.dp), color = c.bad)
@@ -364,7 +398,9 @@ class BotNativeActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_CONNECTION_ID = "native_connection_id"
-        fun intent(context: Context, connectionId: String? = null) = Intent(context, BotNativeActivity::class.java)
-            .putExtra(EXTRA_CONNECTION_ID, connectionId)
+        private const val EXTRA_BOT_ID = "native_bot_id"
+        private const val EXTRA_THREAD_ID = "native_thread_id"
+        fun intent(context: Context, connectionId: String? = null, botId: String? = null, threadId: String? = null) = Intent(context, BotNativeActivity::class.java)
+            .putExtra(EXTRA_CONNECTION_ID, connectionId).putExtra(EXTRA_BOT_ID, botId).putExtra(EXTRA_THREAD_ID, threadId)
     }
 }

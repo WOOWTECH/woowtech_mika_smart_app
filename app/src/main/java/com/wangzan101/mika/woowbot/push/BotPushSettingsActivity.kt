@@ -35,9 +35,13 @@ import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.appearanceDark
 import com.wangzan101.mika.ui.theme.systemBarsFor
 import com.wangzan101.mika.woowbot.BotServices
+import com.wangzan101.mika.woowbot.BotNativeStore
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 /** Bot notifications as a bottom sheet in the website's settings style; a translucent host, so it rises over the previous screen. */
 class BotPushSettingsActivity : ComponentActivity() {
+    private var nativeServices by mutableStateOf<List<Pair<String, String>>>(emptyList())
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) BotPushBootstrap.setOptIn(this, true)
         else BotPushBootstrap.refresh(this)
@@ -90,17 +94,26 @@ class BotPushSettingsActivity : ComponentActivity() {
                         trailing = { Icon(MikaIcons.Chevron, null, Modifier.size(18.dp), tint = c.ink3) },
                     )
                     val enabledServices = services.services.filter { it.enabled }
-                    if (enabledServices.isNotEmpty()) {
+                    if (enabledServices.isNotEmpty() || nativeServices.isNotEmpty()) {
                         BotUiSectionLabel(stringResource(R.string.bot_services_title))
                         enabledServices.forEach { service ->
                             BotUiHomeRow(title = service.name, subtitle = stringResource(discoveryText(discovery[service.id])), icon = MikaIcons.Link)
+                        }
+                        nativeServices.forEach { (id, origin) ->
+                            BotUiHomeRow(title = origin, subtitle = stringResource(discoveryText(discovery[id])), icon = MikaIcons.Link)
                         }
                     }
                 }
             }
         }
     }
-    override fun onResume() { super.onResume(); if (BuildConfig.WOOWTECHBOT_ENABLED) BotPushBootstrap.refresh(this) }
+    override fun onResume() {
+        super.onResume()
+        if (BuildConfig.WOOWTECHBOT_ENABLED) {
+            nativeServices = runCatching { BotNativeStore(this).all().map { it.id to it.origin } }.getOrDefault(emptyList())
+            BotPushBootstrap.refresh(this)
+        }
+    }
     companion object {
         fun intent(context: Context) = Intent(context, BotPushSettingsActivity::class.java)
         private fun discoveryText(state: BotPushDiscovery?) = when (state) {

@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BotPushTest {
+    @Test fun nativeTapRequiresMatchingConnectionAndServerReturnedBotAndThread() {
+        assertTrue(BotNativePushNavigation.matches("a", "a", "bot", "thread", "bot", "thread"))
+        assertFalse(BotNativePushNavigation.matches("a", "b", "bot", "thread", "bot", "thread"))
+        assertFalse(BotNativePushNavigation.matches("a", "a", "bot", "thread", "other", "thread"))
+        assertFalse(BotNativePushNavigation.matches("a", "a", "bot", "thread", "bot", "other"))
+        assertFalse(BotNativePushNavigation.matches("a", "a", "../bot", "thread", "../bot", "thread"))
+    }
     private fun target(event: String = "event_1", service: String = "service_1") =
         BotPushTarget(service, "bot_1", "thread_1", event, "finished")
 

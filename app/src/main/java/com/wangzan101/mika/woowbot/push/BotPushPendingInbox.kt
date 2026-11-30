@@ -2,7 +2,6 @@ package com.wangzan101.mika.woowbot.push
 
 import android.content.Context
 import com.wangzan101.mika.core.woowbot.push.*
-import com.wangzan101.mika.woowbot.BotServices
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -29,10 +28,10 @@ object BotPushPendingInbox {
     @Synchronized fun offer(context: Context, data: Map<String, String>, sentAt: Long, ttl: Int) {
         val target = BotPushContract.parse(data) ?: return
         if (BotPushRuntime.controller?.optedIn != true) return
-        val service = BotServices.registry(context).find(target.serviceId)?.takeIf { it.enabled } ?: return
+        val profile = BotPushServiceIdentity.profile(context, target.serviceId) ?: return
         val binding = BotPushPreferencesLedger(context).read().singleOrNull { it.serviceId == target.serviceId } ?: return
         val inbox = load(context)
-        inbox.offer(target, service.profileId + "|" + binding.authIdentity, sentAt, ttl, System.currentTimeMillis())
+        inbox.offer(target, profile + "|" + binding.authIdentity, sentAt, ttl, System.currentTimeMillis())
         save(context, inbox)
         BotPushRefreshJob.schedule(context)
         BotPushBootstrap.refresh(context)
@@ -60,9 +59,9 @@ object BotPushPendingInbox {
         val accepted = mutableListOf<BotPushTarget>()
         val complete = inbox.drain(System.currentTimeMillis(), { id ->
             if (!controller.optedIn) null else {
-                val service = BotServices.registry(context).find(id)?.takeIf { it.enabled }
+                val profile = BotPushServiceIdentity.profile(context, id)
                 val binding = ledger.singleOrNull { it.serviceId == id }
-                if (service == null || binding == null) null else service.profileId + "|" + binding.authIdentity
+                if (profile == null || binding == null) null else profile + "|" + binding.authIdentity
             }
         }, { id -> controller.acceptsIdentity(id, snapshots[id]?.profile?.substringAfter("|").orEmpty()) }) { target -> accepted.add(target) }
         save(context, inbox)

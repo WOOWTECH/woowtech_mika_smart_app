@@ -16,6 +16,15 @@ object BotPushContract {
     }
 }
 
+/** A notification may only select a bot/thread the authenticated native service actually returned. */
+object BotNativePushNavigation {
+    fun matches(serviceId: String, intentServiceId: String?, botId: String?, threadId: String?,
+        responseBotId: String?, responseThreadId: String?): Boolean =
+        serviceId == intentServiceId && botId != null && threadId != null &&
+            BotPushContract.validId(botId) && BotPushContract.validId(threadId) &&
+            botId == responseBotId && threadId == responseThreadId
+}
+
 data class BotPushTarget(val serviceId: String, val botId: String, val threadId: String,
                          val eventId: String, val reason: String) {
     fun data() = mapOf("v" to "1", "serviceId" to serviceId,

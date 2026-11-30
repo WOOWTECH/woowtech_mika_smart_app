@@ -8,6 +8,7 @@ import android.os.Build
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.ui.MainActivity
 import com.wangzan101.mika.woowbot.BotServices
+import com.wangzan101.mika.woowbot.BotNativeStore
 import kotlinx.coroutines.*
 
 /** Gated common entry. Reflection keeps Firebase bytecode out of upstream/Apporo. */
@@ -22,9 +23,12 @@ object BotPushBootstrap {
         }.getOrDefault(DisabledBotPushTokens)
         val registry = BotServices.registry(app)
         val connections = BotPushConnections(registry, BotPushPreferencesLedger(app)::read)
-        val controller = BotPushController(app, tokens, connections.api,
-            bindings = connections::bindings, permissionGranted = { permissionGranted(app) },
-            serverReady = connections::ready, prepare = connections::prepare, stillCurrent = connections::valid, discovery = connections.discovery)
+        val native = BotNativePushConnections(NativePushStoreAdapter(BotNativeStore(app)), BotPushPreferencesLedger(app)::read)
+        val combined = BotCombinedPushConnections(connections, native)
+        val controller = BotPushController(app, tokens, combined.api,
+            bindings = combined::bindings, permissionGranted = { permissionGranted(app) },
+            serverReady = combined::ready, prepare = combined::prepare, stillCurrent = combined::valid,
+            cleanup = native::cleanup, discovery = combined.discovery)
         BotServices.onSessionMayHaveChanged = { service -> connections.sessionHint(service); refresh(app) }
         BotServices.beforeSessionCleared = { service -> connections.retiring(service) }
         BotServices.beforeRemoteLogout = { service ->
@@ -56,6 +60,15 @@ object BotPushBootstrap {
     fun permissionGranted(context: Context): Boolean =
         (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+    fun nativeChanged(context: Context, retiredId: String? = null) {
+        BotPushRuntime.epoch.incrementAndGet()
+        retiredId?.let { id ->
+            BotPushRuntime.notifications?.cancelService(id)
+            BotPushTapEntry.forgetService(id)
+        }
+        refresh(context)
+    }
 
     /** Application scope survives Activity destruction so consent/revocation work can finish. */
     fun setOptIn(context: Context, enabled: Boolean) {

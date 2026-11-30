@@ -44,6 +44,7 @@ class BotPushController(
     private val serverReady: () -> Boolean = { false },
     private val prepare: suspend () -> Unit = {},
     private val stillCurrent: () -> Boolean = { true },
+    private val cleanup: suspend (BotPushLifecycle) -> Boolean = { true },
     val discovery: StateFlow<Map<String, BotPushDiscovery>> = MutableStateFlow(emptyMap()),
 ) {
     private val prefs = context.getSharedPreferences("woowbot_push_consent", Context.MODE_PRIVATE)
@@ -86,6 +87,7 @@ class BotPushController(
         }
     }
     private suspend fun reconcilePrepared(): Boolean {
+        val cleanupComplete = cleanup(lifecycle)
         prepare()
         if (!stillCurrent()) return false
         val enabled = optedIn && configured && permissionGranted() && serverReady()
@@ -98,7 +100,7 @@ class BotPushController(
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { tokenOk = false }
         if (!stillCurrent()) return false
-        val complete = lifecycle.reconcile(token, desired) && tokenOk
+        val complete = lifecycle.reconcile(token, desired) && tokenOk && cleanupComplete
         mutableState.value = when {
             !complete && lifecycle.serverNotReady -> BotPushState.SERVER_NOT_READY
             !complete -> BotPushState.PENDING

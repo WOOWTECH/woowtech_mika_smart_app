@@ -52,6 +52,10 @@ class BotPushLifecycle(private val api: BotPushDeviceApi, private val ledger: Bo
         }
         complete
     }
+    /** After confirmed server logout, cleanup belongs to the server's durable session-revocation hook. */
+    suspend fun handoffAfterLogout(bindings: Set<BotPushBinding>) = mutex.withLock {
+        ledger.write(ledger.read() - bindings)
+    }
     var serverNotReady: Boolean = false
         private set
     suspend fun reconcile(token: String?, desired: Set<BotPushBinding>): Boolean = mutex.withLock {

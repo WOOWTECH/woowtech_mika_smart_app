@@ -76,6 +76,20 @@ class BotNativePushHttpApi(
     private val isCurrent: suspend (BotNativePushCredentials) -> Boolean,
     private val tokenIsCurrent: () -> Boolean,
 ) : BotPushDeviceApi {
+    /** Pin an environment only after the authenticated session matches the one returned by pairing. */
+    suspend fun identify(serviceId: String, origin: String, accessToken: String, pairedSessionId: String,
+        pinnedEnvironmentId: String?): BotNativePushCredentials {
+        val probe = BotNativePushCredentials(serviceId, origin, accessToken, pairedSessionId, pinnedEnvironmentId ?: "unbound")
+        val response = transport.request(probe, "GET", "/api/auth/session", null) {}
+        if (response.status != 200) throw BotPushHttpException(response.status)
+        val json = Json.parseToJsonElement(response.body).jsonObject
+        if (json.text("kind") != "session" || json.text("via") != "bearer" ||
+            (json["scopes"] as? JsonArray)?.contains(JsonPrimitive("client")) != true ||
+            json.text("id") != pairedSessionId || json["cookieOnly"] == JsonPrimitive(true)) throw BotPushNotReadyException()
+        val environment = json.text("environmentId") ?: throw BotPushNotReadyException()
+        if (pinnedEnvironmentId != null && pinnedEnvironmentId != environment) throw BotPushStaleException()
+        return BotNativePushCredentials(serviceId, origin, accessToken, pairedSessionId, environment)
+    }
     suspend fun discover(credentials: BotNativePushCredentials): Boolean {
         val response = transport.request(credentials, "GET", "/api/auth/session", null) {}
         if (response.status != 200) throw BotPushHttpException(response.status)
