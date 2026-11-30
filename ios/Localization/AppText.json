@@ -13667,6 +13667,69 @@
         "zh-Hant": "已取消混音。",
         "en": "Mixing cancelled."
       }
+    },
+    {
+      "case": "botInboxRobots",
+      "key": "bot.inbox.robots",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "機器人",
+        "en": "Robot"
+      }
+    },
+    {
+      "case": "botInboxExpanded",
+      "key": "bot.inbox.expanded",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已展開",
+        "en": "Expanded"
+      }
+    },
+    {
+      "case": "botInboxCollapsed",
+      "key": "bot.inbox.collapsed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已收合",
+        "en": "Collapsed"
+      }
+    },
+    {
+      "case": "botSavedServicesTitle",
+      "key": "bot.savedServices.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "管理已保存的服務",
+        "en": "Manage saved services"
+      }
+    },
+    {
+      "case": "botSavedServicesNote",
+      "key": "bot.savedServices.note",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "切換清單只顯示已完成配對驗證的服務。此處可管理保留的紀錄。",
+        "en": "The switcher shows services with verified pairing. Manage preserved records here."
+      }
+    },
+    {
+      "case": "botSavedServicesEmpty",
+      "key": "bot.savedServices.empty",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "尚無已保存的服務",
+        "en": "No saved services"
+      }
+    },
+    {
+      "case": "botSavedServicesError",
+      "key": "bot.savedServices.error",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法儲存變更，請稍後再試。",
+        "en": "Could not save the change. Try again later."
+      }
     }
   ]
 }

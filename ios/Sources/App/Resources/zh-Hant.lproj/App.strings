@@ -1379,3 +1379,10 @@
 "audio.mix.failed" = "無法混合音訊。請確認檔案已下載至裝置、允許存取、格式可讀、非靜音，且不超過 120 秒及 32 MiB。";
 "audio.mix.importFailed" = "無法開啟所選音檔。";
 "audio.mix.cancelled" = "已取消混音。";
+"bot.inbox.robots" = "機器人";
+"bot.inbox.expanded" = "已展開";
+"bot.inbox.collapsed" = "已收合";
+"bot.savedServices.title" = "管理已保存的服務";
+"bot.savedServices.note" = "切換清單只顯示已完成配對驗證的服務。此處可管理保留的紀錄。";
+"bot.savedServices.empty" = "尚無已保存的服務";
+"bot.savedServices.error" = "無法儲存變更，請稍後再試。";

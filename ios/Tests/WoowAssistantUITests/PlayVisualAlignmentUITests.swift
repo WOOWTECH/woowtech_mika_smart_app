@@ -31,7 +31,7 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bot.services.done"].waitForNonExistence(timeout: 10))
     }
 
-    func testLongServiceRowsHaveSeparateManagementTargets() {
+    func testUnverifiedServicesStayHiddenWithExplicitManagement() {
         launch()
         openSwitcher()
         for name in ["Synthetic service with a long name for layout", "Second synthetic service"] {
@@ -48,17 +48,25 @@ final class PlayVisualAlignmentUITests: XCTestCase {
             XCTAssertTrue(app.buttons["bot.add.save"].waitForNonExistence(timeout: 10))
         }
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.open'"))
-        XCTAssertEqual(rows.count, 2)
-        for row in rows.allElementsBoundByIndex {
-            reveal(row)
-            assertTarget(row, minimum: 48)
-            XCTAssertFalse(row.isSelected)
-            let menu = app.buttons[String(row.identifier.dropLast(5)) + ".menu"]
-            assertTarget(menu, minimum: 48)
-            XCTAssertLessThanOrEqual(row.frame.maxX, menu.frame.minX + 1)
-            XCTAssertFalse((menu.value as? String ?? "").isEmpty, "VoiceOver identifies the service managed by this button")
+        XCTAssertEqual(rows.count, 0, "Saving an origin alone does not verify a service")
+        tap("bot.services.saved")
+        let removals = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.savedService.' AND identifier ENDSWITH '.remove'"))
+        XCTAssertEqual(removals.count, 2, "Hidden records remain available through explicit management")
+        for button in removals.allElementsBoundByIndex {
+            reveal(button)
+            assertTarget(button, minimum: 48)
+            XCTAssertTrue(button.label.contains("service"))
         }
-        capture("switcher-service-rows")
+        capture("saved-service-management")
+        reveal(removals.firstMatch)
+        removals.firstMatch.tap()
+        XCTAssertTrue(app.buttons["bot.retire.confirm"].waitForExistence(timeout: 10))
+        tap("bot.retire.cancel")
+        XCTAssertEqual(removals.count, 2, "Cancelling removal preserves both named services")
+        tap("bot.savedServices.close")
+        XCTAssertEqual(rows.count, 0, "Managing records must not reopen or verify them")
+        tap("bot.services.saved")
+        XCTAssertEqual(removals.count, 2)
     }
 
     func testAddServiceCancelRemainsReachableWithKeyboard() {
@@ -82,6 +90,43 @@ final class PlayVisualAlignmentUITests: XCTestCase {
 
     func testSettingsHomeInEnglish() {
         checkSettings(large: false, english: true)
+    }
+
+    func testInboxRobotGroupKeepsSearchReachableWhenCollapsed() {
+        launch()
+        enterChat(in: app)
+        let draft = chatDraftControl(in: app)
+        XCTAssertTrue(draft.waitForExistence(timeout: 10))
+        draft.tap()
+        draft.typeText("visual-synthetic-draft")
+        openInbox(in: app)
+        let section = app.buttons["bot.history.robotSection"]
+        reveal(section)
+        assertTarget(section)
+        XCTAssertEqual(section.label, "機器人")
+        XCTAssertEqual(section.value as? String, "已展開")
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.draft.'"))
+        XCTAssertEqual(rows.count, 1)
+        section.tap()
+        XCTAssertEqual(section.value as? String, "已收合")
+        XCTAssertEqual(rows.count, 0)
+        let search = app.textFields["bot.history.search"]
+        search.tap()
+        search.typeText("visual-synthetic-draft\n")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10), "Search bypasses the collapsed category")
+        tap("bot.history.search.clear")
+        XCTAssertTrue(section.waitForExistence(timeout: 10))
+        XCTAssertEqual(section.value as? String, "已收合")
+        XCTAssertEqual(rows.count, 0)
+        reveal(section)
+        section.tap()
+        XCTAssertEqual(rows.count, 1)
+        let bell = app.buttons["bot.history.notifications"]
+        if bell.exists {
+            XCTAssertGreaterThan(bell.frame.minX, app.frame.midX)
+            XCTAssertLessThanOrEqual(bell.frame.maxX, app.buttons["bot.history.new"].frame.minX)
+        }
+        capture("inbox-robot-section")
     }
 
     private func checkSettings(large: Bool, english: Bool) {

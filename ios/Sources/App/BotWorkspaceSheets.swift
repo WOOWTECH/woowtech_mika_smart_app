@@ -21,6 +21,7 @@ struct BotServicesSheet: View {
     let onManage: (UUID) -> Void
     let onClose: () -> Void
     @State private var adding: Bool
+    @State private var managingSaved = false
     @State private var nativePairing = false
     @State private var nativePairingStartsWithCamera = false
     @State private var failed = false
@@ -69,14 +70,16 @@ struct BotServicesSheet: View {
                         .accessibilityHidden(true)
                 } else { BotChevron() }
             }
-            BotSectionLabel(text: t("助理與服務", "Assistants and services"))
+            if !workspace.selectableServices.isEmpty {
+                BotSectionLabel(text: t("助理與服務", "Assistants and services"))
+            }
             if failed {
                 Text(t("無法儲存變更。若已清除多個工作階段，請重新啟動 App 完成舊設定檔刪除，再重試。",
                        "Could not save this change. If many sessions were cleared, restart the app to finish deleting old profiles and try again."))
                     .scaledFont(size: 13).foregroundStyle(palette.destructive).padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot.services.error")
             }
-            ForEach(workspace.services) { service in
+            ForEach(workspace.selectableServices) { service in
                 BotSettingsRow(title: service.name,
                                subtitle: service.enabled ? service.origin : service.origin + "\n" + (BotBrand.isTablet
                                    ? t("已在這台裝置中斷連線", "Disconnected on this device") : t("已在這支手機中斷連線", "Disconnected on this phone")),
@@ -100,6 +103,13 @@ struct BotServicesSheet: View {
             }
             BotPillButton(title: t("新增 woowtechbot 服務", "Add woowtechbot service"), symbol: "plus",
                           enabled: workspace.available && workspace.services.count < 20, identifier: "bot.services.add") { adding = true }
+            if !workspace.services.isEmpty {
+                BotSettingsRow(title: localizer.text(.botSavedServicesTitle), symbol: "tray.full", home: true,
+                               identifier: "bot.services.saved", action: { managingSaved = true }) { BotChevron() }
+            }
+        }
+        .sheet(isPresented: $managingSaved) {
+            BotSavedServicesSheet(workspace: workspace, localizer: localizer) { managingSaved = false }
         }
         .botDialog(isPresented: adding, dismiss: { adding = false }) {
             BotAddServiceDialog(workspace: workspace, localizer: localizer, pair: { scan in
@@ -120,6 +130,65 @@ struct BotServicesSheet: View {
     /// The "…" opens the service with its manage sheet; a disconnected service has no page to show without connecting first.
     private func manage(_ service: BotServiceRecord) {
         do { try workspace.setEnabled(service.id, true); onManage(service.id) } catch { failed = true }
+    }
+}
+
+/// Explicit management of preserved records. Showing this sheet never opens,
+/// reconnects or verifies a service; only a confirmed removal calls retire.
+private struct BotSavedServicesSheet: View {
+    @ObservedObject var workspace: BotWorkspaceStore
+    let localizer: AppLocalizer
+    let close: () -> Void
+    @State private var pending: BotServiceRecord?
+    @State private var removing = false
+    @State private var failed = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = MikaVisualPalette(scheme, look: .sheet)
+        BotSheetScaffold(title: localizer.text(.botSavedServicesTitle), closeLabel: localizer.text(.commonClose),
+                         closeIdentifier: "bot.savedServices.close", home: true, close: { if !removing { close() } }) {
+            Text(localizer.text(.botSavedServicesNote)).scaledFont(size: 14).foregroundStyle(palette.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true).padding(8)
+            if failed {
+                Text(localizer.text(.botSavedServicesError)).scaledFont(size: 13).foregroundStyle(palette.destructive)
+                    .accessibilityIdentifier("bot.savedServices.error")
+            }
+            if workspace.services.isEmpty {
+                Text(localizer.text(.botSavedServicesEmpty)).scaledFont(size: 14).foregroundStyle(palette.secondaryInk)
+                    .accessibilityIdentifier("bot.savedServices.empty")
+            }
+            ForEach(workspace.services) { service in
+                BotSettingsRow(title: service.name, subtitle: service.origin, symbol: "link", home: true,
+                               identifier: "bot.savedService.\(service.id)") { EmptyView() } accessory: {
+                    Button { pending = service } label: {
+                        Image(systemName: "trash").font(.system(size: 17)).foregroundStyle(palette.destructive)
+                            .frame(width: 48, height: 48).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).disabled(removing || !workspace.available)
+                    .accessibilityLabel(localizer.text(.commonDeleteName(name: service.name)))
+                    .accessibilityIdentifier("bot.savedService.\(service.id).remove")
+                }
+            }
+        }
+        .interactiveDismissDisabled(removing)
+        .botDialog(isPresented: pending != nil, dismiss: { if !removing { pending = nil } }) {
+            if let pending {
+                BotRetireDialog(remove: true, localizer: localizer, serviceName: pending.name,
+                                confirm: { remove(pending.id) }, cancel: { self.pending = nil })
+                    .disabled(removing)
+            }
+        }
+    }
+
+    private func remove(_ id: UUID) {
+        guard !removing else { return }
+        removing = true; failed = false
+        Task {
+            do { try await workspace.retire(id, remove: true) }
+            catch { failed = true }
+            removing = false; pending = nil
+        }
     }
 }
 
@@ -280,12 +349,14 @@ private final class BotShareText: NSObject, UIActivityItemSource {
 struct BotRetireDialog: View {
     let remove: Bool
     let localizer: AppLocalizer
+    var serviceName: String? = nil
     let confirm: () -> Void
     let cancel: () -> Void
     private func t(_ zh: String, _ en: String) -> String { botText(localizer, zh, en) }
     var body: some View {
         BotDialogSurface {
-            BotDialogTitle(text: remove ? t("移除服務", "Remove service") : t("登出服務", "Log out of service"))
+            BotDialogTitle(text: serviceName.map { localizer.text(.commonDeleteName(name: $0)) }
+                           ?? (remove ? t("移除服務", "Remove service") : t("登出服務", "Log out of service")))
             BotDialogBody(text: BotBrand.isTablet
                 ? t("清除此服務在這台裝置上的 Cookie 與網頁資料，並嘗試撤銷伺服器登入。若離線，請稍後在服務的工作階段設定撤銷。其他服務與本機助理不受影響。",
                     "Clear this service’s cookies and website data on this device. We will also try to revoke the server session; if offline, revoke it later in the service’s session settings. Other services and the local assistant are unaffected.")

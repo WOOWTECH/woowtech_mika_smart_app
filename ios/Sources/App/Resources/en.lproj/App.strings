@@ -1379,3 +1379,10 @@
 "audio.mix.failed" = "Could not mix the audio. Check that the file is downloaded, accessible, readable, non-silent, at most 120 seconds and 32 MiB.";
 "audio.mix.importFailed" = "Could not open the selected audio file.";
 "audio.mix.cancelled" = "Mixing cancelled.";
+"bot.inbox.robots" = "Robot";
+"bot.inbox.expanded" = "Expanded";
+"bot.inbox.collapsed" = "Collapsed";
+"bot.savedServices.title" = "Manage saved services";
+"bot.savedServices.note" = "The switcher shows services with verified pairing. Manage preserved records here.";
+"bot.savedServices.empty" = "No saved services";
+"bot.savedServices.error" = "Could not save the change. Try again later.";

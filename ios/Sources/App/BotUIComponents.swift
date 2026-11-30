@@ -289,7 +289,7 @@ struct BotSearchPill: View {
                 Button { text = "" } label: {
                     Image(systemName: "xmark").font(.system(size: 13, weight: .medium)).foregroundStyle(palette.secondaryInk)
                         .frame(width: 28, height: 28).contentShape(Circle())
-                }.buttonStyle(.plain).accessibilityLabel(clearLabel)
+                }.buttonStyle(.plain).accessibilityLabel(clearLabel).accessibilityIdentifier(identifier + ".clear")
             }
         }
         .padding(.horizontal, 14).frame(height: 44)

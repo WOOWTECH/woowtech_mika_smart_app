@@ -1400,6 +1400,13 @@ enum AppText: Equatable {
     case audioMixFailed
     case audioMixImportFailed
     case audioMixCancelled
+    case botInboxRobots
+    case botInboxExpanded
+    case botInboxCollapsed
+    case botSavedServicesTitle
+    case botSavedServicesNote
+    case botSavedServicesEmpty
+    case botSavedServicesError
 
     var key: String {
         switch self {
@@ -2800,6 +2807,13 @@ enum AppText: Equatable {
         case .audioMixFailed: return "audio.mix.failed"
         case .audioMixImportFailed: return "audio.mix.importFailed"
         case .audioMixCancelled: return "audio.mix.cancelled"
+        case .botInboxRobots: return "bot.inbox.robots"
+        case .botInboxExpanded: return "bot.inbox.expanded"
+        case .botInboxCollapsed: return "bot.inbox.collapsed"
+        case .botSavedServicesTitle: return "bot.savedServices.title"
+        case .botSavedServicesNote: return "bot.savedServices.note"
+        case .botSavedServicesEmpty: return "bot.savedServices.empty"
+        case .botSavedServicesError: return "bot.savedServices.error"
         }
     }
 
@@ -4376,6 +4390,13 @@ enum AppText: Equatable {
         case .audioMixFailed: return "無法混合音訊。請確認檔案已下載至裝置、允許存取、格式可讀、非靜音，且不超過 120 秒及 32 MiB。"
         case .audioMixImportFailed: return "無法開啟所選音檔。"
         case .audioMixCancelled: return "已取消混音。"
+        case .botInboxRobots: return "機器人"
+        case .botInboxExpanded: return "已展開"
+        case .botInboxCollapsed: return "已收合"
+        case .botSavedServicesTitle: return "管理已保存的服務"
+        case .botSavedServicesNote: return "切換清單只顯示已完成配對驗證的服務。此處可管理保留的紀錄。"
+        case .botSavedServicesEmpty: return "尚無已保存的服務"
+        case .botSavedServicesError: return "無法儲存變更，請稍後再試。"
         }
     }
 }

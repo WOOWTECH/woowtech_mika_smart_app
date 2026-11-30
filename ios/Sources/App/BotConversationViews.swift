@@ -165,6 +165,7 @@ struct BotConversationList: View {
     @State private var popover: BotHistoryPopover?
     @State private var editID: String?
     @State private var deleteID: UUID?
+    @State private var robotsExpanded = true
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
     private var palette: MikaVisualPalette { .init(colorScheme) }
@@ -288,11 +289,28 @@ struct BotConversationList: View {
 
     // MARK: List
 
+    private var robotSection: some View {
+        Button { robotsExpanded.toggle() } label: {
+            HStack(spacing: 6) {
+                Text(localizer.text(.botInboxRobots)).scaledFont(size: 13, weight: .medium)
+                    .foregroundStyle(palette.secondaryInk).fixedSize(horizontal: false, vertical: true)
+                Image(systemName: robotsExpanded ? "chevron.down" : "chevron.forward")
+                    .font(.system(size: 14)).foregroundStyle(palette.hintInk).accessibilityHidden(true)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(.isHeader)
+        .accessibilityValue(localizer.text(robotsExpanded ? .botInboxExpanded : .botInboxCollapsed))
+        .accessibilityIdentifier("bot.history.robotSection")
+    }
+
     private var list: some View {
         let listed = listed
         return ScrollView {
             LazyVStack(spacing: 2) {
                 if query.isEmpty { assistantCard }
+                if query.isEmpty && archive.available { robotSection }
                 // Only for a search that matches nothing (agreed with the Android line, 11/28): an empty inbox shows the
                 // assistant's card and the new chat, nothing that reads like an error.
                 if listed.isEmpty && !query.isEmpty {
@@ -307,7 +325,9 @@ struct BotConversationList: View {
                 }
                 // One ForEach for the open chat and the rest, so a new chat ID replaces its row instead of leaving the old
                 // one behind in the lazy stack.
-                ForEach((currentUnsaved.map { [$0] } ?? []) + listed) { row in rowView(row) }
+                if robotsExpanded || !query.isEmpty {
+                    ForEach((currentUnsaved.map { [$0] } ?? []) + listed) { row in rowView(row) }
+                }
             }
             .scrollTargetLayout()
             .padding(.horizontal, 8).padding(.bottom, 8)
