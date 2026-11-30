@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.wangzan101.mika.ui.theme.MikaTheme
 import org.junit.Assert.assertEquals
@@ -29,8 +30,9 @@ class NativeServiceListDeviceTest {
                     onNativeOpen = { opened = it })
             }
         }
-        compose.onNodeWithText("Existing service").assertIsDisplayed()
-        compose.onNodeWithText("https://new.example").assertIsDisplayed().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Existing service")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Existing service").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("https://new.example").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("native-fixture", opened); assertEquals(old.id, registry.state.value.services.single().id) }
     }
 }
