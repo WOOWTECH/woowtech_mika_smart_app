@@ -73,8 +73,7 @@ class BotNativeActivity : ComponentActivity() {
         if (!BuildConfig.WOOWTECHBOT_ENABLED) { finish(); return }
         val tapIdentity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
         val deliveryKey = intent.getStringExtra(EXTRA_DELIVERY_KEY)
-        val hasTarget = intent.getStringExtra(EXTRA_BOT_ID) != null || intent.getStringExtra(EXTRA_THREAD_ID) != null
-        if ((hasTarget && tapIdentity == null) || (tapIdentity != null && deliveryKey == null)) {
+        if (invalidTapIntent(intent)) {
             finish(); return
         }
         if (tapIdentity != null) {
@@ -317,8 +316,7 @@ class BotNativeActivity : ComponentActivity() {
                         if (!BotPushTapEntry.finishNative(this@BotNativeActivity, delivery, tapIdentity, true)) {
                             finish(); return@LaunchedEffect
                         }
-                        intent.removeExtra(EXTRA_TAP_IDENTITY)
-                        intent.removeExtra(EXTRA_DELIVERY_KEY)
+                        clearAcknowledgedTap(intent)
                     }
                     if (matches) currentBot = targetBot
                 }
@@ -453,6 +451,18 @@ class BotNativeActivity : ComponentActivity() {
         private const val EXTRA_THREAD_ID = "native_thread_id"
         private const val EXTRA_TAP_IDENTITY = "native_tap_identity"
         private const val EXTRA_DELIVERY_KEY = "native_tap_delivery_key"
+        internal fun invalidTapIntent(intent: Intent): Boolean {
+            val identity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+            val hasTarget = intent.getStringExtra(EXTRA_BOT_ID) != null || intent.getStringExtra(EXTRA_THREAD_ID) != null
+            return (hasTarget && identity == null) || (identity != null && intent.getStringExtra(EXTRA_DELIVERY_KEY) == null)
+        }
+        // A handled target is one-shot: leave no unauthenticated deep-link extras for recreation.
+        internal fun clearAcknowledgedTap(intent: Intent) {
+            intent.removeExtra(EXTRA_BOT_ID)
+            intent.removeExtra(EXTRA_THREAD_ID)
+            intent.removeExtra(EXTRA_TAP_IDENTITY)
+            intent.removeExtra(EXTRA_DELIVERY_KEY)
+        }
         fun intent(context: Context, connectionId: String? = null, botId: String? = null, threadId: String? = null,
             tapIdentity: String? = null, deliveryKey: String? = null) = Intent(context, BotNativeActivity::class.java)
             .putExtra(EXTRA_CONNECTION_ID, connectionId).putExtra(EXTRA_BOT_ID, botId).putExtra(EXTRA_THREAD_ID, threadId)
