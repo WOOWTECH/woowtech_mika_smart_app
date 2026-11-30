@@ -18,6 +18,8 @@ object BotPushContract {
 
 /** A notification may only select a bot/thread the authenticated native service actually returned. */
 object BotNativePushNavigation {
+    fun identityMatches(captured: String?, verified: String?, ledger: String?): Boolean =
+        captured != null && captured.matches(Regex("[0-9a-f]{64}")) && captured == verified && captured == ledger
     fun matches(serviceId: String, intentServiceId: String?, botId: String?, threadId: String?,
         responseBotId: String?, responseThreadId: String?): Boolean =
         serviceId == intentServiceId && botId != null && threadId != null &&
@@ -26,7 +28,7 @@ object BotNativePushNavigation {
 }
 
 data class BotPushTarget(val serviceId: String, val botId: String, val threadId: String,
-                         val eventId: String, val reason: String) {
+                         val eventId: String, val reason: String, val authIdentity: String? = null) {
     fun data() = mapOf("v" to "1", "serviceId" to serviceId,
         "botId" to botId, "threadId" to threadId, "eventId" to eventId, "reason" to reason)
     // Event identity, never thread identity alone. IDs cannot contain this separator.
@@ -58,12 +60,17 @@ class BotPushRouter(
 ) {
     init { require(capacity > 0) }
     private val pending = linkedMapOf<String, BotPushTarget>()
-    @Synchronized fun offer(data: Map<String, String>): Boolean {
-        val target = BotPushContract.parse(data) ?: return false
+    @Synchronized fun offer(data: Map<String, String>, authIdentity: String? = null): Boolean {
+        if (authIdentity != null && !authIdentity.matches(Regex("[0-9a-f]{64}"))) return false
+        val target = (BotPushContract.parse(data) ?: return false).copy(authIdentity = authIdentity)
         if (!knownService(target.serviceId) || handled.contains(target.deliveryKey)) return false
         pending[target.deliveryKey] = target
         while (pending.size > capacity) pending.remove(pending.keys.first())
         return true
+    }
+    @Synchronized fun snapshot(): List<BotPushTarget> = pending.values.toList()
+    @Synchronized fun forget(deliveryKey: String, identity: String?) {
+        if (pending[deliveryKey]?.authIdentity == identity) pending.remove(deliveryKey)
     }
     /** open returns true only after navigation accepted the target; never executes approval/sign-in. */
     @Synchronized fun drain(ready: (String) -> Boolean, open: (BotPushTarget) -> Boolean) {

@@ -54,6 +54,8 @@ import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.appearanceDark
 import com.wangzan101.mika.woowbot.push.BotPushBootstrap
+import com.wangzan101.mika.woowbot.push.BotPushRuntime
+import com.wangzan101.mika.woowbot.push.BotPushServiceIdentity
 import com.wangzan101.mika.core.woowbot.push.BotNativePushNavigation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -66,6 +68,12 @@ class BotNativeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!BuildConfig.WOOWTECHBOT_ENABLED) { finish(); return }
+        val tapIdentity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+        val hasTarget = intent.getStringExtra(EXTRA_BOT_ID) != null || intent.getStringExtra(EXTRA_THREAD_ID) != null
+        if ((hasTarget && tapIdentity == null) ||
+            (tapIdentity != null && !BotPushServiceIdentity.nativeTapCurrent(this, intent.getStringExtra(EXTRA_CONNECTION_ID).orEmpty(), tapIdentity))) {
+            finish(); return
+        }
         // Pairing secrets must not end up in Android's task snapshots.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent { MikaTheme(dark = appearanceDark()) { Screen() } }
@@ -101,9 +109,8 @@ class BotNativeActivity : ComponentActivity() {
                 selected = null
             }, onLogout = { entry ->
                 scope.launch {
-                    val retired = withContext(Dispatchers.IO) { runCatching { store.retire(entry.id) }.getOrNull() }
-                    if (retired != null) {
-                        BotPushBootstrap.nativeChanged(this@BotNativeActivity, entry.id)
+                    val retired = runCatching { BotPushBootstrap.retireNative(this@BotNativeActivity, entry.id) }.getOrDefault(false)
+                    if (retired) {
                         entries = runCatching { store.all() }.getOrDefault(emptyList())
                         selected = null
                     } else {
@@ -260,6 +267,15 @@ class BotNativeActivity : ComponentActivity() {
         var targetChecked by remember(connection.id) { mutableStateOf(false) }
         LaunchedEffect(api, refresh) {
             val result = withContext(Dispatchers.IO) { runCatching { api.bots() } }
+            val tapIdentity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
+            if (tapIdentity != null) {
+                val verified = withContext(Dispatchers.IO) {
+                    BotPushRuntime.verifyNativeTap?.invoke(connection.id, tapIdentity) == true
+                }
+                if (!verified || !BotPushServiceIdentity.nativeTapCurrent(this@BotNativeActivity, connection.id, tapIdentity)) {
+                    finish(); return@LaunchedEffect
+                }
+            }
             result.onSuccess {
                 bots = it["bots"] as? JsonArray ?: JsonArray(emptyList()); error = false
                 if (!targetChecked) {
@@ -400,7 +416,10 @@ class BotNativeActivity : ComponentActivity() {
         private const val EXTRA_CONNECTION_ID = "native_connection_id"
         private const val EXTRA_BOT_ID = "native_bot_id"
         private const val EXTRA_THREAD_ID = "native_thread_id"
-        fun intent(context: Context, connectionId: String? = null, botId: String? = null, threadId: String? = null) = Intent(context, BotNativeActivity::class.java)
+        private const val EXTRA_TAP_IDENTITY = "native_tap_identity"
+        fun intent(context: Context, connectionId: String? = null, botId: String? = null, threadId: String? = null,
+            tapIdentity: String? = null) = Intent(context, BotNativeActivity::class.java)
             .putExtra(EXTRA_CONNECTION_ID, connectionId).putExtra(EXTRA_BOT_ID, botId).putExtra(EXTRA_THREAD_ID, threadId)
+            .putExtra(EXTRA_TAP_IDENTITY, tapIdentity)
     }
 }

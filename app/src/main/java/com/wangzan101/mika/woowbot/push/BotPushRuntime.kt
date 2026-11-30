@@ -27,6 +27,7 @@ object BotPushRuntime {
     @Volatile var notifications: BotPushNotifications? = null
     /** Reads a verified push's bot name and excerpt from its service; installed with the connections. */
     @Volatile var previews: (suspend (BotPushTarget) -> BotPushPreview?)? = null
+    @Volatile internal var verifyNativeTap: (suspend (String, String) -> Boolean)? = null
 }
 
 /** Safe, in-memory discovery results; READY is capability readiness, not a registration ACK. */
@@ -45,6 +46,7 @@ class BotPushController(
     private val prepare: suspend () -> Unit = {},
     private val stillCurrent: () -> Boolean = { true },
     private val cleanup: suspend (BotPushLifecycle) -> Boolean = { true },
+    private val unresolved: () -> Set<BotPushBinding> = { emptySet() },
     val discovery: StateFlow<Map<String, BotPushDiscovery>> = MutableStateFlow(emptyMap()),
 ) {
     private val prefs = context.getSharedPreferences("woowbot_push_consent", Context.MODE_PRIVATE)
@@ -87,7 +89,8 @@ class BotPushController(
         }
     }
     private suspend fun reconcilePrepared(): Boolean {
-        val cleanupComplete = cleanup(lifecycle)
+        val cleanupComplete = try { cleanup(lifecycle) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { false }
         prepare()
         if (!stillCurrent()) return false
         val enabled = optedIn && configured && permissionGranted() && serverReady()
@@ -100,7 +103,7 @@ class BotPushController(
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { tokenOk = false }
         if (!stillCurrent()) return false
-        val complete = lifecycle.reconcile(token, desired) && tokenOk && cleanupComplete
+        val complete = lifecycle.reconcile(token, desired, unresolved()) && tokenOk && cleanupComplete
         mutableState.value = when {
             !complete && lifecycle.serverNotReady -> BotPushState.SERVER_NOT_READY
             !complete -> BotPushState.PENDING

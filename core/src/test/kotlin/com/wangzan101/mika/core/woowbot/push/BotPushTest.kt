@@ -12,6 +12,23 @@ class BotPushTest {
         assertFalse(BotNativePushNavigation.matches("a", "a", "bot", "thread", "bot", "other"))
         assertFalse(BotNativePushNavigation.matches("a", "a", "../bot", "thread", "../bot", "thread"))
     }
+    @Test fun nativeTapKeepsCapturedIdentityAndRejectsStaleOrUnverifiedBindings() {
+        val old = "a".repeat(64); val replacement = "b".repeat(64)
+        val router = BotPushRouter({ true })
+        assertTrue(router.offer(target().data(), old))
+        assertEquals(old, router.snapshot().single().authIdentity)
+        assertTrue(BotNativePushNavigation.identityMatches(old, old, old))
+        assertFalse(BotNativePushNavigation.identityMatches(old, replacement, replacement))
+        assertFalse(BotNativePushNavigation.identityMatches(old, old, replacement))
+        assertFalse(BotNativePushNavigation.identityMatches(old, null, old))
+        assertFalse(BotNativePushNavigation.identityMatches(null, old, old))
+        assertFalse(router.offer(target("another").data(), "not-a-hash"))
+        assertTrue(router.offer(target().data(), replacement))
+        router.forget(target().deliveryKey, old)
+        assertEquals(replacement, router.snapshot().single().authIdentity)
+        router.forget(target().deliveryKey, replacement)
+        assertTrue(router.snapshot().isEmpty())
+    }
     private fun target(event: String = "event_1", service: String = "service_1") =
         BotPushTarget(service, "bot_1", "thread_1", event, "finished")
 

@@ -46,7 +46,7 @@ object BotPushPendingInbox {
         withContext(NonCancellable) {
             for (target in accepted) {
                 val preview = BotPushRuntime.previews?.let { read -> runCatching { withTimeoutOrNull(10_000L) { read(target) } }.getOrNull() }
-                BotPushRuntime.notifications?.receive(target.data(), preview)
+                BotPushRuntime.notifications?.receive(target.data(), preview, target.authIdentity)
             }
         }
         return complete
@@ -54,7 +54,7 @@ object BotPushPendingInbox {
     @Synchronized private fun take(context: Context): Pair<Boolean, List<BotPushTarget>> {
         val controller = BotPushRuntime.controller ?: return false to emptyList()
         val inbox = load(context)
-        val snapshots = inbox.snapshot().associateBy { it.target.serviceId }
+        val snapshots = inbox.snapshot().associateBy { it.target.deliveryKey }
         val ledger = BotPushPreferencesLedger(context).read()
         val accepted = mutableListOf<BotPushTarget>()
         val complete = inbox.drain(System.currentTimeMillis(), { id ->
@@ -63,7 +63,11 @@ object BotPushPendingInbox {
                 val binding = ledger.singleOrNull { it.serviceId == id }
                 if (profile == null || binding == null) null else profile + "|" + binding.authIdentity
             }
-        }, { id -> controller.acceptsIdentity(id, snapshots[id]?.profile?.substringAfter("|").orEmpty()) }) { target -> accepted.add(target) }
+        }, { id -> controller.accepts(id) }) { target ->
+            val identity = snapshots[target.deliveryKey]?.profile?.substringAfter("|")
+            if (identity != null && controller.acceptsIdentity(target.serviceId, identity))
+                accepted.add(target.copy(authIdentity = identity))
+        }
         save(context, inbox)
         return complete to accepted
     }

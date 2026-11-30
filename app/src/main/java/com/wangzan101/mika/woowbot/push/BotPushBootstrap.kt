@@ -9,11 +9,14 @@ import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.ui.MainActivity
 import com.wangzan101.mika.woowbot.BotServices
 import com.wangzan101.mika.woowbot.BotNativeStore
+import com.wangzan101.mika.core.woowbot.push.BotPushRetirementGate
 import kotlinx.coroutines.*
 
 /** Gated common entry. Reflection keeps Firebase bytecode out of upstream/Apporo. */
 object BotPushBootstrap {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val retirementGate = BotPushRetirementGate()
+    internal fun awaitNativeRetirement() = retirementGate.awaitRetirement()
     @Synchronized fun install(context: Context) {
         if (!BuildConfig.WOOWTECHBOT_ENABLED || BotPushRuntime.controller != null) return
         val app = context.applicationContext
@@ -24,11 +27,11 @@ object BotPushBootstrap {
         val registry = BotServices.registry(app)
         val connections = BotPushConnections(registry, BotPushPreferencesLedger(app)::read)
         val native = BotNativePushConnections(NativePushStoreAdapter(BotNativeStore(app)), BotPushPreferencesLedger(app)::read)
-        val combined = BotCombinedPushConnections(connections, native)
+        val combined = BotCombinedPushConnections(connections, native, BotPushPreferencesLedger(app)::read)
         val controller = BotPushController(app, tokens, combined.api,
             bindings = combined::bindings, permissionGranted = { permissionGranted(app) },
             serverReady = combined::ready, prepare = combined::prepare, stillCurrent = combined::valid,
-            cleanup = native::cleanup, discovery = combined.discovery)
+            cleanup = native::cleanup, unresolved = combined::unresolvedBindings, discovery = combined.discovery)
         BotServices.onSessionMayHaveChanged = { service -> connections.sessionHint(service); refresh(app) }
         BotServices.beforeSessionCleared = { service -> connections.retiring(service) }
         BotServices.beforeRemoteLogout = { service ->
@@ -37,8 +40,10 @@ object BotPushBootstrap {
             complete
         }
         BotPushRuntime.controller = controller
-        BotPushRuntime.notifications = BotPushNotifications(app, MainActivity::class.java, controller::accepts)
+        BotPushRuntime.notifications = BotPushNotifications(app, MainActivity::class.java, controller::accepts,
+            acceptsIdentity = controller::acceptsIdentity)
         BotPushRuntime.previews = connections::preview
+        BotPushRuntime.verifyNativeTap = native::verifyTap
         refresh(app)
         scope.launch {
             var previous = registry.state.value.services.associate { it.id to it.profileId }
@@ -68,6 +73,22 @@ object BotPushBootstrap {
             BotPushTapEntry.forgetService(id)
         }
         refresh(context)
+    }
+
+    /** Schedule first and block the job until the retired record is durable, even if the Activity is cancelled. */
+    suspend fun retireNative(context: Context, id: String): Boolean = withContext(NonCancellable + Dispatchers.IO) {
+        val app = context.applicationContext
+        val retired = retirementGate.retire(
+            schedule = { BotPushRefreshJob.schedule(app) },
+            persist = { BotNativeStore(app).retire(id) != null },
+            invalidate = {
+                BotPushRuntime.epoch.incrementAndGet()
+                BotPushRuntime.notifications?.cancelService(id)
+                BotPushTapEntry.forgetService(id)
+            },
+        )
+        if (retired) refresh(app)
+        retired
     }
 
     /** Application scope survives Activity destruction so consent/revocation work can finish. */

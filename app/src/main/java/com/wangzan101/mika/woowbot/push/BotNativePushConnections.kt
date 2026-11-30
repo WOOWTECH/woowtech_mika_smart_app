@@ -38,10 +38,12 @@ internal class BotNativePushConnections(
 ) {
     private val sessions = ConcurrentHashMap<BotPushBinding, BotNativePushCredentials>()
     @Volatile private var eligible = emptySet<BotPushBinding>()
+    @Volatile private var unresolved = emptySet<BotPushBinding>()
     @Volatile private var epoch = -1L
     val discovery = kotlinx.coroutines.flow.MutableStateFlow<Map<String, BotPushDiscovery>>(emptyMap())
     val api = BotNativePushHttpApi(transport, { sessions[it] }, ::current) { valid() }
     fun hasSession(binding: BotPushBinding) = sessions.containsKey(binding)
+    fun unresolvedBindings() = unresolved
     fun valid() = epoch == BotPushRuntime.epoch.get()
     fun bindings(): Set<BotPushBinding> {
         if (!valid()) return emptySet()
@@ -60,13 +62,27 @@ internal class BotNativePushConnections(
     private fun sessionId(entry: BotNativeConnection): String? = runCatching {
         Json.parseToJsonElement(entry.session).jsonObject["id"]?.jsonPrimitive?.contentOrNull
     }.getOrNull()
+    /** Re-authenticate the captured session/environment immediately before opening a native tap. */
+    suspend fun verifyTap(serviceId: String, identity: String): Boolean {
+        return try {
+            val entry = withContext(Dispatchers.IO) { store.all().singleOrNull { it.id == serviceId } } ?: return false
+            val id = sessionId(entry) ?: return false
+            val environment = entry.environmentId ?: return false
+            val c = api.identify(entry.id, entry.origin, entry.token, id, environment)
+            if (!BotNativePushNavigation.identityMatches(identity, c.binding.authIdentity,
+                    pending().singleOrNull { it.serviceId == serviceId }?.authIdentity) ||
+                !api.discover(c) || !current(c)) return false
+            pending().singleOrNull { it.serviceId == serviceId } == c.binding
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    }
     suspend fun prepare() {
         epoch = BotPushRuntime.epoch.get()
         eligible = emptySet()
+        unresolved = emptySet()
         val entries = withContext(Dispatchers.IO) { store.all() }
         val next = mutableSetOf<BotPushBinding>()
         val reports = mutableMapOf<String, BotPushDiscovery>()
-        var unresolved = false
+        val unresolvedNow = mutableSetOf<BotPushBinding>()
         val checked = coroutineScope {
             entries.map { entry -> async {
                 val result = try {
@@ -90,17 +106,17 @@ internal class BotNativePushConnections(
             val hasRegistration = pending().any { it.serviceId == entry.id }
             reports[entry.id] = state
             if (c == null) {
-                if (hasRegistration) unresolved = true
+                if (hasRegistration) unresolvedNow.addAll(pending().filter { it.serviceId == entry.id })
                 continue
             }
             sessions[c.binding] = c
             if (state == BotPushDiscovery.READY) next.add(c.binding)
-            else if (hasRegistration) unresolved = true
+            else if (hasRegistration) unresolvedNow.addAll(pending().filter { it.serviceId == entry.id })
         }
         discovery.value = reports
         if (valid()) eligible = next
+        unresolved = unresolvedNow
         sessions.keys.retainAll(pending() + next)
-        check(!unresolved) { "Registered native service discovery is temporarily unavailable" }
     }
     /** Retired tokens are encrypted and unavailable to normal app flows; retry until logout is acknowledged. */
     suspend fun cleanup(lifecycle: BotPushLifecycle): Boolean {
@@ -129,8 +145,11 @@ internal class BotNativePushConnections(
     }
 }
 
-internal class BotCombinedPushConnections(private val cookie: BotPushConnections, private val native: BotNativePushConnections) {
+internal class BotCombinedPushConnections(private val cookie: CookiePushConnections, private val native: BotNativePushConnections,
+    private val pending: () -> Set<BotPushBinding>) {
     val discovery = kotlinx.coroutines.flow.MutableStateFlow<Map<String, BotPushDiscovery>>(emptyMap())
+    @Volatile private var unresolved = emptySet<BotPushBinding>()
+    fun unresolvedBindings() = unresolved
     val api = object : BotPushDeviceApi {
         override suspend fun register(binding: BotPushBinding, token: String) {
             if (binding in native.bindings()) native.api.register(binding, token) else cookie.api.register(binding, token)
@@ -144,11 +163,14 @@ internal class BotCombinedPushConnections(private val cookie: BotPushConnections
     fun valid() = cookie.valid() && native.valid()
     fun ready() = valid() && bindings().isNotEmpty()
     suspend fun prepare() {
-        var error: Exception? = null
-        try { cookie.prepare() } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e }
-        try { native.prepare() } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e }
+        var cookieError: Exception? = null
+        var nativeError = false
+        try { cookie.prepare() } catch (e: CancellationException) { throw e } catch (e: Exception) { cookieError = e }
+        try { native.prepare() } catch (e: CancellationException) { throw e } catch (_: Exception) { nativeError = true }
         discovery.value = cookie.discovery.value + native.discovery.value
-        error?.let { throw it }
+        cookieError?.let { throw it }
+        unresolved = if (nativeError) pending().filterNotTo(mutableSetOf()) { cookie.hasSession(it) }
+            else native.unresolvedBindings()
         check(cookie.bindings().map { it.serviceId }.toSet().intersect(native.bindings().map { it.serviceId }.toSet()).isEmpty()) {
             "Service identity belongs to multiple authentication modes"
         }

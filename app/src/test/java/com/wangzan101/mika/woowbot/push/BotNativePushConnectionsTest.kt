@@ -17,7 +17,11 @@ class BotNativePushConnectionsTest {
     private val secondFcm = "synthetic-fcm-next-token-123456"
     private val entry get() = BotNativeConnection(service, "https://native.example", access, """{"id":"paired-session"}""")
     private class Store(var entries: List<BotNativeConnection>) : NativePushStore {
-        override fun all() = entries.filterNot { it.retired }
+        var failRead = false
+        override fun all(): List<BotNativeConnection> {
+            if (failRead) throw java.io.IOException("synthetic storage failure")
+            return entries.filterNot { it.retired }
+        }
         override fun retired() = entries.filter { it.retired }
         override fun pinEnvironment(captured: BotNativeConnection, environment: String): BotNativeConnection? {
             val found = entries.firstOrNull { it == captured && !it.retired } ?: return null
@@ -69,10 +73,11 @@ class BotNativePushConnectionsTest {
         val f = Fixture(); f.api.prepare(); val binding = f.api.bindings().single()
         assertTrue(f.lifecycle.reconcile(firstFcm, setOf(binding)))
         f.environment = "environment-b"
-        assertTrue(runCatching { f.api.prepare() }.isFailure)
+        f.api.prepare()
         assertEquals("environment-a", f.store.all().single().environmentId)
         assertTrue(f.api.bindings().isEmpty())
         assertEquals(setOf(binding), f.ledger.entries)
+        assertEquals(setOf(binding), f.api.unresolvedBindings())
         assertEquals(listOf(firstFcm), f.puts)
     }
     @Test fun retirementHidesConnectionAndRetriesOfflineLogoutAfterRestart() = runBlocking {
@@ -107,5 +112,70 @@ class BotNativePushConnectionsTest {
         assertTrue(f.api.cleanup(f.lifecycle))
         assertEquals(setOf(peer), f.ledger.entries)
         assertTrue(f.store.entries.isEmpty())
+    }
+    @Test fun tapRequiresLiveOriginalSessionEnvironmentAndLedger() = runBlocking {
+        val f = Fixture(); f.api.prepare(); val binding = f.api.bindings().single()
+        assertTrue(f.lifecycle.reconcile(firstFcm, setOf(binding)))
+        assertTrue(f.api.verifyTap(service, binding.authIdentity))
+        f.environment = "environment-b"
+        assertFalse(f.api.verifyTap(service, binding.authIdentity))
+        f.environment = "environment-a"; f.sessionId = "different-session"
+        assertFalse(f.api.verifyTap(service, binding.authIdentity))
+        f.sessionId = "paired-session"
+        f.ledger.entries = setOf(BotPushBinding(service, "0".repeat(64)))
+        assertFalse(f.api.verifyTap(service, binding.authIdentity))
+        f.ledger.entries = setOf(binding)
+        assertTrue(f.api.verifyTap(service, binding.authIdentity))
+    }
+    @Test fun offlineNativePreservesItsLedgerButDoesNotStopOtherRevocation() = runBlocking {
+        val f = Fixture(); f.api.prepare(); val nativeBinding = f.api.bindings().single()
+        assertTrue(f.lifecycle.reconcile(firstFcm, setOf(nativeBinding)))
+        val cookie = BotPushBinding("cookie-service", "cookie-identity")
+        f.ledger.entries += cookie
+        f.online = false
+        f.api.prepare()
+        val revoked = mutableListOf<BotPushBinding>()
+        val combined = BotPushLifecycle(object : BotPushDeviceApi {
+            override suspend fun register(binding: BotPushBinding, token: String) { fail("unexpected registration") }
+            override suspend fun revoke(binding: BotPushBinding) { revoked.add(binding) }
+        }, f.ledger)
+        assertFalse(combined.reconcile(null, emptySet(), f.api.unresolvedBindings()))
+        assertEquals(listOf(cookie), revoked)
+        assertEquals(setOf(nativeBinding), f.ledger.entries)
+        f.online = true; f.api.prepare()
+        assertTrue(f.api.unresolvedBindings().isEmpty())
+        assertTrue(combined.reconcile(null, emptySet(), f.api.unresolvedBindings()))
+        assertTrue(f.ledger.entries.isEmpty())
+    }
+    @Test fun combinedDiscoveryIsolatesUnavailableNativeAndStorageFailure() = runBlocking {
+        for (storageFailure in listOf(false, true)) {
+            val f = Fixture(); f.api.prepare(); val native = f.api.bindings().single()
+            assertTrue(f.lifecycle.reconcile(firstFcm, setOf(native)))
+            val cookie = BotPushBinding("cookie-service", "cookie-identity")
+            f.ledger.entries += cookie
+            val revoked = mutableListOf<BotPushBinding>()
+            val cookies = object : CookiePushConnections {
+                override val discovery = kotlinx.coroutines.flow.MutableStateFlow<Map<String, BotPushDiscovery>>(emptyMap())
+                override val api = object : BotPushDeviceApi {
+                    override suspend fun register(binding: BotPushBinding, token: String) = Unit
+                    override suspend fun revoke(binding: BotPushBinding) { revoked.add(binding) }
+                }
+                override fun bindings() = setOf(cookie)
+                override fun hasSession(binding: BotPushBinding) = binding == cookie
+                override fun valid() = true
+                override suspend fun prepare() = Unit
+            }
+            val combined = BotCombinedPushConnections(cookies, f.api, f.ledger::read)
+            if (storageFailure) f.store.failRead = true else f.online = false
+            combined.prepare()
+            assertTrue(combined.valid())
+            assertEquals(setOf(native), combined.unresolvedBindings())
+            assertFalse(BotPushLifecycle(combined.api, f.ledger).reconcile(null, emptySet(), combined.unresolvedBindings()))
+            assertEquals(listOf(cookie), revoked)
+            assertEquals(setOf(native), f.ledger.entries)
+            f.store.failRead = false; f.online = true
+            combined.prepare()
+            assertTrue(combined.unresolvedBindings().isEmpty())
+        }
     }
 }
