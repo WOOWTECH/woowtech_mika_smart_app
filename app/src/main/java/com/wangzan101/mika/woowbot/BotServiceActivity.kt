@@ -279,7 +279,7 @@ class BotServiceActivity : ComponentActivity() {
                     startTransition(list = true, R.string.bot_services_opening_list)
                 }
                 managing = true
-            }, onNative = { choosing = false; startActivity(BotNativeActivity.intent(this)) })
+            }, onNative = { choosing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity)) })
         }
         if (managing) Dialog(onDismissRequest = { managing = false }, properties = sheetWindow) {
             NoDialogDim()
@@ -288,7 +288,7 @@ class BotServiceActivity : ComponentActivity() {
                 Text(service.origin, Modifier.padding(horizontal = 8.dp), color = c.ink2, fontSize = 13.sp, lineHeight = 18.sp)
                 BotUiCard {
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_scan_qr), icon = MikaIcons.Camera,
-                        enabled = service.enabled, onClick = { managing = false; startActivity(BotNativeActivity.intent(this)) })
+                        enabled = service.enabled, onClick = { managing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity)) })
                     BotUiCardDivider()
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_reload), icon = MikaIcons.Refresh, onClick = { managing = false; retry() })
                     BotUiCardDivider()
