@@ -86,6 +86,8 @@ import com.wangzan101.mika.ui.components.ButtonSize
 import com.wangzan101.mika.ui.components.cardSurface
 import com.wangzan101.mika.ui.components.FooterNote
 import com.wangzan101.mika.ui.components.ProgressDots
+import com.wangzan101.mika.ui.components.SettingsType
+import com.wangzan101.mika.ui.components.settingsLook
 import com.wangzan101.mika.ui.theme.MikaType
 import com.wangzan101.mika.ui.theme.MikaShapes
 import androidx.compose.runtime.setValue
@@ -104,7 +106,8 @@ private val StepSetSaver = Saver<Set<SetupStep>, String>(
  * [repair] 是从设置页「重新配对」进来的。
  */
 @Composable
-fun PhoneSetupScreen(status: SystemStatus, repair: Boolean, onFix: (Fix) -> Unit, onboarding: Boolean = false, onClose: () -> Unit) {
+fun PhoneSetupScreen(status: SystemStatus, repair: Boolean, onFix: (Fix) -> Unit, onboarding: Boolean = false,
+    onCleanupReady: ((() -> Unit)?) -> Unit = {}, onClose: () -> Unit) {
     val context = LocalContext.current
     val phone = remember { PhoneServices.of(context) }
     val pairing = phone.pairing
@@ -184,8 +187,13 @@ fun PhoneSetupScreen(status: SystemStatus, repair: Boolean, onFix: (Fix) -> Unit
     val copyUsbCommand = { copyToClipboard(context, PhoneSetupCopy.USB_TITLE, usbCommand, PhoneSetupCopy.USB_COPIED) }
     // 没配好就不设置了:撤掉配对通知、不再找配对窗口(填码通知一到配对一步就放进通知栏,不撤会挂着;end 也结束重新配对)。
     // 正在配对、连接时让它做完,配好了留着「配对成功」
-    val close = {
+    val cleanup = {
         if (view.phase == SetupPhase.Guide || view.phase == SetupPhase.Failed) pairing.end() else pairing.cancelRepair()
+    }
+    androidx.compose.runtime.SideEffect { onCleanupReady(cleanup) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onCleanupReady(null) } }
+    val close = {
+        cleanup()
         onClose()
     }
     BackHandler(onBack = close)
@@ -302,7 +310,8 @@ fun PhoneSetupContent(
                     } else {
                         Text(
                             PhoneSetupCopy.INTRO, Modifier.padding(top = 4.dp, bottom = 16.dp),
-                            fontSize = 14.5.sp, lineHeight = 23.sp, color = c.ink2,
+                            style = if (settingsLook()) SettingsType.Sub else androidx.compose.ui.text.TextStyle(fontSize = 14.5.sp, lineHeight = 23.sp),
+                            color = c.ink2,
                         )
                     }
                     GroupCard {
@@ -391,14 +400,14 @@ private fun StepRow(step: SetupStep, mark: StepMark, current: Boolean, first: Bo
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        copy.title, Modifier.weight(1f), style = MikaType.Body,
+                        copy.title, Modifier.weight(1f), style = if (settingsLook()) SettingsType.Title else MikaType.Body,
                         fontWeight = if (mark == StepMark.Current || mark == StepMark.Failed) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (mark == StepMark.Todo || mark == StepMark.Skipped) c.ink3 else c.ink,
                     )
                     if (mark == StepMark.Done) RowValue(copy.done, ValueTone.Ok)
                     if (mark == StepMark.Skipped) RowValue(PhoneSetupCopy.ACCESSIBILITY_SKIPPED)
                 }
-                if (!current) Text(copy.brief, Modifier.padding(top = 2.dp), style = MikaType.Caption, color = if (mark == StepMark.Todo) c.ink3 else c.ink2)
+                if (!current) Text(copy.brief, Modifier.padding(top = 2.dp), style = if (settingsLook()) SettingsType.Sub else MikaType.Caption, color = if (mark == StepMark.Todo) c.ink3 else c.ink2)
                 body()
             }
         }
@@ -442,7 +451,7 @@ private fun CurrentStepBody(
     onConnectPort: ((Int) -> Unit)?,
 ) {
     val copy = PhoneSetupCopy.step(step)
-    Text(copy.body, Modifier.padding(top = 2.dp), style = MikaType.Caption, color = MikaTheme.colors.ink2)
+    Text(copy.body, Modifier.padding(top = 2.dp), style = if (settingsLook()) SettingsType.Sub else MikaType.Caption, color = MikaTheme.colors.ink2)
     view.failure?.let { f ->
         val fc = PhoneSetupCopy.failure(f.reason)
         Column(

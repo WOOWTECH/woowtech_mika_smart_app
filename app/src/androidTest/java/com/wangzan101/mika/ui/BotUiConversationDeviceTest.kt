@@ -110,6 +110,8 @@ class BotUiConversationDeviceTest {
         assertEquals(BotUiProfile(color = 4), ConversationStore(dir).botUiProfile("b"))
         assertEquals("Beta", ConversationStore(dir).title("b"))
         compose.runOnUiThread { vm.openConversation("b") }
+        // Wait for the new conversation's identity, not the still-visible capsule from the previous one.
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Beta").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("bot_ui_name_capsule").performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("bot_ui_profile_name") and isEnabled()).fetchSemanticsNodes().size == 1 }
         compose.onNodeWithTag("bot_ui_profile_name").performTextReplacement("Discard this")

@@ -167,6 +167,7 @@ fun MikaButton(
                 ButtonSize.Medium -> 36.dp
                 ButtonSize.Large -> 40.dp
             },
+            wrapLabel = wrapLabel,
         )
         return
     }
