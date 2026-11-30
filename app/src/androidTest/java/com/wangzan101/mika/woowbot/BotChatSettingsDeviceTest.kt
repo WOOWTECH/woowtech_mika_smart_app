@@ -56,6 +56,18 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class BotChatSettingsDeviceTest {
+    // HyperOS blocks the first ActivityScenario launch from an instrumented background process.
+    // Start the test fixture in the foreground, as BotUiConversationDeviceTest does on real phones.
+    @get:Rule(order = Int.MIN_VALUE) val foreground = org.junit.rules.TestRule { base, _ ->
+        object : org.junit.runners.model.Statement() {
+            override fun evaluate() {
+                val i = InstrumentationRegistry.getInstrumentation()
+                val command = "am start -W -n ${i.targetContext.packageName}/androidx.activity.ComponentActivity"
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(i.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
+                base.evaluate()
+            }
+        }
+    }
     @get:Rule val compose = createEmptyComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
@@ -135,6 +147,12 @@ class BotChatSettingsDeviceTest {
         settle()
         val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
         File(shots, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // On a secondary Android user, adb cannot read another user's external app directory. Opt in to an internal
+        // copy for run-as when collecting physical-device evidence; normal CI continues to use the external shots above.
+        if (InstrumentationRegistry.getArguments().getString("copyShotsToAppData") == "true") {
+            val internal = File(context.filesDir, "chat-settings-test-shots").apply { mkdirs() }
+            File(internal, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
     }
 
     /** A string as the running activity shows it (its language). */
