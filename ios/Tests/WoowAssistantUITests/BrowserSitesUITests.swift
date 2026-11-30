@@ -70,8 +70,8 @@ final class BrowserSitesUITests: XCTestCase {
         app.webViews.buttons["登入"].tap()
         XCTAssertTrue(app.webViews.buttons["登出"].waitForExistence(timeout: 10))
         done.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["browser.start"].waitForExistence(timeout: 15), "Back to the start page")
         waitForLabel(notice, "已登入，渥屋助理辦事時也能用了。")
+        XCTAssertTrue(app.descendants(matching: .any)["browser.start"].waitForExistence(timeout: 15), "Back to the start page")
         let signedBookmark = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "browser.favorite.open.")).firstMatch
         XCTAssertEqual(signedBookmark.value as? String, legend, "The site is signed in now")
 
@@ -169,6 +169,7 @@ final class BrowserSitesUITests: XCTestCase {
 
     /// The notice lasts two seconds and the next one replaces it: wait for its words.
     private func waitForLabel(_ element: XCUIElement, _ label: String) {
+        if element.exists && element.label == label { return }
         let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND label == %@", label), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [shown], timeout: 5), .completed, label)
     }
