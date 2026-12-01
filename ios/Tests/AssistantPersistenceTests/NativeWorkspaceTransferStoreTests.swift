@@ -67,6 +67,7 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
         let a1 = try await store.begin(in: a), a2 = try await store.begin(in: a)
         let b1 = try await store.begin(in: b)
         XCTAssertNotEqual(a1.opaque, a2.opaque); XCTAssertNotEqual(a1.opaque, b1.opaque)
+        XCTAssertFalse(a1.opaque.contains("/"))
         XCTAssertEqual(NativeWorkspaceTransferStore.Handle(opaque: a1.opaque), a1)
         XCTAssertNil(NativeWorkspaceTransferStore.Handle(opaque: "../private"))
         await expect(.capacity) { _ = try await store.begin(in: a) }
@@ -99,6 +100,55 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
         try await store.closeContext(context)
     }
 
+    func testDefaultLimitAndConfigurableMaximumNeedNoLargeAllocation() async throws {
+        let defaultStore = try NativeWorkspaceTransferStore(root: root)
+        let context = await defaultStore.openContext()
+        await expect(.invalidSize) {
+            _ = try await defaultStore.begin(in: context, expectedBytes: NativeWorkspaceTransferStore.defaultLimit + 1)
+        }
+        let configurable = try NativeWorkspaceTransferStore(root: root, limit: NativeWorkspaceTransferStore.maximumLimit)
+        let other = await configurable.openContext()
+        let handle = try await configurable.begin(in: other, expectedBytes: NativeWorkspaceTransferStore.maximumLimit)
+        try await configurable.cancel(handle, in: other)
+        try await configurable.closeContext(other)
+        try await defaultStore.closeContext(context)
+    }
+
+    func testCancelPartialAndUnknownNonceCannotAffectOtherContext() async throws {
+        let store = try NativeWorkspaceTransferStore(root: root)
+        let a = await store.openContext(), b = await store.openContext()
+        let first = try await store.begin(in: a), other = try await store.begin(in: b)
+        try await store.append(Data([1, 2]), sequence: 0, to: first, in: a)
+        let nonce = try XCTUnwrap(NativeWorkspaceTransferStore.Handle(opaque: UUID().uuidString))
+        await expect(.unknownHandle) { try await store.cancel(nonce, in: a) }
+        await expect(.unknownHandle) { try await store.cancel(first, in: b) }
+        try await store.cancel(first, in: a)
+        XCTAssertEqual(try files().count, 1)
+        await expect(.unknownHandle) { try await store.finish(first, in: a) }
+        try await store.append(Data([3]), sequence: 0, to: other, in: b)
+        try await store.finish(other, in: b)
+        let chunk = try await store.read(other, in: b, sequence: 0)
+        XCTAssertEqual(chunk.data, Data([3]))
+        try await store.closeContext(a); try await store.closeContext(b)
+        XCTAssertTrue(try files().isEmpty)
+    }
+
+    func testTruncatedFileIsNotDelivered() async throws {
+        let store = try NativeWorkspaceTransferStore(root: root)
+        let context = await store.openContext()
+        let handle = try await store.begin(in: context)
+        try await store.append(Data([1, 2, 3]), sequence: 0, to: handle, in: context)
+        try await store.finish(handle, in: context)
+        let path = try XCTUnwrap(files().first)
+        let writer = try FileHandle(forWritingTo: path)
+        try writer.truncate(atOffset: 1)
+        try writer.close()
+        await expect(.unavailable) { _ = try await store.read(handle, in: context, sequence: 0) }
+        await expect(.unavailable) { _ = try await store.lease(handle, in: context) }
+        try await store.closeContext(context)
+        XCTAssertTrue(try files().isEmpty)
+    }
+
     func testPrivateModesAndLeaseRetainsUntilNativeShareFinishes() async throws {
         let store = try NativeWorkspaceTransferStore(root: root)
         let context = await store.openContext()
@@ -113,8 +163,10 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
         XCTAssertEqual((fileAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
         XCTAssertEqual((dirAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o700)
         #if os(iOS)
-        let protection = fileAttrs[.protectionKey] as? FileProtectionType
-        XCTAssertEqual(protection, .complete)
+        let fileProtection = (fileAttrs[.protectionKey] as? FileProtectionType)?.rawValue ?? fileAttrs[.protectionKey] as? String
+        let dirProtection = (dirAttrs[.protectionKey] as? FileProtectionType)?.rawValue ?? dirAttrs[.protectionKey] as? String
+        XCTAssertEqual(fileProtection, FileProtectionType.complete.rawValue)
+        XCTAssertEqual(dirProtection, FileProtectionType.complete.rawValue)
         #endif
         try await store.closeContext(context)
         XCTAssertEqual(try Data(contentsOf: file), Data("fixture".utf8))
