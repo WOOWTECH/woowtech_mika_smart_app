@@ -41,18 +41,50 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
     internal fun sharesBoundary(boundary: Any): Boolean = lock === boundary
     private var state: State? = null
     private var endedNotice: EndedNotice? = null
-    private var retiredScope: RetiredScope? = null
+    // Pending and failed retirements remain addressable by their exact document identity.
+    // Successful ones need no tombstone: a repeated invalidation may safely complete.
+    private val retiredScopes = LinkedHashMap<String, RetiredScope>()
 
-    /** Only call after the native caller independently validates the server session and profile. */
+    private fun rememberRetiredLocked(scope: State, completion: CompletionStage<Void>) {
+        check(retiredScopes.size < MAX_TRACKED_DOCUMENTS)
+        val retired = RetiredScope(scope.view, scope.binding, scope.context, completion)
+        check(scope.context !in retiredScopes)
+        retiredScopes[scope.context] = retired
+        completion.whenComplete { _, failure ->
+            if (failure == null) synchronized(lock) {
+                if (retiredScopes[scope.context] === retired) retiredScopes.remove(scope.context)
+            }
+        }
+    }
+
+    private fun allRetirementsLocked(current: CompletionStage<Void>? = null): CompletionStage<Void> {
+        val pending = retiredScopes.values.map { it.completion.toCompletableFuture() }.toMutableList()
+        current?.let { pending.add(it.toCompletableFuture()) }
+        return CompletableFuture.allOf(*pending.toTypedArray())
+    }
+
+    /** Session owners join only previous documents with their exact native binding. */
+    internal fun retirementsForBinding(binding: Binding): CompletionStage<Void> = synchronized(lock) {
+        val matching = retiredScopes.values.filter { it.binding == binding }.map { it.completion.toCompletableFuture() }
+        CompletableFuture.allOf(*matching.toTypedArray())
+    }
+
+    /** Only call after native verification. Capacity exhaustion rejects without replacing the current document. */
     fun open(view: Any, binding: Binding): String {
         val origin = BotOrigin.parse(binding.origin).value
         require(origin == binding.origin && origin.startsWith("https://") && binding.enabled)
         require(binding.serviceId.isNotBlank() && binding.profileId.isNotBlank() && binding.environmentId.isNotBlank() && binding.sessionId.isNotBlank())
         val next = State(view, binding, UUID.randomUUID().toString())
         val cancelled = synchronized(lock) {
-            val old = state; state = next; endedNotice = null
+            val old = state
+            // Reserve a slot for the next active document and, on replacement, the old one.
+            check(retiredScopes.size + (if (old == null) 1 else 2) <= MAX_TRACKED_DOCUMENTS) {
+                "retired document capacity exhausted"
+            }
+            check(next.context != old?.context && next.context !in retiredScopes) { "document context collision" }
+            state = next; endedNotice = null
             val plans = old?.let { scope -> (scope.calls.values + scope.resources).filterNot { it.cancelling }.map(::cancellationLocked) }.orEmpty()
-            if (old != null) retiredScope = RetiredScope(old.view, old.binding, old.context, cancellationBarrierLocked(old.ledger))
+            if (old != null) rememberRetiredLocked(old, cancellationBarrierLocked(old.ledger))
             plans
         }
         cancelled.forEach(::cancelOutsideLock)
@@ -64,9 +96,8 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
         val (cancelled, barrier) = synchronized(lock) {
             val old = state; state = null; endedNotice = null
             val plans = old?.let { scope -> (scope.calls.values + scope.resources).filterNot { it.cancelling }.map(::cancellationLocked) }.orEmpty()
-            val stage = old?.let { cancellationBarrierLocked(it.ledger).also { stage -> retiredScope = RetiredScope(it.view, it.binding, it.context, stage) } }
-                ?: retiredScope?.completion ?: CompletableFuture<Void>().apply { complete(null) }
-            plans to stage
+            val stage = old?.let { cancellationBarrierLocked(it.ledger).also { stage -> rememberRetiredLocked(it, stage) } }
+            plans to allRetirementsLocked(stage)
         }
         cancelled.forEach(::cancelOutsideLock)
         return barrier
@@ -77,14 +108,14 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
         val (cancelled, barrier) = synchronized(lock) {
             val old = state
             if (old == null || old.view !== view || old.binding != binding || old.context != context) {
-                val previous = retiredScope?.takeIf { it.view === view && it.binding == binding && it.context == context }
+                val previous = retiredScopes[context]?.takeIf { it.view === view && it.binding == binding }
                 emptyList<Cancellation>() to (previous?.completion ?: CompletableFuture<Void>().apply { complete(null) })
             }
             else {
                 state = null
                 val plans = (old.calls.values + old.resources).filterNot { it.cancelling }.map(::cancellationLocked)
                 val stage = cancellationBarrierLocked(old.ledger)
-                retiredScope = RetiredScope(old.view, old.binding, old.context, stage)
+                rememberRetiredLocked(old, stage)
                 plans to stage
             }
         }
@@ -304,7 +335,7 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
                 plans.add(cancellationLocked(resource))
             }
             val stage = cancellationBarrierLocked(old.ledger)
-            retiredScope = RetiredScope(old.view, old.binding, old.context, stage)
+            rememberRetiredLocked(old, stage)
             plans to stage
         }
         cancelled.forEach(::cancelOutsideLock)
@@ -342,6 +373,7 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
     }
 
     companion object {
+        internal const val MAX_TRACKED_DOCUMENTS = 32
         private val ID = Regex("[A-Za-z0-9_-]{1,64}")
         private const val MAX_REQUESTS = 8
         private const val MAX_CONTROLS = 4
