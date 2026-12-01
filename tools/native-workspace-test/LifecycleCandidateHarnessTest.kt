@@ -117,4 +117,18 @@ class LifecycleCandidateHarnessTest {
         assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.REJECTED, lifecycle.start(source, second))
         assertFalse(lifecycle.invalidate(source))
     }
+
+    @Test fun singleCancelRetainsTicketUntilTerminalAndRetirementDoesNotCancelTwice() {
+        val lifecycle = BotNativeWorkspaceLifecycleCandidate(source, { 0L }, 2)
+        val cancelled = Operation(); val other = Operation()
+        val a = ticket(lifecycle.admit(source, 10, cancelled))
+        val b = ticket(lifecycle.admit(source, 10, other))
+        assertTrue(lifecycle.cancel(a)); assertFalse(lifecycle.cancel(a))
+        assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.REJECTED, lifecycle.start(source, a))
+        assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.STARTED, lifecycle.start(source, b))
+        assertEquals(1, cancelled.cancels.get()); assertEquals(0, other.cancels.get())
+        assertTrue(lifecycle.complete(a)); assertFalse(lifecycle.complete(a))
+        assertTrue(lifecycle.invalidate(source))
+        assertEquals(1, cancelled.cancels.get()); assertEquals(1, other.cancels.get())
+    }
 }

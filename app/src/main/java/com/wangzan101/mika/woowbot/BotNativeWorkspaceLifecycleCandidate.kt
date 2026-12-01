@@ -9,6 +9,9 @@ internal class BotNativeWorkspaceLifecycleCandidate(
     private val document: Identity,
     private val clock: Clock,
     private val capacity: Int = 12,
+    private val boundaryLock: Any = Any(),
+    /** Called only while boundaryLock is held; must not acquire another lock or block. */
+    private val sessionActive: () -> Boolean = { true },
 ) {
     init { require(capacity in 1..12) }
 
@@ -49,7 +52,7 @@ internal class BotNativeWorkspaceLifecycleCandidate(
     }
     enum class Start { STARTED, REJECTED, EXPIRED }
 
-    private val lock = Any()
+    private val lock = boundaryLock
     private val tickets = LinkedHashSet<Ticket>()
     private var retired = false
 
@@ -62,7 +65,7 @@ internal class BotNativeWorkspaceLifecycleCandidate(
         val result = synchronized(lock) {
             when {
                 !same(source) -> Admission.Unauthorized
-                retired -> Admission.Retired
+                retired || !sessionActive() -> Admission.Retired
                 tickets.size >= capacity || !reserve() -> {
                     cleanup = retireLocked()
                     Admission.Overflow
@@ -96,7 +99,7 @@ internal class BotNativeWorkspaceLifecycleCandidate(
         var failure: Throwable? = null
         val result = synchronized(lock) {
             when {
-                !same(source) || retired || ticket.owner !== this || !ticket.active || ticket.started || ticket.cancelled -> Start.REJECTED
+                !same(source) || retired || !sessionActive() || ticket.owner !== this || !ticket.active || ticket.started || ticket.cancelled -> Start.REJECTED
                 expired(clock.nowNanos(), ticket.deadline) -> { cleanup = retireLocked(); Start.EXPIRED }
                 else -> {
                     ticket.started = true
@@ -117,6 +120,16 @@ internal class BotNativeWorkspaceLifecycleCandidate(
         else { ticket.active = false; true }
     }
 
+    /** Mark one ticket before invoking its cancellation outside the shared boundary. */
+    fun cancel(ticket: Ticket): Boolean {
+        val operation = synchronized(lock) {
+            if (ticket.owner !== this || !ticket.active || ticket.cancelled) null
+            else { ticket.cancelled = true; ticket.operation }
+        } ?: return false
+        operation.cancel()
+        return true
+    }
+
     /** An owner must perform document replacement through this same boundary before exposing it. */
     fun invalidate(source: Identity): Boolean {
         var cleanup: List<Prepared> = emptyList()
@@ -133,7 +146,11 @@ internal class BotNativeWorkspaceLifecycleCandidate(
     // Caller holds lock. Set all cancellation markers before allowing another start decision.
     private fun retireLocked(): List<Prepared> {
         retired = true
-        val operations = tickets.map { it.cancelled = true; it.active = false; it.operation }
+        val operations = tickets.mapNotNull {
+            val needsCancel = !it.cancelled
+            it.cancelled = true; it.active = false
+            if (needsCancel) it.operation else null
+        }
         tickets.clear()
         return operations
     }

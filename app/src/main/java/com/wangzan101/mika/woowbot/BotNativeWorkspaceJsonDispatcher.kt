@@ -40,6 +40,12 @@ internal class BotNativeWorkspaceVerifiedSession(
         if (ended) false else { contexts[gate] = BoundContext(WeakReference(view), context); true }
     }
     internal fun isActive(): Boolean = synchronized(lock) { !ended }
+    /** Candidate only: document provenance and owner retirement still require independent proof. */
+    internal fun lifecycleCandidate(identity: BotNativeWorkspaceLifecycleCandidate.Identity,
+        clock: BotNativeWorkspaceLifecycleCandidate.Clock): BotNativeWorkspaceLifecycleCandidate {
+        require(identity.mainFrame && identity.origin == binding.origin)
+        return BotNativeWorkspaceLifecycleCandidate(identity, clock, boundaryLock = lock, sessionActive = { !ended })
+    }
     /** Called inside a gate lock; the operation must be prompt and must not reenter another gate. */
     override fun runIfActive(block: () -> Unit): Boolean = synchronized(lock) {
         if (ended) false else { block(); true }
@@ -110,29 +116,57 @@ internal class BotNativeWorkspaceJsonDispatcher(
             return errorOperation(id, context, "INVALID_REQUEST")
         }
         return object : BotNativeWorkspacePreparedOperation {
+            private val callbacks = StartCallbacks()
+            private var cancelAfterStart = false // start and afterStart run on the same caller thread
             override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {
                 val started = verified.runIfActive { pending.enqueue { result ->
-                    if (result.exceptionOrNull() is BotNativeWorkspaceHttp.UpstreamUnauthorized) {
-                        onUpstreamUnauthorized()
-                        return@enqueue
+                    callbacks.deliver {
+                        if (result.exceptionOrNull() is BotNativeWorkspaceHttp.UpstreamUnauthorized) {
+                            onUpstreamUnauthorized()
+                        } else {
+                            val reply = try {
+                                result.fold(onSuccess = { response -> responseEnvelope(id, context, response) },
+                                    onFailure = { error -> errorEnvelope(id, context, (error as? BotNativeWorkspaceHttp.Failure)?.code ?: "NETWORK_FAILURE") })
+                            } catch (_: Exception) { errorEnvelope(id, context, "INVALID_RESPONSE") }
+                              catch (_: StackOverflowError) { errorEnvelope(id, context, "INVALID_RESPONSE") }
+                            complete(reply)
+                        }
                     }
-                    val reply = try {
-                        result.fold(onSuccess = { response -> responseEnvelope(id, context, response) },
-                            onFailure = { error -> errorEnvelope(id, context, (error as? BotNativeWorkspaceHttp.Failure)?.code ?: "NETWORK_FAILURE") })
-                    } catch (_: Exception) { errorEnvelope(id, context, "INVALID_RESPONSE") }
-                      catch (_: StackOverflowError) { errorEnvelope(id, context, "INVALID_RESPONSE") }
-                    complete(reply)
                 } }
-                if (!started) pending.cancel()
+                if (!started) cancelAfterStart = true
+            }
+            override fun afterStart() {
+                try { if (cancelAfterStart) { cancelAfterStart = false; pending.cancel() } }
+                finally { callbacks.release() }
             }
             override fun cancel() = pending.cancel()
         }
     }
 
-    private fun errorOperation(id: String, context: String, code: String) = object : BotNativeWorkspacePreparedOperation {
-        override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) = complete(errorEnvelope(id, context, code))
-        override fun cancel() {}
+    /** One completion slot; actions never run under the start or session boundary. */
+    private class StartCallbacks {
+        private val lock = Any()
+        private var released = false
+        private var received = false
+        private var pending: (() -> Unit)? = null
+        fun deliver(action: () -> Unit) {
+            val now = synchronized(lock) {
+                if (received) false else {
+                    received = true
+                    if (!released) pending = action
+                    released
+                }
+            }
+            if (now) action()
+        }
+        fun release() {
+            val action = synchronized(lock) { released = true; pending.also { pending = null } }
+            action?.invoke()
+        }
     }
+
+    private fun errorOperation(id: String, context: String, code: String) =
+        BotNativeWorkspacePreparedRejection(errorEnvelope(id, context, code))
 
     private fun responseEnvelope(id: String, context: String, response: BotNativeWorkspaceHttp.Response): String {
         if (response.status !in 200..599 || response.headers.any { hasSecret(it.key) || hasSecret(it.value) })

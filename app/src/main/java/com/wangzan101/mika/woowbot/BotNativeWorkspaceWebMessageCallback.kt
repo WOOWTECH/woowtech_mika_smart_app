@@ -200,9 +200,14 @@ internal class BotNativeWorkspaceWebMessageCallback(
                     } else preparedControl ?: return@execute
                     current = selected()
                     if (generation == currentGeneration() && current != null) {
-                        gate.startIfActive(view, source, isMainFrame, current, context, ticket) {
-                            operation.start(::finish, ::upstreamSessionEnded)
-                        }
+                        val rejected = operation as? BotNativeWorkspacePreparedRejection
+                        val started = try {
+                            gate.startIfActive(view, source, isMainFrame, current, context, ticket) {
+                                if (rejected == null) operation.start(::finish, ::upstreamSessionEnded)
+                            }
+                        } finally { operation.afterStart() }
+                        // A synchronous validation error cannot re-enter the gate from start.
+                        if (started && rejected != null) finish(rejected.response)
                     }
                 } catch (_: Exception) {
                     runCatching { cancelOnce() }

@@ -87,7 +87,10 @@ class JsonDispatcherHarnessTest {
         val returned = CountDownLatch(1); val failure = AtomicReference<Throwable>()
         val owner = Thread { verified.runIfActive { held.countDown(); check(release.await(5, TimeUnit.SECONDS)) } }
         val starter = Thread {
-            try { attempting.countDown(); operation.start({ completed.countDown() }, { error("unexpected 401") }) }
+            try {
+                attempting.countDown(); operation.start({ completed.countDown() }, { error("unexpected 401") })
+                operation.afterStart()
+            }
             catch (error: Throwable) { failure.set(error) }
             finally { returned.countDown() }
         }
@@ -108,20 +111,199 @@ class JsonDispatcherHarnessTest {
         assertTrue(completed.await(5, TimeUnit.SECONDS)); assertEquals(1, calls.get()); operation.cancel()
     }
 
-    @Test fun realJsonValidationErrorCompletesSynchronouslyInsideStart() {
+    @Test fun realJsonValidationErrorIsPreparedWithoutCallingBackFromStart() {
         val calls = AtomicInteger()
         val client = OkHttpClient.Builder().addInterceptor { calls.incrementAndGet(); error("unexpected call") }.build()
         val operation = prepareForBoundaryReview(dispatcher(client), buildJsonObject { })
-        val order = mutableListOf("before")
-        val on = Thread.currentThread()
-        operation.start({ response ->
-            assertSame(on, Thread.currentThread()); order.add("complete")
-            assertEquals("INVALID_REQUEST", code(Json.parseToJsonElement(response).jsonObject))
-            assertFalse(response.contains(token)); assertFalse(response.contains(session))
-        }, { fail("unexpected 401") })
-        order.add("after")
-        assertEquals(listOf("before", "complete", "after"), order); assertEquals(0, calls.get())
+        assertTrue(operation is BotNativeWorkspacePreparedRejection)
+        val response = (operation as BotNativeWorkspacePreparedRejection).response
+        assertEquals("INVALID_REQUEST", code(Json.parseToJsonElement(response).jsonObject))
+        assertFalse(response.contains(token)); assertFalse(response.contains(session))
+        try { operation.start({ fail("synchronous completion") }, { fail("unexpected 401") }); fail("must not start rejection") }
+        catch (_: IllegalStateException) { }
+        assertEquals(0, calls.get())
         operation.cancel()
+    }
+
+    @Test fun rejectedOkHttpExecutorCannotCompleteInsideStartBoundary() {
+        val network = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { network.incrementAndGet(); error("unexpected call") }.build()
+        val dispatcher = dispatcher(client)
+        val operation = prepareForBoundaryReview(dispatcher, request())
+        // Force OkHttp's real AsyncCall rejection path, which invokes onFailure inline.
+        val httpField = BotNativeWorkspaceJsonDispatcher::class.java.getDeclaredField("http").apply { isAccessible = true }
+        val http = httpField.get(dispatcher)
+        val clientField = BotNativeWorkspaceHttp::class.java.getDeclaredField("client").apply { isAccessible = true }
+        val isolated = clientField.get(http) as OkHttpClient
+        isolated.dispatcher.executorService.shutdown()
+        val replies = mutableListOf<String>()
+        operation.start({ replies.add(it) }, { fail("unexpected 401") })
+        assertTrue("rejection callback must be buffered during start", replies.isEmpty())
+        operation.afterStart()
+        assertEquals(1, replies.size); assertEquals("NETWORK_FAILURE", code(Json.parseToJsonElement(replies.single()).jsonObject))
+        assertEquals(0, network.get()); operation.cancel()
+    }
+
+    @Test fun callbackDeliversOneErrorWhenRealOkHttpExecutorRejects() {
+        val network = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { network.incrementAndGet(); error("unexpected call") }.build()
+        val dispatcher = dispatcher(client)
+        val httpField = BotNativeWorkspaceJsonDispatcher::class.java.getDeclaredField("http").apply { isAccessible = true }
+        val http = httpField.get(dispatcher)
+        val clientField = BotNativeWorkspaceHttp::class.java.getDeclaredField("client").apply { isAccessible = true }
+        (clientField.get(http) as OkHttpClient).dispatcher.executorService.shutdown()
+        val cb = dispatcher.callback(view, gate, context, 1, { 1 }, { binding }, executor)
+        send(cb, "rejected", "request", request()); runTask()
+        assertEquals("NETWORK_FAILURE", code(waitReply("rejected"))); Handler.drain()
+        assertEquals(1, replies.count { it["id"]!!.jsonPrimitive.content == "rejected" }); assertEquals(0, network.get())
+        gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun sharedSessionBoundaryCancelsOneRealCallWithoutCancellingAnother() {
+        val entered = CountDownLatch(2); val release = CountDownLatch(1); val finished = CountDownLatch(2)
+        val cancelled = ConcurrentLinkedQueue<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            entered.countDown()
+            try {
+                check(release.await(5, TimeUnit.SECONDS))
+                if (chain.call().isCanceled()) { cancelled.add(chain.request().url.encodedPath); throw IOException("synthetic cancellation") }
+                response(chain)
+            } finally { finished.countDown() }
+        }.build()
+        val verified = BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceRoutes.POLICY)
+        val dispatcher = BotNativeWorkspaceJsonDispatcher(verified, client)
+        val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, 1)
+        val lifecycle = verified.lifecycleCandidate(identity) { 0L }
+        val a = prepareForBoundaryReview(dispatcher, request("/api/bots"))
+        val b = prepareForBoundaryReview(dispatcher, request("/api/health"))
+        val beforeStart = prepareForBoundaryReview(dispatcher, request("/api/edition"))
+        val completions = CountDownLatch(2)
+        fun wrap(op: BotNativeWorkspacePreparedOperation) = object : BotNativeWorkspaceLifecycleCandidate.Prepared {
+            override fun start() = op.start({ completions.countDown() }, { fail("unexpected 401") })
+            override fun cancel() = op.cancel()
+        }
+        fun admitted(op: BotNativeWorkspacePreparedOperation) =
+            (lifecycle.admit(identity, 100, wrap(op)) as BotNativeWorkspaceLifecycleCandidate.Admission.Accepted).ticket
+        val ta = admitted(a); val tb = admitted(b); val tc = admitted(beforeStart)
+        try {
+            assertTrue(lifecycle.cancel(tc))
+            assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.REJECTED, lifecycle.start(identity, tc))
+            assertTrue(lifecycle.complete(tc))
+            assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.STARTED, lifecycle.start(identity, ta)); a.afterStart()
+            assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.STARTED, lifecycle.start(identity, tb)); b.afterStart()
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            assertTrue(lifecycle.cancel(ta)); assertFalse(lifecycle.cancel(ta))
+            release.countDown(); assertTrue(finished.await(5, TimeUnit.SECONDS)); assertTrue(completions.await(5, TimeUnit.SECONDS))
+            assertEquals(listOf("/api/bots"), cancelled.toList())
+            assertTrue(lifecycle.complete(ta)); assertTrue(lifecycle.complete(tb)); assertTrue(verified.isActive())
+        } finally { release.countDown(); lifecycle.invalidate(identity) }
+    }
+
+    @Test fun sharedSessionRetirementWinsBeforeRealDispatcherStart() {
+        val calls = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain -> calls.incrementAndGet(); response(chain) }.build()
+        val verified = BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceRoutes.POLICY)
+        val operation = prepareForBoundaryReview(BotNativeWorkspaceJsonDispatcher(verified, client), request())
+        val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, 1)
+        val lifecycle = verified.lifecycleCandidate(identity) { 0L }
+        val prepared = object : BotNativeWorkspaceLifecycleCandidate.Prepared {
+            override fun start() = operation.start({ fail("unexpected completion") }, { fail("unexpected 401") })
+            override fun cancel() = operation.cancel()
+        }
+        val ticket = (lifecycle.admit(identity, 100, prepared) as BotNativeWorkspaceLifecycleCandidate.Admission.Accepted).ticket
+        val held = CountDownLatch(1); val release = CountDownLatch(1); val attempting = CountDownLatch(1)
+        val result = AtomicReference<BotNativeWorkspaceLifecycleCandidate.Start>()
+        val retirement = Thread { verified.runIfActive { held.countDown(); check(release.await(5, TimeUnit.SECONDS)); verified.markEnded() } }
+        val starter = Thread { attempting.countDown(); result.set(lifecycle.start(identity, ticket)) }
+        retirement.start(); assertTrue(held.await(5, TimeUnit.SECONDS)); starter.start()
+        try { assertTrue(attempting.await(5, TimeUnit.SECONDS)) }
+        finally { release.countDown(); retirement.join(5000); starter.join(5000) }
+        assertFalse(retirement.isAlive); assertFalse(starter.isAlive)
+        assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.REJECTED, result.get())
+        assertEquals(0, calls.get()); assertFalse(verified.isActive()); lifecycle.invalidate(identity)
+    }
+
+    @Test fun real401StopsAnotherSharedContextAndCancelsItsStartedCall() {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1); val finished = CountDownLatch(1)
+        val ended = CountDownLatch(1); val cancelled = AtomicInteger(); val calls = ConcurrentLinkedQueue<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val path = chain.request().url.encodedPath; calls.add(path)
+            if (path == "/api/bots") {
+                entered.countDown()
+                try {
+                    check(release.await(5, TimeUnit.SECONDS))
+                    if (chain.call().isCanceled()) { cancelled.incrementAndGet(); throw IOException("synthetic cancellation") }
+                    response(chain)
+                } finally { finished.countDown() }
+            } else Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(401).message("unauthorized")
+                .header("content-type", "text/html").body("fixture".toResponseBody()).build()
+        }.build()
+        val verified = BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceRoutes.POLICY)
+        val dispatcher = BotNativeWorkspaceJsonDispatcher(verified, client)
+        val firstIdentity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, 1)
+        val secondIdentity = BotNativeWorkspaceLifecycleCandidate.Identity(Any(), binding.origin, true, 2)
+        val first = verified.lifecycleCandidate(firstIdentity) { 0L }; val second = verified.lifecycleCandidate(secondIdentity) { 0L }
+        val pending = prepareForBoundaryReview(dispatcher, request("/api/bots"))
+        val unauthorized = prepareForBoundaryReview(dispatcher, request("/api/edition"))
+        val late = prepareForBoundaryReview(dispatcher, request("/api/health"))
+        fun wrap(op: BotNativeWorkspacePreparedOperation, on401: () -> Unit = { fail("unexpected 401") }) =
+            object : BotNativeWorkspaceLifecycleCandidate.Prepared {
+                override fun start() = op.start({ }, on401)
+                override fun cancel() = op.cancel()
+            }
+        fun admit(life: BotNativeWorkspaceLifecycleCandidate, id: BotNativeWorkspaceLifecycleCandidate.Identity,
+            op: BotNativeWorkspaceLifecycleCandidate.Prepared) =
+            (life.admit(id, 100, op) as BotNativeWorkspaceLifecycleCandidate.Admission.Accepted).ticket
+        val p = admit(first, firstIdentity, wrap(pending)); val l = admit(first, firstIdentity, wrap(late))
+        val u = admit(second, secondIdentity, wrap(unauthorized) {
+            verified.markEnded(); first.invalidate(firstIdentity); second.invalidate(secondIdentity); ended.countDown()
+        })
+        try {
+            assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.STARTED, first.start(firstIdentity, p)); pending.afterStart()
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.STARTED, second.start(secondIdentity, u)); unauthorized.afterStart()
+            assertTrue(ended.await(5, TimeUnit.SECONDS)); assertFalse(verified.isActive())
+            assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.REJECTED, first.start(firstIdentity, l))
+            release.countDown(); assertTrue(finished.await(5, TimeUnit.SECONDS))
+            assertEquals(1, cancelled.get()); assertEquals(setOf("/api/bots", "/api/edition"), calls.toSet())
+        } finally { release.countDown(); first.invalidate(firstIdentity); second.invalidate(secondIdentity) }
+    }
+
+    @Test fun real403DoesNotEndSharedCandidateSession() {
+        val reply = AtomicReference<String>(); val completed = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(403).message("forbidden")
+                .header("content-type", "application/json").body("{}".toResponseBody()).build()
+        }.build()
+        val verified = BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceRoutes.POLICY)
+        val dispatcher = BotNativeWorkspaceJsonDispatcher(verified, client)
+        val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, 1)
+        val lifecycle = verified.lifecycleCandidate(identity) { 0L }
+        val operation = prepareForBoundaryReview(dispatcher, request())
+        val prepared = object : BotNativeWorkspaceLifecycleCandidate.Prepared {
+            override fun start() = operation.start({ reply.set(it); completed.countDown() }, { fail("403 cannot end session") })
+            override fun cancel() = operation.cancel()
+        }
+        val ticket = (lifecycle.admit(identity, 100, prepared) as BotNativeWorkspaceLifecycleCandidate.Admission.Accepted).ticket
+        assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.STARTED, lifecycle.start(identity, ticket)); operation.afterStart()
+        assertTrue(completed.await(5, TimeUnit.SECONDS)); assertTrue(verified.isActive())
+        assertEquals(403, Json.parseToJsonElement(reply.get()).jsonObject["result"]!!.jsonObject["status"]!!.jsonPrimitive.int)
+        assertTrue(lifecycle.complete(ticket)); lifecycle.invalidate(identity)
+    }
+
+    @Test fun cancelQueuedValidationErrorBeforeDeliveryAndReuseIdAfterTerminal() {
+        val calls = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain -> calls.incrementAndGet(); response(chain) }.build()
+        val cb = callback(client)
+        send(cb, "same", "request", buildJsonObject { }); runTask()
+        assertTrue(replies.isEmpty()); cancel(cb, "same")
+        send(cb, "same", "request", request()); assertTrue(tasks.isEmpty())
+        Handler.drain()
+        assertEquals("CANCELLED", code(waitReply("same")))
+        assertEquals(1, replies.count { it["id"]!!.jsonPrimitive.content == "same" }); assertEquals(0, calls.get())
+        replies.clear(); send(cb, "same", "request", request()); runTask()
+        assertTrue(waitReply("same")["ok"]!!.jsonPrimitive.boolean); assertEquals(1, calls.get())
+        gate.invalidate(); Handler.drain()
     }
 
     @Test fun unverifiedOrMismatchedBindingCannotConstructCallback() {
