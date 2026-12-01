@@ -78,9 +78,32 @@ struct BotWorkspaceSnapshot: Codable {
     private var cleaning = Set<UUID>()
     var services: [BotServiceRecord] { state.registry.services }
     var selectableServices: [BotServiceRecord] { services.filter(\.isSelectable) }
-    private let nativeKeys = LearningKeychainStore(service: "io.woowtech.assistant.woowtechbot.native-session.v1")
+    private let nativeKeys: LearningKeychainStore
 
-    init(vault: EncryptedLearningFile? = nil) {
+    init(vault: EncryptedLearningFile? = nil, nativeKeys: LearningKeychainStore? = nil) {
+        let defaultKeys = LearningKeychainStore(service: "io.woowtech.assistant.woowtechbot.native-session.v1")
+        #if DEBUG && targetEnvironment(simulator)
+        let chosenKeys: LearningKeychainStore
+        var invalidFixture = false
+        do {
+            if let service = try BotNativePairingUITestFixture.keychainService(arguments: ProcessInfo.processInfo.arguments) {
+                guard nativeKeys == nil else { throw BotNativeError.storage }
+                chosenKeys = LearningKeychainStore(service: service)
+            } else { chosenKeys = nativeKeys ?? defaultKeys }
+        } catch {
+            // A malformed fixture configuration never falls back to personal storage.
+            chosenKeys = LearningKeychainStore(service: "io.woowtech.assistant.native-fixture-disabled." + UUID().uuidString)
+            invalidFixture = true
+        }
+        self.nativeKeys = chosenKeys
+        if invalidFixture {
+            self.vault = nil
+            self.notice = .unreadable
+            return
+        }
+        #else
+        self.nativeKeys = nativeKeys ?? defaultKeys
+        #endif
         let file: EncryptedLearningFile?
         do {
             if let vault { file = vault }

@@ -267,7 +267,18 @@ struct BotNativePairingView: View {
         }
         requesting = true; error = nil
         Task { @MainActor in
-            let http = BotNativeHTTP()
+            let http: BotNativeHTTP
+            #if DEBUG && targetEnvironment(simulator)
+            do {
+                http = try BotNativePairingUITestFixture.http(arguments: ProcessInfo.processInfo.arguments, origin: invitation.origin) ?? BotNativeHTTP()
+            } catch {
+                requesting = false
+                self.error = t("連線未完成。請檢查網路後重試。", "Connection failed. Check the network and retry.")
+                return
+            }
+            #else
+            http = BotNativeHTTP()
+            #endif
             var didRedeem = false
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-UITestNativePairDiagnostics") {

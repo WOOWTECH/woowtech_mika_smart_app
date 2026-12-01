@@ -55,6 +55,86 @@ final class BotNativePairingUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["https://bot.example.com"].exists)
     }
 
+    func testSyntheticCancelThenConfirmPersistsAfterRelaunch() {
+        let namespace = UUID().uuidString
+        let origin = "https://pairing.example.invalid"
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
+                               "-UITestNamespace", namespace, "-UITestResetStorage", "-WoowSkipOnboarding",
+                               "-UITestNativePairDiagnostics", "-UITestNativePairSynthetic"]
+        app.launchEnvironment = [:]
+        app.launch()
+        openInbox(in: app)
+        tap("bot.serviceSwitcher")
+        XCTAssertEqual(serviceRows.count, 0)
+        openManualPairing()
+        enterSyntheticInvitation(origin: origin)
+        tap("bot.nativePair.manual")
+        XCTAssertTrue(app.staticTexts[origin].waitForExistence(timeout: 10))
+        let counts = app.staticTexts["bot.nativePair.attemptCounts"].firstMatch
+        XCTAssertTrue(counts.waitForExistence(timeout: 10))
+        XCTAssertEqual(counts.label, "authPair=0 legacyPair=0")
+        tap("bot.nativePair.confirmCancel")
+        reveal(counts)
+        XCTAssertEqual(counts.label, "authPair=0 legacyPair=0")
+        tap("bot.nativePair.cancel")
+        XCTAssertTrue(app.buttons["bot.services.add"].waitForExistence(timeout: 10))
+        XCTAssertEqual(serviceRows.count, 0)
+
+        openManualPairing()
+        enterSyntheticInvitation(origin: origin)
+        tap("bot.nativePair.manual")
+        XCTAssertTrue(app.staticTexts[origin].waitForExistence(timeout: 10))
+        XCTAssertEqual(counts.label, "authPair=0 legacyPair=0")
+        tap("bot.nativePair.confirm")
+        let success = app.descendants(matching: .any)["bot.nativePair.success"].firstMatch
+        XCTAssertTrue(success.waitForExistence(timeout: 30))
+        tap("bot.nativePair.cancel")
+        XCTAssertTrue(app.buttons["bot.services.add"].waitForExistence(timeout: 10))
+        assertSingleSyntheticService()
+
+        // The diagnostic object is per-process; inspect it before terminating the app.
+        openManualPairing()
+        XCTAssertTrue(counts.waitForExistence(timeout: 10))
+        reveal(counts)
+        XCTAssertEqual(counts.label, "authPair=1 legacyPair=0")
+        tap("bot.nativePair.cancel")
+        tap("bot.services.done")
+        tap("bot.serviceSwitcher")
+        assertSingleSyntheticService()
+
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-UITestResetStorage" }
+        app.launch()
+        openInbox(in: app)
+        tap("bot.serviceSwitcher")
+        assertSingleSyntheticService()
+    }
+
+    private func assertSingleSyntheticService() {
+        XCTAssertEqual(serviceRows.count, 1)
+        XCTAssertTrue(serviceRows.firstMatch.label.contains("pairing.example.invalid"))
+    }
+
+    private var serviceRows: XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "bot.service.", ".open"))
+    }
+
+    private func openManualPairing() {
+        tap("bot.services.add")
+        tap("bot.add.manualPair")
+        XCTAssertTrue(app.scrollViews["bot.nativePair.scroll"].waitForExistence(timeout: 15))
+    }
+
+    private func enterSyntheticInvitation(origin: String) {
+        let address = app.textFields["bot.nativePair.origin"]
+        XCTAssertTrue(address.waitForExistence(timeout: 15))
+        reveal(address); address.tap(); address.typeText(origin); dismissKeyboard()
+        let code = app.secureTextFields["bot.nativePair.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        reveal(code); code.tap(); code.typeText("23456789ABCD"); dismissKeyboard()
+        XCTAssertFalse(app.buttons["bot.nativePair.confirm"].exists)
+    }
+
     func testLinkRequiresConfirmationAndRejectsUnsupportedInvitation() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
                                "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
