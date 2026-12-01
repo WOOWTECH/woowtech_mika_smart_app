@@ -16,6 +16,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  native-workspace-candidate:
+    name: native workspace candidate (JVM + adapter wire)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      # Existing restricted compiler workaround; no Gradle execution or cache required.
+      - name: Check dependency verification
+        run: python3 -m unittest discover -s tools/native-workspace-test -p "test_*.py" -v
+      - name: Prepare verified compiler
+        timeout-minutes: 6
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Prepare pinned candidate test dependencies
+        timeout-minutes: 7
+        run: python3 tools/native-workspace-test/prepare-ci.py
+      - name: Candidate JVM harness
+        run: python3 tools/native-workspace-test/run-jvm.py
+      - name: Adapter wire regression
+        run: node tools/native-workspace-test/adapter-wire-test.cjs
+
   core:
     name: core (JVM)
     runs-on: ubuntu-latest
