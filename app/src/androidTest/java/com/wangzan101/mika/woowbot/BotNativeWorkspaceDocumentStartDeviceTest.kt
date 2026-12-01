@@ -37,7 +37,7 @@ class BotNativeWorkspaceDocumentStartDeviceTest {
             val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, worker) { envelope ->
                 val id = (envelope["id"] as JsonPrimitive).content
                 object : BotNativeWorkspacePreparedOperation {
-                    override fun start(complete: (String) -> Unit) {
+                    override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) {
                         calls.incrementAndGet()
                         complete("""{"v":1,"id":"$id","context":"$context","ok":true,"result":{"protocol":1,"routePolicy":"woow.native-workspace.core.v1.2","session":{"kind":"session","id":"$context"},"operations":["request","cancel"],"limits":{"requestBytes":1048576,"responseBytes":2097152,"chunkBytes":65536,"fileBytes":67108864,"sseFrameBytes":1048576,"requestTimeoutMs":30000}}}""")
                         dispatched.countDown()
