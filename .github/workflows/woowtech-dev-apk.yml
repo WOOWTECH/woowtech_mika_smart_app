@@ -3,7 +3,7 @@ name: WOOWTECH pairing and chat test APK
 on:
   pull_request:
   push:
-    branches: ["codex/android-dev-apk-ci-1201"]
+    branches: ["codex/android-safe-test-apk-1201"]
   workflow_dispatch:
 
 permissions:
