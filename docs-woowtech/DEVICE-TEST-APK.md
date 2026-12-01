@@ -13,9 +13,10 @@ artifact from that run's Actions page. In a public repository the artifact and
 its metadata are public; it contains only the APK, checksum and public build
 metadata. It is an Actions artifact, not a GitHub Release. The workflow does not
 use repository secrets or private fixtures, inject test tokens or Firebase
-configuration, or use release signing. The compiler is downloaded from its
-public upstream and verified against the checked-in hashes; Gradle caches are
-disabled.
+configuration, or use release signing. The step-scoped, read-only GitHub
+workflow token authenticates the official public compiler download; the token
+is not passed to Gradle or the APK. The compiler is verified against the
+checked-in hashes; Gradle caches are disabled.
 
 The artifact contains the source commit and run information, aapt badging and
 permissions, apksigner verification and SHA-256 checksum. Check the checksum
@@ -25,7 +26,10 @@ APK package ID `io.woowtech.agent.dev`, debuggability, test label, INTERNET
 permission, absence of Firebase client resources and entry points, and signature
 against the runner's debug certificate. The distinct package ID is intended to
 allow installation alongside the release app; device installation and behavior
-still need testing.
+still need testing. The final `woowtech-TEST-debug` artifact is uploaded only
+after the same APK passes synthetic native pairing-cancellation and encrypted
+store instrumentation on API 35 and API 36 GitHub emulators. An intermediate
+candidate artifact is not evidence that those checks passed.
 If verification fails, CI uploads only sanitized aapt and public certificate
 diagnostics; it does not upload the unverified APK.
 

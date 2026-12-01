@@ -65,9 +65,9 @@ jobs:
         run: python3 .github/scripts/bootstrap-gradle.py
       - name: Prepare verified compiler repository
         timeout-minutes: 6
-        run: |
-          unset COMPILER_DOWNLOAD_TOKEN
-          python3 .github/scripts/prepare-compiler-repository.py
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
       - name: Create per-run debug signing key
         run: |
           set -euo pipefail
