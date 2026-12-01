@@ -81,6 +81,25 @@ async function main() {
   await assert.rejects(aborted, { code: 'CANCELLED' });
   assert.equal(sent3.filter(x => x.op === 'cancel').length, 1);
   bridge3.freeze();
-  console.log('adapter wire: cancel/freeze cleanup, session retirement, synchronous abort race');
+  const timers = new Map(); let nextTimer = 0;
+  const timedRealm = { crypto: { randomUUID: () => '22345678-1234-1234-1234-123456789abc' }, TextEncoder,
+    setTimeout(fn) { const id = ++nextTimer; timers.set(id, fn); return id; }, clearTimeout(id) { timers.delete(id); } };
+  vm.createContext(timedRealm); vm.runInContext(script, timedRealm);
+  const timedSent = [];
+  const timedPort = { postMessage(text) { timedSent.push(JSON.parse(text)); }, onmessage: null };
+  const timedBridge = timedRealm.WorkspaceMessageCandidate.createMessageInvoke(timedPort, { realm: timedRealm, timeoutMs: 100 });
+  const timedHello = timedBridge.invoke({ v: 1, id: 'hello', op: 'hello', args: { rendererProtocol: 1, routePolicy: 'woow.native-workspace.core.v1.2' } });
+  timedPort.onmessage({ data: JSON.stringify({ v: 1, id: timedSent[0].id, context, ok: true, result: {
+    protocol: 1, routePolicy: 'woow.native-workspace.core.v1.2', session: { kind: 'session', id: context }, operations: ['request', 'cancel'],
+    limits: { requestBytes: 1048576, responseBytes: 2097152, chunkBytes: 65536, fileBytes: 67108864, sseFrameBytes: 1048576, requestTimeoutMs: 30000 }
+  } }) });
+  await timedHello;
+  const timed = timedBridge.invoke({ v: 1, id: 'timed', op: 'request', context, args: {} });
+  const timedWire = timedSent.at(-1).id;
+  assert.equal(timers.size, 1); timers.values().next().value();
+  await assert.rejects(timed, { code: 'NETWORK_FAILURE' });
+  assert.equal(timedSent.at(-1).op, 'cancel'); assert.equal(timedSent.at(-1).args.requestId, timedWire);
+  timedBridge.freeze();
+  console.log('adapter wire: cancel/freeze cleanup, session retirement, synchronous abort race, timeout cancel');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
