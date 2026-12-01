@@ -44,7 +44,7 @@ class LifecycleCandidateHarnessTest {
             assertFalse("cleanup must not hold the lifecycle lock", contender.isAlive)
             assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.REJECTED, startResult.get())
         } finally { release.countDown(); thread.join(5000) }
-        assertFalse(thread.isAlive); assertSame(BotNativeWorkspaceLifecycleCandidate.Admission.Retired, overflowResult.get())
+        assertFalse(thread.isAlive); assertSame(BotNativeWorkspaceLifecycleCandidate.Admission.Overflow, overflowResult.get())
         assertEquals(0, first.starts.get()); assertEquals(1, first.cancels.get())
         assertFalse(lifecycle.complete(firstTicket))
     }

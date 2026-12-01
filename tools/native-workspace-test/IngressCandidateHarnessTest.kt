@@ -79,13 +79,11 @@ class IngressCandidateHarnessTest {
         override fun freezeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) { synchronized(lock) {
             if (same(source)) events.add("freeze:${source.generation}")
         } }
-        override fun consumeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source,
-            cancellation: BotNativeWorkspaceIngressCandidate.Cancellation, envelope: JsonObject) { synchronized(lock) {
-            if (same(source) && !cancellation.isCancelled() && gate.isTrusted(view, source.origin, source.mainFrame, binding, context)) {
-                envelopes.add(envelope)
-                consumed.add(envelope["id"]!!.jsonPrimitive.content)
-            }
-        } }
+        override fun startCandidate(source: BotNativeWorkspaceIngressCandidate.Source, envelope: JsonObject) {
+            // Test-only primitive: no host/gate lock or asynchronous unchecked start.
+            envelopes.add(envelope)
+            consumed.add(envelope["id"]!!.jsonPrimitive.content)
+        }
         override fun onFreezeScheduleFailure(source: BotNativeWorkspaceIngressCandidate.Source) { events.add("freeze-post-failed") }
         fun replace() { synchronized(lock) { gate.invalidate(); generation++; context = gate.open(view, binding) } }
         fun drainUi() { while (true) (ui.pollFirst() ?: return).invoke() }
@@ -93,7 +91,7 @@ class IngressCandidateHarnessTest {
     private fun msg(id: String) = """{"v":1,"id":"$id","op":"request","args":{}}"""
     private fun ingress(host: Host, worker: Executor, time: FakeTime,
         decoder: (String) -> JsonObject = { kotlinx.serialization.json.Json.parseToJsonElement(it) as JsonObject }) =
-        BotNativeWorkspaceIngressCandidate(host.source(), host, worker, time, time, decoder)
+        BotNativeWorkspaceIngressCandidate(host.source(), host, worker, time, time, decoder = decoder)
 
     private fun vectorBytes() = javaClass.getResourceAsStream("/ingress-retirement-vectors.json")!!.use { it.readBytes() }
     private fun vectors() = Json.parseToJsonElement(vectorBytes().toString(Charsets.UTF_8)).jsonObject["cases"]!!.jsonArray
@@ -313,7 +311,7 @@ class IngressCandidateHarnessTest {
 
     @Test fun oldIngressCannotAcceptEitherOldOrNewDocumentAfterReplacement() {
         val host = Host(); val worker = ManualExecutor(); val time = FakeTime(); val old = ingress(host, worker, time)
-        val oldSource = host.source(); host.replace()
+        val oldSource = host.source(); old.invalidate(); host.replace()
         assertEquals(BotNativeWorkspaceIngressCandidate.Result.UNAUTHORIZED, old.accept(oldSource) { fail("stale data read"); null })
         assertEquals(BotNativeWorkspaceIngressCandidate.Result.UNAUTHORIZED, old.accept(host.source()) { fail("new data read by old ingress"); null })
         assertEquals(0, worker.count()); assertEquals(0, time.outstanding()); assertTrue(host.events.isEmpty())
@@ -365,7 +363,7 @@ class IngressCandidateHarnessTest {
         val ingress = ingress(host, rejecting, time)
         val thread = Thread { ingress.accept(host.source()) { msg("old") } }
         thread.start(); assertTrue(entered.await(5, TimeUnit.SECONDS))
-        try { host.replace() } finally { release.countDown(); thread.join(5000) }
+        try { ingress.invalidate(); host.replace() } finally { release.countDown(); thread.join(5000) }
         assertFalse(thread.isAlive); host.drainUi(); assertTrue(host.events.isEmpty())
         assertTrue(host.gate.isTrusted(host.view, host.binding.origin, true, host.binding, host.context))
         assertEquals(0, time.outstanding()); host.gate.invalidate()
@@ -389,7 +387,7 @@ class IngressCandidateHarnessTest {
         val host = Host(); val worker = ManualExecutor(); val time = FakeTime(); val ingress = ingress(host, worker, time)
         ingress.accept(host.source()) { msg("done") }; worker.runNext()
         assertEquals(listOf("done"), host.consumed)
-        host.replace(); time.now = BotNativeWorkspaceIngressCandidate.TIMEOUT_NANOS; time.fireEvenCancelled(); host.drainUi()
+        ingress.invalidate(); host.replace(); time.now = BotNativeWorkspaceIngressCandidate.TIMEOUT_NANOS; time.fireEvenCancelled(); host.drainUi()
         assertTrue(host.events.isEmpty())
         assertTrue(host.gate.isTrusted(host.view, host.binding.origin, true, host.binding, host.context))
         ingress.invalidate(); host.gate.invalidate()

@@ -2,7 +2,9 @@ package com.wangzan101.mika.woowbot
 
 import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -11,7 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Demonstrates the old ingress races against its real code with a deliberately controlled fake host. */
+/** Runs the formerly failing interleavings against the integrated candidate and a fake host. */
 class LegacyIngressRaceHarnessTest {
     private class Worker : Executor {
         val tasks = ArrayDeque<Runnable>()
@@ -31,20 +33,18 @@ class LegacyIngressRaceHarnessTest {
         val source = BotNativeWorkspaceIngressCandidate.Source(Any(), "https://fixture.example", true, 1)
         private val lock = Any()
         var retired = false
+        @Volatile var current = true
+        val events = ConcurrentLinkedQueue<String>()
+        val ui = ConcurrentLinkedQueue<() -> Unit>()
         val admissions = AtomicInteger()
         val starts = AtomicInteger()
         val afterAdmit = CountDownLatch(1)
         val resumeAdmit = CountDownLatch(1)
-        val checkedToken = CountDownLatch(1)
-        val resumeStart = CountDownLatch(1)
         val retirementAttempt = CountDownLatch(1)
-        val token = AtomicReference<BotNativeWorkspaceIngressCandidate.Cancellation>()
-        val startedAfterTokenCancelled = AtomicInteger()
         var pauseOverflow = false
-        var pauseStart = false
         override fun admitIfAuthorized(source: BotNativeWorkspaceIngressCandidate.Source, action: () -> Unit): Boolean {
             val allowed = synchronized(lock) {
-                if (retired || source != this.source) false else { action(); true }
+                if (retired || !current || source != this.source) false else { action(); true }
             }
             if (pauseOverflow && admissions.incrementAndGet() == 13) {
                 afterAdmit.countDown(); check(resumeAdmit.await(5, TimeUnit.SECONDS))
@@ -53,27 +53,24 @@ class LegacyIngressRaceHarnessTest {
         }
         override fun retireAndCancelIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source): Boolean {
             retirementAttempt.countDown()
-            return synchronized(lock) { if (retired || source != this.source) false else { retired = true; true } }
-        }
-        override fun postToDocumentThread(action: () -> Unit) { }
-        override fun freezeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) { }
-        override fun consumeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source,
-            cancellation: BotNativeWorkspaceIngressCandidate.Cancellation, envelope: JsonObject) {
-            synchronized(lock) {
-                if (!retired && source == this.source && !cancellation.isCancelled()) {
-                    if (pauseStart) {
-                        token.set(cancellation); checkedToken.countDown(); check(resumeStart.await(5, TimeUnit.SECONDS))
-                    }
-                    if (cancellation.isCancelled()) startedAfterTokenCancelled.incrementAndGet()
-                    starts.incrementAndGet()
-                }
+            return synchronized(lock) {
+                if (retired || !current || source != this.source) false
+                else { retired = true; events.add("gate-retire"); events.add("cancel-resources"); true }
             }
         }
+        override fun postToDocumentThread(action: () -> Unit) { events.add("freeze-post"); ui.add(action) }
+        override fun freezeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) {
+            if (current && source == this.source) events.add("freeze")
+        }
+        override fun startCandidate(source: BotNativeWorkspaceIngressCandidate.Source, envelope: JsonObject) {
+            starts.incrementAndGet() // test primitive: no gate, lifecycle or host lock
+        }
         override fun onFreezeScheduleFailure(source: BotNativeWorkspaceIngressCandidate.Source) { }
+        fun drainUi() { while (true) (ui.poll() ?: return).invoke() }
     }
     private fun message(id: Int) = """{"id":"$id"}"""
 
-    @Test fun oldOverflowAdmissionGapAllowsActualIngressWorkerToStart() {
+    @Test fun overflowStopsBeforeHostReturnsAndFreshContextStillStarts() {
         val host = Host(); host.pauseOverflow = true
         val time = Time(); val worker = Worker()
         val ingress = BotNativeWorkspaceIngressCandidate(host.source, host, worker, time, time)
@@ -84,25 +81,53 @@ class LegacyIngressRaceHarnessTest {
         try {
             assertTrue(host.afterAdmit.await(5, TimeUnit.SECONDS))
             worker.runOne()
-            assertEquals("the old ingress starts work after the failed reservation", 12, host.starts.get())
+            assertEquals("overflow must stop every start before host returns", 0, host.starts.get())
         } finally { host.resumeAdmit.countDown(); overflow.join(5000) }
         assertFalse(overflow.isAlive); assertEquals(BotNativeWorkspaceIngressCandidate.Result.RETIRED, result.get())
+        assertEquals(listOf("gate-retire", "cancel-resources", "freeze-post"), host.events.toList())
+        host.drainUi(); assertEquals("freeze", host.events.last())
+        assertFreshContextStarts()
     }
 
-    @Test fun oldTimeoutCanCancelTokenBetweenActualIngressCheckAndStart() {
-        val host = Host(); host.pauseStart = true
+    @Test fun timeoutStopsAfterTokenCheckAndFreshContextStillStarts() {
+        val host = Host()
         val time = Time(); val worker = Worker()
-        val ingress = BotNativeWorkspaceIngressCandidate(host.source, host, worker, time, time)
+        val checked = CountDownLatch(1); val resume = CountDownLatch(1)
+        val ingress = BotNativeWorkspaceIngressCandidate(host.source, host, worker, time, time,
+            beforeStartForTest = { checked.countDown(); check(resume.await(5, TimeUnit.SECONDS)) })
         ingress.accept(host.source) { message(1) }
         val running = Thread { worker.runOne() }; running.start()
-        assertTrue(host.checkedToken.await(5, TimeUnit.SECONDS))
+        assertTrue(checked.await(5, TimeUnit.SECONDS))
         time.now.set(BotNativeWorkspaceIngressCandidate.TIMEOUT_NANOS)
         val timeout = Thread { time.callback.get().invoke() }; timeout.start()
         try {
             assertTrue(host.retirementAttempt.await(5, TimeUnit.SECONDS))
-            assertTrue(host.token.get().isCancelled())
-        } finally { host.resumeStart.countDown(); running.join(5000); timeout.join(5000) }
+        } finally { resume.countDown(); running.join(5000); timeout.join(5000) }
         assertFalse(running.isAlive); assertFalse(timeout.isAlive)
-        assertEquals("the old ingress starts after cancellation", 1, host.startedAfterTokenCancelled.get())
+        assertEquals("timeout must stop the decoded envelope", 0, host.starts.get())
+        assertEquals(listOf("gate-retire", "cancel-resources", "freeze-post"), host.events.toList())
+        ingress.invalidate(); host.current = false; host.drainUi()
+        assertEquals("replacement must not receive old freeze", listOf("gate-retire", "cancel-resources", "freeze-post"), host.events.toList())
+        assertFreshContextStarts()
+    }
+
+    @Test fun unauthorizedCannotRetireAndRejectedExecutorRetiresBeforeFreeze() {
+        val host = Host(); val time = Time()
+        val ingress = BotNativeWorkspaceIngressCandidate(host.source, host,
+            Executor { throw RejectedExecutionException() }, time, time)
+        assertEquals(BotNativeWorkspaceIngressCandidate.Result.UNAUTHORIZED,
+            ingress.accept(host.source.copy(mainFrame = false)) { fail("unauthorized data read"); null })
+        assertTrue(host.events.isEmpty()); assertNull(time.callback.get())
+        assertEquals(BotNativeWorkspaceIngressCandidate.Result.RETIRED, ingress.accept(host.source) { message(1) })
+        assertEquals(0, host.starts.get())
+        assertEquals(listOf("gate-retire", "cancel-resources", "freeze-post"), host.events.toList())
+        host.drainUi(); assertEquals(listOf("gate-retire", "cancel-resources", "freeze-post", "freeze"), host.events.toList())
+    }
+
+    private fun assertFreshContextStarts() {
+        val host = Host(); val time = Time(); val worker = Worker()
+        val ingress = BotNativeWorkspaceIngressCandidate(host.source, host, worker, time, time)
+        assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, ingress.accept(host.source) { message(42) })
+        worker.runOne(); assertEquals(1, host.starts.get()); ingress.invalidate()
     }
 }

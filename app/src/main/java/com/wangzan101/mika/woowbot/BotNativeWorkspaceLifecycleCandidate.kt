@@ -1,7 +1,7 @@
 package com.wangzan101.mika.woowbot
 
 /**
- * Unwired lifecycle/start model, not an implementation of the WebView host or existing gate.
+ * Lifecycle/start boundary used by the unwired ingress candidate, not a WebView host or gate.
  * Every initiation for one document must use this same instance and be paired with the native
  * owner's independently established document identity. See the test README before integration.
  */
@@ -43,6 +43,8 @@ internal class BotNativeWorkspaceLifecycleCandidate(
     sealed class Admission {
         class Accepted(val ticket: Ticket) : Admission()
         data object Unauthorized : Admission()
+        /** This call performed the stop transition and owns retirement scheduling. */
+        data object Overflow : Admission()
         data object Retired : Admission()
     }
     enum class Start { STARTED, REJECTED, EXPIRED }
@@ -51,16 +53,19 @@ internal class BotNativeWorkspaceLifecycleCandidate(
     private val tickets = LinkedHashSet<Ticket>()
     private var retired = false
 
-    /** A rejected operation remains the caller's responsibility; no ownership is transferred. */
-    fun admit(source: Identity, deadline: Long, operation: Prepared): Admission {
+    /**
+     * reserve is prompt, bounded and lock-order controlled; it must not enter a gate or do I/O.
+     * A rejected operation remains the caller's responsibility; no ownership is transferred.
+     */
+    fun admit(source: Identity, deadline: Long, operation: Prepared, reserve: () -> Boolean = { true }): Admission {
         var cleanup: List<Prepared> = emptyList()
         val result = synchronized(lock) {
             when {
                 !same(source) -> Admission.Unauthorized
                 retired -> Admission.Retired
-                tickets.size >= capacity -> {
+                tickets.size >= capacity || !reserve() -> {
                     cleanup = retireLocked()
-                    Admission.Retired
+                    Admission.Overflow
                 }
                 else -> {
                     val ticket = Ticket.create(this, operation, deadline)
