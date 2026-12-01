@@ -3,12 +3,16 @@ package com.wangzan101.mika.woowbot
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.InetSocketAddress
+import java.net.InetAddress
 import java.net.URI
 import java.net.Socket
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -19,6 +23,7 @@ internal object BotJointReleaseAcquisition {
     private val assetPath = Regex("[A-Za-z0-9._/-]{1,240}")
     private val tokenPattern = Regex("[A-Za-z0-9._~-]{1,4089}")
     private val names = listOf("bootstrap.mjs", "file-fetch.mjs", "renderer-client.mjs")
+    private val admission = Semaphore(2)
     data class Authority(val binding: BotJointReleaseVerifier.Binding, val token: String) {
         override fun toString() = "Authority([redacted])"
     }
@@ -42,7 +47,9 @@ internal object BotJointReleaseAcquisition {
         .joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun captured(a: Authority) = a.copy(binding = a.binding.copy(scopes = a.binding.scopes.toList()))
 
-    fun acquire(c: Config): BotJointReleaseVerifier.Result? = runCatching {
+    fun acquire(c: Config): BotJointReleaseVerifier.Result? {
+        if (!admission.tryAcquire()) return null
+        try { return runCatching {
         require(c.deadlineMs in 1..120_000)
         val started = System.nanoTime()
         val initial = captured(c.authority())
@@ -106,22 +113,37 @@ internal object BotJointReleaseAcquisition {
             }, keys, c.bundle, c.mode,
             { guard(); b }, { guard(); c.floor() }, { guard(); lastTime }))
         guard(); checkNotNull(result)
-    }.getOrNull()
+        }.getOrNull() } finally { admission.release() }
+    }
 
     /** Direct TLS, no proxy, cookies, global HTTP state, redirect handling or page-supplied URL. */
     internal object Https : Transport {
         private val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "joint-transport-deadline").apply { isDaemon = true } }
+        // DNS may ignore interruption; never create unbounded stuck resolver workers.
+        private val resolvers = ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS, SynchronousQueue(),
+            { r -> Thread(r, "joint-resolver").apply { isDaemon = true } }, ThreadPoolExecutor.AbortPolicy())
+        internal fun resolve(host: String, timeoutMs: Long, lookup: (String) -> InetAddress = InetAddress::getByName): InetAddress {
+            require(timeoutMs in 1..120_000)
+            val future = resolvers.submit<InetAddress> { lookup(host) }
+            try { return future.get(timeoutMs, TimeUnit.MILLISECONDS) }
+            finally { future.cancel(true) }
+        }
         override fun get(origin: String, path: String, token: String, type: String, limit: Int, remainingMs: Long): ByteArray {
             require(BotOrigin.parse(origin).value == origin && origin.startsWith("https://"))
             require(path.startsWith(PREFIX) && path.all { it.code in 33..126 && it != '%' && it != '?' && it != '#' && it != '\\' })
             require(tokenPattern.matches(token) && limit in 0..16777216 && remainingMs in 1..120_000)
             val uri = URI(origin); val host = requireNotNull(uri.host).removePrefix("[").removeSuffix("]")
             val port = if (uri.port == -1) 443 else uri.port
+            val started = System.nanoTime()
+            val address = resolve(host, minOf(remainingMs, 15_000))
+            val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+            check(elapsed >= 0 && elapsed < remainingMs)
+            val available = remainingMs - elapsed
             val raw = Socket()
-            val deadline = timer.schedule({ runCatching { raw.close() } }, remainingMs, TimeUnit.MILLISECONDS)
+            val deadline = timer.schedule({ runCatching { raw.close() } }, available, TimeUnit.MILLISECONDS)
             try {
-                raw.connect(InetSocketAddress(host, port), minOf(remainingMs, 15_000).toInt())
-                raw.soTimeout = minOf(remainingMs, 15_000).toInt()
+                raw.connect(InetSocketAddress(address, port), minOf(available, 15_000).toInt())
+                raw.soTimeout = minOf(available, 15_000).toInt()
                 val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, host, port, true) as SSLSocket
                 ssl.use {
                     val params = ssl.sslParameters

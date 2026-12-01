@@ -4,6 +4,11 @@ import java.io.File
 import java.io.ByteArrayInputStream
 import java.util.Base64
 import java.security.MessageDigest
+import java.net.InetAddress
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 private fun enc(b: ByteArray) = Base64.getEncoder().encodeToString(b)
 private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -44,6 +49,39 @@ fun main(args: Array<String>) {
         check(!rendered.contains("synthetic-token") && !rendered.contains(i.binding().sessionId) &&
             !rendered.contains(i.binding().environmentId))
     } }
+    test("acquisition capacity remains bounded until work actually returns") { scenario { _, t, c ->
+        val entered = CountDownLatch(2); val release = CountDownLatch(1); val calls = AtomicInteger()
+        val pool = Executors.newFixedThreadPool(2)
+        val blocking = object : BotJointReleaseAcquisition.Transport {
+            override fun get(origin: String, path: String, token: String, type: String, limit: Int, remainingMs: Long): ByteArray {
+                if (calls.incrementAndGet() <= 2) { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+                return t.get(origin, path, token, type, limit, remainingMs)
+            }
+        }
+        try {
+            val first = pool.submit<BotJointReleaseVerifier.Result?> { BotJointReleaseAcquisition.acquire(c.copy(transport = blocking)) }
+            val second = pool.submit<BotJointReleaseVerifier.Result?> { BotJointReleaseAcquisition.acquire(c.copy(transport = blocking)) }
+            check(entered.await(5, TimeUnit.SECONDS))
+            check(BotJointReleaseAcquisition.acquire(c.copy(transport = blocking)) == null && calls.get() == 2)
+            release.countDown(); checkNotNull(first.get(10, TimeUnit.SECONDS)); checkNotNull(second.get(10, TimeUnit.SECONDS))
+        } finally { release.countDown(); pool.shutdownNow() }
+    } }
+    test("timed-out noncooperative DNS stays bounded") {
+        val entered = CountDownLatch(2); val release = CountDownLatch(1); val exited = CountDownLatch(2)
+        val pool = Executors.newFixedThreadPool(2)
+        val lookup: (String) -> InetAddress = {
+            entered.countDown()
+            try { while (release.count > 0) try { release.await() } catch (_: InterruptedException) {} }
+            finally { exited.countDown() }
+            InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+        }
+        try {
+            val a = pool.submit<Boolean> { runCatching { BotJointReleaseAcquisition.Https.resolve("fixture", 100, lookup) }.isFailure }
+            val b = pool.submit<Boolean> { runCatching { BotJointReleaseAcquisition.Https.resolve("fixture", 100, lookup) }.isFailure }
+            check(entered.await(5, TimeUnit.SECONDS)); check(a.get(2, TimeUnit.SECONDS) && b.get(2, TimeUnit.SECONDS))
+            check(runCatching { BotJointReleaseAcquisition.Https.resolve("fixture", 100, lookup) }.isFailure)
+        } finally { release.countDown(); check(exited.await(5, TimeUnit.SECONDS)); pool.shutdownNow() }
+    }
     test("complete verified retrieval and exact routes") { scenario { _, t, c ->
         val result = checkNotNull(BotJointReleaseAcquisition.acquire(c)); check(t.assetCalls > 0)
         check(result.asset("web/index.html") != null && !result.productEnabled && result.operations.isEmpty())
