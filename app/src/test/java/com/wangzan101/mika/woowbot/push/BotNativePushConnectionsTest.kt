@@ -15,7 +15,7 @@ class BotNativePushConnectionsTest {
     private val access = "synthetic-access-token-123456"
     private val firstFcm = "synthetic-fcm-first-token-12345"
     private val secondFcm = "synthetic-fcm-next-token-123456"
-    private val entry get() = BotNativeConnection(service, "https://native.example", access, """{"id":"paired-session"}""")
+    private val entry get() = BotNativeConnection(service, "https://native.example", access, """{"id":"paired-session"}""", environmentId = "environment-a")
     private class Store(var entries: List<BotNativeConnection>) : NativePushStore {
         var failRead = false
         override fun all(): List<BotNativeConnection> {
@@ -25,8 +25,8 @@ class BotNativePushConnectionsTest {
         override fun retired() = entries.filter { it.retired }
         override fun pinEnvironment(captured: BotNativeConnection, environment: String): BotNativeConnection? {
             val found = entries.firstOrNull { it == captured && !it.retired } ?: return null
-            if (found.environmentId != null && found.environmentId != environment) return null
-            val updated = found.copy(environmentId = environment)
+            if (found.environmentId != null) return found.takeIf { it.environmentId == environment }
+            val updated = found.copy(environmentId = environment, environmentFromPairing = false)
             entries = entries.map { if (it == found) updated else it }
             return updated
         }
@@ -60,7 +60,7 @@ class BotNativePushConnectionsTest {
         }, logout = { logoutCalls++; if (!logoutOnline) throw java.io.IOException("offline") })
         val lifecycle = BotPushLifecycle(api.api, ledger)
     }
-    @Test fun pairingPinsEnvironmentAndRotationKeepsOneIdentity() = runBlocking {
+    @Test fun pairedEnvironmentAndRotationKeepOneIdentity() = runBlocking {
         val f = Fixture(); f.api.prepare()
         assertEquals("environment-a", f.store.all().single().environmentId)
         val binding = f.api.bindings().single()
@@ -98,9 +98,35 @@ class BotNativePushConnectionsTest {
     @Test fun sessionMismatchCannotPinEnvironment() = runBlocking {
         val f = Fixture(); f.sessionId = "other-session"
         f.api.prepare()
-        assertNull(f.store.all().single().environmentId)
+        assertEquals("environment-a", f.store.all().single().environmentId)
         assertTrue(f.api.bindings().isEmpty())
         assertTrue(f.puts.isEmpty())
+    }
+    @Test fun legacyDiscoveryPinsEnvironmentForPushButNeverPairingProvenance() = runBlocking {
+        val f = Fixture()
+        f.store.entries = f.store.entries.map { it.copy(environmentId = null) }
+        f.api.prepare()
+        val captured = f.store.all().single()
+        assertEquals("environment-a", captured.environmentId)
+        assertFalse(captured.environmentFromPairing)
+        val binding = f.api.bindings().single()
+        assertTrue(f.lifecycle.reconcile(firstFcm, setOf(binding)))
+        assertEquals(setOf(binding), f.ledger.entries)
+        f.environment = "environment-b"
+        f.api.prepare()
+        assertEquals(captured, f.store.all().single())
+        assertTrue(f.api.bindings().isEmpty())
+        assertEquals(setOf(binding), f.api.unresolvedBindings())
+        assertEquals(listOf(firstFcm), f.puts)
+    }
+    @Test fun legacySessionMismatchCannotPin() = runBlocking {
+        val f = Fixture()
+        f.store.entries = f.store.entries.map { it.copy(environmentId = null) }
+        f.sessionId = "other-session"
+        f.api.prepare()
+        assertNull(f.store.all().single().environmentId)
+        assertFalse(f.store.all().single().environmentFromPairing)
+        assertTrue(f.api.bindings().isEmpty())
     }
     @Test fun confirmedLogoutTransfersOnlyItsOwnPendingLedger() = runBlocking {
         val f = Fixture(); f.api.prepare(); val binding = f.api.bindings().single()

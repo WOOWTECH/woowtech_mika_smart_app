@@ -59,9 +59,20 @@
     <string name="bot_native_continue">繼續</string>
     <string name="bot_native_invalid">請檢查 HTTPS 伺服器網址與配對碼，或掃描支援的 QR。</string>
     <string name="bot_native_expired">配對碼無效、已過期或已使用，請在伺服器重新產生。</string>
-    <string name="bot_native_validation_pending">配對已受理，但無法確認服務連線。請檢查網路，並重新產生配對碼再試。</string>
+    <string name="bot_native_validation_pending">配對已保存，但尚未完成驗證。請先檢查連線狀態，勿立即重新配對。</string>
     <string name="bot_native_failed">無法連接，請檢查網路再試；如果配對碼已使用，請重新產生。</string>
     <string name="bot_native_back">返回服務列表</string>
     <string name="bot_native_message">訊息</string>
     <string name="bot_native_send">傳送</string>
+    <string name="bot_native_store_recovery">本機已保留未確認資料，內容可能不完整。請先檢查，再重新配對。</string>
+    <string name="bot_native_recovery_review">檢查本機資料</string>
+    <string name="bot_native_recovery_title">檢查重複的本機資料</string>
+    <string name="bot_native_recovery_confirm">中斷的副本與已儲存的連線資料完全相同。副本會保留在私人封存中，已儲存的連線不會變更。現有連線可能恢復運作。請以裝置螢幕鎖定方式確認。</string>
+    <string name="bot_native_recovery_auth">請確認螢幕鎖定，以封存重複副本。</string>
+    <string name="bot_native_recovery_archive">驗證並封存</string>
+    <string name="bot_native_recovery_auth_failed">未完成驗證，資料未變更。</string>
+    <string name="bot_native_recovery_unavailable">無法在此安全處理這份資料。資料仍然保留，請尋求協助。</string>
+    <string name="bot_native_recovery_done">已封存重複副本，已儲存的連線未變更。</string>
+    <string name="bot_native_store_unknown">連線變更可能已保存。請先確認狀態再重試；配對碼也可能已被使用。</string>
+    <string name="bot_native_store_capacity">本機連線資料已達上限，本次變更未完成；原資料已保留。</string>
 </resources>

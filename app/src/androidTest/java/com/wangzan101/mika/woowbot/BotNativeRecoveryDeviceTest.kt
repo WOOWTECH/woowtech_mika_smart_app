@@ -1,0 +1,91 @@
+package com.wangzan101.mika.woowbot
+
+import android.app.KeyguardManager
+import android.os.Build
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.wangzan101.mika.R
+import java.io.File
+import java.nio.file.Files
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Disposable emulator and synthetic data only. Never run on a user's device. */
+@RunWith(AndroidJUnit4::class)
+class BotNativeRecoveryDeviceTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    @Test fun screenLockCancellationRecreationAndAuthenticatedArchive() {
+        check(Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish"))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val directory = context.noBackupFilesDir
+        val base = File(directory, "woowbot-native-connections.enc")
+        val stage = File(directory, base.name + ".staging")
+        // Application startup may already have created the stable, credential-free lock inode.
+        check(directory.listFiles()!!.none {
+            it.name.startsWith("woowbot-native-") && it.name != "woowbot-native-connections.lock"
+        })
+        check(!context.getSystemService(KeyguardManager::class.java).isDeviceSecure)
+        fun shell(command: String): String = instrumentation.uiAutomation.executeShellCommand(command).use {
+            it.fileDescriptor.let { fd -> java.io.FileInputStream(fd).bufferedReader().readText() }
+        }
+        shell("locksettings set-pin 864200")
+        check(context.getSystemService(KeyguardManager::class.java).isDeviceSecure)
+
+        val store = BotNativeStore(context)
+        store.add("https://recovery.example", BotPairingSession("synthetic-only-recovery-token", "{}"))
+        val original = base.readBytes()
+        Files.copy(base.toPath(), stage.toPath())
+        val label: (Int) -> String = context::getString
+        fun waitText(text: String) = compose.waitUntil(20_000) {
+            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+        fun review() {
+            waitText(label(R.string.bot_native_recovery_review))
+            compose.onNodeWithText(label(R.string.bot_native_recovery_review)).performScrollTo().performClick()
+            waitText(label(R.string.bot_native_recovery_archive))
+        }
+        fun editable(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null) return false
+            if (node.isEditable) return true
+            return (0 until node.childCount).any { editable(node.getChild(it)) }
+        }
+        fun authenticate() {
+            compose.onNodeWithText(label(R.string.bot_native_recovery_archive)).performClick()
+            compose.waitUntil(20_000) { editable(instrumentation.uiAutomation.rootInActiveWindow) }
+        }
+
+        ActivityScenario.launch(BotNativeActivity::class.java).use { scenario ->
+            review()
+            scenario.recreate()
+            assertTrue(stage.exists())
+            review()
+            authenticate()
+            shell("input keyevent KEYCODE_BACK")
+            waitText(label(R.string.bot_native_recovery_auth_failed))
+            assertTrue(stage.exists())
+            assertArrayEquals(original, base.readBytes())
+            review()
+            authenticate()
+            shell("input text 864200")
+            shell("input keyevent KEYCODE_ENTER")
+            waitText(label(R.string.bot_native_recovery_done))
+            assertFalse(stage.exists())
+            assertArrayEquals(original, base.readBytes())
+            val archived = directory.listFiles()!!.single { it.name.startsWith("woowbot-native-archive-") }
+            assertArrayEquals(original, File(archived, "staging").readBytes())
+            assertEquals(1, store.all().size)
+            assertFalse(original.toString(Charsets.ISO_8859_1).contains("synthetic-only-recovery-token"))
+        }
+    }
+}

@@ -99,15 +99,22 @@ class BotNativeActivity : ComponentActivity() {
     @Composable private fun Screen() {
         val scope = rememberCoroutineScope()
         val store = remember { BotNativeStore(this) }
-        val initial = remember { runCatching { store.all() } }
+        var initial by remember { mutableStateOf(runCatching { store.all() }) }
         var selected by remember { mutableStateOf(initial.getOrDefault(emptyList()).firstOrNull { it.id == intent.getStringExtra(EXTRA_CONNECTION_ID) }) }
         var invite by remember { mutableStateOf<BotPairingInvite?>(null) }
         var connected by remember { mutableStateOf<BotNativeConnection?>(null) }
         var link by remember { mutableStateOf("") }
         var address by remember { mutableStateOf("") }
         var code by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf<Int?>(if (initial.isFailure) R.string.bot_services_storage_error else null) }
+        val initialFailure = initial.exceptionOrNull()
+        var storageNotice by remember { mutableStateOf<Int?>(initialFailure?.takeIf(::nativeStoreNeedsRefresh)
+            ?.let { nativeStoreErrorText(it, R.string.bot_services_storage_error) }) }
+        var error by remember { mutableStateOf<Int?>(initialFailure?.takeUnless(::nativeStoreNeedsRefresh)?.let { R.string.bot_services_storage_error }) }
         var busy by remember { mutableStateOf(false) }
+        var recoveryReview by remember { mutableStateOf<BotNativeDuplicateStage?>(null) }
+        var recoveryFeedback by remember { mutableStateOf<Int?>(null) }
+        val recoveryAuthenticator = remember { BotNativeRecoveryAuthenticator(this) }
+        DisposableEffect(recoveryAuthenticator) { onDispose { recoveryAuthenticator.cancel() } }
         var scanning by remember { mutableStateOf(false) }
         var torch by remember { mutableStateOf(false) }
         val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -125,13 +132,17 @@ class BotNativeActivity : ComponentActivity() {
                 selected = null
             }, onLogout = { entry ->
                 scope.launch {
-                    val retired = runCatching { BotPushBootstrap.retireNative(this@BotNativeActivity, entry.id) }.getOrDefault(false)
-                    if (retired) {
-                        selected = null
-                    } else {
-                        selected = null
-                        error = R.string.bot_services_storage_error
+                    val result = runCatching { BotPushBootstrap.retireNative(this@BotNativeActivity, entry.id) }
+                    selected = null
+                    result.exceptionOrNull()?.let { failure ->
+                        if (nativeStoreNeedsRefresh(failure)) {
+                            storageNotice = nativeStoreErrorText(failure, R.string.bot_services_storage_error)
+                            BotPushBootstrap.nativeChanged(this@BotNativeActivity)
+                        }
                     }
+                    if (result.getOrDefault(false) != true)
+                        error = result.exceptionOrNull()?.let { nativeStoreErrorText(it, R.string.bot_services_storage_error) }
+                            ?: R.string.bot_services_storage_error
                 }
             })
         } else if (connected != null) {
@@ -199,15 +210,68 @@ class BotNativeActivity : ComponentActivity() {
                     invite = runCatching { BotPairingInvite.manual(address, code) }.getOrNull()
                     error = if (invite == null) R.string.bot_native_invalid else null
                 })
-                error?.let { Text(stringResource(it), color = c.bad) }
+                (storageNotice ?: error)?.let { Text(stringResource(it), color = c.bad) }
+                recoveryFeedback?.let { Text(stringResource(it), color = c.ink2) }
+                if (storageNotice == R.string.bot_native_store_recovery) {
+                    BotUiPillButton(stringResource(R.string.bot_native_recovery_review), enabled = !busy, onClick = {
+                        busy = true
+                        recoveryFeedback = null
+                        scope.launch {
+                            val candidate = withContext(Dispatchers.IO) { runCatching { store.inspectDuplicateStage() }.getOrNull() }
+                            busy = false
+                            if (candidate == null) recoveryFeedback = R.string.bot_native_recovery_unavailable
+                            else recoveryReview = candidate
+                        }
+                    })
+                }
             }
+        }
+        recoveryReview?.let { reviewed ->
+            AlertDialog(onDismissRequest = { recoveryReview = null },
+                title = { Text(stringResource(R.string.bot_native_recovery_title)) },
+                text = { Text(stringResource(R.string.bot_native_recovery_confirm)) },
+                confirmButton = { TextButton(enabled = !busy, onClick = {
+                    recoveryReview = null
+                    busy = true
+                    recoveryAuthenticator.authenticate(getString(R.string.bot_native_recovery_title),
+                        getString(R.string.bot_native_recovery_auth)) { authenticated ->
+                        if (!authenticated) {
+                            busy = false
+                            recoveryFeedback = R.string.bot_native_recovery_auth_failed
+                        } else scope.launch {
+                            val outcome = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    store.archiveDuplicateStage(reviewed)
+                                    try { store.all() } catch (failure: BotNativeStoreRecoveryRequired) { throw failure }
+                                    catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
+                                }
+                            }
+                            busy = false
+                            // The archive may have moved even when a later sync/read failed.
+                            BotPushBootstrap.nativeChanged(this@BotNativeActivity)
+                            outcome.onSuccess {
+                                initial = Result.success(it)
+                                storageNotice = null
+                                error = null
+                                recoveryFeedback = R.string.bot_native_recovery_done
+                            }.onFailure {
+                                storageNotice = nativeStoreErrorText(it, R.string.bot_native_store_recovery)
+                                recoveryFeedback = if (storageNotice == R.string.bot_native_store_unknown) null
+                                    else R.string.bot_native_recovery_unavailable
+                            }
+                        }
+                    }
+                }) { Text(stringResource(R.string.bot_native_recovery_archive)) } },
+                dismissButton = { TextButton(enabled = !busy, onClick = { recoveryReview = null }) {
+                    Text(stringResource(R.string.bot_services_cancel))
+                } })
         }
         invite?.let { current ->
             AlertDialog(
                 onDismissRequest = { if (!busy) invite = null },
                 title = { Text(stringResource(R.string.bot_services_pair_confirm)) },
                 text = { Text(current.origin) },
-                confirmButton = { TextButton(enabled = !busy, onClick = {
+                confirmButton = { TextButton(enabled = !busy && storageNotice == null, onClick = {
                     if (!busy) {
                         busy = true
                         error = null
@@ -216,10 +280,7 @@ class BotNativeActivity : ComponentActivity() {
                             val result = withContext(Dispatchers.IO) {
                                 runCatching {
                                     val label = (Build.MANUFACTURER + " " + Build.MODEL).trim().take(80)
-                                    val session = attempt.redeem(label)
-                                    // Keep a consumed code's credential encrypted even if connectivity fails.
-                                    // It becomes visible only after a successful native API response.
-                                    val pending = store.add(current.origin, session, verified = false)
+                                    val pending = store.redeemAndAdd(current.origin) { attempt.redeem(label) }
                                     try {
                                         BotNativeApi(pending).bots()
                                     } catch (failure: Exception) {
@@ -237,10 +298,21 @@ class BotNativeActivity : ComponentActivity() {
                                 link = ""
                             }.onFailure {
                                 invite = null
-                                error = if (it is BotPairingValidationFailure) R.string.bot_native_validation_pending else when ((it as? BotPairingFailure)?.kind) {
+                                if (nativeStoreNeedsRefresh(it) || it is BotPairingValidationFailure)
+                                    BotPushBootstrap.nativeChanged(this@BotNativeActivity)
+                                if (nativeStoreNeedsRefresh(it) || it is BotPairingFailure) { code = ""; link = "" }
+                                error = if (it is BotPairingValidationFailure) R.string.bot_native_validation_pending else if (nativeStoreFailure(it) != NativeStoreFailure.OTHER)
+                                    nativeStoreErrorText(it, R.string.bot_native_failed) else when ((it as? BotPairingFailure)?.kind) {
                                     BotPairingFailure.Kind.EXPIRED_OR_USED -> R.string.bot_native_expired
-                                    BotPairingFailure.Kind.TLS -> R.string.bot_services_tls_error
+                                    BotPairingFailure.Kind.TLS, BotPairingFailure.Kind.UNAVAILABLE,
+                                    BotPairingFailure.Kind.INVALID_RESPONSE, BotPairingFailure.Kind.RATE_LIMITED,
+                                    BotPairingFailure.Kind.OTHER -> R.string.bot_native_store_unknown
                                     else -> R.string.bot_native_failed
+                                }
+                                if (error == R.string.bot_native_store_recovery || error == R.string.bot_native_store_unknown) {
+                                    storageNotice = error
+                                    code = ""
+                                    link = ""
                                 }
                             }
                         }
@@ -249,6 +321,13 @@ class BotNativeActivity : ComponentActivity() {
                 dismissButton = { TextButton(enabled = !busy, onClick = { invite = null }) { Text(stringResource(R.string.bot_services_cancel)) } },
             )
         }
+    }
+
+    private fun nativeStoreErrorText(failure: Throwable, fallback: Int): Int = when (nativeStoreFailure(failure)) {
+        NativeStoreFailure.RECOVERY -> R.string.bot_native_store_recovery
+        NativeStoreFailure.UNKNOWN -> R.string.bot_native_store_unknown
+        NativeStoreFailure.CAPACITY -> R.string.bot_native_store_capacity
+        NativeStoreFailure.OTHER -> fallback
     }
 
     @Composable private fun PairingHeader(onClose: () -> Unit) {

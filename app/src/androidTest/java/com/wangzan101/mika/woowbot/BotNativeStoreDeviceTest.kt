@@ -63,4 +63,23 @@ class BotNativeStoreDeviceTest {
             directory.deleteRecursively()
         }
     }
+    @Test fun pairedEnvironmentAndSessionSurviveEncryptedStoreRecreation() {
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(target.cacheDir, "native-pair-store-${UUID.randomUUID()}").apply { check(mkdirs()) }
+        val isolated = object : ContextWrapper(target) { override fun getNoBackupFilesDir(): File = directory }
+        val session = """{"id":"pair-fixture","scopes":["client"],"expiresAt":2000}"""
+        val response = """{"token":"fixture-only-token","session":$session,"environment":{"environmentId":"environment-fixture"}}"""
+        try {
+            val paired = BotPairingSession.fromResponse("fixture-only-token", session, "https://fixture.example", response.toByteArray())
+            val store = BotNativeStore(isolated)
+            val entry = store.add("https://fixture.example", paired, verified = false)
+            assertEquals("environment-fixture", entry.environmentId)
+            assertEquals(true, entry.environmentFromPairing)
+            assertEquals(entry, BotNativeStore(isolated).pending().single())
+            assertEquals(null, store.pinEnvironment(entry, "other-environment"))
+            val raw = File(directory, "woowbot-native-connections.enc").readBytes().toString(Charsets.ISO_8859_1)
+            assertFalse(raw.contains("fixture-only-token")); assertFalse(raw.contains("environment-fixture"))
+        } finally { directory.deleteRecursively() }
+    }
+
 }

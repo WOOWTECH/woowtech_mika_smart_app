@@ -13,7 +13,9 @@ import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 
 /** The credential is deliberately omitted from string representations. */
 internal class BotPairingInvite private constructor(val origin: String, internal val code: String) {
@@ -62,7 +64,17 @@ internal class BotPairingInvite private constructor(val origin: String, internal
     }
 }
 
-internal class BotPairingSession(val token: String, val sessionJson: String) {
+internal class BotPairingSession private constructor(val token: String, val sessionJson: String,
+    private val pairedOrigin: String?, val environmentId: String?) {
+    constructor(token: String, sessionJson: String) : this(token, sessionJson, null, null)
+    fun requireOrigin(origin: String) { require(pairedOrigin == null || pairedOrigin == origin) }
+    fun pairedEnvironment(origin: String): String? = environmentId?.takeIf {
+        pairedOrigin == origin && BotPairingIdentity.validStoredSession(sessionJson, it)
+    }
+    companion object {
+        fun fromResponse(token: String, sessionJson: String, origin: String, bytes: ByteArray) =
+            BotPairingSession(token, sessionJson, origin, BotPairingIdentity.environment(bytes, token, sessionJson))
+    }
     override fun toString(): String = "BotPairingSession([redacted])"
 }
 
@@ -82,10 +94,17 @@ internal class BotPairingAttempt(
         check(started.compareAndSet(false, true))
         require(label.length in 1..80 && label.none { it.isISOControl() })
         val body = buildJsonObject { put("code", invite.code); put("label", label) }.toString()
-        val request = Request.Builder().url(invite.origin + "/api/auth/pair")
-            .post(body.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        val encoded = body.toRequestBody("application/json; charset=utf-8".toMediaType())
+        // HTTP 503 Retry-After: 0 can cause an OkHttp follow-up even with connection retries off.
+        val oneShot = object : RequestBody() {
+            override fun contentType() = encoded.contentType()
+            override fun contentLength() = encoded.contentLength()
+            override fun isOneShot() = true
+            override fun writeTo(sink: BufferedSink) = encoded.writeTo(sink)
+        }
+        val request = Request.Builder().url(invite.origin + "/api/auth/pair").post(oneShot).build()
         try {
-            client.newCall(request).execute().use { response ->
+            client.newBuilder().callTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw BotPairingFailure(when (response.code) {
                     401, 404, 410 -> BotPairingFailure.Kind.EXPIRED_OR_USED
                     429 -> BotPairingFailure.Kind.RATE_LIMITED
@@ -96,13 +115,14 @@ internal class BotPairingAttempt(
                 val source = responseBody.source()
                 source.request(64 * 1024 + 1L)
                 if (source.buffer.size > 64 * 1024) throw BotPairingFailure(BotPairingFailure.Kind.INVALID_RESPONSE)
-                val obj = runCatching { Json.parseToJsonElement(source.readUtf8()).jsonObject }.getOrNull()
+                val bytes = source.readByteArray()
+                val obj = runCatching { Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject }.getOrNull()
                     ?: throw BotPairingFailure(BotPairingFailure.Kind.INVALID_RESPONSE)
                 val token = obj["token"]?.jsonPrimitive?.contentOrNull
                 val session = obj["session"] as? kotlinx.serialization.json.JsonObject
                 if (token.isNullOrBlank() || token.length > 4096 || token.any { it.isWhitespace() || it.isISOControl() } || session == null)
                     throw BotPairingFailure(BotPairingFailure.Kind.INVALID_RESPONSE)
-                return BotPairingSession(token, session.toString())
+                return BotPairingSession.fromResponse(token, session.toString(), invite.origin, bytes)
             }
         } catch (e: javax.net.ssl.SSLException) {
             throw BotPairingFailure(BotPairingFailure.Kind.TLS)
