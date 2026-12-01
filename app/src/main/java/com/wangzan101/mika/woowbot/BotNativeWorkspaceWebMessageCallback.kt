@@ -135,6 +135,8 @@ internal class BotNativeWorkspaceWebMessageCallback(
     private val startGuard: () -> Boolean = { true },
     /** Test-only scheduling hook; runs outside the gate after preparation. */
     private val beforeGateStartForTest: () -> Unit = {},
+    /** Stop this document's native ingress if a required terminal reply cannot be scheduled. */
+    private val onReplyScheduleFailure: () -> Unit = {},
     /** Must be side-effect-free; hello/control preparation also has to return promptly. */
     private val prepare: (JsonObject) -> BotNativeWorkspacePreparedOperation,
 ) : WebViewCompat.WebMessageListener {
@@ -184,19 +186,33 @@ internal class BotNativeWorkspaceWebMessageCallback(
         fun cancelOnce() = holder.cancel()
         fun error(code: String) = "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":false,\"error\":{\"code\":\"$code\",\"retryable\":false}}"
         fun upstreamUnauthorized() = "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":false,\"error\":{\"code\":\"SESSION_ENDED\",\"retryable\":false,\"httpStatus\":401}}"
+        fun replyScheduleFailed() {
+            retirement?.onTerminalScheduleFailure()
+            runCatching { onReplyScheduleFailure() }.onFailure { retirement?.onCancellationFailure(it) }
+            // Also fail closed for the legacy callback and if the ingress host could not retire.
+            gate.invalidateIfCurrent(view, binding, context).whenComplete { _, failure ->
+                if (failure != null) retirement?.onCancellationFailure(failure)
+            }
+        }
         val registration = gate.registerResult(view, source, isMainFrame, binding, context, id, control,
             cancellable = !control && op != "hello", cancelControl = op == "cancel", guard = startGuard, cleanup = holder::cleanup) { cancellingTicket ->
             cancelled.set(true)
             val cancelError = runCatching { cancelOnce() }.exceptionOrNull()
             holder.cleanup().whenComplete { _, cleanupFailure ->
                 if (cleanupFailure != null) retirement?.onCancellationFailure(cleanupFailure)
-                if (settled.compareAndSet(false, true)) Handler(Looper.getMainLooper()).post {
+                if (settled.compareAndSet(false, true)) {
+                    val posted = runCatching { Handler(Looper.getMainLooper()).post {
                     val current = selected()
                     if (generation == currentGeneration() && current != null) {
+                        var failed = false
                         gate.deliverCancellation(view, source, isMainFrame, current, context, cancellingTicket, guard = startGuard) {
-                            replyProxy.postMessage(error(if (cleanupFailure == null) "CANCELLED" else "NETWORK_FAILURE"))
+                            try { replyProxy.postMessage(error(if (cleanupFailure == null) "CANCELLED" else "NETWORK_FAILURE")) }
+                            catch (error: Exception) { failed = true; throw error }
                         }
+                        if (failed) replyScheduleFailed()
                     }
+                    } }.getOrDefault(false)
+                    if (!posted) replyScheduleFailed()
                 }
             }
             cancelError?.let { throw it }
@@ -205,6 +221,11 @@ internal class BotNativeWorkspaceWebMessageCallback(
             is BotNativeWorkspaceGate.Registration.Accepted -> registration.ticket
             BotNativeWorkspaceGate.Registration.Duplicate -> return // An error with this ID could settle an earlier call.
             BotNativeWorkspaceGate.Registration.Unavailable -> {
+                val target = if (op == "cancel") BotNativeWorkspaceCancel.requestId(envelope["args"] as? JsonObject) else null
+                var busyReplyFailed = false
+                if (target != null && gate.cancelWhenControlFull(view, source, isMainFrame, binding, context, id, target, startGuard) {
+                    try { replyProxy.postMessage(error("BUSY")) } catch (_: Exception) { busyReplyFailed = true }
+                }) { if (busyReplyFailed) replyScheduleFailed(); return }
                 // The listener is on the WebView thread. Do not queue an unowned BUSY reply
                 // which could arrive after the caller has reused this ID.
                 val current = selected()
@@ -248,9 +269,12 @@ internal class BotNativeWorkspaceWebMessageCallback(
             fun deliverControl(response: String) {
                 val current = selected()
                 if (generation == currentGeneration() && current != null) {
+                    var failed = false
                     gate.deliver(view, source, isMainFrame, current, context, ticket, guard = startGuard) {
-                        if (settled.compareAndSet(false, true)) replyProxy.postMessage(response)
+                        if (settled.compareAndSet(false, true)) try { replyProxy.postMessage(response) }
+                        catch (error: Exception) { failed = true; throw error }
                     }
+                    if (failed) replyScheduleFailed()
                 }
             }
             if (cancellation == null) deliverControl(error("INVALID_REQUEST"))
@@ -263,8 +287,8 @@ internal class BotNativeWorkspaceWebMessageCallback(
                     if (failure != null) retirement?.onCancellationFailure(failure)
                     val response = if (failure != null) error("NETWORK_FAILURE") else
                         "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":true,\"result\":{\"cancelled\":$didCancel}}"
-                    val posted = Handler(Looper.getMainLooper()).post { deliverControl(response) }
-                    if (!posted) retirement?.onTerminalScheduleFailure()
+                    val posted = runCatching { Handler(Looper.getMainLooper()).post { deliverControl(response) } }.getOrDefault(false)
+                    if (!posted) replyScheduleFailed()
                 }
             }
             return

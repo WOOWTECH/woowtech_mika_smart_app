@@ -145,7 +145,8 @@ internal class BotNativeWorkspaceJsonDispatcher(
         } else null
         return BotNativeWorkspaceWebMessageCallback(view, gate, context, generation, currentGeneration,
             { selected()?.takeIf { verified.isActive() && it == binding } }, executor, verified,
-            { selected()?.takeIf { it == binding } }, lifecycle::allowsStartUnderBoundary, beforeGateStartForTest) { envelope ->
+            { selected()?.takeIf { it == binding } }, lifecycle::allowsStartUnderBoundary, beforeGateStartForTest,
+            ingress::replyScheduleFailed) { envelope ->
             val op = (envelope["op"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             if (sse != null && op in setOf("events.open", "events.read", "events.close")) sse.prepare(envelope)
             else prepare(envelope, context)

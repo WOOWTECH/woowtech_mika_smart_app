@@ -18,9 +18,247 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
+import okio.buffer
 
 /** JVM callback harness: queues main-thread posts; never registers a product WebView. */
 class CallbackHarnessTest {
+    @Test fun eightPendingCancelsKeepIdsAndCleanupOutcomesIndependent() {
+        val view = WebView(); val gate = BotNativeWorkspaceGate()
+        val binding = BotNativeWorkspaceGate.Binding("service", "profile", "https://bot.example", "env", "session", true)
+        val context = gate.open(view, binding)
+        val cleanup = (0..7).map { java.util.concurrent.CompletableFuture<Void>() }
+        val starts = AtomicInteger(); val completions = ConcurrentHashMap<String, (String) -> Unit>()
+        val replies = CopyOnWriteArrayList<JsonObject>()
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }) { envelope ->
+            val id = envelope["id"]!!.jsonPrimitive.content
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) { starts.incrementAndGet(); completions[id] = complete }
+                override fun cancel() {}
+                override fun cancelAsync(): java.util.concurrent.CompletionStage<Void> = cleanup[id.removePrefix("r").toInt()]
+            }
+        }
+        val reply = object : JavaScriptReplyProxy() { override fun postMessage(message: String) { replies.add(Json.parseToJsonElement(message).jsonObject) } }
+        fun send(id: String, op: String, args: String = "{}") = cb.onPostMessage(view,
+            WebMessageCompat("""{"v":1,"id":"$id","op":"$op","context":"$context","args":$args}"""), Uri(binding.origin), true, reply)
+        fun response(id: String) = replies.single { it["id"]!!.jsonPrimitive.content == id }
+        try {
+            repeat(8) { send("r$it", "request") }
+            val old = completions["r0"]!!
+            repeat(8) { send("c$it", "cancel", """{"requestId":"r$it"}""") }
+            Handler.drain(); assertTrue("no acknowledgement before cleanup", replies.isEmpty())
+            send("r0", "request"); assertEquals("pending ID cannot be reused", 8, starts.get())
+            cleanup[7].completeExceptionally(IllegalStateException("synthetic cleanup failure"))
+            (6 downTo 0).forEach { cleanup[it].complete(null) }
+            Handler.drain()
+            repeat(7) {
+                assertEquals("CANCELLED", response("r$it")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+                assertTrue(response("c$it")["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
+            }
+            assertEquals("NETWORK_FAILURE", response("r7")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertEquals("NETWORK_FAILURE", response("c7")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            send("r0", "request"); assertEquals(9, starts.get())
+            old("""{"v":1,"id":"r0","context":"$context","ok":true,"result":{}}""")
+            Handler.drain(); assertEquals("late old completion cannot settle reused ID", 1, replies.count { it["id"]!!.jsonPrimitive.content == "r0" })
+        } finally { cleanup.forEach { it.complete(null) }; gate.invalidate(); Handler.drain() }
+    }
+
+    @Test fun fullCancelControlsStillSignalExactTargetWithoutAcknowledgingCleanup() {
+        val view = WebView(); val gate = BotNativeWorkspaceGate()
+        val binding = BotNativeWorkspaceGate.Binding("service", "profile", "https://bot.example", "env", "session", true)
+        val context = gate.open(view, binding); val cleanup = java.util.concurrent.CompletableFuture<Void>()
+        val stopped = AtomicInteger(); val replies = CopyOnWriteArrayList<JsonObject>()
+        repeat(8) { assertNotNull(gate.register(view, binding.origin, true, binding, context, "occupied$it", control = true, cancelControl = true) {}) }
+        assertNull(gate.register(view, binding.origin, true, binding, context, "ninth", control = true, cancelControl = true) {})
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }) { _ ->
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {}
+                override fun cancel() { stopped.incrementAndGet() }
+                override fun cancelAsync(): java.util.concurrent.CompletionStage<Void> { cancel(); return cleanup }
+            }
+        }
+        val reply = object : JavaScriptReplyProxy() { override fun postMessage(message: String) { replies.add(Json.parseToJsonElement(message).jsonObject) } }
+        fun send(id: String, op: String, args: String = "{}") = cb.onPostMessage(view,
+            WebMessageCompat("""{"v":1,"id":"$id","op":"$op","context":"$context","args":$args}"""), Uri(binding.origin), true, reply)
+        try {
+            send("target", "request")
+            send("occupied0", "cancel", """{"requestId":"target"}"""); assertEquals(0, stopped.get())
+            send("overflow", "cancel", """{"requestId":"target"}""")
+            assertEquals(1, stopped.get())
+            assertEquals("BUSY", replies.single()["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertTrue(replies.none { it["id"]!!.jsonPrimitive.content == "target" })
+            val retirement = gate.invalidate().toCompletableFuture(); assertFalse(retirement.isDone)
+            cleanup.complete(null); retirement.get(5, TimeUnit.SECONDS); Handler.drain()
+        } finally { cleanup.complete(null); gate.invalidate(); Handler.drain() }
+    }
+
+    @Test fun staleFailedReplyCannotRetireReplacementOrItsReusedId() {
+        val view = WebView(); val gate = BotNativeWorkspaceGate()
+        val binding = BotNativeWorkspaceGate.Binding("service", "profile", "https://bot.example", "env", "session", true)
+        val oldContext = gate.open(view, binding); val cleanup = java.util.concurrent.CompletableFuture<Void>()
+        val generation = java.util.concurrent.atomic.AtomicLong(1); val stopped = AtomicInteger(); val replies = CopyOnWriteArrayList<JsonObject>()
+        val reply = object : JavaScriptReplyProxy() { override fun postMessage(message: String) { replies.add(Json.parseToJsonElement(message).jsonObject) } }
+        fun callback(context: String, version: Long) = BotNativeWorkspaceWebMessageCallback(view, gate, context, version,
+            { generation.get() }, { binding }, Executor { it.run() }) { _ -> object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {}
+                override fun cancel() { stopped.incrementAndGet() }
+                override fun cancelAsync(): java.util.concurrent.CompletionStage<Void> { cancel(); return if (version == 1L) cleanup else java.util.concurrent.CompletableFuture.completedFuture(null) }
+            } }
+        fun send(cb: BotNativeWorkspaceWebMessageCallback, context: String, id: String, op: String, args: String = "{}") = cb.onPostMessage(view,
+            WebMessageCompat("""{"v":1,"id":"$id","op":"$op","context":"$context","args":$args}"""), Uri(binding.origin), true, reply)
+        try {
+            val old = callback(oldContext, 1); send(old, oldContext, "same", "request")
+            send(old, oldContext, "cancel", "cancel", """{"requestId":"same"}""")
+            generation.set(2); val currentContext = gate.open(view, binding); Handler.drain()
+            val current = callback(currentContext, 2); send(current, currentContext, "same", "request")
+            Handler.rejectNext.set(true); cleanup.complete(null); Handler.drain()
+            assertTrue(gate.isTrusted(view, binding.origin, true, binding, currentContext))
+            assertEquals("old failure must not cancel replacement", 1, stopped.get())
+            send(current, currentContext, "new-cancel", "cancel", """{"requestId":"same"}"""); Handler.drain()
+            assertEquals(2, stopped.get())
+            assertTrue(replies.single { it["id"]!!.jsonPrimitive.content == "new-cancel" }["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
+        } finally { Handler.rejectNext.set(false); cleanup.complete(null); gate.invalidate(); Handler.drain() }
+    }
+    @Test fun realSseReadCancelsWhileTransferCleanupIsPending() {
+        val view = WebView()
+        val binding = BotNativeWorkspaceGate.Binding("service", "profile", "https://bot.example", "env", "session", true)
+        val session = BotNativeWorkspaceVerifiedSession(binding, "synthetic-bearer", BotNativeWorkspaceRoutes.POLICY)
+        val gate = session.gateCandidate(); val context = gate.open(view, binding)
+        val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, 1)
+        val life = session.lifecycleCandidate(identity) { System.nanoTime() }
+        val pipe = okio.Pipe(8192); val consumed = CountDownLatch(1); val releaseRead = CountDownLatch(1)
+        val transferCleanup = java.util.concurrent.CompletableFuture<Void>()
+        val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+            val body = object : okhttp3.ResponseBody() {
+                private val input = pipe.source.buffer()
+                override fun contentType(): okhttp3.MediaType? = null
+                override fun contentLength() = -1L
+                override fun source(): okio.BufferedSource = input
+            }
+            okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(200).message("synthetic").header("Content-Type", "text/event-stream").body(body).build()
+        }.build()
+        val sse = BotNativeWorkspaceSseDispatcherCandidate(session, gate, life, identity, context, { 1 }, { binding }, client,
+            beforeReadDeliveryForTest = { consumed.countDown(); check(releaseRead.await(5, TimeUnit.SECONDS)) })
+        val replies = CopyOnWriteArrayList<JsonObject>()
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() },
+            session, { binding }, life::allowsStartUnderBoundary) { envelope ->
+            if (envelope["op"]!!.jsonPrimitive.content == "upload.write") object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {}
+                override fun cancel() {}
+                override fun cancelAsync(): java.util.concurrent.CompletionStage<Void> = transferCleanup
+            } else sse.prepare(envelope)
+        }
+        val reply = object : JavaScriptReplyProxy() { override fun postMessage(message: String) { replies.add(Json.parseToJsonElement(message).jsonObject) } }
+        fun send(id: String, op: String, args: String) {
+            cb.onPostMessage(view, WebMessageCompat("""{"v":1,"id":"$id","op":"$op","context":"$context","args":$args}"""), Uri(binding.origin), true, reply)
+        }
+        fun response(id: String) = replies.firstOrNull { it["id"]!!.jsonPrimitive.content == id }
+        fun until(message: String, predicate: () -> Boolean) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (System.nanoTime() < deadline) { Handler.drain(); if (predicate()) return; Thread.sleep(2) }
+            fail(message)
+        }
+        try {
+            send("open", "events.open", """{"path":"/api/events?screens=off&frames=thread&window=1"}""")
+            until("SSE open did not complete") { response("open") != null }
+            val stream = response("open")!!["result"]!!.jsonObject["stream"]!!.jsonPrimitive.content
+            send("transfer", "upload.write", "{}")
+            send("read", "events.read", """{"stream":"$stream","maxBytes":4096,"waitMs":1000}""")
+            pipe.sink.buffer().apply { writeUtf8("id: cursor_1\ndata: {}\n\n"); flush() }
+            assertTrue("read must consume bytes before cancellation", consumed.await(5, TimeUnit.SECONDS))
+            send("cancel-transfer", "cancel", """{"requestId":"transfer"}""")
+            send("cancel-read", "cancel", """{"requestId":"read"}""")
+            until("SSE cancellation did not settle") { response("cancel-read") != null && response("read") != null }
+            assertTrue(response("cancel-read")!!["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
+            assertEquals("CANCELLED", response("read")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertNull("transfer cleanup remains pending", response("cancel-transfer"))
+            releaseRead.countDown()
+            Thread.sleep(30); Handler.drain()
+            assertEquals(1, replies.count { it["id"]!!.jsonPrimitive.content == "read" })
+            transferCleanup.complete(null); Handler.drain()
+        } finally { releaseRead.countDown(); transferCleanup.complete(null); gate.invalidate(); Handler.drain(); sse.close() }
+    }
+    @Test fun failedAsyncControlPostRetiresExactGateAndCancelsSibling() {
+        val view = WebView(); val gate = BotNativeWorkspaceGate()
+        val binding = BotNativeWorkspaceGate.Binding("service", "profile", "https://bot.example", "env", "session", true)
+        val context = gate.open(view, binding); val cleanup = java.util.concurrent.CompletableFuture<Void>()
+        val postFailures = AtomicInteger(); val cancellations = ConcurrentHashMap<String, AtomicInteger>()
+        val replies = CopyOnWriteArrayList<JsonObject>()
+        val retirement = object : BotNativeWorkspaceSessionRetirement {
+            override fun markEnded() {}
+            override fun invalidateBoundContexts() {}
+            override fun onCancellationFailure(failure: Throwable) {}
+            override fun onTerminalScheduleFailure() { postFailures.incrementAndGet() }
+            override fun runIfActive(block: () -> Unit): Boolean { block(); return true }
+        }
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }, retirement) { envelope ->
+            val id = envelope["id"]!!.jsonPrimitive.content
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {}
+                override fun cancel() { cancellations.computeIfAbsent(id) { AtomicInteger() }.incrementAndGet() }
+                override fun cancelAsync(): java.util.concurrent.CompletionStage<Void> {
+                    cancel(); return if (id == "first") cleanup else java.util.concurrent.CompletableFuture.completedFuture(null)
+                }
+            }
+        }
+        val reply = object : JavaScriptReplyProxy() { override fun postMessage(message: String) { replies.add(Json.parseToJsonElement(message).jsonObject) } }
+        fun send(id: String, op: String, args: String = "{}") {
+            cb.onPostMessage(view, WebMessageCompat("""{"v":1,"id":"$id","op":"$op","context":"$context","args":$args}"""), Uri(binding.origin), true, reply)
+        }
+        try {
+            send("first", "upload.write"); send("second", "events.read")
+            send("cancel-first", "cancel", """{"requestId":"first"}""")
+            Handler.rejectNext.set(true); cleanup.complete(null); Handler.drain()
+            assertEquals(1, postFailures.get())
+            assertTrue(replies.none { it["id"]!!.jsonPrimitive.content == "cancel-first" })
+            assertFalse(gate.isTrusted(view, binding.origin, true, binding, context))
+            assertEquals(1, cancellations["second"]!!.get())
+            send("cancel-second", "cancel", """{"requestId":"second"}""")
+            assertTrue(replies.none { it["id"]!!.jsonPrimitive.content == "cancel-second" })
+        } finally { Handler.rejectNext.set(false); gate.invalidate(); Handler.drain() }
+    }
+    @Test fun asynchronousCancellationDoesNotBlockAnotherCancel() {
+        val view = WebView(); val gate = BotNativeWorkspaceGate()
+        val binding = BotNativeWorkspaceGate.Binding("service", "profile", "https://bot.example", "env", "session", true)
+        val context = gate.open(view, binding)
+        val transferCleanup = java.util.concurrent.CompletableFuture<Void>()
+        val cancellations = ConcurrentHashMap<String, AtomicInteger>()
+        val completions = ConcurrentHashMap<String, (String) -> Unit>()
+        val replies = CopyOnWriteArrayList<JsonObject>()
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }) { envelope ->
+            val id = envelope["id"]!!.jsonPrimitive.content
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) { completions[id] = complete }
+                override fun cancel() { cancellations.computeIfAbsent(id) { AtomicInteger() }.incrementAndGet() }
+                override fun cancelAsync(): java.util.concurrent.CompletionStage<Void> {
+                    cancel()
+                    return if (id == "transfer") transferCleanup else java.util.concurrent.CompletableFuture.completedFuture(null)
+                }
+            }
+        }
+        val reply = object : JavaScriptReplyProxy() {
+            override fun postMessage(message: String) { replies.add(Json.parseToJsonElement(message).jsonObject) }
+        }
+        fun send(id: String, op: String, args: String = "{}") {
+            cb.onPostMessage(view, WebMessageCompat("""{"v":1,"id":"$id","op":"$op","context":"$context","args":$args}"""), Uri(binding.origin), true, reply)
+        }
+        fun response(id: String) = replies.single { it["id"]!!.jsonPrimitive.content == id }
+        send("transfer", "upload.write"); send("read", "events.read")
+        send("cancel-transfer", "cancel", """{"requestId":"transfer"}""")
+        send("cancel-read", "cancel", """{"requestId":"read"}""")
+        Handler.drain()
+        assertEquals(1, cancellations["transfer"]!!.get())
+        assertEquals(1, cancellations["read"]!!.get())
+        assertTrue(response("cancel-read")["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
+        assertTrue(replies.none { it["id"]!!.jsonPrimitive.content == "cancel-transfer" })
+        completions["read"]!!("""{"v":1,"id":"read","context":"$context","ok":true,"result":{"sequence":1}}""")
+        Handler.drain()
+        assertEquals("CANCELLED", response("read")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        assertEquals(1, replies.count { it["id"]!!.jsonPrimitive.content == "read" })
+        transferCleanup.complete(null); Handler.drain()
+        assertTrue(response("cancel-transfer")["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
+        gate.invalidate(); Handler.drain()
+    }
     private val view = WebView()
     private val gate = BotNativeWorkspaceGate()
     private val binding = BotNativeWorkspaceGate.Binding("service", "profile", "https://bot.example", "env", "session", true)
