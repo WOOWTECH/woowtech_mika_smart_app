@@ -163,8 +163,15 @@ final class NativeWorkspaceJointVerifierTests: XCTestCase {
         env.binding.environmentID = "cafe\u{301}"
         // Keep the unsigned wrapper consistent with native state so the legacy
         // environment guard cannot mask a joint deployment byte-comparison bug.
+        document = try JointFixture.object(env.profile)
         document["environmentId"] = env.binding.environmentID
         env.profile = try JointFixture.json(document)
+        XCTAssertNoThrow(try NativeWorkspaceSignedProfile.verify(.init(
+            documentBytes: env.profile, pinnedKeys: env.keys,
+            session: .init(kind: env.binding.kind, via: env.binding.via, scopes: env.binding.scopes,
+                           environmentID: env.binding.environmentID, origin: env.binding.origin),
+            origin: env.binding.origin, minimumReleaseCounter: env.floor, nowMilliseconds: env.now,
+            mode: env.mode, assets: env.sources, bootstrapBytes: env.bootstrap)))
         rejected(env, noAssetReads: true)
     }
 
