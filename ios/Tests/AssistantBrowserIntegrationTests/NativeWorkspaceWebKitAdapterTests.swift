@@ -13,6 +13,189 @@ import XCTest
     private typealias Adapter = NativeWorkspaceWebKitAdapter
     private enum FixtureError: Error { case deadline, missingNavigation }
 
+    func testDocumentStartHelloWaitsForExactCommitWhileStillLoading() async throws {
+        let host = try Host(preload: true); defer { host.close() }
+        try host.startPreload()
+        try await host.waitForQueuedDocumentStartHello()
+        XCTAssertEqual(host.gate.helloCalls, 0)
+        XCTAssertEqual(host.gate.operationCalls, 0)
+        try await assertJavaScript(host, "window.fixtureStartState", equals: "loading")
+        try await assertJavaScript(host, "String(window.fixtureStartBeforeBody)", equals: "true")
+        try await assertJavaScript(host, "String(window.fixtureBootstrapSawTransport)", equals: "true")
+        try await assertJavaScript(host, "String(window.fixtureReplies.length)", equals: "0")
+        try await assertJavaScript(host, "String(window.fixtureAppStarted)", equals: "false")
+        try host.releaseCommit()
+        try await assertReply(host, key: "kind", equals: "ok")
+        XCTAssertEqual(host.gate.helloCalls, 1)
+        XCTAssertEqual(host.helloWasLoading, true)
+        XCTAssertEqual(host.helloBeforeDidFinish, true)
+        XCTAssertTrue(host.webView.isLoading)
+        XCTAssertFalse(host.loadFinished)
+        try await assertJavaScript(host, "String(window.fixtureAppStarted)", equals: "true")
+        let reply = try await host.result()
+        let value = try XCTUnwrap(reply["value"] as? [String: Any])
+        XCTAssertEqual(value["operations"] as? [String], [])
+        XCTAssertEqual(value["capabilities"] as? [String], [])
+        XCTAssertEqual(host.adapter?.pendingCount, 0)
+        host.resource.release()
+        try await host.wait { host.loadFinished && !host.webView.isLoading }
+    }
+
+    func testPrecommitSecondHelloAndIframeCannotDispatch() async throws {
+        let host = try Host(preload: true); defer { host.close() }
+        try host.startPreload()
+        try await host.waitForQueuedDocumentStartHello()
+        let name = try XCTUnwrap(host.adapter).handlerName
+        try await host.post(["isMainFrame": true], name: name, inSubframe: true)
+        try await assertReply(host, key: "error", equals: NativeWorkspaceError.untrustedFrame.rawValue)
+        try await host.post(hello(), name: name)
+        try await assertReply(host, key: "error", equals: NativeWorkspaceError.busy.rawValue)
+        try await host.post(request(context: UUID().uuidString), name: name)
+        try await assertReply(host, key: "error", equals: NativeWorkspaceError.busy.rawValue)
+        XCTAssertEqual(host.adapter?.pendingCount, 1)
+        XCTAssertEqual(host.gate.helloCalls, 0)
+        XCTAssertEqual(host.gate.operationCalls, 0)
+        try host.releaseCommit()
+        try await host.wait { host.gate.helloCalls == 1 }
+        // The denied request's reply remains first; the original documentStart
+        // hello adds exactly one success to this same document's reply array.
+        try await host.waitForJavaScript("window.fixtureReplies.length === 2")
+        try await assertJavaScript(host, "window.fixtureReplies[1].kind", equals: "ok")
+        XCTAssertEqual(host.gate.operationCalls, 0)
+    }
+
+    func testPrecommitNonHelloDoesNotOccupyTheHandshakeSlot() async throws {
+        let host = try Host(preload: true); defer { host.close() }
+        try host.startPreload(initialEnvelope: request(context: UUID().uuidString))
+        try await host.waitForHeldCommit()
+        try await assertReply(host, key: "error", equals: NativeWorkspaceError.staleContext.rawValue)
+        XCTAssertEqual(host.adapter?.pendingCount, 0)
+        XCTAssertEqual(host.gate.helloCalls, 0)
+        XCTAssertEqual(host.gate.operationCalls, 0)
+        try await host.post(hello(), name: try XCTUnwrap(host.adapter).handlerName)
+        try await host.wait { host.adapter?.pendingCount == 1 }
+        try host.releaseCommit()
+        try await assertReply(host, key: "kind", equals: "ok")
+        XCTAssertEqual(host.gate.helloCalls, 1)
+        XCTAssertEqual(host.gate.operationCalls, 0)
+    }
+
+    func testPrecommitNativeSelectionChangesRejectQueuedHello() async throws {
+        for change in 0..<5 {
+            let host = try Host(preload: true); defer { host.close() }
+            try host.startPreload()
+            try await host.waitForQueuedDocumentStartHello()
+            switch change {
+            case 0: host.selected = nil
+            case 1: host.selected?.profileID = UUID()
+            case 2: host.selected?.enabled = false
+            case 3: host.selected?.nativeVerified = false
+            default:
+                var other = try BotServiceRecord(name: "Other synthetic service", address: host.url.absoluteString)
+                other.nativePairing = true; other.nativeVerified = true; host.selected = other
+            }
+            try host.releaseCommit()
+            try await assertReply(host, key: "error", equals: NativeWorkspaceError.sessionEnded.rawValue)
+            XCTAssertEqual(host.gate.helloCalls, 0)
+            XCTAssertEqual(host.gate.operationCalls, 0)
+            XCTAssertEqual(host.gate.cancellations, 0, "The receiver was never dispatched")
+            XCTAssertEqual(host.adapter?.pendingCount, 0)
+            XCTAssertFalse(try XCTUnwrap(host.adapter).isRegistered)
+        }
+    }
+
+    func testPrecommitWrongNavigationAndReplacementEndQueuedReplyOnce() async throws {
+        for wrongNavigation in [true, false] {
+            let host = try Host(preload: true); defer { host.close() }
+            try host.startPreload()
+            try await host.waitForQueuedDocumentStartHello()
+            let old = try XCTUnwrap(host.adapter)
+            // Replacement retires the old view BEFORE constructing/loading the
+            // new one. The other branch deliberately supplies a foreign hook.
+            if !wrongNavigation { old.willStartNavigation(in: host.webView) }
+            let replacement = try Host(preload: true); defer { replacement.close() }
+            let otherNavigation = try replacement.startPreload()
+            XCTAssertFalse(host.webView === replacement.webView)
+            // A foreign WebView hook is ignored, even with its real WKNavigation.
+            old.didCommit(in: replacement.webView, navigation: otherNavigation)
+            XCTAssertEqual(old.pendingCount, wrongNavigation ? 1 : 0)
+            if wrongNavigation {
+                // Deliberately misforward a real navigation from another view.
+                old.didCommit(in: host.webView, navigation: otherNavigation)
+            }
+            try await assertReply(host, key: "error", equals: NativeWorkspaceError.staleContext.rawValue)
+            try host.releaseCommit() // late native commit cannot resurrect the old instance
+            old.close()
+            XCTAssertEqual(old.generation, 1)
+            XCTAssertFalse(old.isRegistered)
+            XCTAssertEqual(old.pendingCount, 0)
+            XCTAssertEqual(host.gate.helloCalls, 0)
+            try await assertJavaScript(host, "String(window.fixtureReplies.length)", equals: "1")
+            try await replacement.waitForQueuedDocumentStartHello()
+            try replacement.releaseCommit()
+            try await assertReply(replacement, key: "kind", equals: "ok")
+        }
+    }
+
+    func testPrecommitWaitCountsTowardHelloReceiverDeadline() async throws {
+        let host = try Host(preload: true); defer { host.close() }
+        host.gate.deferHello = true
+        try host.startPreload()
+        try await host.waitForQueuedDocumentStartHello()
+        let queuedAt = ProcessInfo.processInfo.systemUptime
+        // Real time in the precommit queue must consume the SAME 30-second
+        // deadline. A reset on commit would need another 30 seconds and fail.
+        try await Task.sleep(nanoseconds: 10_000_000_000)
+        XCTAssertEqual(host.gate.helloCalls, 0)
+        let cancelled = expectation(description: "One total hello deadline")
+        host.gate.onCancel = { cancelled.fulfill() }
+        try host.releaseCommit()
+        XCTAssertEqual(host.gate.helloCalls, 1)
+        guard await XCTWaiter.fulfillment(of: [cancelled], timeout: 25) == .completed else {
+            XCTFail("Commit restarted the deadline or failed to cancel the receiver")
+            throw FixtureError.deadline
+        }
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - queuedAt, 36)
+        try await assertReply(host, key: "error", equals: NativeWorkspaceError.networkFailure.rawValue)
+        XCTAssertFalse(try XCTUnwrap(host.adapter).isRegistered)
+        XCTAssertEqual(host.adapter?.pendingCount, 0)
+        XCTAssertEqual(host.gate.cancellations, 1)
+        host.gate.completions[0](.success(["fixture": "late hello"]))
+        try host.releaseCommit()
+        try await assertJavaScript(host, "String(window.fixtureReplies.length)", equals: "1")
+    }
+
+    func testPreloadRequiresNativeProfileAndRefusesASecondDocumentInSameView() async throws {
+        XCTAssertNil(try Adapter.prepare(configuration: WKWebViewConfiguration(), verifiedServerProfile: nil,
+            selectedService: { nil }))
+        let host = try Host(preload: true); defer { host.close() }
+        try host.startPreload()
+        try await host.waitForQueuedDocumentStartHello()
+        let adapter = try XCTUnwrap(host.adapter)
+        var loadedAgain = false
+        XCTAssertThrowsError(try adapter.beginInitialNavigation(to: host.url) {
+            loadedAgain = true; return host.webView.reload()
+        }) { XCTAssertEqual($0 as? NativeWorkspaceError, .staleContext) }
+        XCTAssertFalse(loadedAgain)
+        try await assertReply(host, key: "error", equals: NativeWorkspaceError.staleContext.rawValue)
+        XCTAssertFalse(adapter.isRegistered)
+        XCTAssertEqual(adapter.pendingCount, 0)
+        XCTAssertEqual(host.gate.helloCalls, 0)
+    }
+
+    func testForwardedPreloadRedirectEndsQueuedHelloWithoutDispatch() async throws {
+        let host = try Host(preload: true); defer { host.close() }
+        try host.startPreload()
+        try await host.waitForQueuedDocumentStartHello()
+        // Synthetic delegate notification, not a live HTTP redirect experiment.
+        host.adapter?.didReceiveServerRedirect(in: host.webView)
+        try await assertReply(host, key: "error", equals: NativeWorkspaceError.redirectRefused.rawValue)
+        try host.releaseCommit()
+        XCTAssertEqual(host.gate.helloCalls, 0)
+        XCTAssertFalse(try XCTUnwrap(host.adapter).isRegistered)
+        try await assertJavaScript(host, "String(window.fixtureReplies.length)", equals: "1")
+    }
+
     func testNoHandlerWithoutIndependentNativeServerProfile() async throws {
         let host = try Host(); defer { host.close() }
         try await host.load()
@@ -356,11 +539,13 @@ import XCTest
         var deferOperations = true
         var deferHello = false
         var helloFailure: NativeWorkspaceError?
+        var onHello: (() -> Void)?
         var completions: [Adapter.Completion] = []
         var onCancel: (() -> Void)?
         func receive(_ message: Adapter.Message, reply: @escaping Adapter.Completion) -> Adapter.Cancellation? {
             if let hello = message.hello {
                 helloCalls += 1
+                onHello?()
                 if let helloFailure {
                     completions.append(reply)
                     reply(.failure(helloFailure))
@@ -384,13 +569,52 @@ import XCTest
         }
     }
 
+    @MainActor private final class Selection {
+        var value: BotServiceRecord?
+        init(_ value: BotServiceRecord) { self.value = value }
+    }
+
+    /// Only a fixed local subresource is held; HTTPS is not intercepted and no
+    /// TLS exception is installed. A stopped WK task never receives a callback.
+    @MainActor private final class HeldScript: NSObject, WKURLSchemeHandler {
+        private var tasks: [ObjectIdentifier: WKURLSchemeTask] = [:]
+        var hasPending: Bool { !tasks.isEmpty }
+        func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+            guard urlSchemeTask.request.url?.absoluteString == "woow-fixture-stall://hold/script.js", tasks.isEmpty else {
+                urlSchemeTask.didFailWithError(URLError(.unsupportedURL)); return
+            }
+            tasks[ObjectIdentifier(urlSchemeTask)] = urlSchemeTask
+        }
+        func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+            tasks.removeValue(forKey: ObjectIdentifier(urlSchemeTask))
+        }
+        func release() {
+            for (id, task) in Array(tasks) {
+                guard let url = task.request.url, let response = HTTPURLResponse(url: url, statusCode: 200,
+                    httpVersion: nil, headerFields: ["Content-Type": "application/javascript; charset=utf-8",
+                        "Access-Control-Allow-Origin": "https://workspace.example.invalid"]) else { continue }
+                task.didReceive(response)
+                guard tasks[id] != nil else { continue }
+                task.didReceive(Data("/* local fixture released */".utf8))
+                guard tasks.removeValue(forKey: id) != nil else { continue }
+                task.didFinish()
+            }
+        }
+    }
+
     @MainActor private final class Host: NSObject, WKNavigationDelegate {
         let url = URL(string: "https://workspace.example.invalid/page")!
         let webView: WKWebView
         let window: UIWindow
         let previousKeyWindow: UIWindow?
-        let gate = Gate()
-        var selected: BotServiceRecord?
+        let gate: Gate
+        let resource: HeldScript
+        private let selection: Selection
+        private let preloadMode: Bool
+        var selected: BotServiceRecord? {
+            get { selection.value }
+            set { selection.value = newValue }
+        }
         var adapter: Adapter?
         var forwardLifecycle = true
         var endedBeforeAllow = false
@@ -398,18 +622,36 @@ import XCTest
         private(set) var heldNavigationPolicy: ((WKNavigationActionPolicy) -> Void)?
         private(set) var heldNavigationURL: URL?
         private(set) var heldSourceHost: String?
-        private var loadFinished = false
+        private(set) var loadFinished = false
+        private(set) var helloWasLoading: Bool?
+        private(set) var helloBeforeDidFinish: Bool?
+        private var holdCommit = false
+        private var committedNavigation: WKNavigation?
         private var loadError: Error?
         private var localLoadPending = false
         private var expectedLoad: WKNavigation?
 
-        init(controller: WKUserContentController? = nil) throws {
+        init(controller: WKUserContentController? = nil, preload: Bool = false) throws {
             var record = try BotServiceRecord(name: "Synthetic callback service", address: "https://workspace.example.invalid")
-            record.nativePairing = true; record.nativeVerified = true; selected = record
+            record.nativePairing = true; record.nativeVerified = true
+            let selection = Selection(record), gate = Gate(), resource = HeldScript()
+            self.selection = selection; self.gate = gate; self.resource = resource; preloadMode = preload
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
             if let controller { configuration.userContentController = controller }
-            webView = WKWebView(frame: .zero, configuration: configuration)
+            if preload {
+                configuration.setURLSchemeHandler(resource, forURLScheme: "woow-fixture-stall")
+                let candidate = try Adapter.prepare(configuration: configuration,
+                    verifiedServerProfile: .init(serviceID: record.id, profileID: record.profileID,
+                        origin: record.policy, identifier: NativeWorkspaceProtocolProfile.core),
+                    selectedService: { [weak selection] in selection?.value },
+                    receiver: { [weak gate] message, reply in
+                        guard let gate else { reply(.failure(.sessionEnded)); return nil }
+                        return gate.receive(message, reply: reply)
+                    })
+                let prepared = try XCTUnwrap(candidate)
+                webView = prepared.webView; adapter = prepared.adapter
+            } else { webView = WKWebView(frame: .zero, configuration: configuration) }
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
             window = UIWindow(windowScene: scene)
@@ -420,6 +662,70 @@ import XCTest
             viewController.view.addSubview(webView)
             webView.navigationDelegate = self
             window.makeKeyAndVisible()
+            gate.onHello = { [weak self] in
+                guard let self else { return }
+                self.helloWasLoading = self.webView.isLoading
+                self.helloBeforeDidFinish = !self.loadFinished
+            }
+        }
+
+        @discardableResult
+        func startPreload(initialEnvelope: [String: Any]? = nil) throws -> WKNavigation {
+            let adapter = try XCTUnwrap(adapter)
+            XCTAssertTrue(preloadMode)
+            holdCommit = true; loadFinished = false; loadError = nil; localLoadPending = true
+            let envelope: [String: Any] = initialEnvelope ?? ["v": 1, "id": "hello", "op": "hello", "args": [
+                "rendererProtocol": 1, "routePolicy": NativeWorkspaceProtocolProfile.core]]
+            let json = String(decoding: try JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys]), as: UTF8.self)
+            let source = """
+            window.fixtureReplies=[]; window.fixtureAppStarted=false;
+            window.fixtureStartState=document.readyState;
+            window.fixtureStartBeforeBody=document.body===null;
+            window.fixtureHandshake=window.webkit.messageHandlers['\(adapter.handlerName)'].postMessage(\(json));
+            window.fixtureHandshake.then(value=>window.fixtureReplies.push({kind:'ok',value}),
+                error=>window.fixtureReplies.push({kind:'error',error:String(error.message)}));
+            """
+            webView.configuration.userContentController.addUserScript(WKUserScript(source: source,
+                injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+            // The inline bootstrap runs after documentStart, sees the pending
+            // transport, and awaits it before marking the synthetic app started.
+            // No HA asset or deployed server is part of this lifecycle fixture.
+            let html = """
+            <!doctype html><html><head><meta http-equiv="Content-Security-Policy"
+            content="default-src 'none'; script-src 'unsafe-inline' woow-fixture-stall:; frame-src 'self' about:">
+            <script>window.fixtureBootstrapSawTransport=!!window.fixtureHandshake;
+            window.fixtureHandshake.then(()=>window.fixtureAppStarted=true,()=>{});</script></head>
+            <body><iframe id="child" srcdoc="<!doctype html><p>Local child</p>"></iframe>
+            <script src="woow-fixture-stall://hold/script.js"></script>Local preload fixture</body></html>
+            """
+            let navigation = try adapter.beginInitialNavigation(to: url) { webView.loadHTMLString(html, baseURL: url) }
+            expectedLoad = navigation
+            return navigation
+        }
+
+        func waitForQueuedDocumentStartHello() async throws {
+            try await waitForHeldCommit()
+            try await wait { self.adapter?.pendingCount == 1 }
+        }
+
+        func waitForHeldCommit() async throws {
+            try await wait { self.committedNavigation != nil && self.resource.hasPending }
+            XCTAssertTrue(webView.isLoading, "The real subresource must hold loading; no timing-only positive")
+            XCTAssertFalse(loadFinished)
+        }
+
+        func releaseCommit() throws {
+            let navigation = try XCTUnwrap(committedNavigation)
+            holdCommit = false
+            adapter?.didCommit(in: webView, navigation: navigation)
+        }
+
+        func waitForJavaScript(_ condition: String) async throws {
+            let deadline = ProcessInfo.processInfo.systemUptime + 15
+            while try await js("String(\(condition))") != "true" {
+                guard ProcessInfo.processInfo.systemUptime < deadline else { throw FixtureError.deadline }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
         }
 
         func install() throws {
@@ -541,15 +847,25 @@ import XCTest
             decisionHandler(action.request.url?.scheme == "about" ? .allow : .cancel)
         }
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            if forwardLifecycle { adapter?.didStartProvisionalNavigation(in: webView) }
+            if forwardLifecycle {
+                if preloadMode { adapter?.didStartProvisionalNavigation(in: webView, navigation: navigation) }
+                else { adapter?.didStartProvisionalNavigation(in: webView) }
+            }
+        }
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            guard preloadMode, let expectedLoad, navigation === expectedLoad else { return }
+            committedNavigation = navigation
+            if !holdCommit { adapter?.didCommit(in: webView, navigation: navigation) }
         }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             if let expectedLoad, navigation === expectedLoad { loadFinished = true }
         }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            if preloadMode { adapter?.didFailNavigation(in: webView, navigation: navigation) }
             if let expectedLoad, navigation === expectedLoad { loadError = error }
         }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if preloadMode { adapter?.didFailNavigation(in: webView, navigation: navigation) }
             if let expectedLoad, navigation === expectedLoad { loadError = error }
         }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { adapter?.webContentProcessDidTerminate(in: webView) }
