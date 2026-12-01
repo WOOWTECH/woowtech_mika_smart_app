@@ -131,6 +131,86 @@ class IntegratedIngressJsonHarnessTest {
         fail(message)
     }
 
+    @Test fun sessionRetirementJoinsPreviousDocumentsWithoutFreezingTheWrongView() {
+        for (failA in listOf(false, true)) {
+            val session = verified(); val gate = session.gateCandidate()
+            val pendingA = CompletableFuture<Void>(); val pendingB = CompletableFuture<Void>()
+            val frozen = CopyOnWriteArrayList<Long>()
+            val ingresses = mutableListOf<BotNativeWorkspaceIngressCandidate>()
+            val views = mutableListOf<WebView>()
+            fun attach(generation: Long, cleanup: CompletableFuture<Void>): String {
+                val view = WebView().also { views.add(it) }
+                val context = gate.open(view, binding)
+                val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, generation)
+                val lifecycle = session.lifecycleCandidate(identity) { time.nowNanos() }
+                val source = BotNativeWorkspaceIngressCandidate.Source(view, binding.origin, true, generation)
+                val host = object : BotNativeWorkspaceIngressCandidate.Host {
+                    override fun admitIfAuthorized(source: BotNativeWorkspaceIngressCandidate.Source, action: () -> Unit) = false
+                    override fun retireAndCancelIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) =
+                        gate.invalidateIfCurrent(view, binding, context).thenApply { true }
+                    override fun postToDocumentThread(action: () -> Unit) { action() }
+                    override fun freezeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) { frozen.add(source.generation) }
+                    override fun startCandidate(source: BotNativeWorkspaceIngressCandidate.Source, envelope: JsonObject) {}
+                    override fun onFreezeScheduleFailure(source: BotNativeWorkspaceIngressCandidate.Source) { fail("freeze scheduling failed") }
+                    override fun onCancellationFailure(source: BotNativeWorkspaceIngressCandidate.Source, failure: Throwable) {}
+                }
+                val ingress = BotNativeWorkspaceIngressCandidate(source, host, decode, time, time, sharedLifecycle = lifecycle)
+                ingresses.add(ingress)
+                assertTrue(session.attachIngress(gate, view, context, generation, lifecycle, ingress) { cleanup })
+                return context
+            }
+            val a = attach(1, pendingA)
+            val b = attach(2, pendingB)
+            val c = attach(3, CompletableFuture.completedFuture(null))
+            try {
+                val retirement = session.invalidateBoundContextsAsync().toCompletableFuture()
+                assertFalse("session must wait for both old documents", retirement.isDone)
+                assertFalse(gate.invalidateIfCurrent(views[0], binding, a).toCompletableFuture().isDone)
+                assertFalse(gate.invalidateIfCurrent(views[1], binding, b).toCompletableFuture().isDone)
+                assertTrue(gate.invalidateIfCurrent(views[2], binding, c).toCompletableFuture().isDone)
+                if (failA) pendingA.completeExceptionally(IOException("synthetic old cleanup failure")) else pendingA.complete(null)
+                assertFalse("B must still finish before session retirement", retirement.isDone)
+                assertTrue("current view must not freeze before cleanup", frozen.isEmpty())
+                pendingB.complete(null)
+                if (failA) {
+                    try { retirement.get(5, TimeUnit.SECONDS); fail("old failure was hidden") }
+                    catch (expected: java.util.concurrent.ExecutionException) { assertNotNull(expected.cause) }
+                    assertTrue(session.hadCancellationFailure())
+                } else retirement.get(5, TimeUnit.SECONDS)
+                assertEquals(listOf(3L), frozen.toList())
+                assertSame(retirement, session.invalidateBoundContextsAsync().toCompletableFuture())
+            } finally {
+                pendingA.complete(null); pendingB.complete(null)
+                ingresses.forEach { it.invalidate() }
+            }
+        }
+    }
+
+    @Test fun sessionRetirementKeepsOldFailureWhenLatestWeakViewIsGone() {
+        val session = verified(); val gate = BotNativeWorkspaceGate()
+        val oldView = WebView(); val lostView = WebView(); val replacement = WebView()
+        val pending = CompletableFuture<Void>()
+        val a = gate.open(oldView, binding)
+        assertTrue(gate.attachAsyncResource(oldView, binding, a, { true }) { pending })
+        val b = gate.open(lostView, binding)
+        assertTrue(session.attach(gate, lostView, b))
+        val c = gate.open(replacement, binding)
+        // Deterministically model the weak view disappearing after its document was replaced.
+        val contextsField = session.javaClass.getDeclaredField("contexts").apply { isAccessible = true }
+        val contexts = contextsField.get(session) as Map<*, *>
+        val bound = checkNotNull(contexts[gate])
+        val viewField = bound.javaClass.getDeclaredField("view").apply { isAccessible = true }
+        (viewField.get(bound) as java.lang.ref.WeakReference<*>).clear()
+        val retirement = session.invalidateBoundContextsAsync().toCompletableFuture()
+        assertFalse("lost weak view must not hide old cleanup", retirement.isDone)
+        assertTrue("stale document must not retire its replacement", gate.isTrusted(replacement, binding.origin, true, binding, c))
+        pending.completeExceptionally(IllegalStateException("synthetic old cleanup failure"))
+        try { retirement.get(5, TimeUnit.SECONDS); fail("old failure was hidden") }
+        catch (expected: java.util.concurrent.ExecutionException) { assertNotNull(expected.cause) }
+        assertTrue(session.hadCancellationFailure())
+        assertTrue(gate.isTrusted(replacement, binding.origin, true, binding, c))
+    }
+
     @Test fun failedSecondSseAttachmentKeepsOriginalIngressInSession() {
         val d = Document(verified(), OkHttpClient(), enableSse = true)
         val rogueFrozen = AtomicInteger(); val start = CountDownLatch(1); val done = CountDownLatch(1)

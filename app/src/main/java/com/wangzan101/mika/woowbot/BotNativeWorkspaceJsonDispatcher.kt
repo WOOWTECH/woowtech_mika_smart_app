@@ -124,7 +124,8 @@ internal class BotNativeWorkspaceVerifiedSession(
             attachments = pendingSseAttachments.toList() + listOfNotNull(sseAttachmentFailure?.let { error ->
                 CompletableFuture<Void>().also { it.completeExceptionally(error) }
             })
-            contexts.mapNotNull { (gate, value) -> value.view.get()?.let { Triple(gate, it, value) } }
+            // A lost weak view must not discard this gate's pending or failed history.
+            contexts.map { (gate, value) -> Triple(gate, value.view.get(), value) }
                 .also { items ->
                     items.filter { it.first === initiatingGate }.forEach { (gate, _, value) ->
                         value.ingress?.let { terminalIngress[gate] = it }
@@ -133,9 +134,12 @@ internal class BotNativeWorkspaceVerifiedSession(
                 }
         }
         val futures = bound.map { (gate, view, value) ->
-            gate.invalidateIfCurrent(view, binding, value.context).whenComplete { _, failure ->
+            val exact = view?.let { gate.invalidateIfCurrent(it, binding, value.context).toCompletableFuture() }
+                ?: CompletableFuture.completedFuture(null)
+            val previous = gate.retirementsForBinding(binding).toCompletableFuture()
+            CompletableFuture.allOf(exact, previous).whenComplete { _, failure ->
                 if (failure != null) onCancellationFailure(failure)
-                if (gate !== initiatingGate) value.ingress?.get()?.sessionEnded()
+                if (view != null && gate !== initiatingGate) value.ingress?.get()?.sessionEnded()
             }.toCompletableFuture()
         }
         val transferCleanup = try { transfer?.retire()?.toCompletableFuture() }
