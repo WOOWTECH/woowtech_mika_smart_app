@@ -1,6 +1,7 @@
 package com.wangzan101.mika.woowbot
 
 import android.content.Context
+import android.util.AtomicFile
 import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.nio.file.Files
@@ -53,7 +54,9 @@ class BackupSupportRegressionTest {
         val store = BotNativeStore(Context(dir))
         val saved = store.add("https://fixture.example", BotPairingSession("synthetic", "{}"))
         val base = dir.resolve(name); val before = base.readBytes()
+        val priorAtomicReads = AtomicFile.openReadCalls
         assertEquals(listOf(saved), entry(store))
+        assertEquals("pairing entry must not invoke destructive AtomicFile.openRead", priorAtomicReads, AtomicFile.openReadCalls)
         assertArrayEquals(before, base.readBytes())
     }
 
