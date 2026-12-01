@@ -58,7 +58,9 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
         fun cancel() = call.cancel()
         fun execute(): Response = try {
             call.execute().use { response ->
-                if (response.code in 300..399) throw Failure("REDIRECT_REFUSED")
+                val conditionalNotModified = response.code == 304 && call.request().method == "GET" &&
+                    call.request().header("If-None-Match") != null
+                if (response.code in 300..399 && !conditionalNotModified) throw Failure("REDIRECT_REFUSED")
                 // OkHttp has already parsed these headers. This is not a parser-before-allocation hard limit.
                 var networkBytes = 0
                 val exposed = linkedMapOf<String, String>()
@@ -77,6 +79,9 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
                         exposed[name] = value
                     }
                 }
+                // HTTP explicitly forbids bodies for these statuses; 304 is accepted only for conditional GET.
+                if (response.code == 204 || response.code == 205 || conditionalNotModified)
+                    return Response(response.code, exposed, byteArrayOf())
                 if (response.body == null || !JSON_TYPE.matches(exposed["content-type"].orEmpty()))
                     throw Failure("UNSUPPORTED_MEDIA_TYPE")
                 val source = response.body!!.source()

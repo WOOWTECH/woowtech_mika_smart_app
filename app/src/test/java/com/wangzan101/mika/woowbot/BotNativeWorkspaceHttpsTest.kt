@@ -46,6 +46,9 @@ class BotNativeWorkspaceHttpsTest {
                 server.enqueue(MockResponse().setResponseCode(201).addHeader("Content-Type", "application/json").setBody("{\"id\":\"file\"}"))
                 server.enqueue(MockResponse().setResponseCode(200).addHeader("Content-Type", "text/event-stream")
                     .setBody("id: next:2\ndata: 測試\n\n"))
+                server.enqueue(MockResponse().setResponseCode(200).addHeader("Content-Type", "text/csv; charset=utf-8")
+                    .addHeader("Content-Disposition", "attachment; filename=fixture.csv").setBody("a,b\n1,2\n"))
+                server.enqueue(MockResponse().setResponseCode(304).addHeader("ETag", "\"revision\""))
                 val origin = server.url("/").newBuilder().host("bot.example").build().toString().removeSuffix("/")
                 val loopbackDns = object : Dns {
                     override fun lookup(hostname: String): List<InetAddress> = listOf(InetAddress.getByName("127.0.0.1"))
@@ -96,6 +99,30 @@ class BotNativeWorkspaceHttpsTest {
                         }
                         assertArrayEquals("id: next:2\ndata: 測試\n\n".toByteArray(), result.readByteArray())
                     }
+                    BotNativeWorkspaceDownloads(origin, "fake-local-token", dir.toFile(), trustedClient).use { downloads ->
+                        val opened = downloads.open(policy, "thread", "message", "fixture.csv", false)
+                        val request = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                        assertEquals("POST", request.method)
+                        assertEquals("/api/threads/thread/messages/message/file", request.path)
+                        assertEquals("Bearer fake-local-token", request.getHeader("Authorization"))
+                        assertNull(request.getHeader("Cookie"))
+                        assertEquals("{\"path\":\"fixture.csv\"}", request.body.readUtf8())
+                        assertEquals("fixture.csv", opened.filename)
+                        val result = okio.Buffer()
+                        var sequence = 0L
+                        while (true) {
+                            val part = downloads.read(opened.transfer, 3)
+                            assertEquals(sequence++, part.sequence); result.write(part.bytes)
+                            if (part.eof) break
+                        }
+                        assertEquals("a,b\n1,2\n", result.readUtf8())
+                        assertTrue(downloads.cancel(opened.transfer))
+                    }
+                    val unchanged = http.prepare(policy, "GET", "/api/bots", mapOf("if-none-match" to "\"revision\""), null).execute()
+                    assertEquals(304, unchanged.status); assertEquals(0, unchanged.body.size)
+                    assertEquals("\"revision\"", unchanged.headers["etag"])
+                    val conditional = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                    assertEquals("\"revision\"", conditional.getHeader("If-None-Match"))
                     try {
                         BotNativeWorkspaceHttp(origin, "fake-local-token", untrustedClient)
                             .prepare(policy, "GET", "/api/bots", emptyMap(), null).execute()
