@@ -27,6 +27,8 @@ internal class BotNativeWorkspaceSseDispatcherCandidate(
     client: OkHttpClient,
     private val beforeDeferredStartForTest: () -> Unit = {},
     private val afterDeferredStartForTest: () -> Unit = {},
+    private val beforeReadDeliveryForTest: () -> Unit = {},
+    private val afterReadDeliveryForTest: () -> Unit = {},
 ) : Closeable {
     private val deferred = BotNativeWorkspaceDeferredSseOpenCandidate(verified, gate, lifecycle, identity, context, generation, selected, client)
     private val readOwner = AtomicReference<Operation?>()
@@ -93,11 +95,14 @@ internal class BotNativeWorkspaceSseDispatcherCandidate(
                                 if (!authorized) return@execute
                                 if (!acquired) { complete(error(id, "BUSY")); return@execute }
                                 val read = deferred.events.read(value, max, wait, cancellation)
-                                complete(success(id, buildJsonObject {
-                                    put("stream", read.stream); put("sequence", read.sequence)
-                                    put("bytesBase64", Base64.getEncoder().encodeToString(read.bytes))
-                                    put("eof", read.eof); put("timedOut", read.timedOut)
-                                }))
+                                beforeReadDeliveryForTest()
+                                try {
+                                    complete(success(id, buildJsonObject {
+                                        put("stream", read.stream); put("sequence", read.sequence)
+                                        put("bytesBase64", Base64.getEncoder().encodeToString(read.bytes))
+                                        put("eof", read.eof); put("timedOut", read.timedOut)
+                                    }))
+                                } finally { afterReadDeliveryForTest() }
                             }
                             "events.close" -> complete(success(id, buildJsonObject { put("closed", deferred.events.close(value)) }))
                         }
