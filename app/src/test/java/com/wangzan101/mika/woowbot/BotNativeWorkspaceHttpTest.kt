@@ -101,4 +101,23 @@ class BotNativeWorkspaceHttpTest {
         })
         assertEquals("TOO_LARGE", failure { largeHeaders.prepare(policy, "GET", "/api/bots", emptyMap(), null).execute() })
     }
+    @Test fun notModifiedRequiresConditionalGetAndReturnsNoBody() {
+        val http = BotNativeWorkspaceHttp("https://bot.example", token, client { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(304).message("not modified")
+                .header("ETag", "\"fixture\"").body(ByteArray(0).toResponseBody()).build()
+        })
+        val result = http.prepare(policy, "GET", "/api/bots", mapOf("if-none-match" to "\"fixture\""), null).execute()
+        assertEquals(304, result.status); assertEquals("\"fixture\"", result.headers["etag"]); assertEquals(0, result.body.size)
+        assertEquals("REDIRECT_REFUSED", failure { http.prepare(policy, "GET", "/api/bots", emptyMap(), null).execute() })
+        assertEquals("REDIRECT_REFUSED", failure { http.prepare(policy, "POST", "/api/bots/b/read", mapOf("content-type" to "application/json", "if-none-match" to "\"fixture\""), "{}".toByteArray()).execute() })
+    }
+    @Test fun emptyNoContentStatusesNeedNoMime() {
+        var status = 204
+        val http = BotNativeWorkspaceHttp("https://bot.example", token, client { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(status).message("empty").body(ByteArray(0).toResponseBody()).build()
+        })
+        assertEquals(0, http.prepare(policy, "GET", "/api/bots", emptyMap(), null).execute().body.size)
+        status = 205
+        assertEquals(0, http.prepare(policy, "GET", "/api/bots", emptyMap(), null).execute().body.size)
+    }
 }
