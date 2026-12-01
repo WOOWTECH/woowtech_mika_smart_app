@@ -6,7 +6,8 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.AtomicFile
-import com.wangzan101.mika.settings.KeystoreKeyCipher
+import com.wangzan101.mika.settings.ensureKeystoreKey
+import com.wangzan101.mika.settings.existingKeystoreKeyCipher
 import java.io.File
 import java.io.IOException
 import java.io.FileOutputStream
@@ -79,7 +80,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
                               private val nowMillis: () -> Long = SystemClock::elapsedRealtime) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "woowbot-native-connections.enc"))
     private val lockFile = File(context.noBackupFilesDir, "woowbot-native-connections.lock")
-    private val cipher = KeystoreKeyCipher("mika-woowbot-native-pairings-v1")
+    private val cipher = existingKeystoreKeyCipher(KEY_ALIAS)
     private val json = Json { ignoreUnknownKeys = true }
 
     // Never remove or replace the lock file: cooperating processes must lock the same inode.
@@ -113,6 +114,19 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
                 }
             }
         } finally { publicationLock.unlock() }
+    }
+
+    // Call only under the store lock. Existing files or reservations may be the only
+    // evidence of ciphertext that the missing key once protected; never replace it.
+    private fun prepareKey() {
+        val children = file.baseFile.parentFile!!.listFiles() ?: throw IOException("native key evidence listing failed")
+        val evidence = children.any {
+            it.name == file.baseFile.name || it.name.startsWith(file.baseFile.name + ".") ||
+                it.name.startsWith(ARCHIVE_PREFIX) || it.name.startsWith(RESERVATION_PREFIX)
+        }
+        ensureKeystoreKey(KEY_ALIAS, createIfMissing = !evidence)
+        // A one-shot exchange must not start if either operation is unavailable.
+        check(cipher.decrypt(cipher.encrypt(ByteArray(0))).isEmpty())
     }
 
     private fun read(): List<BotNativeConnection> {
@@ -322,17 +336,16 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
     }
 
     fun add(origin: String, session: BotPairingSession, verified: Boolean = true): BotNativeConnection = transaction {
-        addLocked(read(), origin, session, verified, reservations = activeReservations().size)
+        val entries = read()
+        prepareKey()
+        addLocked(entries, origin, session, verified, reservations = activeReservations().size)
     }
     /** Reserve capacity under lock; never hold that lock while exchanging the one-shot code. */
     fun redeemAndAdd(origin: String, redeem: () -> BotPairingSession): BotNativeConnection {
         val canonical = BotOrigin.parse(origin).value
         val reservation = transaction {
             val entries = read()
-            // Android Keystore generates the alias lazily. Do this while every cooperating
-            // writer holds the same cross-process lock, before any one-shot code is used.
-            // Fallback encryption can then run without the lock without racing first creation.
-            cipher.encrypt(ByteArray(0))
+            prepareKey()
             val others = activeReservations()
             ensureCapacity(entries, others.size + 1)
             io.syncDirectory(file.baseFile.parentFile!!)
@@ -400,9 +413,11 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
     }
     fun forgetRetired(id: String) = transaction {
         val entries = read()
+        prepareKey()
         write(entries.filterNot { it.id == id && it.retired })
     }
     private fun write(entries: List<BotNativeConnection>) {
+        ensureKeystoreKey(KEY_ALIAS, createIfMissing = false)
         val bytes = cipher.encrypt(json.encodeToString(entries).toByteArray(Charsets.UTF_8))
         if (bytes.size > MAX_FILE_BYTES) throw BotNativeStoreCapacityExceeded()
         val staging = File(file.baseFile.parentFile, file.baseFile.name + ".staging")
@@ -448,6 +463,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         offset == bytes.size && input.read() == -1
     }
     companion object {
+        private const val KEY_ALIAS = "mika-woowbot-native-pairings-v1"
         private const val MAX_FILE_BYTES = 512 * 1024
         private const val CIPHER_OVERHEAD = 28
         private const val LIFECYCLE_RESERVE = 2048

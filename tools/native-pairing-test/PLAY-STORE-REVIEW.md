@@ -58,9 +58,15 @@ create even a marker; do not claim the exchanged credential was saved. The lock 
 be removed or replaced while current processes are running. Old or arbitrary same-UID code
 does not cooperate, and this protocol cannot guarantee physical durability after power loss.
 
-Unlike Direct f1c0c532, this scoped Play change does not port its missing-key safeguards.
-Play's existing cipher can create a new alias if the old Keystore key disappears; existing
-ciphertext can then remain unreadable, and concurrent key deletion is not coordinated.
+The Play store now uses an existing-key-only cipher and prepares its key while holding the
+cooperating store lock, before a one-shot exchange. Creation is refused when any base, side
+file, archived duplicate, or reservation could depend on a missing key; an existing but
+unreadable or non-secret alias is never replaced. A successful preparation tests encrypt
+and decrypt. Loss after the exchange produces an unknown outcome and attempts to retain a
+recovery blocker, without regenerating a key or replaying the exchange. A stale reservation
+can also block new key creation until explicitly resolved; that is a conservative consequence.
+The Android Keystore may lose a key permanently, and old or arbitrary same-UID code and
+external alias deletion do not follow this lock; no automatic repair is implied.
 
 Old Play versions ignore the new staging, recovery, reservation and lock protocol and may
 change the base or remove an AtomicFile side file. Downgrade or an old concurrent process
@@ -81,6 +87,11 @@ run includes capacity, interprocess concurrency and forced child-process interru
 `NATIVE_RECOVERY_CRYPTO=1` uses a fixed synthetic AES-GCM key. The dedicated GitHub workflow
 builds both Play debug flavors, runs native push/retirement unit tests, and runs synthetic
 API 35 Keystore and recovery UI tests; it does not upload emulator logs or screenshots.
+`NATIVE_KEY_ONLY=1` selects the missing-key fixtures and can be combined with
+`NATIVE_RECOVERY_CRYPTO=1` to test ciphertext preservation. `run-keycipher-jvm.py` compiles
+the actual Play store and shared `KeyCipher.kt` together against an in-memory synthetic JCA
+provider and filesystem stubs; neither test substitutes for testing key deletion, alias
+states or concurrency in Android Keystore.
 An earlier integration run, https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/46684699563,
 failed `BotNativeRecoveryDeviceTest#screenLockCancellationRecreationAndAuthenticatedArchive`
 while both store device tests passed. Its sanitized log reports `java.lang.AssertionError`
