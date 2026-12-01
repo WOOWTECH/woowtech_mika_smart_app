@@ -212,13 +212,13 @@ struct BotNativePairingView: View {
                 .background(Color.green.opacity(0.12), in: Circle()).accessibilityHidden(true)
             Text(t("已與 woowtechbot 配對", "Paired with woowtechbot"))
                 .scaledFont(size: 22, weight: .medium).foregroundStyle(palette.ink).multilineTextAlignment(.center)
+                .accessibilityIdentifier("bot.nativePair.success")
             Text(t("已連線", "Connected")).scaledFont(size: 15).foregroundStyle(palette.secondaryInk)
             BotPillButton(title: t("繼續", "Continue"), primary: true, identifier: "bot.nativePair.continue") {
                 dismiss(); connected(id)
             }
         }.padding(28).frame(maxWidth: .infinity)
             .background(palette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .accessibilityIdentifier("bot.nativePair.success")
     }
 
     private func clear() { code = ""; link = ""; pending = nil }

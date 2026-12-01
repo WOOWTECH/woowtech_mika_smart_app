@@ -14,7 +14,7 @@ final class ChatConversationTitleUITests: XCTestCase {
         launch()
         send("[fixture:title] nearby noodles")
         expect(app.buttons["bot.chat.identity"].firstMatch, labelContains: "測試標題")
-        tap("chat.menu")
+        openInbox(in: app)
         let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@",
                                                    "bot.chat.", "測試標題")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
