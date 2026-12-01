@@ -217,6 +217,51 @@ class IngressCandidateHarnessTest {
         ingress.invalidate(); host.gate.invalidate()
     }
 
+    @Test fun repeatedRetiredDocumentsCannotAccumulateExecutorRunnables() {
+        val worker = ManualExecutor(); val time = FakeTime()
+        repeat(200) { n ->
+            val host = Host(); val ingress = ingress(host, worker, time)
+            assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, ingress.accept(host.source()) { msg("p$n") })
+            ingress.invalidate(); host.gate.invalidate()
+            assertEquals("retired documents must not add stale worker tasks", 1, worker.count())
+        }
+        assertEquals(0, time.outstanding())
+        val freshHost = Host(); val fresh = ingress(freshHost, worker, time)
+        assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, fresh.accept(freshHost.source()) { msg("fresh") })
+        assertEquals(1, worker.count()); worker.runNext()
+        assertEquals(listOf("fresh"), freshHost.consumed); assertEquals(0, worker.count())
+        fresh.invalidate(); freshHost.gate.invalidate()
+    }
+
+    @Test fun decoderAssertionErrorRetiresOnlyItsContextAndUnblocksFollowingWork() {
+        val first = Host(); first.addActiveResource(); val second = Host()
+        val worker = ManualExecutor(); val time = FakeTime()
+        val broken = ingress(first, worker, time) { throw AssertionError("synthetic decoder error") }
+        val next = ingress(second, worker, time)
+        broken.accept(first.source()) { msg("broken") }; next.accept(second.source()) { msg("next") }
+        var escaped: Throwable? = null
+        try { worker.runNext() } catch (error: Throwable) { escaped = error }
+        assertNull("decoder assertion should retire the affected ingress", escaped)
+        first.drainUi(); assertEquals(1, first.cancelled); assertEquals(listOf("retire", "freeze:1"), first.events)
+        assertEquals(listOf("next"), second.consumed); assertEquals(0, time.outstanding())
+        next.invalidate(); second.gate.invalidate()
+    }
+
+    @Test fun fatalDecoderErrorIsRethrownAfterReleasingAndReschedulingWorker() {
+        val first = Host(); first.addActiveResource(); val second = Host()
+        val worker = ManualExecutor(); val time = FakeTime()
+        val broken = ingress(first, worker, time) { throw OutOfMemoryError("synthetic fatal error") }
+        val next = ingress(second, worker, time)
+        broken.accept(first.source()) { msg("broken") }; next.accept(second.source()) { msg("next") }
+        var escaped: OutOfMemoryError? = null
+        try { worker.runNext() } catch (error: OutOfMemoryError) { escaped = error }
+        assertNotNull("fatal VM error must propagate", escaped)
+        first.drainUi(); assertEquals(1, first.cancelled); assertEquals(listOf("retire", "freeze:1"), first.events)
+        assertEquals(1, worker.count()); worker.runNext()
+        assertEquals(listOf("next"), second.consumed); assertEquals(0, time.outstanding())
+        next.invalidate(); second.gate.invalidate()
+    }
+
     @Test fun separateContextsShareOneOrderedDecoder() {
         val first = Host(); val second = Host(); val firstWorker = ManualExecutor(); val secondWorker = ManualExecutor(); val time = FakeTime()
         val order = mutableListOf<String>()
@@ -335,8 +380,7 @@ class IngressCandidateHarnessTest {
         assertEquals(listOf("retire", "freeze:1"), host.events); assertEquals(0, time.outstanding())
         val replacement = Host(); val fresh = ingress(replacement, worker, time)
         assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, fresh.accept(replacement.source()) { msg("new") })
-        worker.runNext() // stale scheduled runnable cannot consume the replacement
-        assertTrue(replacement.consumed.isEmpty())
+        assertEquals(1, worker.count()) // the already-submitted global drain handles the new entry
         worker.runNext(); assertEquals(listOf("new"), replacement.consumed)
         fresh.invalidate(); replacement.gate.invalidate()
     }

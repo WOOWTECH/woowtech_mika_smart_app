@@ -113,9 +113,8 @@ internal class BotNativeWorkspaceIngressCandidate(
                     releaseLocked(entry)?.let(timers::add)
                 }
             }
-            if (Shared.queue.isEmpty() && Shared.running && !Shared.draining) {
-                Shared.running = false; Shared.serial++
-            }
+            // A submitted runnable still owns the global worker slot even if its queue
+            // became empty. Only that runnable (or explicit rejection) can release it.
         }
         timers.forEach { runCatching { it.cancel() } }
         kick()
@@ -150,33 +149,42 @@ internal class BotNativeWorkspaceIngressCandidate(
             if (!Shared.running || Shared.serial != serial || Shared.draining) return
             Shared.draining = true
         }
-        while (true) {
-            val entry = synchronized(Shared.lock) {
-                val next = Shared.queue.peekFirst()
-                if (next == null || !next.timerReady) { Shared.running = false; Shared.draining = false; null }
-                else { Shared.queue.removeFirst(); next.active = true; next }
-            } ?: return
-            val owner = entry.owner
-            try {
-                if (expired(owner.clock.nowNanos(), entry.deadline)) owner.retire(entry.source, entry)
-                else if (!entry.cancellation.isCancelled()) {
-                    val text = entry.text!!
-                    if (validateUtf8AndEscapedSurrogates(text, entry.cancellation)) {
-                        if (expired(owner.clock.nowNanos(), entry.deadline)) owner.retire(entry.source, entry)
-                        else if (!entry.cancellation.isCancelled()) {
-                            val envelope = owner.decoder(text)
+        try {
+            while (true) {
+                val entry = synchronized(Shared.lock) {
+                    val next = Shared.queue.peekFirst()
+                    if (next == null || !next.timerReady) null
+                    else { Shared.queue.removeFirst(); next.active = true; next }
+                } ?: return
+                val owner = entry.owner
+                try {
+                    if (expired(owner.clock.nowNanos(), entry.deadline)) owner.retire(entry.source, entry)
+                    else if (!entry.cancellation.isCancelled()) {
+                        val text = entry.text!!
+                        if (validateUtf8AndEscapedSurrogates(text, entry.cancellation)) {
                             if (expired(owner.clock.nowNanos(), entry.deadline)) owner.retire(entry.source, entry)
-                            else if (!entry.cancellation.isCancelled())
-                                owner.host.consumeIfCurrent(entry.source, entry.cancellation, envelope)
+                            else if (!entry.cancellation.isCancelled()) {
+                                val envelope = owner.decoder(text)
+                                if (expired(owner.clock.nowNanos(), entry.deadline)) owner.retire(entry.source, entry)
+                                else if (!entry.cancellation.isCancelled())
+                                    owner.host.consumeIfCurrent(entry.source, entry.cancellation, envelope)
+                            }
                         }
                     }
+                } catch (failure: Throwable) {
+                    owner.retire(entry.source, entry)
+                    if ((failure is VirtualMachineError && failure !is StackOverflowError) || failure is ThreadDeath)
+                        throw failure
                 }
-            } catch (_: Exception) { owner.retire(entry.source, entry) }
-              catch (_: StackOverflowError) { owner.retire(entry.source, entry) }
-            finally {
-                val timer = synchronized(Shared.lock) { releaseLocked(entry) }
-                if (timer != null) runCatching { timer.cancel() }
+                finally {
+                    val timer = synchronized(Shared.lock) { releaseLocked(entry) }
+                    if (timer != null) runCatching { timer.cancel() }
+                }
             }
+        } finally {
+            synchronized(Shared.lock) { Shared.running = false; Shared.draining = false }
+            // An entry can become ready while the previous runnable is exiting.
+            kick()
         }
     }
 
@@ -230,7 +238,7 @@ internal class BotNativeWorkspaceIngressCandidate(
                 }
                 if (bytes > MAX_MESSAGE_UTF8_BYTES) throw IllegalArgumentException("UTF-8 limit")
             }
-            // Escaped lone surrogates are ASCII on the wire but create ill-formed decoded strings.
+            // ASCII escape text can create ill-formed decoded strings.
             // Check all JSON strings, including values later overwritten by a duplicate key.
             var inString = false
             index = 0
