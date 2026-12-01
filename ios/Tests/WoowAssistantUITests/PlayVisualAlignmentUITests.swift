@@ -1,7 +1,7 @@
 import XCTest
 
 /// Both editions use these routes. Only isolated UI-test storage and synthetic
-/// service metadata are used; no service is opened and no pairing is redeemed.
+/// pairing input are used; no service is opened and no pairing is redeemed.
 final class PlayVisualAlignmentUITests: XCTestCase {
     private let app = XCUIApplication()
 
@@ -31,57 +31,60 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bot.services.done"].waitForNonExistence(timeout: 10))
     }
 
-    func testUnverifiedServicesStayHiddenWithExplicitManagement() {
+    func testAddServiceOffersOnlyNativePairingAndCancelKeepsListEmpty() {
         launch()
         openSwitcher()
-        for name in ["Synthetic service with a long name for layout", "Second synthetic service"] {
-            tap("bot.services.add")
-            let nameField = app.textFields["bot.add.name"]
-            reveal(nameField)
-            nameField.tap()
-            nameField.typeText(name + "\n")
-            let address = app.textFields["bot.add.address"]
-            reveal(address)
-            address.tap()
-            address.typeText("https://visual-fixture.invalid\n")
-            tap("bot.add.save")
-            XCTAssertTrue(app.buttons["bot.add.save"].waitForNonExistence(timeout: 10))
+        tap("bot.services.add")
+        for id in ["bot.add.scanPair", "bot.add.manualPair", "bot.add.cancel"] {
+            let button = app.buttons[id]
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
+            XCTAssertTrue(button.isHittable)
+            XCTAssertTrue(button.isEnabled)
         }
-        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.open'"))
-        XCTAssertEqual(rows.count, 0, "Saving an origin alone does not verify a service")
-        tap("bot.services.saved")
-        let removals = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.savedService.' AND identifier ENDSWITH '.remove'"))
-        XCTAssertEqual(removals.count, 2, "Hidden records remain available through explicit management")
-        for button in removals.allElementsBoundByIndex {
-            reveal(button)
-            assertTarget(button, minimum: 48)
-            XCTAssertTrue(button.label.contains("service"))
+        for id in ["bot.add.name", "bot.add.address", "bot.add.lan", "bot.add.save"] {
+            XCTAssertFalse(app.descendants(matching: .any)[id].firstMatch.exists, "Legacy creation is not offered")
         }
-        capture("saved-service-management")
-        reveal(removals.firstMatch)
-        removals.firstMatch.tap()
-        XCTAssertTrue(app.buttons["bot.retire.confirm"].waitForExistence(timeout: 10))
-        tap("bot.retire.cancel")
-        XCTAssertEqual(removals.count, 2, "Cancelling removal preserves both named services")
-        tap("bot.savedServices.close")
-        XCTAssertEqual(rows.count, 0, "Managing records must not reopen or verify them")
-        tap("bot.services.saved")
-        XCTAssertEqual(removals.count, 2)
+        capture("native-pairing-methods")
+        tap("bot.add.cancel")
+        XCTAssertTrue(app.buttons["bot.add.manualPair"].waitForNonExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.open'")).count, 0)
+        XCTAssertFalse(app.buttons["bot.services.saved"].exists, "Cancelling does not create even a hidden record")
+        XCTAssertTrue(app.buttons["bot.serviceTools.local"].isSelected)
     }
 
-    func testAddServiceCancelRemainsReachableWithKeyboard() {
-        launch(english: true)
+    func testNativeManualPairingCancelRemainsReachableWithKeyboard() {
+        launch(english: true, pairingDiagnostics: true)
         openSwitcher()
         tap("bot.services.add")
-        let field = app.textFields["bot.add.name"]
-        reveal(field)
-        field.tap()
-        field.typeText("Unsaved synthetic service")
+        tap("bot.add.manualPair")
+        let scroll = app.scrollViews["bot.nativePair.scroll"]
+        XCTAssertTrue(scroll.waitForExistence(timeout: 15))
+        let origin = app.textFields["bot.nativePair.origin"]
+        reveal(origin)
+        origin.tap()
+        origin.typeText("https://visual-fixture.invalid")
+        tap("bot.nativePair.keyboardDone")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        let code = app.secureTextFields["bot.nativePair.code"]
+        reveal(code)
+        code.tap()
+        code.typeText("23456789ABCD") // Synthetic; never submitted or confirmed.
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-        tap("bot.add.cancel")
-        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["bot.nativePair.confirm"].exists)
+        let counts = app.staticTexts["bot.nativePair.attemptCounts"].firstMatch
+        XCTAssertTrue(counts.waitForExistence(timeout: 10))
+        XCTAssertEqual(counts.label, "authPair=0 legacyPair=0")
+        assertTarget(app.buttons["bot.nativePair.cancel"])
+        tap("bot.nativePair.cancel")
+        XCTAssertTrue(scroll.waitForNonExistence(timeout: 10))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.open'")).count, 0)
+        XCTAssertFalse(app.buttons["bot.services.saved"].exists)
         assertTarget(app.buttons["bot.services.done"])
+        tap("bot.services.add")
+        tap("bot.add.manualPair")
+        XCTAssertTrue(counts.waitForExistence(timeout: 10))
+        XCTAssertEqual(counts.label, "authPair=0 legacyPair=0", "Cancelling must not initiate a pairing POST")
+        tap("bot.nativePair.cancel")
     }
 
     func testSettingsHomeAtLargestText() {
@@ -153,10 +156,11 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         XCTAssertTrue(app.buttons["models.role.main"].waitForExistence(timeout: 10))
     }
 
-    private func launch(large: Bool = false, english: Bool = false) {
+    private func launch(large: Bool = false, english: Bool = false, pairingDiagnostics: Bool = false) {
         app.launchArguments = ["-AppleLanguages", english ? "(en)" : "(zh-Hant)", "-AppleLocale", english ? "en_US" : "zh_TW",
                                "-UITestMode", "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
         if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+        if pairingDiagnostics { app.launchArguments += ["-UITestNativePairDiagnostics"] }
         app.launchEnvironment = [:]
         app.launch()
     }

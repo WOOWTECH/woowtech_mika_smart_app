@@ -112,7 +112,7 @@ struct BotServicesSheet: View {
             BotSavedServicesSheet(workspace: workspace, localizer: localizer) { managingSaved = false }
         }
         .botDialog(isPresented: adding, dismiss: { adding = false }) {
-            BotAddServiceDialog(workspace: workspace, localizer: localizer, pair: { scan in
+            BotAddServiceDialog(localizer: localizer, pair: { scan in
                 adding = false; nativePairingStartsWithCamera = scan; nativePairing = true
             }) { adding = false }
         }
@@ -192,17 +192,11 @@ private struct BotSavedServicesSheet: View {
     }
 }
 
-/// A dialog on the website's popover surface (Android `AddServiceDialog`).
+/// Choose a native pairing method without creating a service record.
 private struct BotAddServiceDialog: View {
-    @ObservedObject var workspace: BotWorkspaceStore
     let localizer: AppLocalizer
     let pair: (Bool) -> Void
     let done: () -> Void
-    @State private var name = ""
-    @State private var address = ""
-    @State private var allowLAN = false
-    @State private var invalid = false
-    @State private var failed = false
     @Environment(\.colorScheme) private var scheme
     private func t(_ zh: String, _ en: String) -> String { botText(localizer, zh, en) }
 
@@ -215,35 +209,6 @@ private struct BotAddServiceDialog: View {
                               identifier: "bot.add.scanPair") { pair(true) }
                 BotPillButton(title: t("輸入伺服器網址與配對碼", "Enter server and pairing code"),
                               identifier: "bot.add.manualPair") { pair(false) }
-                Text(t("或新增舊版網頁服務", "Or add a legacy web service"))
-                    .scaledFont(size: 13).foregroundStyle(palette.secondaryInk)
-                BotTextField(label: t("服務名稱", "Service name"), text: Binding(get: { name }, set: { name = String($0.prefix(80)) }),
-                             identifier: "bot.add.name", look: .app)
-                BotTextField(label: t("服務網址（https://bot.example.com）", "Service origin (https://bot.example.com)"),
-                             text: Binding(get: { address }, set: { address = String($0.prefix(2048)) }),
-                             identifier: "bot.add.address", keyboard: .URL, look: .app)
-                Button { allowLAN.toggle() } label: {
-                    HStack(alignment: .top, spacing: 4) {
-                        BotCheckbox(checked: allowLAN)
-                        Text(t("允許信任的區域網路位址（私有 IP 或 .local）使用未加密 HTTP。同一網路可能看見密碼與訊息。",
-                               "Allow unencrypted HTTP for a trusted LAN address (private IP or .local). Passwords and messages may be visible on that network."))
-                            .scaledFont(size: 13).lineSpacing(2).foregroundStyle(palette.secondaryInk).multilineTextAlignment(.leading)
-                            .padding(.top, 14).padding(.trailing, 4).frame(maxWidth: .infinity, alignment: .leading)
-                    }.contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityRepresentation {
-                    Toggle(t("允許信任的區域網路位址（私有 IP 或 .local）使用未加密 HTTP。同一網路可能看見密碼與訊息。",
-                             "Allow unencrypted HTTP for a trusted LAN address (private IP or .local). Passwords and messages may be visible on that network."),
-                           isOn: $allowLAN).accessibilityIdentifier("bot.add.lan")
-                }
-                if invalid || failed {
-                    Text(failed ? t("無法儲存變更。若已清除多個工作階段，請重新啟動 App 完成舊設定檔刪除，再重試。",
-                                    "Could not save this change. If many sessions were cleared, restart the app to finish deleting old profiles and try again.")
-                                : t("請輸入名稱與服務來源網址，不含路徑、登入碼、帳密或查詢參數。除非啟用信任的區網 HTTP，否則必須使用 HTTPS。",
-                                    "Enter a name and an origin only: no path, sign-in code, credentials, or query. HTTPS is required unless trusted LAN HTTP is enabled."))
-                        .scaledFont(size: 13).foregroundStyle(palette.destructive).accessibilityIdentifier("bot.services.error")
-                }
             }.padding(.top, 16)
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
@@ -251,34 +216,8 @@ private struct BotAddServiceDialog: View {
                     Text(t("取消", "Cancel")).scaledFont(size: 14, weight: .medium).foregroundStyle(palette.secondaryInk)
                         .padding(.horizontal, 12).frame(minHeight: 40).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("bot.add.cancel")
-                BotPillButton(title: t("新增 woowtechbot 服務", "Add woowtechbot service"), primary: true, fill: false, look: .app,
-                              identifier: "bot.add.save", action: add)
             }.padding(.top, 24)
         }
-    }
-
-    private func add() {
-        invalid = false; failed = false
-        do { _ = try workspace.add(name: name, address: address, allowLAN: allowLAN); done() }
-        catch BotServiceError.invalidAddress { invalid = true }
-        catch BotServiceError.invalidName { invalid = true }
-        catch { failed = true }
-    }
-}
-
-/// Material's checkbox: an 18-point box, filled with the accent when checked, in a 48-point target.
-private struct BotCheckbox: View {
-    let checked: Bool
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        let palette = MikaVisualPalette(scheme)
-        ZStack {
-            RoundedRectangle(cornerRadius: 3).strokeBorder(checked ? Color.clear : palette.secondaryInk, lineWidth: 2)
-            if checked {
-                RoundedRectangle(cornerRadius: 3).fill(palette.accent)
-                Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(palette.background)
-            }
-        }.frame(width: 18, height: 18).frame(width: 48, height: 48).accessibilityHidden(true)
     }
 }
 
