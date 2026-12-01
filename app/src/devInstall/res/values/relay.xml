@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="relay_gateway_hint">https://test.invalid/</string>
-    <string name="relay_gateway_default">https://test.invalid/</string>
-    <string name="relay_portal_url"></string>
-</resources>
