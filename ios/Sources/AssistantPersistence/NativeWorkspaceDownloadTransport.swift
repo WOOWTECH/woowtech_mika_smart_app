@@ -105,6 +105,9 @@ public final class NativeWorkspaceDownloadTransport: NSObject, URLSessionTaskDel
             try Task.checkCancellation()
             return Result(handle: file, filename: filename, contentType: type, byteCount: count)
         } catch {
+            #if DEBUG && (os(macOS) || targetEnvironment(simulator))
+            fixtureTrust?.recordTransportFailure(error)
+            #endif
             if let handle { try? await store.cancel(handle, in: context) }
             if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
                 throw NativeWorkspaceDownloadError.cancelled

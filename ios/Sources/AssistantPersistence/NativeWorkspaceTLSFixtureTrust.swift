@@ -29,6 +29,29 @@ struct NativeWorkspaceTLSFixtureTrust {
         onStage?("trust_accepted")
         return URLCredential(trust: trust)
     }
+
+    /// Called only from the DEBUG fixture catch, before transport error mapping.
+    func recordTransportFailure(_ error: Error) { onStage?(Self.errorStage(error, prefix: "catch")) }
+
+    fileprivate static func errorStage(_ error: Error?, prefix: String) -> String {
+        guard let error else { return prefix + "_completed" }
+        guard let urlError = error as? URLError else { return prefix + "_other_error" }
+        let category: String
+        switch urlError.code {
+        case .cannotFindHost, .dnsLookupFailed: category = "dns_error"
+        case .cannotConnectToHost: category = "connect_error"
+        case .timedOut: category = "timeout"
+        case .secureConnectionFailed: category = "tls_error"
+        case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+             .serverCertificateHasBadDate, .serverCertificateNotYetValid: category = "certificate_error"
+        case .clientCertificateRequired, .clientCertificateRejected: category = "client_certificate_error"
+        case .appTransportSecurityRequiresSecureConnection: category = "ats_error"
+        case .networkConnectionLost: category = "connection_lost"
+        case .cancelled: category = "cancelled"
+        default: category = "other_url_error"
+        }
+        return prefix + "_" + category
+    }
 }
 
 extension NativeWorkspaceDownloadTransport {
@@ -47,19 +70,7 @@ extension NativeWorkspaceDownloadTransport {
 
     @objc public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let report = fixtureTrust?.onStage else { return }
-        guard let error else { report("task_completed"); return }
-        guard let urlError = error as? URLError else { report("task_other_error"); return }
-        switch urlError.code {
-        case .cannotFindHost, .dnsLookupFailed: report("task_dns_error")
-        case .cannotConnectToHost: report("task_connect_error")
-        case .timedOut: report("task_timeout")
-        case .secureConnectionFailed: report("task_tls_error")
-        case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
-             .serverCertificateHasBadDate, .serverCertificateNotYetValid: report("task_certificate_error")
-        case .networkConnectionLost: report("task_connection_lost")
-        case .cancelled: report("task_cancelled")
-        default: report("task_other_url_error")
-        }
+        report(NativeWorkspaceTLSFixtureTrust.errorStage(error, prefix: "task"))
     }
 }
 #endif

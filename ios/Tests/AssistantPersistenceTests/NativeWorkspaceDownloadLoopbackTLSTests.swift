@@ -13,6 +13,7 @@ private final class DownloadLoopbackTLSFixture {
     let output: Pipe
     let port: Int
     let authority: SecCertificate
+    let leaf: SecCertificate
 
     init() throws {
         let process = Process()
@@ -39,15 +40,28 @@ private final class DownloadLoopbackTLSFixture {
             guard let object = try JSONSerialization.jsonObject(with: line) as? [String: Any],
                   let port = object["port"] as? Int, (1...65535).contains(port),
                   let text = object["ca"] as? String, let der = Data(base64Encoded: text),
-                  let authority = SecCertificateCreateWithData(nil, der as CFData) else {
+                  let authority = SecCertificateCreateWithData(nil, der as CFData),
+                  let leafText = object["leaf"] as? String, let leafDER = Data(base64Encoded: leafText),
+                  let leaf = SecCertificateCreateWithData(nil, leafDER as CFData) else {
                 throw FixtureError.invalidStartup
             }
-            self.process = process; self.input = input; self.output = output; self.port = port; self.authority = authority
+            self.process = process; self.input = input; self.output = output; self.port = port
+            self.authority = authority; self.leaf = leaf
         } catch {
             if process.isRunning { process.terminate() }
             process.waitUntilExit()
             throw error
         }
+    }
+
+    /// Positive/negative controls use the same leaf, per-evaluation CA and SSL
+    /// hostname policy as the live fixture, without changing system trust.
+    func evaluateLeaf(host: String) -> Bool {
+        var trust: SecTrust?
+        guard SecTrustCreateWithCertificates([leaf] as CFArray, SecPolicyCreateSSL(true, host as CFString), &trust) == errSecSuccess,
+              let trust, SecTrustSetAnchorCertificates(trust, [authority] as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess else { return false }
+        return SecTrustEvaluateWithError(trust, nil)
     }
 
     /// Independent of the TLS request under test. Only a fixed counter schema
@@ -80,7 +94,10 @@ private final class DownloadLoopbackTLSFixture {
 
     static let proxyStages = ["tcp_accepted", "connect_invalid", "connect_valid", "host_rejected", "host_allowed",
                               "tunnel_sent", "tls_established", "http_headers", "http_body_complete", "response_sent",
-                              "timeout", "tls_error", "socket_error", "input_error"]
+                              "timeout", "tls_error", "socket_error", "input_error", "tls_alert_unknown_ca",
+                              "tls_alert_certificate_unknown", "tls_alert_bad_certificate", "tls_alert_handshake_failure",
+                              "tls_alert_protocol_version", "tls_wrong_version", "tls_no_shared_cipher",
+                              "tls_unsupported_protocol", "tls_unexpected_eof", "tls_other"]
 
     func stop() {
         try? input.fileHandleForWriting.write(contentsOf: Data("\n".utf8))
@@ -102,7 +119,11 @@ private final class TrustResults {
                          "trust_policy_error", "trust_anchor_error", "trust_evaluation_failed", "trust_accepted",
                          "trust_challenge", "task_completed", "task_other_error", "task_dns_error", "task_connect_error",
                          "task_timeout", "task_tls_error", "task_certificate_error", "task_connection_lost",
-                         "task_cancelled", "task_other_url_error"]
+                         "task_cancelled", "task_other_url_error", "task_client_certificate_error", "task_ats_error",
+                         "catch_other_error", "catch_dns_error",
+                         "catch_connect_error", "catch_timeout", "catch_tls_error", "catch_certificate_error",
+                         "catch_connection_lost", "catch_cancelled", "catch_other_url_error",
+                         "catch_client_certificate_error", "catch_ats_error"]
     func record(_ value: Bool) { lock.lock(); results.append(value); lock.unlock() }
     func recordStage(_ value: String) {
         guard Self.stages.contains(value) else { return }
@@ -197,10 +218,16 @@ private final class TrustResults {
         let wrong = try BotServiceOrigin("https://wrong.fixture.example.invalid")
         let untrusted = try BotServiceOrigin("https://untrusted.fixture.example.invalid")
         let results = TrustResults()
+        let offlineValid = fixture.evaluateLeaf(host: "fixture.example.invalid")
+        let offlineWrongHost = fixture.evaluateLeaf(host: "wrong.fixture.example.invalid")
+        XCTAssertTrue(offlineValid, "offline_fixture_ca_positive_failed")
+        XCTAssertFalse(offlineWrongHost, "offline_fixture_ca_wrong_host_accepted")
         let transport = try NativeWorkspaceDownloadTransport(store: store, configuration: configuration(port: fixture.port))
         transport.fixtureTrust = NativeWorkspaceTLSFixtureTrust(authority: fixture.authority,
                                                                  onEvaluation: results.record,
                                                                  onStage: results.recordStage)
+        let sessionSelector = transport.responds(to: NSSelectorFromString("URLSession:didReceiveChallenge:completionHandler:"))
+        let taskSelector = transport.responds(to: NSSelectorFromString("URLSession:task:didCompleteWithError:"))
 
         // A successful actual download is the positive control for the proxy.
         let success: NativeWorkspaceDownloadTransport.Result
@@ -212,7 +239,7 @@ private final class TrustResults {
             let proxy = fixture.diagnostics()
             let proxyCounts = proxy.map { fixedCounts($0, keys: DownloadLoopbackTLSFixture.proxyStages) } ?? "unavailable"
             let trustCounts = fixedCounts(results.stages, keys: TrustResults.stages)
-            XCTFail("TLS_POSITIVE_FAILED code=\(fixedFailure(error)) proxy=\(proxyCounts) trust=\(trustCounts)")
+            XCTFail("TLS_POSITIVE_FAILED code=\(fixedFailure(error)) offlineValid=\(offlineValid) offlineWrongHost=\(offlineWrongHost) sessionSelector=\(sessionSelector) taskSelector=\(taskSelector) proxy=\(proxyCounts) trust=\(trustCounts)")
             return
         }
         XCTAssertTrue(success.filename == "fixture.bin", "fixture filename mismatch")

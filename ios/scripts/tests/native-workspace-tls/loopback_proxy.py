@@ -39,7 +39,7 @@ def certificate(directory, name, host):
             '-CAkey', str(key), '-CAcreateserial', '-out', str(leaf), '-extfile', str(ext))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(str(leaf), str(leaf_key))
-    return ca, context
+    return ca, leaf, context
 
 
 def read_headers(sock):
@@ -134,8 +134,24 @@ class Handler(socketserver.BaseRequestHandler):
                 self.server.bump('response_sent')
         except socket.timeout:
             self.server.bump('timeout')
-        except ssl.SSLError:
+        except ssl.SSLError as error:
             self.server.bump('tls_error')
+            # Do not emit exception text, SNI, peer data or certificate content.
+            reasons = {
+                'TLSV1_ALERT_UNKNOWN_CA': 'tls_alert_unknown_ca',
+                'SSLV3_ALERT_CERTIFICATE_UNKNOWN': 'tls_alert_certificate_unknown',
+                'SSLV3_ALERT_BAD_CERTIFICATE': 'tls_alert_bad_certificate',
+                'SSLV3_ALERT_HANDSHAKE_FAILURE': 'tls_alert_handshake_failure',
+                'TLSV1_ALERT_PROTOCOL_VERSION': 'tls_alert_protocol_version',
+                'WRONG_VERSION_NUMBER': 'tls_wrong_version',
+                'NO_SHARED_CIPHER': 'tls_no_shared_cipher',
+                'UNSUPPORTED_PROTOCOL': 'tls_unsupported_protocol',
+                'UNEXPECTED_EOF_WHILE_READING': 'tls_unexpected_eof',
+            }
+            category = reasons.get(error.reason, 'tls_other')
+            if isinstance(error, ssl.SSLEOFError):
+                category = 'tls_unexpected_eof'
+            self.server.bump(category)
         except OSError:
             self.server.bump('socket_error')
         except (ValueError, TypeError):
@@ -148,7 +164,10 @@ class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = False
     stage_names = ('tcp_accepted', 'connect_invalid', 'connect_valid', 'host_rejected', 'host_allowed',
                    'tunnel_sent', 'tls_established', 'http_headers', 'http_body_complete', 'response_sent',
-                   'timeout', 'tls_error', 'socket_error', 'input_error')
+                   'timeout', 'tls_error', 'socket_error', 'input_error', 'tls_alert_unknown_ca',
+                   'tls_alert_certificate_unknown', 'tls_alert_bad_certificate', 'tls_alert_handshake_failure',
+                   'tls_alert_protocol_version', 'tls_wrong_version', 'tls_no_shared_cipher',
+                   'tls_unsupported_protocol', 'tls_unexpected_eof', 'tls_other')
 
     def bump(self, stage):
         with self.lock:
@@ -158,8 +177,8 @@ class Server(socketserver.ThreadingTCPServer):
 def main():
     with tempfile.TemporaryDirectory(prefix='native-tls-fixture-') as tmp:
         directory = pathlib.Path(tmp)
-        ca, trusted = certificate(directory, 'trusted', 'fixture.example.invalid')
-        _, untrusted = certificate(directory, 'other', 'untrusted.fixture.example.invalid')
+        ca, leaf, trusted = certificate(directory, 'trusted', 'fixture.example.invalid')
+        _, _, untrusted = certificate(directory, 'other', 'untrusted.fixture.example.invalid')
         with Server(('127.0.0.1', 0), Handler) as server:
             server.trusted, server.untrusted = trusted, untrusted
             server.lock = threading.Lock()
@@ -171,7 +190,9 @@ def main():
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             der = ssl.PEM_cert_to_DER_cert(ca.read_text())
-            print(json.dumps({'port': server.server_address[1], 'ca': base64.b64encode(der).decode()}), flush=True)
+            leaf_der = ssl.PEM_cert_to_DER_cert(leaf.read_text())
+            print(json.dumps({'port': server.server_address[1], 'ca': base64.b64encode(der).decode(),
+                              'leaf': base64.b64encode(leaf_der).decode()}), flush=True)
             for command in sys.stdin:
                 if command.strip() != 'diagnostics':
                     break
