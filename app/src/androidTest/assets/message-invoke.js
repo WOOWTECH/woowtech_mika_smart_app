@@ -24,7 +24,7 @@ var WorkspaceMessageCandidate = (() => {
     messageEnvelopeLimits: () => messageEnvelopeLimits,
     messageInvokeCapability: () => messageInvokeCapability
   });
-  var messageInvokeCapability = Object.freeze({ revision: "20261201-message-invoke-1", protocol: 1, fullWorkspace: false });
+  var messageInvokeCapability = Object.freeze({ revision: "20261201-message-invoke-2", protocol: 1, fullWorkspace: false });
   var messageEnvelopeLimits = Object.freeze({ inputBytes: 2097152, outputBytes: 4 * Math.ceil(2097152 / 3) + 16384, requests: 8, controls: 4 });
   var owners = /* @__PURE__ */ new WeakMap();
   var controls = /* @__PURE__ */ new Set(["cancel", "events.close", "transfer.cancel", "logout"]);
@@ -170,9 +170,9 @@ var WorkspaceMessageCandidate = (() => {
         const entry = { wireID, callerID: id, context, op, control, resolve, reject, signal, cancelSent: false };
         const interrupt = (code) => {
           if (!pending.has(wireID)) return;
-          cleanup(entry);
           release(entry);
           reject(fault(code));
+          cleanup(entry);
           if (op === "hello" || op === "logout") retire(code);
         };
         entry.abort = () => interrupt("CANCELLED");

@@ -24,7 +24,7 @@ class BotNativeWorkspaceMessageInvokeDeviceTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val bytes = instrumentation.context.assets.open("message-invoke.js").use { it.readBytes() }
         assertEquals(9380, bytes.size)
-        assertEquals("bf4c2c165dcf43e4d3a963e4591ea09656c554738135ac83e1f199bd23d3ce7e", MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) })
+        assertEquals("0d8ce4edf6c4e9b61cea20f2bf933011fa2dac6eeb6fffe74274ae31121e36fc", MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) })
         val script = bytes.toString(Charsets.UTF_8)
         val loaded = CountDownLatch(1)
         val calls = LinkedBlockingQueue<String>()
@@ -115,4 +115,63 @@ class BotNativeWorkspaceMessageInvokeDeviceTest {
             assertFalse(js("JSON.stringify(window.events)").contains("old-late"))
         } finally { instrumentation.runOnMainSync { gate.invalidate(); view.destroy() } }
     }
+    /** Fake synchronous port in a real WebView; does not exercise the product broker. */
+    @Test fun abortWinsReentrantSuccessAndAllowsCallerIdReuse() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val script = instrumentation.context.assets.open("message-invoke.js").use { it.readBytes().toString(Charsets.UTF_8) }
+        val loaded = CountDownLatch(1)
+        lateinit var view: WebView
+        instrumentation.runOnMainSync {
+            view = WebView(instrumentation.targetContext)
+            view.settings.javaScriptEnabled = true
+            view.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) { loaded.countDown() }
+            }
+            view.loadDataWithBaseURL("https://workspace.example/", "<html></html>", "text/html", "UTF-8", null)
+        }
+        fun js(code: String): String {
+            val done = CountDownLatch(1); var result = ""
+            instrumentation.runOnMainSync { view.evaluateJavascript(code) { result = it; done.countDown() } }
+            assertTrue(done.await(10, TimeUnit.SECONDS))
+            return result
+        }
+        try {
+            assertTrue(loaded.await(10, TimeUnit.SECONDS))
+            js(script + "\n" + """
+                window.raceResult = 'pending';
+                (async () => {
+                  const ctx = 'synthetic-context', policy = 'woow.native-workspace.core.v1.2';
+                  const limits = {requestBytes:1048576,responseBytes:2097152,chunkBytes:65536,fileBytes:67108864,sseFrameBytes:1048576,requestTimeoutMs:30000};
+                  const operations = ['request','cancel','events.open','events.read','events.close','upload.open','upload.write','upload.finish','download.open','download.read','transfer.cancel','logout'];
+                  const wire = []; let old, fresh, reused;
+                  const port = {onmessage:null, postMessage(text) {
+                    const e = JSON.parse(text); wire.push(e);
+                    if (e.op === 'hello') this.onmessage({data:JSON.stringify({v:1,id:e.id,context:ctx,ok:true,result:{protocol:1,routePolicy:policy,session:{kind:'session',id:ctx},operations,limits}})});
+                    if (e.op === 'cancel') {
+                      this.onmessage({data:JSON.stringify({v:1,id:old.id,context:ctx,ok:true,result:{late:true}})});
+                      reused = adapter.invoke({v:1,id:'work',context:ctx,op:old.op,args:{}});
+                      fresh = wire[wire.length-1];
+                    }
+                  }};
+                  const adapter = WorkspaceMessageCandidate.createMessageInvoke(port);
+                  await adapter.invoke({v:1,id:'hello',op:'hello',args:{rendererProtocol:1,routePolicy:policy}});
+                  for (const op of ['request','events.read','upload.finish','download.open']) {
+                    const abort = new AbortController();
+                    const first = adapter.invoke({v:1,id:'work',context:ctx,op,args:{}},{signal:abort.signal});
+                    old = wire[wire.length-1]; abort.abort();
+                    let code; try { await first; code='resolved'; } catch(e) { code=e.code; }
+                    if (code !== 'CANCELLED' || !fresh || fresh.id === old.id) throw Error('cancel race '+op+' '+code);
+                    port.onmessage({data:JSON.stringify({v:1,id:fresh.id,context:ctx,ok:true,result:{fresh:true}})});
+                    if (!(await reused).result.fresh) throw Error('reuse '+op);
+                  }
+                  adapter.freeze(); window.raceResult='pass';
+                })().catch(e => { window.raceResult='fail:'+String(e); }); true;
+            """.trimIndent())
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+            var result: String
+            do { result = js("window.raceResult"); if (!result.contains("pending")) break; Thread.sleep(30) } while (System.nanoTime() < deadline)
+            assertEquals("adapter cancellation must beat reentrant replies", "\"pass\"", result)
+        } finally { instrumentation.runOnMainSync { view.destroy() } }
+    }
+
 }
