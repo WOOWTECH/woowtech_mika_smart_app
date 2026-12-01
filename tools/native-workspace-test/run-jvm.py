@@ -29,7 +29,8 @@ compiler = [jar(p) for p in [
 libs = [compiler[1], compiler[-1]] + [jar(p) for p in [
     'org.jetbrains.kotlinx/kotlinx-serialization-json-jvm/1.7.3/*/*.jar',
     'org.jetbrains.kotlinx/kotlinx-serialization-core-jvm/1.7.3/*/*.jar',
-    'com.squareup.okhttp3/okhttp/4.12.0/*/*.jar', 'com.squareup.okio/okio-jvm/3.6.0/*/*.jar',
+    'com.squareup.okhttp3/okhttp/4.12.0/*/*.jar', 'com.squareup.okhttp3/mockwebserver/4.12.0/*/*.jar',
+    'com.squareup.okio/okio-jvm/3.6.0/*/*.jar',
     'junit/junit/4.13.2/*/*.jar', 'org.hamcrest/hamcrest-core/1.3/*/*.jar',
 ]]
 java = str(Path(os.environ['JAVA_HOME']) / 'bin/java') if os.environ.get('JAVA_HOME') else shutil.which('java')
@@ -38,12 +39,12 @@ if not java:
 main = root / 'app/src/main/java/com/wangzan101/mika/woowbot'
 test = root / 'app/src/test/java/com/wangzan101/mika/woowbot'
 harness = root / 'tools/native-workspace-test'
-files = [main / (name + '.kt') for name in ['BotOrigin', 'BotNativeWorkspaceGate', 'BotNativeWorkspaceCancel', 'BotNativeWorkspacePreparedOperation', 'BotNativeWorkspaceWebMessageCallback',
+files = [main / (name + '.kt') for name in ['BotOrigin', 'BotNativeWorkspaceGate', 'BotNativeWorkspaceCancel', 'BotNativeWorkspacePreparedOperation', 'BotNativeWorkspaceWebMessageCallback', 'BotNativeWorkspaceJsonDispatcher',
          'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceHttp', 'BotNativeWorkspaceTransferQuota', 'BotNativeWorkspaceFilename',
          'BotNativeWorkspaceDownloadRequest', 'BotNativeWorkspaceDownloads', 'BotNativeWorkspaceUploads']]
 files += [test / (name + '.kt') for name in ['BotNativeWorkspaceGateTest', 'BotNativeWorkspaceCancelTest',
-          'BotNativeWorkspaceDownloadsTest', 'BotNativeWorkspaceUploadsTest']]
-files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'CallbackHarnessTest.kt']
+          'BotNativeWorkspaceDownloadsTest', 'BotNativeWorkspaceUploadsTest', 'BotNativeWorkspaceHttpTest']]
+files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'CallbackHarnessTest.kt', harness / 'JsonDispatcherHarnessTest.kt', harness / 'JsonDispatcherTlsTest.kt']
 with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
     subprocess.run([java, '-Xmx512m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                     '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', os.pathsep.join(libs),
@@ -53,4 +54,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceCancelTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceDownloadsTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceUploadsTest',
-                    'com.wangzan101.mika.woowbot.CallbackHarnessTest'], check=True)
+                    'com.wangzan101.mika.woowbot.BotNativeWorkspaceHttpTest',
+                    'com.wangzan101.mika.woowbot.BotNativeWorkspaceJsonTlsTest',
+                    'com.wangzan101.mika.woowbot.CallbackHarnessTest',
+                    'com.wangzan101.mika.woowbot.JsonDispatcherHarnessTest'], check=True)

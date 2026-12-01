@@ -1,0 +1,144 @@
+package com.wangzan101.mika.woowbot
+
+import android.webkit.WebView
+import java.net.URLDecoder
+import java.util.Base64
+import java.util.concurrent.Executor
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * Native-only input, supplied only after independent server profile AND session verification.
+ * This type checks structure and policy equality; it does not perform or prove verification.
+ * Never construct it from renderer claims, a hello message or a successful HTTP status alone.
+ */
+internal class BotNativeWorkspaceVerifiedSession(
+    val binding: BotNativeWorkspaceGate.Binding,
+    internal val bearer: String,
+    internal val verifiedPolicy: String,
+) {
+    init {
+        require(binding.enabled && binding.serviceId.isNotBlank() && binding.profileId.isNotBlank() &&
+            binding.environmentId.isNotBlank() && binding.sessionId.isNotBlank())
+        require(BotOrigin.parse(binding.origin).value == binding.origin && binding.origin.startsWith("https://"))
+        require(verifiedPolicy == BotNativeWorkspaceRoutes.POLICY)
+        require(bearer.isNotBlank() && bearer.none { it.isISOControl() })
+        require(!binding.origin.contains(bearer) && !binding.origin.contains(binding.sessionId))
+    }
+    override fun toString() = "BotNativeWorkspaceVerifiedSession([redacted])"
+}
+
+/** Candidate request-only dispatcher; caller owns verification and lifecycle. No product registration. */
+internal class BotNativeWorkspaceJsonDispatcher(
+    private val verified: BotNativeWorkspaceVerifiedSession,
+    client: okhttp3.OkHttpClient = okhttp3.OkHttpClient(),
+) {
+    private val http = BotNativeWorkspaceHttp(verified.binding.origin, verified.bearer, client)
+    private val secrets = listOf(verified.bearer, verified.binding.sessionId)
+
+    /** Bind the dispatcher and the gate to the same independently verified native session. */
+    fun callback(view: WebView, gate: BotNativeWorkspaceGate, context: String, generation: Long,
+        currentGeneration: () -> Long, selected: () -> BotNativeWorkspaceGate.Binding?, executor: Executor,
+    ): BotNativeWorkspaceWebMessageCallback {
+        val binding = verified.binding
+        require(gate.isTrusted(view, binding.origin, true, binding, context))
+        require(!hasSecret(context))
+        return BotNativeWorkspaceWebMessageCallback(view, gate, context, generation, currentGeneration,
+            { selected()?.takeIf { it == binding } }, executor) { envelope -> prepare(envelope, context) }
+    }
+
+    /** Constructs an unexecuted OkHttp call only; no I/O, scheduling, or external resources. */
+    private fun prepare(envelope: JsonObject, context: String): BotNativeWorkspacePreparedOperation {
+        val id = (envelope["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
+        val pending = try {
+            if ((envelope["op"] as? JsonPrimitive)?.takeIf { it.isString }?.content != "request")
+                throw BotNativeWorkspaceHttp.Failure("UNSUPPORTED_OPERATION")
+            val args = envelope["args"] as? JsonObject ?: throw BotNativeWorkspaceHttp.Failure("INVALID_REQUEST")
+            if (args.keys.any { it !in ARG_KEYS }) throw BotNativeWorkspaceHttp.Failure("INVALID_REQUEST")
+            fun string(name: String): String = (args[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?: throw BotNativeWorkspaceHttp.Failure("INVALID_REQUEST")
+            val method = string("method"); val path = string("path")
+            val decodedPath = runCatching { URLDecoder.decode(path, "UTF-8") }.getOrNull()
+                ?: throw BotNativeWorkspaceHttp.Failure("INVALID_REQUEST")
+            if (hasSecret(path) || hasSecret(decodedPath)) throw BotNativeWorkspaceHttp.Failure("INVALID_REQUEST")
+            val headersObject = args["headers"] as? JsonObject ?: throw BotNativeWorkspaceHttp.Failure("INVALID_REQUEST")
+            val headers = headersObject.mapValues { (_, value) ->
+                (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw BotNativeWorkspaceHttp.Failure("INVALID_REQUEST")
+            }
+            val body = if ("bodyBase64" in args) {
+                val encoded = string("bodyBase64")
+                if (encoded.length > MAX_ENCODED_REQUEST) throw BotNativeWorkspaceHttp.Failure("TOO_LARGE")
+                val bytes = try { Base64.getDecoder().decode(encoded) } catch (_: IllegalArgumentException) {
+                    throw BotNativeWorkspaceHttp.Failure("INVALID_REQUEST")
+                }
+                if (Base64.getEncoder().encodeToString(bytes) != encoded) throw BotNativeWorkspaceHttp.Failure("INVALID_REQUEST")
+                bytes
+            } else null
+            http.prepare(verified.verifiedPolicy, method, path, headers, body)
+        } catch (error: BotNativeWorkspaceHttp.Failure) {
+            return errorOperation(id, context, error.code)
+        } catch (_: Exception) {
+            return errorOperation(id, context, "INVALID_REQUEST")
+        }
+        return object : BotNativeWorkspacePreparedOperation {
+            override fun start(complete: (String) -> Unit) {
+                pending.enqueue { result ->
+                    val reply = try {
+                        result.fold(onSuccess = { response -> responseEnvelope(id, context, response) },
+                            onFailure = { error -> errorEnvelope(id, context, (error as? BotNativeWorkspaceHttp.Failure)?.code ?: "NETWORK_FAILURE") })
+                    } catch (_: Exception) { errorEnvelope(id, context, "INVALID_RESPONSE") }
+                      catch (_: StackOverflowError) { errorEnvelope(id, context, "INVALID_RESPONSE") }
+                    complete(reply)
+                }
+            }
+            override fun cancel() = pending.cancel()
+        }
+    }
+
+    private fun errorOperation(id: String, context: String, code: String) = object : BotNativeWorkspacePreparedOperation {
+        override fun start(complete: (String) -> Unit) = complete(errorEnvelope(id, context, code))
+        override fun cancel() {}
+    }
+
+    private fun responseEnvelope(id: String, context: String, response: BotNativeWorkspaceHttp.Response): String {
+        if (response.status !in 200..599 || response.headers.any { hasSecret(it.key) || hasSecret(it.value) })
+            return errorEnvelope(id, context, "INVALID_RESPONSE")
+        if (response.body.isNotEmpty()) {
+            val text = response.body.toString(Charsets.UTF_8)
+            if (hasSecret(text) || containsSecret(Json.parseToJsonElement(text))) return errorEnvelope(id, context, "INVALID_RESPONSE")
+        }
+        return buildJsonObject {
+            put("v", 1); put("id", id); put("context", context); put("ok", true)
+            put("result", buildJsonObject {
+                put("status", response.status)
+                put("headers", buildJsonObject { response.headers.forEach { (name, value) -> put(name, value) } })
+                put("bodyBase64", Base64.getEncoder().encodeToString(response.body))
+            })
+        }.toString()
+    }
+
+    private fun containsSecret(element: JsonElement): Boolean {
+        val remaining = ArrayDeque<JsonElement>(); remaining.add(element)
+        while (remaining.isNotEmpty()) when (val item = remaining.removeLast()) {
+            is JsonObject -> item.forEach { (key, value) -> if (hasSecret(key)) return true else remaining.add(value) }
+            is JsonArray -> item.forEach { remaining.add(it) }
+            is JsonPrimitive -> if (item.isString && hasSecret(item.content)) return true
+        }
+        return false
+    }
+    private fun hasSecret(text: String) = secrets.any { text.contains(it) }
+    private fun errorEnvelope(id: String, context: String, code: String) = buildJsonObject {
+        put("v", 1); put("id", id); put("context", context); put("ok", false)
+        put("error", buildJsonObject { put("code", code); put("retryable", false) })
+    }.toString()
+
+    companion object {
+        private val ARG_KEYS = setOf("method", "path", "headers", "bodyBase64")
+        private const val MAX_ENCODED_REQUEST = 4 * ((1024 * 1024 + 2) / 3)
+    }
+}
