@@ -54,8 +54,10 @@ async function main() {
   await hello2;
   const expired = bridge2.invoke({ v: 1, id: 'expired', op: 'request', context, args: {} });
   const other = bridge2.invoke({ v: 1, id: 'other', op: 'request', context, args: {} }).then(() => 'resolved', e => e.code);
-  port2.onmessage({ data: JSON.stringify({ v: 1, id: sent2[1].id, context, ok: false, error: { code: 'SESSION_ENDED', retryable: false } }) });
-  assert.equal((await expired).error.code, 'SESSION_ENDED');
+  port2.onmessage({ data: JSON.stringify({ v: 1, id: sent2[1].id, context, ok: false, error: { code: 'SESSION_ENDED', retryable: false, httpStatus: 401 } }) });
+  const expiredError = (await expired).error;
+  assert.equal(expiredError.code, 'SESSION_ENDED');
+  assert.equal(expiredError.httpStatus, 401);
   assert.equal(await other, 'SESSION_ENDED');
   assert.equal(port2.onmessage, null);
   await assert.rejects(bridge2.invoke({ v: 1, id: 'next', op: 'request', context, args: {} }), { code: 'SESSION_ENDED' });

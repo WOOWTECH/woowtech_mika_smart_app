@@ -38,7 +38,7 @@ class CallbackHarnessTest {
     }) = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, Executor { it.run() }) { envelope ->
         object : BotNativeWorkspacePreparedOperation {
             private var stop: (() -> Unit)? = null
-            override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) { stop = dispatch(envelope, complete) }
+            override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) { stop = dispatch(envelope, complete) }
             override fun cancel() { stop?.invoke() }
         }
     }
@@ -52,6 +52,17 @@ class CallbackHarnessTest {
     private fun cancel(callback: BotNativeWorkspaceWebMessageCallback, id: String, target: String) =
         send(callback, id, "cancel", """{"requestId":"$target"}""")
 
+    @Test fun nonHttpSessionEndedDoesNotGainAnHttpStatus() {
+        val cb = callback()
+        send(cb, "ended", "request")
+        pending["ended"]!!("""{"v":1,"id":"ended","context":"$context","ok":false,"error":{"code":"SESSION_ENDED","retryable":false}}""")
+        Handler.drain()
+        val error = response("ended")["error"]!!.jsonObject
+        assertEquals("SESSION_ENDED", error["code"]!!.jsonPrimitive.content)
+        assertNull(error["httpStatus"])
+        gate.invalidate(); Handler.drain()
+    }
+
     private class ManualExecutor : Executor {
         private val tasks = LinkedBlockingQueue<Runnable>()
         override fun execute(task: Runnable) { tasks.add(task) }
@@ -61,7 +72,7 @@ class CallbackHarnessTest {
         stop: (String) -> Unit) = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, executor) { envelope ->
         val id = envelope["id"]!!.jsonPrimitive.content
         object : BotNativeWorkspacePreparedOperation {
-            override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) = start(id, complete)
+            override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) = start(id, complete)
             override fun cancel() = stop(id)
         }
     }
@@ -97,7 +108,7 @@ class CallbackHarnessTest {
             // Blocking is for deterministic test scheduling only; production preparation must return promptly.
             entered.countDown(); check(release.await(5, TimeUnit.SECONDS))
             object : BotNativeWorkspacePreparedOperation {
-                override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) { started.incrementAndGet() }
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) { started.incrementAndGet() }
                 override fun cancel() { stopped.incrementAndGet() }
             }
         }
@@ -255,7 +266,7 @@ class CallbackHarnessTest {
         lateinit var finish: (String) -> Unit
         val nextCallback = BotNativeWorkspaceWebMessageCallback(view, gate, next, 1, { 1 }, { binding }, Executor { it.run() }) { _ ->
             object : BotNativeWorkspacePreparedOperation {
-                override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) { finish = complete }
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) { finish = complete }
                 override fun cancel() {}
             }
         }
@@ -299,8 +310,8 @@ class CallbackHarnessTest {
         }
         val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }, retirement) { _ ->
             object : BotNativeWorkspacePreparedOperation {
-                override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) {
-                    if (pendingFinishes.isEmpty()) oldUnauthorized = onSessionEnded
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {
+                    if (pendingFinishes.isEmpty()) oldUnauthorized = onUpstreamUnauthorized
                     pendingFinishes.add(complete)
                 }
                 override fun cancel() {}

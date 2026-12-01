@@ -30,6 +30,8 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
 
     /** Only fixed error codes leave the broker; neither payloads nor credentials belong in errors. */
     class Failure(val code: String) : IOException(code)
+    /** Distinct from other SESSION_ENDED causes: constructed only on an upstream HTTP 401. */
+    class UpstreamUnauthorized : IOException()
     class Response(val status: Int, val headers: Map<String, String>, val body: ByteArray)
 
     fun prepare(verifiedPolicy: String?, method: String, target: String, headers: Map<String, String>, body: ByteArray?): Pending {
@@ -76,9 +78,10 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
                 override fun onResponse(call: Call, response: okhttp3.Response) {
                     val result = try { Result.success(response.use {
                         // Authentication failure must win over body MIME, size or JSON errors.
-                        if (it.code == 401) throw Failure("SESSION_ENDED")
+                        if (it.code == 401) throw UpstreamUnauthorized()
                         readResponse(it)
                     }) }
+                        catch (e: UpstreamUnauthorized) { Result.failure(e) }
                         catch (e: Failure) { Result.failure(e) }
                         catch (_: SSLException) { Result.failure(Failure("TLS_FAILURE")) }
                         catch (_: IOException) { Result.failure(Failure(if (call.isCanceled()) "CANCELLED" else "NETWORK_FAILURE")) }
