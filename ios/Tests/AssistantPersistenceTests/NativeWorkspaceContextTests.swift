@@ -28,6 +28,10 @@ import XCTest
         try NativeWorkspaceEnvelope(body: ["v": 1, "id": id, "op": "future", "context": context.uuidString, "args": [:]])
     }
 
+    private func cancel(_ id: String, _ context: UUID, args: [String: Any]) throws -> NativeWorkspaceEnvelope {
+        try NativeWorkspaceEnvelope(body: ["v": 1, "id": id, "op": "cancel", "context": context.uuidString, "args": args])
+    }
+
     private func accepted<T>(_ decision: NativeWorkspaceDecision<T>, file: StaticString = #filePath, line: UInt = #line) throws -> T {
         switch decision {
         case .accepted(let value): return value
@@ -94,6 +98,73 @@ import XCTest
         _ = try accepted(model.complete(replacement, snapshot: snapshot()))
         XCTAssertEqual(Set(model.invalidate()), Set(tickets.dropFirst()))
         rejected(model.complete(tickets[1], snapshot: snapshot()), .sessionEnded)
+    }
+
+    func testCancelHasOneSeparateSlotAndAcknowledgementDoesNotCompleteTarget() throws {
+        let model = try model()
+        let context = try accepted(model.hello(try hello(), snapshot: snapshot())).context
+        var requests: [NativeWorkspaceTicket] = []
+        for index in 0..<8 {
+            requests.append(try accepted(model.admit(try request("\(index)", context), snapshot: snapshot())))
+        }
+        let first = try accepted(model.admit(try cancel("cancel-1", context, args: ["requestId": "0"]), snapshot: snapshot()))
+        rejected(model.admit(try cancel("cancel-2", context, args: ["requestId": "0"]), snapshot: snapshot()), .busy)
+        rejected(model.admit(try cancel("cancel-3", context, args: ["requestId": "1"]), snapshot: snapshot()), .busy)
+        rejected(model.admit(try request("cancel-1", context), snapshot: snapshot()), .invalidRequest)
+        rejected(model.admit(try cancel("0", context, args: ["requestId": "1"]), snapshot: snapshot()), .invalidRequest)
+        rejected(model.admit(try request("ninth", context), snapshot: snapshot()), .busy)
+        _ = try accepted(model.complete(first, snapshot: snapshot()))
+        rejected(model.admit(try request("ninth", context), snapshot: snapshot()), .busy)
+        let reused = try accepted(model.admit(try cancel("cancel-1", context, args: ["requestId": "0"]), snapshot: snapshot()))
+        rejected(model.complete(first, snapshot: snapshot()), .staleContext)
+        _ = try accepted(model.complete(reused, snapshot: snapshot()))
+        _ = try accepted(model.complete(requests[0], snapshot: snapshot()))
+        let replacement = try accepted(model.admit(try request("ninth", context), snapshot: snapshot()))
+        XCTAssertEqual(Set(model.invalidate()), Set(requests.dropFirst()).union([replacement]))
+    }
+
+    func testCancelFirstStillAllowsOnlyEightOrdinaryRequests() throws {
+        let model = try model()
+        let context = try accepted(model.hello(try hello(), snapshot: snapshot())).context
+        let control = try accepted(model.admit(try cancel("control", context, args: ["requestId": "already-finished"]), snapshot: snapshot()))
+        for index in 0..<8 {
+            _ = try accepted(model.admit(try request("\(index)", context), snapshot: snapshot()))
+        }
+        rejected(model.admit(try request("ninth", context), snapshot: snapshot()), .busy)
+        XCTAssertEqual(model.invalidate().count, 9)
+        rejected(model.complete(control, snapshot: snapshot()), .sessionEnded)
+    }
+
+    func testCancelArgumentsAreValidatedBeforeUsingControlSlot() throws {
+        let model = try model()
+        let context = try accepted(model.hello(try hello(), snapshot: snapshot())).context
+        let invalid: [[String: Any]] = [[:], ["requestId": NSNull()], ["requestId": 5],
+            ["requestId": ""], ["requestId": "has space"], ["requestId": "tab\there"],
+            ["requestId": "é"], ["requestId": String(repeating: "x", count: 65)],
+            ["requestId": "target", "extra": true]]
+        for args in invalid {
+            rejected(model.admit(try cancel("control", context, args: args), snapshot: snapshot()), .invalidRequest)
+        }
+        let ticket = try accepted(model.admit(try cancel("control", context,
+            args: ["requestId": String(repeating: "x", count: 64)]), snapshot: snapshot()))
+        rejected(model.admit(try cancel("other", context, args: [:]), snapshot: snapshot()), .invalidRequest)
+        _ = try accepted(model.complete(ticket, snapshot: snapshot()))
+    }
+
+    func testCancelRequiresLiveNativeSnapshotAndInvalidationReturnsEveryTicket() throws {
+        let model = try model()
+        let context = try accepted(model.hello(try hello(), snapshot: snapshot())).context
+        let requestTicket = try accepted(model.admit(try request("target", context), snapshot: snapshot()))
+        let envelope = try cancel("control", context, args: ["requestId": "target"])
+        rejected(model.admit(envelope, snapshot: snapshot(main: false)), .untrustedFrame)
+        rejected(model.admit(try cancel("control", UUID(), args: ["requestId": "target"]), snapshot: snapshot()), .staleContext)
+        let control = try accepted(model.admit(envelope, snapshot: snapshot()))
+        rejected(model.complete(control, snapshot: snapshot(web: UUID())), .untrustedFrame)
+        XCTAssertEqual(Set(rejected(model.complete(control, snapshot: snapshot(generation: 2)), .staleContext)),
+                       Set([requestTicket, control]))
+        rejected(model.complete(control, snapshot: snapshot()), .sessionEnded)
+        rejected(model.admit(envelope, snapshot: snapshot()), .sessionEnded)
+        XCTAssertTrue(model.invalidate().isEmpty)
     }
 
     func testUntrustedFrameDoesNotInvalidateLegitimateInflightWork() throws {

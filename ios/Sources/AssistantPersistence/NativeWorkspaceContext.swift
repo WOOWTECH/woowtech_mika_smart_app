@@ -43,6 +43,7 @@ public enum NativeWorkspaceDecision<Value> {
     private var context: UUID?
     private var ended = false
     private var pending: [String: NativeWorkspaceTicket] = [:]
+    private var pendingCancel: NativeWorkspaceTicket?
 
     /// The caller must independently verify this profile using trusted native
     /// evidence before construction. A renderer's hello is not such evidence.
@@ -73,14 +74,30 @@ public enum NativeWorkspaceDecision<Value> {
         return .accepted(NativeWorkspaceHello(context: value))
     }
 
-    /// Admission is bookkeeping, not route authorization. No operation is
-    /// authorized for network use until the separate route contract validates it.
+    /// Admission is bookkeeping, not route authorization. One bounded cancel
+    /// slot stays available at the ordinary limit; completing it does not
+    /// complete its target. Dispatch and cancellation are owned by the caller.
+    /// No operation is authorized until the separate route contract validates it.
     public func admit(_ envelope: NativeWorkspaceEnvelope, snapshot: NativeWorkspaceSnapshot) -> NativeWorkspaceDecision<NativeWorkspaceTicket> {
         if let failure: NativeWorkspaceDecision<NativeWorkspaceTicket> = validate(snapshot) { return failure }
         guard envelope.operation != "hello", let current = context, envelope.context == current else {
             return .rejected(.staleContext, invalidated: [])
         }
-        guard pending[envelope.id] == nil else { return .rejected(.invalidRequest, invalidated: []) }
+        guard pending[envelope.id] == nil, pendingCancel?.id != envelope.id else {
+            return .rejected(.invalidRequest, invalidated: [])
+        }
+        if envelope.operation == "cancel" {
+            guard Set(envelope.arguments.keys) == Set(["requestId"]),
+                  let target = envelope.arguments["requestId"] as? String,
+                  (1...64).contains(target.utf8.count),
+                  target.utf8.allSatisfy({ (33...126).contains($0) }) else {
+                return .rejected(.invalidRequest, invalidated: [])
+            }
+            guard pendingCancel == nil else { return .rejected(.busy, invalidated: []) }
+            let ticket = NativeWorkspaceTicket(id: envelope.id, nonce: UUID())
+            pendingCancel = ticket
+            return .accepted(ticket)
+        }
         guard pending.count < NativeWorkspaceLimits().requests else { return .rejected(.busy, invalidated: []) }
         let ticket = NativeWorkspaceTicket(id: envelope.id, nonce: UUID())
         pending[envelope.id] = ticket
@@ -91,6 +108,10 @@ public enum NativeWorkspaceDecision<Value> {
     /// native snapshot. Reusing a request ID cannot complete an older ticket.
     public func complete(_ ticket: NativeWorkspaceTicket, snapshot: NativeWorkspaceSnapshot) -> NativeWorkspaceDecision<Void> {
         if let failure: NativeWorkspaceDecision<Void> = validate(snapshot) { return failure }
+        if pendingCancel == ticket {
+            pendingCancel = nil
+            return .accepted(())
+        }
         guard pending[ticket.id] == ticket else { return .rejected(.staleContext, invalidated: []) }
         pending.removeValue(forKey: ticket.id)
         return .accepted(())
@@ -101,7 +122,8 @@ public enum NativeWorkspaceDecision<Value> {
     public func invalidate() -> [NativeWorkspaceTicket] {
         guard !ended else { return [] }
         ended = true; context = nil
-        let tickets = Array(pending.values); pending.removeAll()
+        var tickets = Array(pending.values); pending.removeAll()
+        if let cancel = pendingCancel { tickets.append(cancel); pendingCancel = nil }
         return tickets
     }
 
