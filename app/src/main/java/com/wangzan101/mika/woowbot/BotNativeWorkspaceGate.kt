@@ -31,6 +31,8 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
     private class State(val view: Any, val binding: Binding, val context: String) {
         val calls = linkedMapOf<String, Ticket>()
         val resources = mutableListOf<Ticket>()
+        var primaryResource = false
+        var transferResource = false
         val ledger = CancellationLedger()
     }
     private class Cancellation(val ticket: Ticket, val done: CompletableFuture<Void>)
@@ -107,7 +109,8 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
         cancel: () -> Unit): Boolean = synchronized(lock) {
         if (!guard() || !matches(view, binding.origin, true, binding, context)) return@synchronized false
         val scope = state!!
-        if (scope.resources.isNotEmpty()) return@synchronized false
+        if (scope.primaryResource) return@synchronized false
+        scope.primaryResource = true
         scope.resources.add(Ticket("", false, false, false, { cancel() },
             { CompletableFuture.completedFuture(null) }, scope.ledger))
         true
@@ -118,7 +121,20 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
         cancel: () -> CompletionStage<Void>): Boolean = synchronized(lock) {
         if (!guard() || !matches(view, binding.origin, true, binding, context)) return@synchronized false
         val scope = state!!
-        if (scope.resources.isNotEmpty()) return@synchronized false
+        if (scope.primaryResource) return@synchronized false
+        scope.primaryResource = true
+        var cleanup: CompletionStage<Void> = CompletableFuture.completedFuture(null)
+        scope.resources.add(Ticket("", false, false, false, { cleanup = cancel() }, { cleanup }, scope.ledger))
+        true
+    }
+
+    /** A second, independently bounded slot lets transfer and the existing SSE resource coexist. */
+    internal fun attachAsyncTransferResource(view: Any, binding: Binding, context: String, guard: () -> Boolean,
+        cancel: () -> CompletionStage<Void>): Boolean = synchronized(lock) {
+        if (!guard() || !matches(view, binding.origin, true, binding, context)) return@synchronized false
+        val scope = state!!
+        if (scope.transferResource) return@synchronized false
+        scope.transferResource = true
         var cleanup: CompletionStage<Void> = CompletableFuture.completedFuture(null)
         scope.resources.add(Ticket("", false, false, false, { cleanup = cancel() }, { cleanup }, scope.ledger))
         true
