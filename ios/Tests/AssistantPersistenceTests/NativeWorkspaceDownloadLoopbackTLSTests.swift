@@ -1,0 +1,196 @@
+#if DEBUG && os(macOS)
+import Foundation
+import Security
+import XCTest
+@testable import AssistantPersistence
+
+/// This is a real download CONNECT/TLS exchange, not a URLProtocol response. The child
+/// process binds only loopback, permits three fixed names and never forwards.
+private final class DownloadLoopbackTLSFixture {
+    let process: Process
+    let input: Pipe
+    let port: Int
+    let authority: SecCertificate
+
+    init() throws {
+        let process = Process()
+        let output = Pipe(), input = Pipe()
+        let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.arguments = ["-u", ios.appendingPathComponent("scripts/tests/native-workspace-tls/loopback_proxy.py").path]
+        process.standardOutput = output
+        process.standardInput = input
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 90, execute: watchdog)
+        defer { watchdog.cancel() }
+        var line = Data()
+        while line.count < 32_768 {
+            let byte = output.fileHandleForReading.readData(ofLength: 1)
+            guard !byte.isEmpty else { break }
+            if byte == Data([10]) { break }
+            line.append(byte)
+        }
+        do {
+            guard let object = try JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  let port = object["port"] as? Int, (1...65535).contains(port),
+                  let text = object["ca"] as? String, let der = Data(base64Encoded: text),
+                  let authority = SecCertificateCreateWithData(nil, der as CFData) else {
+                throw FixtureError.invalidStartup
+            }
+            self.process = process; self.input = input; self.port = port; self.authority = authority
+        } catch {
+            if process.isRunning { process.terminate() }
+            process.waitUntilExit()
+            throw error
+        }
+    }
+
+    func stop() {
+        try? input.fileHandleForWriting.write(contentsOf: Data("\n".utf8))
+        try? input.fileHandleForWriting.close()
+        let watchdog = DispatchWorkItem { if self.process.isRunning { self.process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: watchdog)
+        process.waitUntilExit()
+        watchdog.cancel()
+    }
+
+    enum FixtureError: Error { case invalidStartup }
+}
+
+private final class TrustResults {
+    private let lock = NSLock()
+    private var results: [Bool] = []
+    func record(_ value: Bool) { lock.lock(); results.append(value); lock.unlock() }
+    var values: [Bool] { lock.lock(); defer { lock.unlock() }; return results }
+}
+
+@MainActor final class NativeWorkspaceDownloadLoopbackTLSTests: XCTestCase {
+    private let token = "omb_sess_" + String(repeating: "x", count: 43)
+
+    private func configuration(port: Int) -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1",
+                                                    "HTTPSPort": port, "ExceptionsList": []]
+        return configuration
+    }
+
+    private func open(_ transport: NativeWorkspaceDownloadTransport, origin: BotServiceOrigin,
+                      mode: String, context: NativeWorkspaceTransferStore.Context) async throws -> NativeWorkspaceDownloadTransport.Result {
+        let body = Data("{\"path\":\"synthetic/file.bin\"}".utf8)
+        let request = try NativeWorkspaceDownloadRequest(threadID: "thread-1", messageID: mode, requestJSON: body)
+        return try await transport.open(origin: origin, token: token, request: request, context: context)
+    }
+
+    private func collect(_ result: NativeWorkspaceDownloadTransport.Result, store: NativeWorkspaceTransferStore,
+                         context: NativeWorkspaceTransferStore.Context) async throws -> Data {
+        var data = Data(), sequence: UInt64 = 0
+        while true {
+            let chunk = try await store.read(result.handle, in: context, sequence: sequence)
+            data.append(chunk.data)
+            if chunk.eof { break }
+            sequence += 1
+        }
+        try await store.cancel(result.handle, in: context)
+        return data
+    }
+
+    private func stats(_ transport: NativeWorkspaceDownloadTransport, origin: BotServiceOrigin,
+                       store: NativeWorkspaceTransferStore, context: NativeWorkspaceTransferStore.Context) async throws -> [String: Any] {
+        let result = try await open(transport, origin: origin, mode: "stats", context: context)
+        let data = try await collect(result, store: store, context: context)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func stagedFileCount(_ root: URL) throws -> Int {
+        let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]))
+        var count = 0
+        for case let url as URL in enumerator {
+            if try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true { count += 1 }
+        }
+        return count
+    }
+
+    private func mustRejectTLS(_ transport: NativeWorkspaceDownloadTransport, origin: BotServiceOrigin,
+                               context: NativeWorkspaceTransferStore.Context) async {
+        do {
+            _ = try await open(transport, origin: origin, mode: "success", context: context)
+            XCTFail("Invalid TLS trust was accepted")
+        } catch {
+            let actual = error as? NativeWorkspaceDownloadError
+            XCTAssertTrue(actual == .networkFailure || actual == .cancelled)
+        }
+    }
+
+    func testActualBinaryDownloadTLSRedirect403AndCookies() async throws {
+        let fixture = try DownloadLoopbackTLSFixture()
+        defer { fixture.stop() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("workspace-tls-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try NativeWorkspaceTransferStore(root: root)
+        let context = await store.openContext()
+        let origin = try BotServiceOrigin("https://fixture.example.invalid")
+        let wrong = try BotServiceOrigin("https://wrong.fixture.example.invalid")
+        let untrusted = try BotServiceOrigin("https://untrusted.fixture.example.invalid")
+        let results = TrustResults()
+        let transport = try NativeWorkspaceDownloadTransport(store: store, configuration: configuration(port: fixture.port))
+        transport.fixtureTrust = NativeWorkspaceTLSFixtureTrust(authority: fixture.authority, onEvaluation: results.record)
+
+        // A successful actual download is the positive control for the proxy.
+        let success = try await open(transport, origin: origin, mode: "success", context: context)
+        XCTAssertEqual(success.filename, "fixture.bin")
+        XCTAssertEqual(success.contentType, "application/octet-stream")
+        XCTAssertEqual(success.byteCount, 65_792)
+        let bytes = try await collect(success, store: store, context: context)
+        var expected = Data()
+        for _ in 0..<257 { expected.append(contentsOf: (0..<256).map { UInt8($0) }) }
+        XCTAssertEqual(bytes, expected)
+        let positive = results.values
+        XCTAssertTrue(positive.contains(true))
+
+        await mustRejectTLS(transport, origin: wrong, context: context)
+        let wrongResults = results.values
+        XCTAssertTrue(wrongResults.dropFirst(positive.count).contains(false))
+        await mustRejectTLS(transport, origin: untrusted, context: context)
+        XCTAssertTrue(results.values.dropFirst(wrongResults.count).contains(false))
+        let before = try await stats(transport, origin: origin, store: store, context: context)
+        let systemTrust = try NativeWorkspaceDownloadTransport(store: store, configuration: configuration(port: fixture.port))
+        await mustRejectTLS(systemTrust, origin: origin, context: context)
+        let after = try await stats(transport, origin: origin, store: store, context: context)
+        let beforeConnections = try XCTUnwrap(before["connections"] as? [String: Int])
+        let afterConnections = try XCTUnwrap(after["connections"] as? [String: Int])
+        XCTAssertGreaterThanOrEqual(afterConnections["fixture.example.invalid"] ?? 0,
+                                    (beforeConnections["fixture.example.invalid"] ?? 0) + 2)
+        let requestCounts = try XCTUnwrap(after["requests"] as? [String: Int])
+        XCTAssertEqual(requestCounts["success"], 1)
+        XCTAssertGreaterThanOrEqual(afterConnections["wrong.fixture.example.invalid"] ?? 0, 1)
+        XCTAssertGreaterThanOrEqual(afterConnections["untrusted.fixture.example.invalid"] ?? 0, 1)
+
+        do {
+            _ = try await open(transport, origin: origin, mode: "redirect", context: context)
+            XCTFail("Redirect was followed or accepted")
+        } catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .redirectRefused) }
+        do {
+            _ = try await open(transport, origin: origin, mode: "forbidden", context: context)
+            XCTFail("403 was accepted")
+        } catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .downloadRefused(httpStatus: 403)) }
+        XCTAssertEqual(try stagedFileCount(root), 0)
+        let cookie = try await open(transport, origin: origin, mode: "cookie", context: context)
+        _ = try await collect(cookie, store: store, context: context)
+        let check = try await open(transport, origin: origin, mode: "check", context: context)
+        _ = try await collect(check, store: store, context: context)
+        let final = try await stats(transport, origin: origin, store: store, context: context)
+        XCTAssertEqual(final["redirectCount"] as? Int, 0)
+        let observations = try XCTUnwrap(final["observations"] as? [String: [String: Bool]])
+        for mode in ["success", "redirect", "forbidden", "cookie", "check"] {
+            XCTAssertEqual(observations[mode]?["bearerValid"], true)
+            XCTAssertEqual(observations[mode]?["bodyValid"], true)
+            XCTAssertEqual(observations[mode]?["cookiePresent"], false)
+        }
+        try await store.closeContext(context)
+    }
+}
+#endif
