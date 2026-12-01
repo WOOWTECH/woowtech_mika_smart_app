@@ -29,12 +29,22 @@ files = [main / (n + '.kt') for n in ['BotOrigin', 'BotNativeStore', 'BotNativeP
 core = root / 'core/src/main/kotlin/com/wangzan101/mika/core/woowbot/push'
 files += [core / (n + '.kt') for n in ['BotPushContract', 'BotPushHttp', 'BotNativePushHttp', 'BotPushLifecycle', 'BotPushPreview']]
 files += [root / 'app/src/test/java/com/wangzan101/mika/woowbot/BotNativePairingTest.kt', main / 'push/BotNativePushConnections.kt', root / 'app/src/test/java/com/wangzan101/mika/woowbot/push/BotNativePushConnectionsTest.kt']
-files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'NativePairingStoreTest.kt', harness / 'PairingSafetyRegressionTest.kt']
+files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'NativePairingStoreTest.kt', harness / 'PairingSafetyRegressionTest.kt', harness / 'ReviewStorageTest.kt', harness / 'ReviewProcessTest.kt', harness / 'BaselineReviewTest.kt']
+if os.environ.get('NATIVE_STORE_SOURCE'):
+    files[files.index(main / 'BotNativeStore.kt')] = Path(os.environ['NATIVE_STORE_SOURCE'])
+if os.environ.get('NATIVE_PROCESS_ONLY'):
+    files = [p for p in files if p.name not in {'NativePairingStoreTest.kt', 'PairingSafetyRegressionTest.kt', 'ReviewStorageTest.kt'}]
+    junit_classes = ['com.wangzan101.mika.woowbot.ReviewProcessTest']
+    if os.environ.get('NATIVE_BASELINE_NEW'):
+        junit_classes = ['com.wangzan101.mika.woowbot.BaselineReviewTest']
+else:
+    junit_classes = ['com.wangzan101.mika.woowbot.NativePairingStoreTest', 'com.wangzan101.mika.woowbot.PairingSafetyRegressionTest',
+                     'com.wangzan101.mika.woowbot.ReviewStorageTest', 'com.wangzan101.mika.woowbot.ReviewProcessTest',
+                     'com.wangzan101.mika.woowbot.push.BotNativePushConnectionsTest', 'com.wangzan101.mika.woowbot.BotNativePairingTest']
 with tempfile.TemporaryDirectory(prefix='native-pair-jvm-') as out:
-    subprocess.run([java, '-Xmx384m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+    java_tmp = f'-Djava.io.tmpdir={out}'
+    subprocess.run([java, java_tmp, '-Xmx384m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                     '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-Xplugin=' + plugin,
                     '-classpath', os.pathsep.join(libs), '-d', out, *map(str, files)], check=True)
-    tmp = os.environ.get('TMPDIR') or tempfile.gettempdir()
-    subprocess.run([java, '-Djava.io.tmpdir=' + tmp, '-cp', os.pathsep.join([out] + libs),
-                    'org.junit.runner.JUnitCore', 'com.wangzan101.mika.woowbot.NativePairingStoreTest',
-                    'com.wangzan101.mika.woowbot.PairingSafetyRegressionTest', 'com.wangzan101.mika.woowbot.push.BotNativePushConnectionsTest', 'com.wangzan101.mika.woowbot.BotNativePairingTest'], check=True)
+    subprocess.run([java, java_tmp, '-cp', os.pathsep.join([out] + libs),
+                    'org.junit.runner.JUnitCore', *junit_classes], check=True)

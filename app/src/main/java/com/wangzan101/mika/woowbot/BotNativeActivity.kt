@@ -216,10 +216,7 @@ class BotNativeActivity : ComponentActivity() {
                             val result = withContext(Dispatchers.IO) {
                                 runCatching {
                                     val label = (Build.MANUFACTURER + " " + Build.MODEL).trim().take(80)
-                                    val session = attempt.redeem(label)
-                                    // Keep a consumed code's credential encrypted even if connectivity fails.
-                                    // It becomes visible only after a successful native API response.
-                                    val pending = store.add(current.origin, session, verified = false)
+                                    val pending = store.redeemAndAdd(current.origin) { attempt.redeem(label) }
                                     try {
                                         BotNativeApi(pending).bots()
                                     } catch (failure: Exception) {

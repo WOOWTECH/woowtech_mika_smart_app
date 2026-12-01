@@ -24,6 +24,9 @@ import org.junit.Assert.*
 import org.junit.Test
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 
 private fun faultyIo(mode: String): BotNativeStoreFileIo = object : BotNativeStoreFileIo {
     override fun open(file: File): FileOutputStream = when (mode) {
@@ -42,6 +45,10 @@ private fun faultyIo(mode: String): BotNativeStoreFileIo = object : BotNativeSto
         if (mode == "sync") throw IOException("synthetic sync failure")
         BotNativeStoreSystemFileIo.sync(output)
     }
+    override fun syncDirectory(directory: File) {
+        if (mode == "directory-sync") throw IOException("synthetic directory sync failure")
+        BotNativeStoreSystemFileIo.syncDirectory(directory)
+    }
     override fun move(source: File, target: File) {
         if (mode == "move") throw IOException("synthetic atomic move failure")
         if (mode != "silent-move") BotNativeStoreSystemFileIo.move(source, target)
@@ -54,7 +61,7 @@ class PairingSafetyRegressionTest {
         val path = dir.resolve("loopback.p12"); val password = "fixture-password".toCharArray()
         try {
             val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
-            val process = ProcessBuilder(keytool, "-genkeypair", "-alias", "loopback", "-keyalg", "RSA", "-keysize", "2048",
+            val process = ProcessBuilder(keytool, "-J-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-genkeypair", "-alias", "loopback", "-keyalg", "RSA", "-keysize", "2048",
                 "-validity", "1", "-dname", "CN=fixture.example", "-ext", "SAN=dns:fixture.example", "-storetype", "PKCS12",
                 "-keystore", path.toString(), "-storepass", String(password), "-keypass", String(password), "-noprompt")
                 .redirectErrorStream(true).start()
@@ -140,7 +147,8 @@ class PairingSafetyRegressionTest {
             val entries = (1..7).map { store.add("https://fixture.example", BotPairingSession("fixture-$it", "x".repeat(60_000))) }
             // Match the real AES-GCM format's 12-byte IV and 16-byte tag.
             val emptyEntry = BotNativeConnection("0".repeat(36), "https://fixture.example", "fixture-8", "", verified = true)
-            val baseSize = Json.encodeToString(entries + emptyEntry).toByteArray().size
+            val baseSize = JsonArray((entries + emptyEntry).map { JsonArray(listOf(JsonPrimitive(it.id), JsonPrimitive(it.origin),
+                JsonPrimitive(it.token), JsonPrimitive(it.session), JsonNull, JsonPrimitive(if (it.verified) 2 else 0))) }).toString().toByteArray().size
             val filler = 512 * 1024 - baseSize - 14
             require(filler > 0)
             KeystoreKeyCipher.extraBytes = 28

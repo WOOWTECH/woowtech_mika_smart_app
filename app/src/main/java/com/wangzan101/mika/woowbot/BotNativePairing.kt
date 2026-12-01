@@ -104,7 +104,7 @@ internal class BotPairingAttempt(
         }
         val request = Request.Builder().url(invite.origin + "/api/auth/pair").post(oneShot).build()
         try {
-            client.newCall(request).execute().use { response ->
+            client.newBuilder().callTimeout(20, java.util.concurrent.TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw BotPairingFailure(when (response.code) {
                     401, 404, 410 -> BotPairingFailure.Kind.EXPIRED_OR_USED
                     429 -> BotPairingFailure.Kind.RATE_LIMITED

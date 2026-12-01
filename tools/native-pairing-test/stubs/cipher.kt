@@ -9,6 +9,7 @@ class KeystoreKeyCipher(@Suppress("UNUSED_PARAMETER") alias: String) {
         lastCipherSize = encrypted.size
         return encrypted
     }
-    fun decrypt(bytes: ByteArray) = bytes
+    fun decrypt(bytes: ByteArray) = if (extraBytes > 0 && bytes.size >= extraBytes &&
+        bytes.takeLast(extraBytes).all { it == 0.toByte() }) bytes.copyOf(bytes.size - extraBytes) else bytes
     companion object { var failNext = false; var extraBytes = 0; var lastPlainSize = 0; var lastCipherSize = 0 }
 }

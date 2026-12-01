@@ -39,7 +39,7 @@ class NativePairingStoreTest {
             val loaded = BotNativeStore(Context(dir)).pending().single()
             assertEquals(entry, loaded)
             val java = java.io.File(System.getProperty("java.home"), "bin/java").path
-            val process = ProcessBuilder(java, "-cp", System.getProperty("java.class.path"),
+            val process = ProcessBuilder(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"), "-cp", System.getProperty("java.class.path"),
                 "com.wangzan101.mika.woowbot.PairingRestartFixture", dir.path).redirectErrorStream(true).start()
             val output = process.inputStream.bufferedReader().readText()
             assertEquals(output, 0, process.waitFor()); assertEquals("fixture-ok", output.trim())

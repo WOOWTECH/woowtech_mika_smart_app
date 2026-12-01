@@ -25,7 +25,7 @@ files = [main / (n + '.kt') for n in ['BotOrigin', 'BotNativeStore', 'BotNativeP
                                        'BotPairingIdentity', 'PairingExchangeAudit', 'BotNativeSessionIdentity']]
 files += [root / 'app/src/main/java/com/wangzan101/mika/settings/KeyCipher.kt', root / 'tools/native-pairing-test/stubs/buildconfig.kt']
 with tempfile.TemporaryDirectory(prefix='native-pair-android-compile-') as out:
-    subprocess.run([java, '-Xmx384m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+    subprocess.run([java, f'-Djava.io.tmpdir={out}', '-Xmx384m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                     '-no-jdk', '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-Xplugin=' + plugin,
                     '-classpath', os.pathsep.join([str(android)] + libs), '-d', out, *map(str, files)], check=True)
 print('Android SDK compilation passed (no device execution)')
