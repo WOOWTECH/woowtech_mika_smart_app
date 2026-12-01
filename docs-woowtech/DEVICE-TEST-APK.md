@@ -26,6 +26,8 @@ permission, absence of Firebase client resources and entry points, and signature
 against the runner's debug certificate. The distinct package ID is intended to
 allow installation alongside the release app; device installation and behavior
 still need testing.
+If verification fails, CI uploads only sanitized aapt and public certificate
+diagnostics; it does not upload the unverified APK.
 
 This build is intended for native pairing and existing chat tests with the
 selected service. Product server settings remain unchanged, and the selected
