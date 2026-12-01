@@ -5,6 +5,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.em
+import com.wangzan101.mika.ui.theme.LightColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -96,6 +98,19 @@ class MarkdownModelTest {
         val strike = (MarkdownModel.parseStreaming("~~旧内容").single() as MdBlock.Para).text
         assertEquals("旧内容", strike.text)
         assertEquals(TextDecoration.LineThrough, strike.spanStyles.single().item.textDecoration)
+    }
+
+    @Test
+    fun siteInlineCodeKeepsLinkFilteringAndStreamingPreview() {
+        val styles = MarkdownModel.Styles.site(LightColors)
+        val text = (MarkdownModel.parseStreaming("`command` [safe](https://example.com) [bad](javascript:alert(1)) **unfinished", styles).single() as MdBlock.Para).text
+        val code = text.spanStyles.single { text.text.substring(it.start, it.end) == "command" }.item
+        assertEquals(FontFamily.Monospace, code.fontFamily)
+        assertEquals(0.86.em, code.fontSize)
+        val links = text.getLinkAnnotations(0, text.length)
+        assertEquals(1, links.size)
+        assertEquals("https://example.com", (links.single().item as LinkAnnotation.Url).url)
+        assertTrue(text.text.endsWith("unfinished"))
     }
 
     @Test

@@ -64,12 +64,25 @@ fun Modifier.cardSurface(colors: MikaColors, shape: Shape = MikaShapes.Card): Mo
         .border(0.5.dp, colors.edge, shape)
 
 /** 悬浮元素的阴影(输入栏、浮在内容上的按钮)。 */
-fun Modifier.floatShadow(colors: MikaColors, shape: Shape): Modifier =
-    shadow(14.dp, shape, clip = false, ambientColor = colors.floatShadow.copy(alpha = 0.3f), spotColor = colors.floatShadow.copy(alpha = 0.35f))
+fun Modifier.floatShadow(colors: MikaColors, shape: Shape): Modifier = when {
+    !colors.siteShadows -> shadow(14.dp, shape, clip = false, ambientColor = colors.floatShadow.copy(alpha = 0.3f), spotColor = colors.floatShadow.copy(alpha = 0.35f))
+    // WOOWTECH fork (spec §1.1): woowtechbot has no float shadow on Midnight; on Daylight `--shadow-float`
+    // (0 4px 12px -1px #1c1c1c14, 0 2px 4px -2px #1c1c1c0f), a light 4 dp shadow in its ink.
+    colors.floatShadow.alpha == 0f -> this
+    else -> shadow(4.dp, shape, clip = false, ambientColor = colors.floatShadow, spotColor = colors.floatShadow)
+}
 
 /** 一张卡片,内容裁在圆角里(行的按压效果不出角)。 */
 @Composable
 fun MikaCard(modifier: Modifier = Modifier, shape: Shape = MikaShapes.Card, content: @Composable ColumnScope.() -> Unit) {
+    // WOOWTECH fork: in the settings sheet woowtechbot's settings card: 12 dp corners, the settings card colour, a 0.5 dp edge,
+    // no shadow.
+    if (settingsLook()) {
+        val c = MikaTheme.colors
+        val s = if (shape === MikaShapes.Card) SettingsCardShape else shape
+        Column(modifier.fillMaxWidth().clip(s).background(c.surface).border(0.5.dp, c.edge, s), content = content)
+        return
+    }
     Column(modifier.fillMaxWidth().cardSurface(MikaTheme.colors, shape).clip(shape), content = content)
 }
 
@@ -79,7 +92,8 @@ fun MikaCard(modifier: Modifier = Modifier, shape: Shape = MikaShapes.Card, cont
  */
 @Composable
 fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    MikaCard(modifier.padding(bottom = 12.dp), content = content)
+    // WOOWTECH fork: 8 below a settings card; with the next title's 16 that is the site's 24 between sections.
+    MikaCard(modifier.padding(bottom = if (settingsLook()) SettingsSpace.AfterCard else 12.dp), content = content)
 }
 
 /** 状态卡:左边圆形图标,右边标题和说明。用于页面顶上的总状态。 */
@@ -93,6 +107,37 @@ fun StateCard(
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val c = MikaTheme.colors
+    // WOOWTECH fork (spec §3.3): in the settings sheet the overall state is one row in a card: a 32 dp circle with the state's
+    // icon in its colour, 14/20 title, the description after a 6 dp state dot, a fix as a 28 dp pill.
+    if (settingsLook()) {
+        val stateColor = when (tone) {
+            TileTone.Neutral -> c.ink2
+            TileTone.Accent -> c.accent
+            TileTone.Ok -> c.ok
+            TileTone.Warn -> c.warn
+            TileTone.Bad -> c.bad
+        }
+        MikaCard(modifier.padding(bottom = SettingsSpace.AfterCard)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(Modifier.padding(vertical = 6.dp)) { SettingsIconCircle(icon, stateColor) }
+                Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                    Text(title, style = SettingsType.Title, color = c.ink)
+                    if (!subtitle.isNullOrEmpty()) DotLine(
+                        subtitle, stateColor.takeIf { tone != TileTone.Neutral }, SettingsType.Sub, c.ink2, Modifier.padding(top = 2.dp),
+                    )
+                }
+                Row(
+                    Modifier.align(Alignment.CenterVertically).padding(start = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, content = trailing,
+                )
+            }
+        }
+        return
+    }
     MikaCard(modifier.padding(bottom = 12.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),

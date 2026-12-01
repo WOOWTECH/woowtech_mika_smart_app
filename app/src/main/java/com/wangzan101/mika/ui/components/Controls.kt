@@ -69,6 +69,11 @@ fun MikaSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    // WOOWTECH fork: woowtechbot's 32 x 20 switch in the settings sheet.
+    if (settingsLook()) {
+        SiteSwitch(checked, onCheckedChange, modifier, enabled)
+        return
+    }
     val c = MikaTheme.colors
     val reduce = MikaTheme.reduceMotion
     val position by animateFloatAsState(if (checked) 1f else 0f, MikaMotion.switch(reduce), label = "switch")
@@ -104,6 +109,17 @@ enum class PillTone { Ok, Warn, Neutral, Accent }
 @Composable
 fun StatusPill(text: String, tone: PillTone = PillTone.Neutral, modifier: Modifier = Modifier) {
     val c = MikaTheme.colors
+    // WOOWTECH fork: the settings sheet writes a state as a 6 dp dot and 13/20 secondary text ("● 可用"), not a filled pill.
+    if (settingsLook()) {
+        val dot = when (tone) {
+            PillTone.Ok -> c.ok
+            PillTone.Warn -> c.warn
+            PillTone.Accent -> c.accent
+            PillTone.Neutral -> null
+        }
+        DotLine(text, dot, SettingsType.Value, c.ink2, modifier, maxLines = 1)
+        return
+    }
     val (bg, fg) = when (tone) {
         PillTone.Ok -> c.okSoft to c.ok
         PillTone.Warn -> c.warnSoft to c.warn
@@ -141,6 +157,20 @@ fun MikaButton(
     enabled: Boolean = true,
     wrapLabel: Boolean = false,
 ) {
+    // WOOWTECH fork: in the settings sheet buttons are woowtechbot's `.ui-button` pills (28 tall in rows); primary is ink with
+    // the page colour's text, others a 5 % ink fill, text buttons the quiet secondary style.
+    if (settingsLook()) {
+        SettingsPill(
+            text, onClick, modifier, primary = kind == ButtonKind.Primary, quiet = kind == ButtonKind.Text, enabled = enabled,
+            wrapLabel = wrapLabel,
+            height = when (size) {
+                ButtonSize.Small -> 28.dp
+                ButtonSize.Medium -> 36.dp
+                ButtonSize.Large -> 40.dp
+            },
+        )
+        return
+    }
     val c = MikaTheme.colors
     val shape = size.shape
     val (bg, fg) = when (kind) {
@@ -270,6 +300,11 @@ fun TopBar(
     subtitleColor: Color = Color.Unspecified,
     background: Color = MikaTheme.colors.bg,
 ) {
+    // WOOWTECH fork: a page shown inside the settings sheet gets the sheet's header ("‹ 設定", centred title, ✕) instead.
+    LocalSettingsSheetPage.current?.let { page ->
+        SettingsSheetHeader(title, if (left != null) onLeft else null, page, right)
+        return
+    }
     val c = MikaTheme.colors
     Box(Modifier.fillMaxWidth().background(background).windowInsetsPadding(WindowInsets.statusBars)) {
         Row(

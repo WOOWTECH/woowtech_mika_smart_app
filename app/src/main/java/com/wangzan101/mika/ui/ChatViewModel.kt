@@ -300,6 +300,57 @@ data class ChatUi(
 }
 
 /**
+ * Automatic resend is unavailable until persisted records can prove that no steer was lost.
+ * Turn.steers contains only joined messages; an empty list is not proof of an unmodified intent.
+ */
+@Suppress("UNUSED_PARAMETER")
+internal fun canRetryBotUi(ui: ChatUi): Boolean = false
+
+/** Saved order is authoritative; never infer identity from equal text. */
+internal fun mergeSavedSteers(live: List<SteerNote>, saved: List<SteerNote>): List<SteerNote> {
+    if (saved.isEmpty()) return live
+    val matched = mutableSetOf<Int>()
+    val occupiedIds = live.map { it.id }.toMutableSet()
+    val ordered = saved.map { note ->
+        val index = live.indices.firstOrNull { i ->
+            i !in matched && if (note.savedIdKnown == true) {
+                live[i].savedIdKnown != false && live[i].id == note.id
+            } else {
+                live[i].savedIdKnown == false && live[i].savedIndex == note.savedIndex
+            }
+        }
+        if (index != null) {
+            matched.add(index)
+            val existing = live[index]
+            existing.copy(state = note.state, interrupted = existing.interrupted ?: note.interrupted,
+                finished = existing.finished ?: note.finished, savedIndex = note.savedIndex,
+                savedIdKnown = note.savedIdKnown, relativeOrderUnknown = false)
+        } else if (note.savedIdKnown == true || note.id !in occupiedIds) {
+            occupiedIds.add(note.id)
+            note
+        } else {
+            // A synthetic legacy ID can coincide with an unrelated live ID.
+            var id = "turn-${note.savedIndex}-saved"
+            while (id in occupiedIds) id += "-saved"
+            occupiedIds.add(id)
+            note.copy(id = id)
+        }
+    }
+    val orderedIds = ordered.map { it.id }.toSet()
+    val unmatched = live.filterIndexed { i, _ -> i !in matched }.map { note ->
+        if (note.id !in orderedIds) note.copy(relativeOrderUnknown = true)
+        else {
+            // Only a legacy synthetic ID can collide with an authoritative stable ID.
+            var id = "turn-${note.savedIndex}-saved"
+            while (id in occupiedIds) id += "-saved"
+            occupiedIds.add(id)
+            note.copy(id = id, relativeOrderUnknown = true)
+        }
+    }
+    return ordered + unmatched
+}
+
+/**
  * 聊天界面的状态。步骤列表来自运行事件里实际做过的事(活动);进展那一行是模型这一步的话,
  * 等待模型时仅显示状态。任务在跑时输入框发的话交给这个任务(插话)。
  * 整个进程只用一个实例,界面关掉再打开时正在跑的任务的步骤还在。
@@ -381,6 +432,8 @@ class ChatViewModel(
     private val branchTitle: (String) -> String = { it },
     /** 读写对话记录、复制分支在哪儿做。 */
     private val io: CoroutineContext = Dispatchers.IO,
+    /** Keep this reconciliation scoped to the woowtech Play chat. */
+    private val reconcileSavedSteers: Boolean = siteChatLookEnabled,
 ) {
     /** 用户在对话页上关掉留在后台的那一页。 */
     fun closeKeptPage() = closeKept()
@@ -493,7 +546,7 @@ class ChatViewModel(
     /** 停止的那一轮:交代还在写时标上「正在整理」;写好了、写不成就去掉。 */
     private fun withSummarizing(ex: Exchange, set: Set<String> = summarizing.value): Exchange {
         val st = ex.status as? ExchangeStatus.Cancelled ?: return ex
-        val on = st.summary == null && ex.runId != null && ex.runId in set
+        val on = ex.runId != null && ex.runId in set
         return if (st.summarizing == on) ex else ex.copy(status = st.copy(summarizing = on))
     }
 
@@ -674,6 +727,10 @@ class ChatViewModel(
     }
 
     fun clearQuote() = _ui.update { it.copy(quote = null) }
+
+    /** Stale UI callbacks must also fail closed while complete steer provenance is unavailable. */
+    @Suppress("UNUSED_PARAMETER")
+    fun retryBotUi(conversationId: String?, goal: String, check: Prerequisites.Check): Boolean = false
 
     /** 发送输入框里的话;有引用时引用写在话的前面(见 [QuoteMessage]),发出去后清掉。返回 false 表示没发出去(条件不满足,或任务在跑)。 */
     fun send(text: String, check: Prerequisites.Check): Boolean {
@@ -925,7 +982,8 @@ class ChatViewModel(
                     ?: return@map s
                 tracked.remove(mine)
                 // 停止后补上的交代记在存下的那份里
-                val m = if (mine.status is ExchangeStatus.Cancelled && s.status is ExchangeStatus.Cancelled && s.status.summary != null) mine.copy(status = s.status) else mine
+                val withSteers = if (reconcileSavedSteers) mine.copy(steers = mergeSavedSteers(mine.steers, s.steers)) else mine
+                val m = if (mine.status is ExchangeStatus.Cancelled && s.status is ExchangeStatus.Cancelled && s.status.summary != null) withSteers.copy(status = s.status) else withSteers
                 // 留页的记录(留下的站点、后来关掉的原因)也只在存下的那份里
                 val k = if (s.keptPage != null) m.copy(keptPage = s.keptPage, keptPageClosed = s.keptPageClosed) else m
                 if (k.goal.isEmpty()) k.copy(goal = s.goal) else k
@@ -1428,7 +1486,7 @@ class ChatViewModel(
                 steers = t.steers.mapIndexed { i, text ->
                     val ids = t.steerIds.takeIf { it.size == t.steers.size && it.all(String::isNotBlank) && it.toSet().size == it.size }
                     SteerNote(ids?.get(i) ?: "turn-$i", text, SteerState.Joined, t.interruptedReplies.getOrNull(i)?.takeIf(String::isNotEmpty),
-                        t.finishedReplies.getOrNull(i)?.takeIf(String::isNotEmpty), savedIndex = i)
+                        t.finishedReplies.getOrNull(i)?.takeIf(String::isNotEmpty), savedIndex = i, savedIdKnown = ids != null)
                 })
         }
 

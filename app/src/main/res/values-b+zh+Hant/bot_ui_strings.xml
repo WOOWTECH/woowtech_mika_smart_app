@@ -80,4 +80,25 @@
     <string name="bot_ui_panel_try">試著問問</string>
     <string name="bot_ui_panel_this_chat">這個對話</string>
     <string name="bot_ui_panel_computer_note">這個助理就在這支手機上執行，不在電腦上。它會使用下方的網站登入和 MCP 伺服器。</string>
+    <string name="bot_ui_message_to">傳訊息給 %1$s</string>
+    <string name="bot_ui_attach_files">照片與檔案</string>
+    <string name="bot_ui_show_full">顯示完整訊息</string>
+    <string name="bot_ui_show_less">收合</string>
+    <string name="bot_ui_rename">重新命名</string>
+    <string name="bot_ui_worked_for">工作了 %1$s</string>
+    <string name="bot_ui_view_trace">查看執行過程</string>
+    <string name="bot_ui_working">工作中</string>
+    <string name="bot_ui_show_steps">顯示每個步驟</string>
+    <string name="bot_ui_retry">重試</string>
+    <string name="bot_ui_today">今天</string>
+    <string name="bot_ui_yesterday">昨天</string>
+    <string name="bot_ui_jump_latest">跳至最新訊息</string>
+    <string name="bot_ui_steer_order_unknown">與已儲存訊息的先後順序不明</string>
+    <string name="bot_ui_dur_ms">%1$s 毫秒</string>
+    <string name="bot_ui_dur_s">%1$s 秒</string>
+    <string name="bot_ui_dur_m">%1$s 分鐘</string>
+    <string name="bot_ui_dur_h">%1$s 小時</string>
+    <plurals name="bot_ui_step_count">
+        <item quantity="other">%1$d 個步驟</item>
+    </plurals>
 </resources>

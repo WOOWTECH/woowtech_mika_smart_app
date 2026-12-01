@@ -3,6 +3,8 @@ package com.wangzan101.mika.ui.components
 import com.wangzan101.mika.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +50,11 @@ fun SubPage(
     right: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // WOOWTECH fork: inside the settings sheet the page is the sheet's header and its scrolling sections.
+    LocalSettingsSheetPage.current?.let { page ->
+        SettingsSheetBody(title, onBack, page, modifier, right, content)
+        return
+    }
     PageBackground {
         Column(Modifier.fillMaxSize()) {
             TopBar(title, MikaIcons.Back, onBack, stringResource(R.string.back), right = right)
@@ -83,6 +90,28 @@ fun SearchField(
     onSubmit: (() -> Unit)? = null,
 ) {
     val c = MikaTheme.colors
+    // WOOWTECH fork: the settings sheet's search field: 32 tall, 12 / 8 corners, a 0.5 dp settings edge, 14 dp magnifier and
+    // 13/20 text in the tertiary and main ink.
+    if (settingsLook()) {
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(c.radiusLg())
+        Row(
+            Modifier.fillMaxWidth().height(32.dp).keepsKeyboard().clip(shape).border(0.5.dp, c.edge, shape).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(MikaIcons.Search, null, Modifier.size(14.dp), tint = c.ink3)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text(placeholder, style = SettingsType.Value, color = c.ink3, maxLines = 1)
+                BasicTextField(
+                    value, onValueChange, modifier.fillMaxWidth(), singleLine = true,
+                    textStyle = SettingsType.Value.copy(color = c.ink), cursorBrush = SolidColor(c.accent),
+                    keyboardOptions = if (onSubmit != null) KeyboardOptions(imeAction = ImeAction.Go) else KeyboardOptions.Default,
+                    keyboardActions = KeyboardActions(onGo = { onSubmit?.invoke() }),
+                )
+            }
+        }
+        return
+    }
     Row(
         Modifier.fillMaxWidth().height(40.dp).keepsKeyboard().background(c.fill, MikaShapes.Button).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

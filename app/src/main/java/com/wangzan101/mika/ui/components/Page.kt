@@ -30,6 +30,11 @@ fun PageScaffold(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // WOOWTECH fork: inside the settings sheet the page is the sheet's header and its scrolling sections.
+    LocalSettingsSheetPage.current?.let { page ->
+        SettingsSheetBody(title, onBack, page, content = content)
+        return
+    }
     PageBackground(modifier) {
         Column(Modifier.fillMaxSize()) {
             TopBar(title, MikaIcons.Back, onBack, stringResource(R.string.back))

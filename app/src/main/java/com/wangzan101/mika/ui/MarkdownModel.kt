@@ -11,6 +11,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.em
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TableBlock
@@ -66,6 +67,12 @@ object MarkdownModel {
         companion object {
             fun of(c: MikaColors) = Styles(
                 code = SpanStyle(fontFamily = FontFamily.Monospace, background = c.fill),
+                link = TextLinkStyles(SpanStyle(color = c.accent)),
+            )
+
+            /** WOOWTECH fork (spec §2.5): woowtechbot's inline code, monospace at 0.86 em on 8 % ink; links in the accent text. */
+            fun site(c: MikaColors) = Styles(
+                code = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.86.em, background = c.ink.copy(alpha = c.ink.alpha * .08f)),
                 link = TextLinkStyles(SpanStyle(color = c.accent)),
             )
 

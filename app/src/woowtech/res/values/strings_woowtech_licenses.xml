@@ -33,4 +33,7 @@
     <string name="woow_lic_mlkit">The model that recognizes on-screen text (including Chinese) ships with the installer and isn\'t downloaded through Google Play services. https://developers.google.com/ml-kit/terms</string>
     <!-- A bundled runtime package: version, then its homepage (may be empty). -->
     <string name="woow_lic_runtime_package">Version %1$s. %2$s</string>
+    <string name="woow_lic_geist_name">Geist font</string>
+    <string name="woow_lic_geist_license">SIL Open Font License 1.1</string>
+    <string name="woow_lic_geist">Version 1.9.2 (Regular, Medium and SemiBold), the Latin letters and digits of the interface, as on woowtechbot\'s website. Copyright 2026 The Geist Project Authors. https://github.com/vercel/geist-font</string>
 </resources>

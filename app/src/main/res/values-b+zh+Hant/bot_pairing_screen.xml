@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="bot_native_logout_help">此連線會在這部裝置關閉。離線時 App 會重試伺服器登出與推播移除；服務回應前無法確認伺服器已移除。</string>
     <string name="bot_pair_title">連線至電腦</string>
     <string name="bot_pair_success">已與 woowtechbot 配對</string>
     <string name="bot_pair_connected">已連線</string>

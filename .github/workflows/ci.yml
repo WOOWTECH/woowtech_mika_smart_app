@@ -64,6 +64,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Play bundle guard tests
+        run: python3 -m unittest -v tools/test_check_play_bundle.py
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
