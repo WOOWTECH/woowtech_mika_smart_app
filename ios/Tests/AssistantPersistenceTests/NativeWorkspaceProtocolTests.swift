@@ -75,7 +75,7 @@ final class NativeWorkspaceProtocolTests: XCTestCase {
 
     func testLocalLimitsAndUnadvertisedCapabilities() {
         let result = NativeWorkspaceHello(context: UUID())
-        XCTAssertEqual(result.routePolicy, "woow.native-workspace.core.v1.1")
+        XCTAssertEqual(result.routePolicy, "woow.native-workspace.core.v1.2")
         XCTAssertTrue(result.capabilities.isEmpty)
         XCTAssertTrue(result.operations.isEmpty)
         let limits = result.limits

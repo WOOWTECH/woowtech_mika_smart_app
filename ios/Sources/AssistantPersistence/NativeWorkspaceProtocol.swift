@@ -22,7 +22,7 @@ public enum NativeWorkspaceError: String, Error, Equatable {
 }
 
 public enum NativeWorkspaceProtocolProfile {
-    public static let core = "woow.native-workspace.core.v1.1"
+    public static let core = "woow.native-workspace.core.v1.2"
 }
 
 /// Local iOS policy only. The server has not advertised or negotiated these limits.
