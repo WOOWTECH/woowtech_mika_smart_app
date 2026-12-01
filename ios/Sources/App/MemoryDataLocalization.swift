@@ -19,7 +19,7 @@ enum MemoryDataKey: String, CaseIterable {
     case signInsManage, signInsSignOutSite, signInsSignedOut
     case signInsSignedInByYou, signInsLastVisit, signInsYouSignedIn
     case signInsOpenLogin, signInsCount, signInsCountOne
-    case signInsAllTitle, signInsAllQuestion, signInsAllBody, signInsAll, signInsAllDone, signInsNote
+    case signInsAllTitle, signInsAllQuestion, signInsAllBody, signInsAll, signInsAllDone, signInsNote, signInsSaveFailed
     case routesSaved, routesClearAll, routesClearTitle, routesClearBody, clear
     case clearAll, clearSubtitle
     case emptyMemory, memoryNotFound, addMemory, emptyPending, pendingNotFound
@@ -82,6 +82,7 @@ enum MemoryDataKey: String, CaseIterable {
                                       "Signs out of every site in the built-in browser and clears their web data stored in woowtech agent. woowtech agent will need to sign in again when it uses those sites.")
         case .signInsAll: return ("全部登出", "Sign out of all")
         case .signInsAllDone: return ("已全部登出並清除網頁資料。", "Signed out of all and cleared web data.")
+        case .signInsSaveFailed: return ("網站資料可能已清除，但登入清單無法儲存。請解鎖裝置後重試。", "Website data may have been cleared, but the sign-in list could not be saved. Unlock the device and try again.")
         case .signInsNote: return ("網站的登入資料只存在這臺裝置上渥屋助理的私有空間，沒有另行加密，和系統瀏覽器的保護程度相同。",
                                    "Website sign-in data is stored only in woowtech agent’s private storage on this device, without extra encryption — the same protection as the system browser.")
         case .routesSaved: return ("已記住的操作路線", "Saved routes")

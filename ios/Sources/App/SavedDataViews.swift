@@ -2,6 +2,27 @@ import AssistantBrowser
 import SwiftUI
 import WebKit
 
+/// A success notice belongs to the operation that actually completed while this page was visible.
+@MainActor
+final class WebsiteSignInClearFeedback: ObservableObject {
+    @Published var notice: String?
+    @Published private(set) var failed = false
+    private var operation: UUID?
+
+    func start(notice success: String, perform: (@escaping (Bool) -> Void) -> Void) {
+        guard operation == nil else { return }
+        let id = UUID()
+        operation = id; notice = nil; failed = false
+        perform { [weak self] succeeded in
+            guard let self, self.operation == id else { return }
+            self.operation = nil
+            if succeeded { self.notice = success } else { self.failed = true }
+        }
+    }
+
+    func invalidate() { operation = nil; notice = nil; failed = false }
+}
+
 /// Play's 網站登入 page (WebSitesSection): every site the built-in browser knows
 /// (signed in to here, or visited by a web task; b13), signed-in ones first, each
 /// with its state, a recent check or block, and its last visit; open its sign-in,
@@ -18,7 +39,7 @@ struct WebsiteSignInsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var picked: BrowserSignInSite?
     @State private var confirmAll = false
-    @State private var notice: String?
+    @StateObject private var clearFeedback = WebsiteSignInClearFeedback()
 
     private var copy: MemoryDataCopy { MemoryDataCopy(language: localizer.language) }
     private var palette: MikaSettingsPalette { MikaSettingsPalette(scheme: colorScheme) }
@@ -51,6 +72,16 @@ struct WebsiteSignInsView: View {
                             .padding(.horizontal, 16).padding(.vertical, 12)
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("signIns.empty")
+                            divider
+                        }
+                        if clearFeedback.failed {
+                            let error = workspace.errorText
+                            Text(error == .browserSaveError || error == .browserSaveUnavailable
+                                 ? copy.text(.signInsSaveFailed)
+                                 : localizer.text(error ?? .browserClearRemaining))
+                                .foregroundStyle(palette.bad)
+                                .padding(.horizontal, 16).padding(.vertical, 12)
+                                .accessibilityIdentifier("signIns.clearError")
                             divider
                         }
                         ForEach(workspace.signInSites) { site in
@@ -96,7 +127,13 @@ struct WebsiteSignInsView: View {
                     .padding(.horizontal, 16).padding(.top, 8)
                     .accessibilityIdentifier("signIns.note")
                 if workspace.isClearingWebsiteData {
-                    BotPageProgress().padding(.top, 12).accessibilityIdentifier("signIns.clearing")
+                    HStack {
+                        BotPageProgress()
+                        Text(localizer.text(.browserClearing)).foregroundStyle(palette.hint)
+                    }
+                    .padding(.top, 12)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("signIns.clearing")
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 24)
@@ -107,6 +144,7 @@ struct WebsiteSignInsView: View {
         .navigationBarTitleDisplayMode(.inline)
         // Signing out reads WebKit's records first.
         .onAppear { workspace.refreshWebsiteRecords() }
+        .onDisappear { clearFeedback.invalidate() }
         #if WOOWTECHBOT
         .botDialog(isPresented: picked != nil, dismiss: { picked = nil }) {
             if let site = picked {
@@ -122,9 +160,10 @@ struct WebsiteSignInsView: View {
                         }
                         BotDialogButton(title: clearing ? localizer.text(.sitesClearSite) : copy.text(.signInsSignOutSite), kind: .destructive,
                                         identifier: clearing ? "sites.clearSite" : "signIns.signOutSite") {
-                            workspace.signOut(site: site)
                             picked = nil
-                            notice = signedOutNotice(site, clearing: clearing)
+                            clearFeedback.start(notice: signedOutNotice(site, clearing: clearing)) { done in
+                                workspace.signOut(site: site, completion: done)
+                            }
                         }
                         BotDialogButton(title: copy.text(.cancel), identifier: "signIns.cancel") { picked = nil }
                     }
@@ -140,19 +179,20 @@ struct WebsiteSignInsView: View {
                     BotDialogButton(title: copy.text(.cancel), identifier: "signIns.cancelSignOutAll") { confirmAll = false }
                     BotDialogButton(title: copy.text(.signInsAll), kind: .destructive, identifier: "signIns.confirmSignOutAll") {
                         confirmAll = false
-                        workspace.signOutAll()
-                        notice = copy.text(.signInsAllDone)
+                        clearFeedback.start(notice: copy.text(.signInsAllDone)) { done in
+                            workspace.signOutAll(completion: done)
+                        }
                     }
                 }
                 .padding(.top, 20)
             }
         }
-        .botDialog(isPresented: notice != nil, dismiss: { notice = nil }) {
+        .botDialog(isPresented: clearFeedback.notice != nil, dismiss: { clearFeedback.notice = nil }) {
             BotDialogSurface {
-                BotDialogBody(text: notice ?? "").padding(.top, -16)
+                BotDialogBody(text: clearFeedback.notice ?? "").padding(.top, -16)
                 HStack {
                     Spacer()
-                    BotDialogButton(title: copy.text(.gotIt), kind: .confirm, identifier: "signIns.notice.done") { notice = nil }
+                    BotDialogButton(title: copy.text(.gotIt), kind: .confirm, identifier: "signIns.notice.done") { clearFeedback.notice = nil }
                         .frame(maxWidth: 160)
                 }
                 .padding(.top, 20)
@@ -169,9 +209,10 @@ struct WebsiteSignInsView: View {
             .accessibilityIdentifier("signIns.openLogin")
             let clearing = site.isChallenged()
             Button(clearing ? localizer.text(.sitesClearSite) : copy.text(.signInsSignOutSite), role: .destructive) {
-                workspace.signOut(site: site)
-                notice = signedOutNotice(site, clearing: clearing)
                 picked = nil
+                clearFeedback.start(notice: signedOutNotice(site, clearing: clearing)) { done in
+                    workspace.signOut(site: site, completion: done)
+                }
             }
             .accessibilityIdentifier(clearing ? "sites.clearSite" : "signIns.signOutSite")
             Button(copy.text(.cancel), role: .cancel) { picked = nil }
@@ -180,16 +221,17 @@ struct WebsiteSignInsView: View {
         }
         .alert(copy.text(.signInsAllQuestion), isPresented: $confirmAll) {
             Button(copy.text(.signInsAll), role: .destructive) {
-                workspace.signOutAll()
-                notice = copy.text(.signInsAllDone)
+                clearFeedback.start(notice: copy.text(.signInsAllDone)) { done in
+                    workspace.signOutAll(completion: done)
+                }
             }
             .accessibilityIdentifier("signIns.confirmSignOutAll")
             Button(copy.text(.cancel), role: .cancel) {}
         } message: {
             Text(copy.text(.signInsAllBody))
         }
-        .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-            Button(copy.text(.gotIt)) { notice = nil }.accessibilityIdentifier("signIns.notice.done")
+        .alert(clearFeedback.notice ?? "", isPresented: Binding(get: { clearFeedback.notice != nil }, set: { if !$0 { clearFeedback.notice = nil } })) {
+            Button(copy.text(.gotIt)) { clearFeedback.notice = nil }.accessibilityIdentifier("signIns.notice.done")
         }
         #endif
     }

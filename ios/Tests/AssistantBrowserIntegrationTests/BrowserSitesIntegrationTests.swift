@@ -11,8 +11,13 @@ import AssistantPersistence
 /// the banner, 登入好了 and the grid run on the App path in BrowserSitesUITests.
 final class BrowserSitesIntegrationTests: XCTestCase {
     private final class Keys: LearningKeyStore {
+        enum Failure: Error { case unavailable }
+        var failRead = false
         var values: [String: Data] = [:]
-        func read(id: String) throws -> Data? { values[id] }
+        func read(id: String) throws -> Data? {
+            if failRead { throw Failure.unavailable }
+            return values[id]
+        }
         func insert(_ key: Data, id: String) throws { values[id] = key }
         func remove(id: String) throws { values.removeValue(forKey: id) }
         func removeAll(except id: String) throws { values = values.filter { $0.key == id } }
@@ -28,6 +33,69 @@ final class BrowserSitesIntegrationTests: XCTestCase {
     @MainActor private func workspace() -> BrowserWorkspace {
         BrowserWorkspace(dataStore: .nonPersistent(),
                          vault: EncryptedLearningFile(url: root.appendingPathComponent("library.vault"), keys: keys))
+    }
+
+    @MainActor func testClearFeedbackWaitsForSuccessAndRejectsFailureAndStaleCompletion() throws {
+        let feedback = WebsiteSignInClearFeedback()
+        var reply: ((Bool) -> Void)?
+        feedback.start(notice: "success") { reply = $0 }
+        XCTAssertNil(feedback.notice, "Starting an asynchronous operation is not success")
+        XCTAssertFalse(feedback.failed)
+        try XCTUnwrap(reply)(true)
+        XCTAssertEqual(feedback.notice, "success")
+
+        feedback.start(notice: "success") { reply = $0 }
+        try XCTUnwrap(reply)(false)
+        XCTAssertNil(feedback.notice)
+        XCTAssertTrue(feedback.failed, "A failed clear must not publish a success notice")
+
+        feedback.start(notice: "success") { reply = $0 }
+        feedback.invalidate()
+        try XCTUnwrap(reply)(true)
+        XCTAssertNil(feedback.notice, "A completion after leaving the page must not present success")
+        XCTAssertFalse(feedback.failed)
+    }
+
+    @MainActor func testClearCompletionRequiresSavedListAndReportsStorageFailure() async throws {
+        let browser = workspace()
+        let url = try XCTUnwrap(URL(string: "https://clear.example.invalid/"))
+        browser.recordSiteVisit(url, source: .webTask)
+        let site = try XCTUnwrap(browser.signInSites.first)
+        let feedback = WebsiteSignInClearFeedback()
+        let finished = expectation(description: "failed save completes")
+        keys.failRead = true
+        feedback.start(notice: "success") { done in
+            browser.signOut(site: site) { success in done(success); finished.fulfill() }
+        }
+        XCTAssertTrue(browser.isClearingWebsiteData)
+        XCTAssertNil(feedback.notice)
+        await fulfillment(of: [finished], timeout: 30)
+        XCTAssertFalse(browser.isClearingWebsiteData)
+        XCTAssertTrue(feedback.failed)
+        XCTAssertNil(feedback.notice)
+        XCTAssertEqual(browser.errorText, .browserSaveError)
+        XCTAssertEqual(browser.signInSites.map(\.host), [site.host])
+        keys.failRead = false
+        XCTAssertEqual(workspace().signInSites.map(\.host), [site.host], "A failed save must not claim the persisted list changed")
+    }
+
+    @MainActor func testClearCompletionReportsSuccessOnlyAfterPersistingList() async throws {
+        let browser = workspace()
+        browser.recordSiteVisit(try XCTUnwrap(URL(string: "https://clear.example.invalid/")), source: .webTask)
+        let site = try XCTUnwrap(browser.signInSites.first)
+        let feedback = WebsiteSignInClearFeedback()
+        let finished = expectation(description: "saved clear completes")
+        feedback.start(notice: "success") { done in
+            browser.signOut(site: site) { success in done(success); finished.fulfill() }
+        }
+        XCTAssertTrue(browser.isClearingWebsiteData)
+        XCTAssertNil(feedback.notice)
+        await fulfillment(of: [finished], timeout: 30)
+        XCTAssertFalse(browser.isClearingWebsiteData)
+        XCTAssertNil(browser.errorText)
+        XCTAssertEqual(feedback.notice, "success")
+        XCTAssertTrue(browser.signInSites.isEmpty)
+        XCTAssertTrue(workspace().signInSites.isEmpty, "Success requires the saved list to be empty on reopening")
     }
 
     @MainActor func testWebTaskReportsAreSavedAndCrossHides() throws {

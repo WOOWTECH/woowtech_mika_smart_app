@@ -95,11 +95,17 @@ final class BrowserSitesUITests: XCTestCase {
         XCTAssertEqual(clear.label, "清除這個網站的資料")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "碰到過人機驗證或存取攔截")).firstMatch.exists)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "渥屋助理造訪過這個網站。")).firstMatch.exists)
+        app.buttons["signIns.cancel"].tap()
+        XCTAssertTrue(checkedRow.exists, "Cancelling must retain the site")
+        XCTAssertFalse(app.buttons["signIns.notice.done"].exists, "Cancelling must not report success")
+        checkedRow.tap()
+        XCTAssertTrue(clear.waitForExistence(timeout: 10))
         clear.tap()
+        waitUntilGone(app.descendants(matching: .any)["signIns.clearing"], seconds: 60)
         let cleared = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "已清除 blocked.example.com 的 Cookie 與網頁儲存")).firstMatch
         XCTAssertTrue(cleared.waitForExistence(timeout: 15))
         app.buttons["signIns.notice.done"].tap()
-        waitUntilGone(checkedRow, seconds: 60)
+        XCTAssertFalse(checkedRow.exists)
         XCTAssertTrue(fixtureRow.exists)
     }
 
