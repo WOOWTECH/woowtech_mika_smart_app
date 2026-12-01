@@ -38,12 +38,17 @@ fun main(args: Array<String>) {
         var sessionExpiresAt: Long? = null
         var onLock: (() -> Unit)? = null
         var onPersist: (() -> Unit)? = null
+        var clockReads = 0
+        var onClockRead: ((Int) -> Unit)? = null
+        private var owner: Thread? = null
         private val state = object : BotProfileCounterStore.Locked {
             override fun currentBinding(trustedTimeMillis: Long): BotProfileBinding? {
                 check(Thread.holdsLock(monitor))
                 return if (revoked || !hasClientScope || sessionExpiresAt?.let { trustedTimeMillis >= it } == true) null else current
             }
-            override fun trustedTimeMillis(): Long? { check(Thread.holdsLock(monitor)); return now }
+            override fun trustedTimeMillis(): Long? {
+                check(Thread.holdsLock(monitor)); val sample = now; onClockRead?.invoke(++clockReads); return sample
+            }
             override fun readFloor(connectionId: String, environmentId: String): BotProfileCounterStore.Floor {
                 check(Thread.holdsLock(monitor)); check(connectionId == binding.connectionId && environmentId == binding.environmentId); return floor
             }
@@ -53,7 +58,13 @@ fun main(args: Array<String>) {
             }
         }
         override fun <T : Any> withLock(block: (BotProfileCounterStore.Locked) -> T?): T? = synchronized(monitor) {
-            onLock?.invoke(); onLock = null; block(state)
+            if (owner == Thread.currentThread()) return@synchronized null
+            check(owner == null); owner = Thread.currentThread()
+            try { onLock?.invoke(); onLock = null; block(state) } finally { owner = null }
+        }
+        fun tryHostMutation(change: () -> Unit): Boolean = synchronized(monitor) {
+            if (owner == Thread.currentThread()) return@synchronized false
+            check(owner == null); change(); true
         }
     }
     fun commit(store: Store) = BotProfileCommit.verifyAndCommit(binding, document, input, store)
@@ -121,6 +132,35 @@ fun main(args: Array<String>) {
     check(!changed.await(200, TimeUnit.MILLISECONDS))
     release.countDown(); using.join(); switching.join(); check(changed.count == 0L && useResult == true)
     check(!BotProfileCommit.useIfCurrent(bound, store) {})
+    // Fault injection: after the checked sample, a pause crosses expiry. The callback can
+    // still begin with a now-expired clock: the candidate makes no real-time execution claim.
+    val paused = Store(); val pausedProof = checkNotNull(commit(paused)); paused.clockReads = 0
+    paused.onClockRead = { if (it == 2) paused.now = classic.expiresAtMs }
+    var observedExpiredAtAction = false
+    check(BotProfileCommit.useIfCurrent(pausedProof, paused) { observedExpiredAtAction = paused.now == classic.expiresAtMs })
+    check(observedExpiredAtAction)
+
+    // A compliant host rejects direct same-thread mutations, independently of ThreadLocal.
+    for (mutation in listOf("revoke", "scope", "floor")) {
+        val host = Store(); val hostProof = checkNotNull(commit(host))
+        fun change() { when (mutation) {
+            "revoke" -> host.revoked = true
+            "scope" -> host.hasClientScope = false
+            else -> host.floor = BotProfileCounterStore.Floor(classic.releaseCounter + 1, input.now)
+        } }
+        check(BotProfileCommit.useIfCurrent(hostProof, host) { check(!host.tryHostMutation { change() }) })
+        check(host.tryHostMutation { change() })
+        check(!BotProfileCommit.useIfCurrent(hostProof, host) {})
+    }
+    // Negative host control: a host that mutates state directly during the callback violates
+    // the contract and bypasses ThreadLocal; demonstrate the gap, never treat this as safe.
+    val unsafe = Store(); val unsafeProof = checkNotNull(commit(unsafe))
+    check(BotProfileCommit.useIfCurrent(unsafeProof, unsafe) {
+        unsafe.revoked = true; unsafe.hasClientScope = false
+        unsafe.floor = BotProfileCounterStore.Floor(classic.releaseCounter + 1, input.now)
+    })
+    check(unsafe.revoked && !unsafe.hasClientScope && unsafe.floor.releaseCounter > classic.releaseCounter)
+    check(!BotProfileCommit.useIfCurrent(unsafeProof, unsafe) {})
     check(BotSignedProfileVerifier.verify(document, input.copy(bootstrap = ByteArray(65537))) == null)
     check(BotSignedProfileVerifier.verify(document, input.copy(assets = input.assets + ("bootstrap.mjs" to ByteArray(2097153)))) == null)
 
@@ -163,5 +203,5 @@ fun main(args: Array<String>) {
         check(checkNotNull(sourceProof.sourceAsset(name)).contentEquals(expected))
     }
     check(sourceProof.sourceAsset("unknown") == null)
-    println("PASS source-v1, snapshots, limits; post-persist expiry/clock/session/scope; non-reentrant higher-counter commit; locked races")
+    println("PASS source-v1, snapshots, limits; sample-time expiry; reentrancy and host positive/negative controls; locked races")
 }

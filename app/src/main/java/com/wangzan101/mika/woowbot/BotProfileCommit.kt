@@ -9,7 +9,10 @@ internal data class BotProfileBinding(val connectionId: String, val generation: 
  * Unimplemented integration boundary. withLock must synchronously hold the SAME exclusion
  * mechanism as connection/session/generation changes, across processes, until block returns.
  * The lock must reject same-thread reentrant mutations, including session revocation and scope
- * changes; no operation may change binding/floors during an action. Its clock must provide a
+ * changes; no operation may change binding/floors during an action. ThreadLocal below guards
+ * only this candidate's calls; it cannot enforce host lock discipline or direct host mutations.
+ * The host must enforce this rule for all mutation paths or this candidate is unsafe to use.
+ * Its clock must provide a
  * fresh, independently rollback-protected trusted time on every call, including after I/O.
  * Floors must be read and persisted
  * durably and atomically for this connection/environment, with no rollback on restart/logout.
@@ -50,8 +53,9 @@ internal object BotProfileCommit {
                 now < floor.timeMillis || proof.releaseCounter < floor.releaseCounter) return null
             if (!state.persistFloor(binding.connectionId, binding.environmentId,
                     BotProfileCounterStore.Floor(proof.releaseCounter, now))) return null
-            // I/O may cross expiry or invalidate the clock/session. The authorization instant
-            // is the successful final binding check at this fresh post-persist trusted time.
+            // Logical linearization point: this checked clock sample while the identity lock is
+            // held. The final binding check validates identity at that sample, not wall time at
+            // action entry. A later thread suspension can carry execution past expiry.
             val authorizationTime = state.trustedTimeMillis() ?: return null
             if (authorizationTime !in now..maxSafe || authorizationTime >= proof.expiresAtMs) return null
             if (state.currentBinding(authorizationTime) != binding) return null
@@ -76,9 +80,10 @@ internal object BotProfileCommit {
         bound.commit(store, inputs.now)
     }.getOrNull()
 
-    /** The synchronous action starts under the lock immediately after the post-persistence
-     * authorization check; this does not authorize deferred or later work after expiry.
-     * It must consume only this proof's snapshots and must not defer use until after returning. */
+    /** The synchronous action runs under the lock after a checked clock sample, but may be
+     * delayed past expiry by scheduling. No atomic trusted clock/effect is implemented here.
+     * The host and each operation must independently enforce real execution deadlines; never
+     * enqueue or defer effects. Consume only proof snapshots. These are host prerequisites. */
     fun useIfCurrent(bound: BoundProof, store: BotProfileCounterStore,
         action: (BotSignedProfileVerifier.Proof) -> Unit): Boolean = runCatching {
         bound.use(store, action)

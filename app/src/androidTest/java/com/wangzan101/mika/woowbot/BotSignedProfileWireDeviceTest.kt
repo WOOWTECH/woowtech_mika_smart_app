@@ -1,6 +1,8 @@
 package com.wangzan101.mika.woowbot
 
 import android.os.Build
+import android.os.Bundle
+import android.os.Process
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,6 +27,21 @@ private object WireDeviceFixture {
     private const val hash = "8ecbf65a3737080ee0eced62497624237a9911bafbcd6950841f44fab0fb5268"
     private fun obj(value: Any?) = value as Map<String, Any?>
     private val decoder = Base64.getDecoder()
+    private val runId: String by lazy {
+        val id = InstrumentationRegistry.getArguments().getString("profileWireRunId")
+        require(id != null && Regex("[A-Za-z0-9_-]{16,64}").matches(id)) { "unique profileWireRunId required" }
+        id
+    }
+    fun markTest(testId: String) {
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+            putString("profileWireRun", runId)
+            putString("profileWireTest", testId)
+            putString("profileWirePid", Process.myPid().toString())
+        })
+    }
+    fun vectorResult(testId: String, index: Int, expected: String, actual: String) {
+        Log.i("ProfileWireV3", "PW3 run=$runId test=$testId event=vector api=${Build.VERSION.SDK_INT} index=$index expected=$expected actual=$actual")
+    }
     fun decode(value: Any?) = decoder.decode(value as String)
     private val fixture: Map<String, Any?> by lazy {
         val bytes = InstrumentationRegistry.getInstrumentation().context.assets
@@ -50,13 +67,13 @@ private object WireDeviceFixture {
             obj(values["assetsBase64"]).mapValues { decode(it.value) }, decode(values["bootstrapBase64"]))
     }
     data class Probe(val usable: Boolean, val detail: String)
-    fun probe(): Probe {
+    fun probe(testId: String): Probe {
         val signed = obj(obj(BotProfileJson.parse(document(cases.first()), 49152))["signed"])
         val payload = decode(signed["payloadBase64"])
         val signature = decode(signed["signatureBase64"])
         val tampered = payload.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
         val statuses = mutableListOf<String>()
-        var usable = false
+        var spkiPass = false
         for (provider in Security.getProviders()) {
             var phase = "KeyFactory"
             val result = runCatching {
@@ -70,16 +87,17 @@ private object WireDeviceFixture {
                 }
                 val valid = verify(payload)
                 val invalid = verify(tampered)
-                if (valid && !invalid) usable = true
+                if (valid && !invalid) spkiPass = true
                 "SPKI=ok valid=$valid tampered=$invalid"
             }.getOrElse { "$phase=${it.javaClass.simpleName}" }
             statuses.add("${provider.name}:$result")
         }
         val candidateValid = BotSignedProfileVerifier.verifyEd25519(key, payload, signature)
         val candidateTampered = BotSignedProfileVerifier.verifyEd25519(key, tampered, signature)
-        usable = usable && candidateValid && !candidateTampered
+        val usable = spkiPass && candidateValid && !candidateTampered
         val detail = "API=${Build.VERSION.SDK_INT} candidateValid=$candidateValid candidateTampered=$candidateTampered ${statuses.joinToString("; ")}"
-        Log.i("ProfileWireV3", "PROVIDER usable=$usable $detail")
+        Log.d("ProfileWireV3", "provider detail: $detail")
+        Log.i("ProfileWireV3", "PW3 run=$runId test=$testId event=provider api=${Build.VERSION.SDK_INT} usable=$usable candidateValid=$candidateValid candidateTampered=$candidateTampered spkiPass=$spkiPass")
         return Probe(usable, detail)
     }
 }
@@ -87,7 +105,8 @@ private object WireDeviceFixture {
 @RunWith(AndroidJUnit4::class)
 class BotSignedProfileProviderDeviceTest {
     @Test fun providerAndSpkiKnownAnswer() {
-        val probe = WireDeviceFixture.probe()
+        WireDeviceFixture.markTest("provider")
+        val probe = WireDeviceFixture.probe("provider")
         val first = WireDeviceFixture.cases.first()
         val document = WireDeviceFixture.document(first)
         val input = WireDeviceFixture.inputs(first)
@@ -113,12 +132,14 @@ class BotSignedProfileWireDeviceTest(private val index: Int, private val caseNam
     @Test fun originalBytesAndExpected() {
         val case = WireDeviceFixture.cases[index]
         val expected = case["expected"] as String
-        val probe = WireDeviceFixture.probe()
+        val testId = "vector-" + (index + 1).toString().padStart(2, '0')
+        WireDeviceFixture.markTest(testId)
+        val probe = WireDeviceFixture.probe(testId)
         if (!probe.usable) {
             val first = WireDeviceFixture.cases.first()
             assertNull("Verifier must fail closed", BotSignedProfileVerifier.verify(WireDeviceFixture.document(first), WireDeviceFixture.inputs(first)))
             val message = "NO_COMPATIBLE_ED25519_SPKI_PROVIDER API=${Build.VERSION.SDK_INT} vector=${index + 1} expected=$expected actual=NOT_RUN $caseName; ${probe.detail}"
-            Log.e("ProfileWireV3", message)
+            WireDeviceFixture.vectorResult(testId, index + 1, expected, "NOT_RUN")
             fail(message)
         }
         val proof = BotSignedProfileVerifier.verify(WireDeviceFixture.document(case), WireDeviceFixture.inputs(case))
@@ -127,7 +148,7 @@ class BotSignedProfileWireDeviceTest(private val index: Int, private val caseNam
             assertFalse(proof.fullWorkspace); assertTrue(proof.operations.isEmpty()); assertFalse(proof.runtimeAttestation)
         }
         val result = "API=${Build.VERSION.SDK_INT} vector=${index + 1} name=$caseName expected=$expected actual=$actual"
-        Log.i("ProfileWireV3", result)
+        WireDeviceFixture.vectorResult(testId, index + 1, expected, actual)
         assertTrue(result, actual == expected)
     }
 }
