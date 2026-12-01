@@ -32,6 +32,9 @@ internal class BotNativeWorkspaceVerifiedSession(
     private val lock = Any()
     private val contexts = WeakHashMap<BotNativeWorkspaceGate, BoundContext>()
     private val terminalIngress = WeakHashMap<BotNativeWorkspaceGate, WeakReference<BotNativeWorkspaceIngressCandidate>>()
+    private val pendingSseAttachments = LinkedHashSet<CompletableFuture<Void>>()
+    private var sseAttachmentFailure: Throwable? = null
+    private var retirement: CompletableFuture<Void>? = null
     private var ended = false
     private var cancellationFailed = false
     private var terminalScheduleFailed = false
@@ -52,6 +55,23 @@ internal class BotNativeWorkspaceVerifiedSession(
     internal fun ownsBoundary(gate: BotNativeWorkspaceGate, lifecycle: BotNativeWorkspaceLifecycleCandidate,
         identity: BotNativeWorkspaceLifecycleCandidate.Identity): Boolean =
         gate.sharesBoundary(lock) && lifecycle.sharesBoundary(lock) && lifecycle.isBoundTo(identity)
+    /** Track construction through attachment or cleanup, before retirement can take its snapshot. */
+    internal fun beginSseAttachment(): CompletableFuture<Void>? = synchronized(lock) {
+        if (ended || pendingSseAttachments.size >= MAX_PENDING_SSE_ATTACHMENTS) null
+        else CompletableFuture<Void>().also { pendingSseAttachments.add(it) }
+    }
+    internal fun finishSseAttachment(ticket: CompletableFuture<Void>, cleanup: CompletionStage<Void>) {
+        cleanup.whenComplete { _, failure ->
+            synchronized(lock) {
+                check(pendingSseAttachments.remove(ticket))
+                if (failure != null) {
+                    cancellationFailed = true
+                    if (sseAttachmentFailure == null) sseAttachmentFailure = failure
+                }
+            }
+            if (failure == null) ticket.complete(null) else ticket.completeExceptionally(failure)
+        }
+    }
     // Gate resource attachment and session ownership commit under the same owner boundary.
     internal fun attachIngress(gate: BotNativeWorkspaceGate, view: WebView, context: String, generation: Long,
         lifecycle: BotNativeWorkspaceLifecycleCandidate, ingress: BotNativeWorkspaceIngressCandidate,
@@ -78,7 +98,15 @@ internal class BotNativeWorkspaceVerifiedSession(
     override fun invalidateBoundContextsAsync(initiatingGate: BotNativeWorkspaceGate): CompletionStage<Void> =
         invalidateContexts(initiatingGate)
     private fun invalidateContexts(initiatingGate: BotNativeWorkspaceGate?): CompletionStage<Void> {
+        val result: CompletableFuture<Void>
+        val attachments: List<CompletableFuture<Void>>
         val bound = synchronized(lock) {
+            retirement?.let { return it }
+            ended = true
+            result = CompletableFuture<Void>().also { retirement = it }
+            attachments = pendingSseAttachments.toList() + listOfNotNull(sseAttachmentFailure?.let { error ->
+                CompletableFuture<Void>().also { it.completeExceptionally(error) }
+            })
             contexts.mapNotNull { (gate, value) -> value.view.get()?.let { Triple(gate, it, value) } }
                 .also { items ->
                     items.filter { it.first === initiatingGate }.forEach { (gate, _, value) ->
@@ -93,7 +121,10 @@ internal class BotNativeWorkspaceVerifiedSession(
                 if (gate !== initiatingGate) value.ingress?.get()?.sessionEnded()
             }.toCompletableFuture()
         }
-        return CompletableFuture.allOf(*futures.toTypedArray())
+        CompletableFuture.allOf(*(futures + attachments).toTypedArray()).whenComplete { _, failure ->
+            if (failure == null) result.complete(null) else result.completeExceptionally(failure)
+        }
+        return result
     }
     override fun afterSessionTerminal(initiatingGate: BotNativeWorkspaceGate) {
         val ingress = synchronized(lock) { terminalIngress.remove(initiatingGate)?.get() }
@@ -104,6 +135,7 @@ internal class BotNativeWorkspaceVerifiedSession(
     override fun onTerminalScheduleFailure() { synchronized(lock) { terminalScheduleFailed = true } }
     internal fun hadTerminalScheduleFailure(): Boolean = synchronized(lock) { terminalScheduleFailed }
     override fun toString() = "BotNativeWorkspaceVerifiedSession([redacted])"
+    companion object { private const val MAX_PENDING_SSE_ATTACHMENTS = 34 }
 }
 
 /** Candidate dispatcher; SSE is explicit opt-in. Caller owns verification and lifecycle. No product registration. */
@@ -133,19 +165,35 @@ internal class BotNativeWorkspaceJsonDispatcher(
         selected: () -> BotNativeWorkspaceGate.Binding?, executor: Executor,
         beforeGateStartForTest: () -> Unit = {}, enableSseCandidate: Boolean = false,
         beforeSseDeferredStartForTest: () -> Unit = {}, afterSseDeferredStartForTest: () -> Unit = {},
-        beforeSseReadDeliveryForTest: () -> Unit = {}, afterSseReadDeliveryForTest: () -> Unit = {}): BotNativeWorkspaceWebMessageCallback {
+        beforeSseReadDeliveryForTest: () -> Unit = {}, afterSseReadDeliveryForTest: () -> Unit = {},
+        sseCleanupForTest: BotNativeWorkspaceCleanupExecutor? = null,
+        afterSseCandidateForTest: () -> Unit = {}, beforeSseDocumentCloseForTest: () -> Unit = {}): BotNativeWorkspaceWebMessageCallback {
         val binding = verified.binding
         val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, generation)
         require(verified.ownsBoundary(gate, lifecycle, identity))
         require(gate.isTrusted(view, binding.origin, true, binding, context, lifecycle::allowsStartUnderBoundary))
         require(!hasSecret(context))
-        val sse = if (enableSseCandidate) {
-            BotNativeWorkspaceSseDispatcherCandidate(verified, gate, lifecycle, identity, context, currentGeneration, selected, client,
-                beforeSseDeferredStartForTest, afterSseDeferredStartForTest, beforeSseReadDeliveryForTest, afterSseReadDeliveryForTest)
-        } else null
-        if (!verified.attachIngress(gate, view, context, generation, lifecycle, ingress, sse?.let { it::closeAsync })) {
-            sse?.closeAsync()?.whenComplete { _, failure -> if (failure != null) verified.onCancellationFailure(failure) }
-            throw IllegalArgumentException("SSE or JSON context retired during attachment")
+        val attachment = if (enableSseCandidate) requireNotNull(verified.beginSseAttachment()) { "SSE attachment unavailable" } else null
+        var created: BotNativeWorkspaceSseDispatcherCandidate? = null
+        val sse = try {
+            val candidate = if (enableSseCandidate) {
+                BotNativeWorkspaceSseDispatcherCandidate(verified, gate, lifecycle, identity, context, currentGeneration, selected, client,
+                    beforeSseDeferredStartForTest, afterSseDeferredStartForTest, beforeSseReadDeliveryForTest, afterSseReadDeliveryForTest,
+                    sseCleanupForTest ?: BotNativeWorkspaceSseDispatcherCandidate.sharedCleanup, beforeSseDocumentCloseForTest)
+            } else null
+            created = candidate
+            if (candidate != null) afterSseCandidateForTest()
+            if (!verified.attachIngress(gate, view, context, generation, lifecycle, ingress, candidate?.let { it::closeAsync }))
+                throw IllegalArgumentException("SSE or JSON context retired during attachment")
+            attachment?.let { verified.finishSseAttachment(it, CompletableFuture.completedFuture(null)) }
+            candidate
+        } catch (error: Throwable) {
+            attachment?.let { ticket ->
+                val cleanup: CompletionStage<Void> = try { created?.closeAsync() ?: CompletableFuture<Void>().also { it.complete(null) } }
+                catch (failure: Throwable) { CompletableFuture<Void>().also { it.completeExceptionally(failure) } }
+                verified.finishSseAttachment(ticket, cleanup)
+            }
+            throw error
         }
         return BotNativeWorkspaceWebMessageCallback(view, gate, context, generation, currentGeneration,
             { selected()?.takeIf { verified.isActive() && it == binding } }, executor, verified,

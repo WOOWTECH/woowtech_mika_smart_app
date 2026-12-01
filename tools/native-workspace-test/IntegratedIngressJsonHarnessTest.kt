@@ -155,6 +155,102 @@ class IntegratedIngressJsonHarnessTest {
         } finally { start.countDown(); d.close() }
     }
 
+    @Test fun retirementWaitsForRejectedSseCandidateCleanup() = checkRejectedSseCleanup(false)
+
+    @Test fun retirementReportsRejectedSseCandidateCleanupFailure() = checkRejectedSseCleanup(true)
+
+    private fun checkRejectedSseCleanup(failClose: Boolean) {
+        val d = Document(verified(), OkHttpClient(), enableSse = true)
+        val pool = BotNativeWorkspaceCleanupExecutor(1, 1)
+        val entered = CountDownLatch(1); val release = CountDownLatch(1); val returned = CountDownLatch(1)
+        val held = mutableListOf<BotNativeWorkspaceCleanupExecutor.Reservation>()
+        val blocker = checkNotNull(pool.reserve()).submit { entered.countDown(); check(release.await(10, TimeUnit.SECONDS)) }
+        try {
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            try {
+                d.dispatcher.callbackForIngress(d.view, d.gate, d.context, 1, d.life, d.ingress, { 1 }, { binding }, dispatch,
+                    enableSseCandidate = true, sseCleanupForTest = pool,
+                    beforeSseDocumentCloseForTest = { if (failClose) throw IllegalStateException("synthetic candidate close failure") })
+                fail("second attachment must fail")
+            } catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("attachment")) }
+            assertNull("rejected candidate retains cleanup capacity", pool.reserve())
+            val stage = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletionStage<Void>>()
+            d.session.markEnded()
+            val caller = Thread { stage.set(d.session.invalidateBoundContextsAsync()); returned.countDown() }; caller.start()
+            assertTrue("retirement must return promptly", returned.await(1, TimeUnit.SECONDS)); caller.join(5000)
+            d.gate.invalidate().toCompletableFuture().get(5, TimeUnit.SECONDS)
+            try { stage.get().toCompletableFuture().get(250, TimeUnit.MILLISECONDS); fail("retirement must join rejected candidate") }
+            catch (expected: java.util.concurrent.TimeoutException) { }
+            release.countDown(); blocker.toCompletableFuture().get(5, TimeUnit.SECONDS)
+            if (failClose) {
+                try { stage.get().toCompletableFuture().get(5, TimeUnit.SECONDS); fail("cleanup failure falsely succeeded") }
+                catch (expected: java.util.concurrent.ExecutionException) { assertNotNull(expected.cause) }
+                assertTrue(d.session.hadCancellationFailure())
+            } else stage.get().toCompletableFuture().get(5, TimeUnit.SECONDS)
+            repeat(2) { held.add(checkNotNull(pool.reserve())) }; assertNull(pool.reserve())
+        } finally { release.countDown(); held.forEach { it.close() }; d.close() }
+    }
+
+    @Test fun retirementDuringCandidateConstructionWaitsForItsRejectedCleanup() {
+        val d = Document(verified(), OkHttpClient())
+        val pool = BotNativeWorkspaceCleanupExecutor(1, 1)
+        val constructed = CountDownLatch(1); val continueAttach = CountDownLatch(1)
+        val cleanupEntered = CountDownLatch(1); val finishCleanup = CountDownLatch(1); val returned = CountDownLatch(1)
+        val error = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        try {
+            val worker = Thread {
+                try {
+                    d.dispatcher.callbackForIngress(d.view, d.gate, d.context, 1, d.life, d.ingress, { 1 }, { binding }, dispatch,
+                        enableSseCandidate = true, sseCleanupForTest = pool,
+                        afterSseCandidateForTest = { constructed.countDown(); check(continueAttach.await(5, TimeUnit.SECONDS)) },
+                        beforeSseDocumentCloseForTest = { cleanupEntered.countDown(); check(finishCleanup.await(5, TimeUnit.SECONDS)) })
+                } catch (failure: Throwable) { error.set(failure) } finally { returned.countDown() }
+            }
+            worker.start(); assertTrue(constructed.await(5, TimeUnit.SECONDS))
+            d.session.markEnded()
+            val retirement = d.session.invalidateBoundContextsAsync().toCompletableFuture()
+            assertSame("repeat retirement joins the same work", retirement, d.session.invalidateBoundContextsAsync().toCompletableFuture())
+            assertFalse("construction must remain tracked", retirement.isDone)
+            continueAttach.countDown(); assertTrue(returned.await(5, TimeUnit.SECONDS)); worker.join(5000)
+            assertTrue(error.get() is IllegalArgumentException)
+            assertTrue(cleanupEntered.await(5, TimeUnit.SECONDS)); assertFalse("cleanup must remain tracked", retirement.isDone)
+            val held = checkNotNull(pool.reserve()); assertNull("cleanup retains its capacity", pool.reserve()); held.close()
+            finishCleanup.countDown(); retirement.get(5, TimeUnit.SECONDS)
+            val first = checkNotNull(pool.reserve()); val second = checkNotNull(pool.reserve()); assertNull(pool.reserve())
+            first.close(); second.close()
+        } finally { continueAttach.countDown(); finishCleanup.countDown(); d.close() }
+    }
+
+    @Test fun completedRejectedCleanupFailureRemainsVisibleToLaterRetirement() {
+        val d = Document(verified(), OkHttpClient(), enableSse = true)
+        val pool = BotNativeWorkspaceCleanupExecutor(1, 1)
+        try {
+            try {
+                d.dispatcher.callbackForIngress(d.view, d.gate, d.context, 1, d.life, d.ingress, { 1 }, { binding }, dispatch,
+                    enableSseCandidate = true, sseCleanupForTest = pool,
+                    beforeSseDocumentCloseForTest = { throw IllegalStateException("synthetic cleanup failure") })
+                fail("attachment should fail")
+            } catch (expected: IllegalArgumentException) { assertTrue(expected.message!!.contains("attachment")) }
+            until("cleanup failure was not recorded") { d.session.hadCancellationFailure() }
+            val retirement = d.session.invalidateBoundContextsAsync().toCompletableFuture()
+            try { retirement.get(5, TimeUnit.SECONDS); fail("earlier failure falsely succeeded") }
+            catch (expected: java.util.concurrent.ExecutionException) { assertNotNull(expected.cause) }
+            assertSame(retirement, d.session.invalidateBoundContextsAsync().toCompletableFuture())
+        } finally { d.close() }
+    }
+
+    @Test fun pendingAttachmentTrackingIsBoundedAndReleasesAdmission() {
+        val session = verified()
+        val tickets = List(34) { checkNotNull(session.beginSseAttachment()) }
+        assertNull(session.beginSseAttachment())
+        session.finishSseAttachment(tickets.first(), CompletableFuture.completedFuture(null))
+        val replacement = checkNotNull(session.beginSseAttachment()); assertNull(session.beginSseAttachment())
+        val retirement = session.invalidateBoundContextsAsync().toCompletableFuture()
+        assertFalse(retirement.isDone); assertNull(session.beginSseAttachment())
+        (tickets.drop(1) + replacement).forEach { session.finishSseAttachment(it, CompletableFuture.completedFuture(null)) }
+        retirement.get(5, TimeUnit.SECONDS)
+    }
+
     @Test fun adapterTimeoutWireCancelTargetsOneRealCallAndLeavesOtherLive() {
         val entered = CountDownLatch(1); val release = CountDownLatch(1); val finished = CountDownLatch(1)
         val stopped = AtomicInteger(); val client = OkHttpClient.Builder().addInterceptor { chain ->
