@@ -58,6 +58,7 @@ class BotNativeWorkspaceHttpTest {
         assertEquals("UNSUPPORTED_OPERATION", failure { http.prepare(policy, "GET", "/api/auth/session", emptyMap(), null) })
         assertEquals("FORBIDDEN_ROUTE", failure { http.prepare(null, "GET", "/api/bots", emptyMap(), null) })
         assertEquals("FORBIDDEN_ROUTE", failure { http.prepare(policy, "GET", "https://other.example/api/bots", emptyMap(), null) })
+        assertEquals("INVALID_REQUEST", failure { http.prepare(policy, "POST", "/api/bots/b/read", mapOf("content-type" to "application/json"), null) })
         assertEquals("INVALID_REQUEST", failure { http.prepare(policy, "POST", "/api/bots/b/messages", mapOf("content-type" to "application/json"), "not json".toByteArray()) })
         assertEquals("TOO_LARGE", failure { http.prepare(policy, "POST", "/api/bots/b/messages", mapOf("content-type" to "application/json"), ByteArray(1024 * 1024 + 1)) })
     }

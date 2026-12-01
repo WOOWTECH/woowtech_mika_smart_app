@@ -1,0 +1,72 @@
+package com.wangzan101.mika.woowbot
+
+import java.util.UUID
+
+/** Candidate document/session gate; callers must supply actual WebView callback metadata, never page claims. */
+internal class BotNativeWorkspaceGate {
+    data class Binding(val serviceId: String, val profileId: String, val origin: String,
+        val environmentId: String, val sessionId: String, val enabled: Boolean) {
+        override fun toString(): String = "Binding(serviceId=$serviceId, origin=$origin, identity=[redacted])"
+    }
+    private class State(val view: Any, val binding: Binding, val context: String) {
+        val calls = linkedMapOf<String, () -> Unit>()
+    }
+    private val lock = Any()
+    private var state: State? = null
+
+    /** Only call after the native caller independently validates the server session and profile. */
+    fun open(view: Any, binding: Binding): String {
+        val origin = BotOrigin.parse(binding.origin).value
+        require(origin == binding.origin && origin.startsWith("https://") && binding.enabled)
+        require(binding.serviceId.isNotBlank() && binding.profileId.isNotBlank() && binding.environmentId.isNotBlank() && binding.sessionId.isNotBlank())
+        val next = State(view, binding, UUID.randomUUID().toString())
+        val cancelled = synchronized(lock) { val old = state; state = next; old?.calls?.values?.toList().orEmpty() }
+        cancelled.forEach { runCatching { it() } }
+        return next.context
+    }
+
+    /** Invalidate before navigation, service switch, retirement, logout or WebView destruction. */
+    fun invalidate() {
+        val cancelled = synchronized(lock) { val old = state; state = null; old?.calls?.values?.toList().orEmpty() }
+        cancelled.forEach { runCatching { it() } }
+    }
+
+    private fun matches(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding, context: String): Boolean {
+        val active = state ?: return false
+        val origin = runCatching { BotOrigin.parse(sourceOrigin).value }.getOrNull() ?: return false
+        return mainFrame && active.view === view && active.context == context && selected.enabled &&
+            active.binding == selected && active.binding.origin == origin
+    }
+
+    /** Caller supplies a cancel callback for one bounded REST call. Never accept an id supplied twice. */
+    fun register(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
+        context: String, id: String, cancel: () -> Unit): Boolean = synchronized(lock) {
+        if (!matches(view, sourceOrigin, mainFrame, selected, context) || !ID.matches(id)) return@synchronized false
+        val calls = state!!.calls
+        if (id in calls || calls.size >= MAX_REQUESTS) return@synchronized false
+        calls[id] = cancel
+        true
+    }
+
+    /** Abort a request in this document; cancellation does not prove a server mutation was rolled back. */
+    fun cancel(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding, context: String, id: String): Boolean {
+        val call = synchronized(lock) {
+            if (!matches(view, sourceOrigin, mainFrame, selected, context)) null else state!!.calls.remove(id)
+        } ?: return false
+        runCatching { call() }
+        return true
+    }
+
+    /** Recheck the native selection before delivering on the WebView thread; the reply must be non-blocking. */
+    fun deliver(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
+        context: String, id: String, reply: () -> Unit): Boolean = synchronized(lock) {
+        if (!matches(view, sourceOrigin, mainFrame, selected, context) || state!!.calls.remove(id) == null) return@synchronized false
+        reply()
+        true
+    }
+
+    companion object {
+        private val ID = Regex("[A-Za-z0-9_-]{1,64}")
+        private const val MAX_REQUESTS = 8
+    }
+}
