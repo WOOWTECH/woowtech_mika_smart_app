@@ -50,6 +50,7 @@ class BotJointReleaseDeviceTest(private val index: Int, private val caseName: St
 
 private fun lifecycleAndSnapshots() {
         val original = JointDeviceFixture.data.input(0)
+        jointAcquisitionDeviceChecks(JointDeviceFixture.data.input(0))
         assertNotNull(BotJointReleaseVerifier.verify(original))
         val initialBinding = original.binding()
         var changed = false
