@@ -62,7 +62,17 @@ internal class BotPairingInvite private constructor(val origin: String, internal
     }
 }
 
-internal class BotPairingSession(val token: String, val sessionJson: String) {
+internal class BotPairingSession private constructor(val token: String, val sessionJson: String,
+    private val pairedOrigin: String?, val environmentId: String?) {
+    constructor(token: String, sessionJson: String) : this(token, sessionJson, null, null)
+    fun requireOrigin(origin: String) { require(pairedOrigin == null || pairedOrigin == origin) }
+    fun pairedEnvironment(origin: String): String? = environmentId?.takeIf {
+        pairedOrigin == origin && BotPairingIdentity.validStoredSession(sessionJson, it)
+    }
+    companion object {
+        fun fromResponse(token: String, sessionJson: String, origin: String, bytes: ByteArray) =
+            BotPairingSession(token, sessionJson, origin, BotPairingIdentity.environment(bytes, token, sessionJson))
+    }
     override fun toString(): String = "BotPairingSession([redacted])"
 }
 
@@ -96,13 +106,14 @@ internal class BotPairingAttempt(
                 val source = responseBody.source()
                 source.request(64 * 1024 + 1L)
                 if (source.buffer.size > 64 * 1024) throw BotPairingFailure(BotPairingFailure.Kind.INVALID_RESPONSE)
-                val obj = runCatching { Json.parseToJsonElement(source.readUtf8()).jsonObject }.getOrNull()
+                val bytes = source.readByteArray()
+                val obj = runCatching { Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject }.getOrNull()
                     ?: throw BotPairingFailure(BotPairingFailure.Kind.INVALID_RESPONSE)
                 val token = obj["token"]?.jsonPrimitive?.contentOrNull
                 val session = obj["session"] as? kotlinx.serialization.json.JsonObject
                 if (token.isNullOrBlank() || token.length > 4096 || token.any { it.isWhitespace() || it.isISOControl() } || session == null)
                     throw BotPairingFailure(BotPairingFailure.Kind.INVALID_RESPONSE)
-                return BotPairingSession(token, session.toString())
+                return BotPairingSession.fromResponse(token, session.toString(), invite.origin, bytes)
             }
         } catch (e: javax.net.ssl.SSLException) {
             throw BotPairingFailure(BotPairingFailure.Kind.TLS)

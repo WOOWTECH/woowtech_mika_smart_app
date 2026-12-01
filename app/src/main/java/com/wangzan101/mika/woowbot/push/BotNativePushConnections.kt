@@ -89,7 +89,8 @@ internal class BotNativePushConnections(
             entries.map { entry -> async {
                 val result = try {
                     val id = sessionId(entry) ?: throw BotPushNotReadyException()
-                    val found = api.identify(entry.id, entry.origin, entry.token, id, entry.environmentId)
+                    val environment = entry.environmentId ?: throw BotPushNotReadyException()
+                    val found = api.identify(entry.id, entry.origin, entry.token, id, environment)
                     val pinned = withContext(Dispatchers.IO) { store.pinEnvironment(entry, found.environmentId) }
                         ?: throw BotPushStaleException()
                     if (!matches(pinned, found) || !current(found)) throw BotPushStaleException()

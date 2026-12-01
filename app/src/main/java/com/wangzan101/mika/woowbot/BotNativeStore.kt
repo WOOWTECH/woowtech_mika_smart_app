@@ -18,6 +18,7 @@ internal data class BotNativeConnection(
     val environmentId: String? = null,
     val retired: Boolean = false,
     val verified: Boolean = false,
+    val environmentFromPairing: Boolean = false,
 ) {
     override fun toString(): String = "BotNativeConnection(id=$id, origin=$origin, token=[redacted], session=[redacted])"
 }
@@ -48,7 +49,11 @@ internal class BotNativeStore(context: Context) {
     fun add(origin: String, session: BotPairingSession, verified: Boolean = true): BotNativeConnection = synchronized(lock) {
         val entries = read()
         require(entries.size < 20)
-        val entry = BotNativeConnection(UUID.randomUUID().toString(), BotOrigin.parse(origin).value, session.token, session.sessionJson, verified = verified)
+        val canonicalOrigin = BotOrigin.parse(origin).value
+        session.requireOrigin(canonicalOrigin)
+        val environment = session.pairedEnvironment(canonicalOrigin)
+        val entry = BotNativeConnection(UUID.randomUUID().toString(), canonicalOrigin, session.token, session.sessionJson,
+            environmentId = environment, verified = verified, environmentFromPairing = environment != null)
         write(entries + entry)
         entry
     }
@@ -62,14 +67,9 @@ internal class BotNativeStore(context: Context) {
         updated
     }
 
-    /** Pin only once and only while the exact captured connection is still active. */
+    /** Existing records without a paired environment cannot acquire one from discovery. */
     fun pinEnvironment(captured: BotNativeConnection, environment: String): BotNativeConnection? = synchronized(lock) {
-        val entries = read()
-        val found = entries.firstOrNull { it.id == captured.id && !it.retired && it == captured } ?: return@synchronized null
-        if (found.environmentId != null) return@synchronized found.takeIf { it.environmentId == environment }
-        val updated = found.copy(environmentId = environment)
-        write(entries.map { if (it.id == found.id) updated else it })
-        updated
+        read().firstOrNull { it == captured && !it.retired && it.environmentId != null && it.environmentId == environment }
     }
 
     /** Retired records are invisible to the UI and cannot be registered; the token is retained only for logout retry. */

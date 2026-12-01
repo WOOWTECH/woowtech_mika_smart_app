@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Compile actual pairing/store code with isolated JVM stand-ins; no Gradle or network."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+root = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(root / 'tools/native-workspace-test'))
+from dependencies import DEPENDENCIES, resolve
+
+jars = {dep['artifact']: resolve(dep) for dep in DEPENDENCIES}
+plugin = resolve({'group': 'org.jetbrains.kotlin', 'artifact': 'kotlin-serialization-compiler-plugin-embeddable',
+                  'version': '2.1.20', 'size': 556989,
+                  'sha256': 'e696506710d2c48d017cc89ccc1ea49101799577092b7021feada95ff62fd57f'})
+compiler = [jars[n] for n in ['kotlin-compiler-embeddable', 'kotlin-stdlib', 'kotlin-script-runtime', 'kotlin-reflect',
+                               'kotlin-daemon-embeddable', 'trove4j', 'kotlinx-coroutines-core-jvm', 'annotations']]
+libs = [jars[n] for n in ['kotlin-stdlib', 'annotations', 'kotlinx-serialization-json-jvm', 'kotlinx-serialization-core-jvm',
+                           'okhttp', 'okio-jvm', 'junit', 'hamcrest-core', 'kotlinx-coroutines-core-jvm']]
+java = str(Path(os.environ['JAVA_HOME']) / 'bin/java') if os.environ.get('JAVA_HOME') else shutil.which('java')
+if not java:
+    raise SystemExit('Java 17+ is required')
+main = root / 'app/src/main/java/com/wangzan101/mika/woowbot'
+harness = root / 'tools/native-pairing-test'
+files = [main / (n + '.kt') for n in ['BotOrigin', 'BotNativeStore', 'BotNativePairing', 'BotNativeIdentityJson',
+                                        'BotPairingIdentity', 'PairingExchangeAudit', 'BotNativeApi', 'BotLiveReply']]
+core = root / 'core/src/main/kotlin/com/wangzan101/mika/core/woowbot/push'
+files += [core / (n + '.kt') for n in ['BotPushContract', 'BotPushHttp', 'BotNativePushHttp', 'BotPushLifecycle', 'BotPushPreview']]
+files += [root / 'app/src/test/java/com/wangzan101/mika/woowbot/BotNativePairingTest.kt', main / 'push/BotNativePushConnections.kt', root / 'app/src/test/java/com/wangzan101/mika/woowbot/push/BotNativePushConnectionsTest.kt']
+files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'NativePairingStoreTest.kt']
+with tempfile.TemporaryDirectory(prefix='native-pair-jvm-') as out:
+    subprocess.run([java, '-Xmx384m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+                    '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-Xplugin=' + plugin,
+                    '-classpath', os.pathsep.join(libs), '-d', out, *map(str, files)], check=True)
+    tmp = os.environ.get('TMPDIR') or tempfile.gettempdir()
+    subprocess.run([java, '-Djava.io.tmpdir=' + tmp, '-cp', os.pathsep.join([out] + libs),
+                    'org.junit.runner.JUnitCore', 'com.wangzan101.mika.woowbot.NativePairingStoreTest',
+                    'com.wangzan101.mika.woowbot.push.BotNativePushConnectionsTest', 'com.wangzan101.mika.woowbot.BotNativePairingTest'], check=True)

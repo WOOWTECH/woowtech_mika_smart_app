@@ -11,7 +11,7 @@ import org.junit.Test
 
 class NativeSessionIdentityTest {
     private val paired = """{"id":"session-fixture","scopes":["client"],"expiresAt":900}"""
-    private val saved = BotNativeConnection("connection-fixture", "https://bot.example", "fake-token-fixture", paired, "env-fixture", verified = true)
+    private val saved = BotNativeConnection("connection-fixture", "https://bot.example", "fake-token-fixture", paired, "env-fixture", verified = true, environmentFromPairing = true)
     private val valid = """{"kind":"session","via":"bearer","id":"session-fixture","environmentId":"env-fixture","scopes":["client"],"expiresAt":2000}"""
     private class Server(var code: Int = 200, var body: String = "") : Interceptor {
         var calls = 0
@@ -41,7 +41,7 @@ class NativeSessionIdentityTest {
         assertFalse(result.toString().contains("session-fixture"))
     }
     @Test fun missingStoredIdentityCannotBeInventedFromServer() {
-        for (entry in listOf(saved.copy(session = "{}"), saved.copy(environmentId = null),
+        for (entry in listOf(saved.copy(session = "{}"), saved.copy(environmentId = null), saved.copy(environmentFromPairing = false),
             saved.copy(session = paired.replace("session-fixture", "")), saved.copy(retired = true), saved.copy(verified = false),
             saved.copy(session = paired.replace("client", "admin")), saved.copy(origin = "http://bot.example"),
             saved.copy(token = "假token"), saved.copy(token = "bad token"))) {

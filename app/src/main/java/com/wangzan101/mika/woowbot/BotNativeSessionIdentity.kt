@@ -24,7 +24,7 @@ internal class BotNativeSessionIdentity(private val client: OkHttpClient = defau
         val origin = runCatching { BotOrigin.parse(captured.origin).value }.getOrNull()
         val env = captured.environmentId?.takeIf(::identity)
         if (origin != captured.origin || !captured.origin.startsWith("https://") || env == null ||
-            captured.id.isBlank() || captured.retired || !captured.verified ||
+            captured.id.isBlank() || captured.retired || !captured.verified || !captured.environmentFromPairing ||
             captured.token.isBlank() || captured.token.length > 4096 || captured.token.any { it.code !in 0x21..0x7e })
             return reject(Failure.LOCAL_UNAVAILABLE)
         val stored = parse(captured.session.toByteArray(Charsets.UTF_8)) ?: return reject(Failure.LOCAL_UNAVAILABLE)
