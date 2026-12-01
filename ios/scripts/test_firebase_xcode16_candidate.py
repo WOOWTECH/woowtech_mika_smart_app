@@ -4,8 +4,10 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from firebase_xcode16_candidate import FIREBASE_LOCATION, FIREBASE_REVISION, LOCK, SPEC, inspect_candidate
+import release_ios
 
 
 class CandidatePreflightTests(unittest.TestCase):
@@ -92,7 +94,6 @@ class SpecIsolationTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         release = (root / "scripts/release_ios.py").read_text()
         hosted = (root / "scripts/release_ios17.py").read_text()
-        self.assertIn('root / "project.yml"', release)
         self.assertIn('root / "Configuration/BotFirebase-Package.resolved"', release)
         for content in (release, hosted):
             self.assertNotIn(SPEC, content)
@@ -102,6 +103,21 @@ class SpecIsolationTests(unittest.TestCase):
         firebase = [p for p in lock["pins"] if p["identity"] == "firebase-ios-sdk"]
         self.assertEqual(len(firebase), 1)
         self.assertEqual(firebase[0]["state"]["version"], "13.2.0")
+
+    def test_each_release_variant_generates_with_production_spec_and_lock(self):
+        root = Path(__file__).resolve().parents[1]
+        production_lock = (root / "Configuration/BotFirebase-Package.resolved").read_bytes()
+        for variant, spec in (("store", "project.yml"), ("bot", "project-woowtechbot.yml")):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp:
+                output = Path(temp)
+                with patch.object(release_ios, "run") as run:
+                    project = release_ios.generate_project(root, output, variant)
+                run.assert_called_once_with(
+                    ["xcodegen", "generate", "--spec", str(root / spec), "--project", str(output)],
+                    "產生獨立建置專案",
+                )
+                lock = project / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+                self.assertEqual(lock.read_bytes(), production_lock)
 
     def test_xcodegen_merge_changes_version_and_simulator_setting_only(self):
         xcodegen = os.environ.get("XCODEGEN")

@@ -56,7 +56,7 @@ public enum NativeWorkspaceRoutePolicy {
             switch self {
             case .integer(let bounds):
                 return !value.isEmpty && value.utf8.allSatisfy { (48...57).contains($0) } &&
-                    (value == "0" || !value.hasPrefix("0")) && Int(value).map(bounds.contains) == true
+                    (value == "0" || !value.hasPrefix("0")) && Int(value).map({ bounds.contains($0) }) == true
             case .identifier: return matches(value, identifierPattern)
             case .uuid: return matches(value, uuidPattern)
             case .text(let bounds): return bounds.contains(value.utf8.count)
