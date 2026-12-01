@@ -17,14 +17,16 @@ WebView registration, profile fetch, runtime attestation, or full UI asset graph
 
 Before activation a real no-backup durable store must atomically persist and
 recheck both monotonic counter and time under the same lock as service and
-generation changes. Concurrent processes need a shared lock. Android device
-support for the Ed25519 JCA provider, especially API 30, must be proven; an
-unavailable provider rejects the profile rather than bypassing verification.
+generation changes. Concurrent processes need a shared lock. The initial JCA
+public-key import failed on API 35/36: Android selected the Keystore factory,
+which does not import this SPKI. The candidate now uses Google Tink Android
+1.24.0 and requires canonical RFC 8410 SPKI. Crypto failures reject the
+profile; Android execution and API 30 support must be independently tested.
 Normal authenticated TLS session verification remains the source of the
 unsigned environment identity.
 
 Offline Kotlin 2.1.20 / Java 17 tests: all 76 raw-byte vectors and all 36
 classic/source vectors matched their expected outcomes, plus a synthetic
-generation/counter race check. Both variants compiled the candidate and
-Ed25519 device test against the Android 36 SDK; this does not execute the
-device test or establish API 30/35/36 provider support.
+generation/counter race check. Both variants compiled the initial candidate
+against Android 36 SDK; the initial JCA device test failed on API 35 and 36.
+The Tink replacement has not yet been executed on an Android device.

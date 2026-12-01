@@ -85,6 +85,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("com.google.crypto.tink:tink-android:1.24.0")
     implementation(project(":core"))
     implementation(libs.protobuf.lite)
     implementation(platform(libs.compose.bom))
