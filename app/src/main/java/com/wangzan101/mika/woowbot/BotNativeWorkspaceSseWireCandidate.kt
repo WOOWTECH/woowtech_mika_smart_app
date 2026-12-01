@@ -124,12 +124,15 @@ internal class BotNativeWorkspaceSseWireCandidate(
                 // The modeled owner records retirement while this exact ticket is current.
                 runCatching { unauthorized() }
             } else {
+                // Claim the terminal outcome before invoking external code. In particular,
+                // a reentrant cancel or ID reuse cannot settle this job a second time or
+                // remove a replacement job. Keep the read reservation until delivery or
+                // failed-delivery cleanup has finished.
+                pending.remove(id, job)
                 try {
                     complete(checkNotNull(reply))
-                    pending.remove(id, job)
                     releaseReadLocked(job)
                 } catch (_: Exception) {
-                    pending.remove(id, job)
                     val action = job.cancellation.markCancelled()
                     cleanup = listOf({ try { action?.invoke() } finally { synchronized(owner.boundary) { releaseReadLocked(job) } } })
                 }
