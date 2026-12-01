@@ -9,16 +9,16 @@ import java.util.Locale
 /** Untrusted server metadata is display-only; never use it as a path. */
 internal object BotNativeWorkspaceFilename {
     fun fromContentDisposition(values: List<String>): String {
-        if (values.size != 1 || values[0].length > 2048) return FALLBACK
+        if (values.size != 1 || values[0].toByteArray(Charsets.UTF_8).size > 2048) return FALLBACK
         val parts = tokenize(values[0]) ?: return FALLBACK
-        if (parts.isEmpty() || !TOKEN.matches(parts[0])) return FALLBACK
+        if (parts.isEmpty() || parts[0].lowercase(Locale.ROOT) !in setOf("attachment", "inline")) return FALLBACK
         val params = mutableMapOf<String, String>()
         for (part in parts.drop(1)) {
             val eq = part.indexOf('=')
             if (eq <= 0) return FALLBACK
             val key = part.substring(0, eq).trim().lowercase(Locale.ROOT)
             val value = part.substring(eq + 1).trim()
-            if (!TOKEN.matches(key) || params.put(key, value) != null) return FALLBACK
+            if (!TOKEN.matches(key) || unquote(value) == null || params.put(key, value) != null) return FALLBACK
         }
         val name = if (params.containsKey("filename*")) decodeExtended(params.getValue("filename*"))
                    else params["filename"]?.let(::unquote)
@@ -59,7 +59,9 @@ internal object BotNativeWorkspaceFilename {
             val c = raw[i]
             if (c == '%') {
                 if (i + 2 >= raw.length) return null
-                val n = raw.substring(i + 1, i + 3).toIntOrNull(16) ?: return null
+                val hex = raw.substring(i + 1, i + 3)
+                if (!Regex("[0-9a-fA-F]{2}").matches(hex)) return null
+                val n = hex.toInt(16)
                 bytes.write(n); i += 3
             } else {
                 if (!ATTR.matches(c.toString())) return null
@@ -71,7 +73,11 @@ internal object BotNativeWorkspaceFilename {
     }
 
     private fun safe(name: String): Boolean = name.isNotBlank() && name != "." && name != ".." &&
-        name.toByteArray(Charsets.UTF_8).size <= 255 && name.none { it == '/' || it == '\\' || it.isISOControl() }
+        name.toByteArray(Charsets.UTF_8).size <= 255 && !Regex("^[A-Za-z]:").containsMatchIn(name) &&
+        !name.first().isWhitespace() && !Character.isSpaceChar(name.first()) &&
+        !name.last().isWhitespace() && !Character.isSpaceChar(name.last()) &&
+        name.none { it == '/' || it == '\\' || it.isISOControl() || it == '\u061c' || it == '\u200e' ||
+            it == '\u200f' || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' }
 
     private const val FALLBACK = "download"
     private val TOKEN = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
