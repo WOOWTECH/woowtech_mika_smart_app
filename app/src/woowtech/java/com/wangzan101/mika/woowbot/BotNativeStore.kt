@@ -34,6 +34,7 @@ internal data class BotNativeConnection(
     val environmentId: String? = null,
     val retired: Boolean = false,
     val verified: Boolean = false,
+    val environmentFromPairing: Boolean = false,
 ) {
     override fun toString(): String = "BotNativeConnection(id=$id, origin=$origin, token=[redacted], session=[redacted])"
 }
@@ -335,8 +336,10 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
             publication { if (!recovery.createNewFile()) throw IOException("recovery copy unavailable") }
             // Try to persist the name first, but still attempt to save the response if this fails.
             try { io.syncDirectory(file.baseFile.parentFile!!) } catch (_: Exception) { }
+            session.requireOrigin(origin)
+            val environment = session.pairedEnvironment(origin)
             val entry = BotNativeConnection(UUID.randomUUID().toString(), origin, session.token, session.sessionJson,
-                verified = false)
+                environmentId = environment, verified = false, environmentFromPairing = environment != null)
             val bytes = cipher.encrypt(json.encodeToString(listOf(entry)).toByteArray(Charsets.UTF_8))
             if (bytes.size > MAX_FILE_BYTES) throw IOException("recovery copy unavailable")
             io.open(recovery).use { output -> output.write(bytes); io.sync(output) }
@@ -389,8 +392,10 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
                           verified: Boolean, maximumAddition: Int? = null, reservations: Int = 0): BotNativeConnection {
         require(entries.size + reservations < 20)
         val canonicalOrigin = BotOrigin.parse(origin).value
+        session.requireOrigin(canonicalOrigin)
+        val environment = session.pairedEnvironment(canonicalOrigin)
         val entry = BotNativeConnection(UUID.randomUUID().toString(), canonicalOrigin, session.token, session.sessionJson,
-            verified = verified)
+            environmentId = environment, verified = verified, environmentFromPairing = environment != null)
         if (maximumAddition != null && encodedSize(entries + entry).toLong() - encodedSize(entries) > maximumAddition)
             throw IOException("pairing response exceeds reserved capacity")
         if (reservations > 0) ensureCapacity(entries + entry, reservations)
@@ -410,7 +415,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         val entries = read()
         val found = entries.firstOrNull { it == captured && !it.retired } ?: return@transaction null
         if (found.environmentId != null) return@transaction found.takeIf { it.environmentId == environment }
-        val updated = found.copy(environmentId = environment)
+        val updated = found.copy(environmentId = environment, environmentFromPairing = false)
         write(entries.map { if (it.id == found.id) updated else it })
         updated
     }
