@@ -69,9 +69,10 @@ public final class NativeWorkspaceDownloadTransport: NSObject, URLSessionTaskDel
             case 403: throw NativeWorkspaceDownloadError.downloadRefused(httpStatus: 403)
             default: throw NativeWorkspaceDownloadError.unexpectedStatus(httpStatus: response.statusCode)
             }
-            let type = try Self.contentType(response.value(forHTTPHeaderField: "Content-Type"))
-            let expected = try Self.contentLength(response.value(forHTTPHeaderField: "Content-Length"), limit: maximumBytes)
-            let filename = NativeWorkspaceDownloadFilename.parse(response.value(forHTTPHeaderField: "Content-Disposition"))
+            let headers = try Self.responseHeaders(response.allHeaderFields)
+            let type = try Self.contentType(headers["content-type"])
+            let expected = try Self.contentLength(headers["content-length"], limit: maximumBytes)
+            let filename = NativeWorkspaceDownloadFilename.parse(headers["content-disposition"])
             try Task.checkCancellation()
             let file = try await store.begin(in: context, expectedBytes: expected)
             handle = file
@@ -113,6 +114,24 @@ public final class NativeWorkspaceDownloadTransport: NSObject, URLSessionTaskDel
         }
     }
 
+    /// Applied to headers already materialized by URLSession, before staging.
+    /// The policy caps all materialized fields at 16 KiB and the exposed fields
+    /// at 8 KiB with a 2 KiB per-value limit; it cannot cap CFNetwork's parser.
+    static func responseHeaders(_ fields: [AnyHashable: Any]) throws -> [String: String] {
+        var headers: [String: String] = [:]
+        for (key, value) in fields {
+            guard let name = key.base as? String, let value = value as? String,
+                  headers[name] == nil else { throw NativeWorkspaceDownloadError.invalidResponse }
+            headers[name] = value
+        }
+        do {
+            return try NativeWorkspaceRoutePolicy.responseHeaders(headers, requireJSON: false)
+        } catch let error as NativeWorkspacePolicyError {
+            if error == .tooLarge { throw NativeWorkspaceDownloadError.tooLarge }
+            throw NativeWorkspaceDownloadError.invalidResponse
+        }
+    }
+
     private static func contentLength(_ value: String?, limit: Int) throws -> Int? {
         guard let value else { return nil }
         let text = value.trimmingCharacters(in: .whitespaces)
@@ -126,11 +145,16 @@ public final class NativeWorkspaceDownloadTransport: NSObject, URLSessionTaskDel
 
     private static func contentType(_ value: String?) throws -> String {
         guard let value, !value.isEmpty, value.utf8.count <= 128,
-              value.utf8.allSatisfy({ $0 >= 32 && $0 < 127 }) else {
+              value.utf8.allSatisfy({ $0 < 128 }) else {
             throw NativeWorkspaceDownloadError.unsupportedMediaType
         }
-        let base = value.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)[0]
-            .trimmingCharacters(in: .whitespaces).lowercased()
+        let lower = value.lowercased()
+        let pattern = "\\A[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*utf-8)?\\z"
+        guard lower.range(of: pattern, options: .regularExpression) != nil else {
+            throw NativeWorkspaceDownloadError.unsupportedMediaType
+        }
+        let base = String(lower.split(separator: ";", maxSplits: 1)[0])
+            .trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
         let allowed: Set<String> = ["text/csv", "text/plain", "application/pdf", "application/octet-stream",
                                     "image/png", "image/jpeg", "image/webp", "audio/wav", "audio/x-wav",
                                     "audio/mpeg", "audio/mp4", "audio/ogg", "audio/flac", "video/mp4"]

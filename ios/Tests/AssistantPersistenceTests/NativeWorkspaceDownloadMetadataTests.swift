@@ -18,7 +18,7 @@ final class NativeWorkspaceDownloadMetadataTests: XCTestCase {
             XCTAssertThrowsError(try NativeWorkspaceDownloadRequest(threadID: id, messageID: "m", requestJSON: good))
             XCTAssertThrowsError(try NativeWorkspaceDownloadRequest(threadID: "t", messageID: id, requestJSON: good))
         }
-        for reference in ["", String(repeating: "a", count: 2049), "a\n", "a\u{7f}", "http:x", "HTTPS://invalid"] {
+        for reference in ["", String(repeating: "a", count: 2049), "a\n", "a\u{7f}", "a\u{80}", "a\u{85}", "a\u{9f}", "http:x", "HTTPS://invalid"] {
             let body = try JSONSerialization.data(withJSONObject: ["path": reference])
             XCTAssertThrowsError(try NativeWorkspaceDownloadRequest(threadID: "t", messageID: "m", requestJSON: body))
         }
@@ -32,6 +32,19 @@ final class NativeWorkspaceDownloadMetadataTests: XCTestCase {
         }
         let maximum = try JSONSerialization.data(withJSONObject: ["path": String(repeating: "a", count: 2048)])
         XCTAssertNoThrow(try NativeWorkspaceDownloadRequest(threadID: "t", messageID: "m", requestJSON: maximum))
+    }
+
+    func testMultibyteReferenceLimitCountsUTF8AndPreservesOpaqueValue() throws {
+        let exact = String(repeating: "中", count: 682) + "ab"
+        let oversized = exact + "c"
+        XCTAssertEqual(exact.utf8.count, 2048)
+        XCTAssertEqual(oversized.utf8.count, 2049)
+        let exactBody = try JSONSerialization.data(withJSONObject: ["path": exact])
+        let request = try NativeWorkspaceDownloadRequest(threadID: "t", messageID: "m", requestJSON: exactBody)
+        XCTAssertEqual(request.reference, exact)
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: request.body()) as? [String: String], ["path": exact])
+        let oversizedBody = try JSONSerialization.data(withJSONObject: ["path": oversized])
+        XCTAssertThrowsError(try NativeWorkspaceDownloadRequest(threadID: "t", messageID: "m", requestJSON: oversizedBody))
     }
 
     func testFilenameMatchesConservativeMetadataCases() {

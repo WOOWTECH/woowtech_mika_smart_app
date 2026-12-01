@@ -8,6 +8,7 @@ public enum NativeWorkspaceDownloadError: Error, Equatable {
     case downloadRefused(httpStatus: Int)
     case unexpectedStatus(httpStatus: Int)
     case redirectRefused
+    case invalidResponse
     case unsupportedMediaType
     case tooLarge
     case lengthMismatch
@@ -28,7 +29,7 @@ public struct NativeWorkspaceDownloadRequest {
         guard Set(object.keys).isSubset(of: ["path"]) else { throw NativeWorkspaceDownloadError.unsupportedOperation }
         guard let reference = object["path"] as? String,
               !reference.isEmpty, reference.utf8.count <= 2048,
-              !reference.unicodeScalars.contains(where: { $0.value < 32 || $0.value == 127 }),
+              !reference.unicodeScalars.contains(where: { $0.value < 32 || (127...159).contains($0.value) }),
               !reference.lowercased().hasPrefix("http:"), !reference.lowercased().hasPrefix("https:") else {
             throw NativeWorkspaceDownloadError.invalidRequest
         }

@@ -73,6 +73,127 @@ final class NativeWorkspaceDownloadTransportTests: XCTestCase {
         }
     }
 
+    func testContentTypeUsesCoreGrammarAndPreservesOpaqueBytes() async throws {
+        let valid = ["text/csv", "text/csv; charset=utf-8", "text/csv\t;\tcharset\t=\tUTF-8", "application/pdf"]
+        for value in valid {
+            let f = try await DownloadFixture()
+            f.headers = ["Content-Type": value]
+            f.body = Data([0, 255, 1])
+            let result = try await f.open(token: token)
+            XCTAssertEqual(result.contentType, value)
+            let chunk = try await f.store.read(result.handle, in: f.context, sequence: 0)
+            XCTAssertEqual(chunk.data, f.body)
+            XCTAssertTrue(chunk.eof)
+            try await f.store.cancel(result.handle, in: f.context)
+            f.clean()
+        }
+        let invalid = ["text/csv;charset=iso-8859-1", "text/csv;charset=utf-8;extra=x", "text/csv;foo=bar",
+                       "text/csv;charset=\"utf-8\"", "text/csv;charset=utf8", "text/csv;", "image/svg+xml"]
+        for value in invalid {
+            let f = try await DownloadFixture()
+            f.headers = ["Content-Type": value]
+            do { _ = try await f.open(token: token); XCTFail("unsupported MIME parameters must be rejected") }
+            catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .unsupportedMediaType) }
+            XCTAssertEqual(try f.stagedFileCount(), 0)
+            f.clean()
+        }
+    }
+
+    func testMaterializedResponseHeaderLimitsAtExactBoundaries() throws {
+        // Both budgets include the UTF-8 field name, value and four bytes of
+        // delimiter overhead. The unexposed value is only subject to 16 KiB.
+        func size(_ fields: [String: String]) -> Int {
+            fields.reduce(0) { $0 + $1.key.utf8.count + $1.value.utf8.count + 4 }
+        }
+        func check(_ fields: [String: String]) throws -> [String: String] {
+            let erased = Dictionary(uniqueKeysWithValues: fields.map { (AnyHashable($0.key), $0.value as Any) })
+            return try NativeWorkspaceDownloadTransport.responseHeaders(erased)
+        }
+        var exposed = ["Content-Type": "application/octet-stream", "ETag": String(repeating: "e", count: 2048),
+                       "Cache-Control": String(repeating: "c", count: 2048),
+                       "X-Content-Type-Options": String(repeating: "n", count: 2048), "Content-Disposition": ""]
+        exposed["Content-Disposition"] = String(repeating: "d", count: 8192 - size(exposed))
+        XCTAssertEqual(size(exposed), 8192)
+        XCTAssertNoThrow(try check(exposed))
+        exposed["Content-Disposition"]! += "d"
+        XCTAssertThrowsError(try check(exposed)) { XCTAssertEqual($0 as? NativeWorkspaceDownloadError, .tooLarge) }
+
+        let single = ["Content-Type": "application/octet-stream", "ETag": String(repeating: "e", count: 2048)]
+        XCTAssertNoThrow(try check(single))
+        var oversized = single
+        oversized["ETag"]! += "e"
+        XCTAssertThrowsError(try check(oversized)) { XCTAssertEqual($0 as? NativeWorkspaceDownloadError, .tooLarge) }
+
+        var materialized = ["Content-Type": "application/octet-stream", "X-Private-Fill": ""]
+        materialized["X-Private-Fill"] = String(repeating: "x", count: 16_384 - size(materialized))
+        XCTAssertEqual(size(materialized), 16_384)
+        let filtered = try check(materialized)
+        XCTAssertNil(filtered["x-private-fill"])
+        materialized["X-Private-Fill"]! += "x"
+        XCTAssertThrowsError(try check(materialized)) { XCTAssertEqual($0 as? NativeWorkspaceDownloadError, .tooLarge) }
+
+        XCTAssertThrowsError(try check(["ETag": "one", "etag": "two"])) {
+            XCTAssertEqual($0 as? NativeWorkspaceDownloadError, .invalidResponse)
+        }
+    }
+
+    func testURLProtocolRejectsOversizedHeadersBeforeStaging() async throws {
+        let cases: [[String: String]] = [
+            ["Content-Type": "application/octet-stream", "ETag": String(repeating: "e", count: 2049)],
+            ["Content-Type": "application/octet-stream", "ETag": String(repeating: "e", count: 2048),
+             "Cache-Control": String(repeating: "c", count: 2048), "Content-Disposition": String(repeating: "d", count: 2048),
+             "X-Content-Type-Options": String(repeating: "n", count: 2048)],
+            ["Content-Type": "application/octet-stream", "X-Private-Fill": String(repeating: "x", count: 16_384)]
+        ]
+        for headers in cases {
+            let f = try await DownloadFixture()
+            f.headers = headers
+            do { _ = try await f.open(token: token); XCTFail("oversized response headers must fail") }
+            catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .tooLarge) }
+            XCTAssertEqual(try f.stagedFileCount(), 0)
+            f.clean()
+        }
+    }
+
+    func testURLProtocolAllowsExactHeaderBudgets() async throws {
+        func size(_ fields: [String: String]) -> Int {
+            fields.reduce(0) { $0 + $1.key.utf8.count + $1.value.utf8.count + 4 }
+        }
+        let single = ["Content-Type": "application/octet-stream", "ETag": String(repeating: "e", count: 2048)]
+        var exposed = ["Content-Type": "application/octet-stream", "ETag": String(repeating: "e", count: 2048),
+                       "Cache-Control": String(repeating: "c", count: 2048),
+                       "X-Content-Type-Options": String(repeating: "n", count: 2048), "Content-Disposition": ""]
+        exposed["Content-Disposition"] = String(repeating: "d", count: 8192 - size(exposed))
+        var materialized = ["Content-Type": "application/octet-stream", "X-Private-Fill": ""]
+        materialized["X-Private-Fill"] = String(repeating: "x", count: 16_384 - size(materialized))
+        XCTAssertEqual(size(exposed), 8192)
+        XCTAssertEqual(size(materialized), 16_384)
+        for headers in [single, exposed, materialized] {
+            let f = try await DownloadFixture()
+            f.headers = headers
+            f.body = Data([0, 255, 1])
+            let result = try await f.open(token: token)
+            let chunk = try await f.store.read(result.handle, in: f.context, sequence: 0)
+            XCTAssertEqual(chunk.data, f.body)
+            XCTAssertTrue(chunk.eof)
+            try await f.store.cancel(result.handle, in: f.context)
+            f.clean()
+        }
+    }
+
+    func testFixedAuthErrorsTakePrecedenceOverUntrustedHeaders() async throws {
+        for (status, expected) in [(401, NativeWorkspaceDownloadError.sessionEnded(httpStatus: 401)),
+                                   (403, .downloadRefused(httpStatus: 403)), (302, .redirectRefused)] {
+            let f = try await DownloadFixture()
+            f.status = status
+            f.headers = ["Content-Type": "text/html", "ETag": String(repeating: "e", count: 2049)]
+            do { _ = try await f.open(token: token); XCTFail("non-200 response must fail") }
+            catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, expected) }
+            XCTAssertEqual(try f.stagedFileCount(), 0)
+            f.clean()
+        }
+    }
+
     func testLengthChecksRejectOverflowAndTruncationAndCleanUp() async throws {
         for (header, body, limit, expected) in [("9", Data([1]), 8, NativeWorkspaceDownloadError.tooLarge),
                                                 ("2", Data([1, 2, 3]), 8, .lengthMismatch),
