@@ -9,7 +9,7 @@ package com.wangzan101.mika.woowbot
  * inside start does not extend the gate's start-versus-retirement guarantee to that work.
  */
 internal interface BotNativeWorkspacePreparedOperation {
-    /** onSessionEnded is a native signal, never constructed from a page-supplied envelope. */
-    fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit)
+    /** Signal only an actual upstream HTTP 401, never a page claim or another session-ended condition. */
+    fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit)
     fun cancel()
 }
