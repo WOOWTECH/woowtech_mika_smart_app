@@ -43,3 +43,20 @@ Do not assume a later artifact can update an earlier test installation or retain
 its data. Follow-up: design a separately managed, securely stored test signing
 identity if update compatibility across CI runs is needed. Do not reuse the
 release key.
+
+## Pinned API 35 smoke
+
+`WOOWTECH pinned APK API35 smoke` downloads artifact `15465917460` from run
+`46606154735`, verifies its source `3fbadaa256460210ffba0dea8996df442d3c0d4f`
+and APK SHA-256 `9c1afc68dc7f7f4c26c4d53c7589b07cc5a397fbe034223f592006deddd40ff2`,
+and installs that exact APK on a disposable API 35 emulator. The workflow is
+pinned to this single artifact and will fail if it has expired or disappeared.
+
+Before installation, the smoke job enables airplane mode, disables Wi-Fi and
+mobile data, and requires there to be no default network. It installs a blank,
+independently signed synthetic debug APK with package `io.woowtech.agent` alongside
+the test APK, then checks installation, launch, focused window and process
+survival. The evidence contains a screenshot and a concise result. The control
+is not the actual official APK, so it checks package-ID coexistence only;
+official release coexistence, pairing, chat and workspace are outside its
+scope. No pairing codes, live server, or physical device are used.

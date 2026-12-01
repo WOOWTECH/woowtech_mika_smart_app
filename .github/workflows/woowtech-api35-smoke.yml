@@ -1,0 +1,84 @@
+name: WOOWTECH pinned APK API35 smoke
+
+on:
+  push:
+    branches: ["codex/android-api35-smoke-1201", "codex/android-dev-apk-ci-1201"]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  smoke:
+    name: Pinned test APK installation and launch (API 35)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify pinned source run and artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == 'WOOWTECH/woowtech_mika_smart_app' ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46606154735" | jq -e '
+            .id == 46606154735 and .status == "completed" and .conclusion == "success" and
+            .head_sha == "3fbadaa256460210ffba0dea8996df442d3c0d4f"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15465917460" | jq -e '
+            .id == 15465917460 and .expired == false and
+            .name == "woowtech-TEST-debug-3fbadaa256460210ffba0dea8996df442d3c0d4f" and
+            .workflow_run.id == 46606154735 and
+            .workflow_run.head_sha == "3fbadaa256460210ffba0dea8996df442d3c0d4f" and
+            .workflow_run.head_repository_id == .workflow_run.repository_id' >/dev/null
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools emulator platforms;android-35 build-tools;35.0.0 system-images;android-35;default;x86_64'
+      - name: Download pinned artifact
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: 15465917460
+          run-id: 46606154735
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/pinned-apk
+          merge-multiple: true
+      - name: Verify APK SHA, provenance and signing
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/pinned-apk"
+          [[ $(find . -type f -name '*.apk' | wc -l) -eq 1 ]]
+          echo '9c1afc68dc7f7f4c26c4d53c7589b07cc5a397fbe034223f592006deddd40ff2  woowtech-TEST-debug.apk' | sha256sum -c -
+          sha256sum -c SHA256SUMS.txt
+          grep -Fx 'Source commit: 3fbadaa256460210ffba0dea8996df442d3c0d4f' README.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging woowtech-TEST-debug.apk > "$RUNNER_TEMP/smoke-badging.txt"
+          grep -Eq "^package: name='io\.woowtech\.agent\.dev' " "$RUNNER_TEMP/smoke-badging.txt"
+          grep -Fxq application-debuggable "$RUNNER_TEMP/smoke-badging.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs woowtech-TEST-debug.apk
+      - name: Enable KVM
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          for attempt in {1..10}; do
+            if test -r /dev/kvm && test -w /dev/kvm; then break; fi
+            sleep 1
+          done
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Install and launch on isolated API 35 emulator
+        run: .github/scripts/woowtech-pinned-api35-smoke.sh "$RUNNER_TEMP/pinned-apk/woowtech-TEST-debug.apk" "$RUNNER_TEMP/smoke-evidence"
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: woowtech-api35-smoke-3fbadaa-${{ github.run_id }}
+          path: ${{ runner.temp }}/smoke-evidence/
+          if-no-files-found: ignore
+          retention-days: 7
