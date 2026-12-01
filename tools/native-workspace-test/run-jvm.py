@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
     subprocess.run([java, '-Xmx512m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                     '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', os.pathsep.join(libs),
                     '-d', out, *map(str, files)], check=True)
-    subprocess.run([java, '-cp', os.pathsep.join([out] + libs), 'org.junit.runner.JUnitCore',
+    subprocess.run([java, '-cp', os.pathsep.join([out] + libs + [str(root / 'app/src/test/resources')]), 'org.junit.runner.JUnitCore',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceGateTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceCancelTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceDownloadsTest',

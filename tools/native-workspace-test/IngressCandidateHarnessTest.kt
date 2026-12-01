@@ -1,6 +1,7 @@
 package com.wangzan101.mika.woowbot
 
 import java.util.ArrayDeque
+import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
@@ -8,6 +9,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
@@ -49,6 +53,7 @@ class IngressCandidateHarnessTest {
         var context = gate.open(view, binding)
         val events = mutableListOf<String>()
         val consumed = mutableListOf<String>()
+        val envelopes = mutableListOf<JsonObject>()
         val ui = ArrayDeque<() -> Unit>()
         var cancelled = 0
         var freezeRejected = false
@@ -76,8 +81,10 @@ class IngressCandidateHarnessTest {
         } }
         override fun consumeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source,
             cancellation: BotNativeWorkspaceIngressCandidate.Cancellation, envelope: JsonObject) { synchronized(lock) {
-            if (same(source) && !cancellation.isCancelled() && gate.isTrusted(view, source.origin, source.mainFrame, binding, context))
+            if (same(source) && !cancellation.isCancelled() && gate.isTrusted(view, source.origin, source.mainFrame, binding, context)) {
+                envelopes.add(envelope)
                 consumed.add(envelope["id"]!!.jsonPrimitive.content)
+            }
         } }
         override fun onFreezeScheduleFailure(source: BotNativeWorkspaceIngressCandidate.Source) { events.add("freeze-post-failed") }
         fun replace() { synchronized(lock) { gate.invalidate(); generation++; context = gate.open(view, binding) } }
@@ -87,6 +94,119 @@ class IngressCandidateHarnessTest {
     private fun ingress(host: Host, worker: Executor, time: FakeTime,
         decoder: (String) -> JsonObject = { kotlinx.serialization.json.Json.parseToJsonElement(it) as JsonObject }) =
         BotNativeWorkspaceIngressCandidate(host.source(), host, worker, time, time, decoder)
+
+    private fun vectorBytes() = javaClass.getResourceAsStream("/ingress-retirement-vectors.json")!!.use { it.readBytes() }
+    private fun vectors() = Json.parseToJsonElement(vectorBytes().toString(Charsets.UTF_8)).jsonObject["cases"]!!.jsonArray
+        .associate { element -> element.jsonObject.let { it["name"]!!.jsonPrimitive.content to it } }
+    private fun vector(name: String) = vectors().getValue(name)
+
+    @Test fun sharedFixtureIsPinnedAndAllSeventeenCasesHaveAnExplicitScope() {
+        val bytes = vectorBytes()
+        assertEquals("a2dee5518c37c1600b20b6fe97c5ee128e12a699666d0d0da2bdba6146ea5f74",
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) })
+        val root = Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
+        assertEquals("20261201-ingress-retirement-1", root["revision"]!!.jsonPrimitive.content)
+        assertEquals(17, root["cases"]!!.jsonArray.size)
+        val supported = setOf("reordered cancel", "escaped keys and operation", "nested decoy",
+            "unauthorized overflow cannot retire main document", "oversized string", "FIFO does not decode cancel ahead of target",
+            "arrival deadline does not reset at worker start", "decoder failure retires without guessed ID",
+            "real worker parses escaped cancel away from parent thread")
+        val deferred = setOf("unsupported payload type", "retained UTF16 budget",
+            "overflow retains active worker reservation and drops queued text", "native binding changes during decode",
+            "fixed IIFE overflow rejects pending original, queued cancel and late reply",
+            "fixed IIFE deadline rejects pending original, queued cancel and late reply",
+            "hello pending overload freezes once without context or HTTP401", "old document freeze cannot affect replacement adapter")
+        assertEquals(17, vectors().size); assertEquals(supported + deferred, vectors().keys)
+    }
+
+    @Test fun sharedReorderedEscapedAndNestedCasesVerifyOnlyJsonProjection() {
+        for (name in listOf("reordered cancel", "escaped keys and operation", "nested decoy")) {
+            val item = vector(name); val expected = item["expected"]!!.jsonObject
+            val host = Host(); val worker = ManualExecutor(); val time = FakeTime(); val ingress = ingress(host, worker, time)
+            val raw = item["input"]!!.jsonObject["raw"]!!.jsonPrimitive.content
+            assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, ingress.accept(host.source()) { raw })
+            worker.runNext()
+            val decoded = host.envelopes.single()
+            assertEquals(expected["operation"]!!.jsonPrimitive.content, decoded["op"]!!.jsonPrimitive.content)
+            assertEquals(expected["id"]!!.jsonPrimitive.content, decoded["id"]!!.jsonPrimitive.content)
+            assertEquals(expected["requestId"]!!.jsonPrimitive.content, decoded["args"]!!.jsonObject["requestId"]!!.jsonPrimitive.content)
+            ingress.invalidate(); host.gate.invalidate()
+        }
+    }
+
+    @Test fun sharedUnauthorizedOverflowDoesNotReadOrRetainAnything() {
+        val item = vector("unauthorized overflow cannot retire main document"); val input = item["input"]!!.jsonObject
+        val expected = item["expected"]!!.jsonObject
+        assertEquals("iframe", input["binding"]!!.jsonPrimitive.content)
+        assertEquals(BotNativeWorkspaceIngressCandidate.MAX_MESSAGE_CODE_UNITS + 1, input["rawCodeUnits"]!!.jsonPrimitive.content.toInt())
+        val host = Host(); val worker = ManualExecutor(); val time = FakeTime(); val ingress = ingress(host, worker, time)
+        assertEquals(BotNativeWorkspaceIngressCandidate.Result.UNAUTHORIZED,
+            ingress.accept(host.source().copy(mainFrame = false)) { fail("unauthorized payload read"); null })
+        assertEquals(expected["retired"]!!.jsonPrimitive.content.toBoolean(), host.events.contains("retire"))
+        assertEquals(expected["retained"]!!.jsonPrimitive.content.toInt(), time.outstanding())
+        repeat(12) { assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, ingress.accept(host.source()) { msg("p$it") }) }
+        ingress.invalidate(); worker.runNext(); host.gate.invalidate()
+    }
+
+    @Test fun sharedOversizedAndMalformedCasesRetireWithoutDispatch() {
+        for (name in listOf("oversized string", "decoder failure retires without guessed ID")) {
+            val item = vector(name); val input = item["input"]!!.jsonObject; val expected = item["expected"]!!.jsonObject
+            val host = Host(); val worker = ManualExecutor(); val time = FakeTime(); val parsed = AtomicInteger()
+            val ingress = ingress(host, worker, time) { raw -> parsed.incrementAndGet(); Json.parseToJsonElement(raw).jsonObject }
+            val text = input["raw"]?.jsonPrimitive?.content ?: "x".repeat(input["rawCodeUnits"]!!.jsonPrimitive.content.toInt())
+            val result = ingress.accept(host.source()) { text }
+            if (name == "decoder failure retires without guessed ID") {
+                assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, result); worker.runNext()
+            } else assertEquals(BotNativeWorkspaceIngressCandidate.Result.RETIRED, result)
+            host.drainUi()
+            assertEquals(expected["retired"]!!.jsonPrimitive.content.toBoolean(), host.events.contains("retire"))
+            assertEquals(expected["freeze"]!!.jsonPrimitive.content.toInt(), host.events.count { it.startsWith("freeze:") })
+            assertTrue(host.consumed.isEmpty())
+            expected["parsed"]?.let { assertEquals(it.jsonPrimitive.content.toInt(), parsed.get()) }
+            expected["admitted"]?.let { assertEquals(it.jsonPrimitive.content.toInt(), host.consumed.size) }
+            assertEquals(0, time.outstanding())
+        }
+    }
+
+    @Test fun sharedFifoAndExactArrivalDeadlineUseVectorInputs() {
+        run {
+            val item = vector("FIFO does not decode cancel ahead of target"); val host = Host(); val worker = ManualExecutor()
+            val time = FakeTime(); val ingress = ingress(host, worker, time)
+            item["input"]!!.jsonObject["inputs"]!!.jsonArray.forEach { ingress.accept(host.source()) { it.jsonPrimitive.content } }
+            worker.runNext()
+            assertEquals(item["expected"]!!.jsonObject["order"]!!.jsonArray.map { it.jsonPrimitive.content }, host.consumed)
+            ingress.invalidate(); host.gate.invalidate()
+        }
+        run {
+            val item = vector("arrival deadline does not reset at worker start"); val input = item["input"]!!.jsonObject
+            val host = Host(); val worker = ManualExecutor(); val time = FakeTime()
+            time.now = input["arrival"]!!.jsonPrimitive.content.toLong() * 1_000_000
+            val ingress = ingress(host, worker, time) { raw ->
+                val value = Json.parseToJsonElement(raw).jsonObject
+                time.now = input["completion"]!!.jsonPrimitive.content.toLong() * 1_000_000
+                value
+            }
+            assertEquals(BotNativeWorkspaceIngressCandidate.TIMEOUT_NANOS, input["deadline"]!!.jsonPrimitive.content.toLong() * 1_000_000)
+            ingress.accept(host.source()) { msg("at-deadline") }; worker.runNext(); host.drainUi()
+            assertEquals(item["expected"]!!.jsonObject["retired"]!!.jsonPrimitive.content.toBoolean(), host.events.contains("retire"))
+            assertEquals(item["expected"]!!.jsonObject["admitted"]!!.jsonPrimitive.content.toInt(), host.consumed.size)
+            assertEquals(0, time.outstanding())
+        }
+    }
+
+    @Test fun sharedEscapedCancelIsParsedOnRealWorkerThread() {
+        val item = vector("real worker parses escaped cancel away from parent thread")
+        val host = Host(); val worker = ManualExecutor(); val time = FakeTime(); val parsedThread = AtomicReference<Thread>()
+        val ingress = ingress(host, worker, time) { raw -> parsedThread.set(Thread.currentThread()); Json.parseToJsonElement(raw).jsonObject }
+        val parent = Thread.currentThread()
+        ingress.accept(host.source()) { item["input"]!!.jsonObject["raw"]!!.jsonPrimitive.content }
+        assertNull(parsedThread.get())
+        val thread = Thread { worker.runNext() }; thread.start(); thread.join(5000)
+        assertFalse(thread.isAlive)
+        assertEquals(item["expected"]!!.jsonObject["workerThread"]!!.jsonPrimitive.content.toBoolean(), parsedThread.get() !== parent)
+        assertEquals(item["expected"]!!.jsonObject["op"]!!.jsonPrimitive.content, host.envelopes.single()["op"]!!.jsonPrimitive.content)
+        ingress.invalidate(); host.gate.invalidate()
+    }
 
     @Test fun fifoUsesOneWorkerAndCleansAllWatchdogs() {
         val host = Host(); val worker = ManualExecutor(); val time = FakeTime(); val ingress = ingress(host, worker, time)
