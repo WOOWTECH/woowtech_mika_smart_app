@@ -10,8 +10,14 @@ permissions:
 
 jobs:
   synthetic-backup:
+    name: Synthetic backup support (API ${{ matrix.api }})
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        api: [35, 36]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -43,12 +49,12 @@ jobs:
             sleep 1
           done
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Run synthetic API 35 support entry
+      - name: Run synthetic API ${{ matrix.api }} support entry
         run: |
           mkdir -p "$RUNNER_TEMP/play-backup-apks"
           cp app/build/outputs/apk/woowtech/debug/*-debug.apk "$RUNNER_TEMP/play-backup-apks/"
           cp app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk "$RUNNER_TEMP/play-backup-apks/"
-          python3 .github/scripts/play-native-pairing-device.py --api 35 --apks "$RUNNER_TEMP/play-backup-apks" \
+          python3 .github/scripts/play-native-pairing-device.py --api ${{ matrix.api }} --apks "$RUNNER_TEMP/play-backup-apks" \
             --tests com.wangzan101.mika.woowbot.BotNativeBackupSupportDeviceTest \
             --out "$RUNNER_TEMP/play-backup-evidence"
       - name: Record sanitized result
