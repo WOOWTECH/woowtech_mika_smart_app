@@ -49,6 +49,9 @@ final class NativeWorkspaceWebKitAdapter {
     /// Install only after the document has loaded, with native verification for
     /// the currently selected service/profile. No verification means no handler.
     /// Each instance is single-use; navigation never automatically re-enables it.
+    /// A failed hello (including its deadline) ends this instance and removes its
+    /// handler. Recovery requires native installation of a fresh adapter, which
+    /// rechecks the document and verified selection; JS cannot reset the context.
     init?(webView: WKWebView, verifiedServerProfile: VerifiedServerProfile?,
           selectedService: @escaping @MainActor () -> BotServiceRecord?,
           receiver: @escaping Receiver = { _, reply in
@@ -164,6 +167,13 @@ final class NativeWorkspaceWebKitAdapter {
             let snapshot = try liveSnapshot(origin: reply.origin)
             if let ticket = reply.ticket { try accept(context.complete(ticket, snapshot: snapshot)) }
             else { try accept(context.checkSource(snapshot)) }
+            if reply.ticket == nil, case .failure(let error) = result {
+                // hello already minted a context. Do not strand a registered
+                // handler whose next hello can only fail INVALID_REQUEST.
+                // Detach admission/replies before any reentrant cancellation.
+                invalidate(error)
+                return
+            }
             pending.removeValue(forKey: id)
             reply.finish(result, cancelWork: cancelWork)
         } catch {
