@@ -7,7 +7,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /** Synthetic fixed key for a JVM integrity fixture; never use for real data. */
-class KeystoreKeyCipher(@Suppress("UNUSED_PARAMETER") alias: String) {
+class KeystoreKeyCipher(@Suppress("UNUSED_PARAMETER") alias: String, @Suppress("UNUSED_PARAMETER") createIfMissing: Boolean = true) {
     private val key = SecretKeySpec(ByteArray(16) { (it + 1).toByte() }, "AES")
     fun encrypt(bytes: ByteArray): ByteArray {
         if (failNext) { failNext = false; throw IOException("synthetic encryption failure") }
@@ -24,3 +24,5 @@ class KeystoreKeyCipher(@Suppress("UNUSED_PARAMETER") alias: String) {
     }
     companion object { var failNext = false; var extraBytes = 0; var lastPlainSize = 0; var lastCipherSize = 0 }
 }
+fun ensureKeystoreKey(@Suppress("UNUSED_PARAMETER") alias: String, @Suppress("UNUSED_PARAMETER") createIfMissing: Boolean) = Unit
+fun existingKeystoreKeyCipher(alias: String) = KeystoreKeyCipher(alias, createIfMissing = false)

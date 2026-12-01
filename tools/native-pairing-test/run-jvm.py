@@ -32,6 +32,8 @@ files += [core / (n + '.kt') for n in ['BotPushContract', 'BotPushHttp', 'BotNat
 files += [root / 'app/src/test/java/com/wangzan101/mika/woowbot/BotNativePairingTest.kt', main / 'push/BotNativePushConnections.kt', root / 'app/src/test/java/com/wangzan101/mika/woowbot/push/BotNativePushConnectionsTest.kt']
 files += sorted((harness / 'stubs').glob('*.kt')) + sorted((harness / 'stubs-auth').glob('*.kt'))
 files += [main / 'BotNativeRecoveryAuthenticator.kt', harness / 'NativePairingStoreTest.kt', harness / 'PairingSafetyRegressionTest.kt', harness / 'ReviewStorageTest.kt', harness / 'ReviewProcessTest.kt', harness / 'BaselineReviewTest.kt', harness / 'CrashStoreTest.kt', harness / 'RecoveryWorkflowTest.kt', harness / 'RecoveryAuthenticationTest.kt']
+if not os.environ.get('NATIVE_RECOVERY_CRYPTO') and not os.environ.get('NATIVE_PROCESS_ONLY'):
+    files += [harness / 'StoreRiskRegressionTest.kt']
 if os.environ.get('NATIVE_RECOVERY_CRYPTO'):
     files[files.index(harness / 'stubs/cipher.kt')] = harness / 'stubs-crypto/cipher.kt'
     files += [harness / 'RecoveryCipherIntegrityTest.kt']
@@ -46,12 +48,16 @@ else:
     junit_classes = ['com.wangzan101.mika.woowbot.NativePairingStoreTest', 'com.wangzan101.mika.woowbot.PairingSafetyRegressionTest',
                      'com.wangzan101.mika.woowbot.ReviewStorageTest', 'com.wangzan101.mika.woowbot.ReviewProcessTest', 'com.wangzan101.mika.woowbot.CrashStoreTest', 'com.wangzan101.mika.woowbot.RecoveryWorkflowTest', 'com.wangzan101.mika.woowbot.RecoveryAuthenticationTest',
                      'com.wangzan101.mika.woowbot.push.BotNativePushConnectionsTest', 'com.wangzan101.mika.woowbot.BotNativePairingTest']
+    if not os.environ.get('NATIVE_RECOVERY_CRYPTO'):
+        junit_classes.append('com.wangzan101.mika.woowbot.StoreRiskRegressionTest')
     if os.environ.get('NATIVE_CRASH_ONLY'):
         junit_classes = ['com.wangzan101.mika.woowbot.CrashStoreTest']
     if os.environ.get('NATIVE_RECOVERY_ONLY'):
         junit_classes = ['com.wangzan101.mika.woowbot.RecoveryWorkflowTest', 'com.wangzan101.mika.woowbot.RecoveryAuthenticationTest']
     if os.environ.get('NATIVE_RECOVERY_CRYPTO'):
         junit_classes = ['com.wangzan101.mika.woowbot.RecoveryCipherIntegrityTest']
+    if os.environ.get('NATIVE_STORE_RISK_ONLY'):
+        junit_classes = ['com.wangzan101.mika.woowbot.StoreRiskRegressionTest']
 def run_sanitized(command, label):
     # Do not display or log fixture credentials even on assertion/compiler failures.
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
