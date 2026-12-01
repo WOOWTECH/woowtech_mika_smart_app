@@ -1,7 +1,5 @@
 package com.wangzan101.mika.woowbot
 
-import java.security.KeyFactory
-import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -18,8 +16,7 @@ class BotSignedProfileVerifierTest {
     private fun checkVectors(name: String, raw: Boolean, count: Int) {
         val fixture = file(name)
         val keyId = fixture.getValue("keyId").jsonPrimitive.content
-        val key = KeyFactory.getInstance("Ed25519").generatePublic(
-            X509EncodedKeySpec(decoder.decode(fixture.getValue("publicKeySPKIBase64").jsonPrimitive.content)))
+        val key = decoder.decode(fixture.getValue("publicKeySPKIBase64").jsonPrimitive.content)
         val defaults = fixture.getValue("defaults").jsonObject
         val cases = fixture.getValue("cases").jsonArray
         assertEquals(count, cases.size)
@@ -63,8 +60,7 @@ class BotSignedProfileVerifierTest {
         val fixture = file("profile-wire-v3-vectors.json")
         val d = fixture.getValue("defaults").jsonObject
         val s = d.getValue("session").jsonObject
-        val publicKey = KeyFactory.getInstance("Ed25519").generatePublic(
-            X509EncodedKeySpec(decoder.decode(fixture.getValue("publicKeySPKIBase64").jsonPrimitive.content)))
+        val publicKey = decoder.decode(fixture.getValue("publicKeySPKIBase64").jsonPrimitive.content)
         val inputs = BotSignedProfileVerifier.Inputs(
             d.getValue("origin").jsonPrimitive.content,
             BotSignedProfileVerifier.NativeSession(s.getValue("origin").jsonPrimitive.content,

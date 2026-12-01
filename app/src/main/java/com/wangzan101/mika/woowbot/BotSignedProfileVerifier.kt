@@ -4,15 +4,16 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
-import java.security.PublicKey
-import java.security.Signature
 import java.util.Base64
+import com.google.crypto.tink.signature.Ed25519PublicKey
+import com.google.crypto.tink.subtle.Ed25519Verify
+import com.google.crypto.tink.util.Bytes
 
 /** Offline candidate only. No endpoint, trust roots, counter store, or product handler is installed. */
 internal object BotSignedProfileVerifier {
     data class NativeSession(val origin: String, val environmentId: String, val kind: String,
         val via: String, val scopes: List<String>)
-    data class Inputs(val origin: String, val session: NativeSession, val trustedKeys: Map<String, PublicKey>,
+    data class Inputs(val origin: String, val session: NativeSession, val trustedKeys: Map<String, ByteArray>,
         val minimumReleaseCounter: Long, val now: Long, val trustedClock: Boolean,
         val mode: String, val assets: Map<String, ByteArray>, val bootstrap: ByteArray?)
     data class Proof(val releaseCounter: Long, val verifiedBootstrapSource: String?) {
@@ -45,7 +46,7 @@ internal object BotSignedProfileVerifier {
         val payload = decode(signed["payloadBase64"], 32768)
         val signature = decode(signed["signatureBase64"], 64); require(signature.size == 64)
         // Signature is over the exact decoded bytes, without prehash or reserialization.
-        require(Signature.getInstance("Ed25519").run { initVerify(key); update(payload); verify(signature) })
+        require(verifyEd25519(key, payload, signature))
         val version = if (inputs.mode == "classic-iife") 2L else 1L
         val required = mutableListOf("manifestVersion", "releaseCounter", "expiresAtMs", "routePolicy",
             "serverBundleSHA256", "assets", "fullWorkspace", "operations")
@@ -89,6 +90,14 @@ internal object BotSignedProfileVerifier {
         require(bytes.size <= max && Base64.getEncoder().encodeToString(bytes) == text)
         return bytes
     }
+    /** Accept only the canonical RFC 8410 Ed25519 SubjectPublicKeyInfo encoding. */
+    internal fun verifyEd25519(spki: ByteArray, payload: ByteArray, signature: ByteArray): Boolean = runCatching {
+        val prefix = byteArrayOf(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)
+        require(spki.size == 44 && spki.copyOfRange(0, 12).contentEquals(prefix) && signature.size == 64)
+        val key = Ed25519PublicKey.create(Bytes.copyFrom(spki.copyOfRange(12, 44)))
+        Ed25519Verify.create(key).verify(signature, payload)
+        true
+    }.getOrDefault(false)
     private fun sha(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
