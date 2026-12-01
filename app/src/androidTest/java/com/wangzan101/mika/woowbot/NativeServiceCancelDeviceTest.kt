@@ -1,6 +1,7 @@
 package com.wangzan101.mika.woowbot
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -62,6 +63,9 @@ class NativeServiceCancelDeviceTest {
             compose.onNodeWithContentDescription(context.getString(R.string.bot_services_address)).performScrollTo().performTextInput("https://bot.example")
             compose.onNodeWithContentDescription(context.getString(R.string.bot_native_code)).performScrollTo().performTextInput("7KQ2M9XDH4TP")
             compose.onNodeWithText(context.getString(R.string.bot_native_continue)).performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                runCatching { compose.onNodeWithText(context.getString(R.string.bot_services_pair_confirm)).isDisplayed() }.getOrDefault(false)
+            }
             compose.onNodeWithText(context.getString(R.string.bot_services_pair_confirm)).assertIsDisplayed()
             compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
             compose.waitForIdle()
@@ -80,6 +84,9 @@ class NativeServiceCancelDeviceTest {
             compose.onNodeWithContentDescription(context.getString(R.string.bot_pair_link_placeholder)).performScrollTo()
                 .performTextInput("https://bot.example/pair#code=7KQ2M9XDH4TP")
             compose.onNodeWithText(context.getString(R.string.bot_pair_link_continue)).performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                runCatching { compose.onNodeWithText(context.getString(R.string.bot_services_pair_confirm)).isDisplayed() }.getOrDefault(false)
+            }
             compose.onNodeWithText(context.getString(R.string.bot_services_pair_confirm)).assertIsDisplayed()
             compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
             compose.waitForIdle()
