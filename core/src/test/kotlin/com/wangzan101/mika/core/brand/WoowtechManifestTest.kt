@@ -33,10 +33,10 @@ class WoowtechManifestTest {
         return all.toMap()
     }
 
-    /** A new permission in the Play build is a product decision and needs policy review. */
+    /** WOOWTECH alone needs the framework device-credential prompt for store recovery. */
     @Test
     fun woowtechFlavorManifestAddsNoOtherPermission() {
-        assertOnlyRemovesDataSync("woowtech/AndroidManifest.xml")
+        assertOnlyRemovesDataSync("woowtech/AndroidManifest.xml", biometric = true)
     }
 
     /** Same for apporoplay: src/apporo's exact-alarm permissions must not come along. */
@@ -45,8 +45,11 @@ class WoowtechManifestTest {
         assertOnlyRemovesDataSync("apporoplay/AndroidManifest.xml")
     }
 
-    private fun assertOnlyRemovesDataSync(path: String) {
-        assertEquals(setOf("android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.CAMERA"), permissions(path).keys)
+    private fun assertOnlyRemovesDataSync(path: String, biometric: Boolean = false) {
+        val expected = mutableSetOf("android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.CAMERA")
+        if (biometric) expected.add("android.permission.USE_BIOMETRIC")
+        assertEquals(expected, permissions(path).keys)
+        if (biometric) assertEquals("", permissions(path).getValue("android.permission.USE_BIOMETRIC"))
         val nodes = manifest(path).getElementsByTagName("uses-permission")
         val removed = (0 until nodes.length).map { nodes.item(it) as Element }
             .single { it.getAttributeNS(androidNs, "name") == "android.permission.FOREGROUND_SERVICE_DATA_SYNC" }
