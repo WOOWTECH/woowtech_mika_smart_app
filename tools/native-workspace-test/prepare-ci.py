@@ -8,6 +8,34 @@ import tempfile
 
 from dependencies import DEPENDENCIES, filename, verify
 
+MAVEN_SOURCES = (
+    'https://repo.maven.apache.org/maven2/',
+    'https://maven-central.storage-download.googleapis.com/maven2/',
+)
+
+
+def download(dep, target):
+    path = '/'.join((dep['group'].replace('.', '/'), dep['artifact'], dep['version'], filename(dep)))
+    for source in MAVEN_SOURCES:
+        # A failed transfer can leave partial bytes; never carry them to another source.
+        target.unlink(missing_ok=True)
+        try:
+            subprocess.run(['curl', '-q', '--fail', '--silent', '--show-error',
+                            '--proto', '=https', '--proto-redir', '=https',
+                            '--connect-timeout', '10', '--max-time', '30',
+                            '--retry', '2', '--retry-max-time', '45',
+                            '--max-filesize', str(dep['size']), '--output', str(target),
+                            source + path], check=True)
+        except subprocess.CalledProcessError:
+            print(f"Download failed for {filename(dep)} from {source}", flush=True)
+            continue
+        # A successful transfer with unexpected bytes is an integrity failure,
+        # not a reason to trust another source silently.
+        if not verify(target, dep):
+            raise SystemExit(f'Verification failed for {filename(dep)} from {source}')
+        return
+    raise SystemExit(f'All dependency sources failed for {filename(dep)}')
+
 
 def main():
     if os.environ.get('CI') != 'true' or os.environ.get('GITHUB_ACTIONS') != 'true':
@@ -26,13 +54,7 @@ def main():
                 source = compiler_repo / dep['group'].replace('.', '/') / dep['artifact'] / dep['version'] / name
                 shutil.copyfile(source, target)
             else:
-                path = '/'.join((dep['group'].replace('.', '/'), dep['artifact'], dep['version'], name))
-                url = 'https://repo.maven.apache.org/maven2/' + path
-                subprocess.run(['curl', '-q', '--fail', '--silent', '--show-error',
-                                '--proto', '=https', '--proto-redir', '=https',
-                                '--connect-timeout', '20', '--max-time', '120',
-                                '--retry', '3', '--retry-max-time', '180',
-                                '--max-filesize', str(dep['size']), '--output', str(target), url], check=True)
+                download(dep, target)
             if not verify(target, dep):
                 raise SystemExit(f'Verification failed for {name}')
             print(f"Verified {dep['group']}:{dep['artifact']}:{dep['version']} sha256={dep['sha256']}", flush=True)
