@@ -25,6 +25,8 @@ TESTS = [
     'com.wangzan101.mika.woowbot.BotProfileIsolationTest',
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceCallbackDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceMessageInvokeDeviceTest',
+    # Real WebView + old pinned IIFE + JSON dispatcher; synthetic HTTP, not the new ingress.
+    'com.wangzan101.mika.woowbot.BotNativeWorkspaceJsonWebViewDeviceTest',
     'com.wangzan101.mika.woowbot.BotDownloadsDeviceTest',
     'com.wangzan101.mika.woowbot.BotDownloadsEndToEndTest',
     'com.wangzan101.mika.woowbot.BotChineseUiDeviceTest',

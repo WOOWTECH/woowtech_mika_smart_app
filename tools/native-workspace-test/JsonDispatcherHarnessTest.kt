@@ -6,6 +6,7 @@ import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import java.io.IOException
+import java.lang.management.ManagementFactory
 import java.util.Base64
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
@@ -13,6 +14,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -66,6 +68,61 @@ class JsonDispatcherHarnessTest {
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("ok")
             .header("content-type", "application/json").body(body.toResponseBody()).build()
     private fun code(reply: JsonObject) = reply["error"]!!.jsonObject["code"]!!.jsonPrimitive.content
+
+    // Inspect the actual private prepared-operation boundary without exposing a new production API.
+    private fun prepareForBoundaryReview(dispatcher: BotNativeWorkspaceJsonDispatcher, args: JsonObject): BotNativeWorkspacePreparedOperation {
+        val envelope = buildJsonObject { put("id", "review"); put("op", "request"); put("args", args) }
+        val method = BotNativeWorkspaceJsonDispatcher::class.java.getDeclaredMethod("prepare", JsonObject::class.java, String::class.java)
+        method.isAccessible = true
+        return method.invoke(dispatcher, envelope, context) as BotNativeWorkspacePreparedOperation
+    }
+
+    @Test fun realJsonStartWaitsForTheVerifiedSessionMonitor() {
+        val calls = AtomicInteger(); val completed = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain -> calls.incrementAndGet(); response(chain) }.build()
+        val verified = BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceRoutes.POLICY)
+        val operation = prepareForBoundaryReview(BotNativeWorkspaceJsonDispatcher(verified, client), request())
+        assertEquals(0, calls.get())
+        val held = CountDownLatch(1); val release = CountDownLatch(1); val attempting = CountDownLatch(1)
+        val returned = CountDownLatch(1); val failure = AtomicReference<Throwable>()
+        val owner = Thread { verified.runIfActive { held.countDown(); check(release.await(5, TimeUnit.SECONDS)) } }
+        val starter = Thread {
+            try { attempting.countDown(); operation.start({ completed.countDown() }, { error("unexpected 401") }) }
+            catch (error: Throwable) { failure.set(error) }
+            finally { returned.countDown() }
+        }
+        owner.start(); assertTrue(held.await(5, TimeUnit.SECONDS)); starter.start()
+        try {
+            assertTrue(attempting.await(5, TimeUnit.SECONDS))
+            val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            var ownerId = -1L
+            while (System.nanoTime() < until) {
+                ownerId = ManagementFactory.getThreadMXBean().getThreadInfo(starter.id)?.lockOwnerId ?: -1L
+                if (starter.state == Thread.State.BLOCKED && ownerId == owner.id) break
+                Thread.yield()
+            }
+            assertEquals("actual start waits on the verified-session monitor", Thread.State.BLOCKED, starter.state)
+            assertEquals(owner.id, ownerId); assertEquals(1L, returned.count); assertEquals(0, calls.get())
+        } finally { release.countDown(); owner.join(5000); starter.join(5000) }
+        assertFalse(owner.isAlive); assertFalse(starter.isAlive); assertNull(failure.get())
+        assertTrue(completed.await(5, TimeUnit.SECONDS)); assertEquals(1, calls.get()); operation.cancel()
+    }
+
+    @Test fun realJsonValidationErrorCompletesSynchronouslyInsideStart() {
+        val calls = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { calls.incrementAndGet(); error("unexpected call") }.build()
+        val operation = prepareForBoundaryReview(dispatcher(client), buildJsonObject { })
+        val order = mutableListOf("before")
+        val on = Thread.currentThread()
+        operation.start({ response ->
+            assertSame(on, Thread.currentThread()); order.add("complete")
+            assertEquals("INVALID_REQUEST", code(Json.parseToJsonElement(response).jsonObject))
+            assertFalse(response.contains(token)); assertFalse(response.contains(session))
+        }, { fail("unexpected 401") })
+        order.add("after")
+        assertEquals(listOf("before", "complete", "after"), order); assertEquals(0, calls.get())
+        operation.cancel()
+    }
 
     @Test fun unverifiedOrMismatchedBindingCannotConstructCallback() {
         fun invalid(block: () -> Unit) { try { block(); fail("expected rejection") } catch (_: IllegalArgumentException) {} }
