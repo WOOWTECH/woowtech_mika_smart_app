@@ -23,10 +23,11 @@ class PublicationRegressionTest {
         while (!file.exists() && System.nanoTime() < deadline) Thread.sleep(10)
         assertTrue(file.name, file.exists())
     }
-    private fun lockChild(dir: File): Process {
+    private fun lockChild(dir: File, publish: Boolean = false): Process {
         val java = File(System.getProperty("java.home"), "bin/java").path
         return ProcessBuilder(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"),
-            "-cp", System.getProperty("java.class.path"), PublicationLockChild::class.java.name, dir.path)
+            "-cp", System.getProperty("java.class.path"), PublicationLockChild::class.java.name, dir.path,
+            if (publish) "publish" else "hold")
             .redirectErrorStream(true).start()
     }
     private fun stop(child: Process, dir: File) {
@@ -45,6 +46,53 @@ class PublicationRegressionTest {
             assertTrue(recovery(dir).isEmpty())
         } finally { stop(child, dir) }
         assertEquals(0, child.exitValue())
+        assertEquals(1, BotNativeStore(Context(dir)).all().size)
+    }
+
+    @Test fun markerPublishedByAnotherProcessWhileWriteFinishesCannotReportSuccess() {
+        val dir = directory()
+        val writing = CountDownLatch(1); val release = CountDownLatch(1)
+        val io = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
+            override fun move(source: File, target: File) {
+                BotNativeStoreSystemFileIo.move(source, target)
+                writing.countDown(); check(release.await(10, TimeUnit.SECONDS))
+            }
+        }
+        var result: Result<BotNativeConnection>? = null
+        val thread = Thread { result = runCatching { BotNativeStore(Context(dir), io).add(origin, BotPairingSession("synthetic", "{}")) } }
+        var child: Process? = null
+        try {
+            thread.start(); assertTrue(writing.await(10, TimeUnit.SECONDS))
+            child = lockChild(dir, publish = true); await(dir.resolve("synthetic-held"))
+            assertEquals(1, recovery(dir).size)
+            release.countDown(); thread.join(10000); assertFalse(thread.isAlive)
+            assertTrue(requireNotNull(result).exceptionOrNull() is BotNativeStoreOutcomeUnknown)
+            assertEquals(0L, recovery(dir).single().length())
+        } finally {
+            release.countDown(); thread.join(10000)
+            child?.let { stop(it, dir) }
+        }
+        assertTrue(runCatching { BotNativeStore(Context(dir)).all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+    }
+
+    @Test fun blockedFallbackPublicationReturnsUnknownWithoutClaimingMarker() {
+        val dir = directory(); val entered = CountDownLatch(1); val release = CountDownLatch(1)
+        var result: Result<BotNativeConnection>? = null
+        val thread = Thread { result = runCatching { BotNativeStore(Context(dir)).redeemAndAdd(origin) {
+            entered.countDown(); check(release.await(10, TimeUnit.SECONDS)); BotPairingSession("synthetic", "{}")
+        } } }
+        var child: Process? = null
+        try {
+            thread.start(); assertTrue(entered.await(10, TimeUnit.SECONDS))
+            child = lockChild(dir); await(dir.resolve("synthetic-held"))
+            release.countDown(); thread.join(10000); assertFalse(thread.isAlive)
+            assertTrue(requireNotNull(result).exceptionOrNull() is BotNativeStoreOutcomeUnknown)
+            assertTrue(recovery(dir).isEmpty())
+            assertTrue(dir.resolve(name).isFile)
+        } finally {
+            release.countDown(); thread.join(10000)
+            child?.let { stop(it, dir) }
+        }
         assertEquals(1, BotNativeStore(Context(dir)).all().size)
     }
 
@@ -164,6 +212,7 @@ object PublicationLockChild {
         val dir = File(args[0])
         RandomAccessFile(dir.resolve("woowbot-native-publication.lock"), "rw").use { file ->
             file.channel.lock().use {
+                if (args[1] == "publish") check(dir.resolve("woowbot-native-connections.enc.recovery-synthetic").createNewFile())
                 dir.resolve("synthetic-held").writeText("held")
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
                 while (!dir.resolve("synthetic-release").exists() && System.nanoTime() < deadline) Thread.sleep(10)

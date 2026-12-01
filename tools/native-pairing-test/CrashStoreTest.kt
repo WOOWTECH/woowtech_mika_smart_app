@@ -173,7 +173,8 @@ class CrashStoreTest {
             } }.exceptionOrNull()
             assertTrue(failure is BotNativeStoreOutcomeUnknown)
             assertArrayEquals(before, base.readBytes())
-            assertTrue(dir.listFiles()!!.none { it.name.startsWith("$name.recovery-") })
+            assertEquals(0L, dir.listFiles()!!.single { it.name.startsWith("$name.recovery-") }.length())
+            assertTrue(runCatching { store.all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
         } finally { KeystoreKeyCipher.failNext = false }
     }
 

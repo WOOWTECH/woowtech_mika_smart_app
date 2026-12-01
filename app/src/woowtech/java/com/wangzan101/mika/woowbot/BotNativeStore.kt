@@ -98,15 +98,30 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         } finally { lock.unlock() }
     }
 
+    // The stable publication lock orders marker creation against final success checks.
+    // Never hold it while acquiring the store lock or writing a recovery body.
+    private fun <T> publication(action: () -> T): T {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LOCK_WAIT_MS)
+        if (!publicationLock.tryLock(LOCK_WAIT_MS, TimeUnit.MILLISECONDS)) throw IOException("native publication busy")
+        try {
+            RandomAccessFile(File(file.baseFile.parentFile, "woowbot-native-publication.lock"), "rw").use { handle ->
+                while (true) {
+                    val held = try { handle.channel.tryLock() } catch (_: OverlappingFileLockException) { null }
+                    if (held != null) return held.use { action() }
+                    if (System.nanoTime() >= deadline) throw IOException("native publication busy")
+                    Thread.sleep(5)
+                }
+            }
+        } finally { publicationLock.unlock() }
+    }
+
     private fun read(): List<BotNativeConnection> {
         // AtomicFile.openRead deletes .new when a base exists. Its commit status is unknowable.
         if (File(file.baseFile.path + ".new").exists()) throw BotNativeStoreRecoveryRequired()
         // A crash may have left the only copy of a just-redeemed credential in staging.
         // Do not promote, truncate, or delete it without knowing whether the rename occurred.
         if (File(file.baseFile.path + ".staging").exists()) throw BotNativeStoreRecoveryRequired()
-        val recovery = file.baseFile.parentFile!!.listFiles { _, name -> name.startsWith(file.baseFile.name + ".recovery-") }
-            ?: throw IOException("native recovery listing failed")
-        if (recovery.isNotEmpty()) throw BotNativeStoreRecoveryRequired()
+        ensureNoRecovery()
         val backup = File(file.baseFile.path + ".bak")
         // AtomicFile restores .bak over an existing base, destroying one of two copies.
         // Only the lone-backup case is unambiguous enough for legacy restoration.
@@ -118,6 +133,11 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
             it.readBytes()
         }
         return decode(bytes)
+    }
+    private fun ensureNoRecovery() {
+        val recovery = file.baseFile.parentFile!!.listFiles { _, name -> name.startsWith(file.baseFile.name + ".recovery-") }
+            ?: throw IOException("native recovery listing failed")
+        if (recovery.isNotEmpty()) throw BotNativeStoreRecoveryRequired()
     }
     private fun decode(bytes: ByteArray): List<BotNativeConnection> {
         return decodePlain(cipher.decrypt(bytes))
@@ -212,7 +232,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         }
         // Another fallback can create an unconfirmed copy without taking this lock.
         // Recheck before reporting success; subsequent reads check again as usual.
-        try { read() } catch (failure: BotNativeStoreRecoveryRequired) { throw failure }
+        try { read(); publication { ensureNoRecovery() } } catch (failure: BotNativeStoreRecoveryRequired) { throw failure }
         catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
         Unit
     }
@@ -286,15 +306,17 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         val recovery = File(file.baseFile.parentFile, file.baseFile.name + ".recovery-" +
             reservation.file.name.removePrefix(RESERVATION_PREFIX))
         try {
+            // Publish before encryption so even key or encoding failures leave a blocker.
+            publication { if (!recovery.createNewFile()) throw IOException("recovery copy unavailable") }
+            // Try to persist the name first, but still attempt to save the response if this fails.
+            try { io.syncDirectory(file.baseFile.parentFile!!) } catch (_: Exception) { }
             val entry = BotNativeConnection(UUID.randomUUID().toString(), origin, session.token, session.sessionJson,
                 verified = false)
             val bytes = cipher.encrypt(json.encodeToString(listOf(entry)).toByteArray(Charsets.UTF_8))
-            if (bytes.size > MAX_FILE_BYTES || !recovery.createNewFile()) throw IOException("recovery copy unavailable")
-            // Try to persist the marker before writing, but still save the response if
-            // this sync fails: an empty marker alone does not preserve the credential.
-            try { io.syncDirectory(file.baseFile.parentFile!!) } catch (_: Exception) { }
+            if (bytes.size > MAX_FILE_BYTES) throw IOException("recovery copy unavailable")
             io.open(recovery).use { output -> output.write(bytes); io.sync(output) }
             io.syncDirectory(file.baseFile.parentFile!!)
+            if (!matchesFile(recovery, bytes)) throw IOException("recovery copy not confirmed")
         } catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
         throw BotNativeStoreRecoveryRequired()
     }
@@ -402,24 +424,28 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         }
         if (staging.exists()) throw BotNativeStoreRecoveryRequired()
         // Readback must not invoke AtomicFile's destructive .new/.bak cleanup.
-        val matches = try { file.baseFile.inputStream().use { input ->
-            val buffer = ByteArray(8192)
-            var offset = 0
-            while (offset < bytes.size) {
-                val count = input.read(buffer, 0, minOf(buffer.size, bytes.size - offset))
-                if (count <= 0) break
-                for (i in 0 until count) if (buffer[i] != bytes[offset + i]) return@use false
-                offset += count
+        val matches = try { matchesFile(file.baseFile, bytes) } catch (_: IOException) { false }
+        try {
+            publication {
+                ensureNoRecovery()
+                if (File(file.baseFile.path + ".new").exists() || File(file.baseFile.path + ".bak").exists())
+                    throw BotNativeStoreRecoveryRequired()
+                if (!matches) throw BotNativeStoreOutcomeUnknown()
             }
-            offset == bytes.size && input.read() == -1
-        } } catch (_: IOException) { false }
-        if (File(file.baseFile.path + ".new").exists() || File(file.baseFile.path + ".bak").exists())
-            throw BotNativeStoreRecoveryRequired()
-        val recovery = try { file.baseFile.parentFile!!.listFiles { _, name -> name.startsWith(file.baseFile.name + ".recovery-") }
-            ?: throw IOException("native recovery listing failed") }
+        } catch (failure: BotNativeStoreRecoveryRequired) { throw failure }
+        catch (failure: BotNativeStoreOutcomeUnknown) { throw failure }
         catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
-        if (recovery.isNotEmpty()) throw BotNativeStoreRecoveryRequired()
-        if (!matches) throw BotNativeStoreOutcomeUnknown()
+    }
+    private fun matchesFile(target: File, bytes: ByteArray): Boolean = target.inputStream().use { input ->
+        val buffer = ByteArray(8192)
+        var offset = 0
+        while (offset < bytes.size) {
+            val count = input.read(buffer, 0, minOf(buffer.size, bytes.size - offset))
+            if (count <= 0) break
+            for (i in 0 until count) if (buffer[i] != bytes[offset + i]) return@use false
+            offset += count
+        }
+        offset == bytes.size && input.read() == -1
     }
     companion object {
         private const val MAX_FILE_BYTES = 512 * 1024
@@ -432,5 +458,6 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         private const val MAX_ARCHIVES = 64
         private const val LOCK_WAIT_MS = 200L
         private val lock = ReentrantLock()
+        private val publicationLock = ReentrantLock()
     }
 }
