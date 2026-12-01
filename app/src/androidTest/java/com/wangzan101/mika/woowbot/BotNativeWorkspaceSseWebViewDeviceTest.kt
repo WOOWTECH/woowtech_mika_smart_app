@@ -244,9 +244,9 @@ class BotNativeWorkspaceSseWebViewDeviceTest {
             assertTrue("read consumed before cancellation", f.readEntered.await(15, TimeUnit.SECONDS))
             f.js("window.oldWire=wires.filter(w=>w.op==='events.read').at(-1).id; boot.client.freeze(); true")
             f.waitFor("window.outcome==='SESSION_ENDED' && wires.some(w=>w.op==='cancel' && w.args.requestId===oldWire)")
+            f.readRelease.countDown(); assertTrue("old completion returned", f.readFinished.await(15, TimeUnit.SECONDS))
             f.waitFor("replies.some(r=>r.id===oldWire && r.error?.code==='CANCELLED')")
             assertTrue("cancel closes consumed stream", f.closes[0].get() > 0)
-            f.readRelease.countDown(); assertTrue("old completion returned", f.readFinished.await(15, TimeUnit.SECONDS))
             f.instrumentation.runOnMainSync { }
             assertEquals("true", f.js("replies.filter(r=>r.id===oldWire).length===1 && replies.filter(r=>r.id===oldWire)[0].error.code==='CANCELLED'"))
             f.js("port.onmessage({data:JSON.stringify({v:1,id:oldWire,context:'${f.context}',ok:true,result:{stream:'fake',sequence:0,bytesBase64:'',eof:false,timedOut:true}})}); true")

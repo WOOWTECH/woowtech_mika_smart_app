@@ -120,7 +120,7 @@ class IntegratedIngressJsonHarnessTest {
             val isolated = BotNativeWorkspaceHttp::class.java.getDeclaredField("client").apply { isAccessible = true }.get(http) as OkHttpClient
             return isolated.dispatcher.runningCallsCount()
         }
-        fun close() { ingress.invalidate(); gate.invalidate(); dispatch.drain(); drainUi(); Handler.drain() }
+        fun close() { ingress.invalidate(); val stopped = gate.invalidate(); dispatch.drain(); drainUi(); Handler.drain(); stopped.toCompletableFuture().get(5, TimeUnit.SECONDS) }
     }
     private fun request(path: String) = buildJsonObject { put("method", "GET"); put("path", path); put("headers", buildJsonObject {}) }
     private fun cancel(id: String) = buildJsonObject { put("requestId", id) }
@@ -447,6 +447,7 @@ class IntegratedIngressJsonHarnessTest {
             val stream = eventOpen(d); writeEvent(pipe, "data: one\n\n")
             d.post("read", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne(); waitForQueuedReply()
             d.post("cancel-read", "cancel", cancel("read")); d.deliver(); Handler.drain()
+            until("missing cancellation replies") { d.response("read") != null && d.response("cancel-read") != null }
             assertEquals("CANCELLED", d.response("read")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
             assertTrue(d.response("cancel-read")!!["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
             d.post("after", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne()
@@ -462,7 +463,7 @@ class IntegratedIngressJsonHarnessTest {
             val stream = eventOpen(d); writeEvent(pipe, "data: one\n\n")
             d.failReplyId = "read"
             d.post("read", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne(); waitForQueuedReply(); Handler.drain()
-            assertNull(d.response("read")); assertTrue(closed.get() > 0)
+            assertNull(d.response("read")); until("failed delivery did not close SSE") { closed.get() > 0 }
             d.post("after", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne()
             until("missing read after rejected delivery") { d.response("after") != null }
             assertEquals("INVALID_REQUEST", d.response("after")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
@@ -503,11 +504,13 @@ class IntegratedIngressJsonHarnessTest {
             d.post("old", "events.open", eventOpenArgs()); d.deliver(); dispatch.runOne()
             assertTrue(entered.await(3, TimeUnit.SECONDS))
             d.post("cancel-old", "cancel", cancel("old")); d.deliver(); Handler.drain()
-            assertEquals("CANCELLED", d.response("old")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertNull(d.response("old"))
             d.post("new", "events.open", eventOpenArgs()); d.deliver(); dispatch.runOne()
             until("missing replacement open") { d.response("new") != null }
             assertTrue(d.response("new")!!["ok"]!!.jsonPrimitive.boolean)
             release.countDown(); assertTrue(finished.await(3, TimeUnit.SECONDS))
+            until("cancelled old open did not settle") { d.response("old") != null }
+            assertEquals("CANCELLED", d.response("old")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
             assertEquals(1, calls.get())
         } finally { release.countDown(); d.close(); pipe.cancel() }
     }
@@ -551,6 +554,7 @@ class IntegratedIngressJsonHarnessTest {
             while (!waiting() && System.nanoTime() < end) Thread.yield()
             assertTrue(waiting())
             d.post("cancel-waiting", "cancel", cancel("waiting")); d.deliver(); Handler.drain()
+            until("waiting read cancellation did not settle") { d.response("waiting") != null }
             assertEquals("CANCELLED", d.response("waiting")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
             assertEquals(0, closed.get())
             writeEvent(pipe, "data: one\n\n")

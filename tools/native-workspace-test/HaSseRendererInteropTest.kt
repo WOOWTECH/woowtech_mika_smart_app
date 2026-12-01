@@ -72,6 +72,7 @@ class HaSseRendererInteropTest {
         val document = Executors.newSingleThreadExecutor()
         val dispatch = Executors.newSingleThreadExecutor()
         val hold = AtomicBoolean(false); val running = AtomicBoolean(true)
+        val cancelHandoff = java.util.concurrent.CountDownLatch(1)
         val process = ProcessBuilder("node", File(harness, "ha-sse-renderer-peer.cjs").path, bundle.path, message.path, context)
             .directory(root).redirectError(ProcessBuilder.Redirect.INHERIT).start()
         val input = process.outputStream.bufferedWriter()
@@ -102,7 +103,8 @@ class HaSseRendererInteropTest {
             override fun freezeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) { }
             override fun startCandidate(source: BotNativeWorkspaceIngressCandidate.Source, envelope: JsonObject) { }
             override fun afterStartCandidate(source: BotNativeWorkspaceIngressCandidate.Source, envelope: JsonObject, finished: () -> Unit) {
-                document.execute { try { callback.onDecodedMessage(view, envelope, Uri(source.origin), source.mainFrame, reply) } finally { finished() } }
+                document.execute { try { callback.onDecodedMessage(view, envelope, Uri(source.origin), source.mainFrame, reply) }
+                    finally { if (envelope["op"]?.jsonPrimitive?.content == "cancel") cancelHandoff.countDown(); finished() } }
             }
             override fun onFreezeScheduleFailure(source: BotNativeWorkspaceIngressCandidate.Source) { error("freeze scheduling failed") }
             override fun onCancellationFailure(source: BotNativeWorkspaceIngressCandidate.Source, failure: Throwable) { throw AssertionError(failure) }
@@ -152,6 +154,7 @@ class HaSseRendererInteropTest {
                             }
                             "hold" -> hold.set(true)
                             "release" -> hold.set(false)
+                            "await-cancel-handoff" -> assertTrue("cancel did not reach callback", cancelHandoff.await(5, TimeUnit.SECONDS))
                             "await-read-post" -> {
                                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
                                 while (Handler.pending() == 0 && System.nanoTime() < deadline) Thread.sleep(2)

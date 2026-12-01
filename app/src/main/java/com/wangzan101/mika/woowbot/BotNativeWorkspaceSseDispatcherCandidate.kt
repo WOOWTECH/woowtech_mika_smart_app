@@ -1,11 +1,11 @@
 package com.wangzan101.mika.woowbot
 
-import java.io.Closeable
 import java.util.Base64
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -29,8 +29,12 @@ internal class BotNativeWorkspaceSseDispatcherCandidate(
     private val afterDeferredStartForTest: () -> Unit = {},
     private val beforeReadDeliveryForTest: () -> Unit = {},
     private val afterReadDeliveryForTest: () -> Unit = {},
-) : Closeable {
+    private val cleanup: BotNativeWorkspaceCleanupExecutor = sharedCleanup,
+) {
     private val deferred = BotNativeWorkspaceDeferredSseOpenCandidate(verified, gate, lifecycle, identity, context, generation, selected, client)
+    // One reservation protects document-owned resources even when all other slots are busy.
+    private val documentCleanup = requireNotNull(cleanup.reserve()) { "SSE cleanup capacity exhausted" }
+    private val documentClose = AtomicReference<CompletionStage<Void>?>()
     private val readOwner = AtomicReference<Operation?>()
     private val worker = ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(8),
         { runnable -> Thread(runnable, "workspace-sse-integrated").apply { isDaemon = true } }, ThreadPoolExecutor.AbortPolicy())
@@ -67,22 +71,32 @@ internal class BotNativeWorkspaceSseDispatcherCandidate(
         BotNativeWorkspacePreparedOperation, BotNativeWorkspaceTicketAware, BotNativeWorkspaceDeliveryAware {
         private lateinit var ticket: BotNativeWorkspaceGate.Ticket
         private val cancellation = BotNativeWorkspaceEvents.Cancellation()
-        private val cancelled = AtomicBoolean()
+        private val cleanupLock = Any()
+        private var reservation: BotNativeWorkspaceCleanupExecutor.Reservation? = null
+        private var cancellationStage: CompletableFuture<Void>? = null
+        private var workFinished: CompletableFuture<Void> = CompletableFuture.completedFuture(null)
         override fun bindTicket(ticket: BotNativeWorkspaceGate.Ticket) { check(!this::ticket.isInitialized); this.ticket = ticket }
         override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {
+            val reserved = cleanup.reserve()
+            if (reserved == null) { complete(error(id, "BUSY")); return }
+            val finished = CompletableFuture<Void>()
+            synchronized(cleanupLock) { reservation = reserved; workFinished = finished }
             try {
                 worker.execute {
+                    var openPending = false
                     try {
                         when (op) {
                             "events.open" -> {
                                 beforeDeferredStartForTest()
                                 try {
-                                    deferred.startQueued(ticket, value, cursor, cancellation) { result ->
-                                        val failure = result.exceptionOrNull() as? BotNativeWorkspaceEvents.Failure
-                                        if (failure?.httpStatus == 401) onUpstreamUnauthorized()
-                                        else complete(result.fold({ opened -> success(id, buildJsonObject {
-                                            put("stream", opened.stream); put("contentType", opened.contentType)
-                                        }) }, { error(id, (it as? BotNativeWorkspaceEvents.Failure)?.code ?: "NETWORK_FAILURE", failure?.httpStatus) }))
+                                    openPending = deferred.startQueued(ticket, value, cursor, cancellation) { result ->
+                                        try {
+                                            val failure = result.exceptionOrNull() as? BotNativeWorkspaceEvents.Failure
+                                            if (failure?.httpStatus == 401) onUpstreamUnauthorized()
+                                            else complete(result.fold({ opened -> success(id, buildJsonObject {
+                                                put("stream", opened.stream); put("contentType", opened.contentType)
+                                            }) }, { error(id, (it as? BotNativeWorkspaceEvents.Failure)?.code ?: "NETWORK_FAILURE", failure?.httpStatus) }))
+                                        } finally { finished.complete(null) }
                                     }
                                 } finally { afterDeferredStartForTest() }
                             }
@@ -112,19 +126,50 @@ internal class BotNativeWorkspaceSseDispatcherCandidate(
                     } catch (_: Exception) {
                         if (op == "events.read") cancel()
                         complete(error(id, "NETWORK_FAILURE"))
-                    }
+                    } finally { if (op != "events.open" || !openPending) finished.complete(null) }
                 }
-            } catch (_: java.util.concurrent.RejectedExecutionException) { complete(error(id, "BUSY")) }
+            } catch (_: Exception) { finished.complete(null); complete(error(id, "BUSY")) }
         }
-        override fun deliveryAccepted() { readOwner.compareAndSet(this, null) }
-        override fun cancel() {
-            if (cancelled.compareAndSet(false, true)) {
-                try { cancellation.cancel() } finally { readOwner.compareAndSet(this, null) }
+        override fun deliveryAccepted() {
+            readOwner.compareAndSet(this, null)
+            synchronized(cleanupLock) { reservation.also { reservation = null } }?.close()
+        }
+        override fun cancel() { cancelAsync() }
+        override fun cancelAsync(): CompletionStage<Void> {
+            val result: CompletableFuture<Void>
+            val slot: BotNativeWorkspaceCleanupExecutor.Reservation?
+            val finished: CompletableFuture<Void>
+            val action: (() -> Unit)?
+            synchronized(cleanupLock) {
+                cancellationStage?.let { return it }
+                result = CompletableFuture(); cancellationStage = result
+                action = cancellation.markCancelled()
+                slot = reservation; reservation = null; finished = workFinished
             }
+            val cleanupStage = if (slot != null) slot.submit { action?.invoke() }
+                else if (action == null) CompletableFuture.completedFuture(null)
+                else CompletableFuture<Void>().also { it.completeExceptionally(IllegalStateException("SSE cleanup reservation missing")) }
+            CompletableFuture.allOf(cleanupStage.toCompletableFuture(), finished).whenComplete { _, failure ->
+                readOwner.compareAndSet(this, null)
+                val problem = failure ?: cancellation.failure()
+                if (problem == null) result.complete(null) else result.completeExceptionally(problem)
+            }
+            return result
         }
     }
 
-    override fun close() { try { worker.shutdownNow() } finally { deferred.close() } }
+    fun closeAsync(): CompletionStage<Void> {
+        documentClose.get()?.let { return it }
+        val result = CompletableFuture<Void>()
+        if (!documentClose.compareAndSet(null, result)) return checkNotNull(documentClose.get())
+        // Queued work must run its guarded check and release its own cancellation stage.
+        worker.shutdown()
+        documentCleanup.submit { deferred.close() }.whenComplete { _, failure ->
+            if (failure == null) result.complete(null) else result.completeExceptionally(failure)
+        }
+        return result
+    }
+    companion object { private val sharedCleanup = BotNativeWorkspaceCleanupExecutor() }
 
     private fun success(id: String, result: JsonObject) = buildJsonObject {
         put("v", 1); put("id", id); put("context", context); put("ok", true); put("result", result)

@@ -113,6 +113,17 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
         true
     }
 
+    /** The resource reserves its cleanup capacity before attachment; retirement joins its stage. */
+    internal fun attachAsyncResource(view: Any, binding: Binding, context: String, guard: () -> Boolean,
+        cancel: () -> CompletionStage<Void>): Boolean = synchronized(lock) {
+        if (!guard() || !matches(view, binding.origin, true, binding, context)) return@synchronized false
+        val scope = state!!
+        if (scope.resources.isNotEmpty()) return@synchronized false
+        var cleanup: CompletionStage<Void> = CompletableFuture.completedFuture(null)
+        scope.resources.add(Ticket("", false, false, false, { cleanup = cancel() }, { cleanup }, scope.ledger))
+        true
+    }
+
     /** A worker may prepare only for the still-current, not-yet-started ticket. */
     fun mayPrepare(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
         context: String, ticket: Ticket): Boolean = synchronized(lock) {
