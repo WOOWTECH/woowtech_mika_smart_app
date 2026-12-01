@@ -2,6 +2,7 @@
 import Foundation
 import Security
 import XCTest
+import Darwin
 @testable import AssistantPersistence
 
 /// This is a real download CONNECT/TLS exchange, not a URLProtocol response. The child
@@ -9,6 +10,7 @@ import XCTest
 private final class DownloadLoopbackTLSFixture {
     let process: Process
     let input: Pipe
+    let output: Pipe
     let port: Int
     let authority: SecCertificate
 
@@ -40,13 +42,45 @@ private final class DownloadLoopbackTLSFixture {
                   let authority = SecCertificateCreateWithData(nil, der as CFData) else {
                 throw FixtureError.invalidStartup
             }
-            self.process = process; self.input = input; self.port = port; self.authority = authority
+            self.process = process; self.input = input; self.output = output; self.port = port; self.authority = authority
         } catch {
             if process.isRunning { process.terminate() }
             process.waitUntilExit()
             throw error
         }
     }
+
+    /// Independent of the TLS request under test. Only a fixed counter schema
+    /// crosses the private pipe; a stalled fixture is bounded to three seconds.
+    func diagnostics() -> [String: Int]? {
+        guard process.isRunning else { return nil }
+        do { try input.fileHandleForWriting.write(contentsOf: Data("diagnostics\n".utf8)) }
+        catch { return nil }
+        let fd = output.fileHandleForReading.fileDescriptor
+        let deadline = DispatchTime.now().uptimeNanoseconds + 3_000_000_000
+        var line = Data(), buffer = [UInt8](repeating: 0, count: 1024)
+        while line.count <= 8192 {
+            let now = DispatchTime.now().uptimeNanoseconds
+            guard now < deadline else { return nil }
+            let remaining = Int32(min((deadline - now) / 1_000_000 + 1, 3000))
+            var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            guard Darwin.poll(&descriptor, 1, remaining) > 0, descriptor.revents & Int16(POLLIN) != 0 else { return nil }
+            let count = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
+            guard count > 0 else { return nil }
+            line.append(contentsOf: buffer.prefix(count))
+            if let newline = line.firstIndex(of: 10) {
+                guard let object = try? JSONSerialization.jsonObject(with: Data(line[..<newline])) as? [String: Any],
+                      let raw = object["stages"] as? [String: Int],
+                      Set(raw.keys) == Set(Self.proxyStages), raw.values.allSatisfy({ (0...100_000).contains($0) }) else { return nil }
+                return raw
+            }
+        }
+        return nil
+    }
+
+    static let proxyStages = ["tcp_accepted", "connect_invalid", "connect_valid", "host_rejected", "host_allowed",
+                              "tunnel_sent", "tls_established", "http_headers", "http_body_complete", "response_sent",
+                              "timeout", "tls_error", "socket_error", "input_error"]
 
     func stop() {
         try? input.fileHandleForWriting.write(contentsOf: Data("\n".utf8))
@@ -63,8 +97,19 @@ private final class DownloadLoopbackTLSFixture {
 private final class TrustResults {
     private let lock = NSLock()
     private var results: [Bool] = []
+    private var counts: [String: Int] = [:]
+    static let stages = ["trust_not_server", "trust_host_rejected", "trust_port_rejected", "trust_missing",
+                         "trust_policy_error", "trust_anchor_error", "trust_evaluation_failed", "trust_accepted",
+                         "trust_challenge", "task_completed", "task_other_error", "task_dns_error", "task_connect_error",
+                         "task_timeout", "task_tls_error", "task_certificate_error", "task_connection_lost",
+                         "task_cancelled", "task_other_url_error"]
     func record(_ value: Bool) { lock.lock(); results.append(value); lock.unlock() }
+    func recordStage(_ value: String) {
+        guard Self.stages.contains(value) else { return }
+        lock.lock(); counts[value, default: 0] += 1; lock.unlock()
+    }
     var values: [Bool] { lock.lock(); defer { lock.unlock() }; return results }
+    var stages: [String: Int] { lock.lock(); defer { lock.unlock() }; return counts }
 }
 
 @MainActor final class NativeWorkspaceDownloadLoopbackTLSTests: XCTestCase {
@@ -124,6 +169,22 @@ private final class TrustResults {
         }
     }
 
+    private func fixedFailure(_ error: Error) -> String {
+        guard let value = error as? NativeWorkspaceDownloadError else { return "other" }
+        switch value {
+        case .networkFailure: return "network_failure"
+        case .cancelled: return "cancelled"
+        case .redirectRefused: return "redirect_refused"
+        case .sessionEnded: return "session_ended"
+        case .downloadRefused: return "download_refused"
+        default: return "other_download_error"
+        }
+    }
+
+    private func fixedCounts(_ values: [String: Int], keys: [String]) -> String {
+        keys.map { "\($0)=\(values[$0] ?? 0)" }.joined(separator: ",")
+    }
+
     func testActualBinaryDownloadTLSRedirect403AndCookies() async throws {
         let fixture = try DownloadLoopbackTLSFixture()
         defer { fixture.stop() }
@@ -137,17 +198,30 @@ private final class TrustResults {
         let untrusted = try BotServiceOrigin("https://untrusted.fixture.example.invalid")
         let results = TrustResults()
         let transport = try NativeWorkspaceDownloadTransport(store: store, configuration: configuration(port: fixture.port))
-        transport.fixtureTrust = NativeWorkspaceTLSFixtureTrust(authority: fixture.authority, onEvaluation: results.record)
+        transport.fixtureTrust = NativeWorkspaceTLSFixtureTrust(authority: fixture.authority,
+                                                                 onEvaluation: results.record,
+                                                                 onStage: results.recordStage)
 
         // A successful actual download is the positive control for the proxy.
-        let success = try await open(transport, origin: origin, mode: "success", context: context)
-        XCTAssertEqual(success.filename, "fixture.bin")
-        XCTAssertEqual(success.contentType, "application/octet-stream")
+        let success: NativeWorkspaceDownloadTransport.Result
+        do { success = try await open(transport, origin: origin, mode: "success", context: context) }
+        catch {
+            // Task completion callbacks and the private control channel can be
+            // independent of the failing async operation. Never print error data.
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            let proxy = fixture.diagnostics()
+            let proxyCounts = proxy.map { fixedCounts($0, keys: DownloadLoopbackTLSFixture.proxyStages) } ?? "unavailable"
+            let trustCounts = fixedCounts(results.stages, keys: TrustResults.stages)
+            XCTFail("TLS_POSITIVE_FAILED code=\(fixedFailure(error)) proxy=\(proxyCounts) trust=\(trustCounts)")
+            return
+        }
+        XCTAssertTrue(success.filename == "fixture.bin", "fixture filename mismatch")
+        XCTAssertTrue(success.contentType == "application/octet-stream", "fixture content type mismatch")
         XCTAssertEqual(success.byteCount, 65_792)
         let bytes = try await collect(success, store: store, context: context)
         var expected = Data()
         for _ in 0..<257 { expected.append(contentsOf: (0..<256).map { UInt8($0) }) }
-        XCTAssertEqual(bytes, expected)
+        XCTAssertTrue(bytes == expected, "fixture byte comparison failed")
         let positive = results.values
         XCTAssertTrue(positive.contains(true))
 

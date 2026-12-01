@@ -4,6 +4,7 @@ import base64
 import json
 import pathlib
 import signal
+import socket
 import socketserver
 import ssl
 import subprocess
@@ -53,21 +54,29 @@ def read_headers(sock):
 
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
+        self.server.bump('tcp_accepted')
         try:
             self.request.settimeout(10)
             connect = read_headers(self.request)[0].split(' ')
             if len(connect) != 3 or connect[0] != 'CONNECT' or not connect[1].endswith(':443'):
+                self.server.bump('connect_invalid')
                 return
+            self.server.bump('connect_valid')
             host = connect[1][:-4].lower()
             if host not in ('fixture.example.invalid', 'wrong.fixture.example.invalid',
                             'untrusted.fixture.example.invalid'):
+                self.server.bump('host_rejected')
                 return
+            self.server.bump('host_allowed')
             with self.server.lock:
                 self.server.connect_counts[host] = self.server.connect_counts.get(host, 0) + 1
             self.request.sendall(b'HTTP/1.1 200 Connection Established\r\n\r\n')
+            self.server.bump('tunnel_sent')
             context = self.server.untrusted if host == 'untrusted.fixture.example.invalid' else self.server.trusted
             with context.wrap_socket(self.request, server_side=True) as peer:
+                self.server.bump('tls_established')
                 lines = read_headers(peer)
+                self.server.bump('http_headers')
                 parts = lines[0].split(' ')
                 if len(parts) != 3 or parts[0] != 'POST':
                     return
@@ -86,6 +95,7 @@ class Handler(socketserver.BaseRequestHandler):
                     if not piece:
                         return
                     request_body += piece
+                self.server.bump('http_body_complete')
                 body_valid = json.loads(request_body) == {'path': 'synthetic/file.bin'}
                 has_cookie = 'cookie' in headers_in
                 bearer_valid = headers_in.get('authorization') == 'Bearer omb_sess_' + 'x' * 43
@@ -121,13 +131,28 @@ class Handler(socketserver.BaseRequestHandler):
                           ''.join(h + '\r\n' for h in headers) +
                           'Content-Length: ' + str(len(body)) + '\r\nConnection: close\r\n\r\n').encode()
                 peer.sendall(header + body)
-        except (OSError, ValueError, ssl.SSLError):
+                self.server.bump('response_sent')
+        except socket.timeout:
+            self.server.bump('timeout')
+        except ssl.SSLError:
+            self.server.bump('tls_error')
+        except OSError:
+            self.server.bump('socket_error')
+        except (ValueError, TypeError):
+            self.server.bump('input_error')
             return
 
 
 class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
     allow_reuse_address = False
+    stage_names = ('tcp_accepted', 'connect_invalid', 'connect_valid', 'host_rejected', 'host_allowed',
+                   'tunnel_sent', 'tls_established', 'http_headers', 'http_body_complete', 'response_sent',
+                   'timeout', 'tls_error', 'socket_error', 'input_error')
+
+    def bump(self, stage):
+        with self.lock:
+            self.stage_counts[stage] += 1
 
 
 def main():
@@ -138,6 +163,7 @@ def main():
         with Server(('127.0.0.1', 0), Handler) as server:
             server.trusted, server.untrusted = trusted, untrusted
             server.lock = threading.Lock()
+            server.stage_counts = {name: 0 for name in Server.stage_names}
             server.redirect_count = 0
             server.connect_counts = {}
             server.request_counts = {}
@@ -146,7 +172,12 @@ def main():
             thread.start()
             der = ssl.PEM_cert_to_DER_cert(ca.read_text())
             print(json.dumps({'port': server.server_address[1], 'ca': base64.b64encode(der).decode()}), flush=True)
-            sys.stdin.readline()
+            for command in sys.stdin:
+                if command.strip() != 'diagnostics':
+                    break
+                with server.lock:
+                    counts = dict(server.stage_counts)
+                print(json.dumps({'stages': counts}), flush=True)
             server.shutdown()
             thread.join(timeout=5)
 
