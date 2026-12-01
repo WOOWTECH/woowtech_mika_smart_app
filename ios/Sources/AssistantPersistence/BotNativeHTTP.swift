@@ -26,6 +26,105 @@ public enum BotPairExchangeAttempt: Equatable, Sendable {
 }
 #endif
 
+#if canImport(Darwin)
+/// Owns one REST task. Inspect headers before permitting body delivery and
+/// retain at most the REST limit even when the server omits the length.
+final class BotNativeBoundedREST: NSObject, URLSessionDataDelegate {
+    private static let limit = 2_000_000
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
+    private var session: URLSession?
+    private var task: URLSessionDataTask?
+    private var cancelled = false
+    private var response: HTTPURLResponse?
+    private var data = Data()
+
+    func load(configuration: URLSessionConfiguration, request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.lock()
+                if cancelled {
+                    lock.unlock()
+                    continuation.resume(throwing: URLError(.cancelled))
+                    return
+                }
+                let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+                let task = session.dataTask(with: request)
+                self.continuation = continuation
+                self.session = session
+                self.task = task
+                task.resume()
+                lock.unlock()
+            }
+        }, onCancel: { self.finish(.failure(URLError(.cancelled))) })
+    }
+
+    private func finish(_ result: Result<(Data, HTTPURLResponse), Error>) {
+        lock.lock()
+        cancelled = true
+        let continuation = self.continuation
+        let session = self.session
+        let task = self.task
+        self.continuation = nil
+        self.session = nil
+        self.task = nil
+        lock.unlock()
+        task?.cancel()
+        session?.invalidateAndCancel()
+        continuation?.resume(with: result)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        guard let http = response as? HTTPURLResponse,
+              response.expectedContentLength <= Int64(Self.limit),
+              !Self.exceedsLimit(http.value(forHTTPHeaderField: "Content-Length")) else {
+            finish(.failure(BotNativeError.invalidResponse))
+            completionHandler(.cancel)
+            return
+        }
+        lock.lock()
+        let active = continuation != nil
+        if active { self.response = http }
+        lock.unlock()
+        completionHandler(active ? .allow : .cancel)
+    }
+
+    // Also inspect a valid decimal header directly: synthetic URLProtocol
+    // responses need not populate URLResponse.expectedContentLength.
+    private static func exceedsLimit(_ header: String?) -> Bool {
+        guard let value = header?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty,
+              value.utf8.allSatisfy({ (48...57).contains($0) }) else { return false }
+        let digits = String(value.drop(while: { $0 == "0" }))
+        let maximum = String(limit)
+        return digits.count > maximum.count || (digits.count == maximum.count && digits > maximum)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
+        lock.lock()
+        let active = continuation != nil
+        let oversized = active && chunk.count > Self.limit - data.count
+        if active && !oversized { data.append(chunk) }
+        lock.unlock()
+        if oversized { finish(.failure(BotNativeError.invalidResponse)) }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        let response = self.response
+        let data = self.data
+        lock.unlock()
+        if let error { finish(.failure(error)) }
+        else if let response { finish(.success((data, response))) }
+        else { finish(.failure(BotNativeError.invalidResponse)) }
+    }
+}
+#endif
+
 /// An ephemeral, cookie-free transport. Redirects are refused so neither a
 /// pairing secret nor a bearer token can be forwarded to another destination.
 public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
@@ -58,9 +157,6 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
             guard Self.validToken(token) else { throw BotNativeError.invalidResponse }
             request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         }
-        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-        // A rejected response may still be streaming; cancel it when leaving.
-        defer { session.invalidateAndCancel() }
         do {
             #if DEBUG
             if method.uppercased() == "POST", let observer = exchangeAttemptObserver {
@@ -69,18 +165,10 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
             }
             #endif
             #if canImport(Darwin)
-            try Task.checkCancellation()
-            let (bytes, rawResponse) = try await session.bytes(for: request)
-            guard let response = rawResponse as? HTTPURLResponse,
-                  rawResponse.expectedContentLength <= 2_000_000 else { throw BotNativeError.invalidResponse }
-            var data = Data()
-            for try await byte in bytes {
-                try Task.checkCancellation()
-                guard data.count < 2_000_000 else { throw BotNativeError.invalidResponse }
-                data.append(byte)
-            }
-            try Task.checkCancellation()
+            let (data, response) = try await BotNativeBoundedREST().load(configuration: configuration, request: request)
             #else
+            let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+            defer { session.invalidateAndCancel() }
             let (data, rawResponse) = try await session.data(for: request)
             guard let response = rawResponse as? HTTPURLResponse, data.count <= 2_000_000 else { throw BotNativeError.invalidResponse }
             #endif

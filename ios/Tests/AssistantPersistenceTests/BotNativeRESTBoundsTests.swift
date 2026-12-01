@@ -9,6 +9,7 @@ private final class BoundedRESTProtocol: URLProtocol {
         var status = 200
         var headers: [String: String] = [:]
         var body = Data()
+        var additionalBody = Data()
         var holdBeforeHeaders = false
         var holdAfterBody = false
         var failure: URLError.Code?
@@ -48,6 +49,7 @@ private final class BoundedRESTProtocol: URLProtocol {
         }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         if !plan.body.isEmpty { client?.urlProtocol(self, didLoad: plan.body) }
+        if !plan.additionalBody.isEmpty { client?.urlProtocol(self, didLoad: plan.additionalBody) }
         plan.onBody?()
         if !plan.holdAfterBody { client?.urlProtocolDidFinishLoading(self) }
     }
@@ -88,18 +90,20 @@ private final class BoundedRESTProtocol: URLProtocol {
         let finished = expectation(description: "oversized declared response rejected")
         var plan = BoundedRESTProtocol.Plan()
         plan.headers = ["Content-Length": String(limit + 1)]
-        plan.body = Data([123])
+        // No body at all: the transport must reject from headers alone.
         plan.holdAfterBody = true
         plan.onStop = { stopped.fulfill() }
         BoundedRESTProtocol.configure(plan)
         let http = transport()
-        let task = Task {
+        let task = Task { () -> BotNativeError? in
             defer { finished.fulfill() }
-            do { _ = try await http.request(origin: self.origin, path: "/api/test"); XCTFail("Oversized response accepted") }
-            catch { XCTAssertEqual(error as? BotNativeError, .invalidResponse) }
+            do { _ = try await http.request(origin: self.origin, path: "/api/test"); return nil }
+            catch { return error as? BotNativeError }
         }
         await fulfillment(of: [finished, stopped], timeout: 10)
         task.cancel()
+        let result = await task.value
+        XCTAssertEqual(result, .invalidResponse)
     }
 
     func testOversizedUnknownLengthStopsWithoutWaitingForEnd() async {
@@ -108,18 +112,21 @@ private final class BoundedRESTProtocol: URLProtocol {
             let finished = expectation(description: "oversized stream rejected")
             var plan = BoundedRESTProtocol.Plan()
             plan.headers = headers
-            plan.body = Data(repeating: 120, count: limit + 1)
+            plan.body = Data(repeating: 120, count: limit / 2)
+            plan.additionalBody = Data(repeating: 120, count: limit / 2 + 1)
             plan.holdAfterBody = true
             plan.onStop = { stopped.fulfill() }
             BoundedRESTProtocol.configure(plan)
             let http = transport()
-            let task = Task {
+            let task = Task { () -> BotNativeError? in
                 defer { finished.fulfill() }
-                do { _ = try await http.request(origin: self.origin, path: "/api/test"); XCTFail("Oversized stream accepted") }
-                catch { XCTAssertEqual(error as? BotNativeError, .invalidResponse) }
+                do { _ = try await http.request(origin: self.origin, path: "/api/test"); return nil }
+                catch { return error as? BotNativeError }
             }
             await fulfillment(of: [finished, stopped], timeout: 30)
             task.cancel()
+            let result = await task.value
+            XCTAssertEqual(result, .invalidResponse)
         }
     }
 
@@ -133,14 +140,14 @@ private final class BoundedRESTProtocol: URLProtocol {
             do { _ = try await transport().request(origin: origin, path: "/api/test"); XCTFail("Error status accepted") }
             catch { XCTAssertEqual(error as? BotNativeError, expected) }
         }
-        let http = transport()
+        let delegate = BotNativeBoundedREST()
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
         let url = try XCTUnwrap(URL(string: "https://bot.example.invalid/api/test"))
         let redirect = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 302, httpVersion: nil, headerFields: nil))
         var accepted: URLRequest? = URLRequest(url: url)
-        http.urlSession(session, task: session.dataTask(with: url), willPerformHTTPRedirection: redirect,
-                        newRequest: URLRequest(url: url)) { accepted = $0 }
+        delegate.urlSession(session, task: session.dataTask(with: url), willPerformHTTPRedirection: redirect,
+                            newRequest: URLRequest(url: url)) { accepted = $0 }
         XCTAssertNil(accepted)
         var tls = BoundedRESTProtocol.Plan(); tls.failure = .serverCertificateUntrusted
         BoundedRESTProtocol.configure(tls)
@@ -157,14 +164,16 @@ private final class BoundedRESTProtocol: URLProtocol {
         plan.onStart = { started.fulfill() }; plan.onStop = { stopped.fulfill() }
         BoundedRESTProtocol.configure(plan)
         let http = transport()
-        let task = Task {
+        let task = Task { () -> BotNativeError? in
             defer { finished.fulfill() }
-            do { _ = try await http.request(origin: self.origin, path: "/api/test"); XCTFail("Cancelled request succeeded") }
-            catch { XCTAssertEqual(error as? BotNativeError, .unavailable) }
+            do { _ = try await http.request(origin: self.origin, path: "/api/test"); return nil }
+            catch { return error as? BotNativeError }
         }
         await fulfillment(of: [started], timeout: 10)
         task.cancel()
         await fulfillment(of: [finished, stopped], timeout: 10)
+        let result = await task.value
+        XCTAssertEqual(result, .unavailable)
     }
 
     func testCancellationStopsPartialResponseAndKeepsExistingErrorMapping() async {
@@ -176,14 +185,16 @@ private final class BoundedRESTProtocol: URLProtocol {
         plan.onBody = { delivered.fulfill() }; plan.onStop = { stopped.fulfill() }
         BoundedRESTProtocol.configure(plan)
         let http = transport()
-        let task = Task {
+        let task = Task { () -> BotNativeError? in
             defer { finished.fulfill() }
-            do { _ = try await http.request(origin: self.origin, path: "/api/test"); XCTFail("Cancelled response succeeded") }
-            catch { XCTAssertEqual(error as? BotNativeError, .unavailable) }
+            do { _ = try await http.request(origin: self.origin, path: "/api/test"); return nil }
+            catch { return error as? BotNativeError }
         }
         await fulfillment(of: [delivered], timeout: 10)
         task.cancel()
         await fulfillment(of: [finished, stopped], timeout: 10)
+        let result = await task.value
+        XCTAssertEqual(result, .unavailable)
     }
 }
 #endif
