@@ -51,12 +51,15 @@ class BotPairingTlsStoreDeviceTest {
         val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
         val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
         val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
-            .dns(Dns { name ->
-                require(name == "pairing.fixture.test" || name == "wrong.fixture.test")
-                listOf(InetAddress.getByName("127.0.0.1"))
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    require(hostname == "pairing.fixture.test" || hostname == "wrong.fixture.test")
+                    return listOf(InetAddress.getByName("127.0.0.1"))
+                }
             })
             .sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager)
-            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+            .addNetworkInterceptor(PairingExchangeAudit.interceptor()).build()
         try {
             MockWebServer().use { server ->
                 server.useHttps(serverTls.sslSocketFactory(), false)
