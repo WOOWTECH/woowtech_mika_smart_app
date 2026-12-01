@@ -57,8 +57,9 @@ public struct NativeWorkspaceHello {
     }
 }
 
-/// Only the envelope is decoded here. Operation arguments are untrusted and must
-/// be independently validated against the eventual server contract before use.
+/// Only the envelope is decoded here. The adapter must first validate the native
+/// source snapshot before reading, serializing, or logging the sender's body.
+/// Arguments are untrusted and need separate validation against the route contract.
 public struct NativeWorkspaceEnvelope {
     public let id: String
     public let operation: String
@@ -69,8 +70,8 @@ public struct NativeWorkspaceEnvelope {
         guard let object = body as? [String: Any],
               let version = Self.integer(object["v"]),
               let id = object["id"] as? String,
-              (1...64).contains(id.utf8.count), id.utf8.allSatisfy({ $0 < 128 }),
-              let operation = object["op"] as? String, !operation.isEmpty,
+              Self.visibleIdentifier(id),
+              let operation = object["op"] as? String, Self.visibleIdentifier(operation),
               let arguments = object["args"] as? [String: Any] else {
             throw NativeWorkspaceError.invalidRequest
         }
@@ -92,6 +93,11 @@ public struct NativeWorkspaceEnvelope {
             context = parsed
         }
         self.id = id; self.operation = operation; self.context = context; self.arguments = arguments
+    }
+
+    /// Identifiers are 1–64 bytes of visible ASCII, U+0021 through U+007E.
+    private static func visibleIdentifier(_ value: String) -> Bool {
+        (1...64).contains(value.utf8.count) && value.utf8.allSatisfy { (33...126).contains($0) }
     }
 
     private static func integer(_ value: Any?) -> Int? {

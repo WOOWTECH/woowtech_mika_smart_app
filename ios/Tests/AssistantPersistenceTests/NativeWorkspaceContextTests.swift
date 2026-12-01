@@ -43,6 +43,8 @@ import XCTest
 
     func testOnlyTrustedSelectedMainFrameCanCreateContext() throws {
         let model = try model()
+        rejected(model.checkSource(snapshot(main: false)), .untrustedFrame)
+        _ = try accepted(model.checkSource(snapshot()))
         rejected(model.hello(try hello(), snapshot: snapshot(main: false)), .untrustedFrame)
         rejected(model.hello(try hello(), snapshot: snapshot(web: UUID())), .untrustedFrame)
         rejected(model.hello(try hello(), snapshot: snapshot(origin: try BotServiceOrigin("https://other.example"))), .untrustedFrame)
@@ -64,6 +66,14 @@ import XCTest
             rejected(model.complete(ticket, snapshot: snapshot()), .sessionEnded)
             XCTAssertTrue(model.invalidate().isEmpty)
         }
+    }
+
+    func testSourceGuardInvalidatesPendingBeforeBodyIsRead() throws {
+        let model = try model()
+        let context = try accepted(model.hello(try hello(), snapshot: snapshot())).context
+        let ticket = try accepted(model.admit(try request("one", context), snapshot: snapshot()))
+        XCTAssertEqual(rejected(model.checkSource(snapshot(generation: 2)), .staleContext), [ticket])
+        rejected(model.complete(ticket, snapshot: snapshot()), .sessionEnded)
     }
 
     func testInflightLimitDuplicateIDAndCompletionExactlyOnce() throws {

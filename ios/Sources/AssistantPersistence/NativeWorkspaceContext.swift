@@ -50,6 +50,14 @@ public enum NativeWorkspaceDecision<Value> {
         self.serviceID = serviceID; self.profileID = profileID
     }
 
+    /// The adapter must call this with native state before accessing or
+    /// serializing a message body; handle any invalidated tickets immediately.
+    /// Admission and completion recheck the snapshot after body parsing and awaits.
+    public func checkSource(_ snapshot: NativeWorkspaceSnapshot) -> NativeWorkspaceDecision<Void> {
+        if let failure: NativeWorkspaceDecision<Void> = validate(snapshot) { return failure }
+        return .accepted(())
+    }
+
     /// A new native context is minted once per document, after native session
     /// verification. It is unrelated to any server-side session identifier.
     public func hello(_ envelope: NativeWorkspaceEnvelope, snapshot: NativeWorkspaceSnapshot) -> NativeWorkspaceDecision<NativeWorkspaceHello> {

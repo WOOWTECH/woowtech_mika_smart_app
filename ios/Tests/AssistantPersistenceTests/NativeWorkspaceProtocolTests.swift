@@ -28,10 +28,11 @@ final class NativeWorkspaceProtocolTests: XCTestCase {
     }
 
     func testIDsAreOneTo64ASCIIBytesAndContextIsRequiredAfterHello() throws {
-        for id in ["", String(repeating: "x", count: 65), "漢"] {
+        for id in ["", String(repeating: "x", count: 65), "漢", "a\0b", "a\nb", "a\rb", "a\tb", "a\u{7f}b", "a b"] {
             XCTAssertEqual(error(hello(["id": id])), .invalidRequest)
         }
         XCTAssertNotNil(try? NativeWorkspaceEnvelope(body: hello(["id": String(repeating: "x", count: 64)])))
+        XCTAssertNotNil(try? NativeWorkspaceEnvelope(body: hello(["id": "!~"])))
         let context = UUID()
         var body: [String: Any] = ["v": 1, "id": "request", "op": "future", "args": [:], "context": context.uuidString]
         XCTAssertEqual(try NativeWorkspaceEnvelope(body: body).context, context)
@@ -41,6 +42,20 @@ final class NativeWorkspaceProtocolTests: XCTestCase {
         XCTAssertEqual(error(body), .invalidRequest)
         body["context"] = context.uuidString; body["origin"] = "https://forged.example"
         XCTAssertEqual(error(body), .invalidRequest)
+        body.removeValue(forKey: "origin"); body["service"] = "forged"
+        XCTAssertEqual(error(body), .invalidRequest)
+    }
+
+    func testOperationMustBeOneTo64VisibleASCIIBytes() throws {
+        var body: [String: Any] = ["v": 1, "id": "request", "op": "valid", "args": [:], "context": UUID().uuidString]
+        for operation in ["", String(repeating: "x", count: 65), "漢", "a\0b", "a\nb", "a\rb", "a\tb", "a\u{7f}b", "a b"] {
+            body["op"] = operation
+            XCTAssertEqual(error(body), .invalidRequest)
+        }
+        for operation in ["!", "~", String(repeating: "x", count: 64)] {
+            body["op"] = operation
+            XCTAssertEqual(try NativeWorkspaceEnvelope(body: body).operation, operation)
+        }
     }
 
     func testOnlyFixedDraftErrorsAreExposed() {
