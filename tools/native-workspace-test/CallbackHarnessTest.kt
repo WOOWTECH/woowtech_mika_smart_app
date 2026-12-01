@@ -398,4 +398,29 @@ class CallbackHarnessTest {
         assertEquals(0, count("a")); assertTrue(replies.isEmpty())
         gate.invalidate(); assertEquals(1, count("a")); Handler.drain()
     }
+
+    @Test fun reorderedEscapedEnvelopesCanCancelAtFullRequestAndControlCapacity() {
+        val cb = callback()
+        // Characterizes the current callback, not an independently negotiated canonical JSON format.
+        // The nested decoy occurs before the actual id and op, and the actual keys use escapes.
+        val large = """{"args":{"pad":"${"a".repeat(128 * 1024)}","nested":{"id":"decoy","op":"cancel"}},"v":1,"\u0063ontext":"$context","\u0069d":"target","\u006fp":"request"}"""
+        cb.onPostMessage(view, WebMessageCompat(large), Uri(binding.origin), true, reply)
+        repeat(7) { send(cb, "request$it", "request") }
+        repeat(4) { send(cb, "control$it", "events.close") }
+        assertEquals(12, dispatches.size)
+        val cancel = """{"args":{"request\u0049d":"target"},"context":"$context","op":"cancel","id":"cancel-target","v":1}"""
+        cb.onPostMessage(view, WebMessageCompat(cancel), Uri(binding.origin), false, reply)
+        cb.onPostMessage(view, WebMessageCompat(cancel), Uri("https://evil.example"), true, reply)
+        assertEquals(0, count("target"))
+        cb.onPostMessage(view, WebMessageCompat(cancel), Uri(binding.origin), true, reply)
+        Handler.drain()
+        assertEquals(1, count("target"))
+        assertEquals("CANCELLED", response("target")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        assertTrue(response("cancel-target")["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
+        pending["target"]!!("""{"v":1,"id":"target","ok":true,"result":{"marker":"late"}}""")
+        Handler.drain()
+        assertEquals(1, replies.count { it["id"]!!.jsonPrimitive.content == "target" })
+        assertFalse(replies.toString().contains("late"))
+        gate.invalidate(); Handler.drain()
+    }
 }
