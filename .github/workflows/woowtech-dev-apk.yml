@@ -162,6 +162,12 @@ jobs:
           - api: 36
             suite: recovery-support
             tests: com.wangzan101.mika.woowbot.BotNativeSupportDeviceTest
+          - api: 35
+            suite: backup-support
+            tests: com.wangzan101.mika.woowbot.BotNativeBackupSupportDeviceTest
+          - api: 36
+            suite: backup-support
+            tests: com.wangzan101.mika.woowbot.BotNativeBackupSupportDeviceTest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -200,7 +206,7 @@ jobs:
           if path.exists():
               for line in path.read_text(errors='replace').splitlines():
                   error = re.search(r'\b(?:java\.lang\.|androidx\.compose\.ui\.test\.)[A-Za-z]+(?:Exception|Error)\b', line)
-                  location = re.search(r'BotNative(?:Recovery|Store|StoreRisk|Support)DeviceTest\.kt:\d+', line)
+                  location = re.search(r'BotNative(?:Recovery|Store|StoreRisk|Support|BackupSupport)DeviceTest\.kt:\d+', line)
                   diagnostic = re.search(r'synthetic-recovery-diagnostic stageExists=(?:true|false) credentialInputVisible=(?:true|false) authFailed=(?:true|false) unavailable=(?:true|false) reviewVisible=(?:true|false)', line)
                   if error: print('failure type:', error.group())
                   if location: print('test location:', location.group())
