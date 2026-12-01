@@ -8,14 +8,21 @@ internal data class BotProfileBinding(val connectionId: String, val generation: 
 /**
  * Unimplemented integration boundary. withLock must synchronously hold the SAME exclusion
  * mechanism as connection/session/generation changes, across processes, until block returns.
- * Its time source must be trusted and fresh inside the lock. Floors must be read and persisted
+ * The lock must reject same-thread reentrant mutations, including session revocation and scope
+ * changes; no operation may change binding/floors during an action. Its clock must provide a
+ * fresh, independently rollback-protected trusted time on every call, including after I/O.
+ * Floors must be read and persisted
  * durably and atomically for this connection/environment, with no rollback on restart/logout.
  * Failure of locking, time, identity, or I/O must fail closed. No production implementation exists.
  */
 internal interface BotProfileCounterStore {
     data class Floor(val releaseCounter: Long, val timeMillis: Long)
     interface Locked {
-        fun currentBinding(): BotProfileBinding?
+        /** Evaluate preloaded lock-protected state without blocking or I/O. At the supplied
+         * trusted time, return null for a revoked, expired or unauthorized session (including
+         * loss of client scope), even if all IDs are unchanged. A generation change is an
+         * equivalent way to invalidate previously bound proofs. */
+        fun currentBinding(trustedTimeMillis: Long): BotProfileBinding?
         fun trustedTimeMillis(): Long?
         fun readFloor(connectionId: String, environmentId: String): Floor
         fun persistFloor(connectionId: String, environmentId: String, floor: Floor): Boolean
@@ -25,30 +32,42 @@ internal interface BotProfileCounterStore {
 
 internal object BotProfileCommit {
     private const val maxSafe = 9007199254740991L
+    private val active = ThreadLocal<Boolean>()
+    private fun <T : Any> nonReentrant(block: () -> T?): T? {
+        if (active.get() == true) return null
+        active.set(true)
+        return try { block() } finally { active.remove() }
+    }
     internal class BoundProof internal constructor(private val binding: BotProfileBinding,
         private val proof: BotSignedProfileVerifier.Proof) {
         private fun <T : Any> useLocked(state: BotProfileCounterStore.Locked, earliest: Long,
             action: (BotSignedProfileVerifier.Proof) -> T): T? {
-            if (state.currentBinding() != binding) return null
             val now = state.trustedTimeMillis() ?: return null
             if (now !in 0..maxSafe || now < earliest || now >= proof.expiresAtMs) return null
+            if (state.currentBinding(now) != binding) return null
             val floor = state.readFloor(binding.connectionId, binding.environmentId)
             if (floor.releaseCounter !in 0..maxSafe || floor.timeMillis !in 0..maxSafe ||
                 now < floor.timeMillis || proof.releaseCounter < floor.releaseCounter) return null
             if (!state.persistFloor(binding.connectionId, binding.environmentId,
                     BotProfileCounterStore.Floor(proof.releaseCounter, now))) return null
+            // I/O may cross expiry or invalidate the clock/session. The authorization instant
+            // is the successful final binding check at this fresh post-persist trusted time.
+            val authorizationTime = state.trustedTimeMillis() ?: return null
+            if (authorizationTime !in now..maxSafe || authorizationTime >= proof.expiresAtMs) return null
+            if (state.currentBinding(authorizationTime) != binding) return null
             return action(proof)
         }
         internal fun commit(store: BotProfileCounterStore, earliest: Long): BoundProof? =
-            store.withLock { state -> useLocked(state, earliest) { this } }
+            nonReentrant { store.withLock { state -> useLocked(state, earliest) { this } } }
 
         internal fun use(store: BotProfileCounterStore, action: (BotSignedProfileVerifier.Proof) -> Unit): Boolean =
-            store.withLock { state -> useLocked(state, 0) { action(it); true } } == true
+            nonReentrant { store.withLock { state -> useLocked(state, 0) { action(it); true } } } == true
     }
 
     /** Verification may take time; fresh identity, time and floors are rechecked under the lock. */
     fun verifyAndCommit(binding: BotProfileBinding, document: ByteArray,
         inputs: BotSignedProfileVerifier.Inputs, store: BotProfileCounterStore): BoundProof? = runCatching {
+        require(active.get() != true)
         require(binding.connectionId.isNotBlank() && binding.sessionId.isNotBlank() && binding.clientId.isNotBlank())
         require(binding.generation >= 0 && binding.origin == inputs.origin && binding.origin == inputs.session.origin &&
             binding.environmentId == inputs.session.environmentId)
@@ -57,7 +76,8 @@ internal object BotProfileCommit {
         bound.commit(store, inputs.now)
     }.getOrNull()
 
-    /** The synchronous action itself runs under the same lock after a fresh recheck.
+    /** The synchronous action starts under the lock immediately after the post-persistence
+     * authorization check; this does not authorize deferred or later work after expiry.
      * It must consume only this proof's snapshots and must not defer use until after returning. */
     fun useIfCurrent(bound: BoundProof, store: BotProfileCounterStore,
         action: (BotSignedProfileVerifier.Proof) -> Unit): Boolean = runCatching {

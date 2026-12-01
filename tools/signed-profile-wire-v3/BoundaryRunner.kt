@@ -33,15 +33,23 @@ fun main(args: Array<String>) {
         var now: Long? = input.now
         var floor = BotProfileCounterStore.Floor(0, 0)
         var allowPersist = true
+        var revoked = false
+        var hasClientScope = true
+        var sessionExpiresAt: Long? = null
         var onLock: (() -> Unit)? = null
+        var onPersist: (() -> Unit)? = null
         private val state = object : BotProfileCounterStore.Locked {
-            override fun currentBinding(): BotProfileBinding? { check(Thread.holdsLock(monitor)); return current }
+            override fun currentBinding(trustedTimeMillis: Long): BotProfileBinding? {
+                check(Thread.holdsLock(monitor))
+                return if (revoked || !hasClientScope || sessionExpiresAt?.let { trustedTimeMillis >= it } == true) null else current
+            }
             override fun trustedTimeMillis(): Long? { check(Thread.holdsLock(monitor)); return now }
             override fun readFloor(connectionId: String, environmentId: String): BotProfileCounterStore.Floor {
                 check(Thread.holdsLock(monitor)); check(connectionId == binding.connectionId && environmentId == binding.environmentId); return floor
             }
             override fun persistFloor(connectionId: String, environmentId: String, floor: BotProfileCounterStore.Floor): Boolean {
-                check(Thread.holdsLock(monitor)); if (!allowPersist) return false; this@Store.floor = floor; return true
+                check(Thread.holdsLock(monitor)); if (!allowPersist) return false; this@Store.floor = floor
+                onPersist?.invoke(); onPersist = null; return true
             }
         }
         override fun <T : Any> withLock(block: (BotProfileCounterStore.Locked) -> T?): T? = synchronized(monitor) {
@@ -57,15 +65,24 @@ fun main(args: Array<String>) {
     deniedCommit { it.now = null }
     deniedCommit { it.current = binding.copy(generation = 3) }
     deniedCommit { it.current = binding.copy(sessionId = "replaced-session") }
+    deniedCommit { it.revoked = true }
+    deniedCommit { it.hasClientScope = false }
     deniedCommit { it.floor = BotProfileCounterStore.Floor(classic.releaseCounter + 1, input.now) }
     deniedCommit { it.floor = BotProfileCounterStore.Floor(0, input.now + 1) }
     deniedCommit { it.allowPersist = false }
+    deniedCommit { s -> s.onPersist = { s.now = classic.expiresAtMs } }
+    deniedCommit { s -> s.onPersist = { s.now = null } }
+    deniedCommit { s -> s.onPersist = { s.now = input.now - 1 } }
+    deniedCommit { s -> s.onPersist = { s.revoked = true } }
+    deniedCommit { s -> s.onPersist = { s.hasClientScope = false } }
+    deniedCommit { s -> s.sessionExpiresAt = input.now + 1; s.onPersist = { s.now = input.now + 1 } }
     val store = Store()
     val bound = checkNotNull(commit(store))
     check(store.floor == BotProfileCounterStore.Floor(classic.releaseCounter, input.now))
     fun deniedUse(change: () -> Unit) {
         store.current = binding; store.now = input.now; store.floor = BotProfileCounterStore.Floor(classic.releaseCounter, input.now)
-        store.allowPersist = true; store.onLock = change; var used = false
+        store.allowPersist = true; store.revoked = false; store.hasClientScope = true; store.sessionExpiresAt = null; store.onPersist = null
+        store.onLock = change; var used = false
         check(!BotProfileCommit.useIfCurrent(bound, store) { used = true } && !used)
     }
     deniedUse { store.now = classic.expiresAtMs }
@@ -77,9 +94,18 @@ fun main(args: Array<String>) {
     deniedUse { store.current = binding.copy(connectionId = "other") }
     deniedUse { store.current = binding.copy(origin = "https://other.invalid") }
     deniedUse { store.current = binding.copy(environmentId = "other") }
+    deniedUse { store.revoked = true }
+    deniedUse { store.hasClientScope = false }
     deniedUse { store.floor = BotProfileCounterStore.Floor(classic.releaseCounter + 1, input.now) }
     deniedUse { store.allowPersist = false }
+    deniedUse { store.onPersist = { store.now = classic.expiresAtMs } }
+    deniedUse { store.onPersist = { store.now = null } }
+    deniedUse { store.onPersist = { store.now = input.now - 1 } }
+    deniedUse { store.onPersist = { store.revoked = true } }
+    deniedUse { store.onPersist = { store.hasClientScope = false } }
+    deniedUse { store.sessionExpiresAt = input.now + 1; store.onPersist = { store.now = input.now + 1 } }
     store.current = binding; store.now = classic.expiresAtMs - 1; store.allowPersist = true
+    store.revoked = false; store.hasClientScope = true; store.sessionExpiresAt = null; store.onPersist = null
     store.floor = BotProfileCounterStore.Floor(classic.releaseCounter, input.now)
     check(BotProfileCommit.useIfCurrent(bound, store) { check(Thread.holdsLock(store.monitor)); check(it.releaseCounter == classic.releaseCounter) })
     check(store.floor.timeMillis == classic.expiresAtMs - 1)
@@ -111,6 +137,25 @@ fun main(args: Array<String>) {
     check(sourceProof.verifiedBootstrapSource == null)
     check(BotSignedProfileVerifier.verify(sourceDoc, sourceInput.copy(mode = "classic-iife")) == null)
     check(BotSignedProfileVerifier.verify(document, input.copy(mode = "source-modules")) == null)
+    val higherPayload = payload.toString(Charsets.UTF_8).replace("\"releaseCounter\":5", "\"releaseCounter\":6").toByteArray()
+    val higherSigner = Signature.getInstance("Ed25519"); higherSigner.initSign(keyPair.private); higherSigner.update(higherPayload)
+    val higherDoc = ("""{"environmentId":"${input.session.environmentId}","signed":{"v":1,"algorithm":"Ed25519","keyId":"ephemeral-source-test","payloadBase64":"${encoder.encodeToString(higherPayload)}","signatureBase64":"${encoder.encodeToString(higherSigner.sign())}"}}""").toByteArray()
+    check(BotSignedProfileVerifier.verify(higherDoc, sourceInput)?.releaseCounter == 6L)
+    val reentrantStore = Store(); val older = checkNotNull(commit(reentrantStore))
+    var nestedCalled = false
+    check(BotProfileCommit.useIfCurrent(older, reentrantStore) {
+        // synchronized monitors are reentrant; both nested use and a genuine higher signed
+        // counter must be refused before they can mutate the floor under the outer action.
+        check(BotProfileCommit.verifyAndCommit(binding, higherDoc, sourceInput, reentrantStore) == null)
+        check(!BotProfileCommit.useIfCurrent(older, reentrantStore) { nestedCalled = true })
+        check(reentrantStore.floor.releaseCounter == 5L)
+    })
+    check(!nestedCalled)
+    check(!BotProfileCommit.useIfCurrent(older, reentrantStore) { error("synthetic action failure") })
+    check(BotProfileCommit.useIfCurrent(older, reentrantStore) {}) // guard released on exception
+    checkNotNull(BotProfileCommit.verifyAndCommit(binding, higherDoc, sourceInput, reentrantStore))
+    check(reentrantStore.floor.releaseCounter == 6L)
+    check(!BotProfileCommit.useIfCurrent(older, reentrantStore) {})
     for ((name, original) in sourceInput.assets) {
         val expected = original.copyOf(); original[0] = (original[0].toInt() xor 1).toByte()
         check(checkNotNull(sourceProof.sourceAsset(name)).contentEquals(expected))
@@ -118,5 +163,5 @@ fun main(args: Array<String>) {
         check(checkNotNull(sourceProof.sourceAsset(name)).contentEquals(expected))
     }
     check(sourceProof.sourceAsset("unknown") == null)
-    println("PASS source-v1 signing/mode separation; source snapshots; oversized inputs; locked commit/use expiry, identity, counter, clock and persistence interleavings")
+    println("PASS source-v1, snapshots, limits; post-persist expiry/clock/session/scope; non-reentrant higher-counter commit; locked races")
 }
