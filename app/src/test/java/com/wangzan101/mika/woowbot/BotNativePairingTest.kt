@@ -70,6 +70,21 @@ class BotNativePairingTest {
         }
     }
 
+    @Test fun malformedTokenIsAnAmbiguousPairingFailureAndCannotBeRedeemedAgain() {
+        for (token in listOf("{}", "[]", "123", "true", "null")) {
+            val calls = AtomicInteger()
+            val attempt = BotPairingAttempt(BotPairingInvite.manual("https://bot.example", sample), client { chain ->
+                calls.incrementAndGet()
+                response(chain, 200, "{\"token\":$token,\"session\":{}}")
+            })
+            val failure = runCatching { attempt.redeem("Android test") }.exceptionOrNull()
+            assertTrue("invalid token must be a pairing failure", failure is BotPairingFailure)
+            assertEquals(BotPairingFailure.Kind.INVALID_RESPONSE, (failure as BotPairingFailure).kind)
+            assertTrue(runCatching { attempt.redeem("Android test") }.isFailure)
+            assertEquals(1, calls.get())
+        }
+    }
+
     @Test fun nativeApiUsesBearerHeaderWithoutBrowserCookies() {
         val calls = AtomicInteger()
         val client = client { chain ->

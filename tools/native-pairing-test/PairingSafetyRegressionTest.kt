@@ -19,6 +19,7 @@ import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.*
 import org.junit.Test
 import kotlinx.serialization.encodeToString
@@ -52,7 +53,7 @@ private fun faultyIo(mode: String): BotNativeStoreFileIo = object : BotNativeSto
 }
 
 class PairingSafetyRegressionTest {
-    @Test fun serviceUnavailableNeverReplaysPairingAcrossTls() {
+    @Test fun serviceUnavailableAndDisconnectNeverReplayPairingAcrossTls() {
         val dir = Files.createTempDirectory("pairing-loopback-tls-")
         val path = dir.resolve("loopback.p12"); val password = "fixture-password".toCharArray()
         try {
@@ -88,6 +89,23 @@ class PairingSafetyRegressionTest {
                     val next = BotPairingAttempt(BotPairingInvite.manual(origin, "7KQ2M9XDH4TP"), client)
                     assertEquals("fixture-token", next.redeem("fixture").token)
                     assertEquals(2, server.requestCount)
+                    assertEquals("POST", server.takeRequest(2, TimeUnit.SECONDS)?.method)
+
+                    // The server receives the request, then drops the connection before its response.
+                    // This cannot establish whether a real server consumed the code.
+                    server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+                    server.enqueue(MockResponse().setResponseCode(200).setBody("""{"token":"fixture-token","session":{}}"""))
+                    val interrupted = BotPairingAttempt(BotPairingInvite.manual(origin, "7KQ2M9XDH4TP"), client)
+                    val failure = runCatching { interrupted.redeem("fixture") }.exceptionOrNull()
+                    assertTrue(failure is BotPairingFailure)
+                    assertEquals(BotPairingFailure.Kind.UNAVAILABLE, (failure as BotPairingFailure).kind)
+                    assertEquals("POST", server.takeRequest(2, TimeUnit.SECONDS)?.method)
+                    assertEquals(3, server.requestCount)
+                    assertTrue(runCatching { interrupted.redeem("fixture") }.isFailure)
+                    assertEquals(3, server.requestCount)
+                    val separate = BotPairingAttempt(BotPairingInvite.manual(origin, "7KQ2M9XDH4TP"), client)
+                    assertEquals("fixture-token", separate.redeem("fixture").token)
+                    assertEquals(4, server.requestCount)
                 }
             } finally { client.connectionPool.evictAll(); client.dispatcher.executorService.shutdown() }
         } finally { Files.deleteIfExists(path); Files.deleteIfExists(dir) }
