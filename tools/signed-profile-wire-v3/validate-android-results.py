@@ -83,6 +83,15 @@ def validate(fixture_bytes, instrumentation, logcat, api, run_id):
                 else:
                     finished.add(active)
                     active = None
+            elif code == -2:
+                # AndroidJUnitRunner continues with the next test after an assertion failure.
+                # Consume the matching failure only to report subsequent tests accurately;
+                # it is never recorded as a pass, and the entire receipt still fails.
+                errors.append(f'test failed: {name}')
+                if active is None or name != active or active not in marked:
+                    errors.append(f'invalid or unmarked test failure: {name}')
+                else:
+                    active = None
             else:
                 errors.append(f'non-passing or unsupported test status: {code}')
             fields = {}
