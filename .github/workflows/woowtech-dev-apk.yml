@@ -1,4 +1,4 @@
-name: WOOWTECH offline test APK
+name: WOOWTECH pairing and chat test APK
 
 on:
   pull_request:
@@ -11,10 +11,19 @@ permissions:
 
 jobs:
   test-apk:
-    name: Build and verify device test APK
+    # Full workspace integration is not yet connected; test native pairing and existing chat.
+    name: Build and verify pairing and chat test APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      - name: Describe test scope
+        run: |
+          {
+            echo '### Test APK scope'
+            echo 'Intended for native pairing and existing chat testing with the selected service.'
+            echo 'Full workspace integration is not yet connected; workspace availability is not established.'
+            echo 'Product server settings are unchanged; Firebase configuration is absent.'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Require public source and a trusted branch
         env:
           REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
@@ -52,7 +61,9 @@ jobs:
         run: python3 .github/scripts/bootstrap-gradle.py
       - name: Prepare verified compiler repository
         timeout-minutes: 6
-        run: python3 .github/scripts/prepare-compiler-repository.py
+        run: |
+          unset COMPILER_DOWNLOAD_TOKEN
+          python3 .github/scripts/prepare-compiler-repository.py
       - name: Build dev-install debug APK
         run: |
           set -euo pipefail

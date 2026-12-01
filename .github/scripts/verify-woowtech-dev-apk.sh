@@ -17,16 +17,16 @@ mkdir -p "$out"
 
 grep -Eq "^package: name='io\.woowtech\.agent\.dev' " "$out/aapt-badging.txt"
 grep -Fxq 'application-debuggable' "$out/aapt-badging.txt"
-if grep -Fq 'android.permission.INTERNET' "$out/aapt-permissions.txt"; then
-    echo 'Network permission found in offline test APK' >&2
+if ! grep -Fq "uses-permission: name='android.permission.INTERNET'" "$out/aapt-permissions.txt"; then
+    echo 'INTERNET permission missing from test APK' >&2
     exit 1
 fi
 if grep -Eq ':string/(google_app_id|google_api_key|gcm_defaultSenderId|project_id)(:|[[:space:]]|$)' "$out/aapt-resources.txt"; then
-    echo 'Firebase configuration found in offline test APK' >&2
+    echo 'Firebase configuration found in test APK' >&2
     exit 1
 fi
 if grep -Eq 'com\.google\.firebase\.provider\.FirebaseInitProvider|com\.wangzan101\.mika\.woowbot\.push\.BotFirebaseMessagingService' "$out/aapt-manifest.txt"; then
-    echo 'Firebase entry point found in offline test APK' >&2
+    echo 'Firebase entry point found in test APK' >&2
     exit 1
 fi
 rm "$out/aapt-resources.txt" "$out/aapt-manifest.txt"
@@ -46,16 +46,16 @@ debug_cert=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias a
 cp "$apk" "$out/woowtech-TEST-debug.apk"
 (cd "$out" && sha256sum woowtech-TEST-debug.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
 cat > "$out/README.txt" <<NOTE
-WOOWTECH TEST — offline debug APK for device testing only
+WOOWTECH TEST — debug APK for device testing only
 Source commit: $expected_head
 GitHub run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT)
 Application ID: io.woowtech.agent.dev
 Signing certificate SHA-256: $apk_cert
 The runner creates a debug key; its certificate may differ on each CI run.
 A later build may not update this installation or retain its data. Do not assume update compatibility.
-This APK has no INTERNET permission; network functionality cannot be tested.
-Firebase configuration is absent. Workspace availability is not established.
-External apps opened by the user can still access the network.
+Intended for native pairing and existing chat tests with the selected service.
+Full workspace integration is not yet connected; workspace availability is not established.
+Firebase configuration is absent. Product server settings are unchanged.
 NOTE
 cat "$out/README.txt"
 cat "$out/SHA256SUMS.txt"
