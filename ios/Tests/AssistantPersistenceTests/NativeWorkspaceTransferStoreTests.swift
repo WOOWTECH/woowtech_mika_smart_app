@@ -193,6 +193,61 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
         try await store.closeContext(a); try await store.closeContext(b)
     }
 
+    func testContextRetirementCancelsOnlyItsProducersExactlyOnce() async throws {
+        let store = try NativeWorkspaceTransferStore(root: root)
+        let old = await store.openContext(), replacement = await store.openContext()
+        let first = TransferProducerProbe(), second = TransferProducerProbe(), current = TransferProducerProbe()
+        let cancelled = try await store.begin(in: old, cancelProducer: { first.cancel() })
+        _ = try await store.begin(in: old, cancelProducer: { second.cancel() })
+        let live = try await store.begin(in: replacement, cancelProducer: { current.cancel() })
+        try await store.cancel(cancelled, in: old)
+        XCTAssertEqual(first.cancellations, 1)
+        try await store.closeContext(old)
+        XCTAssertEqual(first.cancellations, 1)
+        XCTAssertEqual(second.cancellations, 1)
+        XCTAssertEqual(current.cancellations, 0)
+        await expect(.unknownContext) { try await store.cancel(cancelled, in: old) }
+        await expect(.unknownContext) { try await store.closeContext(old) }
+        try await store.append(Data([7]), sequence: 0, to: live, in: replacement)
+        XCTAssertEqual(try files().count, 1)
+        try await store.closeContext(replacement)
+        XCTAssertEqual(current.cancellations, 1)
+        XCTAssertTrue(try files().isEmpty)
+    }
+
+    func testEOFReleasesProducerButKeepsCompletedFileUntilConsumerCloses() async throws {
+        let store = try NativeWorkspaceTransferStore(root: root)
+        let context = await store.openContext()
+        var producer: TransferProducerProbe? = TransferProducerProbe()
+        weak var retainedProducer = producer
+        let file = try await store.begin(in: context, cancelProducer: { [producer = producer!] in producer.cancel() })
+        producer = nil
+        XCTAssertNotNil(retainedProducer, "reservation retains producer cleanup until EOF")
+        try await store.append(Data([8]), sequence: 0, to: file, in: context)
+        try await store.finish(file, in: context)
+        XCTAssertNil(retainedProducer, "a completed handle must release producer resources")
+        let chunk = try await store.read(file, in: context, sequence: 0)
+        XCTAssertEqual(chunk.data, Data([8]))
+        XCTAssertTrue(chunk.eof)
+        XCTAssertEqual(try files().count, 1)
+        try await store.closeContext(context)
+        XCTAssertTrue(try files().isEmpty)
+    }
+
+    func testStoreDeinitCancelsProducersAndReleasesFilesWithoutWaitingForIdleTimer() async throws {
+        var store: NativeWorkspaceTransferStore? = try NativeWorkspaceTransferStore(root: root)
+        weak var weakStore = store
+        let producer = TransferProducerProbe()
+        let context = await store!.openContext()
+        _ = try await store!.begin(in: context, cancelProducer: { producer.cancel() })
+        XCTAssertEqual(try files().count, 1)
+        store = nil
+        XCTAssertNil(weakStore)
+        XCTAssertEqual(producer.cancellations, 1)
+        XCTAssertTrue(try files().isEmpty)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+
     func testSymlinkRootAndReplacedFileAreRejectedWithoutDeletingTarget() async throws {
         let victim = root.appendingPathComponent("outside")
         try Data("keep".utf8).write(to: victim)
@@ -215,4 +270,11 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: victim), Data("keep".utf8))
         XCTAssertTrue(try FileManager.default.destinationOfSymbolicLink(atPath: item.path).contains("outside"))
     }
+}
+
+private final class TransferProducerProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var cancellations: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func cancel() { lock.lock(); count += 1; lock.unlock() }
 }

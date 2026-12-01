@@ -64,7 +64,12 @@ public final class NativeWorkspaceDownloadTransport: NSObject, URLSessionTaskDel
             try Task.checkCancellation()
             // Reserve the same per-context slots used by uploads before starting
             // network work. The empty protected file receives bytes only after 200.
-            let file = try await store.begin(in: context)
+            // A document switch or idle expiry must stop a producer stalled in
+            // bytes.next(), without waiting for another byte to reach the store.
+            // Weak capture avoids retaining transport -> store -> session -> delegate.
+            let file = try await store.begin(in: context, cancelProducer: { [weak session] in
+                session?.invalidateAndCancel()
+            })
             handle = file
             try Task.checkCancellation()
             // Async URLSession tasks deliver task callbacks to the explicitly

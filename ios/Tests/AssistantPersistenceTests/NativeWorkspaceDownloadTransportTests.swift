@@ -321,6 +321,82 @@ final class NativeWorkspaceDownloadTransportTests: XCTestCase {
         try await f.store.closeContext(other)
     }
 
+    func testContextClosureStopsDownloadsWaitingForHeadersAndBody() async throws {
+        for waitingForHeaders in [true, false] {
+            let f = try await DownloadFixture()
+            defer { f.clean() }
+            f.holdBeforeResponse = waitingForHeaders
+            f.holdAfterBody = true
+            f.body = Data(repeating: 7, count: NativeWorkspaceTransferStore.chunkLimit)
+            let started = expectation(description: "download reached transport")
+            let stopped = expectation(description: "context closure stopped transport")
+            let finished = expectation(description: "context closure resolved download")
+            f.onStart = { _ in started.fulfill() }
+            f.onStop = { stopped.fulfill() }
+            let operation = Task {
+                do { _ = try await f.open(token: self.token); XCTFail("retired context returned a handle") }
+                catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .cancelled) }
+                finished.fulfill()
+            }
+            defer { operation.cancel() }
+            await fulfillment(of: [started], timeout: 5)
+            if !waitingForHeaders {
+                for _ in 0..<500 {
+                    if try f.stagedFileSizes() == [f.body.count] { break }
+                    try await Task.sleep(nanoseconds: 10_000_000)
+                }
+                XCTAssertEqual(try f.stagedFileSizes(), [f.body.count])
+            }
+            // No Task.cancel(): the existing context retirement API owns cleanup,
+            // even when the server sends neither another byte nor EOF.
+            try await f.store.closeContext(f.context)
+            await fulfillment(of: [stopped, finished], timeout: 5)
+            operation.cancel() // bounded cleanup even when a regression fails expectations
+            await operation.value
+            XCTAssertEqual(try f.stagedFileCount(), 0)
+            let replacement = await f.store.openContext()
+            let file = try await f.store.begin(in: replacement)
+            try await f.store.append(Data([9]), sequence: 0, to: file, in: replacement)
+            try await f.store.finish(file, in: replacement)
+            let chunk = try await f.store.read(file, in: replacement, sequence: 0)
+            XCTAssertEqual(chunk.data, Data([9]))
+            try await f.store.closeContext(replacement)
+        }
+    }
+
+    func testIdleExpiryStopsPendingTransportAndReleasesBothTransferSlots() async throws {
+        let clock = DownloadExpiryClock()
+        let f = try await DownloadFixture(clock: { clock.now() })
+        defer { f.clean() }
+        f.holdBeforeResponse = true
+        let started = expectation(description: "pending headers")
+        let stopped = expectation(description: "expiry stopped producer")
+        let finished = expectation(description: "expired download settled")
+        f.onStart = { _ in started.fulfill() }
+        f.onStop = { stopped.fulfill() }
+        let operation = Task {
+            do { _ = try await f.open(token: self.token); XCTFail("expired download returned a handle") }
+            catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .cancelled) }
+            finished.fulfill()
+        }
+        defer { operation.cancel() }
+        await fulfillment(of: [started], timeout: 5)
+        clock.advanceToExpiry()
+        let expired = await f.store.expireIdle()
+        XCTAssertEqual(expired, 1)
+        let first = try await f.store.begin(in: f.context)
+        let second = try await f.store.begin(in: f.context)
+        await fulfillment(of: [stopped, finished], timeout: 5)
+        operation.cancel()
+        await operation.value
+        // The old producer's eventual catch/cleanup cannot erase replacement handles.
+        XCTAssertEqual(try f.stagedFileCount(), 2)
+        try await f.store.finish(first, in: f.context)
+        try await f.store.finish(second, in: f.context)
+        try await f.store.closeContext(f.context)
+        XCTAssertEqual(try f.stagedFileCount(), 0)
+    }
+
     func testPendingResponsesReserveUploadAndDownloadSlotsBeforeNetwork() async throws {
         let f = try await DownloadFixture()
         defer { f.clean() }
@@ -365,6 +441,13 @@ final class NativeWorkspaceDownloadTransportTests: XCTestCase {
         }
         XCTAssertEqual(try f.stagedFileCount(), 0)
     }
+}
+
+private final class DownloadExpiryClock {
+    private let lock = NSLock()
+    private var value: TimeInterval = 0
+    func now() -> TimeInterval { lock.lock(); defer { lock.unlock() }; return value }
+    func advanceToExpiry() { lock.lock(); value = NativeWorkspaceTransferStore.idleSeconds; lock.unlock() }
 }
 
 /// Uses the store's existing clock seam to cancel the calling task during cleanup,

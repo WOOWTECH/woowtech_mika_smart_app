@@ -47,6 +47,7 @@ public actor NativeWorkspaceTransferStore {
         var touched: TimeInterval
         var generation: UInt64 = 0
         var timeout: Task<Void, Never>?
+        var cancelProducer: (@Sendable () -> Void)?
     }
     private let directory: WorkspaceTransferDirectory
     private let limit: Int
@@ -86,13 +87,22 @@ public actor NativeWorkspaceTransferStore {
     }
 
     public func begin(in context: Context, expectedBytes: Int? = nil) throws -> Handle {
+        try begin(in: context, expectedBytes: expectedBytes, cancelProducer: nil)
+    }
+
+    /// Reserve producer cancellation with the file, before any network start.
+    /// The callback must be prompt, thread-safe and must not synchronously reenter
+    /// the store. Context closure, expiry and cancellation detach ownership first.
+    func begin(in context: Context, expectedBytes: Int? = nil,
+               cancelProducer: (@Sendable () -> Void)?) throws -> Handle {
         _ = expireIdle()
         guard let transfers = contexts[context] else { throw Failure.unknownContext }
         guard transfers.count < 2 else { throw Failure.capacity }
         if let expectedBytes, expectedBytes < 0 || expectedBytes > limit { throw Failure.invalidSize }
         let handle = Handle()
         let file = try WorkspaceTransferFile(directory: directory)
-        contexts[context]?[handle] = Transfer(file: file, expectedBytes: expectedBytes, touched: clock())
+        contexts[context]?[handle] = Transfer(file: file, expectedBytes: expectedBytes, touched: clock(),
+                                            cancelProducer: cancelProducer)
         touch(context, handle)
         return handle
     }
@@ -125,6 +135,9 @@ public actor NativeWorkspaceTransferStore {
         if let expected = transfer.expectedBytes, expected != transfer.bytes { throw Failure.sizeMismatch }
         try transfer.file.verify(size: transfer.bytes)
         transfer.completed = true
+        // EOF hands the completed file to the consumer; the producer owns its
+        // normal transport teardown and must not be retained by a staged handle.
+        transfer.cancelProducer = nil
         contexts[context]?[handle] = transfer
         touch(context, handle)
     }
@@ -160,7 +173,10 @@ public actor NativeWorkspaceTransferStore {
 
     public func closeContext(_ context: Context) throws {
         guard let transfers = contexts.removeValue(forKey: context) else { throw Failure.unknownContext }
-        for transfer in transfers.values { transfer.timeout?.cancel() }
+        for transfer in transfers.values {
+            transfer.timeout?.cancel()
+            transfer.cancelProducer?()
+        }
     }
 
     /// Also callable by the owner on foregrounding; never scans other directories.
@@ -187,8 +203,9 @@ public actor NativeWorkspaceTransferStore {
     }
 
     private func remove(_ context: Context, _ handle: Handle) {
-        contexts[context]?[handle]?.timeout?.cancel()
-        contexts[context]?.removeValue(forKey: handle)
+        guard let transfer = contexts[context]?.removeValue(forKey: handle) else { return }
+        transfer.timeout?.cancel()
+        transfer.cancelProducer?()
     }
 
     private func touch(_ context: Context, _ handle: Handle) {
@@ -207,6 +224,15 @@ public actor NativeWorkspaceTransferStore {
         guard let transfer = contexts[context]?[handle], transfer.generation == generation else { return }
         if clock() - transfer.touched >= Self.idleSeconds { remove(context, handle) }
         else { touch(context, handle) }
+    }
+
+    deinit {
+        for transfers in contexts.values {
+            for transfer in transfers.values {
+                transfer.timeout?.cancel()
+                transfer.cancelProducer?()
+            }
+        }
     }
 }
 

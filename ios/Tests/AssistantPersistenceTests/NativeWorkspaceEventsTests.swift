@@ -286,6 +286,122 @@ final class NativeWorkspaceEventsTests: XCTestCase {
         XCTAssertTrue(fixture.requests.isEmpty)
     }
 
+    func testCancellationAfterTransportCompletionRetiresUndeliveredOpenAndRead() async throws {
+        for target in [NativeWorkspaceEvents.Delivery.open, .read] {
+            let fixture = try EventsFixture()
+            let entered = expectation(description: "transport result awaiting delivery")
+            let gate = EventsDeliveryGate(entered: entered)
+            let events = NativeWorkspaceEvents(configuration: fixture.configuration) { kind in
+                if kind == target { await gate.pause() }
+            }
+            defer { events.close() }
+            if target == .read { try await events.open(origin: fixture.origin, token: token, lastEventID: nil) }
+            let operation = Task {
+                if target == .open {
+                    try await events.open(origin: fixture.origin, token: self.token, lastEventID: nil)
+                } else {
+                    _ = try await events.read(maxBytes: 1, waitMilliseconds: 5_000)
+                }
+            }
+            defer { operation.cancel() }
+            if target == .read {
+                try await waitFor { events.snapshot.pendingRead }
+                fixture.send(Data([1, 2]))
+            }
+            await fulfillment(of: [entered], timeout: 5)
+            XCTAssertTrue(events.snapshot.pendingDelivery)
+            if target == .read { XCTAssertEqual(events.snapshot.bufferedBytes, 1) }
+            operation.cancel()
+            XCTAssertFalse(events.snapshot.hasTransport)
+            XCTAssertFalse(events.snapshot.pendingDelivery)
+            XCTAssertEqual(events.snapshot.bufferedBytes, 0)
+            await gate.release()
+            await assertError(.cancelled) { try await operation.value }
+            await assertError(.cancelled) { try await events.read(waitMilliseconds: 0) }
+            try await waitFor { fixture.stopCount > 0 }
+        }
+    }
+
+    @MainActor func testUndeliveredReadReservesStreamAndDocumentCloseRejectsLateBytes() async throws {
+        let fixture = try EventsFixture()
+        let web = UUID(), service = UUID(), profile = UUID()
+        func snapshot(_ generation: UInt64) -> NativeWorkspaceSnapshot {
+            NativeWorkspaceSnapshot(webViewID: web, isMainFrame: true, origin: fixture.origin, generation: generation,
+                                    selectedServiceID: service, selectedProfileID: profile, selectedEnabled: true)
+        }
+        let context = try NativeWorkspaceContext(webViewID: web, origin: fixture.origin, generation: 1,
+            serviceID: service, profileID: profile, independentlyVerifiedProfile: NativeWorkspaceProtocolProfile.core)
+        let hello = try NativeWorkspaceEnvelope(body: ["v": 1, "id": "hello", "op": "hello",
+            "args": ["rendererProtocol": 1, "routePolicy": NativeWorkspaceProtocolProfile.core]])
+        guard case .accepted(let opened) = context.hello(hello, snapshot: snapshot(1)) else {
+            return XCTFail("trusted context failed to open")
+        }
+        let envelope = try NativeWorkspaceEnvelope(body: ["v": 1, "id": "read", "op": "events.read",
+            "context": opened.context.uuidString, "args": [:]])
+        guard case .accepted(let ticket) = context.admit(envelope, snapshot: snapshot(1)) else {
+            return XCTFail("read ticket was not admitted")
+        }
+        let entered = expectation(description: "read consumed bytes before document switch")
+        let gate = EventsDeliveryGate(entered: entered)
+        let events = NativeWorkspaceEvents(configuration: fixture.configuration) { kind in
+            if kind == .read { await gate.pause() }
+        }
+        defer { events.close() }
+        try await events.open(origin: fixture.origin, token: token, lastEventID: nil)
+        let reading = Task { try await events.read(waitMilliseconds: 5_000) }
+        defer { reading.cancel() }
+        try await waitFor { events.snapshot.pendingRead }
+        fixture.send(Data([42]))
+        await fulfillment(of: [entered], timeout: 5)
+        await assertError(.busy) { try await events.read(waitMilliseconds: 0) }
+        // Exercise the real generation gate. The product caller must perform this
+        // ordering; this persistence test does not enable the App's HTTP path.
+        switch context.checkSource(snapshot(2)) {
+        case .rejected(let error, let invalidated):
+            XCTAssertEqual(error, .staleContext)
+            XCTAssertEqual(invalidated, [ticket])
+        case .accepted: XCTFail("document change must retire its ticket")
+        }
+        events.close()
+        await gate.release()
+        await assertError(.closed) { try await reading.value }
+        XCTAssertFalse(events.snapshot.pendingDelivery)
+        XCTAssertFalse(events.snapshot.hasTransport)
+        try await waitFor { fixture.stopCount > 0 }
+        XCTAssertTrue(context.invalidate().isEmpty)
+    }
+
+    func testEOFReleasesTransportWithoutExplicitClose() async throws {
+        let fixture = try EventsFixture()
+        let events = NativeWorkspaceEvents(configuration: fixture.configuration)
+        defer { events.close() }
+        try await events.open(origin: fixture.origin, token: token, lastEventID: nil)
+        let reading = Task { try await events.read(maxBytes: 1, waitMilliseconds: 5_000) }
+        defer { reading.cancel() }
+        try await waitFor { events.snapshot.pendingRead }
+        fixture.send(Data([1, 2, 3]))
+        fixture.finish()
+        let first = try await reading.value
+        // Drain while URLSession processes EOF; no close() is needed to release it.
+        var bytes = first.data
+        var eof = first.eof
+        for _ in 0..<4 where !eof {
+            let chunk = try await events.read(maxBytes: 1, waitMilliseconds: 1_000)
+            bytes.append(chunk.data)
+            eof = chunk.eof
+        }
+        XCTAssertTrue(eof)
+        XCTAssertEqual(bytes, Data([1, 2, 3]))
+        XCTAssertFalse(events.snapshot.hasTransport)
+        XCTAssertFalse(events.snapshot.suspended)
+        XCTAssertFalse(events.snapshot.pendingRead)
+        XCTAssertFalse(events.snapshot.pendingDelivery)
+        let afterEOF = try await events.read(waitMilliseconds: 0)
+        XCTAssertTrue(afterEOF.eof)
+        XCTAssertTrue(afterEOF.data.isEmpty)
+        XCTAssertEqual(fixture.requests.count, 1)
+    }
+
     func testPreCancelledOperationsDoNotStartOrCancelAnotherRead() async throws {
         let fixture = try EventsFixture()
         let events = NativeWorkspaceEvents(configuration: fixture.configuration)
@@ -470,6 +586,28 @@ final class NativeWorkspaceEventsTests: XCTestCase {
         }
     }
     private enum FixtureError: Error { case deadline }
+}
+
+private actor EventsDeliveryGate {
+    let entered: XCTestExpectation
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var released = false
+
+    init(entered: XCTestExpectation) { self.entered = entered }
+    func pause() async {
+        // An unexpected second delivery should fail the busy assertion, not hang
+        // the test or overwrite the first continuation when testing a regression.
+        guard !released, continuation == nil else { return }
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            entered.fulfill()
+        }
+    }
+    func release() {
+        released = true
+        continuation?.resume()
+        continuation = nil
+    }
 }
 
 /// Per-test UUID host routing avoids a mutable global onStart shared across parallel test cases.
