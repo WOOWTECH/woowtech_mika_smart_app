@@ -13,4 +13,4 @@ internal fun nativeStoreNeedsRefresh(failure: Throwable): Boolean =
     nativeStoreFailure(failure) == NativeStoreFailure.RECOVERY || nativeStoreFailure(failure) == NativeStoreFailure.UNKNOWN
 
 /** Read local state only: this does not contact the server or resolve a pairing outcome. */
-internal fun BotNativeStore.refreshLocalAfterUnknown(): Result<List<BotNativeConnection>> = runCatching { all() }
+internal fun BotNativeStore.refreshLocalAfterUnknown(): Result<List<BotNativeConnection>> = runCatching { allForPairingEntry() }
