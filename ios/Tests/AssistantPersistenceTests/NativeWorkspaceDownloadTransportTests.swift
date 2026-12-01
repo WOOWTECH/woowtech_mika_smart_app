@@ -73,6 +73,30 @@ final class NativeWorkspaceDownloadTransportTests: XCTestCase {
         }
     }
 
+    func testObserved401SurvivesCancellationDuringOwnedFileCleanup() async throws {
+        let clock = CleanupCancellationClock()
+        let f = try await DownloadFixture(clock: { clock.now() })
+        defer { f.clean() }
+        f.status = 401
+        f.headers = ["Content-Type": "text/html"]
+        f.body = Data([0xff, 0x00, 0x80])
+        // begin() finishes before URLProtocol starts. The next store clock read is
+        // cancel(handle)'s lookup after the actual response has entered catch.
+        f.onStart = { _ in clock.arm() }
+        let operation = Task { try await f.open(token: self.token) }
+        do { _ = try await operation.value; XCTFail("401 returned a download handle") }
+        catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .sessionEnded(httpStatus: 401)) }
+        XCTAssertTrue(clock.cancelledCurrentTask)
+        XCTAssertTrue(operation.isCancelled)
+        XCTAssertEqual(try f.stagedFileCount(), 0)
+        // Both shared slots are reusable after this failed request's cleanup.
+        let first = try await f.store.begin(in: f.context)
+        let second = try await f.store.begin(in: f.context)
+        try await f.store.cancel(first, in: f.context)
+        try await f.store.cancel(second, in: f.context)
+        XCTAssertEqual(try f.stagedFileCount(), 0)
+    }
+
     func testContentTypeUsesCoreGrammarAndPreservesOpaqueBytes() async throws {
         let valid = ["text/csv", "text/csv; charset=utf-8", "text/csv\t;\tcharset\t=\tUTF-8", "application/pdf"]
         for value in valid {
@@ -343,6 +367,27 @@ final class NativeWorkspaceDownloadTransportTests: XCTestCase {
     }
 }
 
+/// Uses the store's existing clock seam to cancel the calling task during cleanup,
+/// without sleeps, a second runner, or a new production transport callback.
+private final class CleanupCancellationClock {
+    private let lock = NSLock()
+    private var armed = false
+    private var cancelled = false
+    func arm() { lock.lock(); armed = true; lock.unlock() }
+    var cancelledCurrentTask: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+    func now() -> TimeInterval {
+        lock.lock(); defer { lock.unlock() }
+        if armed {
+            armed = false
+            withUnsafeCurrentTask { task in
+                cancelled = task != nil
+                task?.cancel()
+            }
+        }
+        return ProcessInfo.processInfo.systemUptime
+    }
+}
+
 private final class DownloadFixture {
     let root: URL
     let origin: BotServiceOrigin
@@ -367,11 +412,13 @@ private final class DownloadFixture {
     }
     let limit: Int
 
-    init(limit: Int = NativeWorkspaceTransferStore.defaultLimit) async throws {
+    init(limit: Int = NativeWorkspaceTransferStore.defaultLimit, clock: (() -> TimeInterval)? = nil) async throws {
         let hostName = UUID().uuidString.lowercased() + ".example.invalid"
         let testRoot = FileManager.default.temporaryDirectory.appendingPathComponent("download-test-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: testRoot, withIntermediateDirectories: false)
-        let testStore = try NativeWorkspaceTransferStore(root: testRoot, limit: limit)
+        let testStore: NativeWorkspaceTransferStore
+        if let clock { testStore = try NativeWorkspaceTransferStore(root: testRoot, limit: limit, clock: clock) }
+        else { testStore = try NativeWorkspaceTransferStore(root: testRoot, limit: limit) }
         self.limit = limit
         host = hostName
         root = testRoot

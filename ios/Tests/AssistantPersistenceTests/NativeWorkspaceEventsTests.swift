@@ -315,7 +315,11 @@ final class NativeWorkspaceEventsTests: XCTestCase {
 
     func testRequiresHTTP200SSEMimeAndExactResponseURL() async throws {
         for (label, status, headers, wrongURL, expected) in [
-            ("unauthorized", 401, ["Content-Type": "text/event-stream"], false, NativeWorkspaceEventsError.rejected),
+            ("unauthorized", 401, ["Content-Type": "text/event-stream"], false, NativeWorkspaceEventsError.sessionEnded(httpStatus: 401)),
+            ("unauthorized HTML", 401, ["Content-Type": "text/html"], false, .sessionEnded(httpStatus: 401)),
+            ("unauthorized missing MIME", 401, [:], false, .sessionEnded(httpStatus: 401)),
+            ("wrong URL unauthorized", 401, [:], true, .invalidResponse),
+            ("forbidden", 403, ["Content-Type": "text/html"], false, .rejected),
             ("no content", 204, ["Content-Type": "text/event-stream"], false, .rejected),
             ("JSON MIME", 200, ["Content-Type": "application/json"], false, .invalidResponse),
             ("missing Content-Type", 200, [:], false, .invalidResponse),
@@ -334,6 +338,36 @@ final class NativeWorkspaceEventsTests: XCTestCase {
             fixture.finish()
             await assertError(expected, context: label) { try await opening.value }
         }
+    }
+
+    func test401StopsOnlyItsConnectionAndDiscardsErrorBody() async throws {
+        let fixture = try EventsFixture(automaticallyRespond: false)
+        let events = NativeWorkspaceEvents(configuration: fixture.configuration)
+        defer { events.close() }
+        let siblingFixture = try EventsFixture()
+        let sibling = NativeWorkspaceEvents(configuration: siblingFixture.configuration)
+        defer { sibling.close() }
+        try await sibling.open(origin: siblingFixture.origin, token: token, lastEventID: nil)
+
+        let opening = Task { try await events.open(origin: fixture.origin, token: self.token, lastEventID: nil) }
+        try await waitFor { fixture.requests.count == 1 }
+        fixture.respond(status: 401, headers: ["Content-Type": "text/html", "X-Large": String(repeating: "x", count: 2049)])
+        fixture.send(Data([0xff, 0x00, 0x80]))
+        await assertError(.sessionEnded(httpStatus: 401)) { try await opening.value }
+        try await waitFor { fixture.stopCount > 0 }
+        XCTAssertEqual(events.snapshot.bufferedBytes, 0)
+        XCTAssertFalse(events.snapshot.pendingRead)
+        XCTAssertFalse(events.snapshot.suspended)
+
+        // Context-wide retirement belongs to the future session owner. A sibling that
+        // received HTTP 200 must not acquire the failed connection's HTTP status.
+        let reading = Task { try await sibling.read(waitMilliseconds: 5_000) }
+        try await waitFor { sibling.snapshot.pendingRead }
+        sibling.close()
+        await assertError(.closed) { try await reading.value }
+        try await waitFor { siblingFixture.stopCount > 0 }
+        XCTAssertEqual(sibling.snapshot.bufferedBytes, 0)
+        XCTAssertFalse(sibling.snapshot.pendingRead)
     }
 
     func testPostParserHeaderBudgets() async throws {

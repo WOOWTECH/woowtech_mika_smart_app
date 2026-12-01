@@ -111,6 +111,11 @@ public final class NativeWorkspaceDownloadTransport: NSObject, URLSessionTaskDel
             fixtureTrust?.recordTransportFailure(error)
             #endif
             if let handle { try? await store.cancel(handle, in: context) }
+            // Cleanup can suspend. A session owner may cancel this task while retiring
+            // siblings, but must still receive the 401 already observed by this request.
+            if let failure = error as? NativeWorkspaceDownloadError, case .sessionEnded = failure {
+                throw failure
+            }
             if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
                 throw NativeWorkspaceDownloadError.cancelled
             }

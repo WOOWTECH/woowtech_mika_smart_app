@@ -3,7 +3,8 @@ import Foundation
 
 public enum NativeWorkspaceRequestError: Error, Equatable {
     case invalidRequest, nativeProjectionRequired, invalidResponse, tooLarge
-    case sessionEnded, redirectRefused, cancelled, timeout, tlsFailure, networkFailure
+    case sessionEnded(httpStatus: Int)
+    case redirectRefused, cancelled, timeout, tlsFailure, networkFailure
 }
 
 /// Candidate transport only; no bridge dispatch, profile verification, or capability is enabled.
@@ -36,6 +37,9 @@ public final class NativeWorkspaceRequestTransport {
     #endif
 
     /// The caller owns native session projection and must recheck its context after await.
+    /// An observed 401 reports its status before MIME/body validation. The native session
+    /// owner must separately retire credentials and other context resources; this transport
+    /// cancels only its own request. Local cancellation is never reported as an HTTP 401.
     /// No retry is initiated here. URLSession/OS network behavior remains platform controlled.
     public func request(origin: BotServiceOrigin, token: String, route: NativeWorkspaceApprovedRoute,
                         headers: [String: String], body: Data?) async throws -> Response {
@@ -111,13 +115,21 @@ public final class NativeWorkspaceRequestTransport {
 
         private func finish(_ result: Result<Response, Error>) {
             lock.lock()
-            guard !ended else { lock.unlock(); return }
+            let complete = finishLocked(result)
+            lock.unlock()
+            complete()
+        }
+
+        /// Called under lock; cancellation and continuations run only after unlock.
+        private func finishLocked(_ result: Result<Response, Error>) -> () -> Void {
+            guard !ended else { return {} }
             ended = true
             let continuation = self.continuation, session = self.session, task = self.task, timer = self.timer
             self.continuation = nil; self.session = nil; self.task = nil; self.timer = nil
-            lock.unlock()
-            timer?.cancel(); task?.cancel(); session?.invalidateAndCancel()
-            continuation?.resume(with: result)
+            return {
+                timer?.cancel(); task?.cancel(); session?.invalidateAndCancel()
+                continuation?.resume(with: result)
+            }
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -128,14 +140,23 @@ public final class NativeWorkspaceRequestTransport {
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-            do {
-                lock.lock()
-                let expectedURL = self.expectedURL, conditional = self.conditional
+            lock.lock()
+            guard !ended, task === dataTask else { lock.unlock(); completionHandler(.cancel); return }
+            let expectedURL = self.expectedURL, conditional = self.conditional
+            if let http = response as? HTTPURLResponse, http.url == expectedURL, http.statusCode == 401 {
+                // Classify and claim the originating 401 together, before a later
+                // cancellation can win finish(). Already-ended requests stay ended.
+                let complete = finishLocked(.failure(NativeWorkspaceRequestError.sessionEnded(httpStatus: http.statusCode)))
                 lock.unlock()
+                completionHandler(.cancel)
+                complete()
+                return
+            }
+            lock.unlock()
+            do {
                 guard let http = response as? HTTPURLResponse, http.url == expectedURL,
                       (200...599).contains(http.statusCode) else { throw NativeWorkspaceRequestError.invalidResponse }
                 let status = http.statusCode
-                if status == 401 { throw NativeWorkspaceRequestError.sessionEnded }
                 if status == 304 && !conditional { throw NativeWorkspaceRequestError.invalidResponse }
                 if (300...399).contains(status) && status != 304 { throw NativeWorkspaceRequestError.redirectRefused }
                 let empty = status == 204 || status == 205 || status == 304

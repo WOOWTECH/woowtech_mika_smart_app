@@ -5,6 +5,7 @@ import FoundationNetworking
 
 public enum NativeWorkspaceEventsError: Error, Equatable, Sendable {
     case invalidArgument, notOpen, busy, closed, cancelled
+    case sessionEnded(httpStatus: Int)
     case rejected, invalidResponse, redirect, overflow, timeout, transport, tls
 }
 
@@ -21,6 +22,9 @@ public struct NativeWorkspaceEventChunk: Equatable, Sendable {
 /// The 256 KiB cap bounds unread application bytes, not URLSession/OS receive buffers.
 /// Task suspension is best effort; late delegate callbacks still obey that cap.
 /// No cookie or credential is exposed to callers. This is transport, not a browser bridge.
+/// An observed 401 terminates this connection before MIME validation. The native session
+/// owner must independently retire credentials and sibling resources; closing a sibling
+/// does not fabricate a 401. No session revalidation request is implemented here.
 public final class NativeWorkspaceEvents: @unchecked Sendable {
     // All mutable state, including URLSession task suspend/resume balancing, is locked by Connection.
     private let connection: Connection
@@ -253,6 +257,7 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
             let complete: Completion = locked {
                 guard task === dataTask, failure == nil, let opening else { return {} }
                 guard let response = response as? HTTPURLResponse, response.url == expectedURL else { return end(.invalidResponse) }
+                if response.statusCode == 401 { return end(.sessionEnded(httpStatus: response.statusCode)) }
                 guard response.statusCode == 200 else { return end(.rejected) }
                 guard Self.validHeaders(response), Self.validEventStreamType(response) else { return end(.invalidResponse) }
                 ready = true

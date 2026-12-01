@@ -114,16 +114,32 @@ private final class WorkspaceRequestProtocol: URLProtocol {
         }
     }
 
-    func testJSON403RetainsStatusAndFilteredHeadersBut401EndsSession() async throws {
+    func testJSON403RetainsStatusAndFilteredHeadersWithoutEndingTransport() async throws {
         var plan = WorkspaceRequestProtocol.Plan(); plan.status = 403
         plan.headers = ["Content-Type": "application/json", "ETag": "v2", "Set-Cookie": "ignored=x"]
         plan.body = Data("{\"error\":\"denied\"}".utf8)
         WorkspaceRequestProtocol.configure(plan)
-        let response = try await invoke()
+        let client = transport()
+        let approved = try route()
+        let response = try await client.request(origin: origin, token: token, route: approved, headers: [:], body: nil)
         XCTAssertEqual(response.status, 403); XCTAssertEqual(response.body, plan.body)
         XCTAssertEqual(response.headers["etag"], "v2"); XCTAssertNil(response.headers["set-cookie"])
-        plan.status = 401; WorkspaceRequestProtocol.configure(plan)
-        await expect(.sessionEnded)
+        WorkspaceRequestProtocol.configure(.init())
+        let next = try await client.request(origin: origin, token: token, route: approved, headers: [:], body: nil)
+        XCTAssertEqual(next.status, 200)
+    }
+
+    func test401PreservesStatusBeforeMIMEHeadersAndBodyValidation() async throws {
+        for headers in [[:], ["Content-Type": "text/html"],
+                        ["Content-Type": "application/json", "Content-Length": "999999999999999999999"],
+                        ["Content-Type": "text/event-stream", "ETag": String(repeating: "x", count: 2049)]] {
+            var plan = WorkspaceRequestProtocol.Plan()
+            plan.status = 401; plan.headers = headers
+            plan.body = Data([0xff, 0x00, 0x80])
+            WorkspaceRequestProtocol.configure(plan)
+            await expect(.sessionEnded(httpStatus: 401))
+            XCTAssertEqual(WorkspaceRequestProtocol.count, 1)
+        }
     }
 
     func testBodyAndHeaderLimitsAndSessionProjectionGuard() async throws {
