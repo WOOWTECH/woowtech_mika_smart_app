@@ -160,10 +160,16 @@ internal class BotNativeWorkspaceIngressCandidate(
             try {
                 if (expired(owner.clock.nowNanos(), entry.deadline)) owner.retire(entry.source, entry)
                 else if (!entry.cancellation.isCancelled()) {
-                    val envelope = owner.decoder(entry.text!!)
-                    if (expired(owner.clock.nowNanos(), entry.deadline)) owner.retire(entry.source, entry)
-                    else if (!entry.cancellation.isCancelled())
-                        owner.host.consumeIfCurrent(entry.source, entry.cancellation, envelope)
+                    val text = entry.text!!
+                    if (validateUtf8AndEscapedSurrogates(text, entry.cancellation)) {
+                        if (expired(owner.clock.nowNanos(), entry.deadline)) owner.retire(entry.source, entry)
+                        else if (!entry.cancellation.isCancelled()) {
+                            val envelope = owner.decoder(text)
+                            if (expired(owner.clock.nowNanos(), entry.deadline)) owner.retire(entry.source, entry)
+                            else if (!entry.cancellation.isCancelled())
+                                owner.host.consumeIfCurrent(entry.source, entry.cancellation, envelope)
+                        }
+                    }
                 }
             } catch (_: Exception) { owner.retire(entry.source, entry) }
               catch (_: StackOverflowError) { owner.retire(entry.source, entry) }
@@ -196,9 +202,75 @@ internal class BotNativeWorkspaceIngressCandidate(
     companion object {
         internal const val MAX_SLOTS = 12
         internal const val MAX_MESSAGE_CODE_UNITS = 2 * 1024 * 1024
+        internal const val MAX_MESSAGE_UTF8_BYTES = 2 * 1024 * 1024
         internal const val MAX_UTF16_BYTES = 48L * 1024 * 1024
         internal const val TIMEOUT_NANOS = 30_000_000_000L
         private fun expired(now: Long, deadline: Long) = now - deadline >= 0L
+
+        /** Runs on the worker; scans without allocating a second UTF-8-sized buffer. */
+        private fun validateUtf8AndEscapedSurrogates(text: String, cancellation: Cancellation): Boolean {
+            var index = 0
+            var bytes = 0
+            var nextCancellationCheck = 0
+            while (index < text.length) {
+                if (index >= nextCancellationCheck) {
+                    if (cancellation.isCancelled()) return false
+                    nextCancellationCheck = index + 4096
+                }
+                val ch = text[index++]
+                bytes += when {
+                    ch.code <= 0x7f -> 1
+                    ch.code <= 0x7ff -> 2
+                    ch in '\uD800'..'\uDBFF' -> {
+                        if (index >= text.length || text[index] !in '\uDC00'..'\uDFFF') throw IllegalArgumentException("invalid UTF-16")
+                        index++; 4
+                    }
+                    ch in '\uDC00'..'\uDFFF' -> throw IllegalArgumentException("invalid UTF-16")
+                    else -> 3
+                }
+                if (bytes > MAX_MESSAGE_UTF8_BYTES) throw IllegalArgumentException("UTF-8 limit")
+            }
+            // Escaped lone surrogates are ASCII on the wire but create ill-formed decoded strings.
+            // Check all JSON strings, including values later overwritten by a duplicate key.
+            var inString = false
+            index = 0
+            nextCancellationCheck = 0
+            while (index < text.length) {
+                if (index >= nextCancellationCheck) {
+                    if (cancellation.isCancelled()) return false
+                    nextCancellationCheck = index + 4096
+                }
+                val ch = text[index++]
+                if (!inString) { if (ch == '"') inString = true; continue }
+                if (ch == '"') { inString = false; continue }
+                if (ch != '\\' || index >= text.length) continue
+                if (text[index++] != 'u') continue
+                val scalar = unicodeEscape(text, index)
+                index += 4
+                if (scalar in 0xD800..0xDBFF) {
+                    if (index + 6 > text.length || text[index] != '\\' || text[index + 1] != 'u' ||
+                        unicodeEscape(text, index + 2) !in 0xDC00..0xDFFF) throw IllegalArgumentException("unpaired JSON surrogate")
+                    index += 6
+                } else if (scalar in 0xDC00..0xDFFF) throw IllegalArgumentException("unpaired JSON surrogate")
+            }
+            return !cancellation.isCancelled()
+        }
+
+        private fun unicodeEscape(text: String, index: Int): Int {
+            if (index + 4 > text.length) throw IllegalArgumentException("invalid JSON escape")
+            var value = 0
+            repeat(4) { offset ->
+                val ch = text[index + offset]
+                val digit = when (ch) {
+                    in '0'..'9' -> ch.code - '0'.code
+                    in 'a'..'f' -> ch.code - 'a'.code + 10
+                    in 'A'..'F' -> ch.code - 'A'.code + 10
+                    else -> throw IllegalArgumentException("invalid JSON escape")
+                }
+                value = value * 16 + digit
+            }
+            return value
+        }
         /** Called only with Shared.lock held. */
         private fun releaseLocked(entry: Entry): Timer? {
             if (entry.released) return null

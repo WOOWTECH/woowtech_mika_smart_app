@@ -392,6 +392,85 @@ class IngressCandidateHarnessTest {
         worker.runNext(); assertTrue(host.consumed.isEmpty())
     }
 
+    private fun exactUtf8Envelope(symbol: String, symbolBytes: Int): String {
+        val prefix = "{\"id\":\"exact\",\"value\":\""
+        val suffix = "\"}"
+        val remaining = BotNativeWorkspaceIngressCandidate.MAX_MESSAGE_UTF8_BYTES - prefix.length - suffix.length
+        return prefix + symbol.repeat(remaining / symbolBytes) + "a".repeat(remaining % symbolBytes) + suffix
+    }
+
+    @Test fun exactUtf8LimitAllowsCjkAndSupplementaryPairsOnWorker() {
+        for ((symbol, width) in listOf("a" to 1, "\u07ff" to 2, "中" to 3, "😀" to 4)) {
+            val text = exactUtf8Envelope(symbol, width)
+            assertEquals(BotNativeWorkspaceIngressCandidate.MAX_MESSAGE_UTF8_BYTES, text.toByteArray(Charsets.UTF_8).size)
+            assertTrue(text.length <= BotNativeWorkspaceIngressCandidate.MAX_MESSAGE_CODE_UNITS)
+            val host = Host(); val worker = ManualExecutor(); val time = FakeTime(); val decodedOn = AtomicReference<Thread>()
+            val ingress = ingress(host, worker, time) { raw -> decodedOn.set(Thread.currentThread()); Json.parseToJsonElement(raw).jsonObject }
+            val parent = Thread.currentThread()
+            assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, ingress.accept(host.source()) { text })
+            assertNull(decodedOn.get()); assertTrue(host.events.isEmpty())
+            val thread = Thread { worker.runNext() }; thread.start(); thread.join(10000)
+            assertFalse(thread.isAlive); assertSame(thread, decodedOn.get()); assertNotSame(parent, decodedOn.get())
+            assertEquals(listOf("exact"), host.consumed); assertTrue(host.events.isEmpty())
+            ingress.invalidate(); host.gate.invalidate()
+        }
+    }
+
+    @Test fun oneUtf8ByteOverLimitRetiresBeforeJsonDecoderOnWorker() {
+        for ((symbol, width) in listOf("\u07ff" to 2, "中" to 3, "😀" to 4)) {
+            val exact = exactUtf8Envelope(symbol, width)
+            val text = exact.dropLast(2) + "a\"}"
+            assertEquals(BotNativeWorkspaceIngressCandidate.MAX_MESSAGE_UTF8_BYTES + 1, text.toByteArray(Charsets.UTF_8).size)
+            assertTrue(text.length < BotNativeWorkspaceIngressCandidate.MAX_MESSAGE_CODE_UNITS)
+            val host = Host(); host.addActiveResource(); val worker = ManualExecutor(); val time = FakeTime(); val parsed = AtomicInteger()
+            val ingress = ingress(host, worker, time) { raw -> parsed.incrementAndGet(); Json.parseToJsonElement(raw).jsonObject }
+            assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, ingress.accept(host.source()) { text })
+            assertTrue(host.events.isEmpty()); assertEquals(0, parsed.get())
+            worker.runNext(); assertEquals(0, parsed.get()); assertEquals(1, host.cancelled)
+            assertEquals(listOf("retire"), host.events); host.drainUi()
+            assertEquals(listOf("retire", "freeze:1"), host.events); assertTrue(host.consumed.isEmpty())
+            assertEquals(0, time.outstanding())
+        }
+    }
+
+    @Test fun literalAndEscapedUnpairedSurrogatesFailClosedBeforeJsonDecoder() {
+        val high = 0xD800.toChar(); val low = 0xDC00.toChar()
+        val invalid = listOf(
+            "{\"id\":\"x\",\"value\":\"$high\"}",
+            "{\"id\":\"x\",\"value\":\"$low\"}",
+            "{\"id\":\"x\",\"value\":\"${high}a\"}",
+            """{"id":"x","value":"\uD800"}""",
+            """{"id":"x","value":"\uDC00"}""",
+            """{"id":"x","value":"\uD800\u0041"}""",
+            """{"id":"x","\uD800":1}""",
+            """{"id":"x","value":"\uD800","value":"overwritten"}""",
+        )
+        for (text in invalid) {
+            val host = Host(); host.addActiveResource(); val worker = ManualExecutor(); val time = FakeTime(); val parsed = AtomicInteger()
+            val ingress = ingress(host, worker, time) { raw -> parsed.incrementAndGet(); Json.parseToJsonElement(raw).jsonObject }
+            assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, ingress.accept(host.source()) { text })
+            assertEquals(0, parsed.get()); worker.runNext()
+            assertEquals(0, parsed.get()); assertEquals(1, host.cancelled); assertEquals(listOf("retire"), host.events)
+            host.drainUi(); assertEquals(listOf("retire", "freeze:1"), host.events)
+            assertTrue(host.consumed.isEmpty()); assertEquals(0, time.outstanding())
+        }
+    }
+
+    @Test fun escapedSurrogatePairsAndEscapedBackslashesRemainValid() {
+        val valid = listOf(
+            """{"id":"x","value":"\uD83D\uDE00"}""",
+            """{"id":"x","value":"\\uD800"}""",
+            """{"id":"x","\uD83D\uDE00":"ok"}""",
+        )
+        val host = Host(); val worker = ManualExecutor(); val time = FakeTime(); val ingress = ingress(host, worker, time)
+        valid.forEach { text -> assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, ingress.accept(host.source()) { text }) }
+        worker.runNext(); assertEquals(3, host.envelopes.size); assertTrue(host.events.isEmpty())
+        assertEquals("😀", host.envelopes[0]["value"]!!.jsonPrimitive.content)
+        assertEquals("\\uD800", host.envelopes[1]["value"]!!.jsonPrimitive.content)
+        assertEquals("ok", host.envelopes[2]["😀"]!!.jsonPrimitive.content)
+        ingress.invalidate(); host.gate.invalidate()
+    }
+
     @Test fun activeDecodeKeepsGlobalSlotUntilActuallyFinishedAcrossRebuilds() {
         val entered = CountDownLatch(1); val release = CountDownLatch(1)
         val host = Host(); val worker = ManualExecutor(); val time = FakeTime()
