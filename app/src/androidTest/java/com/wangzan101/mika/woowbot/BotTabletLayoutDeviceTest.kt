@@ -3,11 +3,13 @@ package com.wangzan101.mika.woowbot
 import android.app.UiAutomation
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -67,6 +69,7 @@ class BotTabletLayoutDeviceTest {
     @Before fun setUp() {
         assumeTrue(BuildConfig.WOOWTECHBOT_ENABLED)
         assumeTrue("not a tablet", context.resources.configuration.smallestScreenWidthDp >= 600)
+        runCatching { File(shots, "tablet-layout-diagnostics.txt").writeText("") }
         // A saved service skips the welcome page (Q18) and a seen guide skips the phone step: the app opens on the inbox.
         service = BotServices.registry(context).add("Tablet QA", "https://tablet-qa.example.com")
         PhoneServices.of(context).setupPrompt.markGuideSeen()
@@ -117,11 +120,46 @@ class BotTabletLayoutDeviceTest {
     private fun awaitText(text: String) =
         compose.waitUntil(20_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
 
+    // Only the synthetic fixture IDs and counts are recorded; never log unrelated conversation content.
+    // --shots pulls this file even on failure, and logcat is a fallback if the file cannot be written.
+    private fun diagnose(stage: String) {
+        val lines = mutableListOf("stage=$stage")
+        runCatching {
+            val summaries = store.list()
+            lines += "store.total=${summaries.size} store.fixture_count=${summaries.count { row -> samples.any { it.first == row.id } }}"
+            samples.forEach { (id, _) ->
+                val fileExists = File(context.filesDir, "conversations/$id.json").isFile
+                lines += "fixture=$id file=$fileExists listed=${summaries.any { it.id == id }} turns=${store.turns(id).size}"
+            }
+        }.onFailure { lines += "store.error=${it.javaClass.simpleName}" }
+        listOf("bot_ui_history", "bot_ui_robot_section", "composer-field").forEach { tag ->
+            runCatching {
+                val nodes = compose.onAllNodesWithTag(tag)
+                val count = nodes.fetchSemanticsNodes(atLeastOneRootRequired = false).size
+                val visible = (0 until count).count { nodes[it].isDisplayed() }
+                lines += "ui.tag=$tag nodes=$count visible=$visible"
+            }.onFailure { lines += "ui.tag=$tag error=${it.javaClass.simpleName}" }
+        }
+        samples.forEach { (id, title) ->
+            runCatching {
+                val nodes = compose.onAllNodesWithText(title, substring = true)
+                val count = nodes.fetchSemanticsNodes(atLeastOneRootRequired = false).size
+                val visible = (0 until count).count { nodes[it].isDisplayed() }
+                lines += "ui.fixture=$id nodes=$count visible=$visible"
+            }.onFailure { lines += "ui.fixture=$id error=${it.javaClass.simpleName}" }
+        }
+        val report = lines.joinToString("\n", postfix = "\n")
+        lines.forEach { Log.i("TabletLayoutDiag", it) }
+        runCatching { File(shots, "tablet-layout-diagnostics.txt").appendText(report) }
+            .onFailure { Log.e("TabletLayoutDiag", "artifact.error=${it.javaClass.simpleName}") }
+    }
+
     @Test fun inboxDocksInBothOrientationsAndTheOtherPagesFollowTheTabletRules() {
         try {
             walk()
         } catch (t: Throwable) {
             // What was on screen and in the tree when it failed, for the run's evidence.
+            runCatching { diagnose("failure") }
             runCatching { shot("fail") }
             runCatching { compose.onAllNodes(isRoot()).printToLog("TabletLayout") }
             throw t
@@ -150,12 +188,15 @@ class BotTabletLayoutDeviceTest {
         // Closing the sheet finishes its activity after the exit motion; the docked inbox is in front again.
         compose.onNodeWithContentDescription(context.getString(R.string.bot_ui_close)).performClick()
         awaitTag("bot_ui_history")
+        runCatching { diagnose("before_portrait_rotation") }
 
         // Portrait (800 dp) is past the 768 dp threshold too: the inbox stays docked beside the chat.
         rotate(UiAutomation.ROTATION_FREEZE_90)
+        runCatching { diagnose("after_portrait_rotation") }
         awaitTag("bot_ui_history")
         assertDocked("portrait")
         awaitText(samples.first().second)
+        runCatching { diagnose("after_portrait_fixture_wait") }
         shot("4-portrait-inbox-and-chat")
 
         // Settings from the docked inbox's gear menu: a centred 720 dp column.
