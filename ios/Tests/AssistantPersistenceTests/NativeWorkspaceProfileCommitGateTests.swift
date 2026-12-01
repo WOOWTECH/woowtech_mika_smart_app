@@ -215,9 +215,13 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
         let concurrent = TestProfileFileStore(root: root)
         let clock = TestProfileClock([100, 101, 103])
         clock.onRead = { if $0 == 3 {
-            XCTAssertNoThrow(try concurrent.transaction { state in
-                state.floors[b.scopeKey] = 6; state.clockHighWater = 102
-            })
+            do {
+                try concurrent.transaction { state in
+                    state.floors[b.scopeKey] = 6; state.clockHighWater = 102
+                }
+            } catch {
+                XCTFail("Concurrent floor update must succeed before the time checkpoint")
+            }
         } }
         assertFailure(.counterRollback) { _ = try gate(store, owner, clock).verifyAndCommit(input: input(b, counter: 5)) }
         XCTAssertEqual(try store.readState().floors[b.scopeKey], 6)
