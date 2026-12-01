@@ -8,6 +8,11 @@ on:
     branches: [main, "woowtech/**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      woowtech_only:
+        description: Build only the WOOWTECH Play edition
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,6 +30,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Release worker safety tests
         run: python3 -m unittest discover -s woowtech/release -v
+      - name: Play release configuration tests
+        run: python3 tools/woowtechbot/test_play_release_config.py -v
       - name: No China-based services
         run: sh woowtech/tools/check-no-cn-services.sh
       - name: Brand leaks in sources
@@ -65,12 +72,15 @@ jobs:
         env:
           WOOWTECH_FIREBASE: ${{ github.event_name != 'pull_request' && secrets.WOOWTECHBOT_PLAY_FIREBASE_CLIENT_PROPERTIES || '' }}
           APPORO_FIREBASE: ${{ github.event_name != 'pull_request' && secrets.APPORO_PLAY_FIREBASE_CLIENT_PROPERTIES || '' }}
+          WOOWTECH_ONLY: ${{ inputs.woowtech_only }}
         run: |
           python3 - <<'PYCODE'
           import os
           from pathlib import Path
           for secret, variable, name in (("WOOWTECH_FIREBASE", "WOOWTECHBOT_FIREBASE_PROPERTIES", "woowtech-play-firebase.properties"),
                                          ("APPORO_FIREBASE", "APPORO_PLAY_FIREBASE_PROPERTIES", "apporo-play-firebase.properties")):
+              if secret == "APPORO_FIREBASE" and os.environ.get("WOOWTECH_ONLY") == "true":
+                  continue
               config = os.environ.get(secret, "")
               if not config:
                   if os.environ["GITHUB_EVENT_NAME"] != "pull_request":
@@ -91,6 +101,7 @@ jobs:
         run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:bundleWoowtechRelease -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       # The Apporo Play edition shares the code, woowtechbot included (owner 2026-11-29): its release APK and bundle, unsigned.
       - name: Build apporoplay release and bundle (unsigned)
+        if: ${{ inputs.woowtech_only != true }}
         run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleApporoplayRelease :app:bundleApporoplayRelease -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - name: Brand checks (APK)
         run: |
@@ -103,6 +114,7 @@ jobs:
         run: |
           aapt2=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)
           for apk in app/build/outputs/apk/woowtech/release/*universal*.apk app/build/outputs/apk/apporoplay/release/*universal*.apk; do
+            test -f "$apk" || continue
             echo "== $apk"
             "$aapt2" dump permissions "$apk" || true
             "$aapt2" dump xmltree "$apk" --file AndroidManifest.xml | python3 -c '
@@ -120,7 +132,10 @@ jobs:
         run: |
           cd app/build/outputs/apk/woowtech && find . -name '*.apk' -exec sha256sum {} + | tee SHA256SUMS.txt
           cd ../../bundle/woowtechRelease && sha256sum *.aab | tee SHA256SUMS.txt
-          cd ../../apk/apporoplay && find . -name '*.apk' -exec sha256sum {} + | tee SHA256SUMS.txt
+      - name: Apporo Play checksums
+        if: ${{ inputs.woowtech_only != true }}
+        run: |
+          cd app/build/outputs/apk/apporoplay && find . -name '*.apk' -exec sha256sum {} + | tee SHA256SUMS.txt
           cd ../../bundle/apporoplayRelease && sha256sum *.aab | tee SHA256SUMS.txt
       - uses: actions/upload-artifact@v7
         with:
@@ -132,6 +147,7 @@ jobs:
             app/build/outputs/bundle/woowtechRelease/SHA256SUMS.txt
           retention-days: 14
       - uses: actions/upload-artifact@v7
+        if: ${{ inputs.woowtech_only != true }}
         with:
           name: apporoplay-apk-${{ github.sha }}
           path: |
