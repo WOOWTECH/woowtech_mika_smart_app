@@ -35,6 +35,7 @@ object BrandLicenses {
         "Okio" to Text(R.string.woow_lic_okio),
         "AndroidX(含 Jetpack Compose)" to Text(R.string.woow_lic_androidx, name = R.string.woow_lic_androidx_name),
         "Guava ListenableFuture(由 AndroidX 库引入)" to Text(R.string.woow_lic_guava, name = R.string.woow_lic_guava_name),
+        "Tink Android" to Text(R.string.woow_lic_tink),
         "scrcpy" to Text(R.string.woow_lic_scrcpy),
         "Alpine Linux" to Text(R.string.woow_lic_alpine, license = R.string.woow_lic_alpine_license),
         "XZ for Java" to Text(R.string.woow_lic_xz),

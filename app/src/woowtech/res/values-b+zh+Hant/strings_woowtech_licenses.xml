@@ -33,4 +33,5 @@
     <string name="woow_lic_geist_name">Geist 字型</string>
     <string name="woow_lic_geist_license">SIL Open Font License 1.1</string>
     <string name="woow_lic_geist">版本 1.9.2（Regular、Medium、SemiBold），介面上的英文字母與數字，和 woowtechbot 網站一樣。Copyright 2026 The Geist Project Authors. https://github.com/vercel/geist-font</string>
+    <string name="woow_lic_tink">Google Tink 1.24.0，用於驗證 Ed25519 簽章。https://github.com/tink-crypto/tink-java</string>
 </resources>
