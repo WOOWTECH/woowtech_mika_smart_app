@@ -45,10 +45,11 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
             throw Failure("FORBIDDEN_ROUTE")
         if (body != null && body.size > REQUEST_LIMIT) throw Failure("TOO_LARGE")
         if (method == "GET" && body != null) throw Failure("INVALID_REQUEST")
+        if (method == "POST" && body == null) throw Failure("INVALID_REQUEST")
         if (body != null && !validJson(body)) throw Failure("INVALID_REQUEST")
         val request = Request.Builder().url(origin + target).header("Authorization", "Bearer $token")
         clean.forEach { (key, value) -> request.header(key, value) }
-        if (method == "GET") request.get() else request.post((body ?: ByteArray(0)).toRequestBody())
+        if (method == "GET") request.get() else request.post(body!!.toRequestBody())
         return Pending(client.newCall(request.build()))
     }
 
@@ -74,7 +75,7 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
                         exposed[name] = value
                     }
                 }
-                if (response.body == null || !JSON_TYPE.matches(exposed["content-type"].orEmpty().trim()))
+                if (response.body == null || !JSON_TYPE.matches(exposed["content-type"].orEmpty()))
                     throw Failure("UNSUPPORTED_MEDIA_TYPE")
                 val source = response.body!!.source()
                 source.request(RESPONSE_LIMIT + 1L)
@@ -97,7 +98,7 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
         private const val HEADER_VALUE_LIMIT = 2048
         private val REQUEST_HEADERS = setOf("accept", "content-type", "if-match", "if-none-match")
         private val RESPONSE_HEADERS = setOf("content-type", "content-length", "etag", "cache-control", "content-disposition", "x-content-type-options")
-        private val JSON_TYPE = Regex("application/json(?:\\s*;\\s*charset\\s*=\\s*utf-8)?", RegexOption.IGNORE_CASE)
+        private val JSON_TYPE = Regex("application/json(?:[ \\t]*;[ \\t]*charset[ \\t]*=[ \\t]*utf-8)?", RegexOption.IGNORE_CASE)
         private fun validJson(bytes: ByteArray): Boolean = runCatching {
             val text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()

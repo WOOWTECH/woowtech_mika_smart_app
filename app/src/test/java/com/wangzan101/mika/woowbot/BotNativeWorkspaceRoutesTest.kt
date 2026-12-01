@@ -1,5 +1,13 @@
 package com.wangzan101.mika.woowbot
 
+import java.security.MessageDigest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -7,6 +15,24 @@ import org.junit.Test
 class BotNativeWorkspaceRoutesTest {
     private fun allowed(op: String, method: String, path: String, type: String? = null) =
         BotNativeWorkspaceRoutes.allows(BotNativeWorkspaceRoutes.POLICY, op, method, path, type)
+
+    @Test fun matchesHaSharedV12Vectors() {
+        val bytes = requireNotNull(javaClass.classLoader!!.getResourceAsStream("woow-native-workspace-core-v1.2-vectors.json")).use { it.readBytes() }
+        assertEquals(15689, bytes.size)
+        assertEquals("af91d62b6edfecc73a33d80bc0bed72568908da34abdab7e923718d54331f705",
+            MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
+        val root = Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
+        assertEquals(BotNativeWorkspaceRoutes.POLICY, root.getValue("policy").jsonPrimitive.content)
+        val vectors = root.getValue("vectors").jsonArray
+        assertEquals(80, vectors.size)
+        vectors.forEach { element ->
+            val vector = element.jsonObject
+            fun field(key: String) = vector.getValue(key).jsonPrimitive.contentOrNull
+            assertEquals(field("name"), vector.getValue("expected").jsonPrimitive.boolean,
+                BotNativeWorkspaceRoutes.allows(field("verifiedPolicy"), field("op")!!, field("method")!!,
+                    field("target")!!, field("contentType")))
+        }
+    }
 
     @Test fun permitsOnlyDocumentedCoreOperations() {
         listOf("/api/auth/session", "/api/health", "/api/edition", "/api/brand", "/api/team-map", "/api/notifications",
@@ -51,5 +77,7 @@ class BotNativeWorkspaceRoutesTest {
         assertFalse(allowed("request", "GET", "/api/search?q=hello&limit=0"))
         assertFalse(allowed("request", "GET", "/api/search?q=hello&limit=101"))
         assertFalse(allowed("request", "GET", "/api/search?q=hello&limit=1&limit=2"))
+        assertFalse(allowed("request", "GET", "/api/search?q=%+F"))
+        assertFalse(allowed("request", "GET", "/api/search?q=%-F"))
     }
 }
