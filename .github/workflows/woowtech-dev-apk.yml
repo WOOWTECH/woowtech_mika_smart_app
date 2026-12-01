@@ -70,11 +70,28 @@ jobs:
           unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
           ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug -PdevInstall -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - name: Verify APK identity, debug signature and source
+        id: verify
         env:
           EXPECTED_HEAD: ${{ steps.source.outputs.head }}
           LC_ALL: C
         run: |
           .github/scripts/verify-woowtech-dev-apk.sh app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk "$RUNNER_TEMP/test-apk" "$EXPECTED_HEAD"
+      - name: Collect sanitized APK diagnostics
+        if: ${{ failure() && steps.verify.outcome == 'failure' }}
+        run: |
+          python3 .github/scripts/collect-woowtech-apk-diagnostics.py app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk "$RUNNER_TEMP/apk-diagnostics"
+      - name: Upload sanitized APK diagnostics
+        if: ${{ failure() && steps.verify.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: woowtech-TEST-diagnostics-${{ steps.source.outputs.head }}
+          path: |
+            ${{ runner.temp }}/apk-diagnostics/aapt-badging.txt
+            ${{ runner.temp }}/apk-diagnostics/aapt-permissions.txt
+            ${{ runner.temp }}/apk-diagnostics/aapt-manifest-resources.txt
+            ${{ runner.temp }}/apk-diagnostics/apksigner.txt
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload public-source test artifact
         uses: actions/upload-artifact@v7
         with:
