@@ -39,13 +39,17 @@ final class NativeWorkspaceProfileJSONTests: XCTestCase {
     }
 
     func testCanonicalHTTPSOriginRejectsURLReinterpretation() {
-        for origin in ["https://fixture.invalid", "https://fixture.invalid:8443", "https://192.168.1.10"] {
+        for origin in ["https://fixture.invalid", "https://fixture.invalid:0", "https://fixture.invalid:8443",
+                       "https://host_name.invalid", "https://192.168.1.10", "https://[::]",
+                       "https://[2001:db8::1]", "https://[::ffff:7f00:1]"] {
             XCTAssertTrue(NativeWorkspaceSignedProfile.canonicalHTTPSOrigin(origin), origin)
         }
         for origin in ["http://fixture.invalid", "https://Fixture.invalid", "https://fixture.invalid/",
                        "https://fixture.invalid:443", "https://fixture.invalid:0444", "https://fixture.invalid:",
                        "https://user@fixture.invalid", "https://%66ixture.invalid", "https://127.1",
-                       "https://0x7f000001", "https://0177.0.0.1", "https://fixture.invalid?x=1",
+                       "https://0x7f000001", "https://0177.0.0.1", "https://127.0.0.1.",
+                       "https://host.0x12", "https://[::ffff:127.0.0.1]", "https://[2001:0db8::1]",
+                       "https://fixture.invalid?x=1",
                        "https://fixture.invalid#fragment"] {
             XCTAssertFalse(NativeWorkspaceSignedProfile.canonicalHTTPSOrigin(origin), origin)
         }

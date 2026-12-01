@@ -155,31 +155,63 @@ enum NativeWorkspaceSignedProfile {
               components.scheme == "https", components.user == nil, components.password == nil,
               let rawHost = components.host, !rawHost.isEmpty, exact(rawHost, rawHost.lowercased()),
               components.path.isEmpty, components.query == nil, components.fragment == nil,
-              components.port != 443, components.port.map({ (1...65535).contains($0) }) ?? true,
+              components.port != 443, components.port.map({ (0...65535).contains($0) }) ?? true,
               let url = components.url, exact(url.absoluteString, origin) else { return false }
         let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         guard !host.isEmpty, host.utf8.allSatisfy({ $0 < 128 }), !host.contains("%") else { return false }
         if host.contains(":") {
             var address = in6_addr()
             guard inet_pton(AF_INET6, host, &address) == 1 else { return false }
-            var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
-            let converted = buffer.withUnsafeMutableBufferPointer { target in
-                inet_ntop(AF_INET6, &address, target.baseAddress, socklen_t(target.count)) != nil
-            }
-            guard converted, exact(String(cString: buffer), host) else { return false }
+            let octets = withUnsafeBytes(of: &address) { Array($0) }
+            guard exact(serializeIPv6(octets), host) else { return false }
         } else {
-            guard host.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 46 }) else { return false }
-            var address = in_addr()
-            if inet_aton(host, &address) == 1 {
-                let canonical = withUnsafeBytes(of: &address.s_addr) { $0.map(String.init).joined(separator: ".") }
-                guard exact(canonical, host) else { return false }
-            } else if let last = host.split(separator: ".", omittingEmptySubsequences: false).last,
-                      !last.isEmpty, last.utf8.allSatisfy({ (48...57).contains($0) }) { return false }
+            let forbidden: Set<UInt8> = [0x23, 0x25, 0x2f, 0x3a, 0x3c, 0x3e, 0x3f, 0x40, 0x5b, 0x5c, 0x5d, 0x5e, 0x7c]
+            guard host.utf8.allSatisfy({ $0 > 0x20 && $0 < 0x7f && !forbidden.contains($0) }),
+                  canonicalIPv4OrDomain(host) else { return false }
         }
         var canonical = URLComponents()
         canonical.scheme = "https"; canonical.host = rawHost; canonical.port = components.port
         guard let rebuilt = canonical.url?.absoluteString, exact(rebuilt, origin) else { return false }
         return true
+    }
+
+    /// WHATWG serializes IPv6 as eight hexadecimal pieces with the first
+    /// longest run of at least two zeros compressed; never dotted IPv4.
+    private static func serializeIPv6(_ octets: [UInt8]) -> String {
+        guard octets.count == 16 else { return "" }
+        let pieces = stride(from: 0, to: 16, by: 2).map { UInt16(octets[$0]) << 8 | UInt16(octets[$0 + 1]) }
+        var bestStart = 0, bestLength = 0, index = 0
+        while index < pieces.count {
+            guard pieces[index] == 0 else { index += 1; continue }
+            let start = index
+            while index < pieces.count && pieces[index] == 0 { index += 1 }
+            let length = index - start
+            if length > bestLength && length >= 2 { bestStart = start; bestLength = length }
+        }
+        if bestLength == 0 { return pieces.map { String($0, radix: 16) }.joined(separator: ":") }
+        let before = pieces[..<bestStart].map { String($0, radix: 16) }.joined(separator: ":")
+        let after = pieces[(bestStart + bestLength)...].map { String($0, radix: 16) }.joined(separator: ":")
+        return before + "::" + after
+    }
+
+    /// If a domain ends in an IPv4 number, WHATWG treats the entire host as
+    /// IPv4. Accept only its already-serialized four decimal octets.
+    private static func canonicalIPv4OrDomain(_ host: String) -> Bool {
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard !labels.isEmpty else { return false }
+        let last = labels.last!.isEmpty && labels.count > 1 ? labels[labels.count - 2] : labels.last!
+        guard !last.isEmpty else { return false }
+        let digits = last.utf8.allSatisfy { (48...57).contains($0) }
+        let hexadecimal = last.hasPrefix("0x") && last.dropFirst(2).utf8.allSatisfy {
+            (48...57).contains($0) || (97...102).contains($0)
+        }
+        guard digits || hexadecimal else { return true }
+        guard labels.count == 4 else { return false }
+        return labels.allSatisfy { part in
+            !part.isEmpty && (part.count == 1 || part.first != "0") &&
+                part.utf8.allSatisfy { (48...57).contains($0) } &&
+                Int(part).map { (0...255).contains($0) } == true
+        }
     }
 
     private static func validKeyID(_ text: String) -> Bool {
