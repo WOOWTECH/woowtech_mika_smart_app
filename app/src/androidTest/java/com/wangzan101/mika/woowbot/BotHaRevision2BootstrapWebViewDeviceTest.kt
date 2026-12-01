@@ -94,11 +94,18 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
             check(sha(members.getValue("native/message-invoke.js")) == "0d8ce4edf6c4e9b61cea20f2bf933011fa2dac6eeb6fffe74274ae31121e36fc")
             return members
         }
+
+        /** Verify all archived assets against a separate, synthetic three-signature approval. */
+        private fun signedFiles(): Map<String, ByteArray> {
+            val fixtureBytes = InstrumentationRegistry.getInstrumentation().context.assets
+                .open("woowbot/joint-release/revision2-signed-fixture.json").use { it.readBytes() }
+            return BotRevision2SignedAssets.verify(fixtureBytes, files())
+        }
     }
 
-    private class Fixture(private val native: Boolean = false) {
+    private class Fixture(private val native: Boolean = false, signedAssets: Map<String, ByteArray>? = null) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val assets = files()
+        val assets = signedAssets ?: files()
         val resources = Collections.synchronizedList(mutableListOf<String>())
         val unexpectedResources = Collections.synchronizedList(mutableListOf<String>())
         val messages = Collections.synchronizedList(mutableListOf<JSONObject>())
@@ -345,6 +352,30 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
             assertTrue("ingress accepted requests", f.peer.admissions.contains(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED))
             assertTrue("brand passed decoded ingress handoff", f.peer.handoffs.any { it.contains("/api/brand") })
             assertFalse(f.js("JSON.stringify(nativeBrand)").contains(f.peer.bearer))
+            assertTrue(f.peer.failures.isEmpty())
+            f.assertNoDirectApiOrForeignResource()
+        } finally { f.close() }
+    }
+
+    @Test fun signedRevision2SnapshotStartsInWebViewThroughNativeIngress() {
+        // Synthetic signing key, owner, hello and HTTP; no actual HA or product authorization.
+        val f = Fixture(native = true, signedAssets = signedFiles())
+        try {
+            f.open()
+            val hello = f.nextHello()
+            assertFalse(f.paths().contains(MAIN))
+            f.answerHello(hello, true)
+            f.waitFor("document.getElementById('root') !== null")
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+            var brand: Request? = null
+            while (brand == null && System.nanoTime() < deadline) {
+                f.peer.requests.poll(100, TimeUnit.MILLISECONDS)?.let {
+                    if (it.url.encodedPath == "/api/brand") brand = it
+                }
+            }
+            assertNotNull("verified snapshot routes brand through candidate HTTP", brand)
+            assertTrue("main module requested", f.paths().contains(MAIN))
+            assertTrue(f.peer.admissions.contains(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED))
             assertTrue(f.peer.failures.isEmpty())
             f.assertNoDirectApiOrForeignResource()
         } finally { f.close() }
