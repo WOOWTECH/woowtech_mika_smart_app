@@ -1,0 +1,65 @@
+{
+  "haProfileSource": "ac86dc66200029540008f848fa6a7f3216aff51d",
+  "haInventoryHead": "e4c36dc525aa0fea6c13ce64716aaf5f4f72cba4",
+  "revision": "20261201-signed-profile-prototype-3",
+  "xzBytes": 46812,
+  "xzSHA256": "441cd2fc0884543694423d449fba4e5e696e029ad6d6fd26f2dca85dec2e248b",
+  "verifiedFiles": [
+    {
+      "path": "frontend/native/profile-verifier.cjs",
+      "bytes": 5245,
+      "sha256": "293e642f4801ec0831207a785fe049adc7ce2b0c5b36cf7bf651badaa16b6132"
+    },
+    {
+      "path": "frontend/native/profile-json.cjs",
+      "bytes": 2291,
+      "sha256": "bbcaa37af71ba2d892576052a32a8c509a3d378ee2eb60db2dafdfddf4c2d044"
+    },
+    {
+      "path": "frontend/native/test-profile-wire.cjs",
+      "bytes": 9141,
+      "sha256": "def886246428b358456a1d4917e14b98cef9a26aa7237b701c44e21a82c86c44"
+    },
+    {
+      "path": "frontend/native/check-profile-wire-vectors.cjs",
+      "bytes": 1346,
+      "sha256": "e33e800d7e7636570b7c38406ef85d93e36977a23ced31fa843b74c39a308cf1"
+    },
+    {
+      "path": "frontend/native/check-profile-vectors.cjs",
+      "bytes": 2008,
+      "sha256": "cd346a8cf7e508581659274997c161ce27c1b199b180f3610090c289c5974366"
+    },
+    {
+      "path": "frontend/native/test-profile-bootstrap.cjs",
+      "bytes": 7881,
+      "sha256": "cdc7113993bc05f24bbb9eed80cf14de9029853990a576b3f4bb21e8cbf86c0a"
+    },
+    {
+      "path": "frontend/native/test-profile-verifier.cjs",
+      "bytes": 3561,
+      "sha256": "c5a9899c0b6f6d231091efbf0dec87fb7649f73f775e744ad39c96bcac280ad4"
+    },
+    {
+      "path": "frontend/native/fixtures/profile-contract.json",
+      "bytes": 9225,
+      "sha256": "5fa6425b27154c007aed254afab70df23635c5def7d0bc1ca0cdcd7681887b56"
+    },
+    {
+      "path": "frontend/native/fixtures/profile-wire-schema.json",
+      "bytes": 5291,
+      "sha256": "3b2a7f3064230f0983135f7d98186865645e5ca5d1495de7d88d8aaf70a23983"
+    },
+    {
+      "path": "fixtures/profile-v2-vectors.json",
+      "bytes": 311233,
+      "sha256": "3117637a1884d66496356577358d392ee21559021265278a861744d00bc5bbc7"
+    },
+    {
+      "path": "fixtures/profile-wire-v3-vectors.json",
+      "bytes": 440342,
+      "sha256": "8ecbf65a3737080ee0eced62497624237a9911bafbcd6950841f44fab0fb5268"
+    }
+  ],
+  "scope": "Public reference only. Fixture keys are not release trust. No endpoint, handler registration, or deployment."
+}
