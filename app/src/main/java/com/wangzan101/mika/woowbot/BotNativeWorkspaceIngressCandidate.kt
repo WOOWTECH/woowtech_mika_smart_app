@@ -76,6 +76,8 @@ internal class BotNativeWorkspaceIngressCandidate(
         lifecycle.sharesBoundary(boundary) && document.view === view && document.origin == origin &&
             document.mainFrame && document.generation == generation
     internal fun usesLifecycle(candidate: BotNativeWorkspaceLifecycleCandidate) = lifecycle === candidate
+    internal fun isBoundTo(source: Source): Boolean = document.view === source.view &&
+        document.origin == source.origin && document.mainFrame && source.mainFrame && document.generation == source.generation
 
     /** Read the already-materialized message only after native callback metadata is authorized. */
     fun accept(source: Source, data: () -> String?): Result {

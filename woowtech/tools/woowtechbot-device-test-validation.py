@@ -2,6 +2,7 @@
 """Regression checks for interpreting Android instrumentation results."""
 import importlib.util
 from pathlib import Path
+import re
 import unittest
 
 spec = importlib.util.spec_from_file_location('device_test', Path(__file__).with_name('woowtechbot-device-test.py'))
@@ -25,6 +26,20 @@ class ResultValidationTest(unittest.TestCase):
         tests, problems = self.parse(body, ['one.Example#works'])
         self.assertEqual({'one.Example#works': 'passed'}, tests)
         self.assertEqual([], problems)
+
+    def test_reply_proxy_probe_is_in_default_selected_class(self):
+        cls = 'com.wangzan101.mika.woowbot.BotNativeWorkspaceJsonWebViewDeviceTest'
+        method = 'proxyIdentityAcrossSameOriginDocumentReplacement'
+        self.assertIn(cls, device_test.TESTS)
+        root = Path(__file__).resolve().parents[2]
+        source = root / 'app/src/androidTest/java/com/wangzan101/mika/woowbot/BotNativeWorkspaceJsonWebViewDeviceTest.kt'
+        self.assertRegex(source.read_text(), re.compile(r'@Test\s+fun\s+' + method + r'\s*\('))
+        body = result(cls, method, 1) + result(cls, method, 0)
+        tests, problems = self.parse(body, [cls + '#' + method])
+        self.assertEqual('passed', tests[cls + '#' + method])
+        self.assertEqual([], problems)
+        _, problems = self.parse(result(cls, 'anotherTest', 0), [cls + '#' + method])
+        self.assertTrue(any('missing requested' in p for p in problems))
 
     def test_missing_class_and_unfinished_test_fail(self):
         body = result('one.Example', 'works', 1) + result('one.Example', 'works', 0)

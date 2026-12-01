@@ -2,7 +2,9 @@ package com.wangzan101.mika.woowbot
 
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.IOException
@@ -25,6 +27,44 @@ import org.junit.Test
 
 /** Instrumentation-only synthetic hello and HTTP; no product registration or external network. */
 class BotNativeWorkspaceJsonWebViewDeviceTest {
+    @Test fun proxyIdentityAcrossSameOriginDocumentReplacement() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+        val messages = LinkedBlockingQueue<Pair<String, JavaScriptReplyProxy>>()
+        var view: WebView? = null
+        try {
+            instrumentation.runOnMainSync {
+                val webView = WebView(instrumentation.targetContext)
+                view = webView
+                webView.settings.javaScriptEnabled = true
+                WebViewCompat.addWebMessageListener(webView, "identityProbe", setOf("https://workspace.example")) { _, message, origin, main, proxy ->
+                    if (main && origin.toString() == "https://workspace.example") messages.offer(message.data.orEmpty() to proxy)
+                }
+                webView.loadDataWithBaseURL("https://workspace.example/first", """
+                    <script>identityProbe.postMessage('first'); identityProbe.postMessage('again');</script>
+                """.trimIndent(), "text/html", "UTF-8", null)
+            }
+            val first = messages.poll(10, TimeUnit.SECONDS)
+            val again = messages.poll(10, TimeUnit.SECONDS)
+            assertNotNull(first); assertNotNull(again)
+            assertEquals("first", first!!.first); assertEquals("again", again!!.first)
+            instrumentation.runOnMainSync {
+                view!!.loadDataWithBaseURL("https://workspace.example/second", """
+                    <script>identityProbe.postMessage('replacement');</script>
+                """.trimIndent(), "text/html", "UTF-8", null)
+            }
+            val replacement = messages.poll(10, TimeUnit.SECONDS)
+            assertNotNull(replacement); assertEquals("replacement", replacement!!.first)
+            val sameDocument = first.second === again.second
+            val sameAfterReplacement = first.second === replacement.second
+            Log.i("ReplyProxyProbe", "sameDocument=$sameDocument sameAfterReplacement=$sameAfterReplacement")
+            assertTrue("expected same Java proxy within a document; replacementSame=$sameAfterReplacement", sameDocument)
+            assertFalse("expected distinct Java proxy after same-origin replacement; sameDocument=$sameDocument", sameAfterReplacement)
+        } finally {
+            instrumentation.runOnMainSync { view?.destroy() }
+        }
+    }
+
     private class Fixture {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val binding = BotNativeWorkspaceGate.Binding("fixture", "profile", "https://workspace.example", "environment", "native-session-fixture", true)

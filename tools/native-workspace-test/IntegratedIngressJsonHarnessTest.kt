@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.Handler
 import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
@@ -56,10 +57,10 @@ class IntegratedIngressJsonHarnessTest {
             .header("content-type", "application/json").body("{}".toResponseBody()).build()
 
     private inner class Document(val session: BotNativeWorkspaceVerifiedSession, client: OkHttpClient,
-        beforeGateStart: () -> Unit = {}) {
-        val view = WebView(); val gate = session.gateCandidate(); val context = gate.open(view, binding)
-        val source = BotNativeWorkspaceIngressCandidate.Source(view, binding.origin, true, 1)
-        val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, 1)
+        val view: WebView = WebView(), val generation: Long = 1, beforeGateStart: () -> Unit = {}) {
+        val gate = session.gateCandidate(); val context = gate.open(view, binding)
+        val source = BotNativeWorkspaceIngressCandidate.Source(view, binding.origin, true, generation)
+        val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, generation)
         val life = session.lifecycleCandidate(identity) { time.nowNanos() }
         val replies = ConcurrentLinkedQueue<JsonObject>(); val events = ConcurrentLinkedQueue<String>()
         val ui = ConcurrentLinkedQueue<() -> Unit>(); val frozen = AtomicInteger()
@@ -74,11 +75,11 @@ class IntegratedIngressJsonHarnessTest {
         lateinit var callback: BotNativeWorkspaceWebMessageCallback
         val host = object : BotNativeWorkspaceIngressCandidate.Host {
             override fun admitIfAuthorized(source: BotNativeWorkspaceIngressCandidate.Source, action: () -> Unit): Boolean = synchronized(lock) {
-                if (!current || source.view !== view || source.origin != binding.origin || !source.mainFrame || source.generation != 1L ||
+                if (!current || source.view !== view || source.origin != binding.origin || !source.mainFrame || source.generation != generation ||
                     !gate.isTrusted(view, source.origin, true, binding, context)) false else { action(); true }
             }
             override fun retireAndCancelIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source): CompletionStage<Boolean> = synchronized(lock) {
-                if (!current || source.view !== view || source.generation != 1L) CompletableFuture.completedFuture(false)
+                if (!current || source.view !== view || source.generation != generation) CompletableFuture.completedFuture(false)
                 else {
                     events.add("gate-stop")
                     gate.invalidateIfCurrent(view, binding, context).thenApply { events.add("cancel-returned"); true }
@@ -86,7 +87,7 @@ class IntegratedIngressJsonHarnessTest {
             }
             override fun postToDocumentThread(action: () -> Unit) { ui.add(action) }
             override fun freezeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) {
-                if (current && source.view === view && source.generation == 1L) { events.add("freeze"); frozen.incrementAndGet() }
+                if (current && source.view === view && source.generation == generation) { events.add("freeze"); frozen.incrementAndGet() }
             }
             override fun startCandidate(source: BotNativeWorkspaceIngressCandidate.Source, envelope: JsonObject) { }
             override fun afterStartCandidate(source: BotNativeWorkspaceIngressCandidate.Source, envelope: JsonObject, finished: () -> Unit) {
@@ -97,7 +98,8 @@ class IntegratedIngressJsonHarnessTest {
             override fun onCancellationFailure(source: BotNativeWorkspaceIngressCandidate.Source, failure: Throwable) { events.add("cancel-failed") }
         }
         val ingress = BotNativeWorkspaceIngressCandidate(source, host, decode, time, time, sharedLifecycle = life)
-        init { callback = dispatcher.callbackForIngress(view, gate, context, 1, life, ingress, { 1 }, { if (current) binding else null }, dispatch, beforeGateStart) }
+        val listener = BotNativeWorkspaceIngressListener(source, reply, ingress)
+        init { callback = dispatcher.callbackForIngress(view, gate, context, generation, life, ingress, { generation }, { if (current) binding else null }, dispatch, beforeGateStart) }
         fun post(id: String, op: String, args: JsonObject = buildJsonObject {}): BotNativeWorkspaceIngressCandidate.Result {
             val raw = buildJsonObject { put("v", 1); put("id", id); put("op", op); put("context", context); put("args", args) }.toString()
             return ingress.accept(source) { raw }
@@ -118,6 +120,77 @@ class IntegratedIngressJsonHarnessTest {
         val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
         while (System.nanoTime() < end) { Handler.drain(); if (check()) return; Thread.sleep(5) }
         fail(message)
+    }
+
+    @Test fun platformListenerChecksProxyAndMetadataBeforeReadingAndDispatchesBoundMessage() {
+        val calls = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain -> calls.incrementAndGet(); response(chain) }.build()
+        val d = Document(verified(), client)
+        try {
+            val unreadable = object : WebMessageCompat(null) {
+                override val data: String? get() = throw AssertionError("unauthorized payload was read")
+            }
+            val origin = Uri(binding.origin)
+            d.listener.onPostMessage(d.view, unreadable, origin, true, object : JavaScriptReplyProxy() {})
+            d.listener.onPostMessage(WebView(), unreadable, origin, true, d.reply)
+            d.listener.onPostMessage(d.view, unreadable, Uri("https://elsewhere.example"), true, d.reply)
+            d.listener.onPostMessage(d.view, unreadable, origin, false, d.reply)
+            assertEquals(0, decode.count()); assertEquals(0, time.outstanding())
+
+            val raw = buildJsonObject { put("v", 1); put("id", "bound"); put("op", "request")
+                put("context", d.context); put("args", request("/api/health")) }.toString()
+            d.listener.onPostMessage(d.view, WebMessageCompat(raw), origin, true, d.reply)
+            d.deliver(); dispatch.runOne()
+            until("bound listener response") { d.response("bound") != null }
+            assertEquals(1, calls.get())
+
+            d.ingress.invalidate(); d.current = false
+            d.listener.onPostMessage(d.view, unreadable, origin, true, d.reply)
+            assertEquals(0, decode.count()); assertEquals(1, calls.get())
+        } finally { d.close() }
+    }
+
+    @Test fun listenerCannotAssociateIngressWithDifferentDocumentIdentity() {
+        val client = OkHttpClient.Builder().addInterceptor { chain -> response(chain) }.build()
+        val d = Document(verified(), client)
+        try {
+            for (wrong in listOf(d.source.copy(view = WebView()), d.source.copy(origin = "https://elsewhere.example"),
+                d.source.copy(mainFrame = false), d.source.copy(generation = 2))) {
+                try { BotNativeWorkspaceIngressListener(wrong, d.reply, d.ingress); fail("mismatched identity") }
+                catch (_: IllegalArgumentException) { }
+            }
+        } finally { d.close() }
+    }
+
+    @Test fun sameViewReplacementRejectsOldProxyAndCannotStartOldQueuedWork() {
+        val calls = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain -> calls.incrementAndGet(); response(chain) }.build()
+        val session = verified(); val old = Document(session, client)
+        val oldListener = BotNativeWorkspaceIngressListener(old.source, old.reply, old.ingress)
+        var replacement: Document? = null
+        try {
+            val oldRaw = buildJsonObject { put("v", 1); put("id", "old"); put("op", "request")
+                put("context", old.context); put("args", request("/api/bots")) }.toString()
+            oldListener.onPostMessage(old.view, WebMessageCompat(oldRaw), Uri(binding.origin), true, old.reply)
+            old.deliver() // preparation is queued but has not started
+            old.ingress.invalidate(); old.gate.invalidate(); old.current = false
+            val fresh = Document(session, client, old.view, generation = 2); replacement = fresh
+            val freshListener = BotNativeWorkspaceIngressListener(fresh.source, fresh.reply, fresh.ingress)
+            val unreadable = object : WebMessageCompat(null) {
+                override val data: String? get() = throw AssertionError("stale proxy payload was read")
+            }
+            freshListener.onPostMessage(fresh.view, unreadable, Uri(binding.origin), true, old.reply)
+            oldListener.onPostMessage(old.view, unreadable, Uri(binding.origin), true, old.reply)
+            assertEquals(0, decode.count()); assertEquals(0, time.outstanding())
+            dispatch.drain(); Handler.drain(); assertEquals(0, calls.get())
+
+            val freshRaw = buildJsonObject { put("v", 1); put("id", "fresh"); put("op", "request")
+                put("context", fresh.context); put("args", request("/api/health")) }.toString()
+            freshListener.onPostMessage(fresh.view, WebMessageCompat(freshRaw), Uri(binding.origin), true, fresh.reply)
+            fresh.deliver(); dispatch.runOne()
+            until("replacement response") { fresh.response("fresh") != null }
+            assertEquals(1, calls.get()); assertNull(old.response("old"))
+        } finally { replacement?.close(); old.close() }
     }
 
     @Test fun adapterTimeoutWireCancelTargetsOneRealCallAndLeavesOtherLive() {
