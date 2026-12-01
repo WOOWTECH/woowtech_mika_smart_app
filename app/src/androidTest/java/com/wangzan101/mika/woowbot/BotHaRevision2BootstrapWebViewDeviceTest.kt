@@ -46,7 +46,7 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
         /** Verify the original bundle, its candidate manifest, and all 284 individual bytes. */
         private fun files(): Map<String, ByteArray> {
             val archive = InstrumentationRegistry.getInstrumentation().context.assets
-                .open("ha-revision2/workspace-test-input.tar.gz").use { it.readBytes() }
+                .open("ha-revision2/workspace-test-input.tar.gz.bin").use { it.readBytes() }
             check(sha(archive) == BUNDLE_SHA) { "bundle hash mismatch" }
             val members = linkedMapOf<String, ByteArray>()
             GZIPInputStream(ByteArrayInputStream(archive)).use { input ->
