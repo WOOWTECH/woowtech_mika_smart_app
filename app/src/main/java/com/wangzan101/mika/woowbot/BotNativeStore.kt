@@ -204,7 +204,6 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         // Recheck before reporting success; subsequent reads check again as usual.
         try { read() } catch (failure: BotNativeStoreRecoveryRequired) { throw failure }
         catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
-        catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
         Unit
     }
     // Read compact data produced by the earlier isolated candidate, but never write it.
