@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import XCTest
 @testable import AssistantPersistence
 
@@ -48,8 +49,25 @@ final class NativeWorkspaceDownloadMetadataTests: XCTestCase {
             ("attachment; filename=\" leading.csv\"", "download"),
             ("attachment; filename*=UTF-8''%E4%B8%AD.csv; filename=ok.csv", "中.csv"),
             ("attachment; filename*=UTF-8''%FF; filename=ok.csv", "download"),
-            ("attachment; filename=\"bad\\q.csv\"", "download")
+            ("attachment; filename=\"bad\\q.csv\"", "badq.csv"),
+            ("attachment; filename*=\"UTF-8''good.csv\"", "download")
         ]
         for (header, expected) in cases { XCTAssertEqual(NativeWorkspaceDownloadFilename.parse(header), expected) }
+    }
+
+    func testExactHAFilenameVectors() throws {
+        struct Corpus: Decodable { let vectors: [Vector] }
+        struct Vector: Decodable { let id: String; let header: String?; let expected: String }
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/download-filename-vectors.json")
+        let bytes = try Data(contentsOf: file)
+        XCTAssertEqual(bytes.count, 14_348)
+        XCTAssertEqual(SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined(),
+                       "b656557c0328709f72c7b420606e788d76277009dfca99468011d1d799b5ebba")
+        let corpus = try JSONDecoder().decode(Corpus.self, from: bytes)
+        XCTAssertEqual(corpus.vectors.count, 53)
+        for vector in corpus.vectors {
+            XCTAssertEqual(NativeWorkspaceDownloadFilename.parse(vector.header), vector.expected, vector.id)
+        }
     }
 }
