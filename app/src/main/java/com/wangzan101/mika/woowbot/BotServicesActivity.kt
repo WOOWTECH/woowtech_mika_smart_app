@@ -66,7 +66,7 @@ class BotServicesActivity : ComponentActivity() {
         if (!BuildConfig.WOOWTECHBOT_ENABLED) return
         runCatching { BotNativeStore(this).visible().map { it.id to it.origin } }
             .onSuccess { nativeServices = it; nativeStorageError = false }
-            .onFailure { nativeStorageError = true }
+            .onFailure { nativeServices = emptyList(); nativeStorageError = true }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

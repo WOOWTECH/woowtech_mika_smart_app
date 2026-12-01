@@ -202,7 +202,9 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         }
         // Another fallback can create an unconfirmed copy without taking this lock.
         // Recheck before reporting success; subsequent reads check again as usual.
-        read()
+        try { read() } catch (failure: BotNativeStoreRecoveryRequired) { throw failure }
+        catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
+        catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
         Unit
     }
     // Read compact data produced by the earlier isolated candidate, but never write it.

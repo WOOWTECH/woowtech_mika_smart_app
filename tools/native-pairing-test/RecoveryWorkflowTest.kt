@@ -187,6 +187,26 @@ class RecoveryWorkflowTest {
         assertArrayEquals(dir.resolve(baseName).readBytes(), archive.resolve("staging").readBytes())
     }
 
+    @Test fun unreadableBaseAfterArchiveReportsUnknownAndPreservesArchivedCopy() {
+        val (dir, store) = fixture()
+        val reviewed = requireNotNull(store.inspectDuplicateStage())
+        val before = dir.resolve(baseName).readBytes()
+        val io = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
+            override fun syncDirectory(directory: File) {
+                if (directory.name.startsWith("woowbot-native-archive-")) {
+                    Files.move(dir.resolve(baseName).toPath(), dir.resolve("retained-base").toPath())
+                    dir.resolve(baseName).writeBytes("synthetic unreadable data".toByteArray())
+                }
+                BotNativeStoreSystemFileIo.syncDirectory(directory)
+            }
+        }
+        val failure = runCatching { BotNativeStore(Context(dir), io).archiveDuplicateStage(reviewed) }.exceptionOrNull()
+        assertTrue(failure is BotNativeStoreOutcomeUnknown)
+        assertArrayEquals(before, dir.resolve("retained-base").readBytes())
+        val archive = dir.listFiles()!!.single { it.name.startsWith("woowbot-native-archive-") }
+        assertArrayEquals(before, archive.resolve("staging").readBytes())
+    }
+
     @Test fun mutationCannotRaceAnArchiveTransaction() {
         val (dir, store) = fixture()
         val reviewed = requireNotNull(store.inspectDuplicateStage())

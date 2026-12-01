@@ -47,7 +47,10 @@ not printed or written to logs. Test files and subprocess temporary paths use `T
   require assistance. There is no general conflict resolution or credential recovery workflow.
   Archives are retained in no-backup app-private storage with no automatic deletion.
   The device credential callback gates the UI action but is not a Keystore cryptographic
-  authorization token, and neither that UI nor the Android filesystem has been device-tested.
+  authorization token. Activity destruction cancels a pending prompt; an authentication
+  callback is not explicitly gated on the host being resumed, so background/lifecycle behavior
+  still requires platform validation. A post-archive read failure is reported as an unknown
+  outcome; the encrypted base and archived copy are not automatically replaced or deleted.
   Staging uses exclusive creation and syncs the directory before writing, so an interruption
   after that sync can leave even an empty marker. This is not a guarantee against hardware or
   filesystem loss, or a crash before that sync. If staging failed after redemption, the stage
@@ -94,5 +97,10 @@ not printed or written to logs. Test files and subprocess temporary paths use `T
   framework stubs; it does not establish platform authentication behavior on an Android device.
   `NATIVE_RECOVERY_CRYPTO=1` exercises matching and tampered ciphertext using the actual store
   with the synthetic JVM AES-GCM stand-in.
+* `BotNativeRecoveryDeviceTest` is restricted to a disposable emulator with an initially
+  empty native store and no screen lock. It creates only a synthetic connection and PIN,
+  exercises review, activity recreation, rejected authentication, and a credential-confirmed
+  archive with Android Keystore. The dedicated candidate workflow runs it without uploading
+  emulator logs or screenshots. This is not a real-device, power-cut, or downgrade test.
 
 Set the approved `JAVA_HOME` and an owned external-volume `TMPDIR` before running the tools.

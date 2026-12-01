@@ -240,17 +240,24 @@ class BotNativeActivity : ComponentActivity() {
                             recoveryFeedback = R.string.bot_native_recovery_auth_failed
                         } else scope.launch {
                             val outcome = withContext(Dispatchers.IO) {
-                                runCatching { store.archiveDuplicateStage(reviewed); store.all() }
+                                runCatching {
+                                    store.archiveDuplicateStage(reviewed)
+                                    try { store.all() } catch (failure: BotNativeStoreRecoveryRequired) { throw failure }
+                                    catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
+                                }
                             }
                             busy = false
+                            // The archive may have moved even when a later sync/read failed.
+                            BotPushBootstrap.nativeChanged(this@BotNativeActivity)
                             outcome.onSuccess {
                                 initial = Result.success(it)
                                 storageNotice = null
                                 error = null
                                 recoveryFeedback = R.string.bot_native_recovery_done
                             }.onFailure {
-                                storageNotice = R.string.bot_native_store_recovery
-                                recoveryFeedback = R.string.bot_native_recovery_unavailable
+                                storageNotice = nativeStoreErrorText(it, R.string.bot_native_store_recovery)
+                                recoveryFeedback = if (storageNotice == R.string.bot_native_store_unknown) null
+                                    else R.string.bot_native_recovery_unavailable
                             }
                         }
                     }
