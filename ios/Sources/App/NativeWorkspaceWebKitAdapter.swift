@@ -42,6 +42,9 @@ final class NativeWorkspaceWebKitAdapter {
                             reply(.failure(.unsupportedOperation)); return nil
                         }) throws -> PreparedDocument? {
         guard verifiedServerProfile != nil else { return nil }
+        // This inactive candidate has no audio lease or capture permission owner.
+        // Even a permissive supplied configuration must not enable autoplay.
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
         let webView = WKWebView(frame: .zero, configuration: configuration)
         guard let adapter = try NativeWorkspaceWebKitAdapter(webView: webView, preload: true,
             verifiedServerProfile: verifiedServerProfile, selectedService: selectedService, receiver: receiver) else { return nil }

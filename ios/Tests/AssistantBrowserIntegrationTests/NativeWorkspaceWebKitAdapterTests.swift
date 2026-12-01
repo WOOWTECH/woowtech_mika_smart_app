@@ -13,6 +13,14 @@ import XCTest
     private typealias Adapter = NativeWorkspaceWebKitAdapter
     private enum FixtureError: Error { case deadline, missingNavigation, nativeState(String) }
 
+    func testPreparedCandidateRequiresUserActionForAllMedia() throws {
+        let host = try Host(preload: true); defer { host.close() }
+        XCTAssertEqual(host.webView.configuration.mediaTypesRequiringUserActionForPlayback, .all)
+        XCTAssertNil(host.webView.url)
+        XCTAssertEqual(host.gate.helloCalls, 0)
+        XCTAssertEqual(host.gate.operationCalls, 0)
+    }
+
     func testDocumentStartHelloWaitsForExactCommitWhileStillLoading() async throws {
         let host = try Host(preload: true); defer { host.close() }
         do {
@@ -659,6 +667,8 @@ import XCTest
             self.selection = selection; self.gate = gate; preloadMode = preload
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
+            // A permissive caller cannot make the prepared candidate autoplay.
+            configuration.mediaTypesRequiringUserActionForPlayback = []
             if let controller { configuration.userContentController = controller }
             if preload {
                 let candidate = try Adapter.prepare(configuration: configuration,

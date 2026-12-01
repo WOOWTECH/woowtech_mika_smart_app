@@ -225,6 +225,88 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
         XCTAssertEqual(try store.readState().floors[b.scopeKey], 6)
         XCTAssertEqual(try store.readState().clockHighWater, 103)
     }
+    func testInvalidationDuringSecondPersistenceRejectsReceiptAndRetainsFloorAndTime() throws {
+        let b = try binding(); let owner = TestProfileBindingOwner(b)
+        let store = TestProfileTypedStore(state: NativeWorkspaceProfileCommitState())
+        let clock = TestProfileClock([100, 101, 102])
+        store.onCommit = {
+            if store.commits == 2 {
+                XCTAssertEqual(clock.readCount, 3)
+                owner.set(nil)
+            }
+        }
+        defer { store.onCommit = nil }
+        var receipt: NativeWorkspaceProfileCommittedReceipt?
+        assertFailure(.bindingChanged) {
+            receipt = try gate(store, owner, clock).verifyAndCommit(input: input(b))
+        }
+        XCTAssertNil(receipt); XCTAssertEqual(store.commits, 2)
+        XCTAssertEqual(clock.readCount, 3)
+        XCTAssertEqual(store.state.floors, [b.scopeKey: 5])
+        XCTAssertEqual(store.state.clockHighWater, 102)
+    }
+    func testNewerClockHighWaterBeforeFinalCheckpointRejectsReceiptAndPreservesTime() throws {
+        let b = try binding(); let owner = TestProfileBindingOwner(b)
+        let store = TestProfileFileStore(root: root), concurrent = TestProfileFileStore(root: root)
+        let clock = TestProfileClock([100, 101, 103])
+        var advanced = false
+        clock.onRead = { if $0 == 3 {
+            do {
+                try concurrent.transaction { state in
+                    XCTAssertEqual(state.floors[b.scopeKey], 5)
+                    XCTAssertEqual(state.clockHighWater, 101)
+                    state.clockHighWater = 104
+                }
+                advanced = true
+            } catch { XCTFail("Synthetic concurrent time checkpoint failed") }
+        } }
+        var receipt: NativeWorkspaceProfileCommittedReceipt?
+        assertFailure(.clockRollback) {
+            receipt = try gate(store, owner, clock).verifyAndCommit(input: input(b))
+        }
+        XCTAssertTrue(advanced); XCTAssertNil(receipt)
+        XCTAssertEqual(clock.readCount, 3)
+        let saved = try TestProfileFileStore(root: root).readState()
+        XCTAssertEqual(saved.floors, [b.scopeKey: 5])
+        XCTAssertEqual(saved.clockHighWater, 104)
+    }
+    func testFullFloorTableRejectsNewScopeButPreservesTimeAndExistingScope() throws {
+        let existing = try binding(environment: "capacity-existing")
+        let new = try binding(environment: "capacity-new")
+        var seeded = NativeWorkspaceProfileCommitState()
+        seeded.clockHighWater = 99
+        seeded.floors[existing.scopeKey] = 4
+        for index in 0..<4095 {
+            let occupied = try binding(environment: "capacity-\(index)")
+            seeded.floors[occupied.scopeKey] = 1
+        }
+        XCTAssertEqual(seeded.floors.count, 4096)
+        XCTAssertTrue(seeded.isValid()); XCTAssertNil(seeded.floors[new.scopeKey])
+        let store = TestProfileFileStore(root: root)
+        try store.transaction { $0 = seeded }
+        let owner = TestProfileBindingOwner(new), clock = TestProfileClock([100, 101])
+        var receipt: NativeWorkspaceProfileCommittedReceipt?
+        assertFailure(.storageUnavailable) {
+            receipt = try gate(store, owner, clock).verifyAndCommit(input: input(new))
+        }
+        XCTAssertNil(receipt); XCTAssertEqual(clock.readCount, 2)
+        let reopened = TestProfileFileStore(root: root)
+        let refused = try reopened.readState()
+        XCTAssertEqual(refused.floors, seeded.floors)
+        XCTAssertNil(refused.floors[new.scopeKey])
+        XCTAssertEqual(refused.clockHighWater, 101)
+
+        owner.set(existing)
+        let accepted = try gate(reopened, owner, TestProfileClock([102, 103, 104]))
+            .verifyAndCommit(input: input(existing, counter: 5))
+        XCTAssertEqual(accepted.releaseCounter, 5)
+        var expectedFloors = seeded.floors
+        expectedFloors[existing.scopeKey] = 5
+        let saved = try TestProfileFileStore(root: root).readState()
+        XCTAssertEqual(saved.floors, expectedFloors)
+        XCTAssertEqual(saved.floors.count, 4096); XCTAssertNil(saved.floors[new.scopeKey])
+        XCTAssertEqual(saved.clockHighWater, 104)
+    }
     func testClockFallsDuringVerificationPersistsFirstObservationOnly() throws {
         let b = try binding(); let owner = TestProfileBindingOwner(b); let store = TestProfileFileStore(root: root)
         assertFailure(.clockRollback) { _ = try gate(store, owner, TestProfileClock([100, 99])).verifyAndCommit(input: input(b)) }
