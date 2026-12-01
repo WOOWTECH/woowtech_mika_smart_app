@@ -139,8 +139,11 @@ def validate(fixture_bytes, instrumentation, logcat, api, run_id):
             continue
         if values.get('event') == 'provider':
             expected = {'run': run_id, 'test': test_id, 'event': 'provider', 'api': str(api),
-                        'usable': 'true', 'candidateValid': 'true', 'candidateTampered': 'false', 'spkiPass': 'true'}
-            if values != expected or test_id in providers or test_id in records:
+                        'backend': 'tink-android-1.24.0-no-prefix', 'usable': 'true',
+                        'candidateValid': 'true', 'candidateTampered': 'false', 'candidateBadSignature': 'false',
+                        'candidateBadSpki': 'false', 'candidateWrongKey': 'false', 'candidateShortSignature': 'false'}
+            platform_spki = values.pop('platformSpki', None)
+            if values != expected or platform_spki not in ('true', 'false') or test_id in providers or test_id in records:
                 errors.append(f'invalid, duplicated or late provider result for {test_id}')
             providers.add(test_id)
         elif values.get('event') == 'vector':

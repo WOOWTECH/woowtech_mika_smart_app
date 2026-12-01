@@ -4,11 +4,8 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
-import java.security.KeyFactory
-import java.security.Security
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
+import com.google.crypto.tink.subtle.Ed25519Verify
 
 /** Offline candidate only. No endpoint, trust roots, counter store, or product handler is installed. */
 internal object BotSignedProfileVerifier {
@@ -106,17 +103,9 @@ internal object BotSignedProfileVerifier {
     internal fun verifyEd25519(spki: ByteArray, payload: ByteArray, signature: ByteArray): Boolean = runCatching {
         val prefix = byteArrayOf(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00)
         require(spki.size == 44 && spki.copyOfRange(0, 12).contentEquals(prefix) && signature.size == 64)
-        // A provider must support both SPKI import and verification. Android's
-        // default factory can be Keystore-only; do not infer support from API level.
-        Security.getProviders().any { provider ->
-            runCatching {
-                val key = KeyFactory.getInstance("Ed25519", provider).generatePublic(X509EncodedKeySpec(spki))
-                val verifier = Signature.getInstance("Ed25519", provider)
-                verifier.initVerify(key)
-                verifier.update(payload)
-                verifier.verify(signature)
-            }.getOrDefault(false)
-        }
+        // Tink's raw-key constructor uses its pure-Java NO_PREFIX path.
+        Ed25519Verify(spki.copyOfRange(12, 44)).verify(signature, payload)
+        true
     }.getOrDefault(false)
     private fun sha(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it.toInt() and 0xff) }

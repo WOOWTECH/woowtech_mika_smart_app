@@ -1,5 +1,8 @@
 # Android Ed25519 investigation: 2026-12-01
 
+Historical investigation. The later test-only implementation and its review
+limits are described in [TINK-TEST-CANDIDATE.md](TINK-TEST-CANDIDATE.md).
+
 ## Observed GitHub emulator failure
 
 Direct run [46601321349](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/46601321349),
