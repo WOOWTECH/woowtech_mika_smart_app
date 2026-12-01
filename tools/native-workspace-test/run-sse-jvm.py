@@ -31,13 +31,13 @@ files = [main / (name + '.kt') for name in [
     'BotNativeWorkspaceDeferredSseOpenCandidate', 'BotNativeWorkspaceSseDispatcherCandidate', 'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceStartupCandidate', 'BotNativeWorkspaceHttp',
 ]]
 files += sorted((harness / 'stubs').glob('*.kt'))
-files += [harness / 'SseWireCandidateTest.kt', harness / 'DeferredSseOpenCandidateTest.kt', harness / 'IntegratedIngressJsonHarnessTest.kt',
+files += [harness / 'SseWireCandidateTest.kt', harness / 'DeferredSseOpenCandidateTest.kt', harness / 'IntegratedIngressJsonHarnessTest.kt', harness / 'HaSseRendererInteropTest.kt',
           test / 'BotNativeWorkspaceEventsTest.kt', test / 'BotNativeWorkspaceGateTest.kt']
 files += [harness / (name + '.kt') for name in ['CallbackHarnessTest', 'JsonDispatcherHarnessTest',
           'LegacyIngressRaceHarnessTest', 'LifecycleCandidateHarnessTest', 'IngressCandidateHarnessTest']]
 out = tempfile.mkdtemp(prefix='workspace-sse-jvm-')
 print(f'Retained synthetic compiler output: {out}', flush=True)
-options = [f'-Djava.io.tmpdir={out}', '-XX:+PerfDisableSharedMem', '-Xmx512m']
+options = [f'-Dworkspace.fixture.root={root}', f'-Djava.io.tmpdir={out}', '-XX:+PerfDisableSharedMem', '-Xmx512m']
 subprocess.run([java, *options, '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                 '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', os.pathsep.join(libs),
                 '-d', out, *map(str, files)], check=True)
@@ -47,6 +47,7 @@ subprocess.run([java, *options, '-cp', os.pathsep.join([out, str(root / 'app/src
                 'com.wangzan101.mika.woowbot.BotNativeWorkspaceGateTest',
                 'com.wangzan101.mika.woowbot.DeferredSseOpenCandidateTest',
                 'com.wangzan101.mika.woowbot.IntegratedIngressJsonHarnessTest',
+                'com.wangzan101.mika.woowbot.HaSseRendererInteropTest',
                 'com.wangzan101.mika.woowbot.CallbackHarnessTest',
                 'com.wangzan101.mika.woowbot.JsonDispatcherHarnessTest',
                 'com.wangzan101.mika.woowbot.LegacyIngressRaceHarnessTest',

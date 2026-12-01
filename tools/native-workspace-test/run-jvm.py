@@ -30,13 +30,14 @@ files = [main / (name + '.kt') for name in ['BotOrigin', 'BotNativeWorkspaceGate
 files += [test / (name + '.kt') for name in ['BotNativeWorkspaceGateTest', 'BotNativeWorkspaceCancelTest',
           'BotNativeWorkspaceDownloadsTest', 'BotNativeWorkspaceUploadsTest', 'BotNativeWorkspaceHttpTest',
           'BotNativeWorkspaceRoutesTest', 'BotNativeWorkspaceStartupCandidateTest', 'BotNativeWorkspaceEventsTest']]
-files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'DeferredSseOpenCandidateTest.kt', harness / 'SseWireCandidateTest.kt', harness / 'IntegratedIngressJsonHarnessTest.kt', harness / 'LegacyIngressRaceHarnessTest.kt', harness / 'LifecycleCandidateHarnessTest.kt', harness / 'IngressCandidateHarnessTest.kt', harness / 'CallbackHarnessTest.kt', harness / 'JsonDispatcherHarnessTest.kt', harness / 'JsonDispatcherTlsTest.kt']
+files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'HaSseRendererInteropTest.kt', harness / 'DeferredSseOpenCandidateTest.kt', harness / 'SseWireCandidateTest.kt', harness / 'IntegratedIngressJsonHarnessTest.kt', harness / 'LegacyIngressRaceHarnessTest.kt', harness / 'LifecycleCandidateHarnessTest.kt', harness / 'IngressCandidateHarnessTest.kt', harness / 'CallbackHarnessTest.kt', harness / 'JsonDispatcherHarnessTest.kt', harness / 'JsonDispatcherTlsTest.kt']
 with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
     java_tmp = f'-Djava.io.tmpdir={out}'
+    fixture_root = f'-Dworkspace.fixture.root={root}'
     subprocess.run([java, java_tmp, '-Xmx512m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                     '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', os.pathsep.join(libs),
                     '-d', out, *map(str, files)], check=True)
-    subprocess.run([java, java_tmp, '-cp', os.pathsep.join([out, str(root / 'app/src/test/resources')] + libs), 'org.junit.runner.JUnitCore',
+    subprocess.run([java, java_tmp, fixture_root, '-cp', os.pathsep.join([out, str(root / 'app/src/test/resources')] + libs), 'org.junit.runner.JUnitCore',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceGateTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceRoutesTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceStartupCandidateTest',
@@ -47,6 +48,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceEventsTest',
                     'com.wangzan101.mika.woowbot.SseWireCandidateTest',
                     'com.wangzan101.mika.woowbot.DeferredSseOpenCandidateTest',
+                    'com.wangzan101.mika.woowbot.HaSseRendererInteropTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceJsonTlsTest',
                     'com.wangzan101.mika.woowbot.IntegratedIngressJsonHarnessTest',
                     'com.wangzan101.mika.woowbot.LegacyIngressRaceHarnessTest',
