@@ -13,6 +13,12 @@ source="$root/app/src/main/java/com/wangzan101/mika/woowbot"
 "$JAVA_BIN" -cp "$KOTLIN_LIB/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 \
   -classpath "$stdlib:$annotations" -d "$out" \
   "$source/BotOrigin.kt" "$source/BotProfileJson.kt" "$source/BotSignedProfileVerifier.kt" "$source/BotProfileCommit.kt" \
-  "$root/tools/signed-profile-wire-v3/VectorRunner.kt"
+  "$root/tools/signed-profile-wire-v3/VectorRunner.kt" "$root/tools/signed-profile-wire-v3/BoundaryRunner.kt" "$root/tools/signed-profile-wire-v3/OversizeRunner.kt"
 "$JAVA_BIN" -cp "$out:$stdlib" com.wangzan101.mika.woowbot.VectorRunnerKt \
+  "$root/app/src/test/resources/woowbot/signed-profile-v3/profile-wire-v3-vectors.json"
+
+"$JAVA_BIN" -cp "$out:$stdlib" com.wangzan101.mika.woowbot.BoundaryRunnerKt \
+  "$root/app/src/test/resources/woowbot/signed-profile-v3/profile-wire-v3-vectors.json"
+
+"$JAVA_BIN" -Xmx96m -XX:+ExitOnOutOfMemoryError -cp "$out:$stdlib" com.wangzan101.mika.woowbot.OversizeRunnerKt \
   "$root/app/src/test/resources/woowbot/signed-profile-v3/profile-wire-v3-vectors.json"

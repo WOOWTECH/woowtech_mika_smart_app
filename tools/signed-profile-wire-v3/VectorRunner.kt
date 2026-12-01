@@ -44,28 +44,6 @@ fun main(args: Array<String>) {
             check(BotSignedProfileVerifier.verify(document, input.copy(trustedKeys = emptyMap())) == null)
             check(BotSignedProfileVerifier.verify(document, input.copy(trustedClock = false)) == null)
             check(BotSignedProfileVerifier.verify(document, input.copy(bootstrap = byteArrayOf(0))) == null)
-            val store = object : BotProfileCounterStore {
-                var floor = BotProfileCounterStore.Floor(0, 0)
-                var currentGeneration = 2L
-                var race = false
-                override fun read(connectionId: String, environmentId: String) = floor
-                override fun commitIfCurrent(connectionId: String, environmentId: String, generation: Long,
-                    releaseCounter: Long, timeMillis: Long): Boolean {
-                    if (race) floor = BotProfileCounterStore.Floor(releaseCounter + 1, timeMillis)
-                    if (generation != currentGeneration || releaseCounter < floor.releaseCounter || timeMillis < floor.timeMillis) return false
-                    floor = BotProfileCounterStore.Floor(releaseCounter, timeMillis)
-                    return true
-                }
-            }
-            check(BotProfileCommit.verifyAndCommit("test", 1, document, input, store) == null)
-            store.race = true
-            check(BotProfileCommit.verifyAndCommit("test", 2, document, input, store) == null)
-            store.race = false
-            check(BotProfileCommit.verifyAndCommit("test", 2, document, input, store) == null)
-            store.floor = BotProfileCounterStore.Floor(0, input.now + 1)
-            check(BotProfileCommit.verifyAndCommit("test", 2, document, input, store) == null)
-            store.floor = BotProfileCounterStore.Floor(0, 0)
-            check(BotProfileCommit.verifyAndCommit("test", 2, document, input, store) != null)
         }
     }
     println("TOTAL ${cases.size} mismatches=$mismatches")

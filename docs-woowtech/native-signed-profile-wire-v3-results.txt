@@ -75,3 +75,5 @@
 75 | exact expiry refuses | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
 76 | environment has no signature binding: native session supplies a different matching environment | expected=verified-no-capabilities | actual=verified-no-capabilities | PASS
 TOTAL 76 mismatches=0
+PASS source-v1 signing/mode separation; source snapshots; oversized inputs; locked commit/use expiry, identity, counter, clock and persistence interleavings
+PASS 64 MiB bootstrap rejected without copy under 96 MiB heap

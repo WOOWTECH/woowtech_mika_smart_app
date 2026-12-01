@@ -17,10 +17,14 @@ internal object BotSignedProfileVerifier {
     data class Inputs(val origin: String, val session: NativeSession, val trustedKeys: Map<String, ByteArray>,
         val minimumReleaseCounter: Long, val now: Long, val trustedClock: Boolean,
         val mode: String, val assets: Map<String, ByteArray>, val bootstrap: ByteArray?)
-    data class Proof(val releaseCounter: Long, val verifiedBootstrapSource: String?) {
+    class Proof internal constructor(val releaseCounter: Long, val expiresAtMs: Long,
+        val verifiedBootstrapSource: String?, private val sourceSnapshots: Map<String, ByteArray>) {
         val fullWorkspace: Boolean = false
         val operations: List<String> = emptyList()
         val runtimeAttestation: Boolean = false
+
+        /** Return a defensive copy of the exact source bytes whose digest was verified. */
+        fun sourceAsset(name: String): ByteArray? = sourceSnapshots[name]?.copyOf()
     }
     private val sourceNames = listOf("bootstrap.mjs", "file-fetch.mjs", "renderer-client.mjs")
     private val digestPattern = Regex("[a-f0-9]{64}")
@@ -57,12 +61,17 @@ internal object BotSignedProfileVerifier {
         require(manifest["fullWorkspace"] == false && manifest["operations"] == emptyList<Any>())
         val counter = manifest["releaseCounter"] as Long
         require(counter >= inputs.minimumReleaseCounter)
-        require((manifest["expiresAtMs"] as Long) > inputs.now)
+        val expiresAtMs = manifest["expiresAtMs"] as Long
+        require(expiresAtMs > inputs.now)
         require(digestPattern.matches(manifest["serverBundleSHA256"] as String))
         val assets = obj(manifest["assets"], *sourceNames.toTypedArray())
+        val sourceSnapshots = mutableMapOf<String, ByteArray>()
         for (name in sourceNames) {
             val expected = assets[name] as String; require(digestPattern.matches(expected))
-            val bytes = requireNotNull(inputs.assets[name]); require(bytes.size <= 2097152 && sha(bytes) == expected)
+            val bytes = requireNotNull(inputs.assets[name]); require(bytes.size <= 2097152)
+            val snapshot = bytes.copyOf()
+            require(sha(snapshot) == expected)
+            sourceSnapshots[name] = snapshot
         }
         val source = if (version == 2L) {
             val b = obj(manifest["bootstrap"], "format", "name", "bytes", "sha256", "globalName", "sourceAssets")
@@ -70,12 +79,14 @@ internal object BotSignedProfileVerifier {
             require(b["sourceAssets"] == sourceNames)
             val length = b["bytes"] as Long; require(length in 1..65536)
             val hash = b["sha256"] as String; require(digestPattern.matches(hash))
-            val snapshot = requireNotNull(inputs.bootstrap).copyOf()
-            require(snapshot.size.toLong() == length && sha(snapshot) == hash)
+            val bytes = requireNotNull(inputs.bootstrap)
+            require(bytes.size <= 65536 && bytes.size.toLong() == length)
+            val snapshot = bytes.copyOf()
+            require(sha(snapshot) == hash)
             StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(snapshot)).toString()
         } else null
-        Proof(counter, source)
+        Proof(counter, expiresAtMs, source, sourceSnapshots)
     }.getOrNull()
 
     @Suppress("UNCHECKED_CAST")
