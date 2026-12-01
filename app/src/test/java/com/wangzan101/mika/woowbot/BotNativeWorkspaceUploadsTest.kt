@@ -127,4 +127,20 @@ class BotNativeWorkspaceUploadsTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun idleUploadExpiresAndReleasesItsStagingAndSlot() {
+        val dir = Files.createTempDirectory("upload-unit").toFile()
+        try {
+            val client = OkHttpClient.Builder().addInterceptor { error("network must not be reached") }.build()
+            BotNativeWorkspaceUploads("https://bot.example", "synthetic-token", dir, client, idleTimeoutMs = 60).use { uploads ->
+                val handle = uploads.open(policy, target, "text/csv", 1)
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+                while (dir.listFiles()!!.isNotEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+                assertEquals(0, dir.listFiles()!!.size)
+                assertEquals("INVALID_REQUEST", failure { uploads.write(handle, 0, byteArrayOf(1)) })
+                val replacement = uploads.open(policy, target, "text/csv", 1)
+                assertTrue(uploads.cancel(replacement))
+            }
+        } finally { dir.deleteRecursively() }
+    }
 }

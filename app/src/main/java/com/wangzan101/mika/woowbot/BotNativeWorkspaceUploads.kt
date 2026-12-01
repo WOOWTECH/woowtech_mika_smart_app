@@ -6,6 +6,8 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import okhttp3.Authenticator
 import okhttp3.CookieJar
@@ -20,6 +22,7 @@ internal class BotNativeWorkspaceUploads(
     private val token: String,
     private val privateDirectory: File,
     client: OkHttpClient = OkHttpClient(),
+    private val idleTimeoutMs: Long = 60000,
 ) : Closeable {
     private val origin = BotOrigin.parse(origin).also { require(it.value.startsWith("https://")) }.value
     private val client = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).cache(null)
@@ -30,6 +33,8 @@ internal class BotNativeWorkspaceUploads(
         var bytes = 0L
         var sequence = 0
         var pending: BotNativeWorkspaceHttp.Pending? = null
+        var timer: ScheduledFuture<*>? = null
+        var timerGeneration = 0L
     }
     private val entries = mutableMapOf<String, Entry>()
     private var closed = false
@@ -37,6 +42,7 @@ internal class BotNativeWorkspaceUploads(
     init {
         require(token.isNotBlank() && token.none { it.isISOControl() })
         require(privateDirectory.isDirectory)
+        require(idleTimeoutMs in 1..60000)
     }
 
     data class Ack(val nextSequence: Int, val acceptedBytes: Long)
@@ -51,7 +57,9 @@ internal class BotNativeWorkspaceUploads(
             catch (_: IOException) { throw failure("NETWORK_FAILURE") }
         val output = try { FileOutputStream(file) } catch (_: IOException) { file.delete(); throw failure("NETWORK_FAILURE") }
         val handle = UUID.randomUUID().toString()
-        entries[handle] = Entry(target, contentType, byteCount, file, output)
+        val entry = Entry(target, contentType, byteCount, file, output)
+        entries[handle] = entry
+        scheduleIdle(handle, entry)
         return handle
     }
 
@@ -63,6 +71,7 @@ internal class BotNativeWorkspaceUploads(
         try { entry.output.write(chunk) } catch (_: IOException) { discard(handle, entry); throw failure("NETWORK_FAILURE") }
         entry.bytes += chunk.size
         entry.sequence++
+        scheduleIdle(handle, entry)
         return Ack(entry.sequence, entry.bytes)
     }
 
@@ -73,6 +82,8 @@ internal class BotNativeWorkspaceUploads(
             if (closed) throw failure("SESSION_ENDED")
             entry = entries[handle] ?: throw failure("INVALID_REQUEST")
             if (entry.pending != null || entry.bytes != entry.expected) throw failure("INVALID_REQUEST")
+            entry.timerGeneration++
+            entry.timer?.cancel(false)
             try { entry.output.close() } catch (_: IOException) { discard(handle, entry); throw failure("NETWORK_FAILURE") }
             val mediaType = entry.contentType.substringBefore(';').trimEnd(' ', '\t').lowercase(Locale.ROOT) +
                 if (';' in entry.contentType) "; charset=utf-8" else ""
@@ -101,8 +112,19 @@ internal class BotNativeWorkspaceUploads(
 
     private fun discard(handle: String, entry: Entry) {
         entries.remove(handle)
+        entry.timerGeneration++
+        entry.timer?.cancel(false)
         runCatching { entry.output.close() }
         entry.file.delete()
+    }
+
+    /** Called under this instance's monitor; a generation prevents an old timer from deleting a renewed transfer. */
+    private fun scheduleIdle(handle: String, entry: Entry) {
+        entry.timer?.cancel(false)
+        val generation = ++entry.timerGeneration
+        entry.timer = IDLE_TIMER.schedule({ synchronized(this) {
+            if (entries[handle] === entry && entry.pending == null && entry.timerGeneration == generation) discard(handle, entry)
+        } }, idleTimeoutMs, TimeUnit.MILLISECONDS)
     }
 
     private fun failure(code: String) = BotNativeWorkspaceHttp.Failure(code)
@@ -111,5 +133,8 @@ internal class BotNativeWorkspaceUploads(
         private const val FILE_LIMIT = 64L * 1024 * 1024
         private const val CHUNK_LIMIT = 64 * 1024
         private const val TRANSFER_LIMIT = 2
+        private val IDLE_TIMER = ScheduledThreadPoolExecutor(1) { runnable ->
+            Thread(runnable, "workspace-upload-idle").apply { isDaemon = true }
+        }.apply { removeOnCancelPolicy = true }
     }
 }
