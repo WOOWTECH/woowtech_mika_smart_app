@@ -25,6 +25,8 @@ class BotNativeRecoveryDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     @Test fun screenLockCancellationRecreationAndAuthenticatedArchive() {
+        var phase = "preflight"
+        try {
         check(Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish"))
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -39,9 +41,11 @@ class BotNativeRecoveryDeviceTest {
         fun shell(command: String): String = instrumentation.uiAutomation.executeShellCommand(command).use {
             it.fileDescriptor.let { fd -> java.io.FileInputStream(fd).bufferedReader().readText() }
         }
+        phase = "set-screen-lock"
         shell("locksettings set-pin 864200")
         check(context.getSystemService(KeyguardManager::class.java).isDeviceSecure)
 
+        phase = "prepare-duplicate"
         val store = BotNativeStore(context)
         store.add("https://recovery.example", BotPairingSession("synthetic-only-recovery-token", "{}"))
         val original = base.readBytes()
@@ -60,25 +64,52 @@ class BotNativeRecoveryDeviceTest {
             if (node.isEditable) return true
             return (0 until node.childCount).any { editable(node.getChild(it)) }
         }
+        fun credentialInputVisible(): Boolean {
+            val root = instrumentation.uiAutomation.rootInActiveWindow ?: return false
+            // The activity also contains editable pairing fields; they are not the PIN prompt.
+            val packageName = root.packageName?.toString()
+            return packageName in setOf("com.android.systemui", "com.android.settings") && editable(root)
+        }
         fun authenticate() {
             compose.onNodeWithText(label(R.string.bot_native_recovery_archive)).performClick()
-            compose.waitUntil(20_000) { editable(instrumentation.uiAutomation.rootInActiveWindow) }
+            compose.waitUntil(20_000) { credentialInputVisible() }
         }
 
         ActivityScenario.launch(BotNativeActivity::class.java).use { scenario ->
+            phase = "first-review"
             review()
+            phase = "recreate"
             scenario.recreate()
             assertTrue(stage.exists())
+            phase = "review-after-recreate"
             review()
+            phase = "cancel-authentication"
             authenticate()
             shell("input keyevent KEYCODE_BACK")
-            waitText(label(R.string.bot_native_recovery_auth_failed))
+            try {
+                // Back can first dismiss the PIN keyboard. Never send another Back to the app.
+                val dismissed = runCatching { compose.waitUntil(4_000) {
+                    compose.onAllNodesWithText(label(R.string.bot_native_recovery_auth_failed)).fetchSemanticsNodes().isNotEmpty()
+                } }.isSuccess
+                if (!dismissed) {
+                    check(credentialInputVisible())
+                    shell("input keyevent KEYCODE_BACK")
+                    waitText(label(R.string.bot_native_recovery_auth_failed))
+                }
+            } catch (failure: Throwable) {
+                val diagnostic = "synthetic-cancel-diagnostic stageExists=${stage.exists()} " +
+                    "credentialInputVisible=${credentialInputVisible()} activityState=${scenario.state.name}"
+                throw AssertionError(diagnostic, failure)
+            }
             assertTrue(stage.exists())
             assertArrayEquals(original, base.readBytes())
+            phase = "review-after-cancel"
             review()
+            phase = "confirm-authentication"
             authenticate()
             shell("input text 864200")
             shell("input keyevent KEYCODE_ENTER")
+            phase = "wait-for-archive"
             try {
                 waitText(label(R.string.bot_native_recovery_done))
             } catch (failure: Throwable) {
@@ -86,19 +117,26 @@ class BotNativeRecoveryDeviceTest {
                 fun visible(id: Int) = runCatching {
                     compose.onAllNodesWithText(label(id)).fetchSemanticsNodes().isNotEmpty()
                 }.getOrDefault(false)
-                val editableActive = runCatching { editable(instrumentation.uiAutomation.rootInActiveWindow) }.getOrDefault(false)
+                val editableActive = runCatching { credentialInputVisible() }.getOrDefault(false)
                 val diagnostic = "synthetic-recovery-diagnostic stageExists=${stage.exists()} " +
                     "credentialInputVisible=$editableActive authFailed=${visible(R.string.bot_native_recovery_auth_failed)} " +
                     "unavailable=${visible(R.string.bot_native_recovery_unavailable)} " +
-                    "reviewVisible=${visible(R.string.bot_native_recovery_review)}"
+                    "reviewVisible=${visible(R.string.bot_native_recovery_review)} " +
+                    "unknown=${visible(R.string.bot_native_store_unknown)} " +
+                    "archiveExists=${directory.listFiles()?.any { it.name.startsWith("woowbot-native-archive-") } == true} " +
+                    "activityState=${scenario.state.name}"
                 throw AssertionError(diagnostic, failure)
             }
+            phase = "verify-archive"
             assertFalse(stage.exists())
             assertArrayEquals(original, base.readBytes())
             val archived = directory.listFiles()!!.single { it.name.startsWith("woowbot-native-archive-") }
             assertArrayEquals(original, File(archived, "staging").readBytes())
             assertEquals(1, store.all().size)
             assertFalse(original.toString(Charsets.ISO_8859_1).contains("synthetic-only-recovery-token"))
+        }
+        } catch (failure: Throwable) {
+            throw AssertionError("synthetic-recovery-phase=$phase", failure)
         }
     }
 }

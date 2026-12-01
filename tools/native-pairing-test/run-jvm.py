@@ -30,7 +30,7 @@ files = [main / (n + '.kt') for n in ['BotOrigin', 'BotNativePairing', 'PairingE
 files += [play / 'BotNativeStore.kt', harness / 'PlayExistingBehaviorTest.kt']
 files += [p for p in sorted((harness / 'stubs').glob('*.kt')) if p.name != 'push.kt'] + sorted((harness / 'stubs-auth').glob('*.kt'))
 if not os.environ.get('NATIVE_PLAY_BASELINE'):
-    files += [play / 'BotNativeRecoveryAuthenticator.kt', play / 'BotNativeStoreFailure.kt', harness / 'PairingSafetyRegressionTest.kt', harness / 'ReviewStorageTest.kt', harness / 'ReviewProcessTest.kt', harness / 'CrashStoreTest.kt', harness / 'RecoveryWorkflowTest.kt', harness / 'RecoveryAuthenticationTest.kt']
+    files += [play / 'BotNativeRecoveryAuthenticator.kt', play / 'BotNativeStoreFailure.kt', harness / 'PairingSafetyRegressionTest.kt', harness / 'ReviewStorageTest.kt', harness / 'ReviewProcessTest.kt', harness / 'CrashStoreTest.kt', harness / 'RecoveryWorkflowTest.kt', harness / 'RecoveryAuthenticationTest.kt', harness / 'RecoveryBlockersTest.kt']
 if os.environ.get('NATIVE_RECOVERY_CRYPTO'):
     files[files.index(harness / 'stubs/cipher.kt')] = harness / 'stubs-crypto/cipher.kt'
     files += [harness / 'RecoveryCipherIntegrityTest.kt']
@@ -38,10 +38,12 @@ if os.environ.get('NATIVE_PLAY_BASELINE'):
     junit_classes = ['com.wangzan101.mika.woowbot.PlayExistingBehaviorTest']
 elif os.environ.get('NATIVE_RECOVERY_CRYPTO'):
     junit_classes = ['com.wangzan101.mika.woowbot.RecoveryCipherIntegrityTest']
+elif os.environ.get('NATIVE_BLOCKERS_ONLY'):
+    junit_classes = ['com.wangzan101.mika.woowbot.RecoveryBlockersTest']
 else:
     junit_classes = ['com.wangzan101.mika.woowbot.' + name for name in [
         'PlayExistingBehaviorTest', 'PairingSafetyRegressionTest', 'ReviewStorageTest',
-        'ReviewProcessTest', 'CrashStoreTest', 'RecoveryWorkflowTest', 'RecoveryAuthenticationTest']]
+        'ReviewProcessTest', 'CrashStoreTest', 'RecoveryWorkflowTest', 'RecoveryAuthenticationTest', 'RecoveryBlockersTest']]
 def run_sanitized(command, label):
     # Do not display or log fixture credentials even on assertion/compiler failures.
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

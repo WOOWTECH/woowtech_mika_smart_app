@@ -35,7 +35,7 @@ jobs:
           COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/prepare-compiler-repository.py
       - name: Build Play debug variants and synthetic instrumentation
-        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleApporoplayDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+        run: ./gradlew --refresh-dependencies --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleApporoplayDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - name: Check Play manifest boundaries
         run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :core:test --tests 'com.wangzan101.mika.core.brand.WoowtechManifestTest' -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - name: Test Play native push and retirement
@@ -56,19 +56,48 @@ jobs:
           mkdir -p "$RUNNER_TEMP/play-store-apks"
           cp app/build/outputs/apk/woowtech/debug/*-debug.apk "$RUNNER_TEMP/play-store-apks/"
           cp app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk "$RUNNER_TEMP/play-store-apks/"
-          python3 .github/scripts/play-native-pairing-device.py --api 35 --apks "$RUNNER_TEMP/play-store-apks" \
-            --tests com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest \
-            --out "$RUNNER_TEMP/play-native-store-evidence"
+          status=0
+          # Each class gets a fresh disposable emulator: a failed recovery leaves its artifacts intact.
+          for group in Recovery Unknown; do
+            python3 .github/scripts/play-native-pairing-device.py --api 35 --apks "$RUNNER_TEMP/play-store-apks" \
+              --tests "com.wangzan101.mika.woowbot.BotNative${group}DeviceTest" \
+              --out "$RUNNER_TEMP/play-native-store-evidence-$group" || status=1
+          done
+          exit "$status"
       - name: Report sanitized failure locations
         if: failure()
         run: |
           python3 - <<'PY'
-          import os, pathlib, re
-          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'play-native-store-evidence/instrument.txt'
-          if path.exists():
+          import json, os, pathlib, re
+          lines = ['### Sanitized emulator diagnostics']
+          for group in ('Recovery', 'Unknown'):
+            directory = pathlib.Path(os.environ['RUNNER_TEMP']) / ('play-native-store-evidence-' + group)
+            path = directory / 'instrument.txt'
+            lines.append('#### ' + group)
+            summary = directory / 'summary.json'
+            if summary.exists():
+              data = json.loads(summary.read_text())
+              for name, result in data.get('tests', {}).items():
+                  if (re.fullmatch(r'com\.wangzan101\.mika\.woowbot\.BotNative(?:Recovery|Store|Unknown)DeviceTest#[A-Za-z0-9_]+', name)
+                          and result in ('passed', 'error', 'failed', 'ignored', 'skipped (assumption)')):
+                      lines.append(f'- {name}: {result}')
+            if path.exists():
               for line in path.read_text(errors='replace').splitlines():
-                  error = re.search(r'\b(?:java\.lang\.|androidx\.compose\.ui\.test\.)[A-Za-z]+(?:Exception|Error)\b', line)
-                  location = re.search(r'BotNative(?:Recovery|Store)DeviceTest\.kt:\d+', line)
-                  if error: print('failure type:', error.group())
-                  if location: print('test location:', location.group())
+                  error = re.search(r'\b(?:java\.lang\.|androidx\.compose\.ui\.test\.|junit\.framework\.|org\.junit\.)[A-Za-z]+(?:Exception|Error)\b', line)
+                  location = re.search(r'BotNative(?:Recovery|Store|Unknown)DeviceTest\.kt:\d+', line)
+                  phase = re.search(r'synthetic-recovery-phase=(?:preflight|set-screen-lock|prepare-duplicate|first-review|recreate|review-after-recreate|cancel-authentication|review-after-cancel|confirm-authentication|wait-for-archive|verify-archive)\b', line)
+                  state = re.search(r'synthetic-recovery-diagnostic stageExists=(?:true|false) credentialInputVisible=(?:true|false) authFailed=(?:true|false) unavailable=(?:true|false) reviewVisible=(?:true|false) unknown=(?:true|false) archiveExists=(?:true|false) activityState=(?:INITIALIZED|CREATED|STARTED|RESUMED|DESTROYED)', line)
+                  cancel = re.search(r'synthetic-cancel-diagnostic stageExists=(?:true|false) credentialInputVisible=(?:true|false) activityState=(?:INITIALIZED|CREATED|STARTED|RESUMED|DESTROYED)', line)
+                  if error: lines.append('- Failure type: ' + error.group())
+                  if location: lines.append('- Test location: ' + location.group())
+                  if phase: lines.append('- ' + phase.group())
+                  if state: lines.append('- ' + state.group())
+                  if cancel: lines.append('- ' + cancel.group())
+            else:
+              lines.append('- Instrumentation output unavailable; failure may have preceded tests.')
+          lines = list(dict.fromkeys(lines))
+          if len(lines) == 1: lines.append('- No whitelisted failure detail was available.')
+          report = '\n'.join(lines) + '\n'
+          print(report)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output: output.write(report)
           PY

@@ -35,8 +35,8 @@ class ReviewStorageTest {
             val result = runCatching { BotNativeStore(Context(dir), io).redeemAndAdd("https://fixture.example") {
                 exchanges++; BotPairingSession("fixture-new", "{}")
             } }
-            assertTrue(result.exceptionOrNull() is BotNativeStoreRecoveryRequired)
-            assertEquals(NativeStoreFailure.RECOVERY, nativeStoreFailure(result.exceptionOrNull()!!))
+            assertTrue(result.exceptionOrNull() is BotNativeStoreOutcomeUnknown)
+            assertEquals(NativeStoreFailure.UNKNOWN, nativeStoreFailure(result.exceptionOrNull()!!))
             assertTrue(nativeStoreNeedsRefresh(result.exceptionOrNull()!!))
             assertEquals(1, exchanges)
             assertTrue(before.contentEquals(base.readBytes()))
