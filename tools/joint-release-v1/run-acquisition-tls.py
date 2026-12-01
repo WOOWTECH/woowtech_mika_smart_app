@@ -25,7 +25,7 @@ jars = {d['artifact']: resolve(d) for d in DEPENDENCIES}
 compiler = [jars[n] for n in ['kotlin-compiler-embeddable', 'kotlin-stdlib', 'kotlin-script-runtime', 'kotlin-reflect', 'kotlin-daemon-embeddable', 'trove4j', 'kotlinx-coroutines-core-jvm', 'annotations']]
 libs = [jars['kotlin-stdlib'], jars['annotations'], str(tink)]
 base = root / 'app/src/androidTest/java/com/wangzan101/mika/woowbot'
-files = [root / 'app/src/main/java/com/wangzan101/mika/woowbot/BotOrigin.kt'] + [base / n for n in ['BotProfileJson.kt', 'BotSignedProfileVerifier.kt', 'BotJointReleaseVerifier.kt', 'BotJointReleaseAcquisition.kt']] + [root / 'tools/joint-release-v1/AcquisitionTlsRunner.kt']
+files = [root / 'app/src/main/java/com/wangzan101/mika/woowbot/BotOrigin.kt'] + [base / n for n in ['BotProfileJson.kt', 'BotSignedProfileVerifier.kt', 'BotJointReleaseVerifier.kt', 'BotJointReleaseFixture.kt', 'BotJointReleaseAcquisition.kt']] + [root / 'tools/joint-release-v1/AcquisitionTlsRunner.kt', root / 'tools/joint-release-v1/AcquisitionEndToEndRunner.kt']
 
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
@@ -59,12 +59,14 @@ class Server(socketserver.ThreadingTCPServer):
 
 # The test key and truststore stay in a private directory on the encrypted internal disk.
 with tempfile.TemporaryDirectory(prefix='joint-test-tls-', dir='/private/tmp') as private, tempfile.TemporaryDirectory(prefix='joint-tls-jvm-', dir=scratch) as build:
-    cert, key, trust = (str(Path(private) / n) for n in ('cert.pem', 'key.pem', 'trust.p12'))
+    cert, key, trust, identity = (str(Path(private) / n) for n in ('cert.pem', 'key.pem', 'trust.p12', 'identity.p12'))
     subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=fixture.localhost',
                     '-addext', 'subjectAltName=DNS:fixture.localhost', '-keyout', key, '-out', cert],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run([keytool, '-importcert', '-noprompt', '-alias', 'test', '-file', cert, '-keystore', trust,
                     '-storetype', 'PKCS12', '-storepass', 'synthetic-only'], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(['openssl', 'pkcs12', '-export', '-name', 'test', '-in', cert, '-inkey', key,
+                    '-out', identity, '-passout', 'pass:synthetic-only'], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
     cp = os.pathsep.join
@@ -82,3 +84,7 @@ with tempfile.TemporaryDirectory(prefix='joint-test-tls-', dir='/private/tmp') a
         finally:
             server.shutdown()
             thread.join()
+    subprocess.run([java, '-Djava.io.tmpdir='+build, '-Djavax.net.ssl.trustStore='+trust,
+                    '-Djavax.net.ssl.trustStorePassword=synthetic-only', '-cp', cp([build, *libs]),
+                    'com.wangzan101.mika.woowbot.AcquisitionEndToEndRunnerKt',
+                    str(root/'app/src/androidTest/assets/woowbot/joint-release/joint-vectors.json'), identity], check=True)
