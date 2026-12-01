@@ -9,11 +9,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -38,7 +40,7 @@ import org.junit.Test
 
 /** Test-owned WebView, owner and synthetic interceptors. No product listener or HA service. */
 class BotNativeWorkspaceSseWebViewDeviceTest {
-    private class Fixture {
+    private class Fixture(private val blockClose: Boolean = false, private val failClose: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val binding = BotNativeWorkspaceGate.Binding("fixture", "profile", "https://workspace.example", "environment", "synthetic-session", true)
         val session = BotNativeWorkspaceVerifiedSession(binding, "synthetic-bearer", BotNativeWorkspaceRoutes.POLICY)
@@ -61,6 +63,8 @@ class BotNativeWorkspaceSseWebViewDeviceTest {
         val readEntered = CountDownLatch(1)
         val readRelease = CountDownLatch(1)
         val readFinished = CountDownLatch(1)
+        val closeEntered = CountDownLatch(1)
+        val closeRelease = CountDownLatch(1)
         @Volatile var current = true
         lateinit var view: WebView
         lateinit var context: String
@@ -72,7 +76,15 @@ class BotNativeWorkspaceSseWebViewDeviceTest {
             requests.put(chain.request())
             val body = object : ResponseBody() {
                 private val input = object : ForwardingSource(pipes[index].source) {
-                    override fun close() { closes[index].incrementAndGet(); super.close() }
+                    override fun close() {
+                        closes[index].incrementAndGet()
+                        if (blockClose && index == 0) {
+                            closeEntered.countDown()
+                            check(closeRelease.await(30, TimeUnit.SECONDS)) { "synthetic close was not released" }
+                            if (failClose) throw IOException("synthetic close failure")
+                        }
+                        super.close()
+                    }
                 }.buffer()
                 override fun contentType(): MediaType? = null
                 override fun contentLength() = -1L
@@ -177,6 +189,19 @@ class BotNativeWorkspaceSseWebViewDeviceTest {
             assertTrue("JavaScript completed", done.await(15, TimeUnit.SECONDS))
             return result
         }
+        // Unlike runOnMainSync, this still times out if a regression blocks the WebView thread.
+        fun jsPromptly(code: String): String {
+            val done = CountDownLatch(1)
+            val result = AtomicReference<String>()
+            val failure = AtomicReference<Throwable>()
+            assertTrue("post to WebView thread", ui.post {
+                try { view.evaluateJavascript(code) { result.set(it); done.countDown() } }
+                catch (error: Throwable) { failure.set(error); done.countDown() }
+            })
+            assertTrue("WebView JavaScript remains responsive", done.await(5, TimeUnit.SECONDS))
+            failure.get()?.let { throw AssertionError("WebView JavaScript failed", it) }
+            return result.get()
+        }
         fun waitFor(expression: String) {
             val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
             while (System.nanoTime() < end) { if (js(expression) == "true") return; Thread.sleep(30) }
@@ -191,6 +216,7 @@ class BotNativeWorkspaceSseWebViewDeviceTest {
         }
         fun feed(index: Int, text: String) { pipes[index].sink.buffer().apply { writeUtf8(text); flush() } }
         fun close() {
+            closeRelease.countDown()
             readRelease.countDown()
             if (::ingress.isInitialized) ingress.invalidate()
             if (::view.isInitialized) instrumentation.runOnMainSync { current = false; gate.invalidate(); view.destroy() }
@@ -252,6 +278,44 @@ class BotNativeWorkspaceSseWebViewDeviceTest {
             f.js("port.onmessage({data:JSON.stringify({v:1,id:oldWire,context:'${f.context}',ok:true,result:{stream:'fake',sequence:0,bytesBase64:'',eof:false,timedOut:true}})}); true")
             assertEquals("true", f.js("window.outcome==='SESSION_ENDED'"))
             assertTrue(f.session.isActive()); assertTrue(f.failures.isEmpty())
+        } finally { f.close() }
+    }
+
+    @Test fun blockedSourceCloseKeepsWebViewResponsiveAndDefersCancelAck() = checkSourceClose(false)
+
+    @Test fun failedSourceCloseReturnsErrorsInsteadOfCancelSuccess() = checkSourceClose(true)
+
+    private fun checkSourceClose(failClose: Boolean) {
+        val f = Fixture(blockClose = true, failClose = failClose)
+        try {
+            f.open()
+            f.js("boot.client.events().then(s=>window.stream=s).catch(e=>window.failure=e.code); true")
+            f.request(null); f.waitFor("!!window.stream || !!window.failure")
+            assertEquals("null", f.js("window.failure || null"))
+            f.pauseRead.set(true)
+            f.feed(0, "id: consumed_cursor\ndata: synthetic\n\n")
+            f.js("stream.read(1000).then(()=>window.outcome='resolved').catch(e=>window.outcome=e.code); true")
+            assertTrue("read consumed before cancellation", f.readEntered.await(15, TimeUnit.SECONDS))
+            f.jsPromptly("window.readWire=wires.filter(w=>w.op==='events.read').at(-1).id; woowWorkspace.postMessage(JSON.stringify({v:1,id:'raw-cancel',context:'${f.context}',op:'cancel',args:{requestId:readWire}})); true")
+            assertTrue("synthetic source close entered", f.closeEntered.await(10, TimeUnit.SECONDS))
+            assertEquals("true", f.jsPromptly("window.uiProgress=1; !replies.some(r=>r.id===readWire || r.id==='raw-cancel')"))
+            f.readRelease.countDown()
+            assertTrue("consumed read worker returned", f.readFinished.await(10, TimeUnit.SECONDS))
+            assertEquals("true", f.jsPromptly("window.uiProgress++; uiProgress===2 && !replies.some(r=>r.id===readWire || r.id==='raw-cancel')"))
+            f.closeRelease.countDown()
+            f.waitFor("replies.some(r=>r.id===readWire) && replies.some(r=>r.id==='raw-cancel')")
+            val expected = if (failClose) "NETWORK_FAILURE" else "CANCELLED"
+            assertEquals("true", f.js("replies.filter(r=>r.id===readWire).length===1 && replies.find(r=>r.id===readWire).error?.code==='$expected' && window.outcome!=='resolved'"))
+            val control = if (failClose) "!r.ok && r.error?.code==='NETWORK_FAILURE'" else "r.ok && r.result?.cancelled===true"
+            assertEquals("true", f.js("replies.filter(r=>r.id==='raw-cancel').length===1 && replies.filter(r=>r.id==='raw-cancel').every(r=>$control)"))
+            assertEquals("source closed exactly once", 1, f.closes[0].get())
+            if (failClose) {
+                assertTrue("session recorded cleanup failure", f.session.hadCancellationFailure())
+                try {
+                    f.gate.invalidate().toCompletableFuture().get(5, TimeUnit.SECONDS)
+                    fail("failed close must fail document retirement")
+                } catch (expectedFailure: ExecutionException) { assertNotNull(expectedFailure.cause) }
+            }
         } finally { f.close() }
     }
 }

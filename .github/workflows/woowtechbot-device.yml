@@ -136,7 +136,7 @@ jobs:
         if: ${{ inputs.sse_only == true && inputs.transfer_only != true && inputs.joint_webview_only != true }}
         run: >-
           python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --apks device-apks --out device-evidence
-          --tests 'com.wangzan101.mika.woowbot.BotNativeWorkspaceSseWebViewDeviceTest#fixedRendererCursorReconnectAndSequenceThroughRealWebView,com.wangzan101.mika.woowbot.BotNativeWorkspaceSseWebViewDeviceTest#rendererFreezeCancelsConsumedReadAndSuppressesLateSuccess'
+          --tests 'com.wangzan101.mika.woowbot.BotNativeWorkspaceSseWebViewDeviceTest#fixedRendererCursorReconnectAndSequenceThroughRealWebView,com.wangzan101.mika.woowbot.BotNativeWorkspaceSseWebViewDeviceTest#rendererFreezeCancelsConsumedReadAndSuppressesLateSuccess,com.wangzan101.mika.woowbot.BotNativeWorkspaceSseWebViewDeviceTest#blockedSourceCloseKeepsWebViewResponsiveAndDefersCancelAck,com.wangzan101.mika.woowbot.BotNativeWorkspaceSseWebViewDeviceTest#failedSourceCloseReturnsErrorsInsteadOfCancelSuccess'
       - name: Transfer candidate WebView tests
         if: ${{ inputs.transfer_only == true && inputs.joint_webview_only != true }}
         run: >-
