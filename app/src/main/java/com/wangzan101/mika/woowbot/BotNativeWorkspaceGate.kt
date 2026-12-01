@@ -38,6 +38,10 @@ internal class BotNativeWorkspaceGate {
             active.binding == selected && active.binding.origin == origin
     }
 
+    /** Authenticate native callback metadata before inspecting a page-supplied payload. */
+    fun isTrusted(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding, context: String): Boolean =
+        synchronized(lock) { matches(view, sourceOrigin, mainFrame, selected, context) }
+
     /** Caller supplies a cancel callback for one bounded REST call. Never accept an id supplied twice. */
     fun register(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
         context: String, id: String, cancel: () -> Unit): Boolean = synchronized(lock) {
