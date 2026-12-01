@@ -52,9 +52,14 @@ jobs:
           import os, pathlib, re
           path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'retirement-evidence/instrument.txt'
           if path.exists():
+              types = set()
               for line in path.read_text(errors='replace').splitlines():
                   location = re.search(r'BotNativeDocumentRetirementWebViewDeviceTest\.kt:\d+', line)
-                  kind = re.search(r'(?:AssertionError|TimeoutException|IllegalStateException)', line)
+                  kind = re.match(r'^\s*(?:INSTRUMENTATION_STATUS:\s*stack=|Caused by:\s*|Suppressed:\s*)?((?:[A-Za-z_$][\w$]*\.)*(?:[A-Z][A-Za-z0-9_$]*(?:Exception|Error)|Exception|Error|Throwable))(?::|$)', line)
                   if location: print('test location:', location.group())
-                  if kind: print('failure type:', kind.group())
+                  if kind: types.add(kind.group(1))
+              for kind in sorted(types): print('exception type:', kind)
+              if not types: print('exception type: unavailable')
+          else:
+              print('instrumentation output: unavailable')
           PY

@@ -112,11 +112,17 @@ class BotNativeDocumentRetirementWebViewDeviceTest {
                     override fun onPageFinished(view: WebView, url: String) {
                         if (url.startsWith(binding.origin + "/")) loaded.add(url)
                     }
-                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-                        // Every subresource is synthetic; never forward a request to the network.
-                        val context = request.url.getQueryParameter("context") ?: ""
-                        val payload = JSONObject().put("tag", "foreign-frame").put("context", context).toString()
-                        val body = "<html><script>woowWorkspace.postMessage(${JSONObject.quote(payload)})</script></html>"
+                    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                        val url = request.url
+                        // These schemes are local to WebView and may have opaque, non-queryable URIs.
+                        if (url.scheme in setOf("data", "about", "blob")) return null
+                        // Serve only the synthetic foreign frame; block every other network request.
+                        val body = if (url.isHierarchical && url.scheme == "https" &&
+                            url.host == "other.example" && url.path == "/frame") {
+                            val context = url.getQueryParameter("context") ?: ""
+                            val payload = JSONObject().put("tag", "foreign-frame").put("context", context).toString()
+                            "<html><script>woowWorkspace.postMessage(${JSONObject.quote(payload)})</script></html>"
+                        } else ""
                         return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(body.toByteArray(Charsets.UTF_8)))
                     }
                 }
