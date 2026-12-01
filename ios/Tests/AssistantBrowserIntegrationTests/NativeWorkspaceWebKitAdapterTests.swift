@@ -123,7 +123,7 @@ import XCTest
                 case 2: host.selected?.enabled = false
                 case 3: host.selected?.nativeVerified = false
                 default:
-                    var other = try BotServiceRecord(name: "Other synthetic service", address: host.url.absoluteString)
+                    var other = try BotServiceRecord(name: "Other synthetic service", address: "https://workspace.example.invalid")
                     other.nativePairing = true; other.nativeVerified = true; host.selected = other
                 }
                 host.checkpoint = "selection[\(change)] release matching commit"
