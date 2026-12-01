@@ -7,7 +7,7 @@ import Foundation
 @MainActor enum BotWorkspaceUITestFixture {
     static let flag = "-UITestLegacyServicesFixture"
     static let seedFlag = "-UITestLegacyServicesSeed"
-    enum Invalid: Error { case arguments, existingData, missingData }
+    enum Invalid: Error { case arguments, existingData, missingData, unexpectedRegistry }
 
     static func prepare(arguments: [String], location: (url: URL, service: String, reset: Bool),
                         vault: EncryptedLearningFile) throws {
@@ -41,6 +41,10 @@ import Foundation
             } else {
                 guard let saved else { throw Invalid.missingData }
                 try saved.validate()
+                var expectedRegistry = BotServiceRegistry()
+                for record in try records() { try expectedRegistry.add(record) }
+                // Compare every service field and retiredProfiles, without rewriting the saved vault.
+                guard saved.registry == expectedRegistry else { throw Invalid.unexpectedRegistry }
             }
         }
     }

@@ -101,12 +101,18 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         ]
         func assertHidden() {
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.open'")).count, 0)
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.menu'")).count, 0)
             XCTAssertTrue(app.buttons["bot.serviceTools.local"].isSelected)
             XCTAssertTrue(app.buttons["bot.services.saved"].exists)
         }
         func assertSaved() {
             XCTAssertTrue(app.buttons["bot.savedServices.close"].waitForExistence(timeout: 10))
+            let rows = app.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier BEGINSWITH 'bot.savedService.' AND NOT (identifier ENDSWITH '.remove')"))
+            XCTAssertEqual(Set(rows.allElementsBoundByIndex.map(\.identifier)), Set(records.map { "bot.savedService.\($0.id)" }))
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.savedService.' AND identifier ENDSWITH '.remove'")).count, records.count)
+            XCTAssertFalse(app.staticTexts["bot.savedServices.error"].exists)
+            XCTAssertFalse(app.staticTexts["bot.savedServices.empty"].exists)
             for record in records {
                 let row = app.descendants(matching: .any)["bot.savedService.\(record.id)"].firstMatch
                 XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -123,8 +129,11 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         for record in records {
             tap("bot.savedService.\(record.id).remove")
             XCTAssertTrue(app.buttons["bot.retire.confirm"].waitForExistence(timeout: 10))
+            let title = app.staticTexts["刪除 \(record.name)"].firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 10))
             tap("bot.retire.cancel")
             XCTAssertTrue(app.buttons["bot.retire.confirm"].waitForNonExistence(timeout: 10))
+            XCTAssertTrue(title.waitForNonExistence(timeout: 10))
             assertSaved()
         }
         tap("bot.savedServices.close")
