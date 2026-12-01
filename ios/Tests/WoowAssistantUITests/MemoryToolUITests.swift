@@ -60,7 +60,7 @@ final class MemoryToolUITests: XCTestCase {
         XCTAssertFalse(memory("Prefer jasmine tea").exists)
         // Inspect the actual persisted keywords through the normal editor.
         tap(originalID.replacingOccurrences(of: "memory.item.", with: "memory.edit."), scroll: true)
-        XCTAssertEqual(app.textViews["memory.editor.content"].firstMatch.value as? String, "Prefer coffee")
+        XCTAssertEqual(app.descendants(matching: .any)["memory.editor.content"].firstMatch.value as? String, "Prefer coffee")
         XCTAssertEqual(app.textFields["memory.editor.keywords"].firstMatch.value as? String, "coffee")
         tap("memory.editor.cancel")
         absent(app.buttons["memory.editor.cancel"].firstMatch)
