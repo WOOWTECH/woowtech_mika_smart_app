@@ -109,9 +109,8 @@ class LifecycleCandidateHarnessTest {
         val clock = AtomicLong(0); val lifecycle = BotNativeWorkspaceLifecycleCandidate(source, { clock.get() }, 2)
         val bad = Operation { throw IllegalStateException("cancel failed") }; val good = Operation()
         val first = ticket(lifecycle.admit(source, 10, bad)); val second = ticket(lifecycle.admit(source, 10, good))
-        var failure: Throwable? = null
-        try { lifecycle.invalidate(source) } catch (error: Throwable) { failure = error }
-        assertTrue(failure is IllegalStateException)
+        assertTrue(lifecycle.invalidate(source))
+        assertTrue(lifecycle.retirementCompletion().toCompletableFuture().isCompletedExceptionally)
         assertEquals(1, bad.cancels.get()); assertEquals(1, good.cancels.get())
         assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.REJECTED, lifecycle.start(source, first))
         assertEquals(BotNativeWorkspaceLifecycleCandidate.Start.REJECTED, lifecycle.start(source, second))
@@ -130,5 +129,23 @@ class LifecycleCandidateHarnessTest {
         assertTrue(lifecycle.complete(a)); assertFalse(lifecycle.complete(a))
         assertTrue(lifecycle.invalidate(source))
         assertEquals(1, cancelled.cancels.get()); assertEquals(1, other.cancels.get())
+    }
+
+    @Test fun retirementCompletionWaitsForInProgressCancelEvenAfterTicketCompletion() {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1); val cancelled = AtomicInteger()
+        val lifecycle = BotNativeWorkspaceLifecycleCandidate(source, { 0L })
+        val operation = Operation { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)); cancelled.incrementAndGet() }
+        val t = ticket(lifecycle.admit(source, 100, operation))
+        val cancelThread = Thread { lifecycle.cancel(t) }; cancelThread.start()
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        try {
+            // Terminal delivery may release the ticket while the native cancel is still running.
+            assertTrue(lifecycle.complete(t)); assertTrue(lifecycle.invalidate(source))
+            assertFalse("stop marker is not cancellation completion", lifecycle.retirementCompletion().toCompletableFuture().isDone)
+            assertEquals(1, operation.cancels.get()); assertEquals(0, cancelled.get())
+        } finally { release.countDown(); cancelThread.join(5000) }
+        assertFalse(cancelThread.isAlive)
+        lifecycle.retirementCompletion().toCompletableFuture().get(5, TimeUnit.SECONDS)
+        assertEquals(1, operation.cancels.get()); assertEquals(1, cancelled.get())
     }
 }

@@ -4,9 +4,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { TextEncoder } = require('node:util');
+const { createHash } = require('node:crypto');
 
 async function main() {
   const script = fs.readFileSync(path.join(__dirname, '../../app/src/androidTest/assets/message-invoke.js'), 'utf8');
+  assert.equal(createHash('sha256').update(script).digest('hex'), 'bf4c2c165dcf43e4d3a963e4591ea09656c554738135ac83e1f199bd23d3ce7e');
   const realm = { crypto: { randomUUID: () => '12345678-1234-1234-1234-123456789abc' }, TextEncoder, setTimeout, clearTimeout };
   vm.createContext(realm);
   vm.runInContext(script, realm);
@@ -61,6 +63,26 @@ async function main() {
   assert.equal(await other, 'SESSION_ENDED');
   assert.equal(port2.onmessage, null);
   await assert.rejects(bridge2.invoke({ v: 1, id: 'next', op: 'request', context, args: {} }), { code: 'SESSION_ENDED' });
-  console.log('adapter wire: cancel and freeze cleanup; SESSION_ENDED retires pending calls');
+
+  const timers = new Map(); let nextTimer = 0;
+  const timedRealm = { crypto: { randomUUID: () => '22345678-1234-1234-1234-123456789abc' }, TextEncoder,
+    setTimeout(fn) { const id = ++nextTimer; timers.set(id, fn); return id; }, clearTimeout(id) { timers.delete(id); } };
+  vm.createContext(timedRealm); vm.runInContext(script, timedRealm);
+  const timedSent = [];
+  const timedPort = { postMessage(text) { timedSent.push(JSON.parse(text)); }, onmessage: null };
+  const timedBridge = timedRealm.WorkspaceMessageCandidate.createMessageInvoke(timedPort, { realm: timedRealm, timeoutMs: 100 });
+  const timedHello = timedBridge.invoke({ v: 1, id: 'hello', op: 'hello', args: { rendererProtocol: 1, routePolicy: 'woow.native-workspace.core.v1.2' } });
+  timedPort.onmessage({ data: JSON.stringify({ v: 1, id: timedSent[0].id, context, ok: true, result: {
+    protocol: 1, routePolicy: 'woow.native-workspace.core.v1.2', session: { kind: 'session', id: context }, operations: ['request', 'cancel'],
+    limits: { requestBytes: 1048576, responseBytes: 2097152, chunkBytes: 65536, fileBytes: 67108864, sseFrameBytes: 1048576, requestTimeoutMs: 30000 }
+  } }) });
+  await timedHello;
+  const timed = timedBridge.invoke({ v: 1, id: 'timed', op: 'request', context, args: {} });
+  const timedWire = timedSent.at(-1).id;
+  assert.equal(timers.size, 1); timers.values().next().value();
+  await assert.rejects(timed, { code: 'NETWORK_FAILURE' });
+  assert.equal(timedSent.at(-1).op, 'cancel'); assert.equal(timedSent.at(-1).args.requestId, timedWire);
+  timedBridge.freeze();
+  console.log('old pinned adapter: cancel, timeout cleanup, and SESSION_ENDED');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

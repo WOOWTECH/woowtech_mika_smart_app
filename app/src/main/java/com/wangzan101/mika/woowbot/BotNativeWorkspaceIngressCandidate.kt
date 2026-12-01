@@ -2,7 +2,10 @@ package com.wangzan101.mika.woowbot
 
 import java.util.ArrayDeque
 import java.util.concurrent.Executor
+import java.util.concurrent.CompletionStage
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
@@ -16,6 +19,7 @@ internal class BotNativeWorkspaceIngressCandidate(
     private val worker: Executor,
     private val watchdog: Watchdog,
     private val clock: Clock,
+    private val sharedLifecycle: BotNativeWorkspaceLifecycleCandidate? = null,
     /** Test-only scheduling hook, outside every candidate lock; not a product host contract. */
     private val beforeStartForTest: () -> Unit = {},
     private val decoder: (String) -> JsonObject = { Json.parseToJsonElement(it) as JsonObject },
@@ -37,8 +41,8 @@ internal class BotNativeWorkspaceIngressCandidate(
          * Must not call gate retirement or block from the action.
          */
         fun admitIfAuthorized(source: Source, action: () -> Unit): Boolean
-        /** Recheck identity and synchronously retire the gate/resources before returning true; must not throw. */
-        fun retireAndCancelIfCurrent(source: Source): Boolean
+        /** Mark the gate stopped synchronously; resolve true after cancellation calls and late preparation return. */
+        fun retireAndCancelIfCurrent(source: Source): CompletionStage<Boolean>
         /** Execute promptly on the document's WebView thread, or fail explicitly. */
         fun postToDocumentThread(action: () -> Unit)
         /** Atomically recheck the original document at execution and freeze only its bound adapter. */
@@ -46,18 +50,32 @@ internal class BotNativeWorkspaceIngressCandidate(
         /**
          * Test-candidate initiation only: prompt, nonblocking, no gate/session/host locks,
          * no reentry and no unchecked deferred start. Owner must invalidate this ingress
-         * before document/session/selection replacement. Real dispatcher is unsupported.
+         * before document/session/selection replacement. The real dispatcher is used only
+         * after this step through the guarded, shared-boundary document-thread handoff.
          */
         fun startCandidate(source: Source, envelope: JsonObject)
+        /**
+         * Promptly schedule a FIFO document-thread handoff bound to this document; explicitly
+         * reject failure and call finished exactly once when the handoff actually exits.
+         */
+        fun afterStartCandidate(source: Source, envelope: JsonObject, finished: () -> Unit) { finished() }
         /** Native owner must surface/recover from failure to schedule a freeze. */
         fun onFreezeScheduleFailure(source: Source)
+        /** Surface incomplete resource cancellation even when the document must still freeze. */
+        fun onCancellationFailure(source: Source, failure: Throwable)
     }
     enum class Result { ACCEPTED, UNAUTHORIZED, RETIRED }
 
     private val identity = BotNativeWorkspaceLifecycleCandidate.Identity(document.view, document.origin, document.mainFrame, document.generation)
-    private val lifecycle = BotNativeWorkspaceLifecycleCandidate(identity, { clock.nowNanos() })
+    private val lifecycle = sharedLifecycle?.also { require(it.isBoundTo(identity)) }
+        ?: BotNativeWorkspaceLifecycleCandidate(identity, { clock.nowNanos() })
     private val entries = LinkedHashSet<Entry>() // guarded by Shared.lock
     private var closed = false // guarded by Shared.lock
+
+    internal fun sharesBoundary(boundary: Any, view: Any, origin: String, generation: Long): Boolean =
+        lifecycle.sharesBoundary(boundary) && document.view === view && document.origin == origin &&
+            document.mainFrame && document.generation == generation
+    internal fun usesLifecycle(candidate: BotNativeWorkspaceLifecycleCandidate) = lifecycle === candidate
 
     /** Read the already-materialized message only after native callback metadata is authorized. */
     fun accept(source: Source, data: () -> String?): Result {
@@ -101,7 +119,21 @@ internal class BotNativeWorkspaceIngressCandidate(
     }
 
     /** Owner must stop this boundary before exposing a replacement document/session. */
-    fun invalidate() { lifecycle.invalidate(identity); close() }
+    fun invalidate(): CompletionStage<Void> {
+        lifecycle.invalidate(identity); close()
+        return lifecycle.retirementCompletion()
+    }
+
+    /** Called only after the session owner has stopped this gate and its cancellation stage. */
+    internal fun sessionEnded() {
+        lifecycle.invalidate(identity)
+        if (!close()) return
+        lifecycle.retirementCompletion().whenComplete { _, failure ->
+            if (failure != null) runCatching { host.onCancellationFailure(document, failure) }
+            try { host.postToDocumentThread { host.freezeIfCurrent(document) } }
+            catch (_: Exception) { host.onFreezeScheduleFailure(document) }
+        }
+    }
 
     private fun timeout(entry: Entry) {
         if (lifecycle.timeout(identity, entry.ticket)) finishRetirement(entry.source)
@@ -115,9 +147,24 @@ internal class BotNativeWorkspaceIngressCandidate(
 
     private fun finishRetirement(source: Source) {
         if (!close()) return
-        if (!host.retireAndCancelIfCurrent(source)) return
-        try { host.postToDocumentThread { host.freezeIfCurrent(source) } }
-        catch (_: Exception) { host.onFreezeScheduleFailure(source) }
+        val gateRetirement = try { host.retireAndCancelIfCurrent(source) }
+            catch (error: Exception) { host.onCancellationFailure(source, error); return }
+        val pending = AtomicInteger(2)
+        val current = AtomicReference<Boolean>()
+        val lifeFailure = AtomicReference<Throwable>()
+        val gateFailure = AtomicReference<Throwable>()
+        fun finishWhenReady() {
+            if (pending.decrementAndGet() != 0) return
+            lifeFailure.get()?.let { runCatching { host.onCancellationFailure(source, it) } }
+            gateFailure.get()?.let { runCatching { host.onCancellationFailure(source, it) } }
+            // The host contract marks the gate stopped before returning its stage.
+            if (gateFailure.get() != null || current.get() == true) {
+                try { host.postToDocumentThread { host.freezeIfCurrent(source) } }
+                catch (_: Exception) { host.onFreezeScheduleFailure(source) }
+            }
+        }
+        lifecycle.retirementCompletion().whenComplete { _, failure -> lifeFailure.set(failure); finishWhenReady() }
+        gateRetirement.whenComplete { value, failure -> current.set(value); gateFailure.set(failure); finishWhenReady() }
     }
 
     /** Release queued work immediately. Active work stays charged until decode really exits. */
@@ -177,6 +224,7 @@ internal class BotNativeWorkspaceIngressCandidate(
                     else { Shared.queue.removeFirst(); next.active = true; next }
                 } ?: return
                 val owner = entry.owner
+                var handedOff = false
                 try {
                     if (expired(owner.clock.nowNanos(), entry.deadline)) owner.retire(entry.source, entry)
                     else if (!entry.cancellation.isCancelled()) {
@@ -193,6 +241,11 @@ internal class BotNativeWorkspaceIngressCandidate(
                                     catch (failure: Throwable) { owner.finishRetirement(entry.source); throw failure }
                                     if (started == BotNativeWorkspaceLifecycleCandidate.Start.EXPIRED)
                                         owner.finishRetirement(entry.source)
+                                    else if (started == BotNativeWorkspaceLifecycleCandidate.Start.STARTED) {
+                                        handedOff = true
+                                        try { owner.host.afterStartCandidate(entry.source, envelope) { owner.finishEntry(entry) } }
+                                        catch (failure: Throwable) { owner.finishEntry(entry); throw failure }
+                                    }
                                 }
                             }
                         }
@@ -203,9 +256,7 @@ internal class BotNativeWorkspaceIngressCandidate(
                         throw failure
                 }
                 finally {
-                    owner.lifecycle.complete(entry.ticket)
-                    val timer = synchronized(Shared.lock) { releaseLocked(entry) }
-                    if (timer != null) runCatching { timer.cancel() }
+                    if (!handedOff) owner.finishEntry(entry)
                 }
             }
         } finally {
@@ -215,10 +266,18 @@ internal class BotNativeWorkspaceIngressCandidate(
         }
     }
 
+    private fun finishEntry(entry: Entry) {
+        if (!entry.finished.compareAndSet(false, true)) return
+        lifecycle.complete(entry.ticket)
+        val timer = synchronized(Shared.lock) { releaseLocked(entry) }
+        if (timer != null) runCatching { timer.cancel() }
+    }
+
     private class Entry(val owner: BotNativeWorkspaceIngressCandidate, val source: Source,
         var text: String?, val deadline: Long) {
         val bytes = text!!.length.toLong() * 2L
         val cancellation = Cancellation()
+        val finished = AtomicBoolean(false)
         lateinit var ticket: BotNativeWorkspaceLifecycleCandidate.Ticket
         var envelope: JsonObject? = null
         val operation = object : BotNativeWorkspaceLifecycleCandidate.Prepared {

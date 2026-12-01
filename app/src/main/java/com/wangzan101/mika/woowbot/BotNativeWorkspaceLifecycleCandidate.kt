@@ -1,5 +1,8 @@
 package com.wangzan101.mika.woowbot
 
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
+
 /**
  * Lifecycle/start boundary used by the unwired ingress candidate, not a WebView host or gate.
  * Every initiation for one document must use this same instance and be paired with the native
@@ -54,14 +57,25 @@ internal class BotNativeWorkspaceLifecycleCandidate(
 
     private val lock = boundaryLock
     private val tickets = LinkedHashSet<Ticket>()
+    private val pendingCancellations = LinkedHashSet<CompletableFuture<Void>>()
     private var retired = false
+    private var retirementCompletion: CompletableFuture<Void>? = null
+    private var cancellationFailure: Throwable? = null
+
+    internal fun sharesBoundary(boundary: Any) = lock === boundary
+    internal fun isBoundTo(source: Identity) = same(source)
+    /** Used by a gate already holding the same owner monitor; takes no other lock. */
+    internal fun allowsStartUnderBoundary(): Boolean {
+        check(Thread.holdsLock(lock))
+        return !retired && sessionActive()
+    }
 
     /**
      * reserve is prompt, bounded and lock-order controlled; it must not enter a gate or do I/O.
      * A rejected operation remains the caller's responsibility; no ownership is transferred.
      */
     fun admit(source: Identity, deadline: Long, operation: Prepared, reserve: () -> Boolean = { true }): Admission {
-        var cleanup: List<Prepared> = emptyList()
+        var cleanup: List<Cancellation> = emptyList()
         val result = synchronized(lock) {
             when {
                 !same(source) -> Admission.Unauthorized
@@ -77,25 +91,25 @@ internal class BotNativeWorkspaceLifecycleCandidate(
                 }
             }
         }
-        cancelOutsideLock(cleanup)
+        cancelOutsideLock(cleanup, propagate = false)
         return result
     }
 
     /** Timeout's token and stop transition is atomic with the start decision. */
     fun timeout(source: Identity, ticket: Ticket): Boolean {
-        var cleanup: List<Prepared> = emptyList()
+        var cleanup: List<Cancellation> = emptyList()
         val stopped = synchronized(lock) {
             if (!same(source) || retired || ticket.owner !== this || !ticket.active ||
                 !expired(clock.nowNanos(), ticket.deadline)) false
             else { cleanup = retireLocked(); true }
         }
-        cancelOutsideLock(cleanup)
+        cancelOutsideLock(cleanup, propagate = false)
         return stopped
     }
 
     /** Identity, ticket, deadline and actual start use the same lifecycle lock as retirement. */
     fun start(source: Identity, ticket: Ticket): Start {
-        var cleanup: List<Prepared> = emptyList()
+        var cleanup: List<Cancellation> = emptyList()
         var failure: Throwable? = null
         val result = synchronized(lock) {
             when {
@@ -109,7 +123,7 @@ internal class BotNativeWorkspaceLifecycleCandidate(
                 }
             }
         }
-        cancelOutsideLock(cleanup)
+        cancelOutsideLock(cleanup, propagate = false)
         failure?.let { throw it }
         return result
     }
@@ -122,21 +136,21 @@ internal class BotNativeWorkspaceLifecycleCandidate(
 
     /** Mark one ticket before invoking its cancellation outside the shared boundary. */
     fun cancel(ticket: Ticket): Boolean {
-        val operation = synchronized(lock) {
+        val cancellation = synchronized(lock) {
             if (ticket.owner !== this || !ticket.active || ticket.cancelled) null
-            else { ticket.cancelled = true; ticket.operation }
+            else cancellationLocked(ticket)
         } ?: return false
-        operation.cancel()
+        cancelOutsideLock(listOf(cancellation))
         return true
     }
 
-    /** An owner must perform document replacement through this same boundary before exposing it. */
+    /** Returns the stop decision, not cancellation completion. Observe retirementCompletion separately. */
     fun invalidate(source: Identity): Boolean {
-        var cleanup: List<Prepared> = emptyList()
+        var cleanup: List<Cancellation> = emptyList()
         val stopped = synchronized(lock) {
             if (!same(source) || retired) false else { cleanup = retireLocked(); true }
         }
-        cancelOutsideLock(cleanup)
+        cancelOutsideLock(cleanup, propagate = false)
         return stopped
     }
 
@@ -144,25 +158,54 @@ internal class BotNativeWorkspaceLifecycleCandidate(
         source.mainFrame && document.mainFrame && source.generation == document.generation
 
     // Caller holds lock. Set all cancellation markers before allowing another start decision.
-    private fun retireLocked(): List<Prepared> {
+    private fun retireLocked(): List<Cancellation> {
         retired = true
         val operations = tickets.mapNotNull {
             val needsCancel = !it.cancelled
-            it.cancelled = true; it.active = false
-            if (needsCancel) it.operation else null
+            it.active = false
+            if (needsCancel) cancellationLocked(it) else null
         }
         tickets.clear()
+        val earlierFailure = cancellationFailure
+        val all = pendingCancellations.toMutableList()
+        if (earlierFailure != null) all.add(CompletableFuture<Void>().also { it.completeExceptionally(earlierFailure) })
+        retirementCompletion = CompletableFuture.allOf(*all.toTypedArray())
         return operations
     }
 
-    private fun cancelOutsideLock(operations: List<Prepared>) {
+    private class Cancellation(val operation: Prepared, val done: CompletableFuture<Void>)
+    private fun cancellationLocked(ticket: Ticket): Cancellation {
+        ticket.cancelled = true
+        val done = CompletableFuture<Void>()
+        pendingCancellations.add(done)
+        return Cancellation(ticket.operation, done)
+    }
+
+    /**
+     * Stop is immediate; this completes after every tracked cancellation invocation returns or
+     * fails, including one already in progress. It does not prove transport/socket termination.
+     */
+    fun retirementCompletion(): CompletionStage<Void> = synchronized(lock) {
+        checkNotNull(retirementCompletion) { "lifecycle has not been retired" }
+    }
+
+    private fun cancelOutsideLock(operations: List<Cancellation>, propagate: Boolean = true) {
         var failure: Throwable? = null
-        operations.forEach {
-            try { it.cancel() } catch (error: Throwable) {
-                if (failure == null || error is VirtualMachineError || error is ThreadDeath) failure = error
+        operations.forEach { cancellation ->
+            var error: Throwable? = null
+            try { cancellation.operation.cancel() } catch (caught: Throwable) {
+                error = caught
+                if (failure == null || caught is VirtualMachineError || caught is ThreadDeath) failure = caught
             }
+            synchronized(lock) {
+                pendingCancellations.remove(cancellation.done)
+                if (error != null && cancellationFailure == null) cancellationFailure = error
+            }
+            if (error == null) cancellation.done.complete(null) else cancellation.done.completeExceptionally(error)
         }
-        failure?.let { throw it }
+        failure?.let {
+            if (propagate || it is VirtualMachineError || it is ThreadDeath) throw it
+        }
     }
     private fun expired(now: Long, deadline: Long) = now - deadline >= 0L
 }

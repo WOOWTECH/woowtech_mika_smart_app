@@ -6,6 +6,9 @@ import java.net.URLDecoder
 import java.util.Base64
 import java.util.WeakHashMap
 import java.util.concurrent.Executor
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,10 +27,14 @@ internal class BotNativeWorkspaceVerifiedSession(
     internal val bearer: String,
     internal val verifiedPolicy: String,
 ) : BotNativeWorkspaceSessionRetirement {
-    private class BoundContext(val view: WeakReference<WebView>, val context: String)
+    private class BoundContext(val view: WeakReference<WebView>, val context: String,
+        var ingress: WeakReference<BotNativeWorkspaceIngressCandidate>? = null)
     private val lock = Any()
     private val contexts = WeakHashMap<BotNativeWorkspaceGate, BoundContext>()
+    private val terminalIngress = WeakHashMap<BotNativeWorkspaceGate, WeakReference<BotNativeWorkspaceIngressCandidate>>()
     private var ended = false
+    private var cancellationFailed = false
+    private var terminalScheduleFailed = false
     init {
         require(binding.enabled && binding.serviceId.isNotBlank() && binding.profileId.isNotBlank() &&
             binding.environmentId.isNotBlank() && binding.sessionId.isNotBlank())
@@ -37,9 +44,20 @@ internal class BotNativeWorkspaceVerifiedSession(
         require(!binding.origin.contains(bearer) && !binding.origin.contains(binding.sessionId))
     }
     internal fun attach(gate: BotNativeWorkspaceGate, view: WebView, context: String): Boolean = synchronized(lock) {
-        if (ended) false else { contexts[gate] = BoundContext(WeakReference(view), context); true }
+        // A shared candidate gate must not acquire an unguarded legacy callback.
+        if (ended || gate.sharesBoundary(lock)) false else { contexts[gate] = BoundContext(WeakReference(view), context); true }
     }
     internal fun isActive(): Boolean = synchronized(lock) { !ended }
+    internal fun gateCandidate(): BotNativeWorkspaceGate = BotNativeWorkspaceGate(lock)
+    internal fun ownsBoundary(gate: BotNativeWorkspaceGate, lifecycle: BotNativeWorkspaceLifecycleCandidate,
+        identity: BotNativeWorkspaceLifecycleCandidate.Identity): Boolean =
+        gate.sharesBoundary(lock) && lifecycle.sharesBoundary(lock) && lifecycle.isBoundTo(identity)
+    internal fun attachIngress(gate: BotNativeWorkspaceGate, view: WebView, context: String, generation: Long,
+        lifecycle: BotNativeWorkspaceLifecycleCandidate, ingress: BotNativeWorkspaceIngressCandidate): Boolean = synchronized(lock) {
+        if (ended || !gate.sharesBoundary(lock) || !ingress.usesLifecycle(lifecycle) ||
+            !ingress.sharesBoundary(lock, view, binding.origin, generation)) false
+        else { contexts[gate] = BoundContext(WeakReference(view), context, WeakReference(ingress)); true }
+    }
     /** Candidate only: document provenance and owner retirement still require independent proof. */
     internal fun lifecycleCandidate(identity: BotNativeWorkspaceLifecycleCandidate.Identity,
         clock: BotNativeWorkspaceLifecycleCandidate.Clock): BotNativeWorkspaceLifecycleCandidate {
@@ -51,13 +69,36 @@ internal class BotNativeWorkspaceVerifiedSession(
         if (ended) false else { block(); true }
     }
     override fun markEnded() { synchronized(lock) { ended = true } }
-    override fun invalidateBoundContexts() {
+    override fun invalidateBoundContexts() { invalidateBoundContextsAsync() }
+    override fun invalidateBoundContextsAsync(): CompletionStage<Void> = invalidateContexts(null)
+    override fun invalidateBoundContextsAsync(initiatingGate: BotNativeWorkspaceGate): CompletionStage<Void> =
+        invalidateContexts(initiatingGate)
+    private fun invalidateContexts(initiatingGate: BotNativeWorkspaceGate?): CompletionStage<Void> {
         val bound = synchronized(lock) {
-            contexts.mapNotNull { (gate, value) -> value.view.get()?.let { Triple(gate, it, value.context) } }
-                .also { contexts.clear() }
+            contexts.mapNotNull { (gate, value) -> value.view.get()?.let { Triple(gate, it, value) } }
+                .also { items ->
+                    items.filter { it.first === initiatingGate }.forEach { (gate, _, value) ->
+                        value.ingress?.let { terminalIngress[gate] = it }
+                    }
+                    contexts.clear()
+                }
         }
-        bound.forEach { (gate, view, context) -> gate.invalidateIfCurrent(view, binding, context) }
+        val futures = bound.map { (gate, view, value) ->
+            gate.invalidateIfCurrent(view, binding, value.context).whenComplete { _, failure ->
+                if (failure != null) onCancellationFailure(failure)
+                if (gate !== initiatingGate) value.ingress?.get()?.sessionEnded()
+            }.toCompletableFuture()
+        }
+        return CompletableFuture.allOf(*futures.toTypedArray())
     }
+    override fun afterSessionTerminal(initiatingGate: BotNativeWorkspaceGate) {
+        val ingress = synchronized(lock) { terminalIngress.remove(initiatingGate)?.get() }
+        ingress?.sessionEnded()
+    }
+    override fun onCancellationFailure(failure: Throwable) { synchronized(lock) { cancellationFailed = true } }
+    internal fun hadCancellationFailure(): Boolean = synchronized(lock) { cancellationFailed }
+    override fun onTerminalScheduleFailure() { synchronized(lock) { terminalScheduleFailed = true } }
+    internal fun hadTerminalScheduleFailure(): Boolean = synchronized(lock) { terminalScheduleFailed }
     override fun toString() = "BotNativeWorkspaceVerifiedSession([redacted])"
 }
 
@@ -80,6 +121,21 @@ internal class BotNativeWorkspaceJsonDispatcher(
         return BotNativeWorkspaceWebMessageCallback(view, gate, context, generation, currentGeneration,
             { selected()?.takeIf { verified.isActive() && it == binding } }, executor, verified,
             { selected()?.takeIf { it == binding } }) { envelope -> prepare(envelope, context) }
+    }
+
+    /** Unwired candidate: gate, session and ingress must share this exact owner monitor. */
+    fun callbackForIngress(view: WebView, gate: BotNativeWorkspaceGate, context: String, generation: Long,
+        lifecycle: BotNativeWorkspaceLifecycleCandidate, ingress: BotNativeWorkspaceIngressCandidate, currentGeneration: () -> Long,
+        selected: () -> BotNativeWorkspaceGate.Binding?, executor: Executor,
+        beforeGateStartForTest: () -> Unit = {}): BotNativeWorkspaceWebMessageCallback {
+        val binding = verified.binding
+        val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, generation)
+        require(verified.ownsBoundary(gate, lifecycle, identity))
+        require(gate.isTrusted(view, binding.origin, true, binding, context, lifecycle::allowsStartUnderBoundary))
+        require(!hasSecret(context)); require(verified.attachIngress(gate, view, context, generation, lifecycle, ingress))
+        return BotNativeWorkspaceWebMessageCallback(view, gate, context, generation, currentGeneration,
+            { selected()?.takeIf { verified.isActive() && it == binding } }, executor, verified,
+            { selected()?.takeIf { it == binding } }, lifecycle::allowsStartUnderBoundary, beforeGateStartForTest) { envelope -> prepare(envelope, context) }
     }
 
     /** Constructs an unexecuted OkHttp call only; no I/O, scheduling, or external resources. */
@@ -117,7 +173,9 @@ internal class BotNativeWorkspaceJsonDispatcher(
         }
         return object : BotNativeWorkspacePreparedOperation {
             private val callbacks = StartCallbacks()
+            private val cancellation = AtomicBoolean(false)
             private var cancelAfterStart = false // start and afterStart run on the same caller thread
+            private fun cancelOnce() { if (cancellation.compareAndSet(false, true)) pending.cancel() }
             override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {
                 val started = verified.runIfActive { pending.enqueue { result ->
                     callbacks.deliver {
@@ -136,10 +194,10 @@ internal class BotNativeWorkspaceJsonDispatcher(
                 if (!started) cancelAfterStart = true
             }
             override fun afterStart() {
-                try { if (cancelAfterStart) { cancelAfterStart = false; pending.cancel() } }
+                try { if (cancelAfterStart) { cancelAfterStart = false; cancelOnce() } }
                 finally { callbacks.release() }
             }
-            override fun cancel() = pending.cancel()
+            override fun cancel() = cancelOnce()
         }
     }
 

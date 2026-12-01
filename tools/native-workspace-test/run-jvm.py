@@ -44,7 +44,7 @@ files = [main / (name + '.kt') for name in ['BotOrigin', 'BotNativeWorkspaceGate
          'BotNativeWorkspaceDownloadRequest', 'BotNativeWorkspaceDownloads', 'BotNativeWorkspaceUploads']]
 files += [test / (name + '.kt') for name in ['BotNativeWorkspaceGateTest', 'BotNativeWorkspaceCancelTest',
           'BotNativeWorkspaceDownloadsTest', 'BotNativeWorkspaceUploadsTest', 'BotNativeWorkspaceHttpTest']]
-files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'LegacyIngressRaceHarnessTest.kt', harness / 'LifecycleCandidateHarnessTest.kt', harness / 'IngressCandidateHarnessTest.kt', harness / 'CallbackHarnessTest.kt', harness / 'JsonDispatcherHarnessTest.kt', harness / 'JsonDispatcherTlsTest.kt']
+files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'IntegratedIngressJsonHarnessTest.kt', harness / 'LegacyIngressRaceHarnessTest.kt', harness / 'LifecycleCandidateHarnessTest.kt', harness / 'IngressCandidateHarnessTest.kt', harness / 'CallbackHarnessTest.kt', harness / 'JsonDispatcherHarnessTest.kt', harness / 'JsonDispatcherTlsTest.kt']
 with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
     subprocess.run([java, '-Xmx512m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                     '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', os.pathsep.join(libs),
@@ -56,6 +56,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceUploadsTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceHttpTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceJsonTlsTest',
+                    'com.wangzan101.mika.woowbot.IntegratedIngressJsonHarnessTest',
                     'com.wangzan101.mika.woowbot.LegacyIngressRaceHarnessTest',
                     'com.wangzan101.mika.woowbot.LifecycleCandidateHarnessTest',
                     'com.wangzan101.mika.woowbot.IngressCandidateHarnessTest',

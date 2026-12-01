@@ -10,6 +10,8 @@ import androidx.webkit.WebViewCompat
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.Executor
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,27 +21,86 @@ import kotlinx.serialization.json.intOrNull
 internal interface BotNativeWorkspaceSessionRetirement {
     fun markEnded()
     fun invalidateBoundContexts()
+    fun invalidateBoundContextsAsync(): CompletionStage<Void> {
+        invalidateBoundContexts()
+        return CompletableFuture.completedFuture(null)
+    }
+    fun invalidateBoundContextsAsync(initiatingGate: BotNativeWorkspaceGate): CompletionStage<Void> = invalidateBoundContextsAsync()
+    fun afterSessionTerminal(initiatingGate: BotNativeWorkspaceGate) {}
+    /** Must promptly record or surface failure without throwing. */
+    fun onCancellationFailure(failure: Throwable)
+    /** Must promptly record failure without throwing. */
+    fun onTerminalScheduleFailure()
     /** Must run a non-blocking reply only while this native session remains active. */
     fun runIfActive(block: () -> Unit): Boolean
 }
 
-/** Cancellation may win while prepare is producing the handle; never call it under this lock. */
+/** Tracks cancellation through an in-flight preparation and its late-produced handle. */
 private class WorkspacePreparedHolder {
     private val lock = Any()
+    private val completion = CompletableFuture<Void>()
     private var cancelled = false
+    private var preparing = false
+    private var cancelRunning = false
+    private var failure: Throwable? = null
     private var prepared: BotNativeWorkspacePreparedOperation? = null
+
+    /** A queued task which loses this race cannot create a handle later. */
+    fun beginPreparation(): Boolean = synchronized(lock) {
+        if (cancelled) false else { check(!preparing); preparing = true; true }
+    }
+
     fun install(operation: BotNativeWorkspacePreparedOperation): Boolean {
         val accepted = synchronized(lock) {
-            if (cancelled) false else { check(prepared == null); prepared = operation; true }
+            if (cancelled) { cancelRunning = true; false }
+            else { check(prepared == null); prepared = operation; true }
         }
-        if (!accepted) runCatching { operation.cancel() }
+        if (!accepted) cancelOperation(operation)
         return accepted
     }
     fun cancel() {
         val operation = synchronized(lock) {
-            if (cancelled) null else { cancelled = true; prepared.also { prepared = null } }
+            if (cancelled) null else {
+                cancelled = true
+                prepared.also { prepared = null; if (it != null) cancelRunning = true }
+            }
         }
-        if (operation != null) runCatching { operation.cancel() }
+        if (operation != null) cancelOperation(operation) else completeIfReady()
+    }
+    fun preparationFinished() { synchronized(lock) { preparing = false }; completeIfReady() }
+    fun cleanup(): CompletionStage<Void> = completion
+
+    private fun cancelOperation(operation: BotNativeWorkspacePreparedOperation) {
+        var error: Throwable? = null
+        try { operation.cancel() } catch (caught: Throwable) { error = caught }
+        synchronized(lock) { cancelRunning = false; if (error != null && failure == null) failure = error }
+        completeIfReady()
+        error?.let { throw it }
+    }
+    private fun completeIfReady() {
+        var done = false; var error: Throwable? = null
+        synchronized(lock) {
+            if (cancelled && !preparing && !cancelRunning && !completion.isDone) { done = true; error = failure }
+        }
+        if (done) { if (error == null) completion.complete(null) else completion.completeExceptionally(error) }
+    }
+}
+
+/** Never invoke terminal callbacks under the gate, even for synchronous start callbacks. */
+private class WorkspaceStartCallbackBarrier {
+    private val lock = Any()
+    private var released = false
+    private var received = false
+    private var pending: (() -> Unit)? = null
+    fun submit(action: () -> Unit) {
+        val run = synchronized(lock) {
+            if (received) false else { received = true; if (!released) pending = action; released }
+        }
+        if (run) action()
+    }
+    fun release() {
+        val action = synchronized(lock) { released = true; pending.also { pending = null } }
+        action?.invoke()
     }
 }
 
@@ -57,6 +118,10 @@ internal class BotNativeWorkspaceWebMessageCallback(
     private val retirement: BotNativeWorkspaceSessionRetirement? = null,
     /** Used only to recheck the native selection for a retired document's final reply. */
     private val terminalSelected: () -> BotNativeWorkspaceGate.Binding? = selected,
+    /** Only for a gate and lifecycle sharing the same native owner monitor. */
+    private val startGuard: () -> Boolean = { true },
+    /** Test-only scheduling hook; runs outside the gate after preparation. */
+    private val beforeGateStartForTest: () -> Unit = {},
     /** Must be side-effect-free; hello/control preparation also has to return promptly. */
     private val prepare: (JsonObject) -> BotNativeWorkspacePreparedOperation,
 ) : WebViewCompat.WebMessageListener {
@@ -72,6 +137,16 @@ internal class BotNativeWorkspaceWebMessageCallback(
         val data = runCatching { message.data }.getOrNull() ?: return
         if (data.toByteArray(Charsets.UTF_8).size > MAX_INPUT_BYTES) return
         val envelope = runCatching { Json.parseToJsonElement(data) as JsonObject }.getOrNull() ?: return
+        onDecodedMessage(view, envelope, sourceOrigin, isMainFrame, replyProxy)
+    }
+
+    /** Decoded ingress handoff; reauthenticates native metadata and the shared lifecycle. */
+    internal fun onDecodedMessage(view: WebView, envelope: JsonObject, sourceOrigin: Uri,
+        isMainFrame: Boolean, replyProxy: JavaScriptReplyProxy) {
+        val source = sourceOrigin.toString()
+        val binding = selected() ?: return
+        if (view !== boundView || generation != currentGeneration() ||
+            !gate.isTrusted(view, source, isMainFrame, binding, context, startGuard)) return
         val version = envelope["v"] as? JsonPrimitive ?: return
         val idValue = envelope["id"] as? JsonPrimitive ?: return
         val opValue = envelope["op"] as? JsonPrimitive ?: return
@@ -88,6 +163,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
         val control = op in CONTROL_OPS
         // Preserve the existing control and hello paths; ordinary preparation happens after admission.
         val preparedControl = if (op != "cancel" && (control || op == "hello")) runCatching { prepare(envelope) }.getOrNull() else null
+        val needsPreparation = !control && op != "hello"
         val holder = WorkspacePreparedHolder()
         if (preparedControl != null) holder.install(preparedControl)
         val cancelled = AtomicBoolean(false)
@@ -96,17 +172,18 @@ internal class BotNativeWorkspaceWebMessageCallback(
         fun error(code: String) = "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":false,\"error\":{\"code\":\"$code\",\"retryable\":false}}"
         fun upstreamUnauthorized() = "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":false,\"error\":{\"code\":\"SESSION_ENDED\",\"retryable\":false,\"httpStatus\":401}}"
         val registration = gate.registerResult(view, source, isMainFrame, binding, context, id, control,
-            cancellable = !control && op != "hello", cancelControl = op == "cancel") { cancellingTicket ->
+            cancellable = !control && op != "hello", cancelControl = op == "cancel", guard = startGuard, cleanup = holder::cleanup) { cancellingTicket ->
             cancelled.set(true)
-            runCatching { cancelOnce() }
+            val cancelError = runCatching { cancelOnce() }.exceptionOrNull()
             if (settled.compareAndSet(false, true)) Handler(Looper.getMainLooper()).post {
                 val current = selected()
                 if (generation == currentGeneration() && current != null) {
-                    gate.deliverCancellation(view, source, isMainFrame, current, context, cancellingTicket) {
+                    gate.deliverCancellation(view, source, isMainFrame, current, context, cancellingTicket, guard = startGuard) {
                         replyProxy.postMessage(error("CANCELLED"))
                     }
                 }
             }
+            cancelError?.let { throw it }
         }
         val ticket = when (registration) {
             is BotNativeWorkspaceGate.Registration.Accepted -> registration.ticket
@@ -116,7 +193,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
                 // which could arrive after the caller has reused this ID.
                 val current = selected()
                 if (generation == currentGeneration() && current != null)
-                    gate.rejectBusy(view, source, isMainFrame, current, context, id) { replyProxy.postMessage(error("BUSY")) }
+                    gate.rejectBusy(view, source, isMainFrame, current, context, id, guard = startGuard) { replyProxy.postMessage(error("BUSY")) }
                 return
             }
         }
@@ -124,7 +201,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
             Handler(Looper.getMainLooper()).post {
                 val current = selected()
                 if (generation == currentGeneration() && current != null && !cancelled.get()) {
-                    gate.deliver(view, source, isMainFrame, current, context, ticket) {
+                    gate.deliver(view, source, isMainFrame, current, context, ticket, guard = startGuard) {
                         // A different context can revoke the shared native session after the
                         // outer selection check but before this gate acquired its lock.
                         fun replyWhileActive() {
@@ -149,7 +226,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
             // burst of adapter cleanup messages can reuse the reserved cancellation slot.
             val current = selected()
             if (generation == currentGeneration() && current != null) {
-                gate.deliver(view, source, isMainFrame, current, context, ticket) {
+                gate.deliver(view, source, isMainFrame, current, context, ticket, guard = startGuard) {
                     if (settled.compareAndSet(false, true)) replyProxy.postMessage(response)
                 }
             }
@@ -159,27 +236,33 @@ internal class BotNativeWorkspaceWebMessageCallback(
         fun upstreamSessionEnded() {
             val current = selected() ?: return
             if (generation != currentGeneration()) return
-            val accepted = gate.retireOnSessionEnded(view, source, isMainFrame, current, context, ticket) {
+            val gateCleanup = gate.retireOnSessionEndedAsync(view, source, isMainFrame, current, context, ticket) {
                 checkNotNull(retirement).markEnded()
-            }
-            if (accepted) {
-                retirement?.invalidateBoundContexts()
-                Handler(Looper.getMainLooper()).post {
-                    val terminalBinding = terminalSelected()
-                    if (generation == currentGeneration() && terminalBinding != null) {
-                        gate.deliverSessionEnded(view, source, isMainFrame, terminalBinding, context, ticket) {
-                            if (settled.compareAndSet(false, true)) {
-                                try { replyProxy.postMessage(upstreamUnauthorized()) } catch (error: Exception) {
-                                    settled.set(false); throw error
+            } ?: return
+            val contextCleanup = retirement?.invalidateBoundContextsAsync(gate) ?: CompletableFuture.completedFuture(null)
+            CompletableFuture.allOf(gateCleanup.toCompletableFuture(), contextCleanup.toCompletableFuture()).whenComplete { _, failure ->
+                if (failure != null) retirement?.onCancellationFailure(failure)
+                val posted = runCatching { Handler(Looper.getMainLooper()).post {
+                    try {
+                        val terminalBinding = terminalSelected()
+                        if (generation == currentGeneration() && terminalBinding != null) {
+                            gate.deliverSessionEnded(view, source, isMainFrame, terminalBinding, context, ticket) {
+                                if (settled.compareAndSet(false, true)) {
+                                    try { replyProxy.postMessage(upstreamUnauthorized()) } catch (error: Exception) {
+                                        settled.set(false); throw error
+                                    }
                                 }
                             }
                         }
-                    }
+                    } finally { retirement?.afterSessionTerminal(gate) }
+                } }.getOrDefault(false)
+                if (!posted) {
+                    retirement?.onTerminalScheduleFailure()
+                    retirement?.afterSessionTerminal(gate)
                 }
             }
         }
-        val needsPreparation = !control && op != "hello"
-        if (needsPreparation && !reservePreparation()) { finish(error("BUSY")); return }
+        if (needsPreparation && !reservePreparation()) { holder.preparationFinished(); finish(error("BUSY")); return }
         val released = AtomicBoolean(false)
         fun releasePreparation() {
             if (needsPreparation && released.compareAndSet(false, true)) {
@@ -193,6 +276,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
                     val operation = if (needsPreparation) {
                         if (current == null || generation != currentGeneration() ||
                             !gate.mayPrepare(view, source, isMainFrame, current, context, ticket)) return@execute
+                        if (!holder.beginPreparation()) return@execute
                         // prepare remains side-effect-free; it may finish after cancellation.
                         val prepared = prepare(envelope)
                         if (!holder.install(prepared)) return@execute
@@ -201,11 +285,15 @@ internal class BotNativeWorkspaceWebMessageCallback(
                     current = selected()
                     if (generation == currentGeneration() && current != null) {
                         val rejected = operation as? BotNativeWorkspacePreparedRejection
+                        val callbacks = WorkspaceStartCallbackBarrier()
+                        beforeGateStartForTest()
                         val started = try {
-                            gate.startIfActive(view, source, isMainFrame, current, context, ticket) {
-                                if (rejected == null) operation.start(::finish, ::upstreamSessionEnded)
+                            gate.startIfActive(view, source, isMainFrame, current, context, ticket, guard = startGuard) {
+                                if (rejected == null) operation.start(
+                                    { response -> callbacks.submit { finish(response) } },
+                                    { callbacks.submit { upstreamSessionEnded() } })
                             }
-                        } finally { operation.afterStart() }
+                        } finally { try { operation.afterStart() } finally { callbacks.release() } }
                         // A synchronous validation error cannot re-enter the gate from start.
                         if (started && rejected != null) finish(rejected.response)
                     }
@@ -215,10 +303,10 @@ internal class BotNativeWorkspaceWebMessageCallback(
                 } catch (_: StackOverflowError) {
                     runCatching { cancelOnce() }
                     finish(error("NETWORK_FAILURE"))
-                } finally { releasePreparation() }
+                } finally { holder.preparationFinished(); releasePreparation() }
             }
         } catch (_: Exception) {
-            releasePreparation()
+            holder.preparationFinished(); releasePreparation()
             runCatching { cancelOnce() }
             finish(error("NETWORK_FAILURE"))
         }

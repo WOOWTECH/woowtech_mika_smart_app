@@ -17,10 +17,14 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Request
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
+import okio.Timeout
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -157,6 +161,33 @@ class JsonDispatcherHarnessTest {
         assertEquals("NETWORK_FAILURE", code(waitReply("rejected"))); Handler.drain()
         assertEquals(1, replies.count { it["id"]!!.jsonPrimitive.content == "rejected" }); assertEquals(0, network.get())
         gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun sessionEndedAndConcurrentGateRetirementCancelOnePendingOnlyOnce() {
+        val cancellations = AtomicInteger()
+        val call = object : Call {
+            override fun request() = Request.Builder().url("https://bot.example/api/bots").build()
+            override fun execute(): Response = error("must not execute")
+            override fun enqueue(responseCallback: Callback) = error("ended session must not enqueue")
+            override fun cancel() { cancellations.incrementAndGet() }
+            override fun isExecuted() = false
+            override fun isCanceled() = cancellations.get() != 0
+            override fun timeout() = Timeout()
+            override fun clone(): Call = error("must not clone")
+        }
+        val verified = BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceRoutes.POLICY)
+        val operation = prepareForBoundaryReview(BotNativeWorkspaceJsonDispatcher(verified, OkHttpClient()), request())
+        val pendingField = operation.javaClass.declaredFields.single { it.type == BotNativeWorkspaceHttp.Pending::class.java }
+            .apply { isAccessible = true }
+        val pending = pendingField.get(operation)
+        val callField = BotNativeWorkspaceHttp.Pending::class.java.getDeclaredField("call").apply { isAccessible = true }
+        callField.set(pending, call)
+        verified.markEnded(); operation.start({ fail("unexpected response") }, { fail("unexpected 401") })
+        val begin = CountDownLatch(1)
+        val cancel = Thread { begin.await(); operation.cancel() }
+        val release = Thread { begin.await(); operation.afterStart() }
+        cancel.start(); release.start(); begin.countDown(); cancel.join(5000); release.join(5000)
+        assertFalse(cancel.isAlive); assertFalse(release.isAlive); assertEquals(1, cancellations.get())
     }
 
     @Test fun sharedSessionBoundaryCancelsOneRealCallWithoutCancellingAnother() {

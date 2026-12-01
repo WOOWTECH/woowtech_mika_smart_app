@@ -4,6 +4,8 @@ import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -51,12 +53,13 @@ class LegacyIngressRaceHarnessTest {
             }
             return allowed
         }
-        override fun retireAndCancelIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source): Boolean {
+        override fun retireAndCancelIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source): CompletionStage<Boolean> {
             retirementAttempt.countDown()
-            return synchronized(lock) {
+            val result = synchronized(lock) {
                 if (retired || !current || source != this.source) false
                 else { retired = true; events.add("gate-retire"); events.add("cancel-resources"); true }
             }
+            return CompletableFuture.completedFuture(result)
         }
         override fun postToDocumentThread(action: () -> Unit) { events.add("freeze-post"); ui.add(action) }
         override fun freezeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) {
@@ -66,6 +69,7 @@ class LegacyIngressRaceHarnessTest {
             starts.incrementAndGet() // test primitive: no gate, lifecycle or host lock
         }
         override fun onFreezeScheduleFailure(source: BotNativeWorkspaceIngressCandidate.Source) { }
+        override fun onCancellationFailure(source: BotNativeWorkspaceIngressCandidate.Source, failure: Throwable) { events.add("cancel-failed") }
         fun drainUi() { while (true) (ui.poll() ?: return).invoke() }
     }
     private fun message(id: Int) = """{"id":"$id"}"""

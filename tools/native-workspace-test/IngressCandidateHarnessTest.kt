@@ -4,6 +4,8 @@ import java.util.ArrayDeque
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -57,6 +59,8 @@ class IngressCandidateHarnessTest {
         val ui = ArrayDeque<() -> Unit>()
         var cancelled = 0
         var freezeRejected = false
+        var holdHandoffs = false
+        val handoffs = ArrayDeque<() -> Unit>()
         private val lock = Any()
         fun source() = BotNativeWorkspaceIngressCandidate.Source(view, binding.origin, true, generation)
         fun addActiveResource() {
@@ -68,9 +72,9 @@ class IngressCandidateHarnessTest {
             if (!same(source) || !gate.isTrusted(view, source.origin, source.mainFrame, binding, context)) false
             else { action(); true }
         }
-        override fun retireAndCancelIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) = synchronized(lock) {
-            if (!same(source) || !gate.isTrusted(view, source.origin, source.mainFrame, binding, context)) false
-            else { gate.invalidate(); events.add("retire"); true }
+        override fun retireAndCancelIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source): CompletionStage<Boolean> = synchronized(lock) {
+            if (!same(source) || !gate.isTrusted(view, source.origin, source.mainFrame, binding, context)) CompletableFuture.completedFuture(false)
+            else { val done = gate.invalidate(); events.add("retire"); done.thenApply { true } }
         }
         override fun postToDocumentThread(action: () -> Unit) {
             if (freezeRejected) throw RejectedExecutionException()
@@ -84,7 +88,11 @@ class IngressCandidateHarnessTest {
             envelopes.add(envelope)
             consumed.add(envelope["id"]!!.jsonPrimitive.content)
         }
+        override fun afterStartCandidate(source: BotNativeWorkspaceIngressCandidate.Source, envelope: JsonObject, finished: () -> Unit) {
+            if (holdHandoffs) handoffs.addLast(finished) else finished()
+        }
         override fun onFreezeScheduleFailure(source: BotNativeWorkspaceIngressCandidate.Source) { events.add("freeze-post-failed") }
+        override fun onCancellationFailure(source: BotNativeWorkspaceIngressCandidate.Source, failure: Throwable) { events.add("cancel-failed") }
         fun replace() { synchronized(lock) { gate.invalidate(); generation++; context = gate.open(view, binding) } }
         fun drainUi() { while (true) (ui.pollFirst() ?: return).invoke() }
     }
@@ -213,6 +221,20 @@ class IngressCandidateHarnessTest {
         worker.runNext()
         assertEquals(listOf("p0", "p1", "p2", "p3"), host.consumed); assertEquals(0, time.outstanding())
         ingress.invalidate(); host.gate.invalidate()
+    }
+
+    @Test fun pendingDocumentHandoffsKeepGlobalSlotsAndWatchdogsUntilTheyExit() {
+        val host = Host(); host.holdHandoffs = true
+        val worker = ManualExecutor(); val time = FakeTime(); val ingress = ingress(host, worker, time)
+        repeat(12) { assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, ingress.accept(host.source()) { msg("p$it") }) }
+        worker.runNext(); assertEquals(12, host.handoffs.size); assertEquals(12, time.outstanding())
+        assertEquals(BotNativeWorkspaceIngressCandidate.Result.RETIRED, ingress.accept(host.source()) { msg("overflow") })
+        assertEquals(12, time.outstanding()); host.drainUi(); assertEquals(listOf("retire", "freeze:1"), host.events)
+        while (host.handoffs.isNotEmpty()) host.handoffs.removeFirst().invoke()
+        assertEquals(0, time.outstanding())
+        val fresh = Host(); val freshIngress = ingress(fresh, worker, time)
+        assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, freshIngress.accept(fresh.source()) { msg("fresh") })
+        worker.runNext(); assertEquals(listOf("fresh"), fresh.consumed); freshIngress.invalidate(); fresh.gate.invalidate()
     }
 
     @Test fun repeatedRetiredDocumentsCannotAccumulateExecutorRunnables() {
