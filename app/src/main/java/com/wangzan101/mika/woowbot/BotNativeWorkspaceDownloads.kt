@@ -39,6 +39,7 @@ internal class BotNativeWorkspaceDownloads(
         var timerGeneration = 0L
         var sequence = 0L
         var eof = false
+        var started = false
     }
     private val entries = mutableMapOf<String, Entry>()
     private var closed = false
@@ -50,27 +51,53 @@ internal class BotNativeWorkspaceDownloads(
     data class Opened(val transfer: String, val contentType: String, val byteCount: Long, val filename: String)
     data class Read(val sequence: Long, val bytes: ByteArray, val eof: Boolean)
 
-    /** Network and bounded staging; call off the UI thread. */
-    fun open(policy: String?, threadId: String, messageId: String, reference: String, entryPresent: Boolean): Opened {
+    /** A pending call can be cancelled individually before a transfer handle exists. */
+    inner class Pending internal constructor(private val handle: String) {
+        fun cancel(): Boolean = synchronized(this@BotNativeWorkspaceDownloads) {
+            val item = entries[handle] ?: return@synchronized false
+            item.call.cancel()
+            if (!item.started) discard(handle, item)
+            true
+        }
+        fun execute(): Opened {
+            val item = synchronized(this@BotNativeWorkspaceDownloads) {
+                val value = entries[handle] ?: throw Failure("CANCELLED")
+                if (value.call.isCanceled()) throw Failure("CANCELLED")
+                if (value.started) throw Failure("INVALID_REQUEST")
+                value.started = true
+                value
+            }
+            return executePending(handle, item)
+        }
+    }
+
+    fun open(policy: String?, threadId: String, messageId: String, reference: String, entryPresent: Boolean): Opened =
+        prepare(policy, threadId, messageId, reference, entryPresent).execute()
+
+    fun prepare(policy: String?, threadId: String, messageId: String, reference: String, entryPresent: Boolean): Pending {
         val prepared = try { BotNativeWorkspaceDownloadRequest.prepare(policy, threadId, messageId, reference, entryPresent) }
             catch (e: BotNativeWorkspaceHttp.Failure) { throw Failure(e.code) }
         val request = Request.Builder().url(origin + prepared.target).header("Authorization", "Bearer $token")
             .post(prepared.body.toRequestBody("application/json".toMediaType())).build()
         val handle = UUID.randomUUID().toString()
-        val item: Entry
         synchronized(this) {
             if (closed) throw Failure("SESSION_ENDED")
             val lease = try { quota.acquire() } catch (e: BotNativeWorkspaceHttp.Failure) { throw Failure(e.code) }
             val file = try { File.createTempFile("workspace-download-", ".tmp", privateDirectory) }
                 catch (_: IOException) { lease.close(); throw Failure("NETWORK_FAILURE") }
-            item = Entry(file, lease, client.newCall(request))
+            val item = Entry(file, lease, client.newCall(request))
             entries[handle] = item
+            return Pending(handle)
         }
+    }
+
+    /** Network and bounded staging; call off the UI thread. */
+    private fun executePending(handle: String, item: Entry): Opened {
         var completed = false
         try {
             val opened = item.call.execute().use { response ->
                 if (response.code in 300..399) throw Failure("REDIRECT_REFUSED")
-                if (response.code != 200) throw Failure("NETWORK_FAILURE", response.code)
+                if (response.code != 200) throw Failure(if (response.code == 401) "SESSION_ENDED" else "DOWNLOAD_REFUSED", response.code)
                 // This is checked after OkHttp parses headers, not a parser-level allocation cap.
                 var headersSize = 0
                 for (i in 0 until response.headers.size) {
@@ -131,13 +158,13 @@ internal class BotNativeWorkspaceDownloads(
     }
     @Synchronized fun cancel(handle: String): Boolean {
         val item = entries[handle] ?: return false
-        if (item.input == null) item.call.cancel() else discard(handle, item)
+        if (item.input == null) { item.call.cancel(); if (!item.started) discard(handle, item) } else discard(handle, item)
         return true
     }
     @Synchronized override fun close() {
         if (closed) return
         closed = true
-        entries.toMap().forEach { (handle, item) -> if (item.input == null) item.call.cancel() else discard(handle, item) }
+        entries.toMap().forEach { (handle, item) -> if (item.input == null) { item.call.cancel(); if (!item.started) discard(handle, item) } else discard(handle, item) }
     }
     private fun discard(handle: String, item: Entry) {
         if (entries[handle] !== item) return
