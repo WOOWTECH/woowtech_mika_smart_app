@@ -134,15 +134,17 @@ internal class BotNativeWorkspaceJsonDispatcher(
         val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, generation)
         require(verified.ownsBoundary(gate, lifecycle, identity))
         require(gate.isTrusted(view, binding.origin, true, binding, context, lifecycle::allowsStartUnderBoundary))
-        require(!hasSecret(context)); require(verified.attachIngress(gate, view, context, generation, lifecycle, ingress))
+        require(!hasSecret(context))
         val sse = if (enableSseCandidate) {
-            val candidate = BotNativeWorkspaceSseDispatcherCandidate(verified, gate, lifecycle, identity, context, currentGeneration, selected, client,
+            BotNativeWorkspaceSseDispatcherCandidate(verified, gate, lifecycle, identity, context, currentGeneration, selected, client,
                 beforeSseDeferredStartForTest, afterSseDeferredStartForTest, beforeSseReadDeliveryForTest, afterSseReadDeliveryForTest)
-            if (!gate.attachResource(view, binding, context, lifecycle::allowsStartUnderBoundary, candidate::close)) {
-                candidate.close(); error("SSE context retired during attachment")
-            }
-            candidate
         } else null
+        if (!verified.attachIngress(gate, view, context, generation, lifecycle, ingress)) {
+            sse?.closeAsync(); throw IllegalArgumentException("SSE or JSON context retired during attachment")
+        }
+        if (sse != null && !gate.attachAsyncResource(view, binding, context, lifecycle::allowsStartUnderBoundary, sse::closeAsync)) {
+            sse.closeAsync(); error("SSE context retired during attachment")
+        }
         return BotNativeWorkspaceWebMessageCallback(view, gate, context, generation, currentGeneration,
             { selected()?.takeIf { verified.isActive() && it == binding } }, executor, verified,
             { selected()?.takeIf { it == binding } }, lifecycle::allowsStartUnderBoundary, beforeGateStartForTest,

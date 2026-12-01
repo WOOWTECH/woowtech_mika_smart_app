@@ -104,9 +104,12 @@ async function main() {
   // The fixed renderer freezes its pending read and emits its own cancel operation.
   boot.client.freeze();
   await waitFor(() => cancelReply);
+  // Cancellation now awaits asynchronous close; release the synthetic main queue only
+  // after native admission has marked the old ticket as cancelling.
+  await control('await-cancel-handoff');
+  await control('release');
   const cancel = await cancelReply;
   assert.equal(cancel.ok, true); assert.equal(cancel.result.cancelled, true);
-  await control('release');
   assert.equal((await pending).code, 'SESSION_ENDED');
   await waitFor(() => nativeReplies.some(reply => reply.id === oldWire && reply.error?.code === 'CANCELLED'));
   // A native reply arriving after the cancelled terminal must not revive that Promise.

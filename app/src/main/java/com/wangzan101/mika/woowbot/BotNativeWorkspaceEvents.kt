@@ -3,6 +3,8 @@ package com.wangzan101.mika.woowbot
 import java.io.Closeable
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -26,6 +28,9 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
     private var closed = false
     private var opening: Call? = null
     private var active: Stream? = null
+    private val closing = LinkedHashSet<Stream>()
+    private var closeFailure: Throwable? = null
+    private fun rememberCloseFailure(error: Throwable) = synchronized(lock) { if (closeFailure == null) closeFailure = error }
 
     init { require(token.isNotBlank() && token.none { it.isISOControl() }); require(openTimeoutMs in 1..30000) }
 
@@ -38,15 +43,18 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
         private val lock = Any()
         private var cancelled = false
         private var action: (() -> Unit)? = null
+        private var failure: Throwable? = null
         fun cancel() { markCancelled()?.invoke() }
         /** Mark under the owner boundary; run the possibly blocking cleanup outside it. */
         internal fun markCancelled(): (() -> Unit)? = synchronized(lock) {
             if (cancelled) null else { cancelled = true; action }
         }
         internal fun isCancelled() = synchronized(lock) { cancelled }
+        internal fun failure() = synchronized(lock) { failure }
+        internal fun recordFailure(error: Throwable) { synchronized(lock) { if (failure == null) failure = error } }
         internal fun attach(block: () -> Unit) {
             val now = synchronized(lock) { action = block; cancelled }
-            if (now) block()
+            if (now) try { block() } catch (error: Throwable) { recordFailure(error); throw error }
         }
     }
 
@@ -92,11 +100,8 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
             }
             response = null // Stream now owns it.
             cancellation.attach {
-                val owned = synchronized(lock) {
-                    if (active === stream) { active = null; true } else false
-                }
                 call.cancel()
-                if (owned) stream.close()
+                retireStream(stream)
             }
             if (cancellation.isCancelled()) throw Failure("CANCELLED")
             return Opened(stream.handle)
@@ -151,18 +156,19 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
                             opening = null; active = stream; stream.start(); owned = true
                         }
                         cancellation.attach {
-                            val wasOwned = synchronized(lock) {
-                                if (active === stream) { active = null; true } else false
-                            }
                             call.cancel()
-                            if (wasOwned) stream.close()
+                            retireStream(stream)
                         }
                         if (cancellation.isCancelled()) throw Failure("CANCELLED")
                         Result.success(Opened(stream.handle))
                     } catch (e: Failure) { Result.failure(e) }
                       catch (_: Exception) { Result.failure(Failure("NETWORK_FAILURE")) }
                     clear()
-                    if (!owned) runCatching { received.close() }
+                    // ResponseBody.close() suppresses IOExceptions; close its source directly
+                    // so a late response's failed cleanup remains observable to cancellation.
+                    if (!owned) try { received.body?.source()?.close() } catch (error: Exception) {
+                        cancellation.recordFailure(error); rememberCloseFailure(error)
+                    }
                     complete(result)
                 }
             })
@@ -179,28 +185,36 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
             if (closed) throw Failure("SESSION_ENDED")
             active?.takeIf { it.handle == handle } ?: throw Failure("INVALID_REQUEST")
         }
-        return stream.read(maxBytes, waitMs, cancellation) { close(handle) }
+        return stream.read(maxBytes, waitMs, cancellation) { retireStream(stream) }
+    }
+
+    private fun retireStream(stream: Stream) {
+        synchronized(lock) { if (active === stream) active = null; closing.add(stream) }
+        try { stream.close() }
+        catch (error: Throwable) { rememberCloseFailure(error); throw error }
+        finally { synchronized(lock) { closing.remove(stream) } }
     }
 
     fun close(handle: String): Boolean {
         val stream = synchronized(lock) {
             val value = active?.takeIf { it.handle == handle } ?: return false
-            active = null
+            active = null; closing.add(value)
             value
         }
-        stream.close()
+        retireStream(stream)
         return true
     }
 
     override fun close() {
-        val stream = synchronized(lock) {
+        val streams = synchronized(lock) {
             if (closed) return
             closed = true
             opening?.cancel(); opening = null
-            val value = active; active = null
-            value
+            active?.let { closing.add(it) }; active = null
+            closing.toList()
         }
-        stream?.close()
+        streams.forEach { try { retireStream(it) } catch (_: Exception) { } }
+        synchronized(lock) { closeFailure }?.let { throw it }
     }
 
     private class Stream(val handle: String, private val call: Call, private val response: Response) : Closeable {
@@ -213,6 +227,16 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
         private var error: String? = null
         private var reading = false
         private var sequence = 0L
+        private val responseCloseStarted = AtomicBoolean()
+        private val responseClosed = CompletableFuture<Void>()
+
+        private fun closeResponse() {
+            if (responseCloseStarted.compareAndSet(false, true)) {
+                try { response.body!!.source().close(); responseClosed.complete(null) }
+                catch (error: Throwable) { responseClosed.completeExceptionally(error) }
+            }
+            try { responseClosed.join() } catch (error: CompletionException) { throw (error.cause ?: error) }
+        }
 
         fun start() {
             Thread({ pump() }, "workspace-sse").apply { isDaemon = true; start() }
@@ -247,7 +271,7 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
                 synchronized(monitor) { if (!stopped) error = "CANCELLED" }
                 Thread.currentThread().interrupt()
             } finally {
-                runCatching { response.close() }
+                runCatching { closeResponse() }
                 synchronized(monitor) { ended = true; monitor.notifyAll() }
             }
         }
@@ -293,7 +317,7 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
         override fun close() {
             synchronized(monitor) { stopped = true; buffer.fill(0); length = 0; monitor.notifyAll() }
             call.cancel()
-            runCatching { response.close() }
+            closeResponse()
         }
     }
 

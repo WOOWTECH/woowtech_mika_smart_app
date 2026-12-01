@@ -28,10 +28,10 @@ files = [main / (name + '.kt') for name in [
     'BotOrigin', 'BotNativeWorkspaceGate', 'BotNativeWorkspaceCancel', 'BotNativeWorkspacePreparedOperation',
     'BotNativeWorkspaceWebMessageCallback', 'BotNativeWorkspaceJsonDispatcher', 'BotNativeWorkspaceIngressCandidate',
     'BotNativeWorkspaceLifecycleCandidate', 'BotNativeWorkspaceEvents', 'BotNativeWorkspaceSseWireCandidate',
-    'BotNativeWorkspaceDeferredSseOpenCandidate', 'BotNativeWorkspaceSseDispatcherCandidate', 'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceStartupCandidate', 'BotNativeWorkspaceHttp',
+    'BotNativeWorkspaceDeferredSseOpenCandidate', 'BotNativeWorkspaceSseDispatcherCandidate', 'BotNativeWorkspaceCleanupExecutor', 'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceStartupCandidate', 'BotNativeWorkspaceHttp',
 ]]
 files += sorted((harness / 'stubs').glob('*.kt'))
-files += [harness / 'SseWireCandidateTest.kt', harness / 'DeferredSseOpenCandidateTest.kt', harness / 'IntegratedIngressJsonHarnessTest.kt', harness / 'HaSseRendererInteropTest.kt',
+files += [harness / 'SseAsyncCleanupTest.kt', harness / 'SseWireCandidateTest.kt', harness / 'DeferredSseOpenCandidateTest.kt', harness / 'IntegratedIngressJsonHarnessTest.kt', harness / 'HaSseRendererInteropTest.kt',
           test / 'BotNativeWorkspaceEventsTest.kt', test / 'BotNativeWorkspaceGateTest.kt']
 files += [harness / (name + '.kt') for name in ['CallbackHarnessTest', 'JsonDispatcherHarnessTest',
           'LegacyIngressRaceHarnessTest', 'LifecycleCandidateHarnessTest', 'IngressCandidateHarnessTest']]
@@ -42,7 +42,8 @@ subprocess.run([java, *options, '-cp', os.pathsep.join(compiler), 'org.jetbrains
                 '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', os.pathsep.join(libs),
                 '-d', out, *map(str, files)], check=True)
 subprocess.run([java, *options, '-cp', os.pathsep.join([out, str(root / 'app/src/test/resources')] + libs), 'org.junit.runner.JUnitCore',
-                'com.wangzan101.mika.woowbot.SseWireCandidateTest',
+                'com.wangzan101.mika.woowbot.SseAsyncCleanupTest',
+                    'com.wangzan101.mika.woowbot.SseWireCandidateTest',
                 'com.wangzan101.mika.woowbot.BotNativeWorkspaceEventsTest',
                 'com.wangzan101.mika.woowbot.BotNativeWorkspaceGateTest',
                 'com.wangzan101.mika.woowbot.DeferredSseOpenCandidateTest',

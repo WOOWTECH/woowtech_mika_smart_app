@@ -30,7 +30,7 @@ files = [main / (name + '.kt') for name in ['BotOrigin', 'BotNativeWorkspaceGate
 files += [test / (name + '.kt') for name in ['BotNativeWorkspaceGateTest', 'BotNativeWorkspaceCancelTest',
           'BotNativeWorkspaceDownloadsTest', 'BotNativeWorkspaceUploadsTest', 'BotNativeWorkspaceHttpTest',
           'BotNativeWorkspaceRoutesTest', 'BotNativeWorkspaceStartupCandidateTest', 'BotNativeWorkspaceEventsTest']]
-files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'TransferDispatcherTest.kt', harness / 'TransferBoundaryGapTest.kt', harness / 'TransferAsyncCleanupTest.kt', harness / 'TransferJointOwnerTest.kt', harness / 'JointTransferIngressHarnessTest.kt', harness / 'HaSseRendererInteropTest.kt', harness / 'DeferredSseOpenCandidateTest.kt', harness / 'SseWireCandidateTest.kt', harness / 'IntegratedIngressJsonHarnessTest.kt', harness / 'LegacyIngressRaceHarnessTest.kt', harness / 'LifecycleCandidateHarnessTest.kt', harness / 'IngressCandidateHarnessTest.kt', harness / 'CallbackHarnessTest.kt', harness / 'JsonDispatcherHarnessTest.kt', harness / 'JsonDispatcherTlsTest.kt']
+files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'TransferDispatcherTest.kt', harness / 'TransferBoundaryGapTest.kt', harness / 'TransferAsyncCleanupTest.kt', harness / 'TransferJointOwnerTest.kt', harness / 'JointTransferIngressHarnessTest.kt', harness / 'HaSseRendererInteropTest.kt', harness / 'DeferredSseOpenCandidateTest.kt', harness / 'SseAsyncCleanupTest.kt', harness / 'SseWireCandidateTest.kt', harness / 'IntegratedIngressJsonHarnessTest.kt', harness / 'LegacyIngressRaceHarnessTest.kt', harness / 'LifecycleCandidateHarnessTest.kt', harness / 'IngressCandidateHarnessTest.kt', harness / 'CallbackHarnessTest.kt', harness / 'JsonDispatcherHarnessTest.kt', harness / 'JsonDispatcherTlsTest.kt']
 with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
     java_tmp = f'-Djava.io.tmpdir={out}'
     fixture_root = f'-Dworkspace.fixture.root={root}'
@@ -46,6 +46,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceUploadsTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceHttpTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceEventsTest',
+                    'com.wangzan101.mika.woowbot.SseAsyncCleanupTest',
                     'com.wangzan101.mika.woowbot.SseWireCandidateTest',
                     'com.wangzan101.mika.woowbot.DeferredSseOpenCandidateTest',
                     'com.wangzan101.mika.woowbot.HaSseRendererInteropTest',

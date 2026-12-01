@@ -168,15 +168,16 @@ class CallbackHarnessTest {
             assertTrue("read must consume bytes before cancellation", consumed.await(5, TimeUnit.SECONDS))
             send("cancel-transfer", "cancel", """{"requestId":"transfer"}""")
             send("cancel-read", "cancel", """{"requestId":"read"}""")
+            assertNull("SSE worker has not left the delivery hook", response("read"))
+            releaseRead.countDown()
             until("SSE cancellation did not settle") { response("cancel-read") != null && response("read") != null }
             assertTrue(response("cancel-read")!!["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
             assertEquals("CANCELLED", response("read")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
             assertNull("transfer cleanup remains pending", response("cancel-transfer"))
-            releaseRead.countDown()
             Thread.sleep(30); Handler.drain()
             assertEquals(1, replies.count { it["id"]!!.jsonPrimitive.content == "read" })
             transferCleanup.complete(null); Handler.drain()
-        } finally { releaseRead.countDown(); transferCleanup.complete(null); gate.invalidate(); Handler.drain(); sse.close() }
+        } finally { releaseRead.countDown(); transferCleanup.complete(null); gate.invalidate(); Handler.drain(); sse.closeAsync().toCompletableFuture().get(5, TimeUnit.SECONDS) }
     }
     @Test fun failedAsyncControlPostRetiresExactGateAndCancelsSibling() {
         val view = WebView(); val gate = BotNativeWorkspaceGate()
