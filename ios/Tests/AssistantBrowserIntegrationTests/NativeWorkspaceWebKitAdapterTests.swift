@@ -15,33 +15,47 @@ import XCTest
 
     func testDocumentStartHelloWaitsForExactCommitWhileStillLoading() async throws {
         let host = try Host(preload: true); defer { host.close() }
-        try host.startPreload()
-        try await host.waitForQueuedDocumentStartHello()
-        XCTAssertEqual(host.gate.helloCalls, 0)
-        XCTAssertEqual(host.gate.operationCalls, 0)
-        try await assertJavaScript(host, "window.fixtureStartState", equals: "loading")
-        try await assertJavaScript(host, "String(window.fixtureStartBeforeBody)", equals: "true")
-        try await assertJavaScript(host, "String(window.fixtureBootstrapSawTransport)", equals: "true")
-        try await assertJavaScript(host, "String(window.fixtureReplies.length)", equals: "0")
-        try await assertJavaScript(host, "String(window.fixtureAppStarted)", equals: "false")
-        try await assertJavaScript(host, "String(window.fixtureResourceExecuted)", equals: "false")
-        try host.releaseCommit()
-        try await assertReply(host, key: "kind", equals: "ok")
-        XCTAssertEqual(host.gate.helloCalls, 1)
-        XCTAssertEqual(host.helloWasLoading, true)
-        XCTAssertEqual(host.helloBeforeDidFinish, true)
-        XCTAssertTrue(host.webView.isLoading)
-        XCTAssertFalse(host.loadFinished)
-        try await assertJavaScript(host, "String(window.fixtureAppStarted)", equals: "true")
-        let reply = try await host.result()
-        let value = try XCTUnwrap(reply["value"] as? [String: Any])
-        XCTAssertEqual(value["operations"] as? [String], [])
-        XCTAssertEqual(value["capabilities"] as? [String], [])
-        XCTAssertEqual(host.adapter?.pendingCount, 0)
-        host.resource.release()
-        try await host.wait { host.loadFinished && !host.webView.isLoading }
-        try await assertJavaScript(host, "String(window.fixtureResourceExecuted)", equals: "true")
-        try await assertJavaScript(host, "window.fixtureResourceStatus", equals: "loaded")
+        do {
+            host.checkpoint = "initial load"
+            try host.startPreload()
+            host.checkpoint = "commit/resource/hello admission"
+            try await host.waitForQueuedDocumentStartHello()
+            host.checkpoint = "precommit documentStart assertions"
+            XCTAssertEqual(host.gate.helloCalls, 0)
+            XCTAssertEqual(host.gate.operationCalls, 0)
+            try await assertJavaScript(host, "window.fixtureStartState", equals: "loading")
+            try await assertJavaScript(host, "String(window.fixtureStartBeforeBody)", equals: "true")
+            try await assertJavaScript(host, "String(window.fixtureBootstrapSawTransport)", equals: "true")
+            try await assertJavaScript(host, "String(window.fixtureReplies.length)", equals: "0")
+            try await assertJavaScript(host, "String(window.fixtureAppStarted)", equals: "false")
+            try await assertJavaScript(host, "String(window.fixtureResourceExecuted)", equals: "false")
+            host.checkpoint = "release matching native commit"
+            try host.releaseCommit()
+            host.checkpoint = "committed hello reply while loading"
+            try await assertReply(host, key: "kind", equals: "ok")
+            XCTAssertEqual(host.gate.helloCalls, 1)
+            XCTAssertEqual(host.helloWasLoading, true)
+            XCTAssertEqual(host.helloBeforeDidFinish, true)
+            XCTAssertTrue(host.webView.isLoading)
+            XCTAssertFalse(host.loadFinished)
+            try await assertJavaScript(host, "String(window.fixtureAppStarted)", equals: "true")
+            let reply = try await host.result()
+            let value = try XCTUnwrap(reply["value"] as? [String: Any])
+            XCTAssertEqual(value["operations"] as? [String], [])
+            XCTAssertEqual(value["capabilities"] as? [String], [])
+            XCTAssertEqual(host.adapter?.pendingCount, 0)
+            host.checkpoint = "release held script and didFinish"
+            host.resource.release()
+            try await host.wait { host.loadFinished && !host.webView.isLoading }
+            try await assertJavaScript(host, "String(window.fixtureResourceExecuted)", equals: "true")
+            try await assertJavaScript(host, "window.fixtureResourceStatus", equals: "loaded")
+            host.checkpoint = "positive assertions completed"
+        } catch {
+            // Preserve the primary error BEFORE window/WebView teardown can
+            // replace XCTest's associated Swift error with a Gestures deinit error.
+            host.recordPrimaryFailure(error)
+            throw error
+        }
     }
 
     func testPrecommitSecondHelloAndIframeCannotDispatch() async throws {
@@ -525,7 +539,7 @@ import XCTest
 
     private func assertJavaScript(_ host: Host, _ script: String, equals expected: String,
                                   file: StaticString = #filePath, line: UInt = #line) async throws {
-        let result = try await host.js(script)
+        let result = try await host.js(script, file: file, line: line)
         XCTAssertEqual(result, expected, file: file, line: line)
     }
 
@@ -636,6 +650,9 @@ import XCTest
         private var loadError: Error?
         private var localLoadPending = false
         private var expectedLoad: WKNavigation?
+        var checkpoint = "setup"
+        private var javaScriptEvaluations = 0
+        private var recordedPrimaryFailure = false
         private var initialPolicyMatches = false
         private var initialStartMatches = false
 
@@ -824,7 +841,8 @@ import XCTest
             throw FixtureError.deadline
         }
 
-        func js(_ source: String) async throws -> String {
+        func js(_ source: String, file: StaticString = #filePath, line: UInt = #line) async throws -> String {
+            javaScriptEvaluations += 1
             let completed = XCTestExpectation(description: "Local WK JavaScript callback")
             var result: Result<Any?, Error>?
             webView.evaluateJavaScript(source) { value, error in
@@ -836,8 +854,27 @@ import XCTest
                 XCTFail("WK JavaScript callback exceeded the fixture deadline")
                 throw FixtureError.deadline
             }
-            let value = try XCTUnwrap(result).get()
+            let outcome = try XCTUnwrap(result)
+            if case .failure(let error) = outcome {
+                recordPrimaryFailure(error, file: file, line: line)
+            }
+            let value = try outcome.get()
             return value as? String ?? String(describing: value)
+        }
+
+        func recordPrimaryFailure(_ error: Error, file: StaticString = #filePath, line: UInt = #line) {
+            guard !recordedPrimaryFailure else { return }
+            recordedPrimaryFailure = true
+            let detail: String
+            if let fixture = error as? FixtureError { detail = String(describing: fixture) }
+            else if let native = error as? NativeWorkspaceError { detail = native.rawValue }
+            else {
+                // Do not log arbitrary NSError userInfo, JavaScript source or body.
+                let nsError = error as NSError
+                detail = "domain=\(nsError.domain), code=\(nsError.code)"
+            }
+            XCTFail("WK fixture primary failure before cleanup: checkpoint=\(checkpoint), "
+                + "jsEvaluations=\(javaScriptEvaluations), error=\(detail); \(nativeState)", file: file, line: line)
         }
 
         private var nativeState: String {
