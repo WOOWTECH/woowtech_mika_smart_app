@@ -12,7 +12,7 @@ FILES = [
     'tools/signed-profile-wire-v3/run-github-emulator.sh',
     'tools/signed-profile-wire-v3/validate-android-results.py',
     'tools/signed-profile-wire-v3/test-android-result-validator.py',
-    'app/src/androidTest/assets/woowbot/signed-profile-v3/profile-wire-v3-vectors.json',
+    'app/src/profileWireTest/assets/woowbot/signed-profile-v3/profile-wire-v3-vectors.json',
 ]
 
 
@@ -69,13 +69,16 @@ elif args[:2] == ['shell', 'am'] or args[:2] == ['logcat', '-d']:
             apkdir.mkdir()
             (apkdir / 'app-woowtech-debug.apk').touch()
             (apkdir / 'app-woowtech-debug-androidTest.apk').touch()
+            if mode != 'missing_report':
+                digest = 'bad' if mode == 'bad_report' else '86ff5d879d4ac5e827ae3974c90fce1a25e7c2698538af833ed824efbfe4c06e'
+                (apkdir / 'profile-wire-dependencies.txt').write_text(f'test-only tink-android:1.24.0 sha256={digest} transitive=false\napp debug/release runtime: no com.google.crypto.tink artifacts\n')
             env = dict(os.environ, GITHUB_ACTIONS='true', RUNNER_OS='Linux', ANDROID_HOME=str(sdk),
                        RUNNER_TEMP=directory, GITHUB_SHA='a' * 40, PROFILE_API='35', FAKE_MODE=mode,
                        PYTHONDONTWRITEBYTECODE='1', PATH=str(fakebin) + os.pathsep + os.environ['PATH'])
             result = subprocess.run([str(root / FILES[0])], cwd=root, env=env, capture_output=True, text=True, timeout=30)
             evidence = root / 'profile-wire-evidence'
             if not (evidence / 'exit-codes.txt').exists():
-                if mode == 'direct_component':
+                if mode in ('direct_component', 'missing_report', 'bad_report'):
                     return result, '', ''
                 self.fail('fake runner stopped before receipts: ' + result.stdout + result.stderr +
                           (evidence / 'progress.txt').read_text())
@@ -92,6 +95,12 @@ elif args[:2] == ['shell', 'am'] or args[:2] == ['logcat', '-d']:
         self.assertNotEqual(0, result.returncode)
         self.assertIn('validator=1', codes)
         self.assertIn('missing/extra vector identities', validation)
+
+    def test_missing_dependency_report_fails_before_emulator(self):
+        for mode in ('missing_report', 'bad_report'):
+            result, _, _ = self.run_fake(mode)
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn('missing or mismatched test-only dependency report', result.stderr)
 
     def test_provider_failure_fails_job(self):
         result, codes, validation = self.run_fake('provider')

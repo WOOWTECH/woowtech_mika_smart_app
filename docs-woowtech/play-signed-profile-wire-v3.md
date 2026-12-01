@@ -1,13 +1,55 @@
-# Play signed-profile wire v3 candidate
+# Play signed-profile wire v3 test candidate
 
-This isolated branch starts at Play `0d5b253257c5fc6db82017c2b5b2191a35e66f62`. The candidate is ported from Direct `8f1cbb36bb0ab9cc58245d956271d5ad75bf2bfd` (reported integrated on Direct PR 109, head `bfc241fc`; no result from that PR is asserted here). The three verifier/JSON/commit source files, instrumentation source, strict receipt validator, schema and both vector copies are byte-identical to that Direct commit. Schema SHA-256 is `3b2a7f3064230f0983135f7d98186865645e5ca5d1495de7d88d8aaf70a23983`; vector SHA-256 is `8ecbf65a3737080ee0eced62497624237a9911bafbcd6950841f44fab0fb5268`. The public fixture key is test data only, in test resources/assets. No release key or trust store is installed.
+This isolated branch descends from Play `0d5b253257c5fc6db82017c2b5b2191a35e66f62`.
+The test-only Tink candidate, instrumentation, validator logic, schema and
+original vector bytes match Direct PR 109 head `146852010e06e691c0541dc0034dffb187dc7d21`;
+Play uses a separate opt-in source path and application ID.
+Schema SHA-256 is `3b2a7f3064230f0983135f7d98186865645e5ca5d1495de7d88d8aaf70a23983`;
+vector SHA-256 is `8ecbf65a3737080ee0eced62497624237a9911bafbcd6950841f44fab0fb5268`.
+The test key is present only in test resources/assets. No release key or trust
+store is installed. `-PprofileWireTests` adds `src/profileWireTest` only to
+`androidTest` and enables the test-only Tink dependency. Other Play device
+jobs omit that property, so their test sources and dependency graph do not
+include this candidate. It has not been enabled in the app.
 
-The new `.github/workflows/play-signed-profile-device.yml` is independent of the existing `.github/workflows/play-native-pairing-device.yml`, whose explicitly selected device tests and workflow are unchanged. The new workflow builds `:app:assembleWoowtechDebug` and `:app:assembleWoowtechDebugAndroidTest` using the existing Play CI `-PdocumentAcceptanceTests` setting. Its artifact paths match the existing Play workflow: `app/build/outputs/apk/woowtech/debug/*.apk` and `app/build/outputs/apk/androidTest/woowtech/debug/*.apk`. It uploads under a distinct exact-SHA name and runs only the profile provider and 76-vector tests on disposable API 35/36 emulator jobs.
+The separate `.github/workflows/play-signed-profile-device.yml` does not alter
+the existing Play pairing device workflow. It builds `:app:assembleWoowtechDebug`
+and `:app:assembleWoowtechDebugAndroidTest` with `-PdocumentAcceptanceTests`
+and `-PprofileWireTests`.
+The app and test APKs are uploaded from `app/build/outputs/apk/woowtech/debug/*.apk`
+and `app/build/outputs/apk/androidTest/woowtech/debug/*.apk`, along with the
+test dependency report. The profile jobs download only this SHA-specific artifact
+and run the known-answer test and 76 vectors on disposable API 35/36 emulators.
 
-Play's `woowtech` flavor configures applicationId `io.woowtech.assistant`, runner `androidx.test.runner.AndroidJUnitRunner`, and no `testApplicationId` override or active debug suffix in this workflow. The expected default test component is therefore `io.woowtech.assistant.test/androidx.test.runner.AndroidJUnitRunner` targeting `io.woowtech.assistant`. The Play runner explicitly checks this installed component and rejects the Direct `io.woowtech.agent` component before tests. No APK was built locally, so its generated manifest and the component's presence remain to be confirmed by GitHub CI.
+Play's `woowtech` flavor has applicationId `io.woowtech.assistant`; no test
+applicationId override or debug suffix applies here. The expected component is
+`io.woowtech.assistant.test/androidx.test.runner.AndroidJUnitRunner` targeting
+`io.woowtech.assistant`. The runner checks the installed component and rejects
+Direct's `io.woowtech.agent` component. This is derived from build configuration;
+the generated APK manifests and actual component still require GitHub validation.
 
-The runner otherwise matches Direct: it uses a unique run ID, original raw fixture bytes, an Ed25519 provider/SPKI known-answer check, strict 77-test ordered receipts and paired 76-vector expected/actual log records. Missing provider, NOT_RUN, failed/skipped/missing/duplicate vectors, mixed run/test/process IDs, and malformed receipts fail the job. Only filtered profile receipts and no full device logs are uploaded. API 30–32 remain unsupported/unverified; API 33 is outside this first matrix. The GitHub job has not been run or pushed from this branch, and real Android provider support and instrumentation receipt format remain unverified.
+The runner requires the pinned Tink dependency report and strictly validates
+the backend known answer, message/signature/key/SPKI negative controls, 77
+ordered test identities and 76 matching expected/actual vector records.
+Missing backend, NOT_RUN, skipped/missing/duplicate vectors, mixed identities,
+wrong component and malformed receipts fail. Platform JCA SPKI support is
+diagnostic; the tested Tink backend must itself pass. API 30/33 have not been
+tested by this matrix. No Android test result is claimed until CI runs.
 
-Offline JVM execution: all 76 original vectors matched their expected outcomes; per-vector results appear in `play-signed-profile-wire-v3-results.txt`. The JVM suite also covers source-v1, immutable snapshots, expiry sample limitations, host positive/negative controls, rollback and reentrancy. The receipt validator passed 12 synthetic positive/negative tests. The fake-SDK runner passed five tests, including missing vector, provider failure, adb nonzero exit, and rejection of a Direct edition component. The candidate plus instrumentation compiled directly with Kotlin 2.0.20 and Android SDK 34; this is compilation only. No Mac Gradle, real device/emulator, remote server, GitHub run, or push occurred.
+Direct run `46608240077` has completed: both API 35 and 36 filtered receipts
+show 76 distinct vectors, zero expected/actual mismatches, and passing Tink
+known-answer controls. Both report `platformSpki=false`. Those results are for
+Direct, not evidence that Play's own APK and instrumentation wiring executed.
 
-Verifier success grants `operations=[]`, `fullWorkspace=false` and no runtime attestation; no product handler is registered. The signed digest is a publisher artifact claim, not proof of a running image. `environmentId` is outside the signature and must be independently checked against the authenticated native session. The native clock, actual effect deadline, non-reentrant host lock, durable counter and session binding remain unimplemented prerequisites, as do an approved release public key and a confirmed production endpoint.
+The test-only dependency and supply-chain review limits are detailed in
+`tools/signed-profile-wire-v3/TINK-TEST-CANDIDATE.md`. Tink's POM transitives
+are excluded from this candidate, and its shaded protobuf and license notices
+are documented. CI records the resolved test graph and verifies the pinned jar
+digest; the existing graph is not fully locked or reviewed here. No local
+Gradle, device, emulator or production server is used.
+
+Verifier success grants `operations=[]`, `fullWorkspace=false` and no runtime
+attestation. A signed image digest is not proof of a running image, and
+`environmentId` remains outside the signature. A trusted clock, real execution
+deadline, non-reentrant host lock, durable counter, session binding, approved
+release key and confirmed production endpoint remain unimplemented prerequisites.

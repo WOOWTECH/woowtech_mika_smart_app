@@ -43,12 +43,21 @@ trap 'exit 143' TERM
 
 app_apks=()
 test_apks=()
+dependency_reports=()
 while IFS= read -r -d '' apk; do app_apks+=("$apk"); done < <(find device-apks -type f -name '*-debug.apk' -print0)
 while IFS= read -r -d '' apk; do test_apks+=("$apk"); done < <(find device-apks -type f -name '*-androidTest.apk' -print0)
+while IFS= read -r -d '' report; do dependency_reports+=("$report"); done < <(find device-apks -type f -name 'profile-wire-dependencies.txt' -print0)
 if (( ${#app_apks[@]} != 1 || ${#test_apks[@]} != 1 )); then
   printf 'expected exactly one debug app and one androidTest APK\n' >&2
   exit 1
 fi
+if (( ${#dependency_reports[@]} != 1 )) ||
+   ! grep -Fxq 'test-only tink-android:1.24.0 sha256=86ff5d879d4ac5e827ae3974c90fce1a25e7c2698538af833ed824efbfe4c06e transitive=false' "${dependency_reports[0]:-/dev/null}" ||
+   ! grep -Fxq 'app debug/release runtime: no com.google.crypto.tink artifacts' "${dependency_reports[0]:-/dev/null}"; then
+  printf 'missing or mismatched test-only dependency report\n' >&2
+  exit 1
+fi
+cp "${dependency_reports[0]}" "$evidence/dependencies.txt"
 printf 'install-sdk\n' >> "$evidence/progress.txt"
 # SDK acquisition is GitHub setup; the selected instrumentation tests have no network calls.
 printf 'y\n%.0s' {1..100} > "$setup/sdk-answers.txt"

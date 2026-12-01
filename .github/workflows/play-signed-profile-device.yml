@@ -7,8 +7,7 @@ on:
       - 'app/src/main/java/com/wangzan101/mika/woowbot/BotOrigin.kt'
       - 'app/src/main/java/com/wangzan101/mika/woowbot/BotProfile*.kt'
       - 'app/src/main/java/com/wangzan101/mika/woowbot/BotSignedProfileVerifier.kt'
-      - 'app/src/androidTest/java/com/wangzan101/mika/woowbot/BotSignedProfileWireDeviceTest.kt'
-      - 'app/src/androidTest/assets/woowbot/signed-profile-v3/**'
+      - 'app/src/profileWireTest/**'
       - 'app/src/test/resources/woowbot/signed-profile-v3/**'
       - 'tools/signed-profile-wire-v3/**'
       - 'app/build.gradle.kts'
@@ -57,13 +56,14 @@ jobs:
           COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/prepare-compiler-repository.py
       - name: Build Play debug app and test APK
-        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:verifyProfileTinkArtifact :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -PprofileWireTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - uses: actions/upload-artifact@v7
         with:
           name: play-signed-profile-apks-${{ github.sha }}
           path: |
             app/build/outputs/apk/woowtech/debug/*.apk
             app/build/outputs/apk/androidTest/woowtech/debug/*.apk
+            app/build/reports/profile-wire-dependencies.txt
           retention-days: 7
           if-no-files-found: error
 

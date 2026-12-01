@@ -72,6 +72,9 @@ private object WireDeviceFixture {
         val payload = decode(signed["payloadBase64"])
         val signature = decode(signed["signatureBase64"])
         val tampered = payload.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
+        val tamperedSignature = signature.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
+        val wrongKey = key.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+        val malformedSpki = key.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
         val statuses = mutableListOf<String>()
         var spkiPass = false
         for (provider in Security.getProviders()) {
@@ -94,10 +97,22 @@ private object WireDeviceFixture {
         }
         val candidateValid = BotSignedProfileVerifier.verifyEd25519(key, payload, signature)
         val candidateTampered = BotSignedProfileVerifier.verifyEd25519(key, tampered, signature)
-        val usable = spkiPass && candidateValid && !candidateTampered
-        val detail = "API=${Build.VERSION.SDK_INT} candidateValid=$candidateValid candidateTampered=$candidateTampered ${statuses.joinToString("; ")}"
+        val candidateBadSignature = BotSignedProfileVerifier.verifyEd25519(key, payload, tamperedSignature)
+        val candidateBadSpki = BotSignedProfileVerifier.verifyEd25519(malformedSpki, payload, signature)
+        val candidateWrongKey = BotSignedProfileVerifier.verifyEd25519(wrongKey, payload, signature)
+        val candidateShortSignature = BotSignedProfileVerifier.verifyEd25519(key, payload, signature.copyOf(63))
+        val usable = candidateValid && !candidateTampered && !candidateBadSignature &&
+            !candidateBadSpki && !candidateWrongKey && !candidateShortSignature
+        val detail = "API=${Build.VERSION.SDK_INT} candidateValid=$candidateValid candidateTampered=$candidateTampered " +
+            "candidateBadSignature=$candidateBadSignature candidateBadSpki=$candidateBadSpki " +
+            "candidateWrongKey=$candidateWrongKey candidateShortSignature=$candidateShortSignature " +
+            "platformSpki=$spkiPass ${statuses.joinToString("; ")}"
         Log.d("ProfileWireV3", "provider detail: $detail")
-        Log.i("ProfileWireV3", "PW3 run=$runId test=$testId event=provider api=${Build.VERSION.SDK_INT} usable=$usable candidateValid=$candidateValid candidateTampered=$candidateTampered spkiPass=$spkiPass")
+        Log.i("ProfileWireV3", "PW3 run=$runId test=$testId event=provider api=${Build.VERSION.SDK_INT} " +
+            "backend=tink-android-1.24.0-no-prefix usable=$usable candidateValid=$candidateValid " +
+            "candidateTampered=$candidateTampered candidateBadSignature=$candidateBadSignature " +
+            "candidateBadSpki=$candidateBadSpki candidateWrongKey=$candidateWrongKey " +
+            "candidateShortSignature=$candidateShortSignature platformSpki=$spkiPass")
         return Probe(usable, detail)
     }
 }
@@ -111,8 +126,7 @@ class BotSignedProfileProviderDeviceTest {
         val document = WireDeviceFixture.document(first)
         val input = WireDeviceFixture.inputs(first)
         if (!probe.usable) {
-            assertNull("Verifier must fail closed without a compatible provider", BotSignedProfileVerifier.verify(document, input))
-            fail("NO_COMPATIBLE_ED25519_SPKI_PROVIDER: ${probe.detail}; no vectors claimed passed")
+            fail("NO_COMPATIBLE_ED25519_BACKEND: ${probe.detail}; no vectors claimed passed")
         }
         assertNotNull("Positive signed fixture must verify", BotSignedProfileVerifier.verify(document, input))
         assertNull("Missing pinned test key must reject", BotSignedProfileVerifier.verify(document, input.copy(trustedKeys = emptyMap())))
@@ -136,9 +150,7 @@ class BotSignedProfileWireDeviceTest(private val index: Int, private val caseNam
         WireDeviceFixture.markTest(testId)
         val probe = WireDeviceFixture.probe(testId)
         if (!probe.usable) {
-            val first = WireDeviceFixture.cases.first()
-            assertNull("Verifier must fail closed", BotSignedProfileVerifier.verify(WireDeviceFixture.document(first), WireDeviceFixture.inputs(first)))
-            val message = "NO_COMPATIBLE_ED25519_SPKI_PROVIDER API=${Build.VERSION.SDK_INT} vector=${index + 1} expected=$expected actual=NOT_RUN $caseName; ${probe.detail}"
+            val message = "NO_COMPATIBLE_ED25519_BACKEND API=${Build.VERSION.SDK_INT} vector=${index + 1} expected=$expected actual=NOT_RUN $caseName; ${probe.detail}"
             WireDeviceFixture.vectorResult(testId, index + 1, expected, "NOT_RUN")
             fail(message)
         }

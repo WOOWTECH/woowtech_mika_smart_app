@@ -83,6 +83,15 @@ def validate(fixture_bytes, instrumentation, logcat, api, run_id):
                 else:
                     finished.add(active)
                     active = None
+            elif code == -2:
+                # AndroidJUnitRunner continues with the next test after an assertion failure.
+                # Consume the matching failure only to report subsequent tests accurately;
+                # it is never recorded as a pass, and the entire receipt still fails.
+                errors.append(f'test failed: {name}')
+                if active is None or name != active or active not in marked:
+                    errors.append(f'invalid or unmarked test failure: {name}')
+                else:
+                    active = None
             else:
                 errors.append(f'non-passing or unsupported test status: {code}')
             fields = {}
@@ -130,8 +139,11 @@ def validate(fixture_bytes, instrumentation, logcat, api, run_id):
             continue
         if values.get('event') == 'provider':
             expected = {'run': run_id, 'test': test_id, 'event': 'provider', 'api': str(api),
-                        'usable': 'true', 'candidateValid': 'true', 'candidateTampered': 'false', 'spkiPass': 'true'}
-            if values != expected or test_id in providers or test_id in records:
+                        'backend': 'tink-android-1.24.0-no-prefix', 'usable': 'true',
+                        'candidateValid': 'true', 'candidateTampered': 'false', 'candidateBadSignature': 'false',
+                        'candidateBadSpki': 'false', 'candidateWrongKey': 'false', 'candidateShortSignature': 'false'}
+            platform_spki = values.pop('platformSpki', None)
+            if values != expected or platform_spki not in ('true', 'false') or test_id in providers or test_id in records:
                 errors.append(f'invalid, duplicated or late provider result for {test_id}')
             providers.add(test_id)
         elif values.get('event') == 'vector':
@@ -166,7 +178,7 @@ def main():
     parser.add_argument('--logcat', type=Path, required=True)
     parser.add_argument('--api', type=int, required=True)
     parser.add_argument('--run-id', required=True)
-    parser.add_argument('--fixture', type=Path, default=Path(__file__).resolve().parents[2] / 'app/src/androidTest/assets/woowbot/signed-profile-v3/profile-wire-v3-vectors.json')
+    parser.add_argument('--fixture', type=Path, default=Path(__file__).resolve().parents[2] / 'app/src/profileWireTest/assets/woowbot/signed-profile-v3/profile-wire-v3-vectors.json')
     args = parser.parse_args()
     try:
         errors, records = validate(args.fixture.read_bytes(), args.instrumentation.read_text(), args.logcat.read_text(), args.api, args.run_id)

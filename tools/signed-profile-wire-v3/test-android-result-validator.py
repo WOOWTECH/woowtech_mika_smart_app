@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('result_validator', HERE / 'validate-android-results.py')
 validator = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(validator)
-fixture_bytes = (HERE.parent.parent / 'app/src/androidTest/assets/woowbot/signed-profile-v3/profile-wire-v3-vectors.json').read_bytes()
+fixture_bytes = (HERE.parent.parent / 'app/src/profileWireTest/assets/woowbot/signed-profile-v3/profile-wire-v3-vectors.json').read_bytes()
 cases = json.loads(fixture_bytes)['cases']
 RUN = 'run_20261201_123456_api35'
 OTHER = 'run_20261201_987654_api35'
@@ -32,7 +32,7 @@ def receipts():
         cls, test = name.split('#', 1)
         ordinary = {'class': cls, 'test': test, 'numtests': '77'}
         blocks.extend([status(ordinary, 1), status({'profileWireRun': RUN, 'profileWireTest': test_id, 'profileWirePid': '4242'}, 2), status(ordinary, 0)])
-        logs.append(f'I/ProfileWireV3( 4242): PW3 run={RUN} test={test_id} event=provider api=35 usable=true candidateValid=true candidateTampered=false spkiPass=true')
+        logs.append(f'I/ProfileWireV3( 4242): PW3 run={RUN} test={test_id} event=provider api=35 backend=tink-android-1.24.0-no-prefix usable=true candidateValid=true candidateTampered=false candidateBadSignature=false candidateBadSpki=false candidateWrongKey=false candidateShortSignature=false platformSpki=false')
         if test_id != 'provider':
             number = int(test_id.split('-')[1]); expected = cases[number - 1]['expected']
             logs.append(f'I/ProfileWireV3( 4242): PW3 run={RUN} test={test_id} event=vector api=35 index={number} expected={expected} actual={expected}')
@@ -86,6 +86,19 @@ class ValidationTest(unittest.TestCase):
             self.assertTrue(self.errors(instrumentation=self.instrumentation.replace('INSTRUMENTATION_STATUS_CODE: 0', f'INSTRUMENTATION_STATUS_CODE: {code}', 1)))
         self.assertTrue(self.errors(instrumentation=self.instrumentation.replace('numtests=77', 'numtests=2', 1)))
 
+    def test_android_failure_continues_without_claiming_a_pass(self):
+        # API 36's real receipt uses -2 for every failed test and continues to
+        # the next identity. Reproduce that shape without embedding a run ID.
+        failed = self.instrumentation.replace('INSTRUMENTATION_STATUS_CODE: 0',
+                                              'INSTRUMENTATION_STATUS_CODE: -2')
+        errors = self.errors(instrumentation=failed)
+        self.assertEqual(77, sum(error.startswith('test failed:') for error in errors))
+        self.assertFalse(any('invalid or duplicate test start' in error for error in errors))
+        self.assertTrue(any('passes=0' in error for error in errors))
+        self.assertTrue(any('premature or incomplete' in error for error in errors))
+        self.assertTrue(self.errors(instrumentation=failed.replace('profileWireTest=vector-01',
+                                                                   'profileWireTest=vector-02', 1)))
+
     def test_run_test_and_process_must_match(self):
         self.assertTrue(self.errors(instrumentation=self.instrumentation.replace(f'profileWireRun={RUN}', f'profileWireRun={OTHER}', 1)))
         self.assertTrue(self.errors(instrumentation=self.instrumentation.replace('profileWireTest=vector-01', 'profileWireTest=vector-02', 1)))
@@ -115,7 +128,11 @@ class ValidationTest(unittest.TestCase):
             self.assertTrue(self.errors(logcat=self.logcat.replace(line, changed)))
         self.assertTrue(self.errors(api=30))
         self.assertTrue(self.errors(logcat=self.logcat.replace('usable=true', 'usable=false', 1)))
-        self.assertTrue(self.errors(logcat=self.logcat.replace('spkiPass=true', 'spkiPass=false', 1)))
+        for field in ('candidateTampered', 'candidateBadSignature', 'candidateBadSpki', 'candidateWrongKey', 'candidateShortSignature'):
+            self.assertTrue(self.errors(logcat=self.logcat.replace(field + '=false', field + '=true', 1)))
+        self.assertTrue(self.errors(logcat=self.logcat.replace('backend=tink-android-1.24.0-no-prefix', 'backend=other', 1)))
+        self.assertTrue(self.errors(logcat=self.logcat.replace('platformSpki=false', 'platformSpki=unknown', 1)))
+        self.assertFalse(self.errors(logcat=self.logcat.replace('platformSpki=false', 'platformSpki=true', 1)))
 
     def test_duplicate_or_missing_vector(self):
         line = next(line for line in self.logcat.splitlines() if 'test=vector-01 event=vector' in line)
