@@ -61,6 +61,18 @@ public actor NativeWorkspaceTransferStore {
         self.directory = try WorkspaceTransferDirectory(root: root)
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    /// Synthetic fixture bytes only. This does not establish iOS Data Protection.
+    /// Production, device and default simulator initialization remain strict.
+    init(simulatedDataProtectionFixtureRoot root: URL,
+         limit: Int = NativeWorkspaceTransferStore.defaultLimit) throws {
+        guard limit > 0, limit <= Self.maximumLimit else { throw Failure.invalidConfiguration }
+        self.limit = limit
+        self.clock = { ProcessInfo.processInfo.systemUptime }
+        self.directory = try WorkspaceTransferDirectory(root: root, protection: .simulatedDataProtectionFixture)
+    }
+    #endif
+
     // Deterministic expiry tests use the same public expiry logic without sleeping.
     init(root: URL, limit: Int = NativeWorkspaceTransferStore.defaultLimit,
          clock: @escaping () -> TimeInterval) throws {
@@ -205,12 +217,32 @@ public final class NativeWorkspaceTransferLease {
     public var url: URL { file.url }
 }
 
+/// Per-instance policy; the synthetic case does not exist in release or on devices.
+private enum WorkspaceTransferProtection {
+    case required
+    #if DEBUG && targetEnvironment(simulator)
+    case simulatedDataProtectionFixture
+    #endif
+
+    var requiresProtection: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        switch self {
+        case .required: return true
+        case .simulatedDataProtectionFixture: return false
+        }
+        #else
+        return true
+        #endif
+    }
+}
+
 private final class WorkspaceTransferDirectory {
     let rootFD: Int32
     let fd: Int32
     let name: String
     let url: URL
-    init(root: URL) throws {
+    let protection: WorkspaceTransferProtection
+    init(root: URL, protection: WorkspaceTransferProtection = .required) throws {
         let parent = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard parent >= 0 else { throw NativeWorkspaceTransferStore.Failure.unavailable }
         let child = "workspace-transfer-" + UUID().uuidString
@@ -227,19 +259,22 @@ private final class WorkspaceTransferDirectory {
             throw NativeWorkspaceTransferStore.Failure.unavailable
         }
         #if os(iOS)
-        let folderURL = root.appendingPathComponent(child, isDirectory: true)
-        do {
-            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: folderURL.path)
-            let attributes = try FileManager.default.attributesOfItem(atPath: folderURL.path)
-            guard (attributes[.protectionKey] as? FileProtectionType)?.rawValue == FileProtectionType.complete.rawValue ||
-                  (attributes[.protectionKey] as? String) == FileProtectionType.complete.rawValue else {
+        if protection.requiresProtection {
+            let folderURL = root.appendingPathComponent(child, isDirectory: true)
+            do {
+                try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: folderURL.path)
+                let attributes = try FileManager.default.attributesOfItem(atPath: folderURL.path)
+                guard (attributes[.protectionKey] as? FileProtectionType)?.rawValue == FileProtectionType.complete.rawValue ||
+                      (attributes[.protectionKey] as? String) == FileProtectionType.complete.rawValue else {
+                    throw NativeWorkspaceTransferStore.Failure.unavailable
+                }
+            } catch {
+                close(result); _ = unlinkat(parent, child, AT_REMOVEDIR); close(parent)
                 throw NativeWorkspaceTransferStore.Failure.unavailable
             }
-        } catch {
-            close(result); _ = unlinkat(parent, child, AT_REMOVEDIR); close(parent)
-            throw NativeWorkspaceTransferStore.Failure.unavailable
         }
         #endif
+        self.protection = protection
         rootFD = parent; fd = result; name = child
         url = root.appendingPathComponent(child, isDirectory: true)
     }
@@ -272,11 +307,13 @@ private final class WorkspaceTransferFile {
         do {
             guard fchmod(fd, mode_t(0o600)) == 0 else { throw NativeWorkspaceTransferStore.Failure.unavailable }
             #if os(iOS)
-            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
-            let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
-            guard (attrs[.protectionKey] as? FileProtectionType)?.rawValue == FileProtectionType.complete.rawValue ||
-                  (attrs[.protectionKey] as? String) == FileProtectionType.complete.rawValue else {
-                throw NativeWorkspaceTransferStore.Failure.unavailable
+            if directory.protection.requiresProtection {
+                try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+                let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+                guard (attrs[.protectionKey] as? FileProtectionType)?.rawValue == FileProtectionType.complete.rawValue ||
+                      (attrs[.protectionKey] as? String) == FileProtectionType.complete.rawValue else {
+                    throw NativeWorkspaceTransferStore.Failure.unavailable
+                }
             }
             #endif
             try verify()

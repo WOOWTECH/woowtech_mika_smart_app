@@ -1,5 +1,9 @@
 #if os(iOS) && canImport(WebKit)
+#if DEBUG && targetEnvironment(simulator)
+@testable import AssistantPersistence
+#else
 import AssistantPersistence
+#endif
 import CryptoKit
 import Darwin
 import Foundation
@@ -20,7 +24,72 @@ import XCTest
         try await exercise(denied: true)
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    func testSimulatorFixtureKeepsDefaultStrictAndUsesRealStoreWithSimulatedDataProtection() async throws {
+        XCTContext.runActivity(named: "simulatedDataProtection=true; device protection unverified") { _ in }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("wk-protection-test-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // Make the environment observation explicit. A simulator that actually
+        // reports complete must pass strict init; missing/other must fail closed.
+        let observation = BootstrapProtectionProbe.run(root: root)
+        if observation.hasPrefix("dir-attrs-complete,") {
+            _ = try NativeWorkspaceTransferStore(root: root)
+            XCTContext.runActivity(named: "strictDefault=complete") { _ in }
+        } else if observation.hasPrefix("dir-attrs-missing,") || observation.hasPrefix("dir-attrs-other,") {
+            XCTAssertThrowsError(try NativeWorkspaceTransferStore(root: root)) {
+                XCTAssertEqual($0 as? NativeWorkspaceTransferStore.Failure, .unavailable)
+            }
+            XCTContext.runActivity(named: "strictDefault=failClosed") { _ in }
+        } else {
+            throw BootstrapFixtureError.state("protection observation unavailable: \(observation)")
+        }
+
+        let link = root.appendingPathComponent("synthetic-root-link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
+        XCTAssertThrowsError(try NativeWorkspaceTransferStore(simulatedDataProtectionFixtureRoot: link)) {
+            XCTAssertEqual($0 as? NativeWorkspaceTransferStore.Failure, .unavailable)
+        }
+        try FileManager.default.removeItem(at: link)
+
+        let store = try NativeWorkspaceTransferStore(simulatedDataProtectionFixtureRoot: root)
+        let context = await store.openContext()
+        let expected = Data("id,name\r\n1,渥屋\r\n".utf8)
+        let first = try await store.begin(in: context, expectedBytes: expected.count)
+        let second = try await store.begin(in: context)
+        do {
+            _ = try await store.begin(in: context)
+            XCTFail("A synthetic fixture must retain the two-transfer quota")
+        } catch {
+            XCTAssertEqual(error as? NativeWorkspaceTransferStore.Failure, .capacity)
+        }
+        try await store.append(expected, sequence: 0, to: first, in: context)
+        try await store.finish(first, in: context)
+        let chunk = try await store.read(first, in: context, sequence: 0)
+        XCTAssertEqual(chunk.data, expected); XCTAssertTrue(chunk.eof)
+        var lease: NativeWorkspaceTransferLease? = try await store.lease(first, in: context)
+        let file = try XCTUnwrap(lease?.url)
+        let fileAttrs = try FileManager.default.attributesOfItem(atPath: file.path)
+        let dirAttrs = try FileManager.default.attributesOfItem(atPath: file.deletingLastPathComponent().path)
+        XCTAssertEqual((fileAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        XCTAssertEqual((dirAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        try await store.cancel(first, in: context)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "The native lease retains the file")
+        lease = nil
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "Releasing the lease cleans its file")
+        try await store.cancel(second, in: context)
+        try await store.closeContext(context)
+        let children = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        let remaining = try children.flatMap { try FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }
+        XCTAssertTrue(remaining.isEmpty)
+    }
+    #endif
+
     private func exercise(denied: Bool) async throws {
+        #if DEBUG && targetEnvironment(simulator)
+        XCTContext.runActivity(named: "simulatedDataProtection=true; device protection unverified") { _ in }
+        #endif
         let host = try await BootstrapHost(denied: denied)
         do {
             try host.start()
@@ -329,7 +398,13 @@ private enum BootstrapProtectionProbe {
         self.root = root
         var initStage = "store"
         do {
+            #if DEBUG && targetEnvironment(simulator)
+            // Only synthetic CSV and synthetic credentials enter this instance.
+            // This explicitly does not test platform Data Protection.
+            let store = try NativeWorkspaceTransferStore(simulatedDataProtectionFixtureRoot: root)
+            #else
             let store = try NativeWorkspaceTransferStore(root: root)
+            #endif
             self.store = store
             let localContext = await store.openContext()
             context = localContext
