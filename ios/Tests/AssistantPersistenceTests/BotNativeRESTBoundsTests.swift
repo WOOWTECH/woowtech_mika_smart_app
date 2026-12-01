@@ -20,22 +20,31 @@ private final class BoundedRESTProtocol: URLProtocol {
     private static let lock = NSLock()
     private static var plan = Plan()
     private static var captured: URLRequest?
+    private static var checks = 0
     private var stopped: (() -> Void)?
 
     static func configure(_ value: Plan) {
         lock.lock(); defer { lock.unlock() }
-        plan = value; captured = nil
+        plan = value; captured = nil; checks = 0
     }
     static var request: URLRequest? {
         lock.lock(); defer { lock.unlock() }
         return captured
+    }
+    static var checkCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return checks
     }
     private static func capture(_ request: URLRequest) -> Plan {
         lock.lock(); defer { lock.unlock() }
         captured = request
         return plan
     }
-    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canInit(with request: URLRequest) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        checks += 1
+        return true
+    }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let plan = Self.capture(request)
@@ -69,6 +78,69 @@ private final class BoundedRESTProtocol: URLProtocol {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [BoundedRESTProtocol.self]
         return BotNativeHTTP(configuration: configuration)
+    }
+
+    func testInsecureLANIsRejectedBeforeProtocolAndPairObserver() async throws {
+        BoundedRESTProtocol.configure(.init())
+        let http = transport()
+        #if DEBUG
+        var attempts: [BotPairExchangeAttempt] = []
+        http.exchangeAttemptObserver = { attempts.append($0) }
+        #endif
+        let lan = try BotServiceOrigin("http://192.168.2.30:8767", allowHTTPLAN: true)
+        for path in ["/api/auth/pair", "/api/pair", "/api/auth/session"] {
+            do {
+                _ = try await http.request(origin: lan, path: path, method: "POST", body: Data("{}".utf8), token: token)
+                XCTFail("Insecure native request accepted")
+            } catch { XCTAssertEqual(error as? BotNativeError, .invalidResponse) }
+        }
+        XCTAssertNil(BoundedRESTProtocol.request)
+        XCTAssertEqual(BoundedRESTProtocol.checkCount, 0)
+        #if DEBUG
+        XCTAssertTrue(attempts.isEmpty)
+        #endif
+        _ = try await http.request(origin: origin, path: "/api/auth/pair", method: "POST")
+        XCTAssertNotNil(BoundedRESTProtocol.request)
+        #if DEBUG
+        XCTAssertEqual(attempts, [.authPair])
+        #endif
+    }
+
+    func testConfigurationIsCopiedAndInheritedCredentialsAndHeadersAreRemoved() async throws {
+        BoundedRESTProtocol.configure(.init())
+        let original = URLSessionConfiguration.ephemeral
+        original.protocolClasses = [BoundedRESTProtocol.self]
+        original.httpShouldSetCookies = true
+        original.httpCookieStorage = HTTPCookieStorage.shared
+        original.urlCredentialStorage = URLCredentialStorage.shared
+        original.urlCache = URLCache.shared
+        original.httpAdditionalHeaders = ["Cookie": "fake=original", "Authorization": "Basic fake", "X-Inherited": "fake"]
+        let isolated = BotNativeHTTP.isolatedConfiguration(original)
+        XCTAssertFalse(isolated === original)
+        XCTAssertFalse(isolated.httpShouldSetCookies)
+        XCTAssertNil(isolated.httpCookieStorage)
+        XCTAssertNil(isolated.urlCredentialStorage)
+        XCTAssertNil(isolated.urlCache)
+        XCTAssertNil(isolated.httpAdditionalHeaders)
+        XCTAssertEqual(isolated.requestCachePolicy, .reloadIgnoringLocalCacheData)
+        XCTAssertTrue(isolated.protocolClasses?.contains(where: { $0 == BoundedRESTProtocol.self }) == true)
+
+        let http = BotNativeHTTP(configuration: original)
+        XCTAssertTrue(original.httpShouldSetCookies)
+        XCTAssertNotNil(original.httpCookieStorage)
+        XCTAssertNotNil(original.urlCredentialStorage)
+        XCTAssertNotNil(original.urlCache)
+        XCTAssertEqual(original.httpAdditionalHeaders?["X-Inherited"] as? String, "fake")
+        original.httpAdditionalHeaders = ["X-Inherited": "changed"]
+        _ = try await http.request(origin: origin, path: "/api/test", token: token)
+        let request = try XCTUnwrap(BoundedRESTProtocol.request)
+        XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+        XCTAssertNil(request.value(forHTTPHeaderField: "X-Inherited"))
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer " + token)
+
+        BoundedRESTProtocol.configure(.init())
+        _ = try await http.request(origin: origin, path: "/api/test")
+        XCTAssertNil(try XCTUnwrap(BoundedRESTProtocol.request).value(forHTTPHeaderField: "Authorization"))
     }
 
     func testExactLimitSucceedsAndRequestKeepsBearerWithoutCookie() async throws {

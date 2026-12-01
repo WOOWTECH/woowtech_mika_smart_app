@@ -133,12 +133,18 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
     public var exchangeAttemptObserver: (@MainActor (BotPairExchangeAttempt) -> Void)?
     #endif
     public init(configuration: URLSessionConfiguration = .ephemeral) {
-        self.configuration = configuration
-        self.configuration.httpShouldSetCookies = false
-        self.configuration.httpCookieStorage = nil
-        self.configuration.urlCache = nil
-        self.configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        self.configuration = Self.isolatedConfiguration(configuration)
         super.init()
+    }
+    static func isolatedConfiguration(_ configuration: URLSessionConfiguration) -> URLSessionConfiguration {
+        let copy = configuration.copy() as! URLSessionConfiguration
+        copy.httpShouldSetCookies = false
+        copy.httpCookieStorage = nil
+        copy.urlCredentialStorage = nil
+        copy.httpAdditionalHeaders = nil
+        copy.urlCache = nil
+        copy.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return copy
     }
     public func urlSession(_ session: URLSession, task: URLSessionTask,
                            willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
@@ -146,7 +152,7 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
 
     public func request(origin: BotServiceOrigin, path: String, method: String = "GET", body: Data? = nil,
                         token: String? = nil, accept: String = "application/json") async throws -> Data {
-        guard path.hasPrefix("/api/"), !path.contains("#"), !path.contains("\\"),
+        guard !origin.insecureLAN, path.hasPrefix("/api/"), !path.contains("#"), !path.contains("\\"),
               !path.contains("%"), !path.contains(".."), !path.contains("//"),
               let url = URL(string: origin.value + path), origin.allows(url) else { throw BotNativeError.invalidResponse }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
