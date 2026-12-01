@@ -36,14 +36,14 @@ if os.environ.get('NATIVE_RECOVERY_CRYPTO'):
     files += [harness / 'RecoveryCipherIntegrityTest.kt']
 if os.environ.get('NATIVE_PLAY_BASELINE'):
     junit_classes = ['com.wangzan101.mika.woowbot.PlayExistingBehaviorTest']
+elif os.environ.get('NATIVE_KEY_ONLY'):
+    junit_classes = ['com.wangzan101.mika.woowbot.KeyLossRegressionTest']
 elif os.environ.get('NATIVE_RECOVERY_CRYPTO'):
     junit_classes = ['com.wangzan101.mika.woowbot.RecoveryCipherIntegrityTest']
 elif os.environ.get('NATIVE_BLOCKERS_ONLY'):
     junit_classes = ['com.wangzan101.mika.woowbot.RecoveryBlockersTest']
 elif os.environ.get('NATIVE_PUBLICATION_ONLY'):
     junit_classes = ['com.wangzan101.mika.woowbot.PublicationRegressionTest']
-elif os.environ.get('NATIVE_KEY_ONLY'):
-    junit_classes = ['com.wangzan101.mika.woowbot.KeyLossRegressionTest']
 else:
     junit_classes = ['com.wangzan101.mika.woowbot.' + name for name in [
         'PlayExistingBehaviorTest', 'PairingSafetyRegressionTest', 'ReviewStorageTest',

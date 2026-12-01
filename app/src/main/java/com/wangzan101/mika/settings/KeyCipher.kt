@@ -38,8 +38,25 @@ class AesGcmKeyCipher(private val key: () -> SecretKey) : KeyCipher {
 
 /** 密钥存在 Android 密钥库里,不出硬件/系统保护区,卸载即失效。 */
 fun KeystoreKeyCipher(alias: String = "mika-provider-keys"): KeyCipher = AesGcmKeyCipher {
+    keystoreKey(alias, createIfMissing = true, refuseExistingAlias = false)
+}
+
+internal fun existingKeystoreKeyCipher(alias: String): KeyCipher =
+    AesGcmKeyCipher { keystoreKey(alias, createIfMissing = false, refuseExistingAlias = true) }
+
+/** Callers creating a key must serialize every cooperating creator of the alias. */
+internal fun ensureKeystoreKey(alias: String, createIfMissing: Boolean) {
+    keystoreKey(alias, createIfMissing, refuseExistingAlias = true)
+}
+
+private fun keystoreKey(alias: String, createIfMissing: Boolean, refuseExistingAlias: Boolean): SecretKey {
     val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    (ks.getKey(alias, null) as? SecretKey) ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+    val existing = ks.getKey(alias, null)
+    if (existing is SecretKey) return existing
+    check(!refuseExistingAlias || existing == null) { "keystore alias is not a secret key" }
+    check(createIfMissing) { "keystore key is unavailable" }
+    check(!refuseExistingAlias || !ks.containsAlias(alias)) { "keystore alias exists without a readable key" }
+    return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
         init(
             KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
