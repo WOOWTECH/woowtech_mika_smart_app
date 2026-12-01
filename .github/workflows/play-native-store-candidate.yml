@@ -57,7 +57,7 @@ jobs:
           cp app/build/outputs/apk/woowtech/debug/*-debug.apk "$RUNNER_TEMP/play-store-apks/"
           cp app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk "$RUNNER_TEMP/play-store-apks/"
           python3 .github/scripts/play-native-pairing-device.py --api 35 --apks "$RUNNER_TEMP/play-store-apks" \
-            --tests com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest \
+            --tests com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest,com.wangzan101.mika.woowbot.BotNativeUnknownDeviceTest \
             --out "$RUNNER_TEMP/play-native-store-evidence"
       - name: Report sanitized failure locations
         if: failure()
