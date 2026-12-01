@@ -22,6 +22,7 @@ TESTS = [
     'com.wangzan101.mika.ui.PlaySettingsSheetDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceCallbackDeviceTest',
+    'com.wangzan101.mika.woowbot.BotNativeWorkspaceMessageInvokeDeviceTest',
     'com.wangzan101.mika.woowbot.PlayNativePairingDeviceTest',
     'com.wangzan101.mika.woowbot.PlayServiceListDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeTapRecreationTest',
