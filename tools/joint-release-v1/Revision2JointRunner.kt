@@ -8,5 +8,5 @@ fun main(args: Array<String>) {
         .associate { it.relativeTo(dir).invariantSeparatorsPath to it.readBytes() }
     val verified = BotRevision2SignedAssets.verify(File(args[0]).readBytes(), files)
     check(verified.size == 284)
-    println("Synthetic joint signatures and actual revision2 284 asset bytes passed; tampered index rejected; JVM only")
+    println("Synthetic acquisition and joint signatures for actual revision2 284 asset bytes passed; tampered index rejected; JVM only")
 }

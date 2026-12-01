@@ -24,7 +24,30 @@ internal object BotRevision2SignedAssets {
             { name -> requireNotNull(files[name]) }, mapOf(f["keyId"] as String to decode(f["publicKeySPKIBase64"])),
             f["expectedServerBundleSHA256"] as String, f["requiredBootstrapMode"] as String, { binding },
             { f["minimumReleaseCounter"] as Long }, { f["now"] as Long })
-        val verified = checkNotNull(BotJointReleaseVerifier.verify(input))
+        val prefix = "/api/native-workspace/joint-release/v1"
+        val jointHash = MessageDigest.getInstance("SHA-256").digest(input.joint).joinToString("") { "%02x".format(it.toInt() and 255) }
+        val base = "$prefix/$jointHash"
+        var fetchedAssets = 0
+        val transport = object : BotJointReleaseAcquisition.Transport {
+            override fun get(origin: String, path: String, token: String, type: String, limit: Int, remainingMs: Long): ByteArray {
+                check(origin == binding.origin && token == "synthetic-token" && remainingMs > 0)
+                val result = when {
+                    path == prefix -> ("""{"v":1,"jointEnvelopeBase64":"${f["jointEnvelopeBase64"]}","packageEnvelopeBase64":"${f["packageEnvelopeBase64"]}","profileDocumentBase64":"${f["profileDocumentBase64"]}"}""").toByteArray()
+                    path == "$base/candidate.json" -> input.manifest
+                    path.startsWith("$base/sources/") -> requireNotNull(input.sources[path.substringAfterLast('/')])
+                    path == "$base/bootstrap-iife.js" -> requireNotNull(input.bootstrap)
+                    path.startsWith("$base/assets/") -> { fetchedAssets++; requireNotNull(files[path.removePrefix("$base/assets/")]) }
+                    else -> error("unexpected synthetic route")
+                }
+                check(type == if (path == prefix || path.endsWith("candidate.json")) "application/json" else "application/octet-stream")
+                check(result.size <= limit)
+                return result.copyOf()
+            }
+        }
+        val config = BotJointReleaseAcquisition.Config({ BotJointReleaseAcquisition.Authority(binding, "synthetic-token") },
+            input.clock, input.floor, input.keys, input.bundle, input.mode, transport)
+        val verified = checkNotNull(BotJointReleaseAcquisition.acquire(config))
+        check(fetchedAssets == 284)
         check(!verified.productEnabled && !verified.fullWorkspace && verified.operations.isEmpty())
         val result = files.mapValues { (name, original) ->
             requireNotNull(verified.asset(name)).also { check(it.contentEquals(original)) }

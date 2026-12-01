@@ -20,7 +20,7 @@ jars = {d['artifact']: resolve(d) for d in DEPENDENCIES}
 compiler = [jars[n] for n in ['kotlin-compiler-embeddable', 'kotlin-stdlib', 'kotlin-script-runtime', 'kotlin-reflect', 'kotlin-daemon-embeddable', 'trove4j', 'kotlinx-coroutines-core-jvm', 'annotations']]
 libs = [jars['kotlin-stdlib'], jars['annotations'], str(tink)]
 base = root / 'app/src/androidTest/java/com/wangzan101/mika/woowbot'
-files = [root / 'app/src/main/java/com/wangzan101/mika/woowbot/BotOrigin.kt'] + [base / n for n in ['BotProfileJson.kt', 'BotSignedProfileVerifier.kt', 'BotJointReleaseVerifier.kt', 'BotRevision2SignedAssets.kt']] + [root / 'tools/joint-release-v1/Revision2JointRunner.kt']
+files = [root / 'app/src/main/java/com/wangzan101/mika/woowbot/BotOrigin.kt'] + [base / n for n in ['BotProfileJson.kt', 'BotSignedProfileVerifier.kt', 'BotJointReleaseVerifier.kt', 'BotJointReleaseAcquisition.kt', 'BotRevision2SignedAssets.kt']] + [root / 'tools/joint-release-v1/Revision2JointRunner.kt']
 archive = root/'app/src/androidTest/assets/ha-revision2/workspace-test-input.tar.gz.bin'
 fixture = root/'app/src/androidTest/assets/woowbot/joint-release/revision2-signed-fixture.json'
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == '5c56c1afebe00cac749f8a9933091195bb476c95f2c5ea107ebb24697d6f219c'
