@@ -3,6 +3,9 @@ package com.wangzan101.mika.woowbot
 import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -51,4 +54,33 @@ internal fun jointAcquisitionDeviceChecks(input: BotJointReleaseVerifier.Input) 
     assertTrue(BotJointReleaseAcquisition.Https.readResponse(ByteArrayInputStream(response.toByteArray()), "application/octet-stream", 3).contentEquals("abc".toByteArray()))
     assertTrue(runCatching { BotJointReleaseAcquisition.Https.readResponse(ByteArrayInputStream(response.dropLast(1).toByteArray()), "application/octet-stream", 3) }.isFailure)
     assertTrue(runCatching { BotJointReleaseAcquisition.Https.readResponse(ByteArrayInputStream(response.replace("200 OK", "302 Found").toByteArray()), "application/octet-stream", 3) }.isFailure)
+
+    val entered = CountDownLatch(2)
+    val release = CountDownLatch(1)
+    val starts = AtomicInteger()
+    val blocking = object : BotJointReleaseAcquisition.Transport {
+        override fun get(origin: String, path: String, token: String, type: String, limit: Int, remainingMs: Long): ByteArray {
+            starts.incrementAndGet()
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+            error("finished synthetic call")
+        }
+    }
+    val blockedConfig = config.copy(transport = blocking)
+    val workers = List(2) { Thread { BotJointReleaseAcquisition.acquire(blockedConfig) }.apply { start() } }
+    try {
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        assertNull(BotJointReleaseAcquisition.acquire(blockedConfig))
+        assertTrue(starts.get() == 2)
+    } finally {
+        release.countDown()
+        workers.forEach { it.join(5000) }
+    }
+    assertTrue(workers.none { it.isAlive })
+    assertTrue(runCatching {
+        BotJointReleaseAcquisition.Https.resolve("synthetic.invalid", 20) {
+            Thread.sleep(5000)
+            java.net.InetAddress.getLoopbackAddress()
+        }
+    }.isFailure)
 }
