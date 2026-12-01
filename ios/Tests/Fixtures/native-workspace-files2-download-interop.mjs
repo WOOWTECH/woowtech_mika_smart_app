@@ -23,8 +23,9 @@ async function invoke(message) {
 }
 
 try {
-  const modulePath=process.argv[2]; if(!modulePath) throw new Error('missing module');
-  const {connectWorkspace}=await import(pathToFileURL(modulePath).href);
+  const modulePath=process.argv[2], revision=process.argv[3]; if(!modulePath || !revision) throw new Error('missing fixture');
+  const {connectWorkspace,rendererCapability}=await import(pathToFileURL(modulePath).href);
+  assert.equal(rendererCapability.revision,revision);
   const api=await connectWorkspace(invoke);
   stage='open';
   const file=await api.download({threadId:'thread-1',messageId:'message_1',reference:'fixture.csv'});

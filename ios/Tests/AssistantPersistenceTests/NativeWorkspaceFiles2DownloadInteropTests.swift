@@ -8,16 +8,22 @@ import XCTest
 /// Synthetic Node hello and URLProtocol HTTP; this is not TLS, WebKit, HA or UI evidence.
 final class NativeWorkspaceFiles2DownloadInteropTests: XCTestCase {
     func testFiles2RendererUsesNativeDownloadAndPreserves403() async throws {
+        try await runFixture(name: "native-workspace-renderer-files-2.mjs", size: 12_347,
+                             digest: "1f9243e56fc3f7713050efcab027a618bd33002cc53dc6326b00787eac296b93",
+                             revision: "20261201-renderer-files-2")
+    }
+
+    func testFiles3RendererUsesNativeDownloadAndPreserves403() async throws {
+        try await runFixture(name: "native-workspace-renderer-files-3.mjs", size: 12_451,
+                             digest: "f90bce11241162e18b22b10a0b80a6d55befcb77b162dd300ed0197f3698a81e",
+                             revision: "20261201-renderer-files-3")
+    }
+
+    private func runFixture(name: String, size: Int, digest: String, revision: String) async throws {
         executionTimeAllowance = 120
         let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures", isDirectory: true)
-        let environment = ProcessInfo.processInfo.environment
-        let overrideKeys = ["WOOW_FILES2_MODULE", "WOOW_FILES2_SHA256", "WOOW_FILES2_SIZE"]
-        let overrides = overrideKeys.compactMap { environment[$0] }
-        guard overrides.isEmpty || overrides.count == 3 else { throw HarnessError.badFixture }
-        let module = overrides.isEmpty ? fixtures.appendingPathComponent("native-workspace-renderer-files-2.mjs") : URL(fileURLWithPath: overrides[0])
-        let digest = overrides.isEmpty ? "1f9243e56fc3f7713050efcab027a618bd33002cc53dc6326b00787eac296b93" : overrides[1]
-        let size = overrides.isEmpty ? 12_347 : (Int(overrides[2]) ?? -1)
+        let module = fixtures.appendingPathComponent(name)
         guard (1...2_097_152).contains(size), digest.utf8.count == 64,
               digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
               let attributes = try? FileManager.default.attributesOfItem(atPath: module.path),
@@ -38,7 +44,7 @@ final class NativeWorkspaceFiles2DownloadInteropTests: XCTestCase {
         let store = try NativeWorkspaceTransferStore(root: stage)
         let context = await store.openContext()
         do {
-            try await exercise(fixtures: fixtures, module: checkedModule, root: stage, store: store, context: context)
+            try await exercise(fixtures: fixtures, module: checkedModule, revision: revision, root: stage, store: store, context: context)
             try await store.closeContext(context)
         } catch {
             try? await store.closeContext(context)
@@ -46,14 +52,14 @@ final class NativeWorkspaceFiles2DownloadInteropTests: XCTestCase {
         }
     }
 
-    private func exercise(fixtures: URL, module: URL, root: URL, store: NativeWorkspaceTransferStore,
+    private func exercise(fixtures: URL, module: URL, revision: String, root: URL, store: NativeWorkspaceTransferStore,
                           context: NativeWorkspaceTransferStore.Context) async throws {
         let environment = ProcessInfo.processInfo.environment
         let candidates = [environment["WOOW_NODE_BINARY"], "/usr/local/bin/node", "/opt/homebrew/bin/node", "/usr/bin/node"].compactMap { $0 }
         guard let node = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { throw HarnessError.nodeUnavailable }
         let child = Process(), stdin = Pipe(), stdout = Pipe(), ended = DispatchSemaphore(value: 0)
         child.executableURL = URL(fileURLWithPath: node)
-        child.arguments = [fixtures.appendingPathComponent("native-workspace-files2-download-interop.mjs").path, module.path]
+        child.arguments = [fixtures.appendingPathComponent("native-workspace-files2-download-interop.mjs").path, module.path, revision]
         // In particular, do not inherit credentials, cookies, or the caller's environment.
         child.environment = ["PATH": "/usr/bin:/bin", "LANG": "C"]
         child.standardInput = stdin; child.standardOutput = stdout; child.standardError = FileHandle.nullDevice
