@@ -28,6 +28,8 @@ TESTS = [
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceDocumentStartDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceJsonWebViewDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceIngressJsonWebViewDeviceTest',
+    # Pinned unsigned HA revision2 bootstrap with an isolated synthetic message peer.
+    'com.wangzan101.mika.woowbot.BotHaRevision2BootstrapWebViewDeviceTest',
     'com.wangzan101.mika.woowbot.BotDownloadsDeviceTest',
     'com.wangzan101.mika.woowbot.BotDownloadsEndToEndTest',
     'com.wangzan101.mika.woowbot.BotChineseUiDeviceTest',
