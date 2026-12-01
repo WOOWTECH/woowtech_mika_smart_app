@@ -15,15 +15,18 @@ public final class AudioSpeechTemporaryFiles {
     private var retired: Set<URL> = []
     private let maximumFiles: Int
     private let schedule: (TimeInterval, @escaping () -> Void) -> Void
+    private let removeItem: (URL) throws -> Void
+    private var retrying: Set<URL> = []
 
     public init(directory: URL, legacyDirectory: URL? = nil, maximumFiles: Int = 8,
                 schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
                     DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
-                }) {
+                }, removeItem: @escaping (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) {
         self.directory = directory.standardizedFileURL
         self.legacyDirectory = legacyDirectory?.standardizedFileURL
         self.maximumFiles = max(1, maximumFiles)
         self.schedule = schedule
+        self.removeItem = removeItem
     }
 
     public func reserve(now: Date = Date()) throws -> URL {
@@ -72,6 +75,35 @@ public final class AudioSpeechTemporaryFiles {
         return removed
     }
 
+    /// Retry a failed removal at most three times. Failed files remain tracked
+    /// for a later clean/reserve, even after this bounded retry has finished.
+    @discardableResult public func retireWithRetry(_ url: URL) -> Bool {
+        guard !retire(url) else { return true }
+        lock.lock()
+        let start = retired.contains(url) && retrying.insert(url).inserted
+        lock.unlock()
+        if start { retryRetirement(url, remaining: 3, delay: 1) }
+        return false
+    }
+
+    public func pendingRetiredCount() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return retired.count
+    }
+
+    private func retryRetirement(_ url: URL, remaining: Int, delay: TimeInterval) {
+        // Retain the owner through the bounded retries, including if the view
+        // controller is released. retire() still honors share leases and grace.
+        schedule(delay) { [self] in
+            let removed = retire(url)
+            if !removed && remaining > 1 {
+                retryRetirement(url, remaining: remaining - 1, delay: delay * 2)
+            } else {
+                lock.lock(); retrying.remove(url); lock.unlock()
+            }
+        }
+    }
+
     /// Retry deferred/failed removals and purge old files from this feature only.
     public func clean(now: Date = Date()) {
         lock.lock(); defer { lock.unlock() }
@@ -101,7 +133,7 @@ public final class AudioSpeechTemporaryFiles {
 
     private func removeLocked(_ url: URL) -> Bool {
         do {
-            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            if FileManager.default.fileExists(atPath: url.path) { try removeItem(url) }
             reserved.remove(url); retired.remove(url); grace.removeValue(forKey: url)
             return true
         } catch { return false }

@@ -29,6 +29,7 @@ final class ChatAudioMix: ObservableObject {
     private let workRoot: URL
     private let files: AudioSpeechTemporaryFiles
     private let appOwnedSourceDirectory: URL?
+    private let afterHandoff: @MainActor () -> Void
     private var context: AudioMixSelectedSource.Context?
     private var isCurrentConversation: (@MainActor (UUID) -> Bool)?
     private var activeApproval: ChatAudioSourceApproval?
@@ -39,10 +40,12 @@ final class ChatAudioMix: ObservableObject {
     private var sharing: URL?
 
     init(workRoot: URL? = nil,
-         files: AudioSpeechTemporaryFiles? = nil, appOwnedSourceDirectory: URL? = nil) {
+         files: AudioSpeechTemporaryFiles? = nil, appOwnedSourceDirectory: URL? = nil,
+         afterHandoff: @escaping @MainActor () -> Void = {}) {
         self.workRoot = workRoot ?? Self.workBase.appendingPathComponent(Self.launchID.uuidString, isDirectory: true)
         self.files = files ?? Self.defaultFiles
         self.appOwnedSourceDirectory = appOwnedSourceDirectory
+        self.afterHandoff = afterHandoff
     }
 
     /// Each entry creates a new operation and requires selection plus approval.
@@ -87,6 +90,7 @@ final class ChatAudioMix: ObservableObject {
         state = .mixing
         let token = UUID(); generation = token
         let files = self.files
+        let afterHandoff = self.afterHandoff
         task = Task { [weak self] in
             do {
                 try await renderer.begin(context)
@@ -96,27 +100,28 @@ final class ChatAudioMix: ObservableObject {
                     try FileManager.default.moveItem(at: url, to: destination)
                     return true
                 }
+                afterHandoff()
                 guard let self else {
-                    files.retire(destination)
+                    files.retireWithRetry(destination)
                     Self.drain(host: host, renderer: renderer, work: work)
                     return
                 }
                 guard self.generation == token, self.context == context,
                       self.isCurrentConversation?(context.conversation) == true, !Task.isCancelled else {
                     if self.generation == token { self.cancel() }
-                    files.retire(destination)
+                    files.retireWithRetry(destination)
                     Self.drain(host: host, renderer: renderer, work: work)
                     return
                 }
                 self.task = nil; self.renderer = nil
                 self.player?.stop(); self.player = nil
-                let oldRemoved = self.result.map { files.retire($0) } ?? true
+                let oldRemoved = self.result.map { files.retireWithRetry($0) } ?? true
                 self.result = destination
                 self.state = .ready
                 self.error = receipt.cleanupPending || !oldRemoved ? .audioSpeechCleanupFailed : nil
                 Self.drain(host: host, renderer: renderer, work: work)
             } catch {
-                let removed = files.retire(destination)
+                let removed = files.retireWithRetry(destination)
                 if let self, self.generation == token {
                     if self.isCurrentConversation?(context.conversation) != true {
                         self.cancel()
@@ -150,7 +155,7 @@ final class ChatAudioMix: ObservableObject {
         if let renderer { Task { try? await renderer.cancel() } }
         renderer = nil
         player?.stop(); player = nil
-        let removed = result.map { files.retire($0) } ?? true
+        let removed = result.map { files.retireWithRetry($0) } ?? true
         result = nil
         state = removed ? .idle : .failed
         error = removed ? nil : .audioSpeechCleanupFailed

@@ -6,6 +6,19 @@ import Foundation
 @MainActor
 struct ChatAudioMixFlowChecks {
     enum Problem: Error { case failed(String) }
+    final class RemovalProbe {
+        var attempts = 0
+        var failuresRemaining = 0
+        var scheduled: [() -> Void] = []
+        func remove(_ url: URL) throws {
+            attempts += 1
+            if failuresRemaining > 0 {
+                failuresRemaining -= 1
+                throw CocoaError(.fileWriteNoPermission)
+            }
+            try FileManager.default.removeItem(at: url)
+        }
+    }
     static func check(_ value: @autoclosure () -> Bool, _ reason: String) throws {
         if !value() { throw Problem.failed(reason) }
     }
@@ -15,6 +28,62 @@ struct ChatAudioMixFlowChecks {
             try await Task.sleep(for: .milliseconds(10))
         }
         throw Problem.failed("state timed out")
+    }
+
+    enum Invalidation { case cancel, switchConversation, release }
+    static func checkStaleHandoff(_ kind: Invalidation, source: URL, base: URL) async throws {
+        let probe = RemovalProbe()
+        probe.failuresRemaining = 1
+        let directory = base.appendingPathComponent("stale-" + UUID().uuidString)
+        let files = AudioSpeechTemporaryFiles(directory: directory,
+            schedule: { _, work in probe.scheduled.append(work) }, removeItem: probe.remove)
+        let conversation = UUID().uuidString
+        var current = conversation
+        var flow: ChatAudioMix?
+        flow = ChatAudioMix(workRoot: base.appendingPathComponent("work-" + UUID().uuidString),
+            files: files, appOwnedSourceDirectory: base, afterHandoff: {
+                switch kind {
+                case .cancel: flow?.cancel()
+                case .switchConversation: current = UUID().uuidString
+                case .release: flow = nil
+                }
+            })
+        flow?.open(conversationID: conversation, isCurrent: { $0.uuidString == current })
+        guard let approval = flow?.sheet?.controller else { throw Problem.failed("missing stale sheet") }
+        approval.start()
+        try await wait { approval.phase == .ready }
+        approval.picked(source, access: .appOwned)
+        try await wait { if case .review = approval.phase { return true }; return false }
+        approval.approve()
+        try await wait { !probe.scheduled.isEmpty }
+        try check(probe.attempts == 1 && files.pendingRetiredCount() == 1, "failed handoff cleanup not tracked")
+        try check(flow?.result == nil, "stale handoff was published")
+        if case .release = kind { try check(flow == nil, "controller was retained") }
+        probe.scheduled.removeFirst()()
+        try check(probe.attempts == 2 && files.pendingRetiredCount() == 0, "handoff retry did not remove file")
+        let remaining = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        try check(remaining.isEmpty, "retired handoff still exists")
+        flow = nil
+    }
+
+    static func checkBoundedRetirement(base: URL) throws {
+        let probe = RemovalProbe()
+        probe.failuresRemaining = 10
+        let files = AudioSpeechTemporaryFiles(directory: base.appendingPathComponent("bounded"),
+            schedule: { _, work in probe.scheduled.append(work) }, removeItem: probe.remove)
+        let url = try files.reserve()
+        try Data("fake".utf8).write(to: url)
+        try check(!files.retireWithRetry(url), "injected removal failure was ignored")
+        for _ in 0..<3 {
+            try check(probe.scheduled.count == 1, "retry was not bounded or duplicated")
+            probe.scheduled.removeFirst()()
+        }
+        try check(probe.scheduled.isEmpty && probe.attempts == 4 && files.pendingRetiredCount() == 1,
+                  "exhausted cleanup was not retained")
+        probe.failuresRemaining = 0
+        files.clean()
+        try check(files.pendingRetiredCount() == 0 && !FileManager.default.fileExists(atPath: url.path),
+                  "later cleanup did not remove the retained file")
     }
     static func main() async throws {
         let fm = FileManager.default
@@ -83,6 +152,10 @@ struct ChatAudioMixFlowChecks {
         files.clean(now: Date().addingTimeInterval(AudioSpeechTemporaryFiles.shareGrace + 1))
         try check(!fm.fileExists(atPath: result.path), "shared file not retired after grace")
         try check(fm.fileExists(atPath: source.path), "original source was removed")
-        print("ChatAudioMix flow checks passed (4 scenarios)")
+        for kind in [Invalidation.cancel, .switchConversation, .release] {
+            try await checkStaleHandoff(kind, source: source, base: base)
+        }
+        try checkBoundedRetirement(base: base)
+        print("ChatAudioMix flow checks passed (8 scenarios)")
     }
 }

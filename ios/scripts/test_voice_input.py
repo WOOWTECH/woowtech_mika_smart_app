@@ -10,6 +10,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class VoiceInputStandaloneTests(unittest.TestCase):
+    def test_audio_mix_handoff_full_checks(self):
+        result = subprocess.run(["bash", str(ROOT / "scripts/check_audio_mix_handoff.sh")],
+                                cwd=ROOT, text=True, capture_output=True, timeout=600)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("ChatAudioMix flow checks passed", result.stdout)
+        self.assertIn("PASS audio mix handoff full standalone checks", result.stdout)
+
     def test_voice_ui_fixture_and_release_exclusion(self):
         result = subprocess.run(["python3", str(ROOT / "scripts/check_voice_ui_fixture.py")],
                                 cwd=ROOT, text=True, capture_output=True, timeout=90)

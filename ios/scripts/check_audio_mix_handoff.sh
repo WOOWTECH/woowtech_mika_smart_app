@@ -44,3 +44,4 @@ swiftc -swift-version 5 -target arm64-apple-ios17.0-simulator -sdk "$sdk" \
     "$root/Sources/App/ChatAudioMix.swift" "$root/Sources/App/ChatAudioSourceApproval.swift" \
     "$root/Sources/App/ChatAudioSourceApprovalView.swift"
 printf '%s\n' 'iOS 17 simulator audio approval sources typechecked'
+printf '%s\n' 'PASS audio mix handoff full standalone checks'
