@@ -210,4 +210,131 @@ class JsonDispatcherHarnessTest {
         assertEquals("TOO_LARGE", code(waitReply("large")))
         gate.invalidate(); Handler.drain()
     }
+
+    @Test fun html401RetiresNativeSessionBeforeSendingSessionEnded() {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(401).message("unauthorized")
+                .header("content-type", "text/html").body("<html>$token $session</html>".toResponseBody()).build()
+        }.build()
+        val verified = BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceRoutes.POLICY)
+        val dispatcher = BotNativeWorkspaceJsonDispatcher(verified, client)
+        val cb = dispatcher.callback(view, gate, context, 1, { 1 }, { binding }, executor)
+        send(cb, "expired", "request", request()); runTask()
+        assertEquals("SESSION_ENDED", code(waitReply("expired")))
+        assertFalse(gate.isTrusted(view, binding.origin, true, binding, context))
+        assertFalse(verified.isActive())
+        assertFalse(replies.joinToString().contains(token)); assertFalse(replies.joinToString().contains(session))
+        send(cb, "late", "request", request()); assertTrue(tasks.isEmpty())
+        val replacement = gate.open(view, binding)
+        try { dispatcher.callback(view, gate, replacement, 2, { 2 }, { binding }, executor); fail("revoked native session reused") }
+        catch (_: IllegalArgumentException) { }
+        gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun forbidden403DoesNotRetireSessionOrBlockNextRequest() {
+        val calls = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val status = if (calls.getAndIncrement() == 0) 403 else 200
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(status).message("fixture")
+                .header("content-type", "application/json").body("{\"ok\":true}".toResponseBody()).build()
+        }.build()
+        val verified = BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceRoutes.POLICY)
+        val cb = BotNativeWorkspaceJsonDispatcher(verified, client).callback(view, gate, context, 1, { 1 }, { binding }, executor)
+        send(cb, "denied", "request", request()); runTask()
+        assertEquals(403, waitReply("denied")["result"]!!.jsonObject["status"]!!.jsonPrimitive.int)
+        assertTrue(verified.isActive()); assertTrue(gate.isTrusted(view, binding.origin, true, binding, context))
+        send(cb, "next", "request", request()); runTask()
+        assertEquals(200, waitReply("next")["result"]!!.jsonObject["status"]!!.jsonPrimitive.int)
+        assertEquals(2, calls.get()); gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun nonJson403IsRejectedWithoutEndingTheNativeSession() {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(403).message("forbidden")
+                .header("content-type", "text/html").body("<html>forbidden</html>".toResponseBody()).build()
+        }.build()
+        val verified = BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceRoutes.POLICY)
+        val cb = BotNativeWorkspaceJsonDispatcher(verified, client).callback(view, gate, context, 1, { 1 }, { binding }, executor)
+        send(cb, "denied", "request", request()); runTask()
+        assertEquals("UNSUPPORTED_MEDIA_TYPE", code(waitReply("denied")))
+        assertTrue(verified.isActive()); assertTrue(gate.isTrusted(view, binding.origin, true, binding, context))
+        gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun session401AlsoRetiresOtherContextsSharingTheNativeSession() {
+        val paths = ConcurrentLinkedQueue<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            paths.add(chain.request().url.encodedPath)
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(401).message("unauthorized")
+                .body(ByteArray(0).toResponseBody()).build()
+        }.build()
+        val verified = BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceRoutes.POLICY)
+        val dispatcher = BotNativeWorkspaceJsonDispatcher(verified, client)
+        val first = dispatcher.callback(view, gate, context, 1, { 1 }, { binding }, executor)
+        val otherView = WebView(); val otherGate = BotNativeWorkspaceGate(); val otherContext = otherGate.open(otherView, binding)
+        val other = dispatcher.callback(otherView, otherGate, otherContext, 1, { 1 }, { binding }, executor)
+        send(first, "expired", "request", request())
+        val otherMessage = buildJsonObject {
+            put("v", 1); put("id", "other"); put("op", "request"); put("context", otherContext); put("args", request("/api/health"))
+        }.toString()
+        other.onPostMessage(otherView, WebMessageCompat(otherMessage), Uri(binding.origin), true, reply)
+        runTask(); assertEquals("SESSION_ENDED", code(waitReply("expired")))
+        runTask(); Handler.drain()
+        assertEquals(listOf("/api/bots"), paths.toList())
+        assertFalse(otherGate.isTrusted(otherView, binding.origin, true, binding, otherContext))
+        assertFalse(replies.any { it["id"]!!.jsonPrimitive.content == "other" })
+        gate.invalidate(); otherGate.invalidate(); Handler.drain()
+    }
+
+    @Test fun session401CancelsAlreadyStartedWorkInAnotherBoundContext() {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1); val finished = CountDownLatch(1)
+        val stopped = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            if (chain.request().url.encodedPath == "/api/health") {
+                entered.countDown()
+                try {
+                    check(release.await(5, TimeUnit.SECONDS))
+                    if (chain.call().isCanceled()) { stopped.incrementAndGet(); throw IOException("synthetic cancellation") }
+                    response(chain)
+                } finally { finished.countDown() }
+            } else Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(401).message("unauthorized")
+                .body(ByteArray(0).toResponseBody()).build()
+        }.build()
+        val verified = BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceRoutes.POLICY)
+        val dispatcher = BotNativeWorkspaceJsonDispatcher(verified, client)
+        val first = dispatcher.callback(view, gate, context, 1, { 1 }, { binding }, executor)
+        val otherView = WebView(); val otherGate = BotNativeWorkspaceGate(); val otherContext = otherGate.open(otherView, binding)
+        val other = dispatcher.callback(otherView, otherGate, otherContext, 1, { 1 }, { binding }, executor)
+        try {
+            val message = buildJsonObject {
+                put("v", 1); put("id", "other"); put("op", "request"); put("context", otherContext); put("args", request("/api/health"))
+            }.toString()
+            other.onPostMessage(otherView, WebMessageCompat(message), Uri(binding.origin), true, reply)
+            runTask(); assertTrue(entered.await(5, TimeUnit.SECONDS))
+            send(first, "expired", "request", request()); runTask()
+            assertEquals("SESSION_ENDED", code(waitReply("expired")))
+            assertFalse(otherGate.isTrusted(otherView, binding.origin, true, binding, otherContext))
+            release.countDown(); assertTrue(finished.await(5, TimeUnit.SECONDS)); Handler.drain()
+            assertEquals(1, stopped.get()); assertFalse(replies.any { it["id"]!!.jsonPrimitive.content == "other" })
+        } finally { release.countDown(); gate.invalidate(); otherGate.invalidate(); Handler.drain() }
+    }
+
+    @Test fun sessionRevocationAndDeliveryDecisionShareAnAtomicBoundary() {
+        val verified = BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceRoutes.POLICY)
+        val entered = CountDownLatch(1); val release = CountDownLatch(1); val ended = CountDownLatch(1)
+        val deliveries = AtomicInteger()
+        val delivery = Thread {
+            verified.runIfActive {
+                entered.countDown(); check(release.await(5, TimeUnit.SECONDS)); deliveries.incrementAndGet()
+            }
+        }
+        delivery.start(); assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val retirement = Thread { verified.markEnded(); ended.countDown() }; retirement.start()
+        try { assertFalse(ended.await(100, TimeUnit.MILLISECONDS)) }
+        finally { release.countDown(); delivery.join(5000); retirement.join(5000) }
+        assertFalse(delivery.isAlive); assertFalse(retirement.isAlive)
+        assertEquals(1, deliveries.get())
+        assertFalse(verified.runIfActive { deliveries.incrementAndGet() })
+        assertEquals(1, deliveries.get())
+    }
 }

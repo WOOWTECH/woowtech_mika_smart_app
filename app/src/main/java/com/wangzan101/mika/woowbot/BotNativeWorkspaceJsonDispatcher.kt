@@ -1,8 +1,10 @@
 package com.wangzan101.mika.woowbot
 
 import android.webkit.WebView
+import java.lang.ref.WeakReference
 import java.net.URLDecoder
 import java.util.Base64
+import java.util.WeakHashMap
 import java.util.concurrent.Executor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,7 +23,11 @@ internal class BotNativeWorkspaceVerifiedSession(
     val binding: BotNativeWorkspaceGate.Binding,
     internal val bearer: String,
     internal val verifiedPolicy: String,
-) {
+) : BotNativeWorkspaceSessionRetirement {
+    private class BoundContext(val view: WeakReference<WebView>, val context: String)
+    private val lock = Any()
+    private val contexts = WeakHashMap<BotNativeWorkspaceGate, BoundContext>()
+    private var ended = false
     init {
         require(binding.enabled && binding.serviceId.isNotBlank() && binding.profileId.isNotBlank() &&
             binding.environmentId.isNotBlank() && binding.sessionId.isNotBlank())
@@ -29,6 +35,22 @@ internal class BotNativeWorkspaceVerifiedSession(
         require(verifiedPolicy == BotNativeWorkspaceRoutes.POLICY)
         require(bearer.isNotBlank() && bearer.none { it.isISOControl() })
         require(!binding.origin.contains(bearer) && !binding.origin.contains(binding.sessionId))
+    }
+    internal fun attach(gate: BotNativeWorkspaceGate, view: WebView, context: String): Boolean = synchronized(lock) {
+        if (ended) false else { contexts[gate] = BoundContext(WeakReference(view), context); true }
+    }
+    internal fun isActive(): Boolean = synchronized(lock) { !ended }
+    /** Called inside a gate lock; the operation must be prompt and must not reenter another gate. */
+    override fun runIfActive(block: () -> Unit): Boolean = synchronized(lock) {
+        if (ended) false else { block(); true }
+    }
+    override fun markEnded() { synchronized(lock) { ended = true } }
+    override fun invalidateBoundContexts() {
+        val bound = synchronized(lock) {
+            contexts.mapNotNull { (gate, value) -> value.view.get()?.let { Triple(gate, it, value.context) } }
+                .also { contexts.clear() }
+        }
+        bound.forEach { (gate, view, context) -> gate.invalidateIfCurrent(view, binding, context) }
     }
     override fun toString() = "BotNativeWorkspaceVerifiedSession([redacted])"
 }
@@ -48,8 +70,10 @@ internal class BotNativeWorkspaceJsonDispatcher(
         val binding = verified.binding
         require(gate.isTrusted(view, binding.origin, true, binding, context))
         require(!hasSecret(context))
+        require(verified.attach(gate, view, context))
         return BotNativeWorkspaceWebMessageCallback(view, gate, context, generation, currentGeneration,
-            { selected()?.takeIf { it == binding } }, executor) { envelope -> prepare(envelope, context) }
+            { selected()?.takeIf { verified.isActive() && it == binding } }, executor, verified,
+            { selected()?.takeIf { it == binding } }) { envelope -> prepare(envelope, context) }
     }
 
     /** Constructs an unexecuted OkHttp call only; no I/O, scheduling, or external resources. */
@@ -86,22 +110,27 @@ internal class BotNativeWorkspaceJsonDispatcher(
             return errorOperation(id, context, "INVALID_REQUEST")
         }
         return object : BotNativeWorkspacePreparedOperation {
-            override fun start(complete: (String) -> Unit) {
-                pending.enqueue { result ->
+            override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) {
+                val started = verified.runIfActive { pending.enqueue { result ->
+                    if ((result.exceptionOrNull() as? BotNativeWorkspaceHttp.Failure)?.code == "SESSION_ENDED") {
+                        onSessionEnded()
+                        return@enqueue
+                    }
                     val reply = try {
                         result.fold(onSuccess = { response -> responseEnvelope(id, context, response) },
                             onFailure = { error -> errorEnvelope(id, context, (error as? BotNativeWorkspaceHttp.Failure)?.code ?: "NETWORK_FAILURE") })
                     } catch (_: Exception) { errorEnvelope(id, context, "INVALID_RESPONSE") }
                       catch (_: StackOverflowError) { errorEnvelope(id, context, "INVALID_RESPONSE") }
                     complete(reply)
-                }
+                } }
+                if (!started) pending.cancel()
             }
             override fun cancel() = pending.cancel()
         }
     }
 
     private fun errorOperation(id: String, context: String, code: String) = object : BotNativeWorkspacePreparedOperation {
-        override fun start(complete: (String) -> Unit) = complete(errorEnvelope(id, context, code))
+        override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) = complete(errorEnvelope(id, context, code))
         override fun cancel() {}
     }
 

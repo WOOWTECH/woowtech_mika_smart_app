@@ -70,4 +70,26 @@ class BotNativeWorkspaceGateTest {
         assertTrue(gate.startIfActive(view, binding.origin, true, binding, ctx, second) { starts++ })
         assertEquals(2, starts)
     }
+
+    @Test fun oldSessionEndedNoticeCannotReachAReplacementContext() {
+        val gate = BotNativeWorkspaceGate(); val view = Any(); val ctx = gate.open(view, binding)
+        val ticket = gate.register(view, binding.origin, true, binding, ctx, "id", cancellable = true) {}!!
+        assertTrue(gate.startIfActive(view, binding.origin, true, binding, ctx, ticket) {})
+        var marked = 0
+        assertTrue(gate.retireOnSessionEnded(view, binding.origin, true, binding, ctx, ticket) { marked++ })
+        assertEquals(1, marked)
+        val next = gate.open(view, binding)
+        assertFalse(gate.deliverSessionEnded(view, binding.origin, true, binding, ctx, ticket) { fail("old 401") })
+        assertTrue(gate.isTrusted(view, binding.origin, true, binding, next))
+        assertFalse(gate.retireOnSessionEnded(view, binding.origin, true, binding, ctx, ticket) { fail("old mark") })
+    }
+
+    @Test fun failedNativeRetirementClosesContextWithoutClaimingSessionEnded() {
+        val gate = BotNativeWorkspaceGate(); val view = Any(); val ctx = gate.open(view, binding)
+        val ticket = gate.register(view, binding.origin, true, binding, ctx, "id", cancellable = true) {}!!
+        assertTrue(gate.startIfActive(view, binding.origin, true, binding, ctx, ticket) {})
+        assertTrue(gate.retireOnSessionEnded(view, binding.origin, true, binding, ctx, ticket) { error("native retirement failed") })
+        assertFalse(gate.isTrusted(view, binding.origin, true, binding, ctx))
+        assertFalse(gate.deliverSessionEnded(view, binding.origin, true, binding, ctx, ticket) { fail("unconfirmed retirement") })
+    }
 }

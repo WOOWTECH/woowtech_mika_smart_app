@@ -74,7 +74,11 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
                     complete(Result.failure(Failure(code)))
                 }
                 override fun onResponse(call: Call, response: okhttp3.Response) {
-                    val result = try { Result.success(response.use(::readResponse)) }
+                    val result = try { Result.success(response.use {
+                        // Authentication failure must win over body MIME, size or JSON errors.
+                        if (it.code == 401) throw Failure("SESSION_ENDED")
+                        readResponse(it)
+                    }) }
                         catch (e: Failure) { Result.failure(e) }
                         catch (_: SSLException) { Result.failure(Failure("TLS_FAILURE")) }
                         catch (_: IOException) { Result.failure(Failure(if (call.isCanceled()) "CANCELLED" else "NETWORK_FAILURE")) }

@@ -22,8 +22,10 @@ internal class BotNativeWorkspaceGate {
     private class State(val view: Any, val binding: Binding, val context: String) {
         val calls = linkedMapOf<String, Ticket>()
     }
+    private class EndedNotice(val view: Any, val binding: Binding, val context: String, val ticket: Ticket)
     private val lock = Any()
     private var state: State? = null
+    private var endedNotice: EndedNotice? = null
 
     /** Only call after the native caller independently validates the server session and profile. */
     fun open(view: Any, binding: Binding): String {
@@ -31,14 +33,24 @@ internal class BotNativeWorkspaceGate {
         require(origin == binding.origin && origin.startsWith("https://") && binding.enabled)
         require(binding.serviceId.isNotBlank() && binding.profileId.isNotBlank() && binding.environmentId.isNotBlank() && binding.sessionId.isNotBlank())
         val next = State(view, binding, UUID.randomUUID().toString())
-        val cancelled = synchronized(lock) { val old = state; state = next; old?.calls?.values?.filterNot { it.cancelling }.orEmpty() }
+        val cancelled = synchronized(lock) { val old = state; state = next; endedNotice = null; old?.calls?.values?.filterNot { it.cancelling }.orEmpty() }
         cancelled.forEach { runCatching { it.cancel(it) } }
         return next.context
     }
 
     /** Invalidate before navigation, service switch, retirement, logout or WebView destruction. */
     fun invalidate() {
-        val cancelled = synchronized(lock) { val old = state; state = null; old?.calls?.values?.filterNot { it.cancelling }.orEmpty() }
+        val cancelled = synchronized(lock) { val old = state; state = null; endedNotice = null; old?.calls?.values?.filterNot { it.cancelling }.orEmpty() }
+        cancelled.forEach { runCatching { it.cancel(it) } }
+    }
+
+    /** Retire only this document; an old callback must not retire a replacement context. */
+    fun invalidateIfCurrent(view: Any, binding: Binding, context: String) {
+        val cancelled = synchronized(lock) {
+            val old = state
+            if (old == null || old.view !== view || old.binding != binding || old.context != context) emptyList()
+            else { state = null; old.calls.values.filterNot { it.cancelling } }
+        }
         cancelled.forEach { runCatching { it.cancel(it) } }
     }
 
@@ -103,6 +115,34 @@ internal class BotNativeWorkspaceGate {
             ticket.cancelling || ticket.started) return@synchronized false
         ticket.started = true
         start()
+        true
+    }
+
+    /** Accept 401 only from this exact still-running ticket, then close this context. */
+    fun retireOnSessionEnded(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
+        context: String, ticket: Ticket, markEnded: () -> Unit): Boolean {
+        val cancelled = synchronized(lock) {
+            if (!matches(view, sourceOrigin, mainFrame, selected, context) || state!!.calls[ticket.id] !== ticket ||
+                ticket.cancelling || !ticket.started) return false
+            // markEnded must be prompt and must not call a gate or external owner under this lock.
+            val marked = runCatching { markEnded() }.isSuccess
+            val old = state!!; state = null
+            endedNotice = if (marked) EndedNotice(view, old.binding, context, ticket) else null
+            old.calls.values.filterNot { it.cancelling || it === ticket }
+        }
+        cancelled.forEach { runCatching { it.cancel(it) } }
+        return true
+    }
+
+    /** Deliver the initiating ticket's SESSION_ENDED only while its retired document is current. */
+    fun deliverSessionEnded(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
+        context: String, ticket: Ticket, reply: () -> Unit): Boolean = synchronized(lock) {
+        val notice = endedNotice ?: return@synchronized false
+        val origin = runCatching { BotOrigin.parse(sourceOrigin).value }.getOrNull()
+        if (state != null || notice.view !== view || !mainFrame || notice.binding != selected || !selected.enabled ||
+            notice.binding.origin != origin || notice.context != context || notice.ticket !== ticket) return@synchronized false
+        try { reply() } catch (_: Exception) { return@synchronized false }
+        if (endedNotice === notice) endedNotice = null
         true
     }
 
