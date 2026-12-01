@@ -44,7 +44,7 @@ UI_SHARDS = {
     # The account sign-in fixture tests open the same model settings pages.
     "ui-startup": ["WoowAssistantUITests", "ModelAccountSignInUITests"],
     "ui-chat": ["SelfConfigurationUITests", "ChatStreamingUITests", "ChatVoiceUITests", "ChatReturnToLatestUITests", "ChatFollowUpUITests"],
-    "ui-language": ["AppLanguageUITests", "AppLanguagePhase2UITests", "ModelProviderPresetsUITests", "ModelSetupProbeUITests"],
+    "ui-language": ["AppLanguageUITests", "AppLanguagePhase2UITests", "ModelProviderPresetsUITests", "ModelSetupProbeUITests", "PlayVisualAlignmentUITests"],
     "ui-notifications": ["NotificationUITests", "OpenRouterSignInUITests", "ProviderSpeechUITests"],
     "ui-archive": ["ConversationArchiveUITests", "ChatLongHistoryUITests", "ChatConversationTitleUITests"],
     "ui-workspace": ["BrowserWorkspaceUITests", "BrowserLoginUITests", "BrowserSiteModesUITests", "BrowserSearchUITests", "BrowserExternalOpenUITests", "BrowserSitesUITests", "BotNativePairingUITests"],
