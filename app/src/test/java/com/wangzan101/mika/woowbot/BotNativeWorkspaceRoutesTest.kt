@@ -6,7 +6,7 @@ import org.junit.Test
 
 class BotNativeWorkspaceRoutesTest {
     private fun allowed(op: String, method: String, path: String, type: String? = null) =
-        BotNativeWorkspaceRoutes.allows(op, method, path, type)
+        BotNativeWorkspaceRoutes.allows(BotNativeWorkspaceRoutes.POLICY, op, method, path, type)
 
     @Test fun permitsOnlyDocumentedCoreOperations() {
         listOf("/api/auth/session", "/api/health", "/api/edition", "/api/brand", "/api/team-map", "/api/notifications",
@@ -23,6 +23,8 @@ class BotNativeWorkspaceRoutesTest {
     }
 
     @Test fun rejectsRoutesMethodsAndCapabilitiesOutsideTheSubset() {
+        assertFalse(BotNativeWorkspaceRoutes.allows(null, "request", "GET", "/api/bots", null))
+        assertFalse(BotNativeWorkspaceRoutes.allows("unverified", "request", "GET", "/api/bots", null))
         listOf("/api/internal/anything", "/api/auth/pair", "/api/auth/session/list", "/api/attachments", "/api/bots/" + "x".repeat(129),
             "https://bot.example/api/bots", "//bot.example/api/bots", "/api/../api/bots", "/api/%62ots", "/api/bots#fragment",
             "/api/bots\\x", "/api/bots?", "/api/bots?token=secret", "/api/bots?messages=501", "/api/bots?messages=1&messages=2",
