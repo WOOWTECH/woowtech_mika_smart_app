@@ -13,12 +13,84 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.*
 import okhttp3.*
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.*
 import org.junit.Assert.*
 import org.junit.Test
 
 /** Real candidate callback and SSE broker; only the WebView and transport are synthetic. */
 class SseAsyncCleanupTest {
+    @Test fun unauthorizedInitiatorCleanupIsInTheRetiredGateBarrier() {
+        for (failCleanup in listOf(false, true)) {
+            val binding = BotNativeWorkspaceGate.Binding("service", "profile", "https://fixture.example", "env", "session", true)
+            val view = WebView(); val gate = BotNativeWorkspaceGate(); val context = gate.open(view, binding)
+            val ticket = checkNotNull(gate.register(view, binding.origin, true, binding, context, "open", cancellable = true) {})
+            assertTrue(gate.startIfActive(view, binding.origin, true, binding, context, ticket) {})
+            val pending = CompletableFuture<Void>()
+            val retirement = checkNotNull(gate.retireOnSessionEndedAsync(view, binding.origin, true, binding, context, ticket,
+                initiatorCleanup = { pending }) {}).toCompletableFuture()
+            val observed = gate.invalidateIfCurrent(view, binding, context).toCompletableFuture()
+            assertFalse(retirement.isDone); assertFalse("later observers must join initiator cleanup", observed.isDone)
+            if (failCleanup) {
+                pending.completeExceptionally(java.io.IOException("synthetic cleanup failure"))
+                for (stage in listOf(retirement, observed)) {
+                    try { stage.get(5, TimeUnit.SECONDS); fail("cleanup failure was hidden") }
+                    catch (expected: java.util.concurrent.ExecutionException) { assertNotNull(expected.cause) }
+                }
+            } else {
+                pending.complete(null)
+                retirement.get(5, TimeUnit.SECONDS); observed.get(5, TimeUnit.SECONDS)
+            }
+            var delivered = 0
+            assertTrue(gate.deliverSessionEnded(view, binding.origin, true, binding, context, ticket) { delivered++ })
+            assertEquals(1, delivered)
+            assertFalse(gate.deliverSessionEnded(view, binding.origin, true, binding, context, ticket) { delivered++ })
+            assertEquals(1, delivered)
+        }
+    }
+
+    @Test fun repeatedUnauthorizedCleanupJoinsTheStillRunningCallbackExactlyOnce() {
+        val pool = BotNativeWorkspaceCleanupExecutor(1, 1)
+        val binding = BotNativeWorkspaceGate.Binding("service", "profile", "https://fixture.example", "env", "session", true)
+        val session = BotNativeWorkspaceVerifiedSession(binding, "synthetic-bearer", BotNativeWorkspaceRoutes.POLICY)
+        val view = WebView(); val gate = session.gateCandidate(); val context = gate.open(view, binding)
+        val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, 1)
+        val life = session.lifecycleCandidate(identity) { System.nanoTime() }
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(401)
+                .message("synthetic").body("".toResponseBody()).build()
+        }.build()
+        val sse = BotNativeWorkspaceSseDispatcherCandidate(session, gate, life, identity, context, { 1 }, { binding }, client, cleanup = pool)
+        val operation = sse.prepare(buildJsonObject {
+            put("id", "open"); put("op", "events.open")
+            put("args", buildJsonObject { put("path", "/api/events?screens=off&frames=thread&window=1") })
+        })
+        val ticket = checkNotNull(gate.register(view, binding.origin, true, binding, context, "open", cancellable = true) {})
+        (operation as BotNativeWorkspaceTicketAware).bindTicket(ticket)
+        val entered = CountDownLatch(1); val release = CountDownLatch(1)
+        val stage = AtomicReference<java.util.concurrent.CompletionStage<Void>>()
+        val second = AtomicReference<java.util.concurrent.CompletionStage<Void>>()
+        val held = mutableListOf<BotNativeWorkspaceCleanupExecutor.Reservation>()
+        try {
+            assertTrue(gate.startIfActive(view, binding.origin, true, binding, context, ticket) {
+                operation.start({ fail("unexpected normal reply") }, {
+                    stage.set(operation.cancelAsync()); second.set(operation.cancelAsync())
+                    entered.countDown(); check(release.await(5, TimeUnit.SECONDS))
+                })
+            })
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            assertSame(stage.get(), second.get())
+            assertFalse("cleanup cannot complete while its 401 callback is still running", stage.get().toCompletableFuture().isDone)
+            release.countDown(); stage.get().toCompletableFuture().get(5, TimeUnit.SECONDS)
+            assertSame(stage.get(), operation.cancelAsync())
+            sse.closeAsync().toCompletableFuture().get(5, TimeUnit.SECONDS)
+            repeat(2) { held.add(checkNotNull(pool.reserve())) }; assertNull(pool.reserve())
+        } finally {
+            release.countDown(); held.forEach { it.close() }; sse.closeAsync().toCompletableFuture().get(5, TimeUnit.SECONDS)
+            client.dispatcher.executorService.shutdown(); client.connectionPool.evictAll()
+        }
+    }
+
     private class Fixture(val failClose: Boolean = false, val pool: BotNativeWorkspaceCleanupExecutor = BotNativeWorkspaceCleanupExecutor(1, 1)) {
         val binding = BotNativeWorkspaceGate.Binding("service", "profile", "https://fixture.example", "env", "session", true)
         val session = BotNativeWorkspaceVerifiedSession(binding, "synthetic-bearer", BotNativeWorkspaceRoutes.POLICY)

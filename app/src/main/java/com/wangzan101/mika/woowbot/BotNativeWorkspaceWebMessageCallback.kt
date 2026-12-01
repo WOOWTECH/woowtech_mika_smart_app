@@ -75,6 +75,12 @@ private class WorkspacePreparedHolder {
         val aware = synchronized(lock) { prepared is BotNativeWorkspaceDeliveryAware }
         if (aware) cancel()
     }
+    fun cleanupUnauthorized(): CompletionStage<Void> {
+        val needsCleanup = synchronized(lock) { prepared is BotNativeWorkspaceUnauthorizedCleanup }
+        if (!needsCleanup) return CompletableFuture.completedFuture(null)
+        cancel()
+        return cleanup()
+    }
     fun preparationFinished() { synchronized(lock) { preparing = false }; completeIfReady() }
     fun cleanup(): CompletionStage<Void> = completion
 
@@ -297,7 +303,10 @@ internal class BotNativeWorkspaceWebMessageCallback(
         fun upstreamSessionEnded() {
             val current = selected() ?: return
             if (generation != currentGeneration()) return
-            val gateCleanup = gate.retireOnSessionEndedAsync(view, source, isMainFrame, current, context, ticket) {
+            // The gate records the initiator's cleanup in its retirement ledger before it
+            // exposes the retired context, without cancelling the terminal reply ticket.
+            val gateCleanup = gate.retireOnSessionEndedAsync(view, source, isMainFrame, current, context, ticket,
+                initiatorCleanup = holder::cleanupUnauthorized) {
                 checkNotNull(retirement).markEnded()
             } ?: return
             val contextCleanup = retirement?.invalidateBoundContextsAsync(gate) ?: CompletableFuture.completedFuture(null)

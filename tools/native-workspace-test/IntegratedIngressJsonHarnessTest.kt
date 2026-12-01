@@ -64,7 +64,8 @@ class IntegratedIngressJsonHarnessTest {
 
     private inner class Document(val session: BotNativeWorkspaceVerifiedSession, client: OkHttpClient,
         enableSse: Boolean = false, beforeSseDeferredStart: () -> Unit = {},
-        afterSseDeferredStart: () -> Unit = {}, beforeGateStart: () -> Unit = {}) {
+        afterSseDeferredStart: () -> Unit = {}, sseCleanup: BotNativeWorkspaceCleanupExecutor? = null,
+        beforeGateStart: () -> Unit = {}) {
         val view = WebView(); val gate = session.gateCandidate(); val context = gate.open(view, binding)
         val source = BotNativeWorkspaceIngressCandidate.Source(view, binding.origin, true, 1)
         val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, 1)
@@ -107,7 +108,7 @@ class IntegratedIngressJsonHarnessTest {
             override fun onCancellationFailure(source: BotNativeWorkspaceIngressCandidate.Source, failure: Throwable) { events.add("cancel-failed") }
         }
         val ingress = BotNativeWorkspaceIngressCandidate(source, host, decode, time, time, sharedLifecycle = life)
-        init { callback = dispatcher.callbackForIngress(view, gate, context, 1, life, ingress, { 1 }, { if (current) binding else null }, dispatch, beforeGateStart, enableSseCandidate = enableSse, beforeSseDeferredStartForTest = beforeSseDeferredStart, afterSseDeferredStartForTest = afterSseDeferredStart) }
+        init { callback = dispatcher.callbackForIngress(view, gate, context, 1, life, ingress, { 1 }, { if (current) binding else null }, dispatch, beforeGateStart, enableSseCandidate = enableSse, beforeSseDeferredStartForTest = beforeSseDeferredStart, afterSseDeferredStartForTest = afterSseDeferredStart, sseCleanupForTest = sseCleanup) }
         fun post(id: String, op: String, args: JsonObject = buildJsonObject {}): BotNativeWorkspaceIngressCandidate.Result {
             val raw = buildJsonObject { put("v", 1); put("id", id); put("op", op); put("context", context); put("args", args) }.toString()
             return ingress.accept(source) { raw }
@@ -532,6 +533,109 @@ class IntegratedIngressJsonHarnessTest {
     }.build()
     private fun eventOpenArgs() = buildJsonObject { put("path", "/api/events?screens=off&frames=thread&window=1") }
     private fun eventReadArgs(stream: String) = buildJsonObject { put("stream", stream); put("maxBytes", 64); put("waitMs", 1000) }
+    @Test fun sse401ReturnsAllExhaustedCleanupCapacityOnlyAfterResponseClose() {
+        val pool = BotNativeWorkspaceCleanupExecutor(1, 1)
+        repeat(3) {
+            val entered = CountDownLatch(1); val release = CountDownLatch(1)
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val body = object : ResponseBody() {
+                    val input = object : ForwardingSource(Buffer()) {
+                        override fun close() {
+                            entered.countDown(); check(release.await(5, TimeUnit.SECONDS)); super.close()
+                        }
+                    }.buffer()
+                    override fun contentType(): MediaType? = null
+                    override fun contentLength() = -1L
+                    override fun source(): BufferedSource = input
+                }
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(401)
+                    .message("synthetic").body(body).build()
+            }.build()
+            val d = Document(verified(), client, enableSse = true, sseCleanup = pool)
+            val held = mutableListOf<BotNativeWorkspaceCleanupExecutor.Reservation>()
+            try {
+                d.post("open", "events.open", eventOpenArgs()); d.deliver(); dispatch.runOne()
+                assertTrue(entered.await(5, TimeUnit.SECONDS))
+                assertNull("document and operation exhaust the pool", pool.reserve())
+                Handler.drain(); assertNull("401 cannot settle before response close", d.response("open"))
+                release.countDown()
+                until("401 did not settle") { d.drainUi(); d.response("open") != null }
+                assertEquals("SESSION_ENDED", d.response("open")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+                assertEquals(1, d.replies.count { it["id"]!!.jsonPrimitive.content == "open" })
+                d.session.invalidateBoundContextsAsync().toCompletableFuture().get(5, TimeUnit.SECONDS)
+                repeat(2) { held.add(checkNotNull(pool.reserve()) { "401 leaked cleanup capacity" }) }
+                assertNull(pool.reserve())
+            } finally {
+                release.countDown(); held.forEach { it.close() }; d.close()
+                client.dispatcher.executorService.shutdown(); client.connectionPool.evictAll()
+            }
+        }
+    }
+
+    @Test fun cancelledSseOpenIgnoresLate401AndRepeatedCancelDoesNotDoubleRelease() {
+        val pool = BotNativeWorkspaceCleanupExecutor(1, 1)
+        val entered = CountDownLatch(1); val release = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            entered.countDown(); check(release.await(5, TimeUnit.SECONDS)); response(chain, 401)
+        }.build()
+        val d = Document(verified(), client, enableSse = true, sseCleanup = pool)
+        val held = mutableListOf<BotNativeWorkspaceCleanupExecutor.Reservation>()
+        try {
+            d.post("open", "events.open", eventOpenArgs()); d.deliver(); dispatch.runOne()
+            assertTrue(entered.await(5, TimeUnit.SECONDS)); assertNull(pool.reserve())
+            d.post("cancel1", "cancel", cancel("open")); d.deliver()
+            d.post("cancel2", "cancel", cancel("open")); d.deliver()
+            Handler.drain()
+            assertNull("first cancel waits for actual open completion", d.response("cancel1"))
+            assertFalse(d.response("cancel2")!!["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
+            release.countDown()
+            until("cancel did not settle") { d.response("open") != null && d.response("cancel1") != null }
+            assertEquals("CANCELLED", d.response("open")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertTrue(d.response("cancel1")!!["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
+            assertTrue("late 401 must not end the session", d.session.isActive())
+            assertEquals(1, d.replies.count { it["id"]!!.jsonPrimitive.content == "open" })
+            held.add(checkNotNull(pool.reserve())); assertNull("document owns the other permit", pool.reserve())
+            held.removeAt(0).close()
+            d.session.invalidateBoundContextsAsync().toCompletableFuture().get(5, TimeUnit.SECONDS)
+            repeat(2) { held.add(checkNotNull(pool.reserve())) }; assertNull(pool.reserve())
+        } finally {
+            release.countDown(); held.forEach { it.close() }; d.close()
+            client.dispatcher.executorService.shutdown(); client.connectionPool.evictAll()
+        }
+    }
+
+    @Test fun sse401ResponseCloseFailureRemainsVisibleToSessionRetirement() {
+        val pool = BotNativeWorkspaceCleanupExecutor(1, 1)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val body = object : ResponseBody() {
+                val input = object : ForwardingSource(Buffer()) {
+                    override fun close() { throw IOException("synthetic response close failure") }
+                }.buffer()
+                override fun contentType(): MediaType? = null
+                override fun contentLength() = -1L
+                override fun source(): BufferedSource = input
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(401)
+                .message("synthetic").body(body).build()
+        }.build()
+        val d = Document(verified(), client, enableSse = true, sseCleanup = pool)
+        val held = mutableListOf<BotNativeWorkspaceCleanupExecutor.Reservation>()
+        try {
+            d.post("open", "events.open", eventOpenArgs()); d.deliver(); dispatch.runOne()
+            until("401 terminal was not delivered") { d.response("open") != null }
+            assertEquals("SESSION_ENDED", d.response("open")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            try {
+                d.session.invalidateBoundContextsAsync().toCompletableFuture().get(5, TimeUnit.SECONDS)
+                fail("failed response cleanup must not report successful retirement")
+            } catch (expected: java.util.concurrent.ExecutionException) { assertNotNull(expected.cause) }
+            assertTrue(d.session.hadCancellationFailure())
+            repeat(2) { held.add(checkNotNull(pool.reserve())) }; assertNull(pool.reserve())
+        } finally {
+            held.forEach { it.close() }; runCatching { d.close() }
+            client.dispatcher.executorService.shutdown(); client.connectionPool.evictAll()
+        }
+    }
+
     private fun eventOpen(d: Document): String {
         d.post("open", "events.open", eventOpenArgs()); d.deliver(); dispatch.runOne()
         until("missing synthetic SSE open") { d.response("open") != null }

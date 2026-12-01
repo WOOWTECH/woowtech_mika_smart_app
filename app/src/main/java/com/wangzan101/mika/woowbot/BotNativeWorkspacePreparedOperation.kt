@@ -39,3 +39,6 @@ internal interface BotNativeWorkspaceTicketAware {
 internal interface BotNativeWorkspaceDeliveryAware {
     fun deliveryAccepted()
 }
+
+/** A 401 initiator with asynchronous cleanup that must join session retirement. */
+internal interface BotNativeWorkspaceUnauthorizedCleanup

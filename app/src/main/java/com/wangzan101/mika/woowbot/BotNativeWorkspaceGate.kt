@@ -283,10 +283,11 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
     /** Accept 401 only from this exact still-running ticket, then close this context. */
     fun retireOnSessionEnded(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
         context: String, ticket: Ticket, markEnded: () -> Unit): Boolean =
-        retireOnSessionEndedAsync(view, sourceOrigin, mainFrame, selected, context, ticket, markEnded) != null
+        retireOnSessionEndedAsync(view, sourceOrigin, mainFrame, selected, context, ticket, markEnded = markEnded) != null
 
     fun retireOnSessionEndedAsync(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
-        context: String, ticket: Ticket, markEnded: () -> Unit): CompletionStage<Void>? {
+        context: String, ticket: Ticket, initiatorCleanup: (() -> CompletionStage<Void>)? = null,
+        markEnded: () -> Unit): CompletionStage<Void>? {
         val (cancelled, barrier) = synchronized(lock) {
             if (!matches(view, sourceOrigin, mainFrame, selected, context) || state!!.calls[ticket.id] !== ticket ||
                 ticket.cancelling || !ticket.started) return null
@@ -294,7 +295,14 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
             val marked = runCatching { markEnded() }.isSuccess
             val old = state!!; state = null
             endedNotice = if (marked) EndedNotice(view, old.binding, context, ticket) else null
-            val plans = (old.calls.values + old.resources).filterNot { it.cancelling || it === ticket }.map(::cancellationLocked)
+            val plans = (old.calls.values + old.resources).filterNot { it.cancelling || it === ticket }
+                .map(::cancellationLocked).toMutableList()
+            if (initiatorCleanup != null) {
+                // Track the initiating operation without marking its terminal ticket cancelled.
+                var cleanup: CompletionStage<Void> = CompletableFuture.completedFuture(null)
+                val resource = Ticket("", false, false, false, { cleanup = initiatorCleanup() }, { cleanup }, old.ledger)
+                plans.add(cancellationLocked(resource))
+            }
             val stage = cancellationBarrierLocked(old.ledger)
             retiredScope = RetiredScope(old.view, old.binding, old.context, stage)
             plans to stage
