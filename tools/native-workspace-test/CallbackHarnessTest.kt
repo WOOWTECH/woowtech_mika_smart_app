@@ -38,7 +38,7 @@ class CallbackHarnessTest {
     }) = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, Executor { it.run() }) { envelope ->
         object : BotNativeWorkspacePreparedOperation {
             private var stop: (() -> Unit)? = null
-            override fun start(complete: (String) -> Unit) { stop = dispatch(envelope, complete) }
+            override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) { stop = dispatch(envelope, complete) }
             override fun cancel() { stop?.invoke() }
         }
     }
@@ -61,7 +61,7 @@ class CallbackHarnessTest {
         stop: (String) -> Unit) = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, executor) { envelope ->
         val id = envelope["id"]!!.jsonPrimitive.content
         object : BotNativeWorkspacePreparedOperation {
-            override fun start(complete: (String) -> Unit) = start(id, complete)
+            override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) = start(id, complete)
             override fun cancel() = stop(id)
         }
     }
@@ -97,7 +97,7 @@ class CallbackHarnessTest {
             // Blocking is for deterministic test scheduling only; production preparation must return promptly.
             entered.countDown(); check(release.await(5, TimeUnit.SECONDS))
             object : BotNativeWorkspacePreparedOperation {
-                override fun start(complete: (String) -> Unit) { started.incrementAndGet() }
+                override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) { started.incrementAndGet() }
                 override fun cancel() { stopped.incrementAndGet() }
             }
         }
@@ -255,7 +255,7 @@ class CallbackHarnessTest {
         lateinit var finish: (String) -> Unit
         val nextCallback = BotNativeWorkspaceWebMessageCallback(view, gate, next, 1, { 1 }, { binding }, Executor { it.run() }) { _ ->
             object : BotNativeWorkspacePreparedOperation {
-                override fun start(complete: (String) -> Unit) { finish = complete }
+                override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) { finish = complete }
                 override fun cancel() {}
             }
         }
@@ -285,6 +285,37 @@ class CallbackHarnessTest {
         assertEquals(2, values.size)
         assertEquals("first", values[0]["result"]!!.jsonObject["marker"]!!.jsonPrimitive.content)
         assertEquals("second", values[1]["result"]!!.jsonObject["marker"]!!.jsonPrimitive.content)
+        gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun oldSessionEndedSignalCannotRetireReusedIdOrNewContext() {
+        lateinit var oldUnauthorized: () -> Unit
+        val pendingFinishes = CopyOnWriteArrayList<(String) -> Unit>()
+        val ended = AtomicInteger()
+        val retirement = object : BotNativeWorkspaceSessionRetirement {
+            override fun markEnded() { ended.incrementAndGet() }
+            override fun invalidateBoundContexts() {}
+            override fun runIfActive(block: () -> Unit): Boolean { block(); return true }
+        }
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }, retirement) { _ ->
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) {
+                    if (pendingFinishes.isEmpty()) oldUnauthorized = onSessionEnded
+                    pendingFinishes.add(complete)
+                }
+                override fun cancel() {}
+            }
+        }
+        send(cb, "a", "request"); cancel(cb, "cancel", "a"); Handler.drain()
+        send(cb, "a", "request")
+        oldUnauthorized(); Handler.drain()
+        assertEquals(0, ended.get()); assertTrue(gate.isTrusted(view, binding.origin, true, binding, context))
+        pendingFinishes.last()("""{"v":1,"id":"a","ok":true,"result":{"marker":"fresh"}}""")
+        Handler.drain()
+        assertTrue(replies.any { it["result"]?.jsonObject?.get("marker")?.jsonPrimitive?.content == "fresh" })
+        val next = gate.open(view, binding)
+        oldUnauthorized(); Handler.drain()
+        assertEquals(0, ended.get()); assertTrue(gate.isTrusted(view, binding.origin, true, binding, next))
         gate.invalidate(); Handler.drain()
     }
 
