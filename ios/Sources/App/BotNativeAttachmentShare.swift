@@ -33,8 +33,12 @@ struct NativeAttachmentControls: View {
     let offersPlayback: Bool
     let offersCSVPreview: Bool
     @ObservedObject var coordinator: NativeAttachmentCoordinator
+    var accessibilityPrefix: String? = nil
     let fetch: @MainActor () async throws -> NativeAttachmentPayload
     private func t(_ zh: String, _ en: String) -> String { localizer.language == .english ? en : zh }
+    private func identifier(_ action: String) -> String {
+        (accessibilityPrefix ?? "bot.native.attachment") + "." + action
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -43,19 +47,19 @@ struct NativeAttachmentControls: View {
                     if coordinator.state == .loading(key, .preview) {
                         ProgressView()
                         Button(t("取消取得", "Cancel download")) { coordinator.stopAndDismiss() }
-                            .accessibilityIdentifier("bot.native.attachment.cancelPreview")
+                            .accessibilityIdentifier(identifier("cancelPreview"))
                     } else {
                         Button(t("預覽 CSV", "Preview CSV")) { coordinator.start(key, intent: .preview, fetch: fetch) }
-                            .accessibilityIdentifier("bot.native.attachment.preview")
+                            .accessibilityIdentifier(identifier("preview"))
                     }
                 }
                 if offersPlayback {
                     if coordinator.state == .playing(key) || coordinator.state == .loading(key, .play) {
                         Button(t("停止", "Stop")) { coordinator.stopAndDismiss() }
-                            .accessibilityIdentifier("bot.native.attachment.stop")
+                            .accessibilityIdentifier(identifier("stop"))
                     } else {
                         Button(t("播放", "Play")) { coordinator.start(key, intent: .play, fetch: fetch) }
-                            .accessibilityIdentifier("bot.native.attachment.play")
+                            .accessibilityIdentifier(identifier("play"))
                     }
                 }
                 if coordinator.state == .loading(key, .share) {
@@ -63,12 +67,12 @@ struct NativeAttachmentControls: View {
                     Button(t("取消取得", "Cancel download")) { coordinator.stopAndDismiss() }
                 } else {
                     Button(t("取得並分享", "Get and share")) { coordinator.start(key, intent: .share, fetch: fetch) }
-                        .accessibilityIdentifier("bot.native.attachment.share")
+                        .accessibilityIdentifier(identifier("share"))
                 }
             }
             if case let .failed(failedKey, failure) = coordinator.state, failedKey == key {
                 Text(nativeAttachmentErrorText(failure, localizer: localizer)).font(.caption)
-                    .accessibilityIdentifier("bot.native.attachment.error")
+                    .accessibilityIdentifier(identifier("error"))
             }
         }
     }

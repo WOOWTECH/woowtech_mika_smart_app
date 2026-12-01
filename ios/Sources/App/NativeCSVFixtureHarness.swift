@@ -50,7 +50,7 @@ struct NativeCSVFixtureHarness: View {
                             NativeAttachmentControls(localizer: localizer,
                                 key: NativeAttachmentKey(messageID: message.id, index: index),
                                 offersPlayback: attachment.isAudioCandidate, offersCSVPreview: attachment.isCSVCandidate,
-                                coordinator: coordinator) {
+                                coordinator: coordinator, accessibilityPrefix: "bot.native.csv.fixture.\(index)") {
                                 switch attachment.reference {
                                 case "synthetic-opaque-good":
                                     return .init(data: csv, typeIdentifier: "public.comma-separated-values-text",

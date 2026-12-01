@@ -22,9 +22,38 @@ final class NativeCSVFixtureUITests: XCTestCase {
     private func row(_ index: Int) -> XCUIElement {
         app.descendants(matching: .any)["bot.native.csv.fixture.\(index)"].firstMatch
     }
+    private func control(_ index: Int, _ action: String) -> XCUIElement {
+        app.descendants(matching: .any)["bot.native.csv.fixture.\(index).\(action)"].firstMatch
+    }
     private func preview(_ index: Int) {
-        let button = row(index).buttons["bot.native.attachment.preview"].firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 10)); button.tap()
+        let button = control(index, "preview")
+        for _ in 0..<4 {
+            if button.exists && button.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "fixture \(index) must expose its own preview button")
+        XCTAssertTrue(button.isHittable, "fixture \(index) preview must be visible")
+        button.tap()
+    }
+    private func assertSystemShareActivity() {
+        // UIKit may expose activities as cells rather than buttons. Require a
+        // real, hittable system activity; the app's own share button is not one.
+        let labels = ["拷貝", "複製", "Copy", "儲存到檔案", "Save to Files", "AirDrop"]
+        let predicate = NSPredicate(format: "label IN %@", labels)
+        func activity() -> XCUIElement? {
+            for query in [app.cells, app.buttons] {
+                if let item = query.matching(predicate).allElementsBoundByIndex.prefix(12)
+                    .first(where: { $0.exists && $0.isHittable && $0.isEnabled }) { return item }
+            }
+            return nil
+        }
+        let initiallyReady = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in activity() != nil }, object: nil)
+        if XCTWaiter.wait(for: [initiallyReady], timeout: 10) != .completed {
+            app.swipeUp()
+        }
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in activity() != nil }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
+                       "the native share sheet must expose a usable system activity")
     }
     private func assertCell(_ row: Int, _ column: Int, contains value: String) {
         let cell = app.descendants(matching: .any)["bot.native.csv.cell.\(row).\(column)"].firstMatch
@@ -42,8 +71,7 @@ final class NativeCSVFixtureUITests: XCTestCase {
         assertCell(3, 1, contains: "第二行")
         let share = app.buttons["bot.native.csv.share"].firstMatch
         XCTAssertTrue(share.waitForExistence(timeout: 10)); share.tap()
-        let activity = app.buttons.matching(NSPredicate(format: "label IN %@", ["拷貝", "Copy", "儲存到檔案", "Save to Files", "AirDrop"])).firstMatch
-        XCTAssertTrue(activity.waitForExistence(timeout: 15), "a system share activity must actually appear")
+        assertSystemShareActivity()
         app.swipeDown()
         XCTAssertTrue(app.buttons["bot.native.csv.close"].waitForExistence(timeout: 10))
         app.buttons["bot.native.csv.close"].tap()
@@ -52,15 +80,17 @@ final class NativeCSVFixtureUITests: XCTestCase {
 
     func testInvalidCSVFailedDownloadAndCancelShowTheirRealStates() {
         preview(1)
-        XCTAssertTrue(row(1).staticTexts["bot.native.attachment.error"].waitForExistence(timeout: 10))
+        XCTAssertTrue(control(1, "error").waitForExistence(timeout: 10))
+        XCTAssertTrue(control(1, "error").label.contains("CSV"))
         XCTAssertFalse(app.descendants(matching: .any)["bot.native.csv.table"].exists)
         preview(2)
-        XCTAssertTrue(row(2).staticTexts["bot.native.attachment.error"].waitForExistence(timeout: 10))
+        XCTAssertTrue(control(2, "error").waitForExistence(timeout: 10))
+        XCTAssertTrue(control(2, "error").label.contains("無法取得"))
         preview(3)
-        let cancel = row(3).buttons["bot.native.attachment.cancelPreview"].firstMatch
+        let cancel = control(3, "cancelPreview")
         XCTAssertTrue(cancel.waitForExistence(timeout: 10)); cancel.tap()
         XCTAssertFalse(app.descendants(matching: .any)["bot.native.csv.table"].exists)
-        XCTAssertTrue(row(3).buttons["bot.native.attachment.preview"].waitForExistence(timeout: 10))
+        XCTAssertTrue(control(3, "preview").waitForExistence(timeout: 10))
     }
 
     func testActualFilesPickerCancellationReturnsToFixture() {
@@ -87,8 +117,7 @@ final class NativeCSVFixtureUITests: XCTestCase {
         assertCell(3, 1, contains: "第二行")
         let share = app.buttons["bot.native.csv.share"].firstMatch
         XCTAssertTrue(share.waitForExistence(timeout: 10)); share.tap()
-        let activity = app.buttons.matching(NSPredicate(format: "label IN %@", ["拷貝", "Copy", "儲存到檔案", "Save to Files", "AirDrop"])).firstMatch
-        XCTAssertTrue(activity.waitForExistence(timeout: 15), "the selected local CSV must open the system share sheet")
+        assertSystemShareActivity()
         app.swipeDown()
         XCTAssertTrue(app.buttons["bot.native.csv.close"].waitForExistence(timeout: 10))
         app.buttons["bot.native.csv.close"].tap()
