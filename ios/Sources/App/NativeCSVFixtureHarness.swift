@@ -47,6 +47,7 @@ struct NativeCSVFixtureHarness: View {
                     ForEach(Array(message.attachments.enumerated()), id: \.offset) { index, attachment in
                         VStack(alignment: .leading) {
                             Text(verbatim: "fixture \(index)")
+                                .accessibilityIdentifier("bot.native.csv.fixture.\(index)")
                             NativeAttachmentControls(localizer: localizer,
                                 key: NativeAttachmentKey(messageID: message.id, index: index),
                                 offersPlayback: attachment.isAudioCandidate, offersCSVPreview: attachment.isCSVCandidate,
@@ -62,7 +63,7 @@ struct NativeCSVFixtureHarness: View {
                                 default: throw BotNativeAttachmentError.unavailable
                                 }
                             }
-                        }.accessibilityIdentifier("bot.native.csv.fixture.\(index)")
+                        }
                     }
                     if case let .failed(key, failure) = coordinator.state, key == localKey {
                         Text(nativeAttachmentErrorText(failure, localizer: localizer))

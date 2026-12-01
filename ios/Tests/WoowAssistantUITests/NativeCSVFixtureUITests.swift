@@ -41,6 +41,7 @@ final class NativeCSVFixtureUITests: XCTestCase {
         let labels = ["拷貝", "複製", "Copy", "儲存到檔案", "Save to Files", "AirDrop"]
         let predicate = NSPredicate(format: "label IN %@", labels)
         func activity() -> XCUIElement? {
+            guard app.otherElements["ActivityListView"].exists else { return nil }
             for query in [app.cells, app.buttons] {
                 if let item = query.matching(predicate).allElementsBoundByIndex.prefix(12)
                     .first(where: { $0.exists && $0.isHittable && $0.isEnabled }) { return item }
