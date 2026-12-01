@@ -1,0 +1,101 @@
+name: Play bound transfer WebView synthetic
+on:
+  push:
+    branches: ["codex/play-bound-transfer-port-1202"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare verified compiler
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Build synthetic test APK
+        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest :app:assembleUpstreamDebugAndroidTest -PdocumentAcceptanceTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+      - name: Verify test source is limited to woowtech
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          descriptor = b'Lcom/wangzan101/mika/woowbot/BotNativeBoundTransferWebViewDeviceTest;'
+          def contains(pattern):
+              apks = list(Path('app/build/outputs/apk/androidTest').glob(pattern))
+              assert len(apks) == 1, f'expected one APK for {pattern}, found {len(apks)}'
+              with ZipFile(apks[0]) as apk:
+                  return any(descriptor in apk.read(name) for name in apk.namelist() if name.endswith('.dex'))
+          assert contains('woowtech/debug/*-androidTest.apk'), 'test missing from woowtech APK'
+          assert not contains('upstream/debug/*-androidTest.apk'), 'test leaked into upstream APK'
+          print('Bound transfer test present in woowtech and absent from upstream')
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: play-bound-transfer-test-apks-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/woowtech/debug/*-debug.apk
+            app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk
+          retention-days: 3
+          if-no-files-found: error
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: actions/download-artifact@v8
+        with:
+          name: play-bound-transfer-test-apks-${{ github.sha }}
+          path: device-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          for attempt in {1..10}; do
+            if test -r /dev/kvm && test -w /dev/kvm; then break; fi
+            sleep 1
+          done
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Run bound transfer on fresh synthetic WebViews
+        run: >-
+          python3 .github/scripts/play-native-pairing-device.py --api ${{ matrix.api }} --apks device-apks
+          --out "$RUNNER_TEMP/bound-transfer-evidence"
+          --tests com.wangzan101.mika.woowbot.BotNativeBoundTransferWebViewDeviceTest
+      - name: Report sanitized failure locations
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'bound-transfer-evidence/instrument.txt'
+          if path.exists():
+              for line in path.read_text(errors='replace').splitlines():
+                  location = re.search(r'BotNativeBoundTransferWebViewDeviceTest\.kt:\d+', line)
+                  kind = re.search(r'(?:AssertionError|ComposeTimeoutException|TimeoutException|IllegalStateException)', line)
+                  if location: print('test location:', location.group())
+                  if kind: print('failure type:', kind.group())
+          PY
