@@ -1,5 +1,8 @@
 package com.wangzan101.mika.woowbot
 
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -12,10 +15,20 @@ import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.Collections
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
+import kotlinx.serialization.json.JsonObject
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -83,7 +96,7 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
         }
     }
 
-    private class Fixture {
+    private class Fixture(private val native: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val assets = files()
         val resources = Collections.synchronizedList(mutableListOf<String>())
@@ -93,6 +106,8 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
         val brand = CountDownLatch(1)
         @Volatile var helloAccepted = false
         lateinit var view: WebView
+        lateinit var peer: NativePeer
+        val projectedContext get() = if (native) peer.context else CONTEXT
 
         fun open() {
             assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
@@ -102,11 +117,16 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
                 view.settings.javaScriptEnabled = true
                 view.settings.allowFileAccess = false
                 view.settings.allowContentAccess = false
-                WebViewCompat.addWebMessageListener(view, "fixtureNativePort", setOf(ORIGIN)) { _, message, origin, main, proxy ->
+                if (native) peer = NativePeer(view)
+                WebViewCompat.addWebMessageListener(view, "fixtureNativePort", setOf(ORIGIN)) { actual, message, origin, main, proxy ->
                     if (!main || origin.toString() != ORIGIN) return@addWebMessageListener
                     val envelope = JSONObject(message.data ?: error("expected string message"))
                     check(envelope.optInt("v") == 1)
                     messages.add(envelope)
+                    if (native && envelope.getString("op") != "hello") {
+                        peer.accept(actual, origin, main, message.data, proxy, helloAccepted)
+                        return@addWebMessageListener
+                    }
                     when (envelope.getString("op")) {
                         "hello" -> { check(!envelope.has("context")); hello.put(envelope to proxy) }
                         "request" -> {
@@ -171,7 +191,7 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
             }
         }
         private fun reply(envelope: JSONObject, ok: Boolean) = JSONObject().put("v", 1).put("id", envelope.getString("id"))
-            .put("context", CONTEXT).put("ok", ok)
+            .put("context", projectedContext).put("ok", ok)
         private fun errorReply(envelope: JSONObject) = reply(envelope, false)
             .put("error", JSONObject().put("code", "FORBIDDEN_ROUTE").put("retryable", false)).toString()
         fun answerHello(pair: Pair<JSONObject, JavaScriptReplyProxy>, valid: Boolean) {
@@ -182,7 +202,7 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
             val limits = JSONObject().put("requestBytes", 1048576).put("responseBytes", 2097152).put("chunkBytes", 65536)
                 .put("fileBytes", 67108864).put("sseFrameBytes", 1048576).put("requestTimeoutMs", 30000)
             val result = JSONObject().put("protocol", 1).put("routePolicy", if (valid) POLICY else "fixture.invalid")
-                .put("session", JSONObject().put("kind", "session").put("id", CONTEXT))
+                .put("session", JSONObject().put("kind", "session").put("id", projectedContext))
                 .put("operations", org.json.JSONArray().put("request").put("cancel")).put("limits", limits)
             instrumentation.runOnMainSync {
                 helloAccepted = valid
@@ -210,7 +230,142 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
                     !(uri.path ?: "").startsWith("/api/")
             })
         }
-        fun close() { if (::view.isInitialized) instrumentation.runOnMainSync { view.destroy() } }
+        fun close() {
+            if (::peer.isInitialized) peer.close()
+            if (::view.isInitialized) instrumentation.runOnMainSync { view.destroy() }
+        }
+    }
+
+    /** Test-only owner: hello is answered by Fixture, never by the request-only dispatcher. */
+    private class NativePeer(private val view: WebView) {
+        val binding = BotNativeWorkspaceGate.Binding("fixture-service", "fixture-profile", ORIGIN, "fixture-environment", "native-session-synthetic", true)
+        val bearer = "native-bearer-synthetic"
+        val session = BotNativeWorkspaceVerifiedSession(binding, bearer, BotNativeWorkspaceRoutes.POLICY)
+        val gate = session.gateCandidate()
+        val context = gate.open(view, binding)
+        private val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, ORIGIN, true, 1)
+        private val life = session.lifecycleCandidate(identity) { System.nanoTime() }
+        private val ui = Handler(Looper.getMainLooper())
+        private val decode = Executors.newSingleThreadExecutor()
+        private val dispatch = Executors.newSingleThreadExecutor()
+        private val scheduler = Executors.newSingleThreadScheduledExecutor()
+        private val lock = Any()
+        private val proxies = ArrayDeque<JavaScriptReplyProxy>()
+        val admissions = LinkedBlockingQueue<BotNativeWorkspaceIngressCandidate.Result>()
+        val handoffs = LinkedBlockingQueue<String>()
+        val requests = LinkedBlockingQueue<Request>()
+        val failures = ConcurrentLinkedQueue<String>()
+        @Volatile private var current = true
+        private val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests.put(request)
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("synthetic")
+                .header("Content-Type", "application/json")
+                .body((if (request.url.encodedPath == "/api/brand") "{\"name\":\"Fixture\"}" else "{}").toResponseBody()).build()
+        }.build()
+        private val host: BotNativeWorkspaceIngressCandidate.Host = object : BotNativeWorkspaceIngressCandidate.Host {
+            override fun admitIfAuthorized(source: BotNativeWorkspaceIngressCandidate.Source, action: () -> Unit): Boolean = synchronized(lock) {
+                if (!current || source.view !== view || source.origin != ORIGIN || !source.mainFrame || source.generation != 1L ||
+                    !gate.isTrusted(view, source.origin, source.mainFrame, binding, context)) false else { action(); true }
+            }
+            override fun retireAndCancelIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source): CompletionStage<Boolean> = synchronized(lock) {
+                if (!current || source.view !== view || source.generation != 1L) CompletableFuture.completedFuture(false)
+                else gate.invalidateIfCurrent(view, binding, context).thenApply { true }
+            }
+            override fun postToDocumentThread(action: () -> Unit) { check(ui.post(action)) }
+            override fun freezeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) { synchronized(lock) { if (source.view === view) current = false } }
+            override fun startCandidate(source: BotNativeWorkspaceIngressCandidate.Source, envelope: JsonObject) = Unit
+            override fun afterStartCandidate(source: BotNativeWorkspaceIngressCandidate.Source, envelope: JsonObject, finished: () -> Unit) {
+                val proxy = synchronized(lock) { proxies.removeFirst() }
+                check(ui.post {
+                    try {
+                        callback.onDecodedMessage(view, envelope, Uri.parse(source.origin), source.mainFrame, proxy)
+                        handoffs.put(envelope.toString())
+                    } finally { finished() }
+                })
+            }
+            override fun onFreezeScheduleFailure(source: BotNativeWorkspaceIngressCandidate.Source) { failures.add("freeze schedule") }
+            override fun onCancellationFailure(source: BotNativeWorkspaceIngressCandidate.Source, failure: Throwable) { failures.add("cancellation: $failure") }
+        }
+        private val clock = BotNativeWorkspaceIngressCandidate.Clock { System.nanoTime() }
+        private val watchdog = BotNativeWorkspaceIngressCandidate.Watchdog { deadline, timeout ->
+            val future = scheduler.schedule(timeout, (deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS)
+            BotNativeWorkspaceIngressCandidate.Timer { future.cancel(false); Unit }
+        }
+        private val ingress = BotNativeWorkspaceIngressCandidate(
+            BotNativeWorkspaceIngressCandidate.Source(view, ORIGIN, true, 1), host, decode, watchdog, clock, sharedLifecycle = life)
+        private val dispatcher = BotNativeWorkspaceJsonDispatcher(session, client)
+        private val callback = dispatcher.callbackForIngress(view, gate, context, 1, life, ingress, { 1 },
+            { if (current) binding else null }, dispatch)
+
+        fun accept(actual: WebView, origin: Uri, main: Boolean, data: String?, proxy: JavaScriptReplyProxy, helloAccepted: Boolean) {
+            if (!helloAccepted) { failures.add("message before valid test hello"); return }
+            synchronized(lock) {
+                val result = ingress.accept(BotNativeWorkspaceIngressCandidate.Source(actual, origin.toString(), main, 1)) { data }
+                if (result == BotNativeWorkspaceIngressCandidate.Result.ACCEPTED) proxies.addLast(proxy)
+                admissions.put(result)
+            }
+        }
+        fun close() {
+            ingress.invalidate()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { current = false; gate.invalidate() }
+            decode.shutdownNow(); dispatch.shutdownNow(); scheduler.shutdownNow()
+            client.dispatcher.executorService.shutdownNow(); client.connectionPool.evictAll()
+        }
+    }
+
+    @Test fun revision2BootstrapBrandThroughNativeIngressAndDispatcher() {
+        val f = Fixture(native = true)
+        try {
+            f.open(); val hello = f.nextHello()
+            assertFalse(f.paths().contains(MAIN))
+            f.answerHello(hello, true)
+            f.waitFor("document.readyState !== 'loading'")
+            f.waitFor("document.getElementById('root') !== null")
+            val bootstrapBrand = mutableListOf<Request>()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+            while (bootstrapBrand.none { it.url.encodedPath == "/api/brand" } && System.nanoTime() < deadline) {
+                f.peer.requests.poll(100, TimeUnit.MILLISECONDS)?.let { bootstrapBrand.add(it) }
+            }
+            assertTrue("bootstrap brand reached native OkHttp before probe", bootstrapBrand.any { it.url.encodedPath == "/api/brand" })
+            f.js("window.nativeBrand=null; fetch('/api/brand').then(r=>r.json()).then(x=>nativeBrand=x.name,e=>nativeBrand='error:'+e.code); true")
+            f.waitFor("window.nativeBrand !== null")
+            assertEquals("\"Fixture\"", f.js("nativeBrand"))
+            assertTrue("main module requested", f.paths().contains(MAIN))
+            val messages = f.recorded()
+            assertTrue(messages.any { it.optString("op") == "request" && it.getJSONObject("args").optString("path") == "/api/brand" })
+            val requests = bootstrapBrand
+            f.peer.requests.drainTo(requests)
+            val brand = requests.firstOrNull { it.url.encodedPath == "/api/brand" }
+            assertNotNull("brand reached native OkHttp", brand)
+            assertEquals("GET", brand!!.method)
+            assertEquals("Bearer ${f.peer.bearer}", brand.header("Authorization"))
+            assertEquals(ORIGIN, "${brand.url.scheme}://${brand.url.host}")
+            assertNull(brand.url.query)
+            assertTrue("ingress accepted requests", f.peer.admissions.contains(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED))
+            assertTrue("brand passed decoded ingress handoff", f.peer.handoffs.any { it.contains("/api/brand") })
+            assertFalse(f.js("JSON.stringify(nativeBrand)").contains(f.peer.bearer))
+            assertTrue(f.peer.failures.isEmpty())
+            f.assertNoDirectApiOrForeignResource()
+        } finally { f.close() }
+    }
+
+    @Test fun revision2InvalidHelloNeverEntersNativeIngressOrHttp() {
+        val f = Fixture(native = true)
+        try {
+            f.open(); val hello = f.nextHello()
+            assertFalse(f.paths().contains(MAIN))
+            f.js("window.nativePending='pending'; fetch('/api/brand').then(()=>nativePending='resolved',()=>nativePending='rejected'); true")
+            assertEquals("\"pending\"", f.js("nativePending"))
+            f.answerHello(hello, false)
+            f.waitFor("nativePending === 'rejected'")
+            f.waitFor("document.getElementById('root').textContent.includes('無法開啟工作區')")
+            assertFalse(f.paths().contains(MAIN))
+            assertEquals(listOf("hello"), f.recorded().map { it.getString("op") })
+            assertTrue(f.peer.admissions.isEmpty()); assertTrue(f.peer.handoffs.isEmpty()); assertTrue(f.peer.requests.isEmpty())
+            assertTrue(f.peer.failures.isEmpty())
+            f.assertNoDirectApiOrForeignResource()
+        } finally { f.close() }
     }
 
     @Test fun invalidHelloFailsClosedBeforeMainImport() {
