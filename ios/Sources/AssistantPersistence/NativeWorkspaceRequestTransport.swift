@@ -15,6 +15,9 @@ public final class NativeWorkspaceRequestTransport {
     }
 
     private let configuration: URLSessionConfiguration
+    #if DEBUG && (os(macOS) || targetEnvironment(simulator))
+    private var fixtureTrust: NativeWorkspaceTLSFixtureTrust?
+    #endif
 
     public init(configuration: URLSessionConfiguration = .ephemeral) {
         let copy = configuration.copy() as! URLSessionConfiguration
@@ -24,6 +27,13 @@ public final class NativeWorkspaceRequestTransport {
         copy.timeoutIntervalForResource = 30
         self.configuration = copy
     }
+
+    #if DEBUG && (os(macOS) || targetEnvironment(simulator))
+    convenience init(configuration: URLSessionConfiguration, fixtureTrust: NativeWorkspaceTLSFixtureTrust) {
+        self.init(configuration: configuration)
+        self.fixtureTrust = fixtureTrust
+    }
+    #endif
 
     /// The caller owns native session projection and must recheck its context after await.
     /// No retry is initiated here. URLSession/OS network behavior remains platform controlled.
@@ -39,10 +49,37 @@ public final class NativeWorkspaceRequestTransport {
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         let conditional = route.method == "GET" && approved["if-none-match"]
             .map { !$0.trimmingCharacters(in: CharacterSet(charactersIn: " \t")).isEmpty } == true
-        return try await Loader().load(configuration: configuration, request: request, conditional: conditional)
+        let loader = Loader()
+        #if DEBUG && (os(macOS) || targetEnvironment(simulator))
+        loader.fixtureTrust = fixtureTrust
+        #endif
+        return try await loader.load(configuration: configuration, request: request, conditional: conditional)
     }
 
     private final class Loader: NSObject, URLSessionDataDelegate {
+        #if DEBUG && (os(macOS) || targetEnvironment(simulator))
+        var fixtureTrust: NativeWorkspaceTLSFixtureTrust?
+
+        func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            guard let fixtureTrust, challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else {
+                completionHandler(.performDefaultHandling, nil); return
+            }
+            fixtureTrust.onStage?("trust_challenge")
+            let credential = fixtureTrust.evaluate(challenge)
+            fixtureTrust.onEvaluation?(credential != nil)
+            if let credential { completionHandler(.useCredential, credential) }
+            else { completionHandler(.cancelAuthenticationChallenge, nil) }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust {
+                fixtureTrust?.onStage?("task_trust_challenge")
+            }
+            urlSession(session, didReceive: challenge, completionHandler: completionHandler)
+        }
+        #endif
         private let lock = NSLock()
         private var continuation: CheckedContinuation<Response, Error>?
         private var session: URLSession?
