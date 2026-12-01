@@ -147,6 +147,14 @@ private struct FailingClient: ReferenceDispatchBoundChatModelClient {
         onDispatch(); throw error
     }
 }
+private struct UnsupportedChatGPTClient: ReferenceDispatchBoundChatModelClient {
+    let error: ChatGPTUnsupportedResponse
+    func complete(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String) async throws -> String { throw error }
+    func complete(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String,
+                  onDispatch: @escaping @Sendable () -> Void) async throws -> String {
+        onDispatch(); throw error
+    }
+}
 #if DEBUG
 private actor FixturePauseRecorder {
     private var intervals: [UInt64] = []
@@ -1593,6 +1601,19 @@ private actor StreamMCP: MCPDiscovering {
             (.invalidResponse, .chatModelFailedUnreadable),
             (.timedOut, nil), (.redirectRejected, nil)]
         let chinese = AppLocalizer(language: .traditionalChinese)
+        for unsupported in [ChatGPTUnsupportedResponse.capability, .route] {
+            try a.check(ChatModelFailure(unsupported)?.text == .chatModelFailedChatGPTUnsupported,
+                        "ChatGPT unsupported account errors use the specific localized message")
+            let session = e.session(UnsupportedChatGPTClient(error: unsupported))
+            session.draft = "Ask once"; session.send()
+            guard let task = session.capturedArchiveRequest else { throw Failure(name: "unsupported ChatGPT request") }
+            await task.value
+            try a.check(ended(session, .failed) && session.entries.last?.content == chinese.text(.chatModelFailedChatGPTUnsupported),
+                        "the specific reason reaches the chat turn")
+        }
+        try a.check(AppLocalizer(language: .english).text(.chatModelFailedChatGPTUnsupported)
+                    == "The model call failed: this ChatGPT account does not currently support this feature or connection. Choose another available model or provider in Settings › Models.",
+                    "the account limitation also has an English action")
         for (error, expected) in cases {
             let session = e.session(FailingClient(error: error))
             session.draft = "Ask once"

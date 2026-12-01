@@ -115,14 +115,19 @@ class ReleaseWorkflowGuardTests(unittest.TestCase):
             self.assertNotEqual(run("unsigned-device", "", "0")[0], 0)
             self.assertNotIn("BUILD_NUMBER: ${{ github.run_number }}", block)
 
-    def test_artifact_names_and_concurrency_include_variant(self):
+    def test_artifacts_and_dispatch_use_only_canonical_store(self):
         for path in self.workflow_paths():
             source = path.read_text(encoding="utf-8")
-            self.assertRegex(source, r"group: release-ios-\$\{\{ github.ref \}\}-\$\{\{ inputs.variant \}\}")
-            self.assertIn("name: encrypted-device-ipa-${{ inputs.variant }}-${{ github.run_id }}", source)
-            self.assertIn("name: release-check-${{ inputs.variant }}-${{ inputs.mode }}-${{ github.run_id }}", source)
+            self.assertIn("group: release-ios-${{ github.ref }}-store-${{ inputs.mode }}", source)
+            self.assertIn("name: encrypted-device-ipa-store-${{ github.run_id }}", source)
+            self.assertIn("name: release-check-store-${{ inputs.mode }}-${{ github.run_id }}", source)
+            self.assertNotIn("inputs.variant", source)
+            self.assertNotRegex(source, r"(?m)^      variant:\s*$")
+            self.assertNotIn("IOS_BOT_PROVISION_PROFILE_BASE64", source)
+            self.assertNotIn("IOS_BOT_EXTENSION_PROVISION_PROFILE_BASE64", source)
+            self.assertIn("secrets.IOS_PROVISION_PROFILE_BASE64", source)
+            self.assertIn("secrets.IOS_EXTENSION_PROVISION_PROFILE_BASE64", source)
             ios17 = jobs(source)["ios17-validation"]
-            self.assertIn("if: inputs.variant != 'store'", ios17)
             self.assertIn("name: ios17-store-${{ inputs.ios17_version }}-${{ github.run_id }}", ios17)
 
     def test_modes_and_branch_truth_table(self):

@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from release_ios import ReleaseError, VARIANTS, variant_details
+from release_ios import ReleaseError, RELEASE_VARIANTS, require_release_variant
 from release_testflight import verified_export
 
 
@@ -44,13 +44,7 @@ def _crypt(args, passphrase):
 
 
 def package(release, output, env=None, variant="store"):
-    bundle_id, extension_bundle_id, _ = variant_details(variant)
-    env = os.environ if env is None else env
-    passphrase = env.get(PASSPHRASE_NAME, "")
-    if not re.fullmatch(r"[!-~]{32,256}", passphrase):
-        raise ReleaseError("需要 32 至 256 字元的隨機 ASCII 測試包密碼 secret。")
-    if not OPENSSL.is_file():
-        raise ReleaseError("找不到系統 OpenSSL，尚未產生測試包。")
+    bundle_id, extension_bundle_id, _ = require_release_variant(variant)
     release = Path(release).resolve()
     output = Path(output).resolve()
     if output == release or release in output.parents or output.exists():
@@ -63,6 +57,13 @@ def package(release, output, env=None, variant="store"):
                 r"[1-9][0-9]{0,17}", str(report.get("build_number", "")))):
         raise ReleaseError("簽章報告缺少正確的裝置識別或建置編號。")
 
+    # Identity and manifest must be valid before reading the encryption secret.
+    env = os.environ if env is None else env
+    passphrase = env.get(PASSPHRASE_NAME, "")
+    if not re.fullmatch(r"[!-~]{32,256}", passphrase):
+        raise ReleaseError("需要 32 至 256 字元的隨機 ASCII 測試包密碼 secret。")
+    if not OPENSSL.is_file():
+        raise ReleaseError("找不到系統 OpenSSL，尚未產生測試包。")
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     encrypted = output / "WoowAssistant.ipa.enc"
     try:
@@ -101,7 +102,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--variant", choices=tuple(VARIANTS), default="store")
+    parser.add_argument("--variant", choices=RELEASE_VARIANTS, default="store")
     args = parser.parse_args()
     try:
         print(json.dumps(package(args.release, args.output, variant=args.variant), indent=2))

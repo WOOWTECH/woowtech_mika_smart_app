@@ -866,6 +866,7 @@ enum AppText: Equatable {
     case chatModelFailedSignedOut(account: String)
     case chatModelFailedChatGPTLimit
     case chatModelFailedChatGPTNotEligible
+    case chatModelFailedChatGPTUnsupported
     case chatModelFailedPlan(account: String)
     case chatModelFailedRefused
     case chatModelFailedContext
@@ -2297,6 +2298,7 @@ enum AppText: Equatable {
         case .chatModelFailedSignedOut: return "chat.modelFailed.signedOut"
         case .chatModelFailedChatGPTLimit: return "chat.modelFailed.chatgptLimit"
         case .chatModelFailedChatGPTNotEligible: return "chat.modelFailed.chatgptNotEligible"
+        case .chatModelFailedChatGPTUnsupported: return "chat.modelFailed.chatgptUnsupported"
         case .chatModelFailedPlan: return "chat.modelFailed.plan"
         case .chatModelFailedRefused: return "chat.modelFailed.refused"
         case .chatModelFailedContext: return "chat.modelFailed.context"
@@ -3904,6 +3906,7 @@ enum AppText: Equatable {
         case .chatModelFailedSignedOut: return "呼叫模型失敗：%1$@ 登入已失效，請重新登入。請到設定 › 模型檢查。"
         case .chatModelFailedChatGPTLimit: return "呼叫模型失敗：ChatGPT 額度用完了。請稍後再試。"
         case .chatModelFailedChatGPTNotEligible: return "呼叫模型失敗：這個帳號不能在其他 App 使用 ChatGPT 額度。請到設定 › 模型檢查。"
+        case .chatModelFailedChatGPTUnsupported: return "呼叫模型失敗：此 ChatGPT 帳號目前不支援這項功能或連線方式。請到設定 › 模型選擇其他可用模型或服務。"
         case .chatModelFailedPlan: return "呼叫模型失敗：你的 %1$@ 訂閱方案不能使用這個介面，請改用 xAI 的 API Key。"
         case .chatModelFailedRefused: return "呼叫模型失敗：模型拒絕處理這些內容。"
         case .chatModelFailedContext: return "呼叫模型失敗：對話內容超出模型的上下文長度。"

@@ -103,7 +103,8 @@ class SignedEntitlementsTests(unittest.TestCase):
                 self.verify(data)
 
     def test_signed_verify_app_checks_both_targets_and_embedded_profiles(self):
-        for variant, (bundle, extension_bundle, _) in release.VARIANTS.items():
+        for variant in release.RELEASE_VARIANTS:
+            bundle, extension_bundle, _ = release.VARIANTS[variant]
             with self.subTest(variant=variant), tempfile.TemporaryDirectory() as directory:
                 app = Path(directory) / 'Example.app'
                 app.mkdir()

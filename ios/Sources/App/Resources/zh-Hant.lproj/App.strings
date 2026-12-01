@@ -849,6 +849,7 @@
 "chat.modelFailed.signedOut" = "呼叫模型失敗：%1$@ 登入已失效，請重新登入。請到設定 › 模型檢查。";
 "chat.modelFailed.chatgptLimit" = "呼叫模型失敗：ChatGPT 額度用完了。請稍後再試。";
 "chat.modelFailed.chatgptNotEligible" = "呼叫模型失敗：這個帳號不能在其他 App 使用 ChatGPT 額度。請到設定 › 模型檢查。";
+"chat.modelFailed.chatgptUnsupported" = "呼叫模型失敗：此 ChatGPT 帳號目前不支援這項功能或連線方式。請到設定 › 模型選擇其他可用模型或服務。";
 "chat.modelFailed.plan" = "呼叫模型失敗：你的 %1$@ 訂閱方案不能使用這個介面，請改用 xAI 的 API Key。";
 "chat.modelFailed.refused" = "呼叫模型失敗：模型拒絕處理這些內容。";
 "chat.modelFailed.context" = "呼叫模型失敗：對話內容超出模型的上下文長度。";

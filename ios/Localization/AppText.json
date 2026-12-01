@@ -8285,6 +8285,15 @@
       }
     },
     {
+      "case": "chatModelFailedChatGPTUnsupported",
+      "key": "chat.modelFailed.chatgptUnsupported",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "呼叫模型失敗：此 ChatGPT 帳號目前不支援這項功能或連線方式。請到設定 › 模型選擇其他可用模型或服務。",
+        "en": "The model call failed: this ChatGPT account does not currently support this feature or connection. Choose another available model or provider in Settings › Models."
+      }
+    },
+    {
       "case": "chatModelFailedPlan",
       "key": "chat.modelFailed.plan",
       "parameters": [

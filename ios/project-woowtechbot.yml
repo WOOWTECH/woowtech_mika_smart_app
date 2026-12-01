@@ -1,33 +1,5 @@
+# Compatibility entry for old local build commands. Owner 2026-12-01 consolidated
+# local assistant and bot services into ONE app: io.woowtech.assistant.
+# Do not restore a second bundle, Firebase identity, keychain group or release.
 include:
   - project.yml
-# The Bot app (io.woowtech.assistant.bot, internal TestFlight) is project.yml's app with its own identity: name, bundle,
-# keychain group, Firebase iOS app, permission prompts and wording (Configuration/BotResources/*.lproj).
-settings:
-  base:
-    CURRENT_PROJECT_VERSION: "297"
-    WOOW_PUSH_PREVIEW_GROUP: io.woowtech.assistant.bot.push-preview
-    WOOW_FIREBASE_APP_ID: "1:795023111689:ios:289442214db27c7f442ad8"
-targets:
-  WoowAssistant:
-    sources:REPLACE:
-      - path: Sources/App
-        excludes:
-          - Resources/**/InfoPlist.strings
-      - path: Configuration/BotResources
-      - path: Configuration/Private/GoogleService-Info.plist
-        optional: true
-        buildPhase: resources
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.woowtech.assistant.bot
-        INFOPLIST_KEY_CFBundleDisplayName: 渥屋助理 Bot
-        INFOPLIST_FILE: Configuration/Info-WoowtechBot.plist
-        CODE_SIGN_ENTITLEMENTS: Configuration/WoowtechBot.entitlements
-      configs:
-        Debug:
-          INFOPLIST_FILE: Configuration/Info-WoowtechBot.plist
-
-  BotNotificationService:
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.woowtech.assistant.bot.NotificationService

@@ -16,7 +16,7 @@ import sys
 import tempfile
 import uuid
 
-from release_ios import ReleaseError, SECRET_NAMES, VARIANTS, variant_details
+from release_ios import ReleaseError, SECRET_NAMES, RELEASE_VARIANTS, require_release_variant
 
 UPLOAD_SECRETS = ("ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_PRIVATE_KEY_BASE64")
 TRANSPORTER = Path("/usr/local/itms/bin/iTMSTransporter")
@@ -105,7 +105,7 @@ def credentials(env):
 
 
 def verified_export(folder, method="app-store-connect", variant="store"):
-    bundle_id, extension_bundle_id, _ = variant_details(variant)
+    bundle_id, extension_bundle_id, _ = require_release_variant(variant)
     if method not in ("app-store-connect", "release-testing"):
         raise ReleaseError("不支援的簽章匯出類型。")
     report = json.loads((folder / "report.json").read_text())
@@ -128,15 +128,17 @@ def verified_export(folder, method="app-store-connect", variant="store"):
 
 
 def upload(folder, variant="store"):
-    bundle_id, extension_bundle_id, _ = variant_details(variant)
+    bundle_id, extension_bundle_id, _ = require_release_variant(variant)
     # A prior attempt, even one whose completion is unknown, must not be sent
     # again implicitly. A fresh CI build has its own unique build number.
     output = folder / "upload-report.json"
     if output.exists():
         raise ReleaseError("已有上傳紀錄；請先查核 Apple 狀態，不會自動重送。")
+    # Reject a legacy or mismatched report before discovering tools or reading
+    # any ASC secret, including when the caller requested the Store variant.
+    ipa, digest = verified_export(folder, variant=variant)
     tool_kind, tool = upload_tool(os.environ)
     key_id, issuer, key = credentials(os.environ)
-    ipa, digest = verified_export(folder, variant=variant)
     report = {"variant": variant, "bundle_id": bundle_id, "extension_bundle_id": extension_bundle_id, "ipa_sha256": digest,
               "tool_kind": tool_kind,
               "upload_attempted": False, "upload_accepted": None,
@@ -186,7 +188,7 @@ def upload(folder, variant="store"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release", type=Path, default=Path("build/release"))
-    parser.add_argument("--variant", choices=tuple(VARIANTS), default="store")
+    parser.add_argument("--variant", choices=RELEASE_VARIANTS, default="store")
     args = parser.parse_args()
     try:
         print(json.dumps(upload(args.release.resolve(), args.variant), ensure_ascii=False, indent=2))

@@ -244,7 +244,7 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
 
     static func sanitized(_ error: Error) -> Error {
         if error is CancellationError || Task.isCancelled { return CancellationError() }
-        if error is ModelAccountError || error is HTTPChatModelError || error is ModelAttachmentError { return error }
+        if error is ModelAccountError || error is ChatGPTUnsupportedResponse || error is HTTPChatModelError || error is ModelAttachmentError { return error }
         if let network = error as? URLError {
             if network.code == .cancelled { return CancellationError() }
             if network.code == .timedOut { return HTTPChatModelError.timedOut }
@@ -578,6 +578,12 @@ struct ResponsesEventParser {
     }
 }
 
+/// Known ChatGPT account limitations; never carries the server's payload or status.
+public enum ChatGPTUnsupportedResponse: Error, Sendable, Equatable {
+    case capability
+    case route
+}
+
 /// The error codes in `response.failed`, `error` events and HTTP error bodies (Play
 /// ResponsesModel.errorOf and httpError). Only the code and status decide; the provider's words
 /// never leave this file. `kind` is nil for an API key.
@@ -588,7 +594,11 @@ enum ResponsesFailure {
         case "subscription_sharing_user_not_eligible": return ModelAccountError.planNotEligible
         // The plan is briefly unavailable: keep the sign-in, try again later.
         case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable": return HTTPChatModelError.httpStatus(503)
-        case "subscription_sharing_unsupported_capability", "subscription_sharing_route_not_supported":
+        case "subscription_sharing_unsupported_capability":
+            if kind == .chatGPT { return ChatGPTUnsupportedResponse.capability }
+            return HTTPChatModelError.invalidResponse
+        case "subscription_sharing_route_not_supported":
+            if kind == .chatGPT { return ChatGPTUnsupportedResponse.route }
             return HTTPChatModelError.invalidResponse
         case "subscription_sharing_invalid_user", "chatpass_v2_scope_not_authorized", "chatpass_v2_invalid_authorization_context":
             return kind.map { ModelAccountError.unauthorized($0) as Error } ?? HTTPChatModelError.httpStatus(401)

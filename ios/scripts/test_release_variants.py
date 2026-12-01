@@ -8,7 +8,7 @@ import plistlib
 import sys
 import tempfile
 import unittest
-from contextlib import nullcontext, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 import release_ios as release
@@ -41,17 +41,17 @@ class ReleaseVariantTests(unittest.TestCase):
                 with self.assertRaises(release.ReleaseError):
                     release.validate_profile(e, TEAM, method, bundle_id=bundle)
 
-    def test_project_spec_and_isolated_bot_configuration(self):
+    def test_release_project_only_uses_canonical_store_spec(self):
         root = Path(__file__).resolve().parents[1]
-        for variant, (_, _, spec) in release.VARIANTS.items():
-            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as folder:
-                with patch.object(release, "run") as run:
-                    release.generate_project(root, Path(folder), variant)
-                self.assertEqual(run.call_args.args[0][3], str(root / spec))
-                if variant == "bot":
-                    for name in ("Info-WoowtechBot.plist", "WoowtechBot.entitlements"):
-                        self.assertEqual((Path(folder) / "Configuration" / name).read_bytes(),
-                                         (root / "Configuration" / name).read_bytes())
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(release, "run") as run:
+                release.generate_project(root, Path(folder), "store")
+            self.assertEqual(run.call_args.args[0][3], str(root / "project.yml"))
+        with tempfile.TemporaryDirectory() as folder, patch.object(release, "run") as run:
+            output = Path(folder) / "not-created"
+            with self.assertRaises(release.ReleaseError): release.generate_project(root, output, "bot")
+            run.assert_not_called()
+            self.assertFalse(output.exists())
 
     def test_settings_reject_mixed_or_opposite_variant(self):
         for variant, (bundle, extension, _) in release.VARIANTS.items():
@@ -66,42 +66,72 @@ class ReleaseVariantTests(unittest.TestCase):
             mixed[1]["buildSettings"]["PRODUCT_BUNDLE_IDENTIFIER"] = release.VARIANTS[other][1]
             with self.assertRaises(release.ReleaseError): release.verify_settings(mixed, variant)
 
-    def test_cli_defaults_to_store_and_routes_bot_to_build(self):
-        for args, expected in ((["build"], "store"), (["build", "--variant", "bot"], "bot")):
-            with self.subTest(variant=expected), patch.object(sys, "argv", ["release_ios.py", *args]), \
-                 patch.object(release, "build", return_value={}) as build, redirect_stdout(io.StringIO()):
-                self.assertEqual(release.main(), 0)
-                self.assertEqual(build.call_args.args[-1], expected)
-
-    def test_cli_routes_bot_through_preflight_upload_and_device_packaging(self):
-        with patch.object(sys, "argv", ["release_ios.py", "preflight", "--signed", "--variant", "bot"]), \
-             patch.object(release, "toolchain", return_value={}), \
-             patch.object(release, "signing_material", return_value=nullcontext()) as signing, redirect_stdout(io.StringIO()):
+    def test_cli_defaults_to_store_and_rejects_bot_before_build(self):
+        with patch.object(sys, "argv", ["release_ios.py", "build"]), \
+             patch.object(release, "build", return_value={}) as build, redirect_stdout(io.StringIO()):
             self.assertEqual(release.main(), 0)
-            signing.assert_called_once_with("app-store-connect", "bot")
-        with patch.object(sys, "argv", ["release_testflight.py", "--release", "/synthetic", "--variant", "bot"]), \
-             patch.object(upload, "upload", return_value={}) as send, redirect_stdout(io.StringIO()):
-            self.assertEqual(upload.main(), 0)
-            self.assertEqual(send.call_args.args[1], "bot")
-        with patch.object(sys, "argv", ["release_device_artifact.py", "--release", "/synthetic", "--output", "/output", "--variant", "bot"]), \
-             patch.object(device, "package", return_value={}) as package, redirect_stdout(io.StringIO()):
-            self.assertEqual(device.main(), 0)
-            self.assertEqual(package.call_args.kwargs["variant"], "bot")
+            self.assertEqual(build.call_args.args[-1], "store")
+        for args in (["build", "--variant", "bot"], ["preflight", "--signed", "--variant", "bot"]):
+            with self.subTest(args=args), patch.object(sys, "argv", ["release_ios.py", *args]), \
+                 patch.object(release, "build") as build, patch.object(release, "toolchain") as toolchain, \
+                 patch.object(release, "signing_material") as signing, redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as failure: release.main()
+                self.assertEqual(failure.exception.code, 2)
+                build.assert_not_called(); toolchain.assert_not_called(); signing.assert_not_called()
 
-    def test_signing_graph_rejects_cross_variant_targets(self):
-        for variant, (bundle, extension, _) in release.VARIANTS.items():
-            graph = {"objects": {
-                "app": {"isa": "PBXNativeTarget", "name": "WoowAssistant", "productType": "com.apple.product-type.application", "buildConfigurationList": "ac"},
-                "ext": {"isa": "PBXNativeTarget", "name": "BotNotificationService", "productType": "com.apple.product-type.app-extension", "buildConfigurationList": "ec"},
-                "ac": {"buildConfigurations": ["a"]}, "ec": {"buildConfigurations": ["e"]},
-                "a": {"name": "Release", "buildSettings": {"PRODUCT_BUNDLE_IDENTIFIER": bundle}},
-                "e": {"name": "Release", "buildSettings": {"PRODUCT_BUNDLE_IDENTIFIER": extension}}}}
-            other = "bot" if variant == "store" else "store"
-            with self.assertRaises(release.ReleaseError):
-                release.configure_signing(copy.deepcopy(graph), TEAM, "certificate", PROFILE_ID, EXTENSION_PROFILE_ID, other)
-            release.configure_signing(graph, TEAM, "certificate", PROFILE_ID, EXTENSION_PROFILE_ID, variant)
-            self.assertEqual(graph["objects"]["a"]["buildSettings"]["PROVISIONING_PROFILE_SPECIFIER"], PROFILE_ID)
-            self.assertEqual(graph["objects"]["e"]["buildSettings"]["PROVISIONING_PROFILE_SPECIFIER"], EXTENSION_PROFILE_ID)
+    def test_cli_rejects_bot_upload_and_packaging_before_boundary(self):
+        for module, argv, target in (
+            (upload, ["release_testflight.py", "--release", "/synthetic", "--variant", "bot"], "upload"),
+            (device, ["release_device_artifact.py", "--release", "/synthetic", "--output", "/output", "--variant", "bot"], "package"),
+        ):
+            with self.subTest(target=target), patch.object(sys, "argv", argv), \
+                 patch.object(module, target) as boundary, redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as failure: module.main()
+                self.assertEqual(failure.exception.code, 2)
+                boundary.assert_not_called()
+
+    def test_programmatic_bot_release_rejected_before_secrets_tools_or_mutation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); output = root / "release"
+            with patch.object(release, "toolchain") as toolchain, patch.object(release, "require_secrets") as secrets, \
+                 patch.object(release, "run") as run:
+                with self.assertRaises(release.ReleaseError): release.build(root, output, True, "app-store-connect", "42", "bot")
+                with self.assertRaises(release.ReleaseError):
+                    with release.signing_material("app-store-connect", "bot"): pass
+                with self.assertRaises(release.ReleaseError): release.resolve_and_verify_settings([], {}, "bot")
+                with patch.object(Path, "read_bytes") as read:
+                    with self.assertRaises(release.ReleaseError):
+                        release.verify_app(root / "legacy.app", signed=True, variant="bot")
+                    read.assert_not_called()
+                toolchain.assert_not_called(); secrets.assert_not_called(); run.assert_not_called()
+            self.assertFalse(output.exists())
+            with patch.object(upload, "upload_tool") as tool, patch.object(upload, "credentials") as credentials, \
+                 patch.object(upload, "verified_export") as verified:
+                with self.assertRaises(release.ReleaseError): upload.upload(root, "bot")
+                tool.assert_not_called(); credentials.assert_not_called(); verified.assert_not_called()
+            class SecretAccessForbidden(dict):
+                def get(self, *args): raise AssertionError("passphrase accessed")
+            with patch.object(device, "verified_export") as verified, patch.object(device, "_crypt") as crypt:
+                with self.assertRaises(release.ReleaseError):
+                    device.package(root, output, SecretAccessForbidden(), variant="bot")
+                verified.assert_not_called(); crypt.assert_not_called()
+            self.assertFalse(output.exists())
+
+    def test_signing_graph_only_allows_store_and_never_mutates_for_bot(self):
+        bundle, extension, _ = release.VARIANTS["store"]
+        graph = {"objects": {
+            "app": {"isa": "PBXNativeTarget", "name": "WoowAssistant", "productType": "com.apple.product-type.application", "buildConfigurationList": "ac"},
+            "ext": {"isa": "PBXNativeTarget", "name": "BotNotificationService", "productType": "com.apple.product-type.app-extension", "buildConfigurationList": "ec"},
+            "ac": {"buildConfigurations": ["a"]}, "ec": {"buildConfigurations": ["e"]},
+            "a": {"name": "Release", "buildSettings": {"PRODUCT_BUNDLE_IDENTIFIER": bundle}},
+            "e": {"name": "Release", "buildSettings": {"PRODUCT_BUNDLE_IDENTIFIER": extension}}}}
+        previous = copy.deepcopy(graph)
+        with self.assertRaises(release.ReleaseError):
+            release.configure_signing(graph, TEAM, "certificate", PROFILE_ID, EXTENSION_PROFILE_ID, "bot")
+        self.assertEqual(graph, previous)
+        release.configure_signing(graph, TEAM, "certificate", PROFILE_ID, EXTENSION_PROFILE_ID, "store")
+        self.assertEqual(graph["objects"]["a"]["buildSettings"]["PROVISIONING_PROFILE_SPECIFIER"], PROFILE_ID)
+        self.assertEqual(graph["objects"]["e"]["buildSettings"]["PROVISIONING_PROFILE_SPECIFIER"], EXTENSION_PROFILE_ID)
 
     def test_product_verifier_checks_both_bundle_ids(self):
         for variant, (bundle, extension, _) in release.VARIANTS.items():
@@ -129,26 +159,30 @@ class ReleaseVariantTests(unittest.TestCase):
                     (appex / "Info.plist").write_bytes(plistlib.dumps(ext))
                     with self.assertRaises(release.ReleaseError): release.verify_app(app, variant=variant)
 
-    def test_export_rejects_mismatched_variant_bundle_extension_or_digest(self):
-        for variant, (bundle, extension, _) in release.VARIANTS.items():
-            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as folder:
-                root = Path(folder); (root / "export").mkdir()
-                ipa = root / "export/App.ipa"; ipa.write_bytes(b"synthetic")
-                report = {"variant": variant, "bundle_id": bundle, "extension_bundle_id": extension,
-                          "signature_verified": True, "artifact_kind": "signed-local-export",
-                          "export_method": "app-store-connect", "ipa_sha256": hashlib.sha256(ipa.read_bytes()).hexdigest()}
-                def save(value): (root / "report.json").write_text(json.dumps(value))
-                save(report)
-                self.assertEqual(upload.verified_export(root, variant=variant)[0], ipa.resolve())
-                other = "bot" if variant == "store" else "store"
-                with self.assertRaises(release.ReleaseError): upload.verified_export(root, variant=other)
-                for key, value in (("variant", other), ("bundle_id", release.VARIANTS[other][0]),
-                                   ("extension_bundle_id", release.VARIANTS[other][1]), ("ipa_sha256", "0" * 64)):
-                    bad = dict(report, **{key: value}); save(bad)
-                    with self.subTest(key=key), self.assertRaises(release.ReleaseError):
-                        upload.verified_export(root, variant=variant)
+    def test_export_rejects_retired_identity_and_mismatched_manifest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); (root / "export").mkdir()
+            ipa = root / "export/App.ipa"; ipa.write_bytes(b"synthetic")
+            bundle, extension, _ = release.VARIANTS["store"]
+            bot, bot_extension, _ = release.VARIANTS["bot"]
+            report = {"variant": "store", "bundle_id": bundle, "extension_bundle_id": extension,
+                      "signature_verified": True, "artifact_kind": "signed-local-export",
+                      "export_method": "app-store-connect", "ipa_sha256": hashlib.sha256(ipa.read_bytes()).hexdigest()}
+            def save(value): (root / "report.json").write_text(json.dumps(value))
+            save(report)
+            self.assertEqual(upload.verified_export(root)[0], ipa.resolve())
+            with self.assertRaises(release.ReleaseError): upload.verified_export(root, variant="bot")
+            for key, value in (("variant", "bot"), ("bundle_id", bot),
+                               ("extension_bundle_id", bot_extension), ("ipa_sha256", "0" * 64)):
+                save(dict(report, **{key: value}))
+                with self.subTest(key=key), self.assertRaises(release.ReleaseError): upload.verified_export(root)
+            save(dict(report, variant="bot", bundle_id=bot, extension_bundle_id=bot_extension))
+            with patch.object(upload, "upload_tool") as tool, patch.object(upload, "credentials") as credentials:
+                with self.assertRaises(release.ReleaseError): upload.upload(root)
+                tool.assert_not_called(); credentials.assert_not_called()
+            self.assertFalse((root / "upload-report.json").exists())
 
-    def test_bot_device_manifest_is_bound_to_the_bot_identity(self):
+    def test_bot_device_report_is_rejected_before_passphrase_or_output(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder); source = root / "release"; (source / "export").mkdir(parents=True)
             ipa = source / "export/App.ipa"; ipa.write_bytes(b"synthetic")
@@ -158,24 +192,23 @@ class ReleaseVariantTests(unittest.TestCase):
                       "ipa_sha256": hashlib.sha256(ipa.read_bytes()).hexdigest(), "minimum_os": "17.0",
                       "platform": "iphoneos", "build_number": "999"}
             (source / "report.json").write_text(json.dumps(report))
-            def crypt(args, _password):
-                dest = Path(args[args.index("-out") + 1])
-                dest.write_bytes(b"encrypted synthetic data" if "-e" in args else ipa.read_bytes())
-            with patch.object(device, "_crypt", side_effect=crypt):
-                manifest = device.package(source, root / "out", {device.PASSPHRASE_NAME: "a" * 32}, variant="bot")
-            self.assertEqual((manifest["variant"], manifest["bundle_id"], manifest["extension_bundle_id"]),
-                             ("bot", bundle, extension))
-            with self.assertRaises(release.ReleaseError):
-                device.package(source, root / "wrong", {device.PASSPHRASE_NAME: "a" * 32}, variant="store")
+            class SecretAccessForbidden(dict):
+                def get(self, *args): raise AssertionError("passphrase accessed")
+            with patch.object(device, "_crypt") as crypt, self.assertRaises(release.ReleaseError):
+                device.package(source, root / "out", SecretAccessForbidden(), variant="store")
+            crypt.assert_not_called(); self.assertFalse((root / "out").exists())
 
-    def test_workflow_passes_variant_to_every_release_boundary(self):
+    def test_workflow_passes_only_store_to_every_release_boundary(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/release-ios.yml").read_text()
         for name in ("release_ios.py preflight", "release_ios.py build --build-number",
                      "release_ios.py build --signed", "release_device_artifact.py", "release_testflight.py"):
             line = next(line for line in workflow.splitlines() if "run: python3 scripts/" + name in line)
-            self.assertIn('--variant "$VARIANT"', line)
-        self.assertIn("secrets[inputs.variant == 'bot' && 'IOS_BOT_PROVISION_PROFILE_BASE64' || 'IOS_PROVISION_PROFILE_BASE64']", workflow)
-        self.assertIn("IOS_BOT_EXTENSION_PROVISION_PROFILE_BASE64", workflow)
+            self.assertIn("--variant store", line)
+        self.assertNotIn("inputs.variant", workflow)
+        self.assertNotIn("IOS_BOT_PROVISION_PROFILE_BASE64", workflow)
+        self.assertNotIn("IOS_BOT_EXTENSION_PROVISION_PROFILE_BASE64", workflow)
+        self.assertIn("secrets.IOS_PROVISION_PROFILE_BASE64", workflow)
+        self.assertIn("secrets.IOS_EXTENSION_PROVISION_PROFILE_BASE64", workflow)
 
 
 if __name__ == "__main__":

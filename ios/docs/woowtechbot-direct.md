@@ -1,165 +1,34 @@
-# iOS direct woowtechbot variant
+# iOS woowtechbot: single App and historical development evidence
 
-This variant continues the accepted local-assistant baseline `4119551e` in a
-separate worktree. Android integration reference: `0253a7d2`; native QR pairing
-reference: `064395a3` (PR48). Since 2026-11-29 (owner: the App Store app is the woowtechbot app too) the standard
-`project.yml` also defines `WOOWTECHBOT`, links Firebase and embeds the notification extension for
-`io.woowtech.assistant`; `project-woowtechbot.yml` only sets the Bot app's identity. The App Store app's release
-draft is [appstore-woowtechbot-0.3.0.md](appstore-woowtechbot-0.3.0.md).
+The current product and distribution target is one App, `io.woowtech.assistant`,
+with one TestFlight / App Store App record. It keeps the local assistant and chat,
+service switching, and native QR or manual HTTPS server-plus-code pairing. Both
+pairing entries show the server for confirmation before redemption; a cancellation
+must not create a connection. Real-device and server-side acceptance remain open.
 
-The variant uses `io.woowtech.assistant.bot`, development build 294, so it can be
-installed alongside `io.woowtech.assistant`. Their app containers and Keychain
-access are separate. Existing local data is not migrated or erased. Build 294
-here is not an App Store or TestFlight upload, and does not change the separate
-293 release acceptance gate.
+`io.woowtech.assistant.bot` was a separate development identity and is retired
+from new distribution. The installed older assistant build 293 and Bot build 297
+have separate private containers and Keychain access scopes; a product decision
+does not merge them. Preserve both installations and their data. Do not erase,
+overwrite or copy credentials, cookies, tokens or individual private fields; no
+automatic migration or retained-history proof is implied.
 
-## Implemented behavior
+The signed-profile and full Web workspace components remain candidates: release
+trust, server capability, product wiring and end-to-end acceptance are not ready.
+No result below establishes a live endpoint, a production handler, full workspace,
+or APNs delivery. Push and other privacy-gated features retain their existing
+settings; this decision does not authorize enabling them. See the current
+[single-App release draft](appstore-woowtechbot-0.3.0.md) and
+[distribution gates](IOS_DISTRIBUTION.md).
 
-- Full-page local conversation list, title/message search, pins, conversation
-  identity editor, and quick access to existing MCP, memory/skills, browser,
-  files, notifications and settings. Existing chat execution stays in ChatSession.
-- Names and icons belong to conversation UUIDs. Uploaded photos become a
-  cropped 320-pixel JPEG. Cancelling the editor leaves the saved icon intact.
-- Built-in icons have three robot shapes, eleven colors and three faces.
-  Named or customized drafts appear in history even without text. Deleting a
-  draft clears its metadata and parked attachments; untouched empty chats do
-  not accumulate against the 300-entry presentation limit.
-- Text drafts are encrypted and restored after relaunch. Waiting attachments
-  and quote context are parked during in-process conversation switches;
-  attachment drafts are not promised across process death. An active task or
-  unsaved reply blocks switching. No model request is made by switching.
-- Up to 20 named services. Each has its own persistent WKWebsiteDataStore UUID,
-  including two services on the same origin. Service WebViews stay in process
-  memory while switching. After process death the origin reopens; website
-  localStorage persists, while DOM-only drafts depend on the website.
-  Login retention follows the website's cookie lifetime; session cookies are
-  not converted into permanent credentials by the app.
-- Full original mobile website, no proxy, HTML replacement, native JavaScript
-  bridge or phone-control authority. Main-frame navigation is pinned to the
-  configured origin. User-clicked external HTTPS links require confirmation.
-- System file selection and permission prompts for same-origin camera/microphone.
-  Every file type downloads after a tap and is kept in Files (see "Downloading
-  every file type from a service" below).
-- Native VisionKit QR scanner and deliberate paste entry. Both accept only
-  `https://<this-origin>/pair#code=<6..256 base64url characters>` with no query,
-  credentials or extra fields, or the server's `openmausbot://pair?address=<this
-  origin>&code=<code>` QR, which becomes that link. Only name and origin appear in confirmation;
-  the invitation stays in memory until the website consumes it.
-- Disconnect closes the view while retaining that profile's website data.
-  Logout/removal commits a retired identity before clearing its cookies and
-  storage. Logout calls the exact origin's `/api/auth/logout`, rejects redirects,
-  and distinguishes confirmed remote revocation from local-only cleanup.
-  Retired profiles that WebKit still holds are retried on the next launch.
+## Historical evidence: development candidates, 2026-11-26 to 2026-11-28
 
-HTTP requires explicit per-service LAN opt-in. Only private IPv4, IPv6 ULA or
-`.local` origins qualify. Loopback, link-local and ambiguous numeric literal
-spellings are rejected. The bot plist allows local networking; it does not turn
-off ATS globally. This origin policy is not a DNS or WebSocket firewall.
-
-## Notification boundary
-
-The shared event contract validates exactly `v`, `serviceId`, `botId`,
-`threadId`, `eventId`, `reason`; event IDs are bounded strings, not necessarily
-UUIDs. A target is built only from the saved origin as
-`/?thread=<thread>&bot=<bot>`. Unknown/disabled services, malformed fields,
-extra URLs, and duplicate handled events are rejected. Dedupe includes service,
-bot, thread and event, with a bounded encrypted history.
-
-The existing system notification delegate owns both local-task and Bot callbacks.
-Bot payloads use `userInfo["woowtechbot"]`, either the six-string dictionary or
-its bounded JSON string (FCM data values are strings). Opening requires consent,
-the current enabled profile, a fresh authenticated discovery, and an acknowledged
-registration for that exact profile/session identity. This never approves actions.
-
-The user selected the existing Firebase project `woowtech-assistant` and a separate
-iOS app. Firebase app `1:795023111689:ios:289442214db27c7f442ad8` was created for
-`io.woowtech.assistant.bot`. Firebase 13.2.0 Core/Messaging are linked in both apps; each
-app names its own Firebase iOS app (`WOOW_FIREBASE_APP_ID`), and the App Store app has none yet, so Firebase never
-starts there. Swizzling, automatic token generation and Analytics collection are
-disabled. The client initializes after explicit push consent; APNs tokens are mapped
-through the existing UIApplicationDelegate. Denial/off unregisters APNs and deletes
-the FCM token. No token, cookie or session credential is stored in the push ledger.
-The SDK's new installation-ID registration mode is explicitly disabled because
-this integration uses the existing FCM token wire contract. Firebase 13.2 still
-supports that mode, with deprecation warnings for `token()`/`deleteToken()`; a
-future FID migration requires coordinated sender and registration-contract changes.
-
-The encrypted ledger records identity and token digests **before** PUT, retaining
-ambiguous registrations on network errors. A validated server ACK is needed for
-the registered status. Disable/logout attempts DELETE with the original profile;
-failed cleanup is displayed and retained. No new identity may acknowledge an old
-identity's revocation. Service cookies are never shared with the native assistant.
-
-Android's `woowtechAndroidPush` capability is deliberately insufficient. The iOS
-client requires the proposed `woowtechIOSPush` contract documented in
-[woowtechbot-ios-push-contract.md](woowtechbot-ios-push-contract.md). That document
-is the integration target, **not evidence that the three deployed backends already
-implement it**. Candidate 13 has an explicit push-enabled development profile.
-APNs credentials in Firebase, authenticated three-deployment registration,
-and physical delivery remain pending.
-Existing local assistant notification preferences stay independent.
-
-## Reproducible validation
-
-Generate inside this worktree's iOS directory (or copy its Configuration files
-when generating into a separate output directory):
-
-```sh
-python3 ios/scripts/bot_firebase_app.py --gcloud /path/to/gcloud \
-  --output ios/Configuration/Private/GoogleService-Info.plist
-xcodegen generate --spec ios/project-woowtechbot.yml --project ios
-mkdir -p ios/WoowAssistant.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
-cp ios/Configuration/BotFirebase-Package.resolved \
-  ios/WoowAssistant.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
-xcodebuild -project ios/WoowAssistant.xcodeproj -scheme WoowAssistant \
-  -configuration Release -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath /path/to/isolated/DerivedData -jobs 1 \
-  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES \
-  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
-  DEVELOPMENT_TEAM=W4UWZ8NP2P PROVISIONING_PROFILE_SPECIFIER= \
-  -onlyUsePackageVersionsFromResolvedFile build
-```
-
-Firebase management uses the selected authenticated gcloud account. When the host
-keeps assistant credentials in an isolated configuration, set `CLOUDSDK_CONFIG` to
-that existing directory. The script supplies the exact quota project, validates
-project number/bundle/app IDs, and writes a local ignored client plist without
-printing its API key. `--apply` is only needed for first-time app creation.
-
-The entitlement is development APNs for this non-store variant. Device builds
-need an explicit push-enabled provisioning profile; the prior wildcard profile
-used by candidate 7 cannot provide APNs. Do not change to production solely to
-make a local signing check pass.
-
-Use ad-hoc **simulator** signing for Keychain checks. An unsigned simulator app
-can draw its UI while Keychain writes fail; that is not a valid persistence
-acceptance test. Physical-device builds require actual development signing.
-
-`Tests/AssistantPersistenceTests/BotServiceTests.swift` covers origin rejection,
-strict pairing links, profile isolation/retirement metadata, failed mutations,
-avatar validation and target routing/deduplication keys. Those Foundation tests
-do not prove WebKit cookie isolation or remote delivery.
-
-For independent UI checks, run `scripts/bot_fixture_server.py --host <private-IP>`
-and add that exact origin twice with explicit LAN HTTP consent. Its two fake
-identities and cookies exist only for this test; it never connects to PaaS.
-Verify signed-out initial state, A/B cookies and website drafts, one-profile
-logout, reconnect, relaunch, downloads and external-link cancellation. The
-fixture's read-only `/test/audit` reports fake identity status without cookies.
-Its test login cookie expires after one day so the relaunch check measures a
-persistent cookie. The earlier fixture used a session cookie, which correctly
-did not survive a process restart.
-
-Native evidence lives outside the repository under
-`Documents/WOOWTECH-iOS-validation/woowtechbot-20261126`. Each candidate records
-source hashes and the executable SHA256; the UI runner checks both before
-testing. A run must exit successfully and finish every requested step. Failed
-attempts are retained. The UI driver reads editable values separately from
-same-named HTML labels and verifies that switches actually change.
-
-Physical camera scanning, authenticated PaaS/HA pairing, real AI completion and
-remote push remain separate acceptance checks. A simulator screenshot or a
-synthetic notification must not be reported as those checks passing.
+The dated sections below record the then-separate `.bot` development builds and
+legacy website flows. They preserve their original source, build and test boundaries;
+they are not instructions to create another Bot listing or distribute a Bot build,
+and are not evidence of today's native pairing, signed profile, workspace or push.
+The former browser-based pairing description is historical; current new pairing
+uses native confirmation and redemption.
 
 ## Validation on 2026-11-26
 
@@ -167,7 +36,7 @@ The previous simulator candidate (before Firebase integration) is candidate 7,
 app build 294, executable
 SHA256 `6e3833d46f75080cb6e424fb20abf6df297227e6c50a12e827ad045105d93efa`.
 Its source hashes are retained in those runs' request/result snapshots;
-`candidate.json` now points to the latest candidate. Test runs verify the
+At that checkpoint, `candidate.json` pointed to its then-latest candidate. Test runs verify the
 source file set, individual hashes, installed executable and UI driver.
 
 Confirmed on that candidate:
@@ -247,7 +116,7 @@ one request fails, and checks profile freshness before acknowledging success.
 Remaining external prerequisites: dedicated iOS pairing for all three services,
 authenticated access to the backend source/deployments, this bundle's APNs
 credentials in Firebase, and a connected/unlocked/trusted physical iPad.
-The backend repository currently redirects command-line access to Cloudflare
+At that checkpoint, the backend repository redirected command-line access to Cloudflare
 Access login. The proposed iOS contract has not been verified on any deployment.
 
 ## Direct UI alignment (Android woow.22 / preview06) on 2026-11-27

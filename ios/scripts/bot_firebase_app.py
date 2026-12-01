@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Inspect/create only one app's dedicated iOS Firebase app; never print credentials.
 
---bundle picks the app: the Bot app (default) or the App Store app, each with its own Firebase iOS app
-(write the App Store app's to Configuration/Private/Store/GoogleService-Info.plist, project.yml's path).
+The single App identity is io.woowtech.assistant. Its configuration belongs at
+Configuration/Private/Store/GoogleService-Info.plist, project.yml's path.
+The retired .bot identity is not a creation or configuration target.
 Uses gcloud's selected account (honors CLOUDSDK_CONFIG). Creation requires --apply.
 Does not create projects, service account keys, APNs keys, or change Android apps.
 """
@@ -20,14 +21,13 @@ import urllib.request
 
 PROJECT = 'woowtech-assistant'
 NUMBER = '795023111689'
-# Each app's Firebase iOS app, by bundle, with the display name a new one gets.
-APPS = {'io.woowtech.assistant.bot': 'WOOW Assistant Bot iOS', 'io.woowtech.assistant': 'WOOW Assistant iOS'}
+APPS = {'io.woowtech.assistant': 'WOOW Assistant iOS'}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true')
-    parser.add_argument('--bundle', choices=sorted(APPS), default='io.woowtech.assistant.bot')
+    parser.add_argument('--bundle', choices=sorted(APPS), default='io.woowtech.assistant')
     parser.add_argument('--gcloud', default='gcloud')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()

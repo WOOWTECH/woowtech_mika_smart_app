@@ -104,20 +104,24 @@ class SpecIsolationTests(unittest.TestCase):
         self.assertEqual(len(firebase), 1)
         self.assertEqual(firebase[0]["state"]["version"], "13.2.0")
 
-    def test_each_release_variant_generates_with_production_spec_and_lock(self):
+    def test_store_release_generates_with_production_spec_and_lock_and_bot_is_rejected(self):
         root = Path(__file__).resolve().parents[1]
         production_lock = (root / "Configuration/BotFirebase-Package.resolved").read_bytes()
-        for variant, spec in (("store", "project.yml"), ("bot", "project-woowtechbot.yml")):
-            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as temp:
-                output = Path(temp)
-                with patch.object(release_ios, "run") as run:
-                    project = release_ios.generate_project(root, output, variant)
-                run.assert_called_once_with(
-                    ["xcodegen", "generate", "--spec", str(root / spec), "--project", str(output)],
-                    "產生獨立建置專案",
-                )
-                lock = project / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
-                self.assertEqual(lock.read_bytes(), production_lock)
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp)
+            with patch.object(release_ios, "run") as run:
+                project = release_ios.generate_project(root, output, "store")
+            run.assert_called_once_with(
+                ["xcodegen", "generate", "--spec", str(root / "project.yml"), "--project", str(output)],
+                "產生獨立建置專案",
+            )
+            lock = project / "project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+            self.assertEqual(lock.read_bytes(), production_lock)
+        with tempfile.TemporaryDirectory() as temp, patch.object(release_ios, "run") as run:
+            output = Path(temp) / "new"
+            with self.assertRaises(release_ios.ReleaseError): release_ios.generate_project(root, output, "bot")
+            run.assert_not_called()
+            self.assertFalse(output.exists())
 
     def test_xcodegen_merge_changes_version_and_simulator_setting_only(self):
         xcodegen = os.environ.get("XCODEGEN")

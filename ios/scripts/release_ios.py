@@ -29,6 +29,9 @@ VARIANTS = {
     "store": (BUNDLE_ID, EXTENSION_BUNDLE_ID, "project.yml"),
     "bot": (BUNDLE_ID + ".bot", BUNDLE_ID + ".bot.NotificationService", "project-woowtechbot.yml"),
 }
+# Legacy metadata remains available for read-only artifact inspection; it is
+# never a release choice and must not be aliased to the Store identity.
+RELEASE_VARIANTS = ("store",)
 SCHEME = "WoowAssistant"
 SECRET_NAMES = (
     "IOS_SIGNING_CERTIFICATE_BASE64", "IOS_SIGNING_CERTIFICATE_PASSWORD",
@@ -48,6 +51,12 @@ def variant_details(variant):
         return VARIANTS[variant]
     except (KeyError, TypeError):
         raise ReleaseError("不支援此 App 版本。") from None
+
+
+def require_release_variant(variant):
+    if variant != "store":
+        raise ReleaseError("僅支援 io.woowtech.assistant 發行；舊 Bot 版本不可建置、簽章、匯出或上傳。")
+    return variant_details(variant)
 
 
 class ReleaseToolError(ReleaseError):
@@ -166,7 +175,7 @@ def configure_signing(project, team, identity, profile_id, extension_profile_id,
     App provisioning must NOT be applied globally to dependent frameworks; the
     notification extension gets its own profile.
     """
-    bundle_id, extension_bundle_id, _ = variant_details(variant)
+    bundle_id, extension_bundle_id, _ = require_release_variant(variant)
     objects = project["objects"]
     found, extensions = False, 0
     for target in objects.values():
@@ -333,7 +342,9 @@ def verify_signed_entitlements(app, extension, signing, method, variant):
 
 
 def verify_app(app, signed=False, identity=None, expected_build_number=None, variant="store", signing=None, method=None):
-    bundle_id, extension_bundle_id, _ = variant_details(variant)
+    # Unsigned inspection of an existing legacy product remains read-only;
+    # signed release verification can only operate on the canonical identity.
+    bundle_id, extension_bundle_id, _ = (require_release_variant(variant) if signed else variant_details(variant))
     info = plistlib.loads((app / "Info.plist").read_bytes())
     if expected_build_number is not None and info.get("CFBundleVersion") != expected_build_number:
         raise ReleaseError("實際產物建置編號與指定發行編號不符。")
@@ -416,7 +427,7 @@ def verify_app(app, signed=False, identity=None, expected_build_number=None, var
 
 @contextmanager
 def signing_material(method, variant="store"):
-    bundle_id, extension_bundle_id, _ = variant_details(variant)
+    bundle_id, extension_bundle_id, _ = require_release_variant(variant)
     require_secrets(os.environ)
     env = os.environ
     with tempfile.TemporaryDirectory(prefix="woow-signing-") as directory:
@@ -482,15 +493,13 @@ def signing_material(method, variant="store"):
 
 
 def generate_project(root, output, variant="store"):
-    _, _, spec = variant_details(variant)
+    _, _, spec = require_release_variant(variant)
     run(["xcodegen", "generate", "--spec", str(root / spec), "--project", str(output)], "產生獨立建置專案")
     # XcodeGen rebases source paths, but not explicit INFOPLIST_FILE / CODE_SIGN_ENTITLEMENTS
     # settings. Keep the isolated Debug project usable without changing Release settings.
     configuration = output / "Configuration"
     names = ["Info-Debug.plist", "Info-Release.plist", "WoowAssistant.entitlements",
              "BotNotificationService.entitlements", "BotNotificationService/Info.plist"]
-    if variant == "bot":
-        names += ["Info-WoowtechBot.plist", "WoowtechBot.entitlements"]
     for name in names:
         (configuration / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / "Configuration" / name, configuration / name)
@@ -502,6 +511,7 @@ def generate_project(root, output, variant="store"):
 
 
 def resolve_and_verify_settings(common, child_env, variant="store"):
+    require_release_variant(variant)
     # A cold Xcode cache can resolve and download packages during
     # -showBuildSettings. Give that network-dependent phase its own bound,
     # then inspect settings only after the checked-in graph is ready.
@@ -529,7 +539,7 @@ def resolve_and_verify_settings(common, child_env, variant="store"):
 
 
 def build(root, output, signed, method, build_number=None, variant="store"):
-    bundle_id, extension_bundle_id, _ = variant_details(variant)
+    bundle_id, extension_bundle_id, _ = require_release_variant(variant)
     if signed and build_number is None:
         raise ReleaseError("簽章交付必須明確提供建置編號，並先與 App Store Connect 核對。")
     if build_number is not None and not re.fullmatch(r"[1-9][0-9]{0,17}", build_number):
@@ -594,7 +604,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["preflight", "build"])
     parser.add_argument("--signed", action="store_true")
-    parser.add_argument("--variant", choices=tuple(VARIANTS), default="store")
+    parser.add_argument("--variant", choices=RELEASE_VARIANTS, default="store")
     parser.add_argument("--export-method", choices=["app-store-connect", "release-testing"], default="app-store-connect")
     parser.add_argument("--output", type=Path, default=Path("build/release"))
     parser.add_argument("--build-number", help="Positive numeric build number; signed delivery requires one checked against App Store Connect")

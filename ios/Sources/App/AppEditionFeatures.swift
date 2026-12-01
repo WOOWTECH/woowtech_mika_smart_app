@@ -1,7 +1,7 @@
 import Foundation
 
-/// What differs between the Bot app and the App Store app at run time (owner, 11/29): each switch
-/// is an Info.plist Bool of the app, and on when the key is missing, as in the Bot app.
+/// Readiness switches within the single 渥屋助理 app, shared by local assistant and bot services.
+/// Consolidating the app identity does not bypass privacy, relay or native workspace prerequisites.
 enum AppEditionFeatures {
     /// 語音轉文字 with a provider's speech model (b12); off in the App Store app until the privacy
     /// policy says so.
@@ -10,8 +10,7 @@ enum AppEditionFeatures {
     static let askThisPage = feature("WoowFeatureAskThisPage", testArgument: "-UITestEnableAskThisPage")
     /// 🔔 and the other push entry points; off in the App Store app until its push relay is live.
     static let botPush = flag("WoowFeatureBotPush")
-    /// The Bot app's Q2 deny of camera and microphone to web pages; the App Store app keeps its
-    /// current browser behaviour.
+    /// Whether the general browser denies page media. Bot service pages independently enforce Q2.
     static let denyPageMedia = flag("WoowFeatureDenyPageMedia")
 
     private static func feature(_ key: String, testArgument: String) -> Bool {

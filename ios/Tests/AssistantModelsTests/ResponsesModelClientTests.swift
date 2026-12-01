@@ -184,6 +184,39 @@ final class ResponsesModelClientTests: XCTestCase {
         XCTAssertEqual(error(502) as? HTTPChatModelError, .httpStatus(502))
     }
 
+    func testChatGPTUnsupportedCodesAreTypedForHTTPAndSSE() async throws {
+        let cases: [(String, ChatGPTUnsupportedResponse)] = [
+            ("subscription_sharing_unsupported_capability", .capability),
+            ("subscription_sharing_route_not_supported", .route)
+        ]
+        for (code, expected) in cases {
+            let httpBody = #"{"error":{"code":"\#(code)","message":"PRIVATE_PAYLOAD"}}"#
+            let event = Self.event(#"{"type":"response.failed","response":{"error":{"code":"\#(code)","message":"PRIVATE_PAYLOAD"}}}"#)
+            XCTAssertEqual(ResponsesFailure.http(status: 400, body: Data(httpBody.utf8), kind: .chatGPT) as? ChatGPTUnsupportedResponse, expected)
+            XCTAssertEqual(ResponsesFailure.http(status: 403, body: Data(httpBody.utf8), kind: .chatGPT) as? ChatGPTUnsupportedResponse, expected)
+            XCTAssertEqual(parse(event).error as? ChatGPTUnsupportedResponse, expected)
+            XCTAssertEqual(parse(Self.event(#"{"type":"error","code":"\#(code)"}"#)).error as? ChatGPTUnsupportedResponse, expected)
+            XCTAssertEqual(ResponsesFailure.http(status: 400, body: Data(httpBody.utf8), kind: .xai) as? HTTPChatModelError, .invalidResponse)
+            XCTAssertEqual(ResponsesFailure.http(status: 400, body: Data(httpBody.utf8), kind: nil) as? HTTPChatModelError, .invalidResponse)
+            XCTAssertEqual(parse(event, kind: .xai).error as? HTTPChatModelError, .invalidResponse)
+            XCTAssertEqual(ResponsesModelClient.sanitized(expected) as? ChatGPTUnsupportedResponse, expected)
+
+            for response in [AccountProtocolFixture.Reply.json(400, httpBody), .events([event])] {
+                let server = AccountProtocolFixture.register([response])
+                let client = ResponsesModelClient(session: AccountProtocolFixture.session(), accounts: FakeAccountTokens())
+                let result = await collect(client.stream(messages: [ModelMessage(role: "user", content: "Hi")],
+                                                         configuration: configuration(server.base), apiKey: ""))
+                XCTAssertEqual(result.error as? ChatGPTUnsupportedResponse, expected)
+                XCTAssertTrue(result.text.isEmpty)
+                XCTAssertEqual(server.requests.count, 1)
+                XCTAssertFalse(String(describing: result.error).contains("PRIVATE_PAYLOAD"))
+            }
+        }
+        let unknown = #"{"error":{"code":"unknown_code","message":"PRIVATE_PAYLOAD"}}"#
+        XCTAssertEqual(ResponsesFailure.http(status: 400, body: Data(unknown.utf8), kind: .chatGPT) as? HTTPChatModelError, .httpStatus(400))
+        XCTAssertEqual(parse(Self.event(#"{"type":"error","error":{"code":"unknown_code"}}"#)).error as? HTTPChatModelError, .invalidResponse)
+    }
+
     // MARK: The client over a fake server
 
     func testStreamsDeltasAndMetersTheUsage() async throws {

@@ -150,12 +150,13 @@ struct ChatMessageActionTargets: Equatable {
 /// cannot name keep the generic message.
 enum ChatModelFailure: Equatable {
     case auth, quota, rateLimited, notFound, network, streamCut, truncated, unreadable
-    case server(Int), status(Int)
+    case server(Int), status(Int), chatGPTUnsupported
     /// An account sign-in (ChatGPT, xAI) failed for its own reason; the
     /// associated value is the account's brand name.
     case signedOut(String), chatGPTLimit, chatGPTNotEligible, planNotAllowed(String), refused, context
 
     init?(_ error: Error) {
+        if error is ChatGPTUnsupportedResponse { self = .chatGPTUnsupported; return }
         if let account = error as? ModelAccountError {
             switch account {
             case .signInExpired(let kind), .unauthorized(let kind): self = .signedOut(kind.accountName)
@@ -193,6 +194,7 @@ enum ChatModelFailure: Equatable {
         case .streamCut: return .chatModelFailedStreamCut
         case .truncated: return .chatModelFailedTruncated
         case .unreadable: return .chatModelFailedUnreadable
+        case .chatGPTUnsupported: return .chatModelFailedChatGPTUnsupported
         case .server(let status): return .chatModelFailedServer(status: status)
         case .status(let status): return .chatModelFailedStatus(status: status)
         case .signedOut(let account): return .chatModelFailedSignedOut(account: account)

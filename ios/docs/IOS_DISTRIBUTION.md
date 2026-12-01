@@ -1,8 +1,21 @@
-# iOS 簽章與最低版本驗證
+# iOS 單一 App 簽章與最低版本驗證
+
+目前發行方向只有 `io.woowtech.assistant`：同一個 App 包含本機助理及
+woowtechbot，TestFlight 和 App Store 使用同一 App 身分／記錄；`.bot` 是歷史
+開發身分，不作新發行。App Store Connect 現況、本次 distribution 簽章、IPA、
+上傳及審查結果均尚待實際核對。功能、資料保留及發布閘門的現行準則見
+[單一 App 發行草稿](appstore-woowtechbot-0.3.0.md)。
+
+舊已安裝 build 293 與 `.bot` 297 的私有容器及 Keychain 存取範圍分開，不會
+自動合併；保留原資料，不卸載、重置或逐欄複製憑證。推播、隱私相關功能旗標
+不因合併而開啟；signed profile／完整 Web workspace 仍未具備發布條件。
+
+以下到「已實作的流程」之前是各自標明日期、commit 與環境的**歷史紀錄**，
+不能用來推斷目前簽章、裝置、secrets 或 App Store Connect 狀態。
 
 2026-11-11 更新：MacBook 已使用本機開發憑證及符合 iPad 的描述檔，將舊 iOS 儲存庫 `be41020` 安裝並啟動於 iPadOS 26.6.1。此為開發簽章實測；本 monorepo 的整合版本、iOS 17 真機及正式發行仍待驗證。簽章／ASC secrets 若未來加入 GitHub，應放在只允許 `main` 的受保護 Environment；workflow 內的分支條件不能防止其他分支自行修改 workflow。
 
-最新已核實的 Release 裝置建置為 `d03dbde` 的 [建置 118](https://github.com/WOOWTECH/woow-assistant-ios/actions/runs/42970132111)：Xcode／iphoneos SDK 26.2、最低 iOS 17.0、九個二進位檔及原生文件／ATS／隱私檢查通過，實際 App 產物的相機與麥克風用途說明也已核實。產物仍**未簽章、不可安裝、未上傳**；[完整證據](evidence/unsigned-device-d03dbde.json)。
+該時期記錄的 Release 裝置建置為 `d03dbde` 的 [建置 118](https://github.com/WOOWTECH/woow-assistant-ios/actions/runs/42970132111)：Xcode／iphoneos SDK 26.2、最低 iOS 17.0、九個二進位檔及原生文件／ATS／隱私檢查通過，實際 App 產物的相機與麥克風用途說明也已核實。產物仍**未簽章、不可安裝、未上傳**；[完整證據](evidence/unsigned-device-d03dbde.json)。
 
 發行腳本現在額外檢查實際 App 產物的相機與麥克風用途說明為非空字串；缺少任一項便阻止標示為可發行。此檢查與缺漏／空白負例、既有簽章及最低系統檢查共 42 項本機腳本測試已通過；裝置建置也已通過新增關卡，但不能代替網站實際要求媒體權限的測試。
 
@@ -21,7 +34,7 @@
 
 查核日期：2026-11-10。整合提交 `d160a24` 已通過 Release 裝置編譯；17.0.1／17.5 模擬器均曾啟動並實際執行 App 與 XCTest，但驗收尚未全數通過。`1153d5a` 修正已重現的原始網址連接埠檢查，其原生與 hosted 回歸案例已在三種 iOS 18.5／26.2 模擬器，以及 iOS 17.0.1 通過。`1b0f3d8` 的 iOS 17.0.1 核心／hosted 驗證為 114/114、零略過；沒有選入 UI，完整介面驗收仍未通過。目前尚無真機驗收、distribution 簽章成功或可安裝發行包。
 
-## 已確認的環境與缺口
+## 2026-11-10 的環境與缺口（歷史）
 
 2026-11-10 08:55 UTC 再次唯讀核對：本機仍為 0 valid signing identities，USB inventory 未見 iPhone／iPad；repository secret 名稱仍只有模型與 HA 兩項。未提供或確認此 App 的 Apple Team、相符簽章資料及可測試的 iOS 17 真機。
 
@@ -61,13 +74,13 @@ Apple 提供 `xcodebuild -downloadPlatform iOS -buildVersion <版本>` 安裝指
 
 建置與測試在獨立產生的 `.xcodeproj` 進行，不修改 `project.yml`；Debug／Release plist 均複製到該專案的 Configuration 路徑。App 與通知擴充功能使用各自 profile，framework 不套用 App profile。未知的 App extension／額外 App 明確拒絕，需要未來增加各自的 profile mapping。
 
-請明確選 `--variant store` 或 `--variant bot`（省略時預設 Store）；Bot 的 CI 主 App 與擴充 profile 分別使用 `IOS_BOT_PROVISION_PROFILE_BASE64`、`IOS_BOT_EXTENSION_PROVISION_PROFILE_BASE64`。不可用一版的 profile、產物報告或 IPA 代替另一版。現有 iOS 17 runtime 流程只支援 Store。
+目前工作樹中的單一 App 發行腳本只接受 `--variant store`（預設值），workflow 亦固定使用 Store。程式保留的舊 Bot 身分資料僅供歷史識別，不是發行選項；不得用舊 `.bot` profile、產物報告或 IPA 代替單一 App 證據。這些工作樹變更仍待測試及整合。
 
-目前新配對服務仍開啟原生聊天；Web workspace adapter 與傳輸元件是未接入產品流程的候選，不代表完整 Web workspace 已啟用或通過真機驗收。發布文案、截圖與審查說明須以實際啟用版本及驗收證據更新。
+同一 App 保留本機聊天及原生 QR／手動配對。完整 Web workspace 的簽章 profile、release trust、產品接線與端到端驗收仍未就緒；候選 adapter、傳輸元件或合成測試不代表已啟用。發布文案、截圖與審查說明須以實際啟用版本及驗收證據更新。
 
 App 的最低版本必須恰為 17.0；內嵌二進位檔不得要求高於 17.0。這是靜態檢查，仍需 runtime 測試。無簽章 `.app` 不是可安裝的 release；腳本不會把它包成假 IPA。簽章檢查也不把 ad-hoc code signature 當作 distribution 憑證。
 
-unsigned build、signed archive 與匯出 IPA 的實際 App `Info.plist` 的 `NSAppTransportSecurity` 只能是 `NSAllowsLocalNetworking: true`（0.3.0 起連到區網的 woowtechbot、模型與 MCP 服務需要）；空字典、其他鍵與 Debug 的 `127.0.0.1` 例外都拒絕，通過後報告記錄 `ats_local_networking_only: true`。PlugIns 必須恰有一個對應 variant 的通知擴充功能（Store 為 `io.woowtech.assistant.NotificationService`、Bot 為 `io.woowtech.assistant.bot.NotificationService`），版本與建置編號和 App 相同（`notification_extension_verified: true`）。文件共享的兩個實際 plist 布林值也必須為 true，報告記錄 `native_documents_enabled: true`。這些是產物檢查，不取代原生 Files 操作驗收。
+unsigned build、signed archive 與匯出 IPA 的實際 App `Info.plist` 的 `NSAppTransportSecurity` 只能是 `NSAllowsLocalNetworking: true`（0.3.0 起連到區網的 woowtechbot、模型與 MCP 服務需要）；空字典、其他鍵與 Debug 的 `127.0.0.1` 例外都拒絕，通過後報告記錄 `ats_local_networking_only: true`。單一 App 的 PlugIns 必須恰有一個 `io.woowtech.assistant.NotificationService`，版本與建置編號和 App 相同（`notification_extension_verified: true`）。文件共享的兩個實際 plist 布林值也必須為 true，報告記錄 `native_documents_enabled: true`。這些是產物檢查，不取代原生 Files 操作驗收。
 
 `PrivacyInfo.xcprivacy` 宣告 App 自有設定的 UserDefaults（`CA92.1`）及計時用途的 SystemBootTime（`35F9.1`）。後者對應語音輸入與瀏覽器計時用的 `systemUptime`；不收集裝置開機時間。發行檢查會讀取實際 App bundle 內的 manifest，驗證這兩個條目，報告記錄 `required_reason_entries_verified: true`。這是打包與已知 API 用途的檢查，不代表 App Store 審核或資料收集標籤已獲確認。[Apple 用途代碼](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)
 
@@ -86,7 +99,7 @@ unsigned build、signed archive 與匯出 IPA 的實際 App `Info.plist` 的 `NS
 
 此 repo 公開，GitHub Actions artifact 對有讀取權限的登入者可下載。因此工作流程**只上傳加密後的** `WoowAssistant.ipa.enc` 與 `manifest.json`，不保存未加密 IPA、憑證、profile 或私鑰。密碼以環境變數傳給 OpenSSL，沒有放在命令列參數或日誌；使用 AES-256-CBC、PBKDF2-SHA256、200,000 次迭代。CI 先解密一次，與簽章建置報告的 IPA SHA-256 比對。下載者也必須解密並核對 manifest 中的 `ipa_sha256`，再安裝至 profile 已登記且開啟 Developer Mode 的 iPhone。這是交付路徑的實作；文件所列歷史證據不代表本版本已通過真實 distribution 簽章匯出、上傳或安裝。[GitHub artifact 存取說明](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)；[Apple Ad Hoc 設定](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/)。
 
-下載加密 artifact 後，可在已登入 GitHub 的 Mac 用 `gh run download <run-id> --repo WOOWTECH/woow-assistant-ios -n encrypted-device-ipa-<run-id> --dir <資料夾>` 取得檔案。以私下保存的相同密碼設定環境變數，然後執行以下命令；不要把密碼直接寫入命令或 shell 歷史：
+下載加密 artifact 後，可在已登入 GitHub 的 Mac 用 `gh run download <run-id> --repo <owner/repository> -n encrypted-device-ipa-store-<run-id> --dir <資料夾>` 取得檔案。以私下保存的相同密碼設定環境變數，然後執行以下命令；不要把密碼直接寫入命令或 shell 歷史：
 
 ```sh
 read -r -s IOS_DEVICE_ARTIFACT_PASSPHRASE
@@ -180,9 +193,9 @@ minimum-ios17:
 
 整合專案的 `SWIFT_VERSION` 已為 `5`，以符合 Swift 語言模式設定。README／VERIFICATION 僅依實際版本、日誌與 `.xcresult` 更新實測宣稱。
 
-## 測試與待補輸入
+## 歷史測試與目前待補輸入
 
-本機已通過 36 個 Python tests，包含真實子程序的 secrets 環境隔離、錯誤輸出隔離、缺少 secrets 的 CLI 失敗，以及 profile／身分匹配、簽章清理、framework 設定隔離、最低版本、隱私 manifest 與 runtime 選擇；另驗證 ad-hoc seal 與不同 leaf certificate 不能通過 distribution 驗證。ATS 測試以真實 XML／binary plist 驗證拒絕 Debug loopback 設定、全域例外、空字典與錯誤型別，並驗證 unsigned／signed 無 ATS 的通過回報。簽章匯入清理、Mach-O 及產物憑證測試使用合成資料與替代命令；不代表真實 iOS 編譯或簽章已成功。實際本機 CLI 的缺少 Xcode 失敗路徑另確認退出 1、即時 preflight 訊息與 `runtime_tested: false` 的完整報告，沒有遺留半寫入的暫存報告。shell 語法、YAML 解析及 actionlint 1.7.12 已通過。
+以下測試數量屬舊環境紀錄，須以目標 commit 重新核對。本機當時通過 36 個 Python tests，包含真實子程序的 secrets 環境隔離、錯誤輸出隔離、缺少 secrets 的 CLI 失敗，以及 profile／身分匹配、簽章清理、framework 設定隔離、最低版本、隱私 manifest 與 runtime 選擇；另驗證 ad-hoc seal 與不同 leaf certificate 不能通過 distribution 驗證。ATS 測試以真實 XML／binary plist 驗證拒絕 Debug loopback 設定、全域例外、空字典與錯誤型別，並驗證 unsigned／signed 無 ATS 的通過回報。簽章匯入清理、Mach-O 及產物憑證測試使用合成資料與替代命令；不代表真實 iOS 編譯或簽章已成功。實際本機 CLI 的缺少 Xcode 失敗路徑另確認退出 1、即時 preflight 訊息與 `runtime_tested: false` 的完整報告，沒有遺留半寫入的暫存報告。shell 語法、YAML 解析及 actionlint 1.7.12 已通過。
 
 已實際下載並核對固定 XcodeGen 2.44.1 的 SHA-256，在本機暫存目錄產生真實專案，套用合成簽章設定後以 `plutil -lint` 驗證，確認 App 有 profile、其他 target 沒有 App profile。首次產生因 session 缺少 `USER` 失敗；只在驗證子程序補入 OS 帳號名稱後成功，未修改系統設定。此為專案產生／設定驗證，不是 Xcode 編譯。
 
@@ -197,7 +210,7 @@ minimum-ios17:
 
 行為來源固定於 Mika `/tmp/woow-mika-memory-reference` 的 `0c172724`（本機短 SHA `0c17272`）；已對照 `core/.../memory/MemoryStore.kt` 的 unavailable 拒寫、更新需重新批准與 undo 行為。發佈檢查不驗證這些產品行為，也不代表 Mika parity；相關 app／memory 測試仍由其 owner 的實作與 XCTest 證據決定。
 
-## Additional recorded results
+## Additional historical recorded results
 
 `0092fc8` [unsigned-device 42758873943](https://github.com/WOOWTECH/woow-assistant-ios/actions/runs/42758873943) passed the same nine-binary and packaged-resource checks after the raw-address fix. It still reports `signature_verified: false`, `runtime_tested: false`, `uploaded: false`. Full reruns [17.0.1 42758764668](https://github.com/WOOWTECH/woow-assistant-ios/actions/runs/42758764668) and [17.5 42758809838](https://github.com/WOOWTECH/woow-assistant-ios/actions/runs/42758809838) on that revision stopped before XCTest: 17.0.1 recorded terminal data-migration failure; 17.5 recorded successful boot. Both then failed on the optional device-state inventory, masking the primary boot outcome. The runner now records boot results before that query, records missing diagnostics without blocking a successful boot, and preserves the primary failure even if shutdown/deletion also fails. Synthetic regression cases cover these combinations; this is not a claim that the 17.0.1 migration failure is repaired.
 

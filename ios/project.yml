@@ -12,12 +12,12 @@ settings:
     SWIFT_VERSION: "5"
     # The app and its notification extension carry the same numbers; the upload's build number is set at release time.
     MARKETING_VERSION: "0.3.0"
-    CURRENT_PROJECT_VERSION: "296"
+    CURRENT_PROJECT_VERSION: "298"
     CODE_SIGN_STYLE: Automatic
     GENERATE_INFOPLIST_FILE: YES
-    # The app's identity (owner 11/29: the App Store app is the woowtechbot app too); project-woowtechbot.yml sets the
-    # Bot app's. The keychain access group shared with the notification extension, this app's alone (never the Bot app's),
-    # read by both Info.plists and both entitlements.
+    # One identity for local assistant, paired bot services, TestFlight and App Store (owner 12/01).
+    # Keep the existing Store keychain group for updates. Retired .bot installations retain their own data;
+    # merging the product does not grant access to another app's credentials.
     WOOW_PUSH_PREVIEW_GROUP: io.woowtech.assistant.push-preview
     # This app's own Firebase iOS app (BotPushController checks it): none is registered yet, so push stays unavailable.
     WOOW_FIREBASE_APP_ID: ""
@@ -127,7 +127,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - Sources/App
-      # The woowtechbot website scripts. The Bot app's own name, permission prompts and wording (*.lproj) stay out.
+      # Shared service scripts; localized app identity and permission prompts come from Sources/App/Resources.
       - path: Configuration/BotResources
         excludes:
           - "*.lproj"
@@ -163,7 +163,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_FILE: Configuration/Info-Release.plist
         TARGETED_DEVICE_FAMILY: "1,2"
-        # The woowtechbot UI and services in both apps (owner 11/29); the `#else` side stays for Apporo iOS.
+        # Local assistant and woowtechbot services in this single app; `#else` remains for Apporo iOS.
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WOOWTECHBOT"
         CODE_SIGN_ENTITLEMENTS: Configuration/WoowAssistant.entitlements
       configs:

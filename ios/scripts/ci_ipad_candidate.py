@@ -23,6 +23,7 @@ def plan():
         'testClassicIIFEWaitsForHelloThenDownloadsCSV',
         'testClassicIIFEWaitsForHelloThenPreserves403WithoutHandle')]
     wk += ['AssistantSkillsTests/BotNativePairingStoreTests/testConfirmedExchangeVerifiesAndPersistsEncryptedWorkspace']
+    wk += ['AssistantBrowserIntegrationTests/ChatStreamingAppTests/testModelFailuresUsePlayWording']
     ui = [f'WoowAssistantUITests/BotNativePairingUITests/{method}' for method in (
         'testManualConfirmationCancelDoesNotAddService',
         'testSyntheticCancelThenConfirmPersistsAfterRelaunch',
@@ -31,13 +32,15 @@ def plan():
     ui += ['WoowAssistantUITests/ChatConversationTitleUITests/testTheFirstReplyNamesTheChatInTheCapsuleAndTheInbox']
     for selector in wk + ui:
         target, name, method = selector.split('/')
-        if not re.search(r'func\s+' + re.escape(method) + r'\(',
-                         (ROOT / 'Tests' / target / (name + '.swift')).read_text()):
+        source = (ROOT / 'scripts/CheckChatStreamingApp.swift' if name == 'ChatStreamingAppTests'
+                  else ROOT / 'Tests' / target / (name + '.swift'))
+        if not re.search(r'func\s+' + re.escape(method) + r'\(', source.read_text()):
             raise ValueError('Selected method does not exist: ' + selector)
     return {'source_sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
             'scopes': {'wk': wk, 'ui': ui},
             'scope_notes': ['WK uses synthetic native profile and HTTP fixtures.',
                             'Native pairing/chat UI uses synthetic HTTP; transcript UI uses a separate model fixture.',
+                            'Known ChatGPT capability errors are tested with synthetic responses, not the owner account.',
                             'No physical device, live HA, signing, product profile or release acceptance.',
                             'Legacy custom-scheme module-loader failures remain outside the classic slice.']}
 
@@ -76,6 +79,10 @@ def main():
             source = ROOT / 'Tests/AssistantPersistenceTests' / (name + '.swift')
             required += [f'AssistantPersistenceTests/{name}/{method}' for method in
                          re.findall(r'^    func (test\w+)\(', source.read_text(), re.M)]
+        name = 'ResponsesModelClientTests'
+        source = ROOT / 'Tests/AssistantModelsTests' / (name + '.swift')
+        required += [f'AssistantModelsTests/{name}/{method}' for method in
+                     re.findall(r'^    func (test\w+)\(', source.read_text(), re.M)]
         text = (EVIDENCE / 'swift-tests.log').read_text(errors='replace')
         found = {}
         pattern = re.compile(r"Test Case '-\[(\w+)\.(\w+) (test\w+)\]' (passed|failed|skipped) \(")
