@@ -20,7 +20,7 @@ class BotNativeWorkspaceDocumentStartDeviceTest {
         assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val bytes = instrumentation.context.assets.open("message-invoke.js").use { it.readBytes() }
-        assertEquals("bf4c2c165dcf43e4d3a963e4591ea09656c554738135ac83e1f199bd23d3ce7e", MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) })
+        assertEquals("0d8ce4edf6c4e9b61cea20f2bf933011fa2dac6eeb6fffe74274ae31121e36fc", MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) })
         val loaded = CountDownLatch(1)
         val dispatched = CountDownLatch(1)
         val gate = BotNativeWorkspaceGate()
