@@ -14,10 +14,10 @@ struct NativeCSVFixtureHarness: View {
     private let message = BotNativeMessage.parse([
         "id": "synthetic-csv", "role": "bot", "kind": "text",
         "attachments": [
-            ["kind": "file", "name": "good.csv", "path": "/fixture/good", "mime": "text/csv"],
-            ["kind": "file", "name": "invalid.csv", "path": "/fixture/invalid", "mime": "text/csv"],
-            ["kind": "file", "name": "offline.csv", "path": "/fixture/offline", "mime": "text/csv"],
-            ["kind": "file", "name": "slow.csv", "path": "/fixture/slow", "mime": "text/csv"]
+            ["kind": "file", "name": "中文驗收.csv", "path": "synthetic-opaque-good", "mime": "text/csv"],
+            ["kind": "file", "name": "invalid.csv", "path": "synthetic-opaque-invalid", "mime": "text/csv"],
+            ["kind": "file", "name": "offline.csv", "path": "synthetic-opaque-offline", "mime": "text/csv"],
+            ["kind": "file", "name": "slow.csv", "path": "synthetic-opaque-slow", "mime": "text/csv"]
         ]
     ])!
 
@@ -34,9 +34,9 @@ struct NativeCSVFixtureHarness: View {
                                 offersPlayback: attachment.isAudioCandidate, offersCSVPreview: attachment.isCSVCandidate,
                                 coordinator: coordinator) {
                                 switch attachment.reference {
-                                case "/fixture/good": return .init(data: csv, typeIdentifier: "public.comma-separated-values-text")
-                                case "/fixture/invalid": return .init(data: Data("a,\"unclosed".utf8), typeIdentifier: "public.comma-separated-values-text")
-                                case "/fixture/slow":
+                                case "synthetic-opaque-good": return .init(data: csv, typeIdentifier: "public.comma-separated-values-text")
+                                case "synthetic-opaque-invalid": return .init(data: Data("a,\"unclosed".utf8), typeIdentifier: "public.comma-separated-values-text")
+                                case "synthetic-opaque-slow":
                                     try await Task.sleep(for: .seconds(30))
                                     return .init(data: csv, typeIdentifier: "public.comma-separated-values-text")
                                 default: throw BotNativeAttachmentError.unavailable

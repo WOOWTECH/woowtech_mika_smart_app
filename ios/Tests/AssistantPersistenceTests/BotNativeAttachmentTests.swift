@@ -177,8 +177,12 @@ final class BotNativeAttachmentTests: XCTestCase {
             catch { XCTAssertEqual(error as? BotNativeAttachmentError, .unsupportedType) }
         }
         AttachmentProtocol.data = Data("a,b\r\n".utf8)
-        do { _ = try await fetch(transport(), audio: true); XCTFail("CSV accepted as audio") }
-        catch { XCTAssertEqual(error as? BotNativeAttachmentError, .unsupportedType) }
+        for mime in ["text/csv", "text/comma-separated-values"] {
+            AttachmentProtocol.headers["Content-Type"] = mime
+            do { _ = try await fetch(transport(), audio: true); XCTFail("CSV accepted as audio") }
+            catch { XCTAssertEqual(error as? BotNativeAttachmentError, .unsupportedType) }
+        }
+        AttachmentProtocol.headers["Content-Type"] = "text/csv"
         AttachmentProtocol.headers["Content-Length"] = String(8 * 1024 * 1024 + 1)
         do { _ = try await fetch(transport(), limit: 8 * 1024 * 1024); XCTFail("oversized CSV accepted") }
         catch { XCTAssertEqual(error as? BotNativeAttachmentError, .tooLarge) }
@@ -186,7 +190,7 @@ final class BotNativeAttachmentTests: XCTestCase {
         AttachmentProtocol.data = Data("a,b\r\n".utf8)
         do { _ = try await fetch(transport(), limit: 4); XCTFail("oversized CSV stream accepted") }
         catch { XCTAssertEqual(error as? BotNativeAttachmentError, .tooLarge) }
-        for status in [403, 500] {
+        for status in [400, 403, 404, 415, 500] {
             AttachmentProtocol.status = status
             do { _ = try await fetch(transport()); XCTFail("HTTP failure accepted") }
             catch { XCTAssertEqual(error as? BotNativeAttachmentError, .unavailable) }
