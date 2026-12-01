@@ -43,6 +43,7 @@ class BotNativeWorkspaceHttpsTest {
                 server.enqueue(MockResponse().setResponseCode(403).addHeader("Content-Type", "application/json")
                     .addHeader("Set-Cookie", "secret=private").setBody("{\"error\":\"forbidden\"}"))
                 server.enqueue(MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json").setBody("{}"))
+                server.enqueue(MockResponse().setResponseCode(201).addHeader("Content-Type", "application/json").setBody("{\"id\":\"file\"}"))
                 val origin = server.url("/").newBuilder().host("bot.example").build().toString().removeSuffix("/")
                 val loopbackDns = object : Dns {
                     override fun lookup(hostname: String): List<InetAddress> = listOf(InetAddress.getByName("127.0.0.1"))
@@ -66,6 +67,17 @@ class BotNativeWorkspaceHttpsTest {
                     assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
                     assertEquals(200, http.prepare(policy, "GET", "/api/bots", emptyMap(), null).execute().status)
                     assertNull(requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)).getHeader("Cookie"))
+                    BotNativeWorkspaceUploads(origin, "fake-local-token", dir.toFile(), trustedClient).use { uploads ->
+                        val bytes = "名稱,數量\n茶,2\n".toByteArray()
+                        val handle = uploads.open(policy, "/api/files?name=a.csv&uploadId=12345678-1234-1234-1234-123456789abc",
+                            "text/csv; charset=utf-8", bytes.size.toLong())
+                        uploads.write(handle, 0, bytes)
+                        assertEquals(201, uploads.finish(handle).status)
+                        val uploaded = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                        assertEquals("Bearer fake-local-token", uploaded.getHeader("Authorization"))
+                        assertNull(uploaded.getHeader("Cookie"))
+                        assertArrayEquals(bytes, uploaded.body.readByteArray())
+                    }
                     try {
                         BotNativeWorkspaceHttp(origin, "fake-local-token", untrustedClient)
                             .prepare(policy, "GET", "/api/bots", emptyMap(), null).execute()
