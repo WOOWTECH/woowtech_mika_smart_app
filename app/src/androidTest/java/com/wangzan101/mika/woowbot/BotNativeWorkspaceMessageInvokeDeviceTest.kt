@@ -43,15 +43,15 @@ class BotNativeWorkspaceMessageInvokeDeviceTest {
                 val op = (envelope["op"] as JsonPrimitive).content
                 val args = envelope["args"] as JsonObject
                 when (op) {
-                    "hello" -> complete("""{"v":1,"id":"$id","context":"$context","ok":true,"result":{"protocol":1,"routePolicy":"woow.native-workspace.core.v1.2","session":{"kind":"session","id":"$context"},"operations":["request","cancel"],"limits":{"requestBytes":1048576,"responseBytes":2097152,"chunkBytes":65536,"fileBytes":67108864,"sseFrameBytes":1048576,"requestTimeoutMs":30000}}}""")
-                    "request" -> {
+                    "hello" -> complete("""{"v":1,"id":"$id","context":"$context","ok":true,"result":{"protocol":1,"routePolicy":"woow.native-workspace.core.v1.2","session":{"kind":"session","id":"$context"},"operations":["request","cancel","events.read","download.open","upload.finish"],"limits":{"requestBytes":1048576,"responseBytes":2097152,"chunkBytes":65536,"fileBytes":67108864,"sseFrameBytes":1048576,"requestTimeoutMs":30000}}}""")
+                    "request", "events.read", "download.open", "upload.finish" -> {
                         val tag = (args["tag"] as JsonPrimitive).content
                         wireByTag[tag] = id
                         completed[tag] = complete
                     }
                 }
                 calls.offer(op)
-                val stop: () -> Unit = { if (op == "request") cancelled.incrementAndGet() }
+                val stop: () -> Unit = { if (op != "hello") cancelled.incrementAndGet() }
                 stop
             }
             WebViewCompat.addWebMessageListener(view, "woowWorkspace", setOf(binding.origin), callback)
@@ -78,8 +78,9 @@ class BotNativeWorkspaceMessageInvokeDeviceTest {
             js("bridge.invoke({v:1,id:'hello',op:'hello',args:{rendererProtocol:1,routePolicy:'woow.native-workspace.core.v1.2'}}).then(r=>events.push({id:r.id,ok:r.ok})).catch(e=>events.push({error:e.code})); true")
             assertEquals("hello", calls.poll(10, TimeUnit.SECONDS)); waitFor("hello")
             repeat(8) { n ->
-                js("bridge.invoke({v:1,id:'r$n',context:'$context',op:'request',args:{tag:'t$n'}}).then(r=>events.push({id:r.id,code:r.error?.code,marker:r.result?.marker})).catch(e=>events.push({id:'r$n',exception:e.code})); true")
-                assertEquals("request", calls.poll(10, TimeUnit.SECONDS))
+                val op = when (n) { 2 -> "events.read"; 3 -> "download.open"; 4 -> "upload.finish"; else -> "request" }
+                js("bridge.invoke({v:1,id:'r$n',context:'$context',op:'$op',args:{tag:'t$n'}}).then(r=>events.push({id:r.id,code:r.error?.code,marker:r.result?.marker})).catch(e=>events.push({id:'r$n',exception:e.code})); true")
+                assertEquals(op, calls.poll(10, TimeUnit.SECONDS))
                 assertNotEquals("r$n", wireByTag["t$n"])
             }
             js("bridge.invoke({v:1,id:'cancel0',context:'$context',op:'cancel',args:{requestId:'r0'}}).then(r=>events.push({id:r.id,cancelled:r.result.cancelled})); true")
@@ -104,8 +105,12 @@ class BotNativeWorkspaceMessageInvokeDeviceTest {
             val terminated = js("JSON.stringify(window.events.filter(e=>e.exception==='SESSION_ENDED').map(e=>e.id).sort())")
             for (n in 2..6) assertTrue("pending Promise r$n terminated", terminated.contains("r$n"))
             assertEquals("exactly five pending Promises terminated", 5, Regex("r[2-6]").findAll(terminated).count())
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (cancelled.get() < 6 && System.nanoTime() < deadline) Thread.sleep(30)
+            assertEquals("adapter cleanup cancels all five operations before invalidation", 6, cancelled.get())
+            assertNull("cleanup cancel bypasses dispatch", calls.poll(200, TimeUnit.MILLISECONDS))
             instrumentation.runOnMainSync { gate.invalidate() }
-            assertEquals("cancelled t0 and all five remaining native calls", 6, cancelled.get())
+            assertEquals("invalidation does not cancel them twice", 6, cancelled.get())
             assertFalse(js("JSON.stringify(window.events)").contains("old-late"))
         } finally { instrumentation.runOnMainSync { gate.invalidate(); view.destroy() } }
     }
