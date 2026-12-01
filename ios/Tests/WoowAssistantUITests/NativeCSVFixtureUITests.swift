@@ -56,6 +56,21 @@ final class NativeCSVFixtureUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
                        "the native share sheet must expose a usable system activity")
     }
+    private func dismissSystemShareAndPreview() {
+        let activity = app.otherElements["ActivityListView"].firstMatch
+        let shareClose = app.buttons["header.closeButton"].firstMatch
+        XCTAssertTrue(shareClose.waitForExistence(timeout: 10), "the real share sheet must expose its close button")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: shareClose)], timeout: 10), .completed)
+        shareClose.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: activity)], timeout: 10), .completed,
+                       "the system share sheet must actually dismiss")
+        let previewClose = app.buttons["bot.native.csv.close"].firstMatch
+        XCTAssertTrue(previewClose.waitForExistence(timeout: 10))
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: previewClose)], timeout: 10), .completed)
+        previewClose.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: previewClose)], timeout: 10), .completed,
+                       "the CSV preview must actually dismiss")
+    }
     private func assertCell(_ row: Int, _ column: Int, contains value: String) {
         let cell = app.descendants(matching: .any)["bot.native.csv.cell.\(row).\(column)"].firstMatch
         XCTAssertTrue(cell.waitForExistence(timeout: 10))
@@ -73,10 +88,11 @@ final class NativeCSVFixtureUITests: XCTestCase {
         let share = app.buttons["bot.native.csv.share"].firstMatch
         XCTAssertTrue(share.waitForExistence(timeout: 10)); share.tap()
         assertSystemShareActivity()
-        app.swipeDown()
-        XCTAssertTrue(app.buttons["bot.native.csv.close"].waitForExistence(timeout: 10))
-        app.buttons["bot.native.csv.close"].tap()
+        dismissSystemShareAndPreview()
         XCTAssertTrue(row(0).waitForExistence(timeout: 10))
+        let previewAgain = control(0, "preview")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: previewAgain)], timeout: 10), .completed,
+                       "the original fixture must be interactive after dismissal")
     }
 
     func testInvalidCSVFailedDownloadAndCancelShowTheirRealStates() {
@@ -122,17 +138,7 @@ final class NativeCSVFixtureUITests: XCTestCase {
         let share = app.buttons["bot.native.csv.share"].firstMatch
         XCTAssertTrue(share.waitForExistence(timeout: 10)); share.tap()
         assertSystemShareActivity()
-        let activity = app.otherElements["ActivityListView"].firstMatch
-        let shareClose = app.buttons["header.closeButton"].firstMatch
-        XCTAssertTrue(shareClose.waitForExistence(timeout: 10), "the real share sheet must expose its close button")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: shareClose)], timeout: 10), .completed)
-        shareClose.tap()
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: activity)], timeout: 10), .completed,
-                       "the system share sheet must actually dismiss")
-        let previewClose = app.buttons["bot.native.csv.close"].firstMatch
-        XCTAssertTrue(previewClose.waitForExistence(timeout: 10))
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: previewClose)], timeout: 10), .completed)
-        previewClose.tap()
+        dismissSystemShareAndPreview()
         let clean = app.buttons["bot.native.csv.fixture.clean"]
         XCTAssertTrue(clean.waitForExistence(timeout: 10))
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: clean)], timeout: 10), .completed,
