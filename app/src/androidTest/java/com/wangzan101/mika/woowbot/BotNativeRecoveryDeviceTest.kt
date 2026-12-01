@@ -31,7 +31,10 @@ class BotNativeRecoveryDeviceTest {
         val directory = context.noBackupFilesDir
         val base = File(directory, "woowbot-native-connections.enc")
         val stage = File(directory, base.name + ".staging")
-        check(directory.listFiles()!!.none { it.name.startsWith("woowbot-native-") })
+        // Application startup may already have created the stable, credential-free lock inode.
+        check(directory.listFiles()!!.none {
+            it.name.startsWith("woowbot-native-") && it.name != "woowbot-native-connections.lock"
+        })
         check(!context.getSystemService(KeyguardManager::class.java).isDeviceSecure)
         fun shell(command: String): String = instrumentation.uiAutomation.executeShellCommand(command).use {
             it.fileDescriptor.let { fd -> java.io.FileInputStream(fd).bufferedReader().readText() }

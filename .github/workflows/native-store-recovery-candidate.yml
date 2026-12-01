@@ -78,3 +78,16 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
       - name: Run synthetic recovery UI and platform Keystore test
         run: python3 woowtech/tools/woowtechbot-device-test.py --api 35 --tests com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest --apks device-apks --out "$RUNNER_TEMP/native-recovery-evidence"
+      - name: Report sanitized failure locations
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'native-recovery-evidence/instrument.txt'
+          if path.exists():
+              for line in path.read_text(errors='replace').splitlines():
+                  error = re.search(r'\b(?:java\.lang\.|androidx\.compose\.ui\.test\.)[A-Za-z]+(?:Exception|Error)\b', line)
+                  location = re.search(r'BotNativeRecoveryDeviceTest\.kt:\d+', line)
+                  if error: print('failure type:', error.group())
+                  if location: print('test location:', location.group())
+          PY
