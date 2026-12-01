@@ -55,4 +55,29 @@ class BotNativeWorkspaceStartupCandidateTest {
         assertFalse(BotNativeWorkspaceRoutes.allows(BotNativeWorkspaceRoutes.POLICY, "request", "GET", "/api/themes/active", null))
         assertFalse(BotNativeWorkspaceRoutes.allows(candidate.POLICY, "request", "GET", "/api/bots", null))
     }
+
+    @Test fun scopeSetsAreClosedAndConfigRequiresExactlyClient() {
+        val config = request("/api/config")
+        val theme = request("/api/themes/active")
+        val routes = listOf(config, theme, request("/api/app-triggers"), request("/api/published-apps"),
+            request("/api/routines?since=0"), request("/api/webhooks"),
+            request("/api/presence/active", "POST", "{\"source\":\"phone\"}".toByteArray()))
+        listOf("[\"client\",\"future\"]", "[\"future\",\"client\"]", "[\"client\",\"\"]",
+            "[\"client\",\"Admin\"]", "[\"client\",\"admin \"]", "[\"client\",\"admin\",\"future\"]")
+            .forEach { encoded ->
+                val scopes = Json.parseToJsonElement(encoded)
+                routes.forEach { req ->
+                    rejected("FORBIDDEN_SCOPE") { candidate.prepare(candidate.POLICY, req, scopes) }
+                }
+            }
+        listOf("[\"admin\",\"client\"]", "[\"client\",\"admin\"]").forEach { encoded ->
+            val scopes = Json.parseToJsonElement(encoded)
+            rejected("PROJECTION_REQUIRED") { candidate.prepare(candidate.POLICY, config, scopes) }
+            assertEquals("/api/themes/active", candidate.prepare(candidate.POLICY, theme, scopes).canonicalPath)
+        }
+        assertEquals("/api/config", candidate.prepare(candidate.POLICY, config, client).canonicalPath)
+        listOf("null", "\"client\"", "[\"client\",true]", "[\"client\",1]", "[\"client\",{}]").forEach { encoded ->
+            rejected("FORBIDDEN_SCOPE") { candidate.prepare(candidate.POLICY, config, Json.parseToJsonElement(encoded)) }
+        }
+    }
 }
