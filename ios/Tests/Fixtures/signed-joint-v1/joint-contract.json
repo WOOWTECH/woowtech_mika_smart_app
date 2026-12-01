@@ -1,0 +1,109 @@
+{
+  "revision": "20261201-joint-release-contract-1",
+  "status": "artifact-verifier-candidate-only",
+  "productEnabled": false,
+  "fullWorkspace": false,
+  "operations": [],
+  "relationship": {
+    "legacyProfileSchema": "20261201-signed-profile-schema-3",
+    "original76VectorsChanged": false,
+    "packageContract": "20261201-release-package-prototype-1",
+    "originalPackageWireChanged": false,
+    "jointEnvelopeRequired": true,
+    "twoIndependentSignaturesSufficient": false,
+    "allThreeSignaturesVerified": true,
+    "meaning": "An explicitly trusted signing authority approves one exact package envelope/manifest and one exact profile payload for a specified origin/environment. Both original signatures and asset checks must independently pass."
+  },
+  "envelope": {
+    "exactKeys": ["v", "algorithm", "keyId", "payloadBase64", "signatureBase64"],
+    "v": 1,
+    "algorithm": "Ed25519",
+    "keyId": "string matching ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$; native preconfigured trusted-public-key map only",
+    "payloadBase64": "canonical padded RFC4648; signature covers EXACT decoded bytes, never JSON reserialization",
+    "signatureBase64": "canonical padded RFC4648; exactly 64 decoded bytes",
+    "maxEnvelopeBytes": 8192,
+    "maxPayloadBytes": 4096
+  },
+  "payload": {
+    "exactKeys": ["domain", "manifestVersion", "releaseCounter", "expiresAtMs", "serverBundleSHA256", "routePolicy", "deployment", "package", "profile", "fullWorkspace", "operations"],
+    "domain": "woow.native-workspace.joint-release.v1",
+    "manifestVersion": 1,
+    "releaseCounter": "positive safe integer; exactly equals both inner counters; at least native floor at beginning AND end",
+    "expiresAtMs": "safe integer; exactly equals both inner expiry times; strictly after both native clock samples",
+    "serverBundleSHA256": "lowercase hex SHA256; equals both inner claims AND native independently selected expected bundle",
+    "routePolicy": "woow.native-workspace.core.v1.2",
+    "deployment": {
+      "exactKeys": ["origin", "environmentId"],
+      "origin": "exact HTTPS origin serialization, no credentials, path, query or fragment; equals native selected origin",
+      "environmentId": "well-formed UTF8 string, 1..256 bytes, no C0/DEL; equals live native binding and legacy response environment"
+    },
+    "package": {
+      "exactKeys": ["envelopeBytes", "envelopeSHA256", "manifestBytes", "manifestSHA256"],
+      "envelopeBytes": "1..8192, exact original envelope file length",
+      "envelopeSHA256": "SHA256 of EXACT package envelope file bytes; includes its key ID and signature",
+      "manifestBytes": "1..262144, exact original candidate.json length",
+      "manifestSHA256": "SHA256 of EXACT candidate.json bytes; transitive binding to all listed file hashes and recorded graph"
+    },
+    "profile": {
+      "exactKeys": ["schemaRevision", "keyId", "payloadBytes", "payloadSHA256", "bootstrapMode"],
+      "schemaRevision": "20261201-signed-profile-schema-3",
+      "keyId": "exact legacy signed.keyId, also independently present in native trust map",
+      "payloadBytes": "1..32768, exact decoded legacy signed.payloadBase64 length",
+      "payloadSHA256": "SHA256 of EXACT decoded legacy signed.payloadBase64, not unsigned environment wrapper or reserialized JSON",
+      "bootstrapMode": "source-modules or classic-iife, exactly matches native-required mode; corresponding legacy manifestVersion 1 or 2"
+    },
+    "fullWorkspace": false,
+    "operations": []
+  },
+  "strictParsing": "Strict UTF8, no BOM, duplicate decoded keys rejected before dictionary conversion, safe integer numeric lexemes only, closed envelope/payload/nested objects. Existing inner contracts also enforced unchanged.",
+  "nativeInputs": {
+    "trustedKeys": "same caller-preconfigured map used to independently verify all three signatures; no response-supplied trust",
+    "expectedServerBundleSHA256": "independently selected approved release metadata, not a value copied from response",
+    "requiredBootstrapMode": "native caller choice, not page-selected",
+    "readBinding": "synchronous authoritative native callback; model fields below are native inputs, NOT new server session wire",
+    "bindingFields": ["active", "selected", "sessionId", "generation", "revision", "expiresAtMs", "kind", "via", "scopes", "origin", "environmentId"],
+    "bindingRules": "active/selected true, generation/revision nonnegative safe integers, nonempty bounded sessionId, live expiry, kind=session, via=bearer, unique client/admin scopes including client. All captured fields must match after asset I/O. Revision must change on same-ID revocation/scope/authorization changes; generation must not be reused.",
+    "readMinimumReleaseCounter": "synchronous read of native floor, checked before and after I/O; rollback between reads refused. This verifier NEVER persists a floor.",
+    "clock": "trusted native time read after floor/binding I/O at beginning and end; invalid time, rollback or expiry refused"
+  },
+  "snapshot": {
+    "profileResponseMaxBytes": 49152,
+    "sourceModuleMaxBytesEach": 2097152,
+    "classicActualBytesBeforeCopyMax": 65536,
+    "copyBeforeCallbacks": "source/optional classic/manifest/envelopes copied into owned buffers before readAsset; shared memory buffers refused",
+    "packageAssets": "original package limits: 512 files, 16MiB each, 64MiB total; exact regular-file snapshots",
+    "output": "frozen metadata plus copy-returning artifact accessors; not a reusable session proof and not accepted by the original endpoint proof brand"
+  },
+  "lifecycle": {
+    "verificationEndChecks": true,
+    "durableCounterPersistenceImplemented": false,
+    "jointNativeOwnerImplemented": false,
+    "permissionToActivateAfterVerification": false,
+    "requiredBeforeProduct": "Native serialized owner must persist the floor atomically for a reviewed origin/environment trust namespace, then re-read time/binding/floor; revalidate again at each use/dispatch, invalidate on navigation/switch/logout/401. This artifact verifier does not provide those lifecycle guarantees."
+  },
+  "cryptographicBoundaries": {
+    "newSignedBinding": ["origin", "environmentId", "exact package envelope", "exact asset manifest", "exact legacy profile payload and its key ID", "counter", "expiry", "bundle", "route policy ID", "required bootstrap mode"],
+    "notSigned": ["sessionId", "native generation", "native authorization revision", "current runtime state"],
+    "session": "normal verified HTTPS plus independently validated native Bearer session and authoritative revision/generation; no bearer enters JavaScript or signatures",
+    "runtimeAttestation": false,
+    "buildProvenanceVerified": false,
+    "completeRuntimeGraphVerified": false,
+    "completeWorkspaceAuthorization": false
+  },
+  "issuancePlan": {
+    "signingMode": "offline/CI, explicit per-environment exact-origin approval; no runtime private signing key and no wildcard environment",
+    "automaticEnrollmentImplemented": false,
+    "delegationProtocolImplemented": false,
+    "formalRootProvisioned": false,
+    "rotation": "reviewed native app trust-store update before cutover; unknown/revoked keys refused; no self-published server key import"
+  },
+  "endpoint": {
+    "newJointRouteRegistered": false,
+    "existingPrototypeEndpointReturnsJointProof": false,
+    "rendererAllowlistChanged": false,
+    "delivery": "offline public test artifacts for independent native review; no production service transition"
+  },
+  "failure": "JOINT_RELEASE_UNVERIFIED",
+  "portableVectorsRevision": "20261201-joint-release-v1-vectors-1",
+  "portableVectorsScope": "synthetic crypto/artifact inputs only; fixture public key MUST stay in test-only trust; no private key exported; native platforms not yet run"
+}
