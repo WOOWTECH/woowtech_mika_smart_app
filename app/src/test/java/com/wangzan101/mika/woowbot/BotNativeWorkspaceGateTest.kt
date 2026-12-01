@@ -26,40 +26,36 @@ class BotNativeWorkspaceGateTest {
 
     @Test fun separateBoundedControlsCanCancelWhenEightRequestsArePending() {
         val gate = BotNativeWorkspaceGate(); val view = Any(); val ctx = gate.open(view, binding); var cancelled = 0
-        repeat(8) { assertNotNull(gate.register(view, binding.origin, true, binding, ctx, "id_$it", cancellable = true) { cancelled++ }) }
+        val requests = (0..7).map { gate.register(view, binding.origin, true, binding, ctx, "id_$it", cancellable = true) { cancelled++ }!! }
         assertNull(gate.register(view, binding.origin, true, binding, ctx, "ninth") {})
-        assertTrue(gate.registerResult(view, binding.origin, true, binding, ctx, "ninth") {} is BotNativeWorkspaceGate.Registration.Duplicate)
         val controls = (0..3).map { gate.register(view, binding.origin, true, binding, ctx, "control_$it", true) {}!! }
         assertNull(gate.register(view, binding.origin, true, binding, ctx, "control_4", true) {})
         assertFalse(gate.cancel(view, binding.origin, false, binding, ctx, "id_0"))
         assertTrue(gate.cancel(view, binding.origin, true, binding, ctx, "id_0"))
         assertEquals(1, cancelled)
-        assertNotNull(gate.register(view, binding.origin, true, binding, ctx, "replacement") {})
+        assertNull(gate.register(view, binding.origin, true, binding, ctx, "replacement") {})
+        assertTrue(gate.deliverCancellation(view, binding.origin, true, binding, ctx, requests[0]) {})
+        assertNotNull(gate.register(view, binding.origin, true, binding, ctx, "ninth") {})
         assertTrue(gate.deliver(view, binding.origin, true, binding, ctx, controls[0]) {})
         assertNotNull(gate.register(view, binding.origin, true, binding, ctx, "control_5", true) {})
     }
 
-    @Test fun idsCannotBeReusedUntilANewContext() {
+    @Test fun completedIdCanBeReusedWithoutOldTicketAffectingIt() {
         val gate = BotNativeWorkspaceGate(); val view = Any(); val ctx = gate.open(view, binding)
         val old = gate.register(view, binding.origin, true, binding, ctx, "id") {}!!
         assertTrue(gate.deliver(view, binding.origin, true, binding, ctx, old) {})
-        assertNull(gate.register(view, binding.origin, true, binding, ctx, "id") {})
-        val next = gate.open(view, binding)
-        val fresh = gate.register(view, binding.origin, true, binding, next, "id") {}!!
+        val fresh = gate.register(view, binding.origin, true, binding, ctx, "id") {}!!
         assertFalse(gate.deliver(view, binding.origin, true, binding, ctx, old) { fail("old reply") })
-        assertTrue(gate.deliver(view, binding.origin, true, binding, next, fresh) {})
-        assertFalse(gate.deliver(view, binding.origin, true, binding, next, fresh) { fail("second reply") })
+        assertTrue(gate.deliver(view, binding.origin, true, binding, ctx, fresh) {})
+        assertFalse(gate.deliver(view, binding.origin, true, binding, ctx, fresh) { fail("second reply") })
     }
 
-    @Test fun idBudgetAndBusyIdsAreBoundedAndNeverReused() {
-        val gate = BotNativeWorkspaceGate(2); val view = Any(); val ctx = gate.open(view, binding)
-        assertNotNull(gate.register(view, binding.origin, true, binding, ctx, "one") {})
-        assertNotNull(gate.register(view, binding.origin, true, binding, ctx, "two") {})
-        assertTrue(gate.registerResult(view, binding.origin, true, binding, ctx, "one") {} is BotNativeWorkspaceGate.Registration.Duplicate)
-        assertTrue(gate.registerResult(view, binding.origin, true, binding, ctx, "three") {} is BotNativeWorkspaceGate.Registration.Exhausted)
-        val next = gate.open(view, binding)
-        assertNotNull(gate.register(view, binding.origin, true, binding, next, "one") {})
-        gate.invalidateIfCurrent(view, binding.origin, true, binding, ctx)
-        assertTrue(gate.isTrusted(view, binding.origin, true, binding, next))
+    @Test fun longLivedContextDoesNotExhaustIds() {
+        val gate = BotNativeWorkspaceGate(); val view = Any(); val ctx = gate.open(view, binding)
+        repeat(65537) { n ->
+            val ticket = gate.register(view, binding.origin, true, binding, ctx, "id_$n") {}!!
+            assertTrue(gate.deliver(view, binding.origin, true, binding, ctx, ticket) {})
+        }
+        assertTrue(gate.isTrusted(view, binding.origin, true, binding, ctx))
     }
 }
