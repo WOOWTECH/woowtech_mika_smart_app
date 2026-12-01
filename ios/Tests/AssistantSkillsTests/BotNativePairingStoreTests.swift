@@ -124,6 +124,41 @@ import XCTest
         XCTAssertTrue(reloaded.services.isEmpty)
     }
 
+    func testVerifiedConnectionRollsBackKeyWhenWorkspaceCannotBePersisted() async throws {
+        let fixture = try Fixture(); defer { fixture.cleanup() }
+        XCTAssertTrue(fixture.store.available)
+        XCTAssertTrue(fixture.store.services.isEmpty)
+        var attempts: [BotPairExchangeAttempt] = []
+        fixture.http.exchangeAttemptObserver = { attempts.append($0) }
+        let invitation = try BotNativeInvitation.manual(origin: BotNativePairingUITestFixture.origin,
+                                                       code: BotNativePairingUITestFixture.code)
+        let credential = try await BotNativePairing.redeem(invitation, label: "Synthetic device", http: fixture.http)
+        let verified = try await BotNativeVerification.connection(origin: invitation.origin, credential: credential, http: fixture.http)
+        XCTAssertEqual(attempts, [.authPair])
+        XCTAssertEqual(verified.origin, invitation.origin)
+        XCTAssertEqual(verified.credential.environmentID, BotNativePairingUITestFixture.environmentID)
+        let record = try BotServiceRecord(name: "Synthetic service", address: invitation.origin.value)
+        XCTAssertNil(try fixture.nativeKeys.read(id: record.profileID.uuidString))
+
+        // An existing directory at the vault's file path is unconditionally invalid,
+        // including when the test runs as a user who can bypass file permissions.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.vaultURL.path))
+        try FileManager.default.createDirectory(at: fixture.vaultURL, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try fixture.store.installNative(record, verified: verified)) { error in
+            // This error comes from the vault reload, after the credential insert.
+            XCTAssertEqual(error as? LearningFileError, .invalidData)
+        }
+        XCTAssertTrue(fixture.store.services.isEmpty)
+        XCTAssertNil(try fixture.nativeKeys.read(id: record.profileID.uuidString))
+        XCTAssertFalse(fixture.reopen().available, "An invalid vault must not be treated as empty")
+
+        try FileManager.default.removeItem(at: fixture.vaultURL)
+        let reloaded = fixture.reopen()
+        XCTAssertTrue(reloaded.available)
+        XCTAssertTrue(reloaded.services.isEmpty)
+        XCTAssertNil(try fixture.nativeKeys.read(id: record.profileID.uuidString))
+    }
+
     func testSyntheticTransportRequiresIsolatedArgumentsAndRejectsUnknownRequests() async throws {
         let id = UUID().uuidString
         let flag = BotNativePairingUITestFixture.flag
