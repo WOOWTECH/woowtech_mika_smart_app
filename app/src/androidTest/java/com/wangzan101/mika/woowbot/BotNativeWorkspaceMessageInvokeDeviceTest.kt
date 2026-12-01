@@ -49,11 +49,6 @@ class BotNativeWorkspaceMessageInvokeDeviceTest {
                         wireByTag[tag] = id
                         completed[tag] = complete
                     }
-                    "cancel" -> {
-                        val target = (args["requestId"] as JsonPrimitive).content
-                        val wasCancelled = gate.cancel(view, binding.origin, true, binding, context, target)
-                        complete("""{"v":1,"id":"$id","context":"$context","ok":true,"result":{"cancelled":$wasCancelled}}""")
-                    }
                 }
                 calls.offer(op)
                 val stop: () -> Unit = { if (op == "request") cancelled.incrementAndGet() }
@@ -88,9 +83,9 @@ class BotNativeWorkspaceMessageInvokeDeviceTest {
                 assertNotEquals("r$n", wireByTag["t$n"])
             }
             js("bridge.invoke({v:1,id:'cancel0',context:'$context',op:'cancel',args:{requestId:'r0'}}).then(r=>events.push({id:r.id,cancelled:r.result.cancelled})); true")
-            assertEquals("cancel", calls.poll(10, TimeUnit.SECONDS))
             val afterCancel = waitFor("CANCELLED")
             assertTrue(afterCancel.contains("r0")); waitFor("cancel0")
+            assertNull("cancel is handled by the candidate callback", calls.poll(200, TimeUnit.MILLISECONDS))
             assertEquals(1, cancelled.get())
             val id7 = wireByTag["t7"]!!; val id1 = wireByTag["t1"]!!
             completed["t7"]!!("""{"v":1,"id":"$id7","context":"$context","ok":true,"result":{"marker":"last-first"}}""")
