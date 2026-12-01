@@ -10,6 +10,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.ConcurrentHashMap
 import android.util.Base64
 import org.junit.Assert.*
@@ -74,6 +75,7 @@ class BotNativeWorkspaceCallbackDeviceTest {
         val loaded = CountDownLatch(1)
         val dispatches = LinkedBlockingQueue<String>()
         val completes = ConcurrentHashMap<String, (String) -> Unit>()
+        val cancellations = AtomicInteger(0)
         val gate = BotNativeWorkspaceGate()
         val binding = BotNativeWorkspaceGate.Binding("fixture", "profile", "https://workspace.example", "environment", "session", true)
         lateinit var view: WebView
@@ -90,7 +92,7 @@ class BotNativeWorkspaceCallbackDeviceTest {
                     complete("{\"v\":1,\"id\":\"$id\",\"ok\":true,\"cancelled\":$cancelled}")
                 } else completes[id] = complete
                 dispatches.offer(id)
-                val cancellation: () -> Unit = {}
+                val cancellation: () -> Unit = { if (id == "p0") cancellations.incrementAndGet() }
                 cancellation
             }
             WebViewCompat.addWebMessageListener(view, "woowWorkspace", setOf(binding.origin), callback)
@@ -122,6 +124,7 @@ class BotNativeWorkspaceCallbackDeviceTest {
             val old = completes["p0"]!!
             send("cancel0", "cancel"); assertEquals("cancel0", dispatches.poll(10, TimeUnit.SECONDS))
             waitFor { it.contains("CANCELLED") && it.contains("cancel0") }
+            assertEquals("single pending native work cancelled", 1, cancellations.get())
             send("p0"); assertEquals("p0", dispatches.poll(10, TimeUnit.SECONDS))
             val fresh = completes["p0"]!!
             old("{\"marker\":\"old-late\"}")
