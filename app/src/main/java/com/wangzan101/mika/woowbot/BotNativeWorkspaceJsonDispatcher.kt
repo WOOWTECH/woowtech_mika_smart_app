@@ -34,6 +34,7 @@ internal class BotNativeWorkspaceVerifiedSession(
     private val terminalIngress = WeakHashMap<BotNativeWorkspaceGate, WeakReference<BotNativeWorkspaceIngressCandidate>>()
     private val pendingSseAttachments = LinkedHashSet<CompletableFuture<Void>>()
     private var sseAttachmentFailure: Throwable? = null
+    private var transferOwner: BotNativeWorkspaceTransferJointOwner? = null
     private var retirement: CompletableFuture<Void>? = null
     private var ended = false
     private var cancellationFailed = false
@@ -51,6 +52,10 @@ internal class BotNativeWorkspaceVerifiedSession(
         if (ended || gate.sharesBoundary(lock)) false else { contexts[gate] = BoundContext(WeakReference(view), context); true }
     }
     internal fun isActive(): Boolean = synchronized(lock) { !ended }
+    /** One bounded transfer owner per verified session; no resource work under this lock. */
+    internal fun registerTransferOwner(owner: BotNativeWorkspaceTransferJointOwner): Boolean = synchronized(lock) {
+        if (ended || transferOwner != null) false else { transferOwner = owner; true }
+    }
     internal fun gateCandidate(): BotNativeWorkspaceGate = BotNativeWorkspaceGate(lock)
     internal fun ownsBoundary(gate: BotNativeWorkspaceGate, lifecycle: BotNativeWorkspaceLifecycleCandidate,
         identity: BotNativeWorkspaceLifecycleCandidate.Identity): Boolean =
@@ -82,6 +87,16 @@ internal class BotNativeWorkspaceVerifiedSession(
             (resource != null && !gate.attachAsyncResource(view, binding, context, lifecycle::allowsStartUnderBoundary, resource))) false
         else { contexts[gate] = BoundContext(WeakReference(view), context, WeakReference(ingress)); true }
     }
+    /** Attach only to an already-registered exact document and the session's sole transfer owner. */
+    internal fun attachTransferResource(owner: BotNativeWorkspaceTransferJointOwner, gate: BotNativeWorkspaceGate,
+        view: WebView, context: String, generation: Long, lifecycle: BotNativeWorkspaceLifecycleCandidate,
+        ingress: BotNativeWorkspaceIngressCandidate, resource: () -> CompletionStage<Void>): Boolean = synchronized(lock) {
+        val bound = contexts[gate]
+        if (ended || transferOwner !== owner || bound == null || bound.view.get() !== view || bound.context != context ||
+            bound.ingress?.get() !== ingress || !gate.sharesBoundary(lock) || !ingress.usesLifecycle(lifecycle) ||
+            !ingress.sharesBoundary(lock, view, binding.origin, generation)) false
+        else gate.attachAsyncTransferResource(view, binding, context, lifecycle::allowsStartUnderBoundary, resource)
+    }
     /** Candidate only: document provenance and owner retirement still require independent proof. */
     internal fun lifecycleCandidate(identity: BotNativeWorkspaceLifecycleCandidate.Identity,
         clock: BotNativeWorkspaceLifecycleCandidate.Clock): BotNativeWorkspaceLifecycleCandidate {
@@ -100,10 +115,12 @@ internal class BotNativeWorkspaceVerifiedSession(
     private fun invalidateContexts(initiatingGate: BotNativeWorkspaceGate?): CompletionStage<Void> {
         val result: CompletableFuture<Void>
         val attachments: List<CompletableFuture<Void>>
+        val transfer: BotNativeWorkspaceTransferJointOwner?
         val bound = synchronized(lock) {
             retirement?.let { return it }
             ended = true
             result = CompletableFuture<Void>().also { retirement = it }
+            transfer = transferOwner
             attachments = pendingSseAttachments.toList() + listOfNotNull(sseAttachmentFailure?.let { error ->
                 CompletableFuture<Void>().also { it.completeExceptionally(error) }
             })
@@ -121,7 +138,10 @@ internal class BotNativeWorkspaceVerifiedSession(
                 if (gate !== initiatingGate) value.ingress?.get()?.sessionEnded()
             }.toCompletableFuture()
         }
-        CompletableFuture.allOf(*(futures + attachments).toTypedArray()).whenComplete { _, failure ->
+        val transferCleanup = try { transfer?.retire()?.toCompletableFuture() }
+            catch (failure: Throwable) { CompletableFuture<Void>().also { it.completeExceptionally(failure) } }
+        transferCleanup?.whenComplete { _, failure -> if (failure != null) onCancellationFailure(failure) }
+        CompletableFuture.allOf(*(futures + attachments + listOfNotNull(transferCleanup)).toTypedArray()).whenComplete { _, failure ->
             if (failure == null) result.complete(null) else result.completeExceptionally(failure)
         }
         return result

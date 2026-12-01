@@ -64,17 +64,16 @@ class JointTransferIngressHarnessTest {
         val documents = CopyOnWriteArrayList<Doc>()
         val pendingUnauthorized = AtomicReference<CompletableFuture<Boolean>?>(null)
 
-        // This bridge is test-only. Invalidation joins gate cancellation and the owner barrier.
+        // Test-only acknowledgement bridge; session and gates now own transfer retirement.
         val retirement = object : BotNativeWorkspaceSessionRetirement {
             override fun markEnded() {
                 session.markEnded()
                 pendingUnauthorized.getAndSet(null)?.let { ack -> dispatch.execute { ack.complete(true) } }
             }
             override fun invalidateBoundContexts() { invalidateBoundContextsAsync() }
-            override fun invalidateBoundContextsAsync(): CompletionStage<Void> =
-                CompletableFuture.allOf(session.invalidateBoundContextsAsync().toCompletableFuture(), owner.retire().toCompletableFuture())
+            override fun invalidateBoundContextsAsync(): CompletionStage<Void> = session.invalidateBoundContextsAsync()
             override fun invalidateBoundContextsAsync(initiatingGate: BotNativeWorkspaceGate): CompletionStage<Void> =
-                CompletableFuture.allOf(session.invalidateBoundContextsAsync(initiatingGate).toCompletableFuture(), owner.retire().toCompletableFuture())
+                session.invalidateBoundContextsAsync(initiatingGate)
             override fun afterSessionTerminal(initiatingGate: BotNativeWorkspaceGate) = session.afterSessionTerminal(initiatingGate)
             override fun onCancellationFailure(failure: Throwable) { failures.add(failure); session.onCancellationFailure(failure) }
             override fun onTerminalScheduleFailure() = session.onTerminalScheduleFailure()
@@ -87,7 +86,7 @@ class JointTransferIngressHarnessTest {
             val source = BotNativeWorkspaceIngressCandidate.Source(view, binding.origin, true, 1)
             val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, 1)
             val lifecycle = session.lifecycleCandidate(identity) { time.nowNanos() }
-            val owned = owner.openDocument(context, dir).toCompletableFuture().get(5, TimeUnit.SECONDS)
+            val owned: BotNativeWorkspaceTransferJointOwner.Document
             val ui = ConcurrentLinkedQueue<() -> Unit>()
             val replies = ConcurrentLinkedQueue<JsonObject>()
             @Volatile var current = true
@@ -108,8 +107,7 @@ class JointTransferIngressHarnessTest {
                 }
                 override fun retireAndCancelIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source): CompletionStage<Boolean> {
                     if (!current || source.view !== view || source.generation != 1L) return CompletableFuture.completedFuture(false)
-                    return CompletableFuture.allOf(gate.invalidateIfCurrent(view, binding, context).toCompletableFuture(),
-                        owned.retire().toCompletableFuture()).thenApply { true }
+                    return gate.invalidateIfCurrent(view, binding, context).thenApply { true }
                 }
                 override fun postToDocumentThread(action: () -> Unit) { ui.add(action) }
                 override fun freezeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) { }
@@ -125,6 +123,7 @@ class JointTransferIngressHarnessTest {
             init {
                 check(session.ownsBoundary(gate, lifecycle, identity))
                 check(session.attachIngress(gate, view, context, 1, lifecycle, ingress))
+                owned = owner.openBoundDocument(view, gate, context, 1, lifecycle, ingress, dir).toCompletableFuture().get(5, TimeUnit.SECONDS)
                 callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { if (current) 1 else 2 },
                     { binding.takeIf { current && session.isActive() } }, dispatch, retirement,
                     { binding.takeIf { current } }, lifecycle::allowsStartUnderBoundary, beforeGateStart) { envelope -> prepare(envelope) }
@@ -182,7 +181,7 @@ class JointTransferIngressHarnessTest {
             }
             fun reply(id: String) = replies.firstOrNull { it["id"]!!.jsonPrimitive.content == id }
             fun retire(): CompletionStage<Void> = CompletableFuture.allOf(ingress.invalidate().toCompletableFuture(),
-                gate.invalidateIfCurrent(view, binding, context).toCompletableFuture(), owned.retire().toCompletableFuture())
+                gate.invalidateIfCurrent(view, binding, context).toCompletableFuture())
         }
         fun doc(name: String) = Doc(name)
         fun pump() { decode.drain(); documents.forEach { d -> while (true) (d.ui.poll() ?: break).invoke() }; Handler.drain() }
@@ -308,12 +307,76 @@ class JointTransferIngressHarnessTest {
                 val reply = awaitReply(h, caller, "denied")
                 assertEquals(if (status == 401) "SESSION_ENDED" else "DOWNLOAD_REFUSED", code(reply))
                 assertEquals(status, reply["error"]!!.jsonObject["httpStatus"]!!.jsonPrimitive.int)
+                h.pump(); assertEquals(1, caller.replies.count { it["id"]!!.jsonPrimitive.content == "denied" })
                 if (status == 401) {
                     assertFalse(h.session.isActive()); assertEquals(0, peer.dir.listFiles()!!.size)
                     assertFalse(peer.gate.isTrusted(peer.view, binding.origin, true, binding, peer.context))
                 } else { assertTrue(h.session.isActive()); assertEquals(1, peer.dir.listFiles()!!.size) }
             } finally { h.close() }
         }
+    }
+
+    @Test fun actualJson401RetiresBoundIdleTransferAndRepliesOnce() {
+        val client = OkHttpClient.Builder().addInterceptor { chain -> response(chain, 401) }.build()
+        val h = Harness(client)
+        try {
+            val caller = h.doc("json-caller"); val peer = h.doc("json-peer")
+            openUpload(h, peer, "idle")
+            val callback = BotNativeWorkspaceJsonDispatcher(h.session, client).callbackForIngress(
+                caller.view, caller.gate, caller.context, 1, caller.lifecycle, caller.ingress,
+                { 1 }, { binding }, h.dispatch)
+            val replies = ConcurrentLinkedQueue<JsonObject>()
+            val reply = object : JavaScriptReplyProxy() {
+                override fun postMessage(message: String) { replies.add(Json.parseToJsonElement(message).jsonObject) }
+            }
+            val request = buildJsonObject {
+                put("v", 1); put("id", "json-401"); put("context", caller.context); put("op", "request")
+                put("args", buildJsonObject { put("method", "GET"); put("path", "/api/bots"); put("headers", buildJsonObject {}) })
+            }
+            callback.onDecodedMessage(caller.view, request, Uri(binding.origin), true, reply)
+            h.until("JSON 401 missing") { replies.isNotEmpty() }
+            assertEquals(1, replies.size); assertEquals("SESSION_ENDED", code(replies.single()))
+            assertEquals(401, replies.single()["error"]!!.jsonObject["httpStatus"]!!.jsonPrimitive.int)
+            assertFalse(h.session.isActive()); assertEquals(0, peer.dir.listFiles()!!.size)
+            assertFalse(peer.gate.isTrusted(peer.view, binding.origin, true, binding, peer.context))
+            h.pump(); assertEquals(1, replies.size)
+        } finally { h.close() }
+    }
+
+    @Test fun actualSseCandidateAndBoundTransferShareGateRetirement() {
+        val h = Harness()
+        try {
+            val current = h.doc("sse-transfer"); val peer = h.doc("peer")
+            openUpload(h, current, "current"); openUpload(h, peer, "peer")
+            BotNativeWorkspaceJsonDispatcher(h.session).callbackForIngress(
+                current.view, current.gate, current.context, 1, current.lifecycle, current.ingress,
+                { 1 }, { binding }, h.dispatch, enableSseCandidate = true)
+            current.retire().toCompletableFuture().get(5, TimeUnit.SECONDS)
+            assertEquals(0, current.dir.listFiles()!!.size)
+            assertEquals(1, peer.dir.listFiles()!!.size)
+            assertTrue(h.session.isActive())
+            assertTrue(peer.gate.isTrusted(peer.view, binding.origin, true, binding, peer.context))
+        } finally { h.close() }
+    }
+
+    @Test fun navigationWaitsForBlockedTransferWithoutBlockingCallerOrRetiringPeer() {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1)
+        val h = Harness(afterChunk = { if (it == "upload.write") { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) } })
+        try {
+            val current = h.doc("navigation"); val peer = h.doc("navigation-peer")
+            val handle = openUpload(h, current, "nav-open"); openUpload(h, peer, "peer-open")
+            current.post("nav-write", "upload.write", write(handle)); h.until("write did not start") { entered.count == 0L }
+            val returned = CountDownLatch(1); val pending = AtomicReference<CompletionStage<Void>>()
+            val caller = Thread { pending.set(current.retire()); returned.countDown() }; caller.start()
+            try {
+                assertTrue("navigation must return promptly", returned.await(1, TimeUnit.SECONDS))
+                assertFalse(pending.get().toCompletableFuture().isDone)
+                assertTrue(h.session.isActive()); assertEquals(1, peer.dir.listFiles()!!.size)
+                release.countDown(); pending.get().toCompletableFuture().get(5, TimeUnit.SECONDS); h.pump()
+                assertEquals(0, current.dir.listFiles()!!.size); assertNull(current.reply("nav-write"))
+                assertEquals(1, peer.dir.listFiles()!!.size); assertTrue(h.session.isActive())
+            } finally { release.countDown(); caller.join(5000) }
+        } finally { release.countDown(); h.close() }
     }
 
     @Test fun callback401WaitsForBlockedSiblingAndItsCleanup() {
