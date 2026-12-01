@@ -99,7 +99,7 @@ class BotNativeActivity : ComponentActivity() {
     @Composable private fun Screen() {
         val scope = rememberCoroutineScope()
         val store = remember { BotNativeStore(this) }
-        var initial by remember { mutableStateOf(runCatching { store.all() }) }
+        var initial by remember { mutableStateOf(runCatching { store.allForPairingEntry() }) }
         var selected by remember { mutableStateOf(initial.getOrDefault(emptyList()).firstOrNull { it.id == intent.getStringExtra(EXTRA_CONNECTION_ID) }) }
         var invite by remember { mutableStateOf<BotPairingInvite?>(null) }
         var connected by remember { mutableStateOf<BotNativeConnection?>(null) }

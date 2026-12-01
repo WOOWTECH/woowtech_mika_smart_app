@@ -282,6 +282,11 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
 
     // Pending credentials remain available to existing push/revocation code.
     fun all(): List<BotNativeConnection> = transaction { read().filterNot { it.retired } }
+    // Entering the support UI must not trigger AtomicFile's legacy .bak rename.
+    fun allForPairingEntry(): List<BotNativeConnection> = transaction {
+        if (File(file.baseFile.path + ".bak").exists()) throw BotNativeStoreRecoveryRequired()
+        read().filterNot { it.retired }
+    }
     fun visible(): List<BotNativeConnection> = transaction { read().filter { !it.retired && it.verified } }
     fun pending(): List<BotNativeConnection> = transaction { read().filter { !it.retired && !it.verified } }
     fun retired(): List<BotNativeConnection> = transaction { read().filter { it.retired } }

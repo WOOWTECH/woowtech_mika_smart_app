@@ -124,6 +124,21 @@ class StoreRiskRegressionTest {
         assertEquals(names, dir.listFiles()!!.map { it.name }.toSet())
     }
 
+    @Test fun pairingEntryAndRefreshDoNotRestoreLoneBackup() {
+        val dir = Files.createTempDirectory("support-lone-backup-").toFile()
+        val store = BotNativeStore(Context(dir))
+        store.add(origin, BotPairingSession("synthetic", "{}"))
+        val base = dir.resolve(name)
+        val backup = dir.resolve("$name.bak")
+        val before = base.readBytes()
+        Files.move(base.toPath(), backup.toPath())
+        assertTrue(runCatching { store.allForPairingEntry() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+        assertTrue(store.refreshLocalAfterUnknown().exceptionOrNull() is BotNativeStoreRecoveryRequired)
+        assertEquals("NRS-08", store.recoverySupportCode())
+        assertFalse(base.exists())
+        assertArrayEquals(before, backup.readBytes())
+    }
+
     @Test fun localRefreshKeepsConflictingCopiesBlockedAndUnchanged() {
         for (suffix in listOf(".staging", ".new", ".bak", ".recovery-synthetic")) {
             val dir = Files.createTempDirectory("risk-refresh-conflict-").toFile()
