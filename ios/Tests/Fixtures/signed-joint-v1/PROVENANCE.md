@@ -37,6 +37,13 @@ test evidence. Existing Package.swift and Xcode configuration were not changed;
 the new files use the existing AssistantPersistence source/test directories and
 the existing source-relative fixture lookup convention.
 
+The integrating lane subsequently compiled and executed all 16 new XCTest
+methods at `9e5559abc5ae951c765a2b6afcdf3b47a956bb29` on macOS/Xcode 27/Swift 6.4:
+16 passed, zero failed, exit 0. The exact 43 public vectors all entered the Swift
+verifier with the expected 3 accepted/40 rejected outcomes. Evidence is
+`coordination/evidence/ios-workspace-core-20261201-212846/result.json`.
+This is offline Swift evidence, not iOS WebKit, network or product admission.
+
 ## Native dependency and contract boundaries
 
 - The caller must supply one approved Ed25519 SPKI pin map, independently selected
