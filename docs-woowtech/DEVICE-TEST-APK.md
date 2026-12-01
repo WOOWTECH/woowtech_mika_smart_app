@@ -28,8 +28,12 @@ against the runner's debug certificate. The distinct package ID is intended to
 allow installation alongside the release app; device installation and behavior
 still need testing. The final `woowtech-TEST-debug` artifact is uploaded only
 after the same APK passes synthetic native pairing-cancellation and encrypted
-store instrumentation on API 35 and API 36 GitHub emulators. An intermediate
-candidate artifact is not evidence that those checks passed.
+store instrumentation and a separate recovery UI and Keystore case on API 35
+and API 36 GitHub emulators. Recovery runs on its own fresh emulator because it
+sets a synthetic device PIN and exercises the application's stored state. An
+intermediate candidate artifact is not evidence that those checks passed.
+These cases do not cover every storage interruption or establish real-device
+or production-service compatibility.
 If verification fails, CI uploads only sanitized aapt and public certificate
 diagnostics; it does not upload the unverified APK.
 

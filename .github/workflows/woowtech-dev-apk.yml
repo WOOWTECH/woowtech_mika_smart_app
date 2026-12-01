@@ -130,14 +130,26 @@ jobs:
           retention-days: 7
 
   emulator:
-    name: Verify test APK on API ${{ matrix.api }}
+    name: Verify test APK ${{ matrix.suite }} on API ${{ matrix.api }}
     needs: test-apk
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        api: [35, 36]
+        include:
+          - api: 35
+            suite: pairing-store
+            tests: com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest
+          - api: 36
+            suite: pairing-store
+            tests: com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest
+          - api: 35
+            suite: recovery
+            tests: com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest
+          - api: 36
+            suite: recovery
+            tests: com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -161,15 +173,32 @@ jobs:
             sleep 1
           done
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Test native pairing cancellation and encrypted store
+      - name: Test synthetic pairing, encrypted store or recovery
+        env:
+          DEVICE_TESTS: ${{ matrix.tests }}
         run: >-
           python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --apks device-apks --out "$RUNNER_TEMP/dev-apk-evidence"
-          --tests 'com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest'
+          --tests "$DEVICE_TESTS"
+      - name: Report sanitized recovery failure locations
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'dev-apk-evidence/instrument.txt'
+          if path.exists():
+              for line in path.read_text(errors='replace').splitlines():
+                  error = re.search(r'\b(?:java\.lang\.|androidx\.compose\.ui\.test\.)[A-Za-z]+(?:Exception|Error)\b', line)
+                  location = re.search(r'BotNative(?:Recovery|Store)DeviceTest\.kt:\d+', line)
+                  diagnostic = re.search(r'synthetic-recovery-diagnostic stageExists=(?:true|false) credentialInputVisible=(?:true|false) authFailed=(?:true|false) unavailable=(?:true|false) reviewVisible=(?:true|false)', line)
+                  if error: print('failure type:', error.group())
+                  if location: print('test location:', location.group())
+                  if diagnostic: print(diagnostic.group())
+          PY
       - name: Upload sanitized test summary
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: woowtech-TEST-emulator-api${{ matrix.api }}-${{ needs.test-apk.outputs.source }}
+          name: woowtech-TEST-emulator-${{ matrix.suite }}-api${{ matrix.api }}-${{ needs.test-apk.outputs.source }}
           path: ${{ runner.temp }}/dev-apk-evidence/summary.json
           if-no-files-found: warn
           retention-days: 7
