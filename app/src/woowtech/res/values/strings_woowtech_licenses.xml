@@ -37,4 +37,5 @@
     <string name="woow_lic_geist">Version 1.9.2 (Regular, Medium and SemiBold), the Latin letters and digits of the interface, as on woowtechbot\'s website. Copyright 2026 The Geist Project Authors. https://github.com/vercel/geist-font</string>
     <!-- A bundled runtime package: version, then its homepage (may be empty). -->
     <string name="woow_lic_runtime_package">Version %1$s. %2$s</string>
+    <string name="woow_lic_tink">Google Tink 1.24.0, used for Ed25519 signature verification. https://github.com/tink-crypto/tink-java</string>
 </resources>
