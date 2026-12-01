@@ -6,9 +6,14 @@ on:
 permissions:
   contents: read
 jobs:
-  api35:
+  backup-fixture:
+    name: backup fixture diagnostic (API ${{ matrix.api }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -39,12 +44,12 @@ jobs:
             sleep 1
           done
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Run unchanged precondition on fresh synthetic API 35 emulator
+      - name: Run unchanged precondition on fresh synthetic API ${{ matrix.api }} emulator
         run: |
           mkdir -p "$RUNNER_TEMP/backup-diagnostic-apks"
           cp app/build/outputs/apk/woowtech/debug/*-debug.apk "$RUNNER_TEMP/backup-diagnostic-apks/"
           cp app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk "$RUNNER_TEMP/backup-diagnostic-apks/"
-          python3 woowtech/tools/woowtechbot-device-test.py --api 35 --tests com.wangzan101.mika.woowbot.BotNativeBackupSupportDeviceTest --apks "$RUNNER_TEMP/backup-diagnostic-apks" --out "$RUNNER_TEMP/backup-diagnostic-evidence"
+          python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --tests com.wangzan101.mika.woowbot.BotNativeBackupSupportDeviceTest --apks "$RUNNER_TEMP/backup-diagnostic-apks" --out "$RUNNER_TEMP/backup-diagnostic-evidence"
       - name: Report only fixed preexisting categories and failure locations
         if: failure()
         run: |
