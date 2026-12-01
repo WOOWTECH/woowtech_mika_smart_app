@@ -90,7 +90,7 @@ final class PlayVisualAlignmentUITests: XCTestCase {
     #if DEBUG && targetEnvironment(simulator)
     func testLegacySavedServicesRemainHiddenAfterCancelledRemovalAndRelaunch() {
         let namespace = UUID().uuidString
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-WoowSkipOnboarding",
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-WoowSkipOnboarding",
                                "-UITestMode", "-UITestNamespace", namespace, "-UITestResetStorage",
                                "-UITestLegacyServicesFixture", "-UITestLegacyServicesSeed"]
         app.launchEnvironment = [:]
