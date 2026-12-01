@@ -80,8 +80,11 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
                     }
                 }
                 // HTTP explicitly forbids bodies for these statuses; 304 is accepted only for conditional GET.
-                if (response.code == 204 || response.code == 205 || conditionalNotModified)
+                if (response.code == 204 || response.code == 205 || conditionalNotModified) {
+                    val source = response.body?.source()
+                    if (source != null && source.request(1)) throw Failure("INVALID_RESPONSE")
                     return Response(response.code, exposed, byteArrayOf())
+                }
                 if (response.body == null || !JSON_TYPE.matches(exposed["content-type"].orEmpty()))
                     throw Failure("UNSUPPORTED_MEDIA_TYPE")
                 val source = response.body!!.source()

@@ -51,7 +51,7 @@ class BotNativeWorkspaceDownloadsTest {
             val client = OkHttpClient.Builder().addInterceptor { chain -> response(chain, code, ByteArray(9)).header("Location", "/other").build() }.build()
             BotNativeWorkspaceDownloads("https://bot.example", "synthetic-token", dir, client, fileLimit = 8).use { d ->
                 val error = failure { d.open(policy, "t", "m", "file", false) }
-                assertEquals("NETWORK_FAILURE", error.code); assertEquals(403, error.httpStatus)
+                assertEquals("DOWNLOAD_REFUSED", error.code); assertEquals(403, error.httpStatus)
                 code = 302; assertEquals("REDIRECT_REFUSED", failure { d.open(policy, "t", "m", "file", false) }.code)
                 code = 200; assertEquals("TOO_LARGE", failure { d.open(policy, "t", "m", "file", false) }.code)
                 assertEquals("UNSUPPORTED_OPERATION", failure { d.open(policy, "t", "m", "file", true) }.code)
@@ -110,5 +110,32 @@ class BotNativeWorkspaceDownloadsTest {
                 assertEquals(0, dir.listFiles()!!.size)
             }
         } finally { dir.deleteRecursively() }
+    }
+    @Test fun individualPendingCancelDoesNotStopOtherDownload() {
+        val dir = Files.createTempDirectory("download-test").toFile(); val started = CountDownLatch(1); val release = CountDownLatch(1)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                if (chain.request().url.encodedPath.contains("/first/")) {
+                    started.countDown(); check(release.await(5, TimeUnit.SECONDS))
+                    if (chain.call().isCanceled()) throw IOException("cancelled")
+                    error("not cancelled")
+                }
+                response(chain, 200, "other".toByteArray()).build()
+            }.build()
+            BotNativeWorkspaceDownloads("https://bot.example", "synthetic-token", dir, client).use { d ->
+                val pending = d.prepare(policy, "t", "first", "file", false)
+                val future = executor.submit<BotNativeWorkspaceDownloads.Failure> { failure { pending.execute() } }
+                assertTrue(started.await(5, TimeUnit.SECONDS))
+                val other = d.open(policy, "t", "second", "file", false)
+                assertTrue(pending.cancel()); release.countDown()
+                assertEquals("CANCELLED", future.get(5, TimeUnit.SECONDS).code)
+                assertEquals("other", d.read(other.transfer, 20).bytes.toString(Charsets.UTF_8))
+                assertTrue(d.cancel(other.transfer))
+                val notStarted = d.prepare(policy, "t", "third", "file", false)
+                assertTrue(notStarted.cancel()); assertEquals("CANCELLED", failure { notStarted.execute() }.code)
+                assertEquals(0, dir.listFiles()!!.size)
+            }
+        } finally { release.countDown(); executor.shutdownNow(); dir.deleteRecursively() }
     }
 }
