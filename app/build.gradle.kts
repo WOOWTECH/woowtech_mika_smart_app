@@ -18,6 +18,7 @@ android {
 
     defaultConfig {
         applicationId = "com.wangzan101.mika"
+        manifestPlaceholders["launcherLabel"] = "@string/app_name"
         minSdk = 30
         targetSdk = 35
         versionCode = 38
@@ -58,10 +59,12 @@ android {
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("eval/tasks"))
 
     buildTypes {
-        // 真机验收时并排安装,保留发行版和用户数据;默认构建标识不变。
+        // The build-type suffix is applied after the flavor applicationId. CI checks the APK itself.
+        // Separate test installation; CI debug certificates may differ between runs.
         if (providers.gradleProperty("devInstall").isPresent) getByName("debug") {
             applicationIdSuffix = ".dev"
-            resValue("string", "app_name", "Mika Dev")
+            manifestPlaceholders["launcherLabel"] = "WOOWTECH TEST"
+            signingConfig = signingConfigs.getByName("debug")
         }
         // 看流畅度用的包:和发布版一样不可调试(调试包不做预先编译,界面慢好几倍,手感不作数),
         // 用本机调试签名,能直接覆盖调试包、保留数据;可被性能工具采样。./gradlew :app:assemblePerf
@@ -125,6 +128,9 @@ tasks.withType<Test>().configureEach {
 }
 
 // WOOWTECH fork: 品牌层(flavor、品牌字串、签名),见 app/brand.gradle.kts 与 docs-woowtech/FORK.md
+require(!providers.gradleProperty("devInstall").isPresent || System.getenv("WOOWTECH_SIGNING_PROPERTIES") == null) {
+    "devInstall cannot be used with WOOWTECH_SIGNING_PROPERTIES"
+}
 apply(from = "brand.gradle.kts")
 val apporoBrandRes = extra["apporoBrandRes"] as java.io.File
 val woowtechRevision = extra["woowtechRevision"] as Int

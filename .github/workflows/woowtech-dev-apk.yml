@@ -1,0 +1,75 @@
+name: WOOWTECH test APK (private)
+
+on:
+  pull_request:
+  push:
+    branches: ["codex/android-dev-apk-ci-1201"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-apk:
+    name: Build and verify device test APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Require a private repository and trusted source branch
+        env:
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          [[ "$REPOSITORY_PRIVATE" == 'true' ]] || { echo 'Private repository required'; exit 1; }
+          [[ "$EVENT_NAME" != 'pull_request' || "$PR_HEAD_REPOSITORY" == "$GITHUB_REPOSITORY" ]] || { echo 'Fork PRs are not supported'; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify source commit
+        id: source
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
+          echo "head=$EXPECTED_HEAD" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - name: Bootstrap verified Gradle distribution
+        timeout-minutes: 7
+        run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare verified compiler repository
+        timeout-minutes: 6
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Build dev-install debug APK
+        run: |
+          set -euo pipefail
+          unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
+          ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug -PdevInstall -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+      - name: Verify APK identity, debug signature and source
+        env:
+          EXPECTED_HEAD: ${{ steps.source.outputs.head }}
+          LC_ALL: C
+        run: |
+          .github/scripts/verify-woowtech-dev-apk.sh app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk "$RUNNER_TEMP/test-apk" "$EXPECTED_HEAD"
+      - name: Upload private test artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: woowtech-TEST-debug-${{ steps.source.outputs.head }}
+          path: ${{ runner.temp }}/test-apk/
+          if-no-files-found: error
+          retention-days: 7
