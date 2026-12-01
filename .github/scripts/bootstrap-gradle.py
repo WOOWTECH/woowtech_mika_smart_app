@@ -17,6 +17,7 @@ import tempfile
 VERSION = '8.11.1'
 URL = 'https://services.gradle.org/distributions/gradle-8.11.1-bin.zip'
 ASSET = 'https://api.github.com/repos/gradle/gradle-distributions/releases/assets/207876967'
+OFFICIAL_DISTRIBUTION = 'https://downloads.gradle.org/distributions/gradle-8.11.1-bin.zip'
 SIZE = 136920070
 SHA256 = 'f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6'
 
@@ -66,24 +67,33 @@ def installed_cache(zip_path):
 
 
 def download(target):
-    # curl -q disables ~/.curlrc; no auth required for this public asset.
-    # Two attempts maximum, each capped at180s; subprocess adds a hard ceiling.
-    # Capture all output: even curl errors can contain signed redirect URLs.
-    command = ['curl', '-q', '--fail', '--silent', '--location',
-               '--proto', '=https', '--proto-redir', '=https', '--max-redirs', '5',
-               '--connect-timeout', '30', '--max-time', '180',
-               '--retry', '1', '--retry-delay', '2', '--retry-max-time', '365',
-               '--header', 'Accept: application/octet-stream',
-               '--header', 'X-GitHub-Api-Version: 2022-11-28',
-               '--write-out', '%{http_code}', '--output', str(target), ASSET]
-    try:
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=375)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError('Official Gradle API download exceeded375s limit') from None
-    if result.returncode:
+    # Two pinned official origins. Both are subject to the same size/SHA check
+    # in bootstrap before promotion; no downloaded bytes are ever executed here.
+    # Capture output, because errors may contain signed redirect URLs.
+    def fetch(url, api):
+        command = ['curl', '-q', '--fail', '--silent', '--location',
+                   '--proto', '=https', '--proto-redir', '=https', '--max-redirs', '5',
+                   '--connect-timeout', '30', '--max-time', '180',
+                   '--retry', '1', '--retry-delay', '2', '--retry-max-time', '365']
+        if api:
+            command += ['--header', 'Accept: application/octet-stream',
+                        '--header', 'X-GitHub-Api-Version: 2022-11-28']
+        command += ['--write-out', '%{http_code}', '--output', str(target), url]
+        try:
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=375)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError('Official Gradle download exceeded375s limit') from None
         status = result.stdout.decode('ascii', errors='ignore').strip()
         status = status if len(status) == 3 and status.isdigit() else 'unknown'
-        raise RuntimeError(f'Official Gradle API download failed (curl exit {result.returncode}, HTTP {status}); no further retry')
+        return result.returncode, status
+
+    exit_code, status = fetch(ASSET, True)
+    if exit_code and status in ('403', '429'):
+        # Never append a second response to a partial first download.
+        target.unlink(missing_ok=True)
+        exit_code, status = fetch(OFFICIAL_DISTRIBUTION, False)
+    if exit_code:
+        raise RuntimeError(f'Official Gradle download failed (curl exit {exit_code}, HTTP {status}); no further retry')
 
 
 def bootstrap(repo, gradle_home):
@@ -108,7 +118,7 @@ def bootstrap(repo, gradle_home):
         if not verified_zip(candidate):
             raise RuntimeError('Official Gradle asset size/SHA-256 mismatch; cache not populated')
         os.replace(candidate, target)  # Same filesystem, atomic promotion.
-    print(f'Gradle bootstrap: official asset207876967 verified bytes={SIZE} sha256={SHA256}')
+    print(f'Gradle bootstrap: official distribution verified bytes={SIZE} sha256={SHA256}')
 
 
 def main():
