@@ -26,7 +26,25 @@ class BotNativeBackupSupportDeviceTest {
         check(Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish"))
         val target = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = target.noBackupFilesDir
-        check(dir.listFiles()!!.none { it.name.startsWith("woowbot-native-") && it.name != "woowbot-native-connections.lock" })
+        val entries = dir.listFiles() ?: error("synthetic-preexisting listing-unavailable")
+        val unexpected = entries.filter { it.name.startsWith("woowbot-native-") && it.name != "woowbot-native-connections.lock" }
+        // Fixed presence categories only: never emit names, suffixes, paths, or contents.
+        var flags = 0
+        for (entry in unexpected) {
+            val name = entry.name
+            flags = flags or when {
+                name == "woowbot-native-connections.enc" -> 1
+                name == "woowbot-native-connections.enc.staging" -> 2
+                name == "woowbot-native-connections.enc.new" -> 4
+                name == "woowbot-native-connections.enc.bak" -> 8
+                name.startsWith("woowbot-native-connections.enc.recovery-") -> 16
+                name.startsWith("woowbot-native-reservation-") -> 32
+                name.startsWith("woowbot-native-archive-") -> 64
+                name == "woowbot-native-publication.lock" -> 128
+                else -> 256
+            }
+        }
+        check(unexpected.isEmpty()) { "synthetic-preexisting categories=%03X".format(java.util.Locale.ROOT, flags) }
         val base = File(dir, "woowbot-native-connections.enc")
         val backup = File(dir, base.name + ".bak")
         val synthetic = byteArrayOf(1, 2, 3)
