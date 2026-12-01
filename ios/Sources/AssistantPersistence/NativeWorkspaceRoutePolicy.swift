@@ -36,7 +36,7 @@ public struct NativeWorkspaceApprovedRoute: Equatable, Sendable {
 }
 
 public enum NativeWorkspaceRoutePolicy {
-    public static let identifier = "woow.native-workspace.core.v1.1"
+    public static let identifier = "woow.native-workspace.core.v1.2"
     public static let candidateImage = "sha256:8975646c412e6bd6db94c7d204d507a06cd44591ec97f7a760bd04531928dc77"
     public static let candidateBundleSHA256 = "27597e567f8a7008205f17fc8d74f6e846e1661f892d2c9062a036d5758bd65a"
     public static let requestBytes = 1_048_576
@@ -70,9 +70,10 @@ public enum NativeWorkspaceRoutePolicy {
     /// All approvals are operation AND method specific. Unknown routes, query keys,
     /// duplicate keys, and methods (including implicit HEAD/OPTIONS) are denied.
     public static func approve(operation: String, method: String, target: String,
-                               policy: String = identifier) throws -> NativeWorkspaceApprovedRoute {
+                               contentType: String? = nil, policy: String?) throws -> NativeWorkspaceApprovedRoute {
         guard policy == identifier else { throw NativeWorkspacePolicyError.unsupportedRoutePolicy }
-        guard target.utf8.count <= 4096, !target.contains("#"), !target.contains("\\"),
+        guard target.utf8.count <= 4096, target.utf8.allSatisfy({ $0 < 128 }),
+              target.filter({ $0 == "?" }).count <= 1, !target.contains("#"), !target.contains("\\"),
               !hasControl(target), target.hasPrefix("/"), !target.hasPrefix("//")
         else { throw NativeWorkspacePolicyError.invalidRequest }
         let pieces = target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
@@ -109,6 +110,14 @@ public enum NativeWorkspaceRoutePolicy {
         }
         guard required.isSubset(of: Set(query.keys)), query.allSatisfy({ rules[$0.key]?.accepts($0.value) == true })
         else { throw NativeWorkspacePolicyError.forbiddenRoute }
+        if method == "GET" {
+            guard contentType == nil else { throw NativeWorkspacePolicyError.unsupportedMediaType }
+        } else if operation == "upload.open" {
+            guard let contentType else { throw NativeWorkspacePolicyError.unsupportedMediaType }
+            try validateUploadMIME(contentType)
+        } else {
+            guard contentType.map(isJSONMime) == true else { throw NativeWorkspacePolicyError.unsupportedMediaType }
+        }
         return NativeWorkspaceApprovedRoute(operation: operation, method: method, path: path, query: query)
     }
 
@@ -119,7 +128,11 @@ public enum NativeWorkspaceRoutePolicy {
         guard Set(normalized.keys).isSubset(of: ["accept", "content-type", "if-match", "if-none-match"])
         else { throw NativeWorkspacePolicyError.invalidRequest }
         if let accept = normalized["accept"], !isJSONMime(accept) { throw NativeWorkspacePolicyError.unsupportedMediaType }
-        if let contentType = normalized["content-type"], !isJSONMime(contentType) { throw NativeWorkspacePolicyError.unsupportedMediaType }
+        if route.method == "GET" {
+            guard normalized["content-type"] == nil else { throw NativeWorkspacePolicyError.unsupportedMediaType }
+        } else {
+            guard normalized["content-type"].map(isJSONMime) == true else { throw NativeWorkspacePolicyError.unsupportedMediaType }
+        }
         if let body {
             guard route.method != "GET", route.method != "HEAD" else { throw NativeWorkspacePolicyError.invalidRequest }
             guard body.count <= requestBytes else { throw NativeWorkspacePolicyError.tooLarge }
@@ -150,8 +163,8 @@ public enum NativeWorkspaceRoutePolicy {
     }
 
     public static func validateUploadMIME(_ mime: String) throws {
-        // Parameters are not silently accepted for binary upload MIME.
-        guard uploadMIMEs.contains(mime) else { throw NativeWorkspacePolicyError.unsupportedMediaType }
+        // The same strict case/UTF-8 charset grammar applies to uploads and JSON.
+        guard let base = mimeBase(mime), uploadMIMEs.contains(base) else { throw NativeWorkspacePolicyError.unsupportedMediaType }
     }
 
     private static func decodeQuery(_ raw: String?) throws -> [String: String] {
@@ -177,7 +190,7 @@ public enum NativeWorkspaceRoutePolicy {
         var result: [String: String] = [:], size = 0
         for (key, value) in headers {
             guard !key.isEmpty, key.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }),
-                  !hasControl(value), result[key.lowercased()] == nil
+                  !value.unicodeScalars.contains(where: { ($0.value < 32 && $0.value != 9) || (127...159).contains($0.value) }), result[key.lowercased()] == nil
             else { throw NativeWorkspacePolicyError.invalidRequest }
             guard !boundEachValue || value.utf8.count <= 2048 else { throw NativeWorkspacePolicyError.tooLarge }
             size += key.utf8.count + value.utf8.count + 4
@@ -186,12 +199,15 @@ public enum NativeWorkspaceRoutePolicy {
         }
         return result
     }
-    private static func isJSONMime(_ text: String) -> Bool {
-        let parts = text.split(separator: ";", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-        return parts == ["application/json"] || parts == ["application/json", "charset=utf-8"]
+    private static func isJSONMime(_ text: String) -> Bool { mimeBase(text) == "application/json" }
+    private static func mimeBase(_ text: String) -> String? {
+        guard text.utf8.count <= 2048, text.utf8.allSatisfy({ $0 < 128 }) else { return nil }
+        let lower = text.lowercased()
+        guard matches(lower, "[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*utf-8)?") else { return nil }
+        return String(lower.split(separator: ";", maxSplits: 1)[0]).trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
     }
     private static func hasControl(_ value: String) -> Bool {
-        value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+        value.unicodeScalars.contains { $0.value < 32 || (127...159).contains($0.value) }
     }
     private static func matches(_ value: String, _ pattern: String) -> Bool {
         value.range(of: "\\A(?:" + pattern + ")\\z", options: .regularExpression) != nil

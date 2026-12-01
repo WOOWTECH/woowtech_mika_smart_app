@@ -8,7 +8,7 @@ browser cookie. The current simplified native chat has not yet been replaced.
 
 ## Version binding and scope
 
-The positive subset is `woow.native-workspace.core.v1.1`, supplied by the HA line for
+The positive subset is `woow.native-workspace.core.v1.2`, supplied by the HA line for
 candidate image `sha256:8975646c412e6bd6db94c7d204d507a06cd44591ec97f7a760bd04531928dc77`
 and bundle `27597e567f8a7008205f17fc8d74f6e846e1661f892d2c9062a036d5758bd65a`.
 These constants identify the reviewed contract; they are not proof that a remote
@@ -23,7 +23,10 @@ its raw response must never reach the page. Unknown methods/routes/queries are
 rejected, including implicit HEAD/OPTIONS. The generic wire's `/api/attachments`
 option is deliberately excluded by this narrower policy. Query form decoding occurs
 once and approved values are re-encoded; identifiers in paths do not accept percent
-escapes. Route approval is not server scope authorization or identity validation.
+escapes. Route approval is not server scope authorization or identity validation. The caller must supply an independently
+verified profile; it is not inferred from renderer arguments. The committed shared
+80-vector corpus is pinned to 15,689 UTF-8 bytes and SHA256
+`af91d62b6edfecc73a33d80bc0bed72568908da34abdab7e923718d54331f705`.
 
 `NativeWorkspaceContext` accepts only a native snapshot of WebView, main frame,
 HTTPS origin, document generation, enabled selected service and profile. It mints a

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import XCTest
 @testable import AssistantPersistence
 
@@ -6,7 +7,9 @@ final class NativeWorkspaceRoutePolicyTests: XCTestCase {
     typealias Policy = NativeWorkspaceRoutePolicy
     private let uploadID = "12345678-1234-1234-1234-123456789abc"
     private func approve(_ path: String, method: String = "GET", op: String = "request") throws -> NativeWorkspaceApprovedRoute {
-        try Policy.approve(operation: op, method: method, target: path)
+        try Policy.approve(operation: op, method: method, target: path,
+                           contentType: method == "POST" ? (op == "upload.open" ? "application/octet-stream" : "application/json") : nil,
+                           policy: Policy.identifier)
     }
     func testOnlyNamedCoreReadRoutesAreApproved() throws {
         for path in ["/api/auth/session", "/api/health", "/api/edition", "/api/brand", "/api/team-map", "/api/notifications", "/api/inbox", "/api/inbox/count", "/api/bots", "/api/bots/bot_1-2?messages=50", "/api/threads/thread-1/messages?limit=50&before=message-2", "/api/search?q=test&limit=10"] {
@@ -72,7 +75,10 @@ final class NativeWorkspaceRoutePolicyTests: XCTestCase {
         let valid = "/api/files?name=%E4%B8%AD%E6%96%87.csv&uploadId=" + uploadID
         XCTAssertNoThrow(try approve(valid, method: "POST", op: "upload.open"))
         for target in ["/api/files", "/api/files?name=test.csv", "/api/files?name=test.csv&uploadId=no", "/api/files?name=a%2Fb.csv&uploadId=" + uploadID, "/api/files?name=a%5Cb.csv&uploadId=" + uploadID, "/api/files?name=..&uploadId=" + uploadID, "/api/attachments?uploadId=" + uploadID] { XCTAssertThrowsError(try approve(target, method: "POST", op: "upload.open")) }
-        for mime in Policy.uploadMIMEs { XCTAssertNoThrow(try Policy.validateUploadMIME(mime)) }
+        for mime in Policy.uploadMIMEs {
+            XCTAssertNoThrow(try Policy.validateUploadMIME(mime))
+            XCTAssertNoThrow(try Policy.validateUploadMIME(mime.uppercased() + " ; charset = UTF-8"))
+        }
         for mime in ["text/html", "image/svg+xml", "application/javascript", "audio/mp4;foo=bar"] { XCTAssertThrowsError(try Policy.validateUploadMIME(mime)) }
         XCTAssertEqual(Policy.fileBytes, 64 * 1024 * 1024)
     }
@@ -116,4 +122,26 @@ final class NativeWorkspaceRoutePolicyTests: XCTestCase {
         XCTAssertNoThrow(try Policy.validateJSONResponse(exact))
         XCTAssertThrowsError(try Policy.validateJSONResponse(exact + Data([32])))
     }
+    func testExactHACommonV12Vectors() throws {
+        struct Corpus: Decodable { let policy: String; let vectors: [Vector] }
+        struct Vector: Decodable {
+            let name: String; let expected: Bool; let verifiedPolicy: String?
+            let op: String; let method: String; let target: String; let contentType: String?
+        }
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/native-workspace-v12-vectors.json")
+        let data = try Data(contentsOf: fixture)
+        XCTAssertEqual(data.count, 15_689)
+        XCTAssertEqual(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+                       "af91d62b6edfecc73a33d80bc0bed72568908da34abdab7e923718d54331f705")
+        let corpus = try JSONDecoder().decode(Corpus.self, from: data)
+        XCTAssertEqual(corpus.policy, Policy.identifier)
+        XCTAssertEqual(corpus.vectors.count, 80)
+        for vector in corpus.vectors {
+            let result = try? Policy.approve(operation: vector.op, method: vector.method, target: vector.target,
+                                            contentType: vector.contentType, policy: vector.verifiedPolicy)
+            XCTAssertEqual(result != nil, vector.expected, vector.name)
+        }
+    }
+
 }
