@@ -69,6 +69,18 @@ class BotNativeWorkspaceHttpTest {
         assertEquals(403, http.prepare(policy, "GET", "/api/bots", emptyMap(), null).execute().status)
     }
 
+    @Test fun appliesMimeWhitespaceAndHeaderValueLimitsAtTheTransportBoundary() {
+        val http = BotNativeWorkspaceHttp("https://bot.example", token, client { chain ->
+            assertEquals("application/json;\tcharset=utf-8", chain.request().header("Content-Type"))
+            reply(chain, 200, "{}")
+        })
+        val path = "/api/bots/b/read"
+        assertEquals(200, http.prepare(policy, "POST", path,
+            mapOf("content-type" to "application/json;\tcharset=utf-8", "accept" to "a".repeat(2048)), "{}".toByteArray()).execute().status)
+        assertEquals("TOO_LARGE", failure { http.prepare(policy, "GET", "/api/bots", mapOf("accept" to "a".repeat(2049)), null) })
+        assertEquals("INVALID_REQUEST", failure { http.prepare(policy, "GET", "/api/bots", mapOf("accept" to "a\r\nb"), null) })
+    }
+
     @Test fun limitsResponseAndRejectsNonJson() {
         val large = BotNativeWorkspaceHttp("https://bot.example", token, client { chain -> reply(chain, 200, "\"" + "x".repeat(2 * 1024 * 1024) + "\"") })
         assertEquals("TOO_LARGE", failure { large.prepare(policy, "GET", "/api/bots", emptyMap(), null).execute() })
