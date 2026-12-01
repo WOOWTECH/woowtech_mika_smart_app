@@ -6,7 +6,8 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.AtomicFile
-import com.wangzan101.mika.settings.KeystoreKeyCipher
+import com.wangzan101.mika.settings.ensureKeystoreKey
+import com.wangzan101.mika.settings.existingKeystoreKeyCipher
 import java.io.File
 import java.io.IOException
 import java.io.FileOutputStream
@@ -84,7 +85,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
                               private val nowMillis: () -> Long = SystemClock::elapsedRealtime) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "woowbot-native-connections.enc"))
     private val lockFile = File(context.noBackupFilesDir, "woowbot-native-connections.lock")
-    private val cipher = KeystoreKeyCipher("mika-woowbot-native-pairings-v1")
+    private val cipher = existingKeystoreKeyCipher(KEY_ALIAS)
     private val json = Json { ignoreUnknownKeys = true }
 
     // Never remove or replace the lock file: cooperating processes must lock the same inode.
@@ -103,15 +104,43 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         } finally { lock.unlock() }
     }
 
+    // A separate stable lock linearizes recovery marker publication with a writer's final
+    // check. It is never held while acquiring the store lock or writing the recovery body.
+    private fun <T> publication(action: () -> T): T {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LOCK_WAIT_MS)
+        if (!publicationLock.tryLock(LOCK_WAIT_MS, TimeUnit.MILLISECONDS)) throw IOException("native publication busy")
+        try {
+            RandomAccessFile(File(file.baseFile.parentFile, "woowbot-native-publication.lock"), "rw").use { handle ->
+                while (true) {
+                    val held = try { handle.channel.tryLock() } catch (_: OverlappingFileLockException) { null }
+                    if (held != null) return held.use { action() }
+                    if (System.nanoTime() >= deadline) throw IOException("native publication busy")
+                    Thread.sleep(5)
+                }
+            }
+        } finally { publicationLock.unlock() }
+    }
+
+    // Only called with the store lock. Never replace a lost key while any encrypted
+    // base, side file, recovery copy, archived duplicate, or live reservation could exist.
+    private fun prepareKey() {
+        val children = file.baseFile.parentFile!!.listFiles() ?: throw IOException("native key evidence listing failed")
+        val encryptedEvidence = children.any {
+            it.name == file.baseFile.name || it.name.startsWith(file.baseFile.name + ".") ||
+                it.name.startsWith(ARCHIVE_PREFIX) || it.name.startsWith(RESERVATION_PREFIX)
+        }
+        ensureKeystoreKey(KEY_ALIAS, createIfMissing = !encryptedEvidence)
+        // Fail before exchanging a one-shot code if the existing key cannot perform both operations.
+        check(cipher.decrypt(cipher.encrypt(ByteArray(0))).isEmpty())
+    }
+
     private fun read(): List<BotNativeConnection> {
         // AtomicFile.openRead deletes .new when a base exists. Its commit status is unknowable.
         if (File(file.baseFile.path + ".new").exists()) throw BotNativeStoreRecoveryRequired()
         // A crash may have left the only copy of a just-redeemed credential in staging.
         // Do not promote, truncate, or delete it without knowing whether the rename occurred.
         if (File(file.baseFile.path + ".staging").exists()) throw BotNativeStoreRecoveryRequired()
-        val recovery = file.baseFile.parentFile!!.listFiles { _, name -> name.startsWith(file.baseFile.name + ".recovery-") }
-            ?: throw IOException("native recovery listing failed")
-        if (recovery.isNotEmpty()) throw BotNativeStoreRecoveryRequired()
+        ensureNoRecovery()
         val backup = File(file.baseFile.path + ".bak")
         // AtomicFile restores .bak over an existing base, destroying one of two copies.
         // Only the lone-backup case is unambiguous enough for legacy restoration.
@@ -123,6 +152,11 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
             it.readBytes()
         }
         return decode(bytes)
+    }
+    private fun ensureNoRecovery() {
+        val recovery = file.baseFile.parentFile!!.listFiles { _, name -> name.startsWith(file.baseFile.name + ".recovery-") }
+            ?: throw IOException("native recovery listing failed")
+        if (recovery.isNotEmpty()) throw BotNativeStoreRecoveryRequired()
     }
     private fun decode(bytes: ByteArray): List<BotNativeConnection> {
         return decodePlain(cipher.decrypt(bytes))
@@ -202,7 +236,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         }
         // Another fallback can create an unconfirmed copy without taking this lock.
         // Recheck before reporting success; subsequent reads check again as usual.
-        try { read() } catch (failure: BotNativeStoreRecoveryRequired) { throw failure }
+        try { read(); publication { ensureNoRecovery() } } catch (failure: BotNativeStoreRecoveryRequired) { throw failure }
         catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
         Unit
     }
@@ -284,26 +318,28 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         val recovery = File(file.baseFile.parentFile, file.baseFile.name + ".recovery-" +
             reservation.file.name.removePrefix(RESERVATION_PREFIX))
         try {
+            // Publish the blocker before key lookup or encryption, including their failure.
+            publication { if (!recovery.createNewFile()) throw IOException("recovery copy unavailable") }
+            try { io.syncDirectory(file.baseFile.parentFile!!) } catch (_: Exception) { }
             session.requireOrigin(origin)
             val environment = session.pairedEnvironment(origin)
             val entry = BotNativeConnection(UUID.randomUUID().toString(), origin, session.token, session.sessionJson,
                 environmentId = environment, verified = false, environmentFromPairing = environment != null)
             val bytes = cipher.encrypt(json.encodeToString(listOf(entry)).toByteArray(Charsets.UTF_8))
-            if (bytes.size > MAX_FILE_BYTES || !recovery.createNewFile()) throw IOException("recovery copy unavailable")
-            // Try to persist the marker before writing, but still save the response if
-            // this sync fails: an empty marker alone does not preserve the credential.
-            try { io.syncDirectory(file.baseFile.parentFile!!) } catch (_: Exception) { }
+            if (bytes.size > MAX_FILE_BYTES) throw IOException("recovery copy unavailable")
             io.open(recovery).use { output -> output.write(bytes); io.sync(output) }
             io.syncDirectory(file.baseFile.parentFile!!)
+            if (!matchesFile(recovery, bytes)) throw IOException("recovery copy not confirmed")
         } catch (failure: Exception) {
-            if (recovery.exists()) throw BotNativeStoreRecoveryRequired(failure)
             throw BotNativeStoreOutcomeUnknown(failure)
         }
         throw BotNativeStoreRecoveryRequired()
     }
 
     fun add(origin: String, session: BotPairingSession, verified: Boolean = true): BotNativeConnection = transaction {
-        addLocked(read(), origin, session, verified, reservations = activeReservations().size)
+        val entries = read()
+        prepareKey()
+        addLocked(entries, origin, session, verified, reservations = activeReservations().size)
     }
     /** Reserve capacity under lock; never hold that lock while exchanging the one-shot code. */
     fun redeemAndAdd(origin: String, redeem: () -> BotPairingSession): BotNativeConnection {
@@ -312,6 +348,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
             val entries = read()
             val others = activeReservations()
             ensureCapacity(entries, others.size + 1)
+            prepareKey()
             io.syncDirectory(file.baseFile.parentFile!!)
             createReservation()
         }
@@ -331,10 +368,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
                 // A stage may be empty, partial, or absent after an ambiguous rename.
                 // Preserve the response even if the base may already contain it.
                 try { retainUnconfirmed(canonical, session, reservation) }
-                catch (copyFailure: BotNativeStoreOutcomeUnknown) {
-                    if (failure is BotNativeStoreRecoveryRequired) throw failure
-                    throw copyFailure
-                }
+                catch (copyFailure: BotNativeStoreOutcomeUnknown) { throw copyFailure }
             }
         } finally {
             // If cleanup cannot obtain the lock or the process dies, later attempts expire it.
@@ -384,9 +418,12 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
     }
     fun forgetRetired(id: String) = transaction {
         val entries = read()
+        prepareKey()
         write(entries.filterNot { it.id == id && it.retired })
     }
     private fun write(entries: List<BotNativeConnection>) {
+        // No writer, including a redeemed pairing, may recreate a missing key here.
+        ensureKeystoreKey(KEY_ALIAS, createIfMissing = false)
         val bytes = cipher.encrypt(json.encodeToString(entries).toByteArray(Charsets.UTF_8))
         if (bytes.size > MAX_FILE_BYTES) throw BotNativeStoreCapacityExceeded()
         val staging = File(file.baseFile.parentFile, file.baseFile.name + ".staging")
@@ -408,7 +445,20 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         }
         if (staging.exists()) throw BotNativeStoreRecoveryRequired()
         // Readback must not invoke AtomicFile's destructive .new/.bak cleanup.
-        val matches = try { file.baseFile.inputStream().use { input ->
+        val matches = try { matchesFile(file.baseFile, bytes) } catch (_: IOException) { false }
+        try {
+            publication {
+                ensureNoRecovery()
+                if (File(file.baseFile.path + ".new").exists() || File(file.baseFile.path + ".bak").exists())
+                    throw BotNativeStoreRecoveryRequired()
+                if (!matches) throw BotNativeStoreOutcomeUnknown()
+            }
+        } catch (failure: BotNativeStoreRecoveryRequired) { throw failure }
+        catch (failure: BotNativeStoreOutcomeUnknown) { throw failure }
+        catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
+    }
+
+    private fun matchesFile(target: File, bytes: ByteArray): Boolean = target.inputStream().use { input ->
             val buffer = ByteArray(8192)
             var offset = 0
             while (offset < bytes.size) {
@@ -418,13 +468,10 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
                 offset += count
             }
             offset == bytes.size && input.read() == -1
-        } } catch (_: IOException) { false }
-        if (File(file.baseFile.path + ".new").exists() || File(file.baseFile.path + ".bak").exists())
-            throw BotNativeStoreRecoveryRequired()
-        if (!matches) throw BotNativeStoreOutcomeUnknown()
     }
     companion object {
         private const val MAX_FILE_BYTES = 512 * 1024
+        private const val KEY_ALIAS = "mika-woowbot-native-pairings-v1"
         private const val CIPHER_OVERHEAD = 28
         private const val LIFECYCLE_RESERVE = 2048
         private const val PAIRING_RESERVE = 192 * 1024
@@ -434,5 +481,6 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         private const val MAX_ARCHIVES = 64
         private const val LOCK_WAIT_MS = 200L
         private val lock = ReentrantLock()
+        private val publicationLock = ReentrantLock()
     }
 }

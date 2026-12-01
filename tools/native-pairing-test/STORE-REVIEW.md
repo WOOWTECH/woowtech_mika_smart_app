@@ -1,5 +1,24 @@
 # Native store candidate: reservations, compatibility, and uncertain outcomes
 
+## Direct store risk follow-up
+
+The current follow-up initializes the existing alias under the cooperating store lock before
+redeeming a code, and probes an encrypt/decrypt round trip before the network call. Store
+reads, writes and lock-free fallback encryption never create a missing key. Creation is
+refused if the base, side files, recovery copies, archives or reservations exist. This does not
+coordinate older versions or arbitrary same-UID code and cannot prevent external key loss.
+
+Before encrypting an unconfirmed response the fallback publishes an empty recovery marker
+under a separate stable, cross-process publication lock. A writer takes this lock for its
+last recovery check: a published marker prevents a success result. A marker published after
+that check is ordered after the successful commit, and later reads fail closed. Publication
+lock timeout, encryption, write, close, sync or bounded readback failure reports unknown;
+an incomplete marker is retained, not described as a successfully saved response. Failure
+to publish at all or a process crash before the response is preserved can still lose a
+consumed code. A crash after marker publication but before complete ciphertext leaves a
+possibly empty or partial file; the on-restart recovery UI cannot prove preservation.
+There is still no general in-app recovery for conflicting copies or stale reservations.
+
 This isolated candidate is not a workspace integration. JVM fixtures use synthetic data,
 a non-cryptographic Keystore stand-in by default, and loopback TLS only. A separate AES-GCM
 fixture uses a fixed synthetic key and is not Android Keystore. Harness output is captured
