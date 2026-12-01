@@ -272,4 +272,37 @@ class SseWireCandidateTest {
             assertEquals(0, calls.get())
         }
     }
+
+    @Test fun terminalCallbackCannotCancelItsSettledRequestAndMayReuseId() {
+        val client = OkHttpClient.Builder().addInterceptor { throw IOException("unexpected network") }.build()
+        val replies = LinkedBlockingQueue<String>()
+        val observations = LinkedBlockingQueue<Pair<Boolean, Boolean>>()
+        BotNativeWorkspaceSseWireCandidate(BotNativeWorkspaceEvents("https://example.invalid", "synthetic", client), policy).use { d ->
+            assertTrue(d.submit("same", "ctx", "events.read", args("missing"), { first ->
+                val cancelled = d.cancel("same")
+                val reused = d.submit("same", "ctx", "events.read", args("replacement"), replies::add) { }
+                observations.add(cancelled to reused)
+                replies.add(first)
+            }) { })
+            assertEquals(false to true, observations.poll(3, TimeUnit.SECONDS))
+            repeat(2) { assertEquals("INVALID_REQUEST", read(replies)["error"]!!.jsonObject["code"]!!.jsonPrimitive.content) }
+            assertNull(replies.poll(100, TimeUnit.MILLISECONDS))
+        }
+    }
+
+    @Test fun throwingTerminalCallbackCannotRemoveReusedId() {
+        val client = OkHttpClient.Builder().addInterceptor { throw IOException("unexpected network") }.build()
+        val replies = LinkedBlockingQueue<String>()
+        val reused = LinkedBlockingQueue<Boolean>()
+        BotNativeWorkspaceSseWireCandidate(BotNativeWorkspaceEvents("https://example.invalid", "synthetic", client), policy).use { d ->
+            assertTrue(d.submit("same", "ctx", "events.read", args("missing"), {
+                reused.add(d.submit("same", "ctx", "events.read", args("replacement"), replies::add) { })
+                throw IllegalStateException("synthetic delivery failure")
+            }) { })
+            assertEquals(true, reused.poll(3, TimeUnit.SECONDS))
+            assertEquals("INVALID_REQUEST", read(replies)["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertNull(replies.poll(100, TimeUnit.MILLISECONDS))
+        }
+    }
+
 }
