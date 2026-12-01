@@ -23,13 +23,15 @@ internal class BotNativeWorkspaceUploads(
     private val privateDirectory: File,
     client: OkHttpClient = OkHttpClient(),
     private val idleTimeoutMs: Long = 60000,
+    private val quota: BotNativeWorkspaceTransferQuota = BotNativeWorkspaceTransferQuota(),
 ) : Closeable {
     private val origin = BotOrigin.parse(origin).also { require(it.value.startsWith("https://")) }.value
     private val client = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).cache(null)
         .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE).followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(0, TimeUnit.MILLISECONDS)
         .readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
-    private class Entry(val target: String, val contentType: String, val expected: Long, val file: File, val output: FileOutputStream) {
+    private class Entry(val target: String, val contentType: String, val expected: Long, val file: File,
+        val output: FileOutputStream, val lease: BotNativeWorkspaceTransferQuota.Lease) {
         var bytes = 0L
         var sequence = 0
         var pending: BotNativeWorkspaceHttp.Pending? = null
@@ -53,11 +55,14 @@ internal class BotNativeWorkspaceUploads(
         if (!BotNativeWorkspaceRoutes.allows(policy, "upload.open", "POST", target, contentType)) throw failure("FORBIDDEN_ROUTE")
         if (byteCount < 0 || byteCount > FILE_LIMIT) throw failure("TOO_LARGE")
         if (entries.size >= TRANSFER_LIMIT) throw failure("BUSY")
+        val lease = quota.acquire()
         val file = try { File.createTempFile("workspace-upload-", ".tmp", privateDirectory) }
-            catch (_: IOException) { throw failure("NETWORK_FAILURE") }
-        val output = try { FileOutputStream(file) } catch (_: IOException) { file.delete(); throw failure("NETWORK_FAILURE") }
+            catch (_: Exception) { lease.close(); throw failure("NETWORK_FAILURE") }
+        val output = try { FileOutputStream(file) } catch (_: Exception) {
+            runCatching { file.delete() }; lease.close(); throw failure("NETWORK_FAILURE")
+        }
         val handle = UUID.randomUUID().toString()
-        val entry = Entry(target, contentType, byteCount, file, output)
+        val entry = Entry(target, contentType, byteCount, file, output, lease)
         entries[handle] = entry
         scheduleIdle(handle, entry)
         return handle
@@ -115,7 +120,8 @@ internal class BotNativeWorkspaceUploads(
         entry.timerGeneration++
         entry.timer?.cancel(false)
         runCatching { entry.output.close() }
-        entry.file.delete()
+        runCatching { entry.file.delete() }
+        entry.lease.close()
     }
 
     /** Called under this instance's monitor; a generation prevents an old timer from deleting a renewed transfer. */
