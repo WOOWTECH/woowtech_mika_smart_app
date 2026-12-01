@@ -131,7 +131,11 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         check(cipher.decrypt(cipher.encrypt(ByteArray(0))).isEmpty())
     }
 
-    private fun read(): List<BotNativeConnection> {
+    private fun read(pairingEntry: Boolean = false): List<BotNativeConnection> {
+        if (pairingEntry) {
+            val children = file.baseFile.parentFile!!.listFiles() ?: throw IOException("native recovery listing failed")
+            if (children.any { it.name == file.baseFile.name + ".bak" }) throw BotNativeStoreRecoveryRequired()
+        }
         // AtomicFile.openRead deletes .new when a base exists. Its commit status is unknowable.
         if (File(file.baseFile.path + ".new").exists()) throw BotNativeStoreRecoveryRequired()
         // A crash may have left the only copy of a just-redeemed credential in staging.
@@ -143,7 +147,10 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         // Only the lone-backup case is unambiguous enough for legacy restoration.
         if (backup.exists() && file.baseFile.exists()) throw BotNativeStoreRecoveryRequired()
         if (!file.baseFile.exists() && !backup.exists()) return emptyList()
-        val bytes = file.openRead().use {
+        // AtomicFile.openRead can rename .bak or remove .new. The pairing/support UI
+        // must only read the base directly, even if a side file appears after its check.
+        val input = if (pairingEntry) file.baseFile.inputStream() else file.openRead()
+        val bytes = input.use {
             if (backup.exists()) throw IOException("legacy connection backup restore not confirmed")
             require(file.baseFile.length() <= MAX_FILE_BYTES)
             it.readBytes()
@@ -254,8 +261,10 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
     }
     // Pending credentials remain available to existing push/revocation code.
     fun all(): List<BotNativeConnection> = transaction { read().filterNot { it.retired } }
+    /** Pairing/support inspection never performs AtomicFile legacy restoration. */
+    fun allForPairingEntry(): List<BotNativeConnection> = transaction { read(pairingEntry = true).filterNot { it.retired } }
     /** Local inspection only: it never replays the exchange or checks the remote service. */
-    fun refreshAfterUnknown(): List<BotNativeConnection> = all()
+    fun refreshAfterUnknown(): List<BotNativeConnection> = allForPairingEntry()
     fun visible(): List<BotNativeConnection> = transaction { read().filter { !it.retired && it.verified } }
     fun pending(): List<BotNativeConnection> = transaction { read().filter { !it.retired && !it.verified } }
     fun retired(): List<BotNativeConnection> = transaction { read().filter { it.retired } }

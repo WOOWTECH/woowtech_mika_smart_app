@@ -67,4 +67,15 @@ class BackupSupportRegressionTest {
         assertArrayEquals(before, dir.resolve(name).readBytes())
         assertFalse(backup.exists())
     }
+
+    @Test fun danglingBackupLinkIsStillAReadOnlyBlocker() {
+        val dir = Files.createTempDirectory("play-support-backup-link-").toFile()
+        val backup = dir.resolve("$name.bak").toPath()
+        Files.createSymbolicLink(backup, dir.resolve("synthetic-absent-target").toPath())
+        val store = BotNativeStore(Context(dir))
+        assertTrue(runCatching { entry(store) }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+        assertTrue(Files.isSymbolicLink(backup))
+        assertFalse(dir.resolve(name).exists())
+        assertEquals("NRS-08", store.recoverySupportCode())
+    }
 }
