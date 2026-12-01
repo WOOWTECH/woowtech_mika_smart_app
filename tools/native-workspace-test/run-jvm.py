@@ -1,37 +1,22 @@
 #!/usr/bin/env python3
 """Run the candidate's callback/gate tests offline without Gradle or an Android device."""
-import glob
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 
+from dependencies import DEPENDENCIES, resolve
+
 root = Path(__file__).resolve().parents[2]
-cache = Path(os.environ.get('GRADLE_USER_HOME', Path.home() / '.gradle')) / 'caches/modules-2/files-2.1'
-
-def jar(pattern):
-    paths = sorted(glob.glob(str(cache / pattern)))
-    if not paths:
-        raise SystemExit(f'Missing cached dependency: {pattern} (Gradle cache: {cache})')
-    return paths[0]
-
-compiler = [jar(p) for p in [
-    'org.jetbrains.kotlin/kotlin-compiler-embeddable/2.1.20/*/*.jar',
-    'org.jetbrains.kotlin/kotlin-stdlib/2.1.20/*/*.jar',
-    'org.jetbrains.kotlin/kotlin-script-runtime/2.1.20/*/*.jar',
-    'org.jetbrains.kotlin/kotlin-reflect/1.6.10/*/*.jar',
-    'org.jetbrains.kotlin/kotlin-daemon-embeddable/2.1.20/*/*.jar',
-    'org.jetbrains.intellij.deps/trove4j/1.0.20200330/*/*.jar',
-    'org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/1.8.0/*/*.jar',
-    'org.jetbrains/annotations/*/*/*.jar',
+jars = {dep['artifact']: resolve(dep) for dep in DEPENDENCIES}
+compiler = [jars[name] for name in [
+    'kotlin-compiler-embeddable', 'kotlin-stdlib', 'kotlin-script-runtime', 'kotlin-reflect',
+    'kotlin-daemon-embeddable', 'trove4j', 'kotlinx-coroutines-core-jvm', 'annotations',
 ]]
-libs = [compiler[1], compiler[-1]] + [jar(p) for p in [
-    'org.jetbrains.kotlinx/kotlinx-serialization-json-jvm/1.7.3/*/*.jar',
-    'org.jetbrains.kotlinx/kotlinx-serialization-core-jvm/1.7.3/*/*.jar',
-    'com.squareup.okhttp3/okhttp/4.12.0/*/*.jar', 'com.squareup.okhttp3/mockwebserver/4.12.0/*/*.jar',
-    'com.squareup.okio/okio-jvm/3.6.0/*/*.jar',
-    'junit/junit/4.13.2/*/*.jar', 'org.hamcrest/hamcrest-core/1.3/*/*.jar',
+libs = [jars[name] for name in [
+    'kotlin-stdlib', 'annotations', 'kotlinx-serialization-json-jvm', 'kotlinx-serialization-core-jvm',
+    'okhttp', 'mockwebserver', 'okio-jvm', 'junit', 'hamcrest-core',
 ]]
 java = str(Path(os.environ['JAVA_HOME']) / 'bin/java') if os.environ.get('JAVA_HOME') else shutil.which('java')
 if not java:
