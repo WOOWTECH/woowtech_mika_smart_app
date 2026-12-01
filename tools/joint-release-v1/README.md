@@ -22,3 +22,9 @@ The endpoint archive supplied for this slice was 74,252 bytes, SHA-256 `6471c233
 
 
 Play port of Direct commit `b5a76e1d6d3aa930d0545ad2c1e41018125350f5`, based on Play PR #110 head `6152fe4df3bc4b0e0c5cbf0ad15f6492d123c676`. Only the opt-in profile test source set and Play CI runner are adapted; production sources, application IDs and versions are unchanged. The signed-profile workflow runs a separate joint API 35/36 job, with synthetic acquisition checks inside vector 01.
+
+## Play emulator loopback TLS
+
+The Play workflow generates a fresh synthetic CA and server certificate on the GitHub runner and packages them only in the test APK. The generated server private key is a short-lived test identity, not a credential; it is retained in that test APK artifact. The app APK is checked for absence of these files. Android instrumentation starts a loopback TLS server, supplies a test-scoped CA and synthetic hostname resolver to the actual socket transport, and keeps the transport's HTTPS hostname validation active. It checks trusted TLS, wrong hostname and default-system-trust rejection, then exercises both signed fixture modes through the full acquisition and verifier; altered asset and 401 cases fail closed. The fixture signing authority is freshly generated in emulator memory with the pinned test-only Tink. The strict receipt requires a TLS success marker from vector 01. No global trust or DNS configuration changes, live HA service, real credentials, or physical device are involved.
+
+The resolver and trust injection are test-only seams. This does not prove normal Android DNS behavior, system trust of a deployed CA, installed HA interoperability, cancellation under all conditions, persisted rollback protection, or use-time session authority. It grants no workspace capability.

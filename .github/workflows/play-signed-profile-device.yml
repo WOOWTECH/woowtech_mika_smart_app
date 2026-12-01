@@ -60,6 +60,10 @@ jobs:
         env:
           COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Generate ephemeral synthetic loopback TLS identity
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: tools/joint-release-v1/generate-test-tls.sh app/src/profileWireTest/assets/woowbot/joint-tls
       - name: Build Play debug app and test APK
         run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:verifyProfileTinkArtifact :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -PprofileWireTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - name: Verify joint fixtures are test APK only
@@ -145,7 +149,7 @@ jobs:
             sleep 1
           done
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Run and validate 43 joint vectors and acquisition checks
+      - name: Run and validate 43 joint vectors, acquisition and loopback TLS
         env:
           PROFILE_API: ${{ matrix.api }}
         run: tools/joint-release-v1/run-github-emulator.sh

@@ -111,12 +111,21 @@ def validate(fixture_bytes, instrumentation, logcat, api, run_id):
     if len(pids) != 1:
         errors.append(f'expected one test process, got {sorted(pids)}')
 
-    records, log_pids = {}, set()
+    records, log_pids, tls_records = {}, set(), 0
     for line in logcat.splitlines():
         entry = BRIEF.fullmatch(line)
         if not entry or entry.group(2) != 'JointRelease':
             continue
         level, _, pid, message = entry.groups()
+        if message.startswith('JT1 '):
+            parts = message.split(' ')
+            expected_tls = ['JT1', f'run={run_id}', 'test=vector-01', 'event=tls', f'api={api}',
+                            'trusted=pass', 'hostname=refused', 'issuer=refused', 'classic=pass', 'source=pass', 'tamper=refused', 'status401=refused']
+            if level != 'I' or parts != expected_tls:
+                errors.append('invalid TLS evidence')
+            tls_records += 1
+            log_pids.add(int(pid))
+            continue
         if not message.startswith('JR1 '):
             continue  # optional human-readable debug diagnostics, not evidence
         log_pids.add(int(pid))
@@ -152,6 +161,8 @@ def validate(fixture_bytes, instrumentation, logcat, api, run_id):
             records[test_id] = (number, cases[number - 1]['name'], values.get('expected'), values.get('actual'))
         else:
             errors.append('unknown structured log event')
+    if tls_records != 1:
+        errors.append(f'expected one TLS receipt, got {tls_records}')
     expected_vectors = {f'vector-{i:02d}' for i in range(1, 44)}
     if set(records) != expected_vectors:
         errors.append(f'missing/extra vector identities: {sorted(expected_vectors - records.keys())} / {sorted(records.keys() - expected_vectors)}')
@@ -179,7 +190,7 @@ def main():
         print('FAIL ' + error, file=sys.stderr)
     if errors:
         return 1
-    print(f'PASS run={args.run_id} API={args.api} 43 distinct joint vector results')
+    print(f'PASS run={args.run_id} API={args.api} 43 distinct joint vector results and loopback TLS receipt')
     return 0
 
 

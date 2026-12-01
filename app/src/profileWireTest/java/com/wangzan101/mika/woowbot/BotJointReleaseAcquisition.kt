@@ -128,14 +128,26 @@ internal object BotJointReleaseAcquisition {
             try { return future.get(timeoutMs, TimeUnit.MILLISECONDS) }
             finally { future.cancel(true) }
         }
-        override fun get(origin: String, path: String, token: String, type: String, limit: Int, remainingMs: Long): ByteArray {
+        override fun get(origin: String, path: String, token: String, type: String, limit: Int, remainingMs: Long): ByteArray =
+            getWith(origin, path, token, type, limit, remainingMs,
+                SSLSocketFactory.getDefault() as SSLSocketFactory, InetAddress::getByName)
+
+        // Test-only instance: scoped trust and resolver; never mutates process-wide TLS or DNS state.
+        internal fun forTest(factory: SSLSocketFactory, lookup: (String) -> InetAddress): Transport =
+            object : Transport {
+                override fun get(origin: String, path: String, token: String, type: String, limit: Int, remainingMs: Long) =
+                    getWith(origin, path, token, type, limit, remainingMs, factory, lookup)
+            }
+
+        private fun getWith(origin: String, path: String, token: String, type: String, limit: Int, remainingMs: Long,
+            factory: SSLSocketFactory, lookup: (String) -> InetAddress): ByteArray {
             require(BotOrigin.parse(origin).value == origin && origin.startsWith("https://"))
             require(path.startsWith(PREFIX) && path.all { it.code in 33..126 && it != '%' && it != '?' && it != '#' && it != '\\' })
             require(tokenPattern.matches(token) && limit in 0..16777216 && remainingMs in 1..120_000)
             val uri = URI(origin); val host = requireNotNull(uri.host).removePrefix("[").removeSuffix("]")
             val port = if (uri.port == -1) 443 else uri.port
             val started = System.nanoTime()
-            val address = resolve(host, minOf(remainingMs, 15_000))
+            val address = resolve(host, minOf(remainingMs, 15_000), lookup)
             val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
             check(elapsed >= 0 && elapsed < remainingMs)
             val available = remainingMs - elapsed
@@ -144,7 +156,7 @@ internal object BotJointReleaseAcquisition {
             try {
                 raw.connect(InetSocketAddress(address, port), minOf(available, 15_000).toInt())
                 raw.soTimeout = minOf(available, 15_000).toInt()
-                val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, host, port, true) as SSLSocket
+                val ssl = factory.createSocket(raw, host, port, true) as SSLSocket
                 ssl.use {
                     val params = ssl.sslParameters
                     params.endpointIdentificationAlgorithm = "HTTPS"

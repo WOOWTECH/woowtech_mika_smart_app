@@ -35,7 +35,11 @@ class BotJointReleaseDeviceTest(private val index: Int, private val caseName: St
         InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
             putString("jointRun", runId); putString("jointTest", testId); putString("jointPid", Process.myPid().toString())
         })
-        if (index == 0) lifecycleAndSnapshots()
+        if (index == 0) {
+            lifecycleAndSnapshots()
+            jointTlsDeviceChecks(InstrumentationRegistry.getInstrumentation().context)
+            Log.i("JointRelease", "JT1 run=$runId test=$testId event=tls api=${Build.VERSION.SDK_INT} trusted=pass hostname=refused issuer=refused classic=pass source=pass tamper=refused status401=refused")
+        }
         val expected = JointDeviceFixture.data.cases[index]["expected"] as String
         val result = BotJointReleaseVerifier.verify(JointDeviceFixture.data.input(index))
         val actual = if (result == null) "JOINT_RELEASE_UNVERIFIED" else "verified-no-capabilities"

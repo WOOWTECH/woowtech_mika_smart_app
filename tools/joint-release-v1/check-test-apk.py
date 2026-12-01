@@ -16,4 +16,7 @@ with zipfile.ZipFile(Path(sys.argv[1])) as app, zipfile.ZipFile(Path(sys.argv[2]
         assert test.namelist().count(name) == 1, f'{name} missing or duplicated'
         data = test.read(name)
         assert len(data) == size and hashlib.sha256(data).hexdigest() == digest, f'{name} changed'
-print('Joint contract and vectors are exact test-APK-only assets')
+    for name in ('assets/woowbot/joint-tls/ca.der', 'assets/woowbot/joint-tls/server.p12'):
+        assert name not in app.namelist(), f'{name} must not be in the app APK'
+        assert test.namelist().count(name) == 1 and 1 <= len(test.read(name)) <= 16384, f'{name} missing, duplicated or too large'
+print('Joint fixtures and fresh synthetic TLS identity are test-APK-only assets')
