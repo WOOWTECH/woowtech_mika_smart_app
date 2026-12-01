@@ -44,19 +44,27 @@ jobs:
           done
           test -r /dev/kvm && test -w /dev/kvm
       - name: Test synthetic data on a fresh emulator
+        id: risk
         run: |
           mkdir -p "$RUNNER_TEMP/store-risk-apks"
           cp app/build/outputs/apk/woowtech/debug/*-debug.apk "$RUNNER_TEMP/store-risk-apks/"
           cp app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk "$RUNNER_TEMP/store-risk-apks/"
           python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --tests com.wangzan101.mika.woowbot.BotNativeStoreRiskDeviceTest --apks "$RUNNER_TEMP/store-risk-apks" --out "$RUNNER_TEMP/store-risk-evidence"
+      - name: Test recovery on a separate fresh emulator
+        if: ${{ !cancelled() && (steps.risk.outcome == 'success' || steps.risk.outcome == 'failure') }}
+        run: |
+          python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --tests com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest --apks "$RUNNER_TEMP/store-risk-apks" --out "$RUNNER_TEMP/store-recovery-evidence"
       - name: Report sanitized failure locations
         if: failure()
         run: |
           python3 - <<'PY'
           import os, pathlib, re
-          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'store-risk-evidence/instrument.txt'
-          if path.exists():
-              for line in path.read_text(errors='replace').splitlines():
-                  match = re.search(r'BotNativeStoreRiskDeviceTest\.kt:\d+', line)
-                  if match: print('test location:', match.group())
+          for group in ('store-risk-evidence', 'store-recovery-evidence'):
+              path = pathlib.Path(os.environ['RUNNER_TEMP']) / group / 'instrument.txt'
+              if path.exists():
+                  for line in path.read_text(errors='replace').splitlines():
+                      match = re.search(r'BotNative(?:Recovery|StoreRisk)DeviceTest\.kt:\d+', line)
+                      diag = re.search(r'synthetic-auth-diagnostic stageExists=(?:true|false) activeSystem=(?:true|false) activeEditable=(?:true|false) systemWindow=(?:true|false) credentialInputVisible=(?:true|false) authFailed=(?:true|false) activityState=(?:INITIALIZED|CREATED|STARTED|RESUMED|DESTROYED)', line)
+                      if match: print(group, 'test location:', match.group())
+                      if diag: print(group, diag.group())
           PY

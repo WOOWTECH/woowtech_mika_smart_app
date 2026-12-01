@@ -2,6 +2,17 @@
 
 ## Direct store risk follow-up
 
+The Direct dry-run at commit `6df93d5859dffc2fe7515687776d878731b8e69b`,
+https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/46691467852,
+passed five cells and failed API 36 recovery while waiting for an editable active window
+at `BotNativeRecoveryDeviceTest.kt:65` (called from line 73). The original run is retained.
+It did not record enough window or activity state to establish whether the prompt appeared.
+The follow-up narrows selection to editable system credential windows and also checks
+interactive windows if focus is on the keyboard. It sends a second Back only while a system
+credential input remains visible. It adds sanitized boolean/phase diagnostics and keeps the
+archive, cancellation, and no-data-loss assertions; a subsequent pass does not prove the
+original failure cause or exclude product lifecycle issues.
+
 The current follow-up initializes the existing alias under the cooperating store lock before
 redeeming a code, and probes an encrypt/decrypt round trip before the network call. Store
 reads, writes and lock-free fallback encryption never create a missing key. Creation is
