@@ -91,10 +91,52 @@ class BotUiConversationDeviceTest {
         }
     }
 
+    private fun waitForProfileStage(stage: String, timeoutMillis: Long = 5_000, condition: () -> Boolean) {
+        try {
+            compose.waitUntil(timeoutMillis, condition)
+        } catch (timeout: ComposeTimeoutException) {
+            // Include both windows and disabled nodes: a missing dialog, a still-loading field,
+            // and a loaded field for the wrong conversation require different investigations.
+            val nodes = runCatching {
+                compose.onAllNodes(SemanticsMatcher("all nodes") { true }, useUnmergedTree = true)
+                    .fetchSemanticsNodes().joinToString("\n") { "${it.id}: ${it.config}" }
+            }.getOrElse { "semantics unavailable: $it" }
+            var activity = "unavailable"
+            runCatching {
+                val host = compose.activity
+                compose.runOnUiThread {
+                    activity = "lifecycle=${host.lifecycle.currentState}, focused=${host.hasWindowFocus()}"
+                }
+            }.onFailure { activity = "unavailable: $it" }
+            throw AssertionError(
+                "Profile fixture timed out at $stage; conversation=${vm.ui.value.conversationId}; " +
+                    "$activity; unmerged semantics across roots:\n$nodes"
+            ).apply { initCause(timeout) }
+        }
+    }
+
+    private fun openProfileFor(id: String, name: String, identityTimeoutMillis: Long = 5_000) {
+        // The capsule is composed with a fallback before its identity has loaded on IO.
+        // Compose idleness does not wait for that read, even on the first conversation.
+        val capsule = hasTestTag("bot_ui_name_capsule") and hasText(name, substring = true)
+        waitForProfileStage("$id header identity", identityTimeoutMillis) {
+            vm.ui.value.conversationId == id && compose.onAllNodes(capsule).fetchSemanticsNodes().size == 1
+        }
+        android.util.Log.i("BotUiProfileFixture", "Opening profile for $id after header identity loaded")
+        compose.onNode(capsule).performClick()
+        waitForProfileStage("$id editor appears") {
+            compose.onAllNodesWithTag("bot_ui_profile_name").fetchSemanticsNodes().size == 1
+        }
+        waitForProfileStage("$id editor loads $name") {
+            compose.onAllNodes(hasTestTag("bot_ui_profile_name") and isEnabled() and hasText(name))
+                .fetchSemanticsNodes().size == 1
+        }
+        android.util.Log.i("BotUiProfileFixture", "Profile editor ready for $id")
+    }
+
     @Test fun profileEditsAreIndependentPersistAndCancelDoesNotWrite() {
         compose.setContent { Content() }
-        compose.onNodeWithTag("bot_ui_name_capsule").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("bot_ui_profile_name") and isEnabled()).fetchSemanticsNodes().size == 1 }
+        openProfileFor("a", "Alpha")
         compose.onNodeWithTag("bot_ui_profile_name").performTextReplacement("Personal Alpha")
         android.os.ParcelFileDescriptor.AutoCloseInputStream(InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent 4")).use { it.readBytes() }
         compose.waitForIdle()
@@ -110,10 +152,7 @@ class BotUiConversationDeviceTest {
         assertEquals(BotUiProfile(color = 4), ConversationStore(dir).botUiProfile("b"))
         assertEquals("Beta", ConversationStore(dir).title("b"))
         compose.runOnUiThread { vm.openConversation("b") }
-        // Wait for the new conversation's identity, not the still-visible capsule from the previous one.
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Beta").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("bot_ui_name_capsule").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("bot_ui_profile_name") and isEnabled()).fetchSemanticsNodes().size == 1 }
+        openProfileFor("b", "Beta", identityTimeoutMillis = 10_000)
         compose.onNodeWithTag("bot_ui_profile_name").performTextReplacement("Discard this")
         compose.onNodeWithContentDescription(text(R.string.bot_ui_close)).performClick()
         assertEquals("Beta", ConversationStore(dir).title("b"))
