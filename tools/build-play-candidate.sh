@@ -58,10 +58,7 @@ if ! "$JAVA_HOME/bin/java" -jar "$BUNDLETOOL_JAR" dump config --bundle="$bundle"
     echo "Bundle does not declare 16 KB native library alignment" >&2
     exit 1
 fi
-if unzip -Z1 "$bundle" | grep -Ei 'rootfs|proot|mikarun|mlkit|packages\.json' >/dev/null; then
-    echo "Bundle contains a forbidden direct-download runtime component" >&2
-    exit 1
-fi
+python3 tools/check-play-bundle.py "$bundle"
 
 printf 'Verified Play bundle: %s\n' "$repo_root/$bundle"
 printf 'Source commit: %s\n' "$(git rev-parse --short HEAD)"
