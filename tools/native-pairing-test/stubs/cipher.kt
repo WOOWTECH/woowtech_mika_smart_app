@@ -4,8 +4,11 @@ import java.io.IOException
 class KeystoreKeyCipher(@Suppress("UNUSED_PARAMETER") alias: String) {
     fun encrypt(bytes: ByteArray): ByteArray {
         if (failNext) { failNext = false; throw IOException("fixture encryption failure") }
-        return bytes
+        lastPlainSize = bytes.size
+        val encrypted = bytes + ByteArray(extraBytes)
+        lastCipherSize = encrypted.size
+        return encrypted
     }
     fun decrypt(bytes: ByteArray) = bytes
-    companion object { var failNext = false }
+    companion object { var failNext = false; var extraBytes = 0; var lastPlainSize = 0; var lastCipherSize = 0 }
 }

@@ -18,7 +18,7 @@ plugin = resolve({'group': 'org.jetbrains.kotlin', 'artifact': 'kotlin-serializa
 compiler = [jars[n] for n in ['kotlin-compiler-embeddable', 'kotlin-stdlib', 'kotlin-script-runtime', 'kotlin-reflect',
                                'kotlin-daemon-embeddable', 'trove4j', 'kotlinx-coroutines-core-jvm', 'annotations']]
 libs = [jars[n] for n in ['kotlin-stdlib', 'annotations', 'kotlinx-serialization-json-jvm', 'kotlinx-serialization-core-jvm',
-                           'okhttp', 'okio-jvm', 'junit', 'hamcrest-core', 'kotlinx-coroutines-core-jvm']]
+                           'okhttp', 'mockwebserver', 'okio-jvm', 'junit', 'hamcrest-core', 'kotlinx-coroutines-core-jvm']]
 java = str(Path(os.environ['JAVA_HOME']) / 'bin/java') if os.environ.get('JAVA_HOME') else shutil.which('java')
 if not java:
     raise SystemExit('Java 17+ is required')
@@ -29,7 +29,7 @@ files = [main / (n + '.kt') for n in ['BotOrigin', 'BotNativeStore', 'BotNativeP
 core = root / 'core/src/main/kotlin/com/wangzan101/mika/core/woowbot/push'
 files += [core / (n + '.kt') for n in ['BotPushContract', 'BotPushHttp', 'BotNativePushHttp', 'BotPushLifecycle', 'BotPushPreview']]
 files += [root / 'app/src/test/java/com/wangzan101/mika/woowbot/BotNativePairingTest.kt', main / 'push/BotNativePushConnections.kt', root / 'app/src/test/java/com/wangzan101/mika/woowbot/push/BotNativePushConnectionsTest.kt']
-files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'NativePairingStoreTest.kt']
+files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'NativePairingStoreTest.kt', harness / 'PairingSafetyRegressionTest.kt']
 with tempfile.TemporaryDirectory(prefix='native-pair-jvm-') as out:
     subprocess.run([java, '-Xmx384m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                     '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-Xplugin=' + plugin,
@@ -37,4 +37,4 @@ with tempfile.TemporaryDirectory(prefix='native-pair-jvm-') as out:
     tmp = os.environ.get('TMPDIR') or tempfile.gettempdir()
     subprocess.run([java, '-Djava.io.tmpdir=' + tmp, '-cp', os.pathsep.join([out] + libs),
                     'org.junit.runner.JUnitCore', 'com.wangzan101.mika.woowbot.NativePairingStoreTest',
-                    'com.wangzan101.mika.woowbot.push.BotNativePushConnectionsTest', 'com.wangzan101.mika.woowbot.BotNativePairingTest'], check=True)
+                    'com.wangzan101.mika.woowbot.PairingSafetyRegressionTest', 'com.wangzan101.mika.woowbot.push.BotNativePushConnectionsTest', 'com.wangzan101.mika.woowbot.BotNativePairingTest'], check=True)

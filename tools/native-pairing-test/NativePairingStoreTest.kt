@@ -1,7 +1,6 @@
 package com.wangzan101.mika.woowbot
 
 import android.content.Context
-import android.util.AtomicFile
 import com.wangzan101.mika.settings.KeystoreKeyCipher
 import com.wangzan101.mika.core.woowbot.push.*
 import com.wangzan101.mika.woowbot.push.BotNativePushConnections
@@ -77,11 +76,9 @@ class NativePairingStoreTest {
         try {
             val store = BotNativeStore(Context(dir))
             val first = store.add("https://fixture.example", redeem(RESPONSE), verified = false)
-            for (fail in listOf({ KeystoreKeyCipher.failNext = true }, { AtomicFile.failNextFinish = true })) {
-                fail()
-                assertTrue(runCatching { store.add("https://fixture.example", redeem(RESPONSE), verified = false) }.isFailure)
-                assertEquals(listOf(first), BotNativeStore(Context(dir)).all())
-            }
+            KeystoreKeyCipher.failNext = true
+            assertTrue(runCatching { store.add("https://fixture.example", redeem(RESPONSE), verified = false) }.isFailure)
+            assertEquals(listOf(first), BotNativeStore(Context(dir)).all())
         } finally { dir.deleteRecursively() }
     }
     @Test fun legacyPushDiscoveryWithRealStoreCannotAuthorizeWorkspaceIdentity() = runBlocking {

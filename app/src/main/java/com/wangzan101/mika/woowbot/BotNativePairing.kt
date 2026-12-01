@@ -13,7 +13,9 @@ import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 
 /** The credential is deliberately omitted from string representations. */
 internal class BotPairingInvite private constructor(val origin: String, internal val code: String) {
@@ -92,8 +94,15 @@ internal class BotPairingAttempt(
         check(started.compareAndSet(false, true))
         require(label.length in 1..80 && label.none { it.isISOControl() })
         val body = buildJsonObject { put("code", invite.code); put("label", label) }.toString()
-        val request = Request.Builder().url(invite.origin + "/api/auth/pair")
-            .post(body.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+        val encoded = body.toRequestBody("application/json; charset=utf-8".toMediaType())
+        // HTTP 503 Retry-After: 0 can cause an OkHttp follow-up even with connection retries off.
+        val oneShot = object : RequestBody() {
+            override fun contentType() = encoded.contentType()
+            override fun contentLength() = encoded.contentLength()
+            override fun isOneShot() = true
+            override fun writeTo(sink: BufferedSink) = encoded.writeTo(sink)
+        }
+        val request = Request.Builder().url(invite.origin + "/api/auth/pair").post(oneShot).build()
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw BotPairingFailure(when (response.code) {
