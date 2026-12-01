@@ -1,0 +1,92 @@
+package com.wangzan101.mika.woowbot
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.net.InetAddress
+import java.net.Proxy
+import java.security.KeyStore
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
+import okhttp3.OkHttpClient
+import okhttp3.Dns
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Exercises the actual OkHttp TLS and redirect stack against an isolated loopback server. */
+class BotNativeWorkspaceHttpsTest {
+    @Test fun verifiedTlsRejectsRedirectsAndDoesNotRetainCookies() {
+        val dir = Files.createTempDirectory("workspace-https-test")
+        val storeFile = dir.resolve("ephemeral.p12")
+        val password = "test-only-password".toCharArray()
+        try {
+            val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
+            val process = ProcessBuilder(keytool, "-genkeypair", "-alias", "loopback", "-keyalg", "RSA",
+                "-keysize", "2048", "-validity", "1", "-dname", "CN=bot.example", "-ext", "SAN=dns:bot.example",
+                "-storetype", "PKCS12", "-keystore", storeFile.toString(), "-storepass", String(password),
+                "-keypass", String(password), "-noprompt").redirectErrorStream(true).start()
+            process.inputStream.use { it.readBytes() }
+            assertEquals("ephemeral test certificate generation", 0, process.waitFor())
+            val store = KeyStore.getInstance("PKCS12").apply { Files.newInputStream(storeFile).use { load(it, password) } }
+            val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, password) }
+            val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
+            val trust = tmf.trustManagers.filterIsInstance<X509TrustManager>().single()
+            val serverTls = SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) }
+            val clientTls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+            MockWebServer().use { server ->
+                server.useHttps(serverTls.socketFactory, false)
+                server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "/api/bots").setBody("{}"))
+                server.enqueue(MockResponse().setResponseCode(403).addHeader("Content-Type", "application/json")
+                    .addHeader("Set-Cookie", "secret=private").setBody("{\"error\":\"forbidden\"}"))
+                server.enqueue(MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json").setBody("{}"))
+                val origin = server.url("/").newBuilder().host("bot.example").build().toString().removeSuffix("/")
+                val loopbackDns = object : Dns {
+                    override fun lookup(hostname: String): List<InetAddress> = listOf(InetAddress.getByName("127.0.0.1"))
+                }
+                val trustedClient = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).dns(loopbackDns).sslSocketFactory(clientTls.socketFactory, trust).build()
+                val untrustedClient = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).dns(loopbackDns).build()
+                try {
+                    val http = BotNativeWorkspaceHttp(origin, "fake-local-token", trustedClient)
+                    val policy = BotNativeWorkspaceRoutes.POLICY
+                    try {
+                        http.prepare(policy, "POST", "/api/bots/b/read", mapOf("content-type" to "application/json"), "{}".toByteArray()).execute()
+                        fail("redirect accepted")
+                    } catch (e: BotNativeWorkspaceHttp.Failure) { assertEquals("REDIRECT_REFUSED", e.code) }
+                    val first = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                    assertEquals("POST", first.method)
+                    assertEquals("Bearer fake-local-token", first.getHeader("Authorization"))
+                    assertEquals(1, server.requestCount)
+                    val denied = http.prepare(policy, "GET", "/api/bots", emptyMap(), null).execute()
+                    assertEquals(403, denied.status)
+                    assertFalse(denied.headers.containsKey("set-cookie"))
+                    assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                    assertEquals(200, http.prepare(policy, "GET", "/api/bots", emptyMap(), null).execute().status)
+                    assertNull(requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)).getHeader("Cookie"))
+                    try {
+                        BotNativeWorkspaceHttp(origin, "fake-local-token", untrustedClient)
+                            .prepare(policy, "GET", "/api/bots", emptyMap(), null).execute()
+                        fail("untrusted test certificate accepted")
+                    } catch (e: BotNativeWorkspaceHttp.Failure) { assertEquals("TLS_FAILURE", e.code) }
+                    try {
+                        val wrongHost = server.url("/").newBuilder().host("other.example").build().toString().removeSuffix("/")
+                        BotNativeWorkspaceHttp(wrongHost, "fake-local-token", trustedClient)
+                            .prepare(policy, "GET", "/api/bots", emptyMap(), null).execute()
+                        fail("wrong hostname accepted")
+                    } catch (e: BotNativeWorkspaceHttp.Failure) { assertEquals("TLS_FAILURE", e.code) }
+                } finally {
+                    listOf(trustedClient, untrustedClient).forEach {
+                        it.connectionPool.evictAll()
+                        it.dispatcher.executorService.shutdown()
+                    }
+                }
+            }
+        } finally {
+            Files.deleteIfExists(storeFile)
+            Files.deleteIfExists(dir)
+        }
+    }
+}
