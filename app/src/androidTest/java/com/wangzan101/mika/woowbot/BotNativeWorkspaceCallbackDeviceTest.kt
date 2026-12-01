@@ -13,6 +13,8 @@ import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
 import android.util.Base64
 import org.junit.Assert.*
 import org.junit.Test
@@ -150,4 +152,64 @@ class BotNativeWorkspaceCallbackDeviceTest {
         } finally { instrumentation.runOnMainSync { gate.invalidate(); view.destroy() } }
     }
 
+    @Test fun simultaneousCancelsWaitForTheirOwnCleanup() {
+        assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val loaded = CountDownLatch(1)
+        val starts = LinkedBlockingQueue<String>()
+        val completions = ConcurrentHashMap<String, (String) -> Unit>()
+        val slowCleanup = CompletableFuture<Void>()
+        val gate = BotNativeWorkspaceGate()
+        val binding = BotNativeWorkspaceGate.Binding("fixture", "profile", "https://workspace.example", "environment", "session", true)
+        lateinit var view: WebView
+        lateinit var context: String
+        instrumentation.runOnMainSync {
+            view = WebView(instrumentation.targetContext)
+            view.settings.javaScriptEnabled = true
+            context = gate.open(view, binding)
+            val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }) { envelope ->
+                val id = envelope["id"].toString().trim('"')
+                object : BotNativeWorkspacePreparedOperation {
+                    override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) { completions[id] = complete; starts.offer(id) }
+                    override fun cancel() {}
+                    override fun cancelAsync(): CompletionStage<Void> = if (id == "slow") slowCleanup else CompletableFuture.completedFuture(null)
+                }
+            }
+            WebViewCompat.addWebMessageListener(view, "woowWorkspace", setOf(binding.origin), callback)
+            view.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) { loaded.countDown() }
+            }
+            view.loadDataWithBaseURL(binding.origin + "/", "<html><body>fixture</body></html>", "text/html", "UTF-8", null)
+        }
+        fun js(code: String): String {
+            val done = CountDownLatch(1); var result = ""
+            instrumentation.runOnMainSync { view.evaluateJavascript(code) { result = it; done.countDown() } }
+            assertTrue(done.await(10, TimeUnit.SECONDS)); return result
+        }
+        fun send(id: String, op: String, args: String = "{}") {
+            js("window.woowWorkspace.postMessage(JSON.stringify({v:1,id:'$id',op:'$op',context:'$context',args:$args}));true")
+        }
+        fun waitFor(expression: String) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (System.nanoTime() < deadline) { if (js(expression) == "true") return; Thread.sleep(20) }
+            fail("expected callback result")
+        }
+        try {
+            assertTrue(loaded.await(10, TimeUnit.SECONDS))
+            js("window.replies=[];window.woowWorkspace.onmessage=e=>replies.push(JSON.parse(e.data));true")
+            send("slow", "request"); assertEquals("slow", starts.poll(10, TimeUnit.SECONDS))
+            send("fast", "request"); assertEquals("fast", starts.poll(10, TimeUnit.SECONDS))
+            send("cancel-slow", "cancel", "{requestId:'slow'}")
+            send("cancel-fast", "cancel", "{requestId:'fast'}")
+            waitFor("replies.some(r=>r.id==='fast'&&r.error?.code==='CANCELLED')&&replies.some(r=>r.id==='cancel-fast'&&r.ok&&r.result.cancelled)")
+            assertEquals("true", js("!replies.some(r=>r.id==='slow'||r.id==='cancel-slow')"))
+            completions["fast"]!!("{\"marker\":\"late\"}")
+            slowCleanup.complete(null)
+            waitFor("replies.some(r=>r.id==='slow'&&r.error?.code==='CANCELLED')&&replies.some(r=>r.id==='cancel-slow'&&r.ok&&r.result.cancelled)")
+            assertEquals("true", js("replies.filter(r=>r.id==='fast').length===1&&!replies.some(r=>r.marker==='late')"))
+        } finally {
+            slowCleanup.complete(null)
+            instrumentation.runOnMainSync { gate.invalidate(); view.destroy() }
+        }
+    }
 }
