@@ -1,4 +1,4 @@
-name: WOOWTECH test APK (private)
+name: WOOWTECH offline test APK
 
 on:
   pull_request:
@@ -15,14 +15,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - name: Require a private repository and trusted source branch
+      - name: Require public source and a trusted branch
         env:
           REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
           EVENT_NAME: ${{ github.event_name }}
           PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           set -euo pipefail
-          [[ "$REPOSITORY_PRIVATE" == 'true' ]] || { echo 'Private repository required'; exit 1; }
+          [[ "$REPOSITORY_PRIVATE" == 'false' ]] || { echo 'Public source repository required'; exit 1; }
           [[ "$EVENT_NAME" != 'pull_request' || "$PR_HEAD_REPOSITORY" == "$GITHUB_REPOSITORY" ]] || { echo 'Fork PRs are not supported'; exit 1; }
       - uses: actions/checkout@v7
         with:
@@ -46,14 +46,12 @@ jobs:
           packages: "platform-tools platforms;android-36 build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v6
         with:
-          cache-provider: basic
+          cache-disabled: true
       - name: Bootstrap verified Gradle distribution
         timeout-minutes: 7
         run: python3 .github/scripts/bootstrap-gradle.py
       - name: Prepare verified compiler repository
         timeout-minutes: 6
-        env:
-          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/prepare-compiler-repository.py
       - name: Build dev-install debug APK
         run: |
@@ -66,10 +64,16 @@ jobs:
           LC_ALL: C
         run: |
           .github/scripts/verify-woowtech-dev-apk.sh app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk "$RUNNER_TEMP/test-apk" "$EXPECTED_HEAD"
-      - name: Upload private test artifact
+      - name: Upload public-source test artifact
         uses: actions/upload-artifact@v7
         with:
           name: woowtech-TEST-debug-${{ steps.source.outputs.head }}
-          path: ${{ runner.temp }}/test-apk/
+          path: |
+            ${{ runner.temp }}/test-apk/woowtech-TEST-debug.apk
+            ${{ runner.temp }}/test-apk/SHA256SUMS.txt
+            ${{ runner.temp }}/test-apk/README.txt
+            ${{ runner.temp }}/test-apk/aapt-badging.txt
+            ${{ runner.temp }}/test-apk/aapt-permissions.txt
+            ${{ runner.temp }}/test-apk/apksigner.txt
           if-no-files-found: error
           retention-days: 7
