@@ -10,10 +10,26 @@ build_tools="$ANDROID_HOME/build-tools/35.0.0"
 [[ "$(git rev-parse HEAD)" == "$expected_head" ]] || exit 1
 mkdir -p "$out"
 "$build_tools/aapt" dump badging "$apk" > "$out/aapt-badging.txt"
+"$build_tools/aapt" dump permissions "$apk" > "$out/aapt-permissions.txt"
+"$build_tools/aapt" dump resources "$apk" > "$out/aapt-resources.txt"
+"$build_tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$out/aapt-manifest.txt"
 "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$out/apksigner.txt"
 
 grep -Eq "^package: name='io\.woowtech\.agent\.dev' " "$out/aapt-badging.txt"
 grep -Fxq 'application-debuggable' "$out/aapt-badging.txt"
+if grep -Fq 'android.permission.INTERNET' "$out/aapt-permissions.txt"; then
+    echo 'Network permission found in offline test APK' >&2
+    exit 1
+fi
+if grep -Eq ':string/(google_app_id|google_api_key|gcm_defaultSenderId|project_id)(:|[[:space:]]|$)' "$out/aapt-resources.txt"; then
+    echo 'Firebase configuration found in offline test APK' >&2
+    exit 1
+fi
+if grep -Eq 'com\.google\.firebase\.provider\.FirebaseInitProvider|com\.wangzan101\.mika\.woowbot\.push\.BotFirebaseMessagingService' "$out/aapt-manifest.txt"; then
+    echo 'Firebase entry point found in offline test APK' >&2
+    exit 1
+fi
+rm "$out/aapt-resources.txt" "$out/aapt-manifest.txt"
 # Check every packaged locale, not just the default launcher label.
 labels=$(grep -E '^application-label(-[^:]*)?:' "$out/aapt-badging.txt")
 [[ -n "$labels" ]] || exit 1
@@ -30,14 +46,16 @@ debug_cert=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias a
 cp "$apk" "$out/woowtech-TEST-debug.apk"
 (cd "$out" && sha256sum woowtech-TEST-debug.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
 cat > "$out/README.txt" <<NOTE
-WOOWTECH TEST — debug APK for device testing only
+WOOWTECH TEST — offline debug APK for device testing only
 Source commit: $expected_head
 GitHub run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT)
 Application ID: io.woowtech.agent.dev
 Signing certificate SHA-256: $apk_cert
 The runner creates a debug key; its certificate may differ on each CI run.
 A later build may not update this installation or retain its data. Do not assume update compatibility.
-Workspace availability is not established by this build.
+This APK has no INTERNET permission; network functionality cannot be tested.
+Firebase configuration is absent. Workspace availability is not established.
+External apps opened by the user can still access the network.
 NOTE
 cat "$out/README.txt"
 cat "$out/SHA256SUMS.txt"
