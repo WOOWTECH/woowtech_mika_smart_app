@@ -106,8 +106,11 @@ class BotNativeWorkspaceMessageInvokeDeviceTest {
             assertFalse(waitFor("reused-ok").contains("old-late"))
             js("bridge.freeze(); true")
             waitFor("SESSION_ENDED")
+            val terminated = js("JSON.stringify(window.events.filter(e=>e.exception==='SESSION_ENDED').map(e=>e.id).sort())")
+            for (n in 2..6) assertTrue("pending Promise r$n terminated", terminated.contains("r$n"))
+            assertEquals("exactly five pending Promises terminated", 5, Regex("r[2-6]").findAll(terminated).count())
             instrumentation.runOnMainSync { gate.invalidate() }
-            assertTrue("pending native calls were cancelled", cancelled.get() >= 2)
+            assertEquals("cancelled t0 and all five remaining native calls", 6, cancelled.get())
             assertFalse(js("JSON.stringify(window.events)").contains("old-late"))
         } finally { instrumentation.runOnMainSync { gate.invalidate(); view.destroy() } }
     }
