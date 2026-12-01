@@ -3,6 +3,10 @@ package com.wangzan101.mika.woowbot
 import android.content.Context
 import android.util.AtomicFile
 import com.wangzan101.mika.settings.KeystoreKeyCipher
+import com.wangzan101.mika.core.woowbot.push.*
+import com.wangzan101.mika.woowbot.push.BotNativePushConnections
+import com.wangzan101.mika.woowbot.push.NativePushStoreAdapter
+import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -55,7 +59,10 @@ class NativePairingStoreTest {
             bodies.forEach { body ->
                 val pair = redeem(body); assertEquals("synthetic-pair-token", pair.token); assertNull(pair.environmentId)
                 val added = store.add("https://fixture.example", pair, verified = false)
-                assertNull(added.environmentId); assertFalse(added.environmentFromPairing); assertNull(store.pinEnvironment(added, "env-fixture"))
+                assertNull(added.environmentId); assertFalse(added.environmentFromPairing)
+                val discovered = store.pinEnvironment(added, "env-fixture")!!
+                assertEquals("env-fixture", discovered.environmentId); assertFalse(discovered.environmentFromPairing)
+                assertNull(store.pinEnvironment(discovered, "other"))
             }
             assertEquals(bodies.size, BotNativeStore(Context(dir)).pending().size)
         } finally { dir.deleteRecursively() }
@@ -77,6 +84,55 @@ class NativePairingStoreTest {
             }
         } finally { dir.deleteRecursively() }
     }
+    @Test fun legacyPushDiscoveryWithRealStoreCannotAuthorizeWorkspaceIdentity() = runBlocking {
+        val dir = temp()
+        try {
+            dir.resolve("woowbot-native-connections.enc").writeText("""[{"id":"11111111-1111-4111-8111-111111111111","origin":"https://fixture.example","token":"synthetic-pair-token","session":${kotlinx.serialization.json.JsonPrimitive(SESSION).toString()},"verified":true}]""")
+            val store = BotNativeStore(Context(dir))
+            var serverEnvironment = "env-fixture"
+            var calls = 0
+            var pending = emptySet<BotPushBinding>()
+            val transport = BotNativePushTransport { _, method, path, _, beforeSend ->
+                beforeSend(); calls++
+                check(method == "GET" && path == "/api/auth/session")
+                BotPushHttpResponse(200, """{"kind":"session","via":"bearer","id":"paired-fixture","environmentId":"$serverEnvironment","scopes":["client"],"cookieOnly":false,"capabilities":{"woowtechAndroidPush":1},"woowtechAndroidPush":{"nativeDevicePath":"${BotNativePushHttpApi.PATH}","nativeAuth":"bearer","nativeContractVersion":1,"payloadVersion":"1","enabled":true,"ready":true}}""")
+            }
+            val push = BotNativePushConnections(NativePushStoreAdapter(store), { pending }, transport)
+            push.prepare()
+            val discovered = BotNativeStore(Context(dir)).all().single()
+            assertEquals("env-fixture", discovered.environmentId)
+            assertFalse(discovered.environmentFromPairing)
+            var identityRequests = 0
+            val identityClient = OkHttpClient.Builder().addInterceptor { chain ->
+                identityRequests++
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("fixture")
+                    .body("{}".toResponseBody("application/json".toMediaType())).build()
+            }.build()
+            val identity = BotNativeSessionIdentity(identityClient).check(discovered, { store.all().single() }, { 1000 })
+            assertTrue(identity is BotNativeSessionIdentity.Result.Rejected)
+            assertEquals(BotNativeSessionIdentity.Failure.LOCAL_UNAVAILABLE, (identity as BotNativeSessionIdentity.Result.Rejected).reason)
+            assertEquals(0, identityRequests)
+            assertEquals(1, push.bindings().size)
+            assertTrue(calls > 0)
+            pending = push.bindings()
+            serverEnvironment = "other-env"
+            push.prepare()
+            assertEquals(discovered, BotNativeStore(Context(dir)).all().single())
+            assertTrue(push.bindings().isEmpty())
+            assertEquals(pending, push.unresolvedBindings())
+        } finally { dir.deleteRecursively() }
+    }
+    @Test fun pinCannotPromoteInconsistentMissingEnvironmentProvenance() {
+        val dir = temp()
+        try {
+            dir.resolve("woowbot-native-connections.enc").writeText("""[{"id":"inconsistent","origin":"https://fixture.example","token":"fixture-token","session":"{}","environmentFromPairing":true}]""")
+            val store = BotNativeStore(Context(dir))
+            val pinned = store.pinEnvironment(store.all().single(), "env-fixture")!!
+            assertEquals("env-fixture", pinned.environmentId)
+            assertFalse(pinned.environmentFromPairing)
+            assertFalse(BotNativeStore(Context(dir)).all().single().environmentFromPairing)
+        } finally { dir.deleteRecursively() }
+    }
     @Test fun oldPinnedEnvironmentHasNoPairingProvenance() {
         val dir = temp()
         try {
@@ -88,15 +144,19 @@ class NativePairingStoreTest {
             assertFalse(BotNativeStore(Context(dir)).all().single().environmentFromPairing)
         } finally { dir.deleteRecursively() }
     }
-    @Test fun oldRecordIsRetainedAndCannotBeBoundOrRebound() {
+    @Test fun oldRecordCanPinForPushButCannotRebind() {
         val dir = temp()
         try {
             dir.resolve("woowbot-native-connections.enc").writeText("""[{"id":"legacy","origin":"https://fixture.example","token":"legacy-fixture-token","session":"{}"}]""")
             val store = BotNativeStore(Context(dir)); val legacy = store.all().single()
-            assertNull(legacy.environmentId); assertNull(store.pinEnvironment(legacy, "env-fixture"))
-            assertEquals(legacy, BotNativeStore(Context(dir)).all().single())
+            assertNull(legacy.environmentId)
+            val discovered = store.pinEnvironment(legacy, "env-fixture")!!
+            assertFalse(discovered.environmentFromPairing)
+            assertEquals(discovered, BotNativeStore(Context(dir)).all().single())
+            assertNull(store.pinEnvironment(discovered, "other"))
+            assertNull(store.pinEnvironment(legacy, "other"))
             assertTrue(runCatching { store.add("https://other.example", redeem(RESPONSE), verified = false) }.isFailure)
-            assertEquals(listOf(legacy), store.all())
+            assertEquals(listOf(discovered), store.all())
             val current = store.add("https://fixture.example", redeem(RESPONSE), verified = false)
             assertNull(store.pinEnvironment(current, "different"))
             assertEquals(current, store.pinEnvironment(current, "env-fixture"))

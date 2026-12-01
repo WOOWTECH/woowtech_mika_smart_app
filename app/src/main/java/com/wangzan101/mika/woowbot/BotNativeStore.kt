@@ -67,9 +67,14 @@ internal class BotNativeStore(context: Context) {
         updated
     }
 
-    /** Existing records without a paired environment cannot acquire one from discovery. */
+    /** Discovery may pin a legacy environment for push, never pairing provenance. */
     fun pinEnvironment(captured: BotNativeConnection, environment: String): BotNativeConnection? = synchronized(lock) {
-        read().firstOrNull { it == captured && !it.retired && it.environmentId != null && it.environmentId == environment }
+        val entries = read()
+        val found = entries.firstOrNull { it == captured && !it.retired } ?: return@synchronized null
+        if (found.environmentId != null) return@synchronized found.takeIf { it.environmentId == environment }
+        val updated = found.copy(environmentId = environment, environmentFromPairing = false)
+        write(entries.map { if (it.id == found.id) updated else it })
+        updated
     }
 
     /** Retired records are invisible to the UI and cannot be registered; the token is retained only for logout retry. */

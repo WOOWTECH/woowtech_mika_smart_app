@@ -25,7 +25,7 @@ if not java:
 main = root / 'app/src/main/java/com/wangzan101/mika/woowbot'
 harness = root / 'tools/native-pairing-test'
 files = [main / (n + '.kt') for n in ['BotOrigin', 'BotNativeStore', 'BotNativePairing', 'BotNativeIdentityJson',
-                                        'BotPairingIdentity', 'PairingExchangeAudit', 'BotNativeApi', 'BotLiveReply']]
+                                        'BotPairingIdentity', 'PairingExchangeAudit', 'BotNativeApi', 'BotLiveReply', 'BotNativeSessionIdentity']]
 core = root / 'core/src/main/kotlin/com/wangzan101/mika/core/woowbot/push'
 files += [core / (n + '.kt') for n in ['BotPushContract', 'BotPushHttp', 'BotNativePushHttp', 'BotPushLifecycle', 'BotPushPreview']]
 files += [root / 'app/src/test/java/com/wangzan101/mika/woowbot/BotNativePairingTest.kt', main / 'push/BotNativePushConnections.kt', root / 'app/src/test/java/com/wangzan101/mika/woowbot/push/BotNativePushConnectionsTest.kt']
