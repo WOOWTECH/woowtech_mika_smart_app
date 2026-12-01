@@ -23,7 +23,7 @@ struct NativeWorkspaceTLSFixtureTrust {
 }
 
 extension NativeWorkspaceDownloadTransport {
-    @objc func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+    @objc public func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                           completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         guard let fixtureTrust else { completionHandler(.performDefaultHandling, nil); return }
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else {
