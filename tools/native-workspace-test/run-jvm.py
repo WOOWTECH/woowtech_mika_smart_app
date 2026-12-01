@@ -25,12 +25,12 @@ main = root / 'app/src/main/java/com/wangzan101/mika/woowbot'
 test = root / 'app/src/test/java/com/wangzan101/mika/woowbot'
 harness = root / 'tools/native-workspace-test'
 files = [main / (name + '.kt') for name in ['BotOrigin', 'BotNativeWorkspaceGate', 'BotNativeWorkspaceCancel', 'BotNativeWorkspacePreparedOperation', 'BotNativeWorkspaceWebMessageCallback', 'BotNativeWorkspaceJsonDispatcher',
-         'BotNativeWorkspaceIngressCandidate', 'BotNativeWorkspaceLifecycleCandidate', 'BotNativeWorkspaceEvents', 'BotNativeWorkspaceSseWireCandidate', 'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceStartupCandidate', 'BotNativeWorkspaceHttp', 'BotNativeWorkspaceTransferQuota', 'BotNativeWorkspaceFilename',
+         'BotNativeWorkspaceIngressCandidate', 'BotNativeWorkspaceLifecycleCandidate', 'BotNativeWorkspaceEvents', 'BotNativeWorkspaceSseWireCandidate', 'BotNativeWorkspaceDeferredSseOpenCandidate', 'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceStartupCandidate', 'BotNativeWorkspaceHttp', 'BotNativeWorkspaceTransferQuota', 'BotNativeWorkspaceFilename',
          'BotNativeWorkspaceDownloadRequest', 'BotNativeWorkspaceDownloads', 'BotNativeWorkspaceUploads']]
 files += [test / (name + '.kt') for name in ['BotNativeWorkspaceGateTest', 'BotNativeWorkspaceCancelTest',
           'BotNativeWorkspaceDownloadsTest', 'BotNativeWorkspaceUploadsTest', 'BotNativeWorkspaceHttpTest',
           'BotNativeWorkspaceRoutesTest', 'BotNativeWorkspaceStartupCandidateTest', 'BotNativeWorkspaceEventsTest']]
-files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'SseWireCandidateTest.kt', harness / 'IntegratedIngressJsonHarnessTest.kt', harness / 'LegacyIngressRaceHarnessTest.kt', harness / 'LifecycleCandidateHarnessTest.kt', harness / 'IngressCandidateHarnessTest.kt', harness / 'CallbackHarnessTest.kt', harness / 'JsonDispatcherHarnessTest.kt', harness / 'JsonDispatcherTlsTest.kt']
+files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'DeferredSseOpenCandidateTest.kt', harness / 'SseWireCandidateTest.kt', harness / 'IntegratedIngressJsonHarnessTest.kt', harness / 'LegacyIngressRaceHarnessTest.kt', harness / 'LifecycleCandidateHarnessTest.kt', harness / 'IngressCandidateHarnessTest.kt', harness / 'CallbackHarnessTest.kt', harness / 'JsonDispatcherHarnessTest.kt', harness / 'JsonDispatcherTlsTest.kt']
 with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
     java_tmp = f'-Djava.io.tmpdir={out}'
     subprocess.run([java, java_tmp, '-Xmx512m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
@@ -46,6 +46,7 @@ with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceHttpTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceEventsTest',
                     'com.wangzan101.mika.woowbot.SseWireCandidateTest',
+                    'com.wangzan101.mika.woowbot.DeferredSseOpenCandidateTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceJsonTlsTest',
                     'com.wangzan101.mika.woowbot.IntegratedIngressJsonHarnessTest',
                     'com.wangzan101.mika.woowbot.LegacyIngressRaceHarnessTest',

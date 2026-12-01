@@ -16,6 +16,7 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
         // Accessed only under lock; remains registered until the cancellation reply is delivered.
         var cancelling = false
         var started = false
+        var deferredStarted = false
     }
     internal class CancellationLedger {
         val pending = LinkedHashSet<CompletableFuture<Void>>()
@@ -184,6 +185,20 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
         if (!guard() || !matches(view, sourceOrigin, mainFrame, selected, context) || state!!.calls[ticket.id] !== ticket ||
             ticket.cancelling || ticket.started) return@synchronized false
         ticket.started = true
+        start()
+        true
+    }
+
+    /**
+     * Recheck a previously started ticket at a deferred, actual initiation point. Only one
+     * deferred initiation is allowed per ticket. The same prompt/non-reentrant start contract
+     * applies as in startIfActive; the caller must use a lifecycle guard sharing this lock.
+     */
+    internal fun startDeferredIfActive(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
+        context: String, ticket: Ticket, guard: () -> Boolean, start: () -> Unit): Boolean = synchronized(lock) {
+        if (!guard() || !matches(view, sourceOrigin, mainFrame, selected, context) || state!!.calls[ticket.id] !== ticket ||
+            !ticket.cancellable || ticket.cancelling || !ticket.started || ticket.deferredStarted) return@synchronized false
+        ticket.deferredStarted = true
         start()
         true
     }
