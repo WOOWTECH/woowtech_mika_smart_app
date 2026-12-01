@@ -265,17 +265,35 @@ private enum BootstrapProtectionProbe {
         guard fd >= 0 else { return "child-open-errno-\(errno)" }
         defer { close(fd) }
         guard fchmod(fd, mode_t(0o700)) == 0 else { return "chmod-errno-\(errno)" }
-        let path = root.appendingPathComponent(child, isDirectory: true).path
+        let directory = root.appendingPathComponent(child, isDirectory: true)
+        let directoryResult = protectionObservations(directory)
+        // The URL resource key is documented for regular files. Probe one owned,
+        // empty synthetic file separately; do not infer device data protection.
+        let name = "empty-fixture"
+        let file = openat(fd, name, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o600))
+        guard file >= 0 else { return "dir-\(directoryResult);file-open-errno-\(errno)" }
+        defer { close(file); _ = unlinkat(fd, name, 0) }
+        guard fchmod(file, mode_t(0o600)) == 0 else { return "dir-\(directoryResult);file-chmod-errno-\(errno)" }
+        let fileResult = protectionObservations(directory.appendingPathComponent(name))
+        return "dir-\(directoryResult);file-\(fileResult)"
+    }
+    private static func protectionObservations(_ url: URL) -> String {
         do {
-            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: path)
-        } catch { return "protection-set-\(errorClass(error))" }
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+        } catch { return "set-\(errorClass(error))" }
         let attributes: [FileAttributeKey: Any]
-        do { attributes = try FileManager.default.attributesOfItem(atPath: path) }
-        catch { return "protection-read-\(errorClass(error))" }
+        do { attributes = try FileManager.default.attributesOfItem(atPath: url.path) }
+        catch { return "attrs-\(errorClass(error))" }
         let raw = (attributes[.protectionKey] as? FileProtectionType)?.rawValue ??
                   (attributes[.protectionKey] as? String)
-        guard let raw else { return "protection-missing" }
-        return raw == FileProtectionType.complete.rawValue ? "protection-complete" : "protection-other"
+        let attrState = raw == nil ? "missing" : raw == FileProtectionType.complete.rawValue ? "complete" : "other"
+        let urlState: String
+        do {
+            let values = try url.resourceValues(forKeys: [.fileProtectionKey])
+            // Presence only; not a claim that this is .complete or encrypted.
+            urlState = values.fileProtection == nil ? "missing" : "present"
+        } catch { urlState = "error-\(errorClass(error))" }
+        return "attrs-\(attrState),url-\(urlState)"
     }
     private static func errorClass(_ error: Error) -> String {
         let value = error as NSError
