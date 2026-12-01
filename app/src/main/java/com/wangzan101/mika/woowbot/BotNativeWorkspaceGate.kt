@@ -17,6 +17,7 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
         var cancelling = false
         var started = false
         var deferredStarted = false
+        var claimed = false
     }
     internal class CancellationLedger {
         val pending = LinkedHashSet<CompletableFuture<Void>>()
@@ -149,14 +150,20 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
 
     /** Abort one operation in this document; this does not prove a server mutation was rolled back. */
     fun cancel(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding, context: String, id: String): Boolean {
+        return cancelWithCompletion(view, sourceOrigin, mainFrame, selected, context, id).first
+    }
+
+    /** The stage tracks this exact ticket's cleanup, including late preparation. */
+    fun cancelWithCompletion(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
+        context: String, id: String): Pair<Boolean, CompletionStage<Void>> {
         val call = synchronized(lock) {
             if (!matches(view, sourceOrigin, mainFrame, selected, context)) null else {
                 val calls = state!!.calls
                 calls[id]?.takeIf { it.cancellable && !it.cancelling }?.let(::cancellationLocked)
             }
-        } ?: return false
+        } ?: return false to CompletableFuture.completedFuture(null)
         cancelOutsideLock(call)
-        return true
+        return true to call.done
     }
 
     private fun cancellationLocked(ticket: Ticket): Cancellation {
@@ -212,6 +219,19 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
             !ticket.cancellable || ticket.cancelling || !ticket.started || ticket.deferredStarted) return@synchronized false
         ticket.deferredStarted = true
         start()
+        true
+    }
+
+    /** A deferred worker claims initiation only while this exact started ticket remains live.
+     * claim must be prompt and contain no I/O. If retirement wins this lock, claim cannot run.
+     * An accepted claim does not prove that later physical I/O precedes retirement.
+     */
+    fun claimStartedIfActive(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
+        context: String, ticket: Ticket, guard: () -> Boolean = { true }, claim: () -> Unit): Boolean = synchronized(lock) {
+        if (!guard() || !matches(view, sourceOrigin, mainFrame, selected, context) || state!!.calls[ticket.id] !== ticket ||
+            ticket.cancelling || !ticket.started || ticket.claimed) return@synchronized false
+        ticket.claimed = true
+        claim()
         true
     }
 

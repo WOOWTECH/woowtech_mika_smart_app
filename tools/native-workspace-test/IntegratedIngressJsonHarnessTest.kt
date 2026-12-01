@@ -260,10 +260,12 @@ class IntegratedIngressJsonHarnessTest {
         assertTrue(entered.await(5, TimeUnit.SECONDS))
         try {
             d.post("cancel", "cancel", cancel("target")); d.deliver(); Handler.drain()
-            assertEquals("CANCELLED", d.response("target")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertNull(d.response("target")); assertNull(d.response("cancel"))
         } finally { release.countDown(); preparing.join(5000) }
         try {
             assertFalse(preparing.isAlive); Handler.drain(); assertEquals(0, calls.get())
+            assertEquals("CANCELLED", d.response("target")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertTrue(d.response("cancel")!!["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
             d.post("positive", "request", request("/api/health")); d.deliver(); dispatch.runOne()
             until("positive response") { d.response("positive") != null }; assertEquals(1, calls.get())
         } finally { d.close() }
@@ -278,7 +280,7 @@ class IntegratedIngressJsonHarnessTest {
         assertTrue(entered.await(5, TimeUnit.SECONDS))
         try {
             d.post("cancel", "cancel", cancel("target")); d.deliver(); Handler.drain()
-            assertEquals("CANCELLED", d.response("target")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertNull(d.response("target")); assertNull(d.response("cancel"))
             repeat(12) { d.post("fill$it", "request", request("/api/bots")) }
             assertEquals(BotNativeWorkspaceIngressCandidate.Result.RETIRED, d.post("overflow", "request", request("/api/bots")))
             d.drainUi(); assertEquals(0, d.frozen.get()); assertEquals(listOf("gate-stop"), d.events.filter { it == "gate-stop" || it == "cancel-returned" || it == "freeze" })

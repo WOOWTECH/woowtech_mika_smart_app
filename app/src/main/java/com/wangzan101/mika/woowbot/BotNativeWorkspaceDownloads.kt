@@ -27,13 +27,15 @@ internal class BotNativeWorkspaceDownloads(
     private val quota: BotNativeWorkspaceTransferQuota = BotNativeWorkspaceTransferQuota(),
     private val fileLimit: Long = 64L * 1024 * 1024,
     private val idleTimeoutMs: Long = 60000,
+    private val afterReadForTest: () -> Unit = {},
+    private val cleanup: BotNativeWorkspaceStagingCleanup = BotNativeWorkspaceStagingCleanup(),
 ) : Closeable {
     private val origin = BotOrigin.parse(origin).also { require(it.value.startsWith("https://")) }.value
     private val client = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).cache(null)
         .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE)
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(0, TimeUnit.MILLISECONDS).readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
-    private class Entry(val file: File, val lease: BotNativeWorkspaceTransferQuota.Lease, val call: Call) {
+    private class Entry(val file: File, val fileToken: BotNativeWorkspaceStagingCleanup.FileToken, val lease: BotNativeWorkspaceTransferQuota.Lease, val call: Call) {
         var input: FileInputStream? = null
         var timer: ScheduledFuture<*>? = null
         var timerGeneration = 0L
@@ -57,6 +59,7 @@ internal class BotNativeWorkspaceDownloads(
             val item = entries[handle] ?: return@synchronized false
             item.call.cancel()
             if (!item.started) discard(handle, item)
+            cleanup.check()
             true
         }
         fun execute(): Opened {
@@ -82,10 +85,11 @@ internal class BotNativeWorkspaceDownloads(
         val handle = UUID.randomUUID().toString()
         synchronized(this) {
             if (closed) throw Failure("SESSION_ENDED")
+            cleanup.check()
             val lease = try { quota.acquire() } catch (e: BotNativeWorkspaceHttp.Failure) { throw Failure(e.code) }
             val file = try { File.createTempFile("workspace-download-", ".tmp", privateDirectory) }
                 catch (_: IOException) { lease.close(); throw Failure("NETWORK_FAILURE") }
-            val item = Entry(file, lease, client.newCall(request))
+            val item = Entry(file, cleanup.track(file), lease, client.newCall(request))
             entries[handle] = item
             return Pending(handle)
         }
@@ -153,23 +157,26 @@ internal class BotNativeWorkspaceDownloads(
         val count = try { input.read(buffer) } catch (_: IOException) { discard(handle, item); throw Failure("NETWORK_FAILURE") }
         val eof = count < 0
         if (eof) item.eof = true
+        afterReadForTest()
         scheduleIdle(handle, item)
         return Read(item.sequence++, if (eof) byteArrayOf() else buffer.copyOf(count), eof)
     }
     @Synchronized fun cancel(handle: String): Boolean {
         val item = entries[handle] ?: return false
         if (item.input == null) { item.call.cancel(); if (!item.started) discard(handle, item) } else discard(handle, item)
+        cleanup.check()
         return true
     }
     @Synchronized override fun close() {
-        if (closed) return
+        if (closed) { cleanup.check(); return }
         closed = true
         entries.toMap().forEach { (handle, item) -> if (item.input == null) { item.call.cancel(); if (!item.started) discard(handle, item) } else discard(handle, item) }
+        cleanup.check()
     }
     private fun discard(handle: String, item: Entry) {
         if (entries[handle] !== item) return
         entries.remove(handle); item.timerGeneration++; item.timer?.cancel(false)
-        runCatching { item.input?.close() }; runCatching { item.file.delete() }; item.lease.close()
+        runCatching { item.input?.close() }; cleanup.erase(item.fileToken); item.lease.close()
     }
     private fun scheduleIdle(handle: String, item: Entry) {
         item.timer?.cancel(false)

@@ -79,11 +79,16 @@ private class WorkspacePreparedHolder {
     fun cleanup(): CompletionStage<Void> = completion
 
     private fun cancelOperation(operation: BotNativeWorkspacePreparedOperation) {
-        var error: Throwable? = null
-        try { operation.cancel() } catch (caught: Throwable) { error = caught }
-        synchronized(lock) { cancelRunning = false; if (error != null && failure == null) failure = error }
-        completeIfReady()
-        error?.let { throw it }
+        try {
+            operation.cancelAsync().whenComplete { _, error ->
+                synchronized(lock) { cancelRunning = false; if (error != null && failure == null) failure = error }
+                completeIfReady()
+            }
+        } catch (error: Throwable) {
+            synchronized(lock) { cancelRunning = false; if (failure == null) failure = error }
+            completeIfReady()
+            throw error
+        }
     }
     private fun completeIfReady() {
         var done = false; var error: Throwable? = null
@@ -183,11 +188,14 @@ internal class BotNativeWorkspaceWebMessageCallback(
             cancellable = !control && op != "hello", cancelControl = op == "cancel", guard = startGuard, cleanup = holder::cleanup) { cancellingTicket ->
             cancelled.set(true)
             val cancelError = runCatching { cancelOnce() }.exceptionOrNull()
-            if (settled.compareAndSet(false, true)) Handler(Looper.getMainLooper()).post {
-                val current = selected()
-                if (generation == currentGeneration() && current != null) {
-                    gate.deliverCancellation(view, source, isMainFrame, current, context, cancellingTicket, guard = startGuard) {
-                        replyProxy.postMessage(error("CANCELLED"))
+            holder.cleanup().whenComplete { _, cleanupFailure ->
+                if (cleanupFailure != null) retirement?.onCancellationFailure(cleanupFailure)
+                if (settled.compareAndSet(false, true)) Handler(Looper.getMainLooper()).post {
+                    val current = selected()
+                    if (generation == currentGeneration() && current != null) {
+                        gate.deliverCancellation(view, source, isMainFrame, current, context, cancellingTicket, guard = startGuard) {
+                            replyProxy.postMessage(error(if (cleanupFailure == null) "CANCELLED" else "NETWORK_FAILURE"))
+                        }
                     }
                 }
             }
@@ -236,15 +244,27 @@ internal class BotNativeWorkspaceWebMessageCallback(
             if (!posted) { retirement?.onTerminalScheduleFailure(); discardDelivery() }
         }
         if (op == "cancel") {
-            val cancelledRequest = BotNativeWorkspaceCancel.apply(gate, view, source, isMainFrame, binding, context, envelope["args"] as? JsonObject)
-            val response = if (cancelledRequest == null) error("INVALID_REQUEST")
-                else "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":true,\"result\":{\"cancelled\":$cancelledRequest}}"
-            // WebMessageListener runs on the main thread. Retire this control immediately so a
-            // burst of adapter cleanup messages can reuse the reserved cancellation slot.
-            val current = selected()
-            if (generation == currentGeneration() && current != null) {
-                gate.deliver(view, source, isMainFrame, current, context, ticket, guard = startGuard) {
-                    if (settled.compareAndSet(false, true)) replyProxy.postMessage(response)
+            val cancellation = BotNativeWorkspaceCancel.applyWithCompletion(gate, view, source, isMainFrame, binding, context, envelope["args"] as? JsonObject)
+            fun deliverControl(response: String) {
+                val current = selected()
+                if (generation == currentGeneration() && current != null) {
+                    gate.deliver(view, source, isMainFrame, current, context, ticket, guard = startGuard) {
+                        if (settled.compareAndSet(false, true)) replyProxy.postMessage(response)
+                    }
+                }
+            }
+            if (cancellation == null) deliverControl(error("INVALID_REQUEST"))
+            else {
+                val (didCancel, cleanup) = cancellation
+                val future = cleanup.toCompletableFuture()
+                if (future.isDone && !future.isCompletedExceptionally) {
+                    deliverControl("{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":true,\"result\":{\"cancelled\":$didCancel}}")
+                } else cleanup.whenComplete { _, failure ->
+                    if (failure != null) retirement?.onCancellationFailure(failure)
+                    val response = if (failure != null) error("NETWORK_FAILURE") else
+                        "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":true,\"result\":{\"cancelled\":$didCancel}}"
+                    val posted = Handler(Looper.getMainLooper()).post { deliverControl(response) }
+                    if (!posted) retirement?.onTerminalScheduleFailure()
                 }
             }
             return

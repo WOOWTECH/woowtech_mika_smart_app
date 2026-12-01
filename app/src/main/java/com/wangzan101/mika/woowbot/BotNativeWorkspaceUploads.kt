@@ -24,13 +24,15 @@ internal class BotNativeWorkspaceUploads(
     client: OkHttpClient = OkHttpClient(),
     private val idleTimeoutMs: Long = 60000,
     private val quota: BotNativeWorkspaceTransferQuota = BotNativeWorkspaceTransferQuota(),
+    private val afterWriteForTest: () -> Unit = {},
+    private val cleanup: BotNativeWorkspaceStagingCleanup = BotNativeWorkspaceStagingCleanup(),
 ) : Closeable {
     private val origin = BotOrigin.parse(origin).also { require(it.value.startsWith("https://")) }.value
     private val client = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).cache(null)
         .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE).followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(0, TimeUnit.MILLISECONDS)
         .readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
-    private class Entry(val target: String, val contentType: String, val expected: Long, val file: File,
+    private class Entry(val target: String, val contentType: String, val expected: Long, val file: File, val fileToken: BotNativeWorkspaceStagingCleanup.FileToken,
         val output: FileOutputStream, val lease: BotNativeWorkspaceTransferQuota.Lease) {
         var bytes = 0L
         var sequence = 0
@@ -51,6 +53,7 @@ internal class BotNativeWorkspaceUploads(
 
     @Synchronized fun open(policy: String?, target: String, contentType: String, byteCount: Long): String {
         if (closed) throw failure("SESSION_ENDED")
+        cleanup.check()
         if (contentType.toByteArray(Charsets.UTF_8).size > 2048) throw failure("TOO_LARGE")
         if (!BotNativeWorkspaceRoutes.allows(policy, "upload.open", "POST", target, contentType)) throw failure("FORBIDDEN_ROUTE")
         if (byteCount < 0 || byteCount > FILE_LIMIT) throw failure("TOO_LARGE")
@@ -58,11 +61,12 @@ internal class BotNativeWorkspaceUploads(
         val lease = quota.acquire()
         val file = try { File.createTempFile("workspace-upload-", ".tmp", privateDirectory) }
             catch (_: Exception) { lease.close(); throw failure("NETWORK_FAILURE") }
+        val fileToken = cleanup.track(file)
         val output = try { FileOutputStream(file) } catch (_: Exception) {
-            runCatching { file.delete() }; lease.close(); throw failure("NETWORK_FAILURE")
+            cleanup.erase(fileToken); lease.close(); cleanup.check(); throw failure("NETWORK_FAILURE")
         }
         val handle = UUID.randomUUID().toString()
-        val entry = Entry(target, contentType, byteCount, file, output, lease)
+        val entry = Entry(target, contentType, byteCount, file, fileToken, output, lease)
         entries[handle] = entry
         scheduleIdle(handle, entry)
         return handle
@@ -76,6 +80,7 @@ internal class BotNativeWorkspaceUploads(
         try { entry.output.write(chunk) } catch (_: IOException) { discard(handle, entry); throw failure("NETWORK_FAILURE") }
         entry.bytes += chunk.size
         entry.sequence++
+        afterWriteForTest()
         scheduleIdle(handle, entry)
         return Ack(entry.sequence, entry.bytes)
     }
@@ -104,15 +109,17 @@ internal class BotNativeWorkspaceUploads(
     @Synchronized fun cancel(handle: String): Boolean {
         val entry = entries[handle] ?: return false
         if (entry.pending != null) entry.pending!!.cancel() else discard(handle, entry)
+        cleanup.check()
         return true
     }
 
     @Synchronized override fun close() {
-        if (closed) return
+        if (closed) { cleanup.check(); return }
         closed = true
         entries.toMap().forEach { (handle, entry) ->
             if (entry.pending != null) entry.pending!!.cancel() else discard(handle, entry)
         }
+        cleanup.check()
     }
 
     private fun discard(handle: String, entry: Entry) {
@@ -120,7 +127,7 @@ internal class BotNativeWorkspaceUploads(
         entry.timerGeneration++
         entry.timer?.cancel(false)
         runCatching { entry.output.close() }
-        runCatching { entry.file.delete() }
+        cleanup.erase(entry.fileToken)
         entry.lease.close()
     }
 
