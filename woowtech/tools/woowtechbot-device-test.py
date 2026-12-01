@@ -106,6 +106,7 @@ def main():
     # keeps the screenshots the layout tests save into the app's files/tablet-shots (the phone run's landscape test too).
     parser.add_argument('--device', default='pixel_6')
     parser.add_argument('--tests', default=','.join(TESTS))
+    parser.add_argument('--second-tests', help='run these selectors after force-stopping the target process')
     parser.add_argument('--shots', action='store_true')
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -205,6 +206,13 @@ def main():
         finally:
             fixture.terminate()
         summary['tests'], summary['problems'] = parse_instrumentation(out, [s.strip() for s in args.tests.split(',') if s.strip()])
+        if args.second_tests and not summary['problems']:
+            run('force-stop.txt', [adb, '-s', SERIAL, 'shell', 'am', 'force-stop', target])
+            second = run('instrument-second.txt', [adb, '-s', SERIAL, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', args.second_tests,
+                                                   f'{test_package}/{runner}'], timeout=1500, check=False)
+            second_results, second_problems = parse_instrumentation(second, [s.strip() for s in args.second_tests.split(',') if s.strip()])
+            summary['tests'].update(second_results)
+            summary['problems'].extend(second_problems)
         summary['instrumentation_ok'] = not summary['problems']
         if args.shots:
             (args.out / 'shots').mkdir(exist_ok=True)
