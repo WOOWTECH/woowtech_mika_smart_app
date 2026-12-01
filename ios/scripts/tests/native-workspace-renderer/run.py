@@ -6,6 +6,7 @@ use Xcode, a simulator, WebKit, or a network service. Hello, profile, session
 projection and the raw-session bypass guard are synthetic harness behavior.
 The real product broker and its projection remain outside this check.
 """
+import argparse
 import hashlib
 import pathlib
 import subprocess
@@ -13,6 +14,9 @@ import tempfile
 
 here = pathlib.Path(__file__).resolve().parent
 repo = here.parents[3]
+parser = argparse.ArgumentParser()
+parser.add_argument('--revision', choices=('review-1', 'files-2', 'all'), default='all')
+options = parser.parse_args()
 expected = {
     'ios/Tests/Fixtures/native-workspace-renderer-review-1.mjs': 'd2d45f1b0572ccc989a6153ae2439696daf254bf9348ed357c46a41f190825d4',
     'ios/Tests/Fixtures/native-workspace-renderer-files-2.mjs': '1f9243e56fc3f7713050efcab027a618bd33002cc53dc6326b00787eac296b93',
@@ -38,6 +42,6 @@ with tempfile.TemporaryDirectory(prefix='native-workspace-renderer-') as tmp:
                     str(repo / 'ios/Sources/AssistantPersistence/NativeWorkspaceRoutePolicy.swift'),
                     str(here / 'policy-probe.swift'), '-o', str(binary)], check=True, timeout=120)
     # Separate processes keep observations and seven-case results independent.
-    for revision in ('review-1', 'files-2'):
+    for revision in (('review-1', 'files-2') if options.revision == 'all' else (options.revision,)):
         subprocess.run(['node', str(here / 'interoperability.mjs'), str(binary), revision],
                        check=True, timeout=30)
