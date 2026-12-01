@@ -44,6 +44,8 @@ class BotNativeWorkspaceHttpsTest {
                     .addHeader("Set-Cookie", "secret=private").setBody("{\"error\":\"forbidden\"}"))
                 server.enqueue(MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json").setBody("{}"))
                 server.enqueue(MockResponse().setResponseCode(201).addHeader("Content-Type", "application/json").setBody("{\"id\":\"file\"}"))
+                server.enqueue(MockResponse().setResponseCode(200).addHeader("Content-Type", "text/event-stream")
+                    .setBody("id: next:2\ndata: 測試\n\n"))
                 val origin = server.url("/").newBuilder().host("bot.example").build().toString().removeSuffix("/")
                 val loopbackDns = object : Dns {
                     override fun lookup(hostname: String): List<InetAddress> = listOf(InetAddress.getByName("127.0.0.1"))
@@ -77,6 +79,22 @@ class BotNativeWorkspaceHttpsTest {
                         assertEquals("Bearer fake-local-token", uploaded.getHeader("Authorization"))
                         assertNull(uploaded.getHeader("Cookie"))
                         assertArrayEquals(bytes, uploaded.body.readByteArray())
+                    }
+                    BotNativeWorkspaceEvents(origin, "fake-local-token", trustedClient).use { events ->
+                        val stream = events.open(policy, "/api/events?screens=off&frames=thread&window=1", "prior:1").stream
+                        val request = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                        assertEquals("prior:1", request.getHeader("Last-Event-ID"))
+                        assertEquals("Bearer fake-local-token", request.getHeader("Authorization"))
+                        val result = okio.Buffer()
+                        var sequence = 0L
+                        while (true) {
+                            val part = events.read(stream, 8, 1000)
+                            assertEquals(sequence++, part.sequence)
+                            assertFalse(part.timedOut)
+                            result.write(part.bytes)
+                            if (part.eof) break
+                        }
+                        assertArrayEquals("id: next:2\ndata: 測試\n\n".toByteArray(), result.readByteArray())
                     }
                     try {
                         BotNativeWorkspaceHttp(origin, "fake-local-token", untrustedClient)
