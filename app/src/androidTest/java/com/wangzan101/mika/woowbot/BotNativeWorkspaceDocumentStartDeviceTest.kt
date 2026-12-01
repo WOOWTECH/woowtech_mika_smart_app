@@ -8,6 +8,7 @@ import androidx.webkit.WebViewFeature
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
@@ -26,19 +27,23 @@ class BotNativeWorkspaceDocumentStartDeviceTest {
         val gate = BotNativeWorkspaceGate()
         val binding = BotNativeWorkspaceGate.Binding("fixture", "profile", "https://workspace.example", "environment", "session", true)
         val calls = AtomicInteger(0)
+        val worker = Executors.newSingleThreadExecutor()
         lateinit var view: WebView
         lateinit var context: String
         instrumentation.runOnMainSync {
             view = WebView(instrumentation.targetContext)
             view.settings.javaScriptEnabled = true
             context = gate.open(view, binding)
-            val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }) { envelope, complete ->
+            val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, worker) { envelope ->
                 val id = (envelope["id"] as JsonPrimitive).content
-                calls.incrementAndGet()
-                complete("""{"v":1,"id":"$id","context":"$context","ok":true,"result":{"protocol":1,"routePolicy":"woow.native-workspace.core.v1.2","session":{"kind":"session","id":"$context"},"operations":["request","cancel"],"limits":{"requestBytes":1048576,"responseBytes":2097152,"chunkBytes":65536,"fileBytes":67108864,"sseFrameBytes":1048576,"requestTimeoutMs":30000}}}""")
-                dispatched.countDown()
-                val stop: () -> Unit = {}
-                stop
+                object : BotNativeWorkspacePreparedOperation {
+                    override fun start(complete: (String) -> Unit) {
+                        calls.incrementAndGet()
+                        complete("""{"v":1,"id":"$id","context":"$context","ok":true,"result":{"protocol":1,"routePolicy":"woow.native-workspace.core.v1.2","session":{"kind":"session","id":"$context"},"operations":["request","cancel"],"limits":{"requestBytes":1048576,"responseBytes":2097152,"chunkBytes":65536,"fileBytes":67108864,"sseFrameBytes":1048576,"requestTimeoutMs":30000}}}""")
+                        dispatched.countDown()
+                    }
+                    override fun cancel() = Unit
+                }
             }
             WebViewCompat.addWebMessageListener(view, "woowWorkspace", setOf(binding.origin), callback)
             val init = bytes.toString(Charsets.UTF_8) + """
@@ -74,7 +79,7 @@ class BotNativeWorkspaceDocumentStartDeviceTest {
             assertEquals("exactly one hello", 1, calls.get())
             assertEquals("true", js("window.fixtureOrder[0]==='document-start' && window.fixtureOrder.includes('inline') && window.fixtureOrder.indexOf('load-app')>window.fixtureOrder.indexOf('hello')"))
             assertEquals("false", js("window.fixtureError===true"))
-        } finally { instrumentation.runOnMainSync { gate.invalidate(); view.destroy() } }
+        } finally { instrumentation.runOnMainSync { gate.invalidate(); view.destroy() }; worker.shutdownNow() }
     }
     @Test fun missingHelloReplyFailsClosedBeforeApplicationStarts() {
         assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
