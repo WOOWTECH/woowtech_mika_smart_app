@@ -273,6 +273,27 @@ final class MemoryUITests: XCTestCase {
         assertSkillText(contains: "ReviewedVersion")
     }
 
+    func testSkillImportSaveVisibleWithinDialogWhileKeyboardOpen() {
+        launch()
+        openMemory()
+        select("skills")
+        tap("skills.import", scroll: true)
+        enter("not a skill document", into: app.descendants(matching: .any)["skills.editor.markdown"].firstMatch)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        // tap checks the dialog's actual scroll viewport as well as the keyboard.
+        tap("skills.editor.save")
+        XCTAssertTrue(app.staticTexts["skills.editor.error"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testMemorySaveWithKeyboardDiagnostics() {
+        launch(memorySaveDiagnostics: true)
+        openMemory()
+        // Preserve the same keyboard-open save path as the failing CI methods.
+        // The DEBUG simulator fixture logs only the action/close/hidden counters.
+        addMemory("Synthetic save diagnostic")
+        XCTAssertTrue(memory("Synthetic save diagnostic").waitForExistence(timeout: 5))
+    }
+
     func testSkillUpdateRejectionAndRollback() {
         launch()
         openMemory()
@@ -354,13 +375,15 @@ final class MemoryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["memory.empty"].firstMatch.exists)
     }
 
-    private func launch(reset: Bool = true, configureModel: Bool = false, skillSwitchDiagnostics: Bool = false) {
+    private func launch(reset: Bool = true, configureModel: Bool = false, skillSwitchDiagnostics: Bool = false,
+                        memorySaveDiagnostics: Bool = false) {
         app.terminate()
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding"]
         if reset { app.launchArguments.append("-UITestResetStorage") }
         if configureModel { app.launchArguments.append("-UITestTranscriptFixture") }
         if skillSwitchDiagnostics { app.launchArguments.append("-UITestSkillSwitchDiagnostics") }
+        if memorySaveDiagnostics { app.launchArguments.append("-UITestMemorySaveDiagnostics") }
         app.launch()
         enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)
@@ -544,9 +567,35 @@ final class MemoryUITests: XCTestCase {
             if keyboard.exists {
                 viewport.size.height = max(0, min(viewport.maxY, keyboard.frame.minY) - viewport.minY)
             }
+            if id == "skills.editor.save" {
+                // The modal's scroll frame can end above the keyboard accessory
+                // bar. A frame above the keyboard can still be clipped by it.
+                let containers = app.scrollViews.containing(.button, identifier: id).allElementsBoundByIndex
+                    .filter { !$0.frame.isEmpty && !$0.frame.isNull && !$0.frame.isInfinite }
+                guard let dialog = containers.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else {
+                    XCTFail("The skill editor must have a measurable scroll viewport."); return
+                }
+                viewport = viewport.intersection(dialog.frame)
+                // If larger text still requires scrolling, use the dialog's own
+                // edge rather than dragging inside the nested text editor.
+                let keyboardWasOpen = keyboard.exists
+                for _ in 0..<2 where !learningFrameIsVisible(button.frame, in: viewport, visibility: .fullyVisible) {
+                    let start = dialog.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.8))
+                    let end = dialog.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.3))
+                    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+                    if keyboardWasOpen {
+                        XCTAssertTrue(keyboard.exists, "Revealing the save action must not dismiss the keyboard.")
+                        guard keyboard.exists else { return }
+                    }
+                    viewport = app.frame.intersection(dialog.frame)
+                    if keyboard.exists {
+                        viewport.size.height = max(0, min(viewport.maxY, keyboard.frame.minY) - viewport.minY)
+                    }
+                }
+            }
             let visible = learningFrameIsVisible(button.frame, in: viewport, visibility: .fullyVisible)
             let enabled = button.isEnabled
-            XCTAssertTrue(visible, "The fixed control must be fully visible above navigation and keyboard.")
+            XCTAssertTrue(visible, "The control must be fully visible within its viewport and above the keyboard.")
             XCTAssertTrue(enabled, "The fixed control must be enabled before tapping.")
             guard visible && enabled else { return }
             button.tap()
