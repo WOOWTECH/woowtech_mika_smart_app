@@ -26,6 +26,11 @@ TESTS = [
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceDocumentStartDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceJsonWebViewDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceIngressJsonWebViewDeviceTest',
+    # Require each pinned revision2 case independently in the instrumentation results.
+    'com.wangzan101.mika.woowbot.BotHaRevision2BootstrapWebViewDeviceTest#invalidHelloFailsClosedBeforeMainImport',
+    'com.wangzan101.mika.woowbot.BotHaRevision2BootstrapWebViewDeviceTest#validSyntheticHelloLoadsMainAndRoutesBrandWithoutNetwork',
+    'com.wangzan101.mika.woowbot.BotHaRevision2BootstrapWebViewDeviceTest#revision2BootstrapBrandThroughNativeIngressAndDispatcher',
+    'com.wangzan101.mika.woowbot.BotHaRevision2BootstrapWebViewDeviceTest#revision2InvalidHelloNeverEntersNativeIngressOrHttp',
     'com.wangzan101.mika.woowbot.PlayNativePairingDeviceTest',
     'com.wangzan101.mika.woowbot.PlayServiceListDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeTapRecreationTest',

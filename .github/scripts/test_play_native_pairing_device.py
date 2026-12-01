@@ -23,5 +23,23 @@ class SystemUiWaitButtonTest(unittest.TestCase):
         self.assertIsNone(play_device.systemui_wait_button('not xml'))
 
 
+class Revision2SelectorTest(unittest.TestCase):
+    def test_each_revision2_case_is_required(self):
+        selectors = [s for s in play_device.TESTS if 'BotHaRevision2BootstrapWebViewDeviceTest#' in s]
+        self.assertEqual(4, len(set(selectors)))
+
+        def result(selector):
+            cls, method = selector.split('#')
+            return (f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\n'
+                    'INSTRUMENTATION_STATUS_CODE: 1\n'
+                    f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\n'
+                    'INSTRUMENTATION_STATUS_CODE: 0\n')
+
+        output = ''.join(map(result, selectors)) + 'INSTRUMENTATION_CODE: -1\n'
+        self.assertEqual([], play_device.parse_instrumentation(output, selectors)[1])
+        incomplete = ''.join(map(result, selectors[:-1])) + 'INSTRUMENTATION_CODE: -1\n'
+        self.assertTrue(any(selectors[-1] in p for p in play_device.parse_instrumentation(incomplete, selectors)[1]))
+
+
 if __name__ == '__main__':
     unittest.main()
