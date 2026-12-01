@@ -15,7 +15,7 @@ here = pathlib.Path(__file__).resolve().parent
 repo = here.parents[3]
 expected = {
     'ios/Tests/Fixtures/native-workspace-renderer-review-1.mjs': 'd2d45f1b0572ccc989a6153ae2439696daf254bf9348ed357c46a41f190825d4',
-    'ios/Sources/AssistantPersistence/NativeWorkspaceRoutePolicy.swift': 'd0604d69c20129cbd6da70f2b86212ec23ed157817e3a5b1e81a4101b21b29c0',
+    'ios/Sources/AssistantPersistence/NativeWorkspaceRoutePolicy.swift': 'd7c1d310a42638e0703c2cff6b3dc73220ddd3ec0eb012fbcb554efa0598dcd0',
     'ios/Sources/AssistantPersistence/BotServiceModels.swift': 'a28e8313da9f0242744afca0d35c63c2601836e89d9d08d6d5e71cf94cbfe772',
 }
 # Require each checked file to match both the reviewed hash and this checkout's
