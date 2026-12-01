@@ -142,6 +142,87 @@ final class BotNativePairingUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["bot.native.error"].exists)
     }
 
+    func testLongNativeHistoryKeepsReplyAboveKeyboardAndRestoresLatestAfterRelaunch() {
+        launchLongHistory()
+        assertMessageVisible("History message 50")
+        let draft = app.descendants(matching: .any)["bot.native.draft"].firstMatch
+        draft.tap(); draft.typeText("Hello native fixture")
+        app.buttons["bot.native.send"].tap()
+        assertMessageVisible("Synthetic reply confirmed", timeout: 30)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        let reply = app.staticTexts["Synthetic reply confirmed"].firstMatch
+        XCTAssertLessThanOrEqual(reply.frame.maxY, draft.frame.minY)
+        app.buttons["bot.native.keyboardDone"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        assertMessageVisible("Synthetic reply confirmed")
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-UITestResetStorage" }
+        app.launch()
+        assertMessageVisible("Synthetic reply confirmed", timeout: 30)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Hello native fixture")).count, 1)
+        XCTAssertFalse(app.staticTexts["bot.native.error"].exists)
+    }
+
+    func testIncomingNativeReplyDoesNotMoveOlderHistoryAndLatestButtonReachesIt() {
+        launchLongHistory()
+        let draft = app.descendants(matching: .any)["bot.native.draft"].firstMatch
+        draft.tap(); draft.typeText("Hello native fixture")
+        app.buttons["bot.native.send"].tap()
+        assertMessageVisible("Hello native fixture")
+        app.buttons["bot.native.keyboardDone"].tap()
+        let scroll = app.scrollViews["bot.native.messages"].firstMatch
+        scroll.swipeDown()
+        let latest = app.buttons["bot.native.latest"].firstMatch
+        XCTAssertTrue(latest.waitForExistence(timeout: 10))
+        let older = app.staticTexts.allElementsBoundByIndex.first {
+            $0.label.hasPrefix("History message ") && fullyVisible($0, in: scroll)
+        }
+        guard let older else { return XCTFail("A real older message must be visible after scrolling") }
+        let originalY = older.frame.minY
+        XCTAssertTrue(app.staticTexts["Synthetic reply confirmed"].firstMatch.waitForExistence(timeout: 30))
+        let arrived = expectation(for: NSPredicate(format: "label CONTAINS %@", "有新訊息"), evaluatedWith: latest)
+        wait(for: [arrived], timeout: 30)
+        XCTAssertTrue(fullyVisible(older, in: scroll))
+        XCTAssertEqual(older.frame.minY, originalY, accuracy: 10, "Incoming reply preserves the reader's position")
+        XCTAssertFalse(fullyVisible(app.staticTexts["Synthetic reply confirmed"].firstMatch, in: scroll))
+        XCTAssertTrue(latest.isHittable)
+        latest.tap()
+        assertMessageVisible("Synthetic reply confirmed")
+    }
+
+    private func launchLongHistory() {
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
+                               "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
+                               "-UITestNativePairDiagnostics", "-UITestNativePairSynthetic",
+                               "-UITestNativeChatSynthetic", "-UITestNativeLongHistory"]
+        app.launchEnvironment = [:]
+        app.launch()
+        openInbox(in: app)
+        tap("bot.serviceSwitcher")
+        openManualPairing()
+        enterSyntheticInvitation(origin: "https://pairing.example.invalid")
+        tap("bot.nativePair.manual"); tap("bot.nativePair.confirm")
+        XCTAssertTrue(app.descendants(matching: .any)["bot.nativePair.success"].firstMatch.waitForExistence(timeout: 30))
+        tap("bot.nativePair.continue")
+        XCTAssertTrue(app.scrollViews["bot.native.messages"].waitForExistence(timeout: 20))
+    }
+
+    private func fullyVisible(_ element: XCUIElement, in scroll: XCUIElement) -> Bool {
+        guard element.exists, element.isHittable, scroll.exists else { return false }
+        return element.frame.height > 0 && element.frame.minY >= scroll.frame.minY - 1 &&
+            element.frame.maxY <= scroll.frame.maxY + 1
+    }
+
+    private func assertMessageVisible(_ text: String, timeout: TimeInterval = 15) {
+        let element = app.staticTexts[text].firstMatch
+        let scroll = app.scrollViews["bot.native.messages"].firstMatch
+        let visible = expectation(for: NSPredicate { _, _ in self.fullyVisible(element, in: scroll) }, evaluatedWith: app)
+        wait(for: [visible], timeout: timeout)
+    }
+
     private func assertSingleSyntheticService() {
         XCTAssertEqual(serviceRows.count, 1)
         XCTAssertTrue(serviceRows.firstMatch.label.contains("pairing.example.invalid"))

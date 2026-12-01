@@ -35,7 +35,9 @@ def plan():
         'testManualConfirmationCancelDoesNotAddService',
         'testSyntheticCancelThenConfirmPersistsAfterRelaunch',
         'testLinkRequiresConfirmationAndRejectsUnsupportedInvitation',
-        'testSyntheticPairingContinuesToNativeChatAndReceivesReply')]
+        'testSyntheticPairingContinuesToNativeChatAndReceivesReply',
+        'testLongNativeHistoryKeepsReplyAboveKeyboardAndRestoresLatestAfterRelaunch',
+        'testIncomingNativeReplyDoesNotMoveOlderHistoryAndLatestButtonReachesIt')]
     ui += ['WoowAssistantUITests/ChatConversationTitleUITests/testTheFirstReplyNamesTheChatInTheCapsuleAndTheInbox']
     for selector in wk + ui:
         target, name, method = selector.split('/')
