@@ -78,6 +78,9 @@ class BotNativeWorkspaceHttpTest {
         assertEquals(200, http.prepare(policy, "POST", path,
             mapOf("content-type" to "application/json;\tcharset=utf-8", "accept" to "a".repeat(2048)), "{}".toByteArray()).execute().status)
         assertEquals("TOO_LARGE", failure { http.prepare(policy, "GET", "/api/bots", mapOf("accept" to "a".repeat(2049)), null) })
+        http.prepare(policy, "GET", "/api/bots", mapOf("accept" to "a".repeat(2048), "if-match" to "b".repeat(2034)), null)
+        assertEquals("TOO_LARGE", failure { http.prepare(policy, "GET", "/api/bots",
+            mapOf("accept" to "a".repeat(2048), "if-match" to "b".repeat(2035)), null) })
         assertEquals("INVALID_REQUEST", failure { http.prepare(policy, "GET", "/api/bots", mapOf("accept" to "a\r\nb"), null) })
     }
 
