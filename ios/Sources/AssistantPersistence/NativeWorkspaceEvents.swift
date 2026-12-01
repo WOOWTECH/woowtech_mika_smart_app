@@ -17,7 +17,7 @@ public struct NativeWorkspaceEventChunk: Equatable, Sendable {
 
 /// One connection per instance; close, cancellation and transport errors are terminal.
 /// Raw bytes may split UTF-8 or SSE frames. Every returned chunk (including timeout/EOF)
-/// increments sequence, starting at 1. A zero wait only polls already buffered bytes.
+/// increments sequence, starting at 0. A zero wait only polls already buffered bytes.
 /// The 256 KiB cap bounds unread application bytes, not URLSession/OS receive buffers.
 /// Task suspension is best effort; late delegate callbacks still obey that cap.
 /// No cookie or credential is exposed to callers. This is transport, not a browser bridge.
@@ -218,9 +218,9 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
             let count = min(reading.maximum, buffer.count)
             let data = Data(buffer.prefix(count))
             buffer.removeFirst(count)
-            sequence += 1
             let chunk = NativeWorkspaceEventChunk(sequence: sequence, data: data,
                                                   eof: eof && buffer.isEmpty, timedOut: timedOut)
+            sequence += 1
             return { reading.continuation.resume(returning: chunk) }
         }
 

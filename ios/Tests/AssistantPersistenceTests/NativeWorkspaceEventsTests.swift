@@ -115,10 +115,10 @@ final class NativeWorkspaceEventsTests: XCTestCase {
         }
         XCTAssertEqual(chunks.reduce(into: Data()) { $0.append($1.data) }, wire)
         XCTAssertTrue(chunks.allSatisfy { $0.data.count <= 1 && !$0.timedOut })
-        XCTAssertEqual(chunks.map(\.sequence), Array(1...chunks.count))
+        XCTAssertEqual(chunks.map(\.sequence), Array(0..<chunks.count))
         XCTAssertEqual(chunks.last?.eof, true)
         let afterEOF = try await events.read(waitMilliseconds: 0)
-        XCTAssertEqual(afterEOF.sequence, chunks.count + 1)
+        XCTAssertEqual(afterEOF.sequence, chunks.count)
         XCTAssertTrue(afterEOF.eof)
         XCTAssertTrue(afterEOF.data.isEmpty)
         XCTAssertFalse(afterEOF.timedOut)
@@ -130,14 +130,14 @@ final class NativeWorkspaceEventsTests: XCTestCase {
         defer { events.close() }
         try await events.open(origin: fixture.origin, token: token, lastEventID: nil)
         let poll = try await events.read(waitMilliseconds: 0)
-        XCTAssertEqual(poll.sequence, 1)
+        XCTAssertEqual(poll.sequence, 0)
         XCTAssertTrue(poll.timedOut && poll.data.isEmpty && !poll.eof)
         XCTAssertTrue(events.snapshot.suspended)
         let pending = Task { try await events.read(waitMilliseconds: 150) }
         try await waitFor { events.snapshot.pendingRead }
         XCTAssertFalse(events.snapshot.suspended)
         let timeout = try await pending.value
-        XCTAssertEqual(timeout.sequence, 2)
+        XCTAssertEqual(timeout.sequence, 1)
         XCTAssertTrue(timeout.timedOut && timeout.data.isEmpty && !timeout.eof)
         XCTAssertTrue(events.snapshot.suspended)
         XCTAssertFalse(events.snapshot.pendingRead)
@@ -145,7 +145,7 @@ final class NativeWorkspaceEventsTests: XCTestCase {
         try await waitFor { events.snapshot.pendingRead }
         fixture.send(Data([0xff, 0x00, 0x80])) // Invalid UTF-8 is still opaque, valid raw transport data.
         let chunk = try await next.value
-        XCTAssertEqual(chunk.sequence, 3)
+        XCTAssertEqual(chunk.sequence, 2)
         XCTAssertEqual(chunk.data, Data([0xff, 0x00, 0x80]))
         XCTAssertFalse(chunk.timedOut || chunk.eof)
         XCTAssertTrue(events.snapshot.suspended)
@@ -164,7 +164,7 @@ final class NativeWorkspaceEventsTests: XCTestCase {
         }
         fixture.send(Data("data: one\n\n".utf8))
         let chunk = try await pending.value
-        XCTAssertEqual(chunk.sequence, 1) // Refused concurrent operations do not consume sequence.
+        XCTAssertEqual(chunk.sequence, 0) // Refused concurrent operations do not consume sequence.
         XCTAssertEqual(chunk.data, Data("data: one\n\n".utf8))
         XCTAssertEqual(fixture.requests.count, 1)
     }
@@ -189,7 +189,7 @@ final class NativeWorkspaceEventsTests: XCTestCase {
         }
         XCTAssertEqual(received, wire)
         XCTAssertTrue(chunks.allSatisfy { !$0.timedOut && $0.data.count <= 65_536 })
-        XCTAssertEqual(chunks.map(\.sequence), Array(1...chunks.count))
+        XCTAssertEqual(chunks.map(\.sequence), Array(0..<chunks.count))
         XCTAssertEqual(events.snapshot.bufferedBytes, 0)
         XCTAssertTrue(events.snapshot.suspended)
     }
@@ -310,7 +310,7 @@ final class NativeWorkspaceEventsTests: XCTestCase {
         fixture.send(Data([42]))
         let chunk = try await pending.value
         XCTAssertEqual(chunk.data, Data([42]))
-        XCTAssertEqual(chunk.sequence, 1)
+        XCTAssertEqual(chunk.sequence, 0)
     }
 
     func testRequiresHTTP200SSEMimeAndExactResponseURL() async throws {
