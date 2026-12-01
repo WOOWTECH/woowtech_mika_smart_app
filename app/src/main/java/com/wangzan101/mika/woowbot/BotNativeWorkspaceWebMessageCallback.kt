@@ -71,6 +71,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
             if (prepared != null && cancellationDelivered.compareAndSet(false, true)) prepared.cancel()
         }
         fun error(code: String) = "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":false,\"error\":{\"code\":\"$code\",\"retryable\":false}}"
+        fun upstreamUnauthorized() = "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":false,\"error\":{\"code\":\"SESSION_ENDED\",\"retryable\":false,\"httpStatus\":401}}"
         val control = op in CONTROL_OPS
         val registration = gate.registerResult(view, source, isMainFrame, binding, context, id, control,
             cancellable = !control && op != "hello", cancelControl = op == "cancel") { cancellingTicket ->
@@ -133,7 +134,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
             return
         }
         if (prepared == null) { finish(error("NETWORK_FAILURE")); return }
-        fun sessionEnded() {
+        fun upstreamSessionEnded() {
             val current = selected() ?: return
             if (generation != currentGeneration()) return
             val accepted = gate.retireOnSessionEnded(view, source, isMainFrame, current, context, ticket) {
@@ -146,7 +147,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
                     if (generation == currentGeneration() && terminalBinding != null) {
                         gate.deliverSessionEnded(view, source, isMainFrame, terminalBinding, context, ticket) {
                             if (settled.compareAndSet(false, true)) {
-                                try { replyProxy.postMessage(error("SESSION_ENDED")) } catch (error: Exception) {
+                                try { replyProxy.postMessage(upstreamUnauthorized()) } catch (error: Exception) {
                                     settled.set(false); throw error
                                 }
                             }
@@ -161,7 +162,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
                     val current = selected()
                     if (generation == currentGeneration() && current != null) {
                         gate.startIfActive(view, source, isMainFrame, current, context, ticket) {
-                            prepared.start(::finish, ::sessionEnded)
+                            prepared.start(::finish, ::upstreamSessionEnded)
                         }
                     }
                 } catch (_: Exception) {

@@ -110,10 +110,10 @@ internal class BotNativeWorkspaceJsonDispatcher(
             return errorOperation(id, context, "INVALID_REQUEST")
         }
         return object : BotNativeWorkspacePreparedOperation {
-            override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) {
+            override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {
                 val started = verified.runIfActive { pending.enqueue { result ->
-                    if ((result.exceptionOrNull() as? BotNativeWorkspaceHttp.Failure)?.code == "SESSION_ENDED") {
-                        onSessionEnded()
+                    if (result.exceptionOrNull() is BotNativeWorkspaceHttp.UpstreamUnauthorized) {
+                        onUpstreamUnauthorized()
                         return@enqueue
                     }
                     val reply = try {
@@ -130,7 +130,7 @@ internal class BotNativeWorkspaceJsonDispatcher(
     }
 
     private fun errorOperation(id: String, context: String, code: String) = object : BotNativeWorkspacePreparedOperation {
-        override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) = complete(errorEnvelope(id, context, code))
+        override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) = complete(errorEnvelope(id, context, code))
         override fun cancel() {}
     }
 

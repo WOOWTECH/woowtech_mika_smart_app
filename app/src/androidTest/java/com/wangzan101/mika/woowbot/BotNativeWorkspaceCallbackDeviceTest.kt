@@ -33,7 +33,7 @@ class BotNativeWorkspaceCallbackDeviceTest {
             val context = gate.open(view, binding)
             val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation.get() }, { binding }, Executor { it.run() }) { envelope ->
                 object : BotNativeWorkspacePreparedOperation {
-                    override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) {
+                    override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {
                         messages.offer(envelope["id"].toString()); complete("{\"ok\":true}")
                     }
                     override fun cancel() {}
@@ -90,7 +90,7 @@ class BotNativeWorkspaceCallbackDeviceTest {
             val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }) { envelope ->
                 val id = envelope["id"]!!.toString().trim('"')
                 object : BotNativeWorkspacePreparedOperation {
-                    override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) { completes[id] = complete; dispatches.offer(id) }
+                    override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) { completes[id] = complete; dispatches.offer(id) }
                     override fun cancel() { if (id == "p0") cancellations.incrementAndGet() }
                 }
             }

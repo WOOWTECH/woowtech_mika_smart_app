@@ -93,6 +93,7 @@ class BotNativeWorkspaceJsonTlsTest {
                     assertNotNull(server.takeRequest(5, TimeUnit.SECONDS)); assertEquals(2, server.requestCount)
                     val expired = result(trusted, "bot.example")
                     assertEquals("SESSION_ENDED", expired["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+                    assertEquals(401, expired["error"]!!.jsonObject["httpStatus"]!!.jsonPrimitive.int)
                     assertFalse(expired.toString().contains("synthetic-bearer-abcdef"))
                     assertFalse(expired.toString().contains("synthetic-session-abcdef"))
                     assertNotNull(server.takeRequest(5, TimeUnit.SECONDS)); assertEquals(3, server.requestCount)
