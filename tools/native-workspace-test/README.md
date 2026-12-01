@@ -1,13 +1,13 @@
 # Candidate workspace callback tests
 
-These offline tests do not register a product handler, contact HA or any external server, or use a device. The TLS test starts an isolated temporary loopback MockWebServer.
+These offline tests do not register a product handler, contact HA or any external server, or use a device. The TLS test starts an isolated temporary loopback MockWebServer. See [STARTUP-CLIENT-CANDIDATE.md](STARTUP-CLIENT-CANDIDATE.md) for the separate HA startup predicate and its integration boundaries.
 
 ```sh
 JAVA_HOME=/path/to/jdk17 python3 tools/native-workspace-test/run-jvm.py
 node tools/native-workspace-test/adapter-wire-test.cjs
 ```
 
-The JVM runner never downloads dependencies or runs Gradle. It reads the exact coordinates, byte sizes and SHA-256 pins in `dependencies.json`, then verifies every JAR before use. By default it searches the Gradle cache (`GRADLE_USER_HOME` can select another); `WORKSPACE_TEST_JARS` instead selects a flat directory of the exact named JARs and fails closed on missing or mismatched files. The annotations version is fixed at 13.0. The current suite contains 70 JUnit cases; the Node wire regression is separate.
+The JVM runner never downloads dependencies or runs Gradle. It reads the exact coordinates, byte sizes and SHA-256 pins in `dependencies.json`, then verifies every JAR before use. By default it searches the Gradle cache (`GRADLE_USER_HOME` can select another); `WORKSPACE_TEST_JARS` instead selects a flat directory of the exact named JARs and fails closed on missing or mismatched files. The annotations version is fixed at 13.0. The current suite contains 86 JUnit cases; the Node wire regression is separate.
 
 The `native-workspace-candidate` job in `.github/workflows/ci.yml` runs on PRs, main pushes and manual dispatch. It uses Ubuntu 24.04, Temurin JDK 17 (including `keytool`), Python 3.12, Node 22 and `curl`; no Gradle, Android SDK, Gradle cache, device, or extra secret is needed. It reuses the existing CI-only verified compiler repository script and its `github.token` for the official JetBrains release asset. The compiler JAR has the same existing size/SHA-256 pin; no POM is executed by the harness. `prepare-ci.py` downloads only the other 14 fixed JARs directly from Maven Central, retries transient failures within a bounded period, checks size and pinned SHA-256, and publishes the complete directory only after every file passes. The runner verifies them again. Maven Central rate limits (HTTP 429), the JetBrains asset API, network outages, action/runner or toolchain updates, and loopback/TLS availability can still fail CI; there is no alternate mirror. GitHub Actions and JDK patch versions follow the existing action-tag/version policy and are not byte-pinned.
 

@@ -1,0 +1,1821 @@
+{
+  "revision": "20261201-startup-client-contract-1",
+  "policy": "woow.native-workspace.startup-client.v0.1",
+  "scope": "Pure candidate request admission; no native identity, HTTP or response validation",
+  "cases": [
+    {
+      "name": "allow-/api/themes/active",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active"
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/themes/active"
+      }
+    },
+    {
+      "name": "query-denied-/api/themes/active",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active?other=1"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "allow-/api/app-triggers",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/app-triggers"
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/app-triggers"
+      }
+    },
+    {
+      "name": "query-denied-/api/app-triggers",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/app-triggers?other=1"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "allow-/api/published-apps",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/published-apps"
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/published-apps"
+      }
+    },
+    {
+      "name": "query-denied-/api/published-apps",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/published-apps?other=1"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "allow-/api/config",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/config"
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/config"
+      }
+    },
+    {
+      "name": "query-denied-/api/config",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/config?other=1"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "allow-/api/routines",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=0"
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/routines?since=0"
+      }
+    },
+    {
+      "name": "query-denied-/api/routines",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?other=1"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "allow-/api/webhooks",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/webhooks"
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/webhooks"
+      }
+    },
+    {
+      "name": "query-denied-/api/webhooks",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/webhooks?other=1"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "allow-/api/presence/active",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0="
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/presence/active"
+      }
+    },
+    {
+      "name": "query-denied-/api/presence/active",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active?other=1",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "admin-route-denied-/api/connectors/connected-1",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/connectors/connected"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "admin-route-denied-/api/connectors/connected-2",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client",
+        "admin"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/connectors/connected"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "admin-route-denied-/api/instances-1",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/instances"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "admin-route-denied-/api/instances-2",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client",
+        "admin"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/instances"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "admin-route-denied-/api/live/call-1",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/live/call"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "admin-route-denied-/api/live/call-2",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client",
+        "admin"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/live/call"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "admin-route-denied-/api/window-prefs-1",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "PUT",
+        "path": "/api/window-prefs"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "admin-route-denied-/api/window-prefs-2",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client",
+        "admin"
+      ],
+      "request": {
+        "op": "request",
+        "method": "PUT",
+        "path": "/api/window-prefs"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "scope-[]",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_SCOPE"
+      }
+    },
+    {
+      "name": "scope-['admin']",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "admin"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_SCOPE"
+      }
+    },
+    {
+      "name": "scope-['client', 'client']",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client",
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_SCOPE"
+      }
+    },
+    {
+      "name": "scope-['client', None]",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client",
+        null
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_SCOPE"
+      }
+    },
+    {
+      "name": "config-admin-needs-projection",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client",
+        "admin"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/config"
+      },
+      "expected": {
+        "ok": false,
+        "code": "PROJECTION_REQUIRED"
+      }
+    },
+    {
+      "name": "core-policy-does-not-opt-in",
+      "policy": "woow.native-workspace.core.v1.2",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "UNSUPPORTED_ROUTE_POLICY"
+      }
+    },
+    {
+      "name": "path-denied-/api/themes/active/",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active/"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "path-denied-/api/%74hemes/active",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/%74hemes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "path-denied-/api//themes/active",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api//themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "path-denied-https://fixture.invalid/api/themes/active",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "https://fixture.invalid/api/themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "path-denied-/api/themes/../themes/active",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/../themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "path-denied-/api/themes/active#x",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active#x"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "path-denied-/api/themes/active?",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active?"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "path-denied-/api/themes/active\\x",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active\\x"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "path-denied-/api/theme-assets/a/x.css",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/theme-assets/a/x.css"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "path-denied-/api/published-apps/framing?url=https%3A%2F%2Fexample.invalid",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/published-apps/framing?url=https%3A%2F%2Fexample.invalid"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "path-denied-/api/webhooks/x/address",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/webhooks/x/address"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "method-HEAD",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "HEAD",
+        "path": "/api/themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "method-PUT",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "PUT",
+        "path": "/api/themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "method-POST",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "method-get",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "get",
+        "path": "/api/themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "operation-download",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "download.open",
+        "method": "GET",
+        "path": "/api/themes/active"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "GET-forbids-bodyBase64-None",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active",
+        "bodyBase64": null
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "GET-forbids-bodyBase64-''",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active",
+        "bodyBase64": ""
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "GET-forbids-contentType-None",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active",
+        "contentType": null
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "GET-forbids-contentType-''",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active",
+        "contentType": ""
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "numeric-allow-since=9007199254740991",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=9007199254740991"
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/routines?since=9007199254740991"
+      }
+    },
+    {
+      "name": "numeric-allow-%73ince=%31%32",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?%73ince=%31%32"
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/routines?since=12"
+      }
+    },
+    {
+      "name": "numeric-denied-",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since="
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=01",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=01"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=-1",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=-1"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=1.0",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=1.0"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=1e3",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=1e3"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=9007199254740992",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=9007199254740992"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=1&since=2",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=1&since=2"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=1&%73ince=2",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=1&%73ince=2"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=1&from=0",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=1&from=0"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=+1",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=+1"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=%201",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=%201"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=%2531",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=%2531"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=%GG",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=%GG"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=%C0%AF",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=%C0%AF"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=%C2%85",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=%C2%85"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=１２",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=１２"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=1&",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=1&"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=1?x=2",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=1?x=2"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=1=2",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=1=2"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-thread=a",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?thread=a"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "numeric-denied-since=1&history=x",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/routines?since=1&history=x"
+      },
+      "expected": {
+        "ok": false,
+        "code": "FORBIDDEN_ROUTE"
+      }
+    },
+    {
+      "name": "phone-presence",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJwaG9uZSIsInRpbWVab25lIjoiQXNpYS9UYWlwZWkiLCJsYW5ndWFnZSI6InpoLUhhbnQtVFciLCJ0aHJlYWRJZCI6ImZha2VfdGhyZWFkLTEifQ=="
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/presence/active"
+      }
+    },
+    {
+      "name": "MIME-tab-and-case",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "APPLICATION/JSON\t;\tcharset\t=\tUTF-8",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0="
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/presence/active"
+      }
+    },
+    {
+      "name": "body-4096",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIA=="
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/presence/active"
+      }
+    },
+    {
+      "name": "body-4097",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA="
+      },
+      "expected": {
+        "ok": false,
+        "code": "TOO_LARGE"
+      }
+    },
+    {
+      "name": "thread-100",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiAiZGVza3RvcCIsICJ0aHJlYWRJZCI6ICJ4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4In0="
+      },
+      "expected": {
+        "ok": true,
+        "canonicalPath": "/api/presence/active"
+      }
+    },
+    {
+      "name": "body-denied-nil",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "bnVsbA=="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-array",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "W10="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-empty-string",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": ""
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-empty-object",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "e30="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-missing-source",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJsYW5ndWFnZSI6ImVuIn0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-unknown",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIiwiYWRtaW4iOnRydWV9"
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-source-duplicate",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJwaG9uZSIsInNvdXJjZSI6ImRlc2t0b3AifQ=="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-escaped-duplicate",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJwaG9uZSIsIlx1MDA3M291cmNlIjoiZGVza3RvcCJ9"
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-source-other",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJtb2JpbGUifQ=="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-source-null",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOm51bGx9"
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-zone-empty",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJwaG9uZSIsInRpbWVab25lIjoiIn0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-zone-spaces",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJwaG9uZSIsInRpbWVab25lIjoiQXNpYS8gVGFpcGVpIn0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-zone-too-long",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiAicGhvbmUiLCAidGltZVpvbmUiOiAiQXNpYS94eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4In0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-language-null",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJwaG9uZSIsImxhbmd1YWdlIjpudWxsfQ=="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-language-bad",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJwaG9uZSIsImxhbmd1YWdlIjoiZW5fVVMifQ=="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-thread-path",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJwaG9uZSIsInRocmVhZElkIjoiLi4vLi4vYSJ9"
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-thread-long",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiAicGhvbmUiLCAidGhyZWFkSWQiOiAieHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgifQ=="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-surrogate",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJwaG9uZSIsInRocmVhZElkIjoiXHVkODAwIn0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-BOM",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "77u/eyJzb3VyY2UiOiJkZXNrdG9wIn0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "body-denied-UTF8",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiL/In0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "mime-denied-'text/plain'",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "text/plain",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "UNSUPPORTED_MEDIA_TYPE"
+      }
+    },
+    {
+      "name": "mime-denied-'application/json; charset=ascii'",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json; charset=ascii",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "UNSUPPORTED_MEDIA_TYPE"
+      }
+    },
+    {
+      "name": "mime-denied-'application/json; charset=utf-8; charset=utf-8'",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json; charset=utf-8; charset=utf-8",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "UNSUPPORTED_MEDIA_TYPE"
+      }
+    },
+    {
+      "name": "mime-denied-'application/json\\r\\n'",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json\r\n",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "UNSUPPORTED_MEDIA_TYPE"
+      }
+    },
+    {
+      "name": "mime-denied-' application/json'",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": " application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "UNSUPPORTED_MEDIA_TYPE"
+      }
+    },
+    {
+      "name": "mime-denied-'application/json; charset=\"utf-8\"'",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json; charset=\"utf-8\"",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0="
+      },
+      "expected": {
+        "ok": false,
+        "code": "UNSUPPORTED_MEDIA_TYPE"
+      }
+    },
+    {
+      "name": "base64-null",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": null
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "base64-space",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0=\n"
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "base64-unpadded",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn0"
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "base64-pad-bits",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "POST",
+        "path": "/api/presence/active",
+        "contentType": "application/json",
+        "bodyBase64": "eyJzb3VyY2UiOiJkZXNrdG9wIn1="
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    },
+    {
+      "name": "unknown-envelope-field",
+      "policy": "woow.native-workspace.startup-client.v0.1",
+      "nativeScopes": [
+        "client"
+      ],
+      "request": {
+        "op": "request",
+        "method": "GET",
+        "path": "/api/themes/active",
+        "headers": {
+          "authorization": "fake"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "code": "INVALID_REQUEST"
+      }
+    }
+  ]
+}

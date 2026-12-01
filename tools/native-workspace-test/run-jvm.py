@@ -25,17 +25,20 @@ main = root / 'app/src/main/java/com/wangzan101/mika/woowbot'
 test = root / 'app/src/test/java/com/wangzan101/mika/woowbot'
 harness = root / 'tools/native-workspace-test'
 files = [main / (name + '.kt') for name in ['BotOrigin', 'BotNativeWorkspaceGate', 'BotNativeWorkspaceCancel', 'BotNativeWorkspacePreparedOperation', 'BotNativeWorkspaceWebMessageCallback', 'BotNativeWorkspaceJsonDispatcher',
-         'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceHttp', 'BotNativeWorkspaceTransferQuota', 'BotNativeWorkspaceFilename',
+         'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceStartupCandidate', 'BotNativeWorkspaceHttp', 'BotNativeWorkspaceTransferQuota', 'BotNativeWorkspaceFilename',
          'BotNativeWorkspaceDownloadRequest', 'BotNativeWorkspaceDownloads', 'BotNativeWorkspaceUploads']]
 files += [test / (name + '.kt') for name in ['BotNativeWorkspaceGateTest', 'BotNativeWorkspaceCancelTest',
-          'BotNativeWorkspaceDownloadsTest', 'BotNativeWorkspaceUploadsTest', 'BotNativeWorkspaceHttpTest']]
+          'BotNativeWorkspaceDownloadsTest', 'BotNativeWorkspaceUploadsTest', 'BotNativeWorkspaceHttpTest',
+          'BotNativeWorkspaceRoutesTest', 'BotNativeWorkspaceStartupCandidateTest']]
 files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'CallbackHarnessTest.kt', harness / 'JsonDispatcherHarnessTest.kt', harness / 'JsonDispatcherTlsTest.kt']
 with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
     subprocess.run([java, '-Xmx512m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                     '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', os.pathsep.join(libs),
                     '-d', out, *map(str, files)], check=True)
-    subprocess.run([java, '-cp', os.pathsep.join([out] + libs), 'org.junit.runner.JUnitCore',
+    subprocess.run([java, '-cp', os.pathsep.join([out, str(root / 'app/src/test/resources')] + libs), 'org.junit.runner.JUnitCore',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceGateTest',
+                    'com.wangzan101.mika.woowbot.BotNativeWorkspaceRoutesTest',
+                    'com.wangzan101.mika.woowbot.BotNativeWorkspaceStartupCandidateTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceCancelTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceDownloadsTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceUploadsTest',
