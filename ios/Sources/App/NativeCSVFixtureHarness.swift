@@ -23,6 +23,7 @@ struct NativeCSVFixtureHarness: View {
     @State private var choosing = false
     @State private var seedDirectory: URL?
     @State private var seedStatus = ""
+    @State private var seedFileStatus = ""
     private let localizer = AppLocalizer(language: .traditionalChinese)
     private let localKey = NativeAttachmentKey(messageID: "local-fixture", index: 0)
     private let csv = Data(base64Encoded: "77u/5aeT5ZCNLOWCmeiouyzmlbjph48s56m65qyEDQrmuKzoqabnlLIsIuWQqyzpgJfomZ8iLDIsDQrmuKzoqabkuZksIuS7luiqqiIi5L2g5aW9IiIiLDAsDQrmuKzoqabkuJksIuesrOS4gOihjA0K56ys5LqM6KGMIiwzLA0K5ris6Kmm5LiBLOWJjeW+jCDnqbrnmb0gLC0xLOWujOaIkA0K")!
@@ -43,6 +44,9 @@ struct NativeCSVFixtureHarness: View {
                     Button("準備測試 CSV") { seed() }.accessibilityIdentifier("bot.native.csv.fixture.seed")
                     Button("清理測試 CSV") { cleanSeed() }.accessibilityIdentifier("bot.native.csv.fixture.clean")
                     Text(verbatim: seedStatus).accessibilityIdentifier("bot.native.csv.fixture.seedStatus")
+                    if !seedFileStatus.isEmpty {
+                        Text(verbatim: seedFileStatus).accessibilityIdentifier("bot.native.csv.fixture.seedFileStatus")
+                    }
                     Button("選擇本機 CSV 預覽") { choosing = true }.accessibilityIdentifier("bot.native.csv.chooseLocal")
                     ForEach(Array(message.attachments.enumerated()), id: \.offset) { index, attachment in
                         VStack(alignment: .leading) {
@@ -104,6 +108,12 @@ struct NativeCSVFixtureHarness: View {
             do { try csv.write(to: directory.appendingPathComponent("中文驗收.csv"), options: .withoutOverwriting) }
             catch { _ = rmdir(directory.path); throw error }
             seedDirectory = directory
+            var info = stat()
+            guard lstat(directory.appendingPathComponent("中文驗收.csv").path, &info) == 0,
+                  (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) else {
+                seedStatus = "seed unavailable"; return
+            }
+            seedFileStatus = "seed file present"
             seedStatus = "seed ready"
         } catch { seedStatus = "seed unavailable" }
     }
@@ -111,8 +121,16 @@ struct NativeCSVFixtureHarness: View {
     private func cleanSeed() {
         guard let directory = seedDirectory else { seedStatus = "no seed"; return }
         do {
-            try FileManager.default.removeItem(at: directory.appendingPathComponent("中文驗收.csv"))
+            let file = directory.appendingPathComponent("中文驗收.csv")
+            try FileManager.default.removeItem(at: file)
             guard rmdir(directory.path) == 0 else { seedStatus = "seed cleanup incomplete"; return }
+            // Check the exact owned paths without following links; an access
+            // error or dangling symlink is not evidence of absence.
+            var fileInfo = stat(), dirInfo = stat()
+            let fileAbsent = lstat(file.path, &fileInfo) == -1 && errno == ENOENT
+            let directoryAbsent = lstat(directory.path, &dirInfo) == -1 && errno == ENOENT
+            guard fileAbsent && directoryAbsent else { seedStatus = "seed cleanup incomplete"; return }
+            seedFileStatus = "seed file absent"
             seedDirectory = nil
             seedStatus = "seed removed"
         } catch { seedStatus = "seed cleanup incomplete" }

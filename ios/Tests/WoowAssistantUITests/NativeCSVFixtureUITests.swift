@@ -108,6 +108,9 @@ final class NativeCSVFixtureUITests: XCTestCase {
         let status = app.staticTexts["bot.native.csv.fixture.seedStatus"]
         XCTAssertTrue(status.waitForExistence(timeout: 10))
         XCTAssertEqual(status.label, "seed ready", "the isolated synthetic seed must be created")
+        let fileStatus = app.staticTexts["bot.native.csv.fixture.seedFileStatus"]
+        XCTAssertTrue(fileStatus.waitForExistence(timeout: 10))
+        XCTAssertEqual(fileStatus.label, "seed file present")
         let choose = app.buttons["bot.native.csv.chooseLocal"].firstMatch
         XCTAssertTrue(choose.waitForExistence(timeout: 10)); choose.tap()
         selectIsolatedSeedFromFiles()
@@ -119,12 +122,25 @@ final class NativeCSVFixtureUITests: XCTestCase {
         let share = app.buttons["bot.native.csv.share"].firstMatch
         XCTAssertTrue(share.waitForExistence(timeout: 10)); share.tap()
         assertSystemShareActivity()
-        app.swipeDown()
-        XCTAssertTrue(app.buttons["bot.native.csv.close"].waitForExistence(timeout: 10))
-        app.buttons["bot.native.csv.close"].tap()
+        let activity = app.otherElements["ActivityListView"].firstMatch
+        let shareClose = app.buttons["header.closeButton"].firstMatch
+        XCTAssertTrue(shareClose.waitForExistence(timeout: 10), "the real share sheet must expose its close button")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: shareClose)], timeout: 10), .completed)
+        shareClose.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: activity)], timeout: 10), .completed,
+                       "the system share sheet must actually dismiss")
+        let previewClose = app.buttons["bot.native.csv.close"].firstMatch
+        XCTAssertTrue(previewClose.waitForExistence(timeout: 10))
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: previewClose)], timeout: 10), .completed)
+        previewClose.tap()
         let clean = app.buttons["bot.native.csv.fixture.clean"]
-        XCTAssertTrue(clean.waitForExistence(timeout: 10)); clean.tap()
-        XCTAssertEqual(status.label, "seed removed")
+        XCTAssertTrue(clean.waitForExistence(timeout: 10))
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: clean)], timeout: 10), .completed,
+                       "the preview must dismiss before the actual cleanup tap")
+        clean.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "seed removed"), object: status)], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "seed file absent"), object: fileStatus)], timeout: 10), .completed,
+                       "the exact fixture file must be confirmed absent")
     }
 
     private func selectIsolatedSeedFromFiles() {
