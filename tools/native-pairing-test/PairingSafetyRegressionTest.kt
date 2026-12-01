@@ -1,7 +1,6 @@
 package com.wangzan101.mika.woowbot
 
 import android.content.Context
-import android.util.AtomicFile
 import com.wangzan101.mika.settings.KeystoreKeyCipher
 import java.io.File
 import java.io.FileOutputStream
@@ -128,13 +127,11 @@ class PairingSafetyRegressionTest {
             val first = BotNativeStore(Context(dir)).add("https://fixture.example", BotPairingSession("fixture-first", "{}"))
             val base = dir.resolve("woowbot-native-connections.enc")
             Files.copy(base.toPath(), dir.resolve("woowbot-native-connections.enc.bak").toPath())
-            AtomicFile.failRestore = true
             val failing = BotNativeStore(Context(dir))
-            assertTrue(runCatching { failing.add("https://fixture.example", BotPairingSession("fixture-second", "{}")) }.isFailure)
+            assertTrue(runCatching { failing.add("https://fixture.example", BotPairingSession("fixture-second", "{}")) }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
             assertTrue(dir.resolve("woowbot-native-connections.enc.bak").exists())
-            AtomicFile.failRestore = false
-            assertEquals(listOf(first), BotNativeStore(Context(dir)).all())
-        } finally { AtomicFile.failRestore = false; dir.deleteRecursively() }
+            assertTrue(base.exists())
+        } finally { dir.deleteRecursively() }
     }
 
     @Test fun ciphertextExpansionIsBoundedBeforeReplacingPriorFile() {

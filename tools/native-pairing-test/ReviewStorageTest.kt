@@ -154,8 +154,12 @@ class ReviewStorageTest {
         val dir = Files.createTempDirectory("review-dir-sync-").toFile()
         try {
             val first = BotNativeStore(Context(dir)).add("https://fixture.example", BotPairingSession("first", "{}"))
+            var syncs = 0
             val io = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
-                override fun syncDirectory(directory: File) { throw IOException("fixture fsync failed") }
+                override fun syncDirectory(directory: File) {
+                    if (++syncs == 2) throw IOException("fixture fsync failed")
+                    BotNativeStoreSystemFileIo.syncDirectory(directory)
+                }
             }
             val failure = runCatching { BotNativeStore(Context(dir), io).retire(first.id) }.exceptionOrNull()
             assertTrue(failure is BotNativeStoreOutcomeUnknown)
@@ -171,8 +175,12 @@ class ReviewStorageTest {
         try {
             val store = BotNativeStore(Context(dir))
             val pending = store.add("https://fixture.example", BotPairingSession("fixture", "{}"), verified = false)
+            var syncs = 0
             val io = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
-                override fun syncDirectory(directory: File) { throw IOException("synthetic directory sync failure") }
+                override fun syncDirectory(directory: File) {
+                    if (++syncs == 2) throw IOException("synthetic directory sync failure")
+                    BotNativeStoreSystemFileIo.syncDirectory(directory)
+                }
             }
             val failure = runCatching { BotNativeStore(Context(dir), io).verify(pending) }.exceptionOrNull()
             assertTrue(failure is BotNativeStoreOutcomeUnknown)
@@ -197,7 +205,7 @@ class ReviewStorageTest {
             var syncs = 0
             val failsAfterRename = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
                 override fun syncDirectory(directory: File) {
-                    if (++syncs == 3) throw IOException("fixture fsync failed after rename")
+                    if (++syncs == 4) throw IOException("fixture fsync failed after rename")
                     BotNativeStoreSystemFileIo.syncDirectory(directory)
                 }
             }

@@ -16,8 +16,9 @@ not printed or written to logs. Test files and subprocess temporary paths use `T
   therefore does not leave an indefinite reservation. Reboot or clock rollback invalidates
   timestamps in the future. Other changes must respect live reservations. A late exchange
   response cannot consume an expired slot. The one-shot HTTP call has a 20-second timeout.
-* After receiving a response that cannot be committed because the reservation has expired,
-  the store attempts to keep an encrypted, unconfirmed recovery copy. A partial or complete
+* After receiving a response that cannot be committed, including an expired reservation or
+  a staging failure, the store attempts to keep an encrypted, unconfirmed recovery copy.
+  A partial or complete
   copy is preserved even if a later write or sync fails. A failure before such a copy can be
   created (e.g. encryption, lock, or disk failure) can still lose an already-consumed code.
   No server/device transaction or automatic replay exists.
@@ -27,6 +28,15 @@ not printed or written to logs. Test files and subprocess temporary paths use `T
   or treats those files as a committed identity. **There is currently no product recovery or
   review workflow**; the candidate UI explicitly says that assistance is required, and the
   data must be preserved for a future authenticated, bounded recovery design.
+  Staging uses exclusive creation and syncs the directory before writing, so an interruption
+  after that sync can leave even an empty marker. This is not a guarantee against hardware or
+  filesystem loss, or a crash before that sync. If staging failed after redemption, the stage
+  can be empty or partial; the additional recovery copy is best effort and can itself fail.
+* A lone legacy `.bak` is restored for compatibility. When both `.bak` and the base exist,
+  both are preserved and access requires recovery: Android's automatic restore could replace
+  the base. Commit readback uses the base directly and preserves late `.new` or `.bak` files.
+  Older versions do not honor the new staging/recovery checks or cross-process lock, so a
+  downgrade or concurrent old process can still overwrite or discard unconfirmed copies.
 * After rename, parent-directory fsync failure or readback failure means the change may
   already be visible. The store reports an unknown outcome; UI code presents that state and
   triggers a native-change refresh rather than claiming no change. A failure to persist a
@@ -44,5 +54,9 @@ not printed or written to logs. Test files and subprocess temporary paths use `T
   exercises old → new → old reads, and tests the unchanged full legacy file. Setting
   `NATIVE_COMPAT_SOURCE` to a copy of the `fa54` store and `NATIVE_COMPAT_NEGATIVE=1`
   demonstrates the prior compact format being rejected by the actual old reader.
+* `CrashStoreTest` uses synthetic data and child-process termination at stage creation,
+  partial write, completed file sync, and rename; it also exercises legacy backup coexistence,
+  readback side files, and a redeemed response whose staging directory sync fails. These are
+  JVM stand-ins, not a power-cut test or Android Keystore/filesystem validation.
 
 Set the approved `JAVA_HOME` and an owned external-volume `TMPDIR` before running the tools.

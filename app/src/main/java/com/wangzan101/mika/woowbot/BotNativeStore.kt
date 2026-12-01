@@ -101,6 +101,9 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
             ?: throw IOException("native recovery listing failed")
         if (recovery.isNotEmpty()) throw BotNativeStoreRecoveryRequired()
         val backup = File(file.baseFile.path + ".bak")
+        // AtomicFile restores .bak over an existing base, destroying one of two copies.
+        // Only the lone-backup case is unambiguous enough for legacy restoration.
+        if (backup.exists() && file.baseFile.exists()) throw BotNativeStoreRecoveryRequired()
         if (!file.baseFile.exists() && !backup.exists()) return emptyList()
         val bytes = file.openRead().use {
             if (backup.exists()) throw IOException("legacy connection backup restore not confirmed")
@@ -223,21 +226,25 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         }
         try {
             val session = redeem()
-            var saveStarted = false
             try {
                 return transaction {
                     val entries = read()
                     val active = activeReservations()
                     if (active.none { it == reservation }) throw IOException("native pairing reservation expired")
-                    saveStarted = true
                     val entry = addLocked(entries, canonical, session, false, PAIRING_RESERVE, active.size - 1)
                     try { removeReservation(reservation); io.syncDirectory(file.baseFile.parentFile!!) }
                     catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
                     entry
                 }
             } catch (failure: Exception) {
-                if (failure is BotNativeStoreOutcomeUnknown || failure is BotNativeStoreRecoveryRequired && saveStarted) throw failure
-                retainUnconfirmed(canonical, session, reservation)
+                if (failure is BotNativeStoreOutcomeUnknown) throw failure
+                // A stage may be empty or partial, even when its presence caused recovery.
+                // Preserve the redeemed response separately when possible.
+                try { retainUnconfirmed(canonical, session, reservation) }
+                catch (copyFailure: BotNativeStoreOutcomeUnknown) {
+                    if (failure is BotNativeStoreRecoveryRequired) throw failure
+                    throw copyFailure
+                }
             }
         } finally {
             // If cleanup cannot obtain the lock or the process dies, later attempts expire it.
@@ -295,6 +302,10 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         val staging = File(file.baseFile.parentFile, file.baseFile.name + ".staging")
         var moveStarted = false
         try {
+            // Never truncate a stage left by an interruption or a competing writer.
+            if (!staging.createNewFile()) throw BotNativeStoreRecoveryRequired()
+            // Persist the name before writing so a crash can leave a recovery marker.
+            io.syncDirectory(file.baseFile.parentFile!!)
             io.open(staging).use { output -> output.write(bytes); io.sync(output) }
             moveStarted = true
             io.move(staging, file.baseFile)
@@ -306,8 +317,8 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
             throw failure
         }
         if (staging.exists()) throw BotNativeStoreRecoveryRequired()
-        // Readback detects silent replacement failure; it is not proof of crash durability.
-        val matches = try { file.openRead().use { input ->
+        // Readback must not invoke AtomicFile's destructive .new/.bak cleanup.
+        val matches = try { file.baseFile.inputStream().use { input ->
             val buffer = ByteArray(8192)
             var offset = 0
             while (offset < bytes.size) {
@@ -318,6 +329,8 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
             }
             offset == bytes.size && input.read() == -1
         } } catch (_: IOException) { false }
+        if (File(file.baseFile.path + ".new").exists() || File(file.baseFile.path + ".bak").exists())
+            throw BotNativeStoreRecoveryRequired()
         if (!matches) throw BotNativeStoreOutcomeUnknown()
     }
     companion object {
