@@ -24,17 +24,18 @@ if not java:
 main = root / 'app/src/main/java/com/wangzan101/mika/woowbot'
 test = root / 'app/src/test/java/com/wangzan101/mika/woowbot'
 harness = root / 'tools/native-workspace-test'
-files = [main / (name + '.kt') for name in ['BotOrigin', 'BotNativeWorkspaceGate', 'BotNativeWorkspaceCancel', 'BotNativeWorkspacePreparedOperation', 'BotNativeWorkspaceWebMessageCallback', 'BotNativeWorkspaceJsonDispatcher',
+files = [main / (name + '.kt') for name in ['BotOrigin', 'BotNativeIdentityJson', 'BotNativeSessionIdentity', 'BotNativeWorkspaceGate', 'BotNativeWorkspaceCancel', 'BotNativeWorkspacePreparedOperation', 'BotNativeWorkspaceWebMessageCallback', 'BotNativeWorkspaceJsonDispatcher',
          'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceHttp', 'BotNativeWorkspaceTransferQuota', 'BotNativeWorkspaceFilename',
          'BotNativeWorkspaceDownloadRequest', 'BotNativeWorkspaceDownloads', 'BotNativeWorkspaceUploads']]
 files += [test / (name + '.kt') for name in ['BotNativeWorkspaceGateTest', 'BotNativeWorkspaceCancelTest',
           'BotNativeWorkspaceDownloadsTest', 'BotNativeWorkspaceUploadsTest', 'BotNativeWorkspaceHttpTest']]
-files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'CallbackHarnessTest.kt', harness / 'JsonDispatcherHarnessTest.kt', harness / 'JsonDispatcherTlsTest.kt']
+files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'CallbackHarnessTest.kt', harness / 'JsonDispatcherHarnessTest.kt', harness / 'JsonDispatcherTlsTest.kt', harness / 'NativeSessionIdentityTest.kt']
 with tempfile.TemporaryDirectory(prefix='workspace-callback-tests-') as out:
     subprocess.run([java, '-Xmx512m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                     '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', os.pathsep.join(libs),
                     '-d', out, *map(str, files)], check=True)
     subprocess.run([java, '-cp', os.pathsep.join([out] + libs), 'org.junit.runner.JUnitCore',
+                    'com.wangzan101.mika.woowbot.NativeSessionIdentityTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceGateTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceCancelTest',
                     'com.wangzan101.mika.woowbot.BotNativeWorkspaceDownloadsTest',
