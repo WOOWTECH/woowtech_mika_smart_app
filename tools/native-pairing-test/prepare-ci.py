@@ -4,15 +4,11 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-import importlib.util
+import subprocess
 
 workspace = Path(__file__).resolve().parents[1] / 'native-workspace-test'
 sys.path.insert(0, str(workspace))
 from dependencies import filename, verify
-
-spec = importlib.util.spec_from_file_location('workspace_prepare_ci', workspace / 'prepare-ci.py')
-prepare = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(prepare)
 
 EXTRA = [
     dict(group='org.jetbrains.kotlin', artifact='kotlin-serialization-compiler-plugin-embeddable',
@@ -34,7 +30,13 @@ with tempfile.TemporaryDirectory(prefix='direct-pairing-stage-', dir=runner_temp
         if target.exists() or target.is_symlink():
             raise SystemExit('Unexpected existing extra dependency')
         staged = Path(stage) / filename(dep)
-        prepare.download(dep, staged)
+        path = '/'.join((dep['group'].replace('.', '/'), dep['artifact'], dep['version'], filename(dep)))
+        url = 'https://repo.maven.apache.org/maven2/' + path
+        subprocess.run(['curl', '-q', '--fail', '--silent', '--show-error',
+                        '--proto', '=https', '--proto-redir', '=https',
+                        '--connect-timeout', '20', '--max-time', '120',
+                        '--retry', '3', '--retry-max-time', '180',
+                        '--max-filesize', str(dep['size']), '--output', str(staged), url], check=True)
         if not verify(staged, dep):
             raise SystemExit('Extra dependency integrity check failed')
         os.replace(staged, target)
