@@ -132,6 +132,7 @@ public enum NativeWorkspaceRoutePolicy {
             guard normalized["content-type"] == nil else { throw NativeWorkspacePolicyError.unsupportedMediaType }
         } else {
             guard normalized["content-type"].map(isJSONMime) == true else { throw NativeWorkspacePolicyError.unsupportedMediaType }
+            guard body != nil else { throw NativeWorkspacePolicyError.unsupportedMediaType }
         }
         if let body {
             guard route.method != "GET", route.method != "HEAD" else { throw NativeWorkspacePolicyError.invalidRequest }

@@ -103,6 +103,23 @@ final class NativeWorkspaceRoutePolicyTests: XCTestCase {
         XCTAssertNoThrow(try Policy.requestHeaders(headers, body: exact, route: write))
         XCTAssertThrowsError(try Policy.requestHeaders(headers, body: exact + Data([32]), route: write))
     }
+    func testPOSTRequiresExplicitJSONBodyWhileGETRejectsAnyBody() throws {
+        let read = try approve("/api/bots"), write = try approve("/api/bots/b/read", method: "POST")
+        let headers = ["content-type": "application/json"]
+        XCTAssertThrowsError(try Policy.requestHeaders(headers, body: nil, route: write)) {
+            XCTAssertEqual($0 as? NativeWorkspacePolicyError, .unsupportedMediaType)
+        }
+        XCTAssertThrowsError(try Policy.requestHeaders(headers, body: Data(), route: write)) {
+            XCTAssertEqual($0 as? NativeWorkspacePolicyError, .unsupportedMediaType)
+        }
+        XCTAssertEqual(try Policy.requestHeaders(headers, body: Data("{}".utf8), route: write), headers)
+        XCTAssertNoThrow(try Policy.requestHeaders([:], body: nil, route: read))
+        for body in [Data(), Data("{}".utf8)] {
+            XCTAssertThrowsError(try Policy.requestHeaders([:], body: body, route: read)) {
+                XCTAssertEqual($0 as? NativeWorkspacePolicyError, .invalidRequest)
+            }
+        }
+    }
     func testResponseProjectsOnlyAllowedHeadersAndChecksBounds() throws {
         let headers = ["Content-Type": "application/json", "Set-Cookie": "fake=only", "Location": "https://example.invalid", "Authorization": "synthetic", "ETag": "v1", "X-Content-Type-Options": "nosniff"]
         let filtered = try Policy.responseHeaders(headers, requireJSON: true)
