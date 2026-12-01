@@ -14,6 +14,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 
+/** markEnded is called under the gate lock and must be prompt; cleanup runs outside it. */
+internal interface BotNativeWorkspaceSessionRetirement {
+    fun markEnded()
+    fun invalidateBoundContexts()
+    /** Must run a non-blocking reply only while this native session remains active. */
+    fun runIfActive(block: () -> Unit): Boolean
+}
+
 /** Unwired candidate. Install only after native session/profile verification; page claims are not proof. */
 internal class BotNativeWorkspaceWebMessageCallback(
     private val boundView: WebView,
@@ -25,6 +33,9 @@ internal class BotNativeWorkspaceWebMessageCallback(
     private val selected: () -> BotNativeWorkspaceGate.Binding?,
     /** Must enqueue promptly and run tasks off the WebView thread. */
     private val executor: Executor,
+    private val retirement: BotNativeWorkspaceSessionRetirement? = null,
+    /** Used only to recheck the native selection for a retired document's final reply. */
+    private val terminalSelected: () -> BotNativeWorkspaceGate.Binding? = selected,
     /** Must construct a side-effect-free, promptly returned operation. */
     private val prepare: (JsonObject) -> BotNativeWorkspacePreparedOperation,
 ) : WebViewCompat.WebMessageListener {
@@ -91,13 +102,18 @@ internal class BotNativeWorkspaceWebMessageCallback(
                 val current = selected()
                 if (generation == currentGeneration() && current != null && !cancelled.get()) {
                     gate.deliver(view, source, isMainFrame, current, context, ticket) {
-                        if (settled.compareAndSet(false, true)) {
-                            val safe = if (response.toByteArray(Charsets.UTF_8).size <= MAX_OUTPUT_BYTES) response else error("TOO_LARGE")
-                            try { replyProxy.postMessage(safe) } catch (error: Exception) {
-                                settled.set(false)
-                                throw error
+                        // A different context can revoke the shared native session after the
+                        // outer selection check but before this gate acquired its lock.
+                        fun replyWhileActive() {
+                            if (generation == currentGeneration() && selected() == current && settled.compareAndSet(false, true)) {
+                                val safe = if (response.toByteArray(Charsets.UTF_8).size <= MAX_OUTPUT_BYTES) response else error("TOO_LARGE")
+                                try { replyProxy.postMessage(safe) } catch (error: Exception) {
+                                    settled.set(false)
+                                    throw error
+                                }
                             }
                         }
+                        if (retirement == null) replyWhileActive() else retirement.runIfActive { replyWhileActive() }
                     }
                 }
             }
@@ -117,13 +133,35 @@ internal class BotNativeWorkspaceWebMessageCallback(
             return
         }
         if (prepared == null) { finish(error("NETWORK_FAILURE")); return }
+        fun sessionEnded() {
+            val current = selected() ?: return
+            if (generation != currentGeneration()) return
+            val accepted = gate.retireOnSessionEnded(view, source, isMainFrame, current, context, ticket) {
+                checkNotNull(retirement).markEnded()
+            }
+            if (accepted) {
+                retirement?.invalidateBoundContexts()
+                Handler(Looper.getMainLooper()).post {
+                    val terminalBinding = terminalSelected()
+                    if (generation == currentGeneration() && terminalBinding != null) {
+                        gate.deliverSessionEnded(view, source, isMainFrame, terminalBinding, context, ticket) {
+                            if (settled.compareAndSet(false, true)) {
+                                try { replyProxy.postMessage(error("SESSION_ENDED")) } catch (error: Exception) {
+                                    settled.set(false); throw error
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         try {
             executor.execute {
                 try {
                     val current = selected()
                     if (generation == currentGeneration() && current != null) {
                         gate.startIfActive(view, source, isMainFrame, current, context, ticket) {
-                            prepared.start(::finish)
+                            prepared.start(::finish, ::sessionEnded)
                         }
                     }
                 } catch (_: Exception) {

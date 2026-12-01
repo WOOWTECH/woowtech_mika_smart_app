@@ -44,7 +44,7 @@ class BotNativeWorkspaceMessageInvokeDeviceTest {
                 val op = (envelope["op"] as JsonPrimitive).content
                 val args = envelope["args"] as JsonObject
                 object : BotNativeWorkspacePreparedOperation {
-                override fun start(complete: (String) -> Unit) { when (op) {
+                override fun start(complete: (String) -> Unit, onSessionEnded: () -> Unit) { when (op) {
                     "hello" -> complete("""{"v":1,"id":"$id","context":"$context","ok":true,"result":{"protocol":1,"routePolicy":"woow.native-workspace.core.v1.2","session":{"kind":"session","id":"$context"},"operations":["request","cancel","events.read","download.open","upload.finish"],"limits":{"requestBytes":1048576,"responseBytes":2097152,"chunkBytes":65536,"fileBytes":67108864,"sseFrameBytes":1048576,"requestTimeoutMs":30000}}}""")
                     "request", "events.read", "download.open", "upload.finish" -> {
                         val tag = (args["tag"] as JsonPrimitive).content

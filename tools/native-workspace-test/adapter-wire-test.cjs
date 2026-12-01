@@ -41,6 +41,24 @@ async function main() {
   assert.ok(cleanup.every(x => x.context === context && x.id !== x.args.requestId));
   assert.deepEqual(await Promise.all(observed), ['CANCELLED', 'SESSION_ENDED', 'SESSION_ENDED', 'SESSION_ENDED']);
   assert.equal(port.onmessage, null);
-  console.log('adapter wire: explicit cancel, abort and freeze cancel each non-control wire ID once; control excluded');
+
+  const sent2 = [];
+  const port2 = { postMessage(text) { sent2.push(JSON.parse(text)); }, onmessage: null };
+  const bridge2 = realm.WorkspaceMessageCandidate.createMessageInvoke(port2, { realm });
+  const hello2 = bridge2.invoke({ v: 1, id: 'hello', op: 'hello', args: { rendererProtocol: 1, routePolicy: 'woow.native-workspace.core.v1.2' } });
+  port2.onmessage({ data: JSON.stringify({ v: 1, id: sent2[0].id, context, ok: true, result: {
+    protocol: 1, routePolicy: 'woow.native-workspace.core.v1.2', session: { kind: 'session', id: context },
+    operations: ['request', 'cancel'],
+    limits: { requestBytes: 1048576, responseBytes: 2097152, chunkBytes: 65536, fileBytes: 67108864, sseFrameBytes: 1048576, requestTimeoutMs: 30000 }
+  } }) });
+  await hello2;
+  const expired = bridge2.invoke({ v: 1, id: 'expired', op: 'request', context, args: {} });
+  const other = bridge2.invoke({ v: 1, id: 'other', op: 'request', context, args: {} }).then(() => 'resolved', e => e.code);
+  port2.onmessage({ data: JSON.stringify({ v: 1, id: sent2[1].id, context, ok: false, error: { code: 'SESSION_ENDED', retryable: false } }) });
+  assert.equal((await expired).error.code, 'SESSION_ENDED');
+  assert.equal(await other, 'SESSION_ENDED');
+  assert.equal(port2.onmessage, null);
+  await assert.rejects(bridge2.invoke({ v: 1, id: 'next', op: 'request', context, args: {} }), { code: 'SESSION_ENDED' });
+  console.log('adapter wire: cancel and freeze cleanup; SESSION_ENDED retires pending calls');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
