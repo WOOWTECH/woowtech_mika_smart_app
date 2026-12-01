@@ -1,0 +1,107 @@
+package com.wangzan101.mika.woowbot
+
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
+import kotlinx.serialization.json.Json
+import okhttp3.Authenticator
+import okhttp3.Call
+import okhttp3.CookieJar
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/** Candidate JSON transport. Frame/session/generation checks and concurrency belong to its future caller. */
+internal class BotNativeWorkspaceHttp(origin: String, private val token: String, client: OkHttpClient = OkHttpClient()) {
+    private val origin = BotOrigin.parse(origin).also { require(it.value.startsWith("https://")) }.value
+    private val client = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).cache(null)
+        .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE).followRedirects(false).followSslRedirects(false)
+        .retryOnConnectionFailure(false).callTimeout(30, TimeUnit.SECONDS).build()
+
+    init { require(token.isNotBlank() && token.none { it.isISOControl() }) }
+
+    /** Only fixed error codes leave the broker; neither payloads nor credentials belong in errors. */
+    class Failure(val code: String) : IOException(code)
+    class Response(val status: Int, val headers: Map<String, String>, val body: ByteArray)
+
+    fun prepare(verifiedPolicy: String?, method: String, target: String, headers: Map<String, String>, body: ByteArray?): Pending {
+        // The real session identifier must never be sent to the renderer. The future hello handler projects it instead.
+        if (target.substringBefore('?') == "/api/auth/session") throw Failure("UNSUPPORTED_OPERATION")
+        val clean = linkedMapOf<String, String>()
+        var headerSize = 0
+        for ((key, value) in headers) {
+            val name = key.lowercase(Locale.ROOT)
+            if (name !in REQUEST_HEADERS || clean.containsKey(name) || value.any { it.isISOControl() }) throw Failure("INVALID_REQUEST")
+            val size = name.toByteArray(Charsets.UTF_8).size + value.toByteArray(Charsets.UTF_8).size
+            headerSize += size
+            if (size > HEADER_VALUE_LIMIT || headerSize > REQUEST_HEADER_LIMIT) throw Failure("TOO_LARGE")
+            clean[name] = value
+        }
+        if (!BotNativeWorkspaceRoutes.allows(verifiedPolicy, "request", method, target, clean["content-type"]))
+            throw Failure("FORBIDDEN_ROUTE")
+        if (body != null && body.size > REQUEST_LIMIT) throw Failure("TOO_LARGE")
+        if (method == "GET" && body != null) throw Failure("INVALID_REQUEST")
+        if (body != null && !validJson(body)) throw Failure("INVALID_REQUEST")
+        val request = Request.Builder().url(origin + target).header("Authorization", "Bearer $token")
+        clean.forEach { (key, value) -> request.header(key, value) }
+        if (method == "GET") request.get() else request.post((body ?: ByteArray(0)).toRequestBody())
+        return Pending(client.newCall(request.build()))
+    }
+
+    class Pending internal constructor(private val call: Call) {
+        fun cancel() = call.cancel()
+        fun execute(): Response = try {
+            call.execute().use { response ->
+                if (response.code in 300..399) throw Failure("REDIRECT_REFUSED")
+                // OkHttp has already parsed these headers. This is not a parser-before-allocation hard limit.
+                var networkBytes = 0
+                val exposed = linkedMapOf<String, String>()
+                var exposedBytes = 0
+                for (i in 0 until response.headers.size) {
+                    val name = response.headers.name(i).lowercase(Locale.ROOT)
+                    val value = response.headers.value(i)
+                    val bytes = name.toByteArray(Charsets.UTF_8).size + value.toByteArray(Charsets.UTF_8).size
+                    networkBytes += bytes
+                    if (networkBytes > NETWORK_HEADERS_LIMIT) throw Failure("TOO_LARGE")
+                    if (name in RESPONSE_HEADERS) {
+                        if (exposed.containsKey(name) || value.any { it.isISOControl() } || bytes > HEADER_VALUE_LIMIT) throw Failure("INVALID_REQUEST")
+                        exposedBytes += bytes
+                        if (exposedBytes > RESPONSE_HEADERS_LIMIT) throw Failure("TOO_LARGE")
+                        exposed[name] = value
+                    }
+                }
+                if (response.body == null || !JSON_TYPE.matches(exposed["content-type"].orEmpty().trim()))
+                    throw Failure("UNSUPPORTED_MEDIA_TYPE")
+                val source = response.body!!.source()
+                source.request(RESPONSE_LIMIT + 1L)
+                if (source.buffer.size > RESPONSE_LIMIT) throw Failure("TOO_LARGE")
+                val bytes = source.readByteArray()
+                if (!validJson(bytes)) throw Failure("UNSUPPORTED_MEDIA_TYPE")
+                Response(response.code, exposed, bytes)
+            }
+        } catch (error: Failure) { throw error }
+          catch (_: SSLException) { throw Failure("TLS_FAILURE") }
+          catch (_: IOException) { throw Failure(if (call.isCanceled()) "CANCELLED" else "NETWORK_FAILURE") }
+    }
+
+    companion object {
+        private const val REQUEST_LIMIT = 1024 * 1024
+        private const val RESPONSE_LIMIT = 2 * 1024 * 1024
+        private const val REQUEST_HEADER_LIMIT = 4096
+        private const val RESPONSE_HEADERS_LIMIT = 8192
+        private const val NETWORK_HEADERS_LIMIT = 16384
+        private const val HEADER_VALUE_LIMIT = 2048
+        private val REQUEST_HEADERS = setOf("accept", "content-type", "if-match", "if-none-match")
+        private val RESPONSE_HEADERS = setOf("content-type", "content-length", "etag", "cache-control", "content-disposition", "x-content-type-options")
+        private val JSON_TYPE = Regex("application/json(?:\\s*;\\s*charset\\s*=\\s*utf-8)?", RegexOption.IGNORE_CASE)
+        private fun validJson(bytes: ByteArray): Boolean = runCatching {
+            val text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+            Json.parseToJsonElement(text)
+        }.isSuccess
+    }
+}
