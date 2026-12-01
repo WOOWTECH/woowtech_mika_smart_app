@@ -58,6 +58,11 @@ public final class NativeWorkspaceDownloadTransport: NSObject, URLSessionTaskDel
         var handle: NativeWorkspaceTransferStore.Handle?
         do {
             try Task.checkCancellation()
+            // Reserve the same per-context slots used by uploads before starting
+            // network work. The empty protected file receives bytes only after 200.
+            let file = try await store.begin(in: context)
+            handle = file
+            try Task.checkCancellation()
             let (bytes, rawResponse) = try await session.bytes(for: http)
             guard let response = rawResponse as? HTTPURLResponse, response.url == url else {
                 throw NativeWorkspaceDownloadError.networkFailure
@@ -74,8 +79,6 @@ public final class NativeWorkspaceDownloadTransport: NSObject, URLSessionTaskDel
             let expected = try Self.contentLength(headers["content-length"], limit: maximumBytes)
             let filename = NativeWorkspaceDownloadFilename.parse(headers["content-disposition"])
             try Task.checkCancellation()
-            let file = try await store.begin(in: context, expectedBytes: expected)
-            handle = file
             var buffer = Data(), count = 0, sequence: UInt64 = 0
             buffer.reserveCapacity(NativeWorkspaceTransferStore.chunkLimit)
             for try await byte in bytes {

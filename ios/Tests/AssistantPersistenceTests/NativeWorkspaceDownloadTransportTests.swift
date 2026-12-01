@@ -296,6 +296,51 @@ final class NativeWorkspaceDownloadTransportTests: XCTestCase {
         try await f.store.cancel(replacement.handle, in: f.context)
         try await f.store.closeContext(other)
     }
+
+    func testPendingResponsesReserveUploadAndDownloadSlotsBeforeNetwork() async throws {
+        let f = try await DownloadFixture()
+        defer { f.clean() }
+        f.holdBeforeResponse = true
+        let initial = expectation(description: "two downloads reached synthetic transport")
+        initial.expectedFulfillmentCount = 2
+        let replacementStarted = expectation(description: "replacement reached synthetic transport")
+        f.onStart = { count in
+            if count <= 2 { initial.fulfill() }
+            else if count == 3 { replacementStarted.fulfill() }
+        }
+        let first = Task { try await f.open(token: self.token) }
+        let second = Task { try await f.open(token: self.token) }
+        defer { first.cancel(); second.cancel() }
+        await fulfillment(of: [initial], timeout: 5)
+        XCTAssertEqual(f.startCount, 2)
+        XCTAssertEqual(try f.stagedFileCount(), 2, "two empty protected files reserve capacity")
+        XCTAssertEqual(try f.stagedFileSizes(), [0, 0], "no response bytes may be staged before HTTP 200")
+        do { _ = try await f.open(token: token); XCTFail("third download must fail before network") }
+        catch { XCTAssertEqual(error as? NativeWorkspaceTransferStore.Failure, .capacity) }
+        do { _ = try await f.store.begin(in: f.context); XCTFail("upload shares the same two slots") }
+        catch { XCTAssertEqual(error as? NativeWorkspaceTransferStore.Failure, .capacity) }
+        XCTAssertEqual(f.startCount, 2, "capacity failure must not start a request")
+
+        first.cancel()
+        do { _ = try await first.value; XCTFail("cancelled pending download returned a handle") }
+        catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .cancelled) }
+        let upload = try await f.store.begin(in: f.context)
+        do { _ = try await f.open(token: token); XCTFail("upload reservation must count against downloads") }
+        catch { XCTAssertEqual(error as? NativeWorkspaceTransferStore.Failure, .capacity) }
+        XCTAssertEqual(f.startCount, 2)
+        try await f.store.cancel(upload, in: f.context)
+
+        let replacement = Task { try await f.open(token: self.token) }
+        defer { replacement.cancel() }
+        await fulfillment(of: [replacementStarted], timeout: 5)
+        XCTAssertEqual(f.startCount, 3, "released capacity permits a new request")
+        second.cancel(); replacement.cancel()
+        for task in [second, replacement] {
+            do { _ = try await task.value; XCTFail("cancelled download returned a handle") }
+            catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .cancelled) }
+        }
+        XCTAssertEqual(try f.stagedFileCount(), 0)
+    }
 }
 
 private final class DownloadFixture {
@@ -307,11 +352,19 @@ private final class DownloadFixture {
     var status = 200
     var headers: [String: String] = ["Content-Type": "application/octet-stream"]
     var body = Data([1, 2, 3])
+    var holdBeforeResponse = false
     var holdAfterBody = false
+    var onStart: ((Int) -> Void)?
     var onBody: (() -> Void)?
     var onStop: (() -> Void)?
     var seenRequest: URLRequest?
     var seenBody: Data?
+    private let observationLock = NSLock()
+    private var observedStarts = 0
+    var startCount: Int {
+        observationLock.lock(); defer { observationLock.unlock() }
+        return observedStarts
+    }
     let limit: Int
 
     init(limit: Int = NativeWorkspaceTransferStore.defaultLimit) async throws {
@@ -340,6 +393,23 @@ private final class DownloadFixture {
         try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
             .reduce(0) { count, directory in count + ((try? FileManager.default.contentsOfDirectory(atPath: directory.path).count) ?? 0) }
     }
+    func stagedFileSizes() throws -> [Int] {
+        let directories = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        let files = try directories.flatMap { try FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }
+        return try files.map { file in
+            let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+            guard let size = attributes[.size] as? NSNumber else { throw CocoaError(.fileReadUnknown) }
+            return size.intValue
+        }.sorted()
+    }
+    func recordStart(_ request: URLRequest, body: Data?) {
+        observationLock.lock()
+        seenRequest = request; seenBody = body
+        observedStarts += 1
+        let count = observedStarts
+        observationLock.unlock()
+        onStart?(count)
+    }
     func clean() {
         DownloadProtocol.unregister(host)
         try? FileManager.default.removeItem(at: root)
@@ -362,8 +432,8 @@ private final class DownloadProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         guard let f = Self.fixture(request.url?.host), let url = request.url else { return }
-        f.seenRequest = request
-        if let body = request.httpBody { f.seenBody = body }
+        var requestBody: Data?
+        if let body = request.httpBody { requestBody = body }
         else if let stream = request.httpBodyStream {
             stream.open(); defer { stream.close() }
             var body = Data(), buffer = [UInt8](repeating: 0, count: 1024)
@@ -372,8 +442,10 @@ private final class DownloadProtocol: URLProtocol {
                 if count <= 0 { break }
                 body.append(contentsOf: buffer.prefix(count))
             }
-            f.seenBody = body
+            requestBody = body
         }
+        f.recordStart(request, body: requestBody)
+        if f.holdBeforeResponse { return }
         let response = HTTPURLResponse(url: url, statusCode: f.status, httpVersion: nil, headerFields: f.headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         if !f.body.isEmpty { client?.urlProtocol(self, didLoad: f.body) }
