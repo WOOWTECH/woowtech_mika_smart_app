@@ -33,7 +33,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
             !gate.isTrusted(view, source, isMainFrame, binding, context)) return
         // The platform has already materialized this message; this bounds subsequent parsing.
         val data = runCatching { message.data }.getOrNull() ?: return
-        if (data.toByteArray(Charsets.UTF_8).size > MAX_MESSAGE_BYTES) return
+        if (data.toByteArray(Charsets.UTF_8).size > MAX_INPUT_BYTES) return
         val envelope = runCatching { Json.parseToJsonElement(data) as JsonObject }.getOrNull() ?: return
         val version = envelope["v"] as? JsonPrimitive ?: return
         val idValue = envelope["id"] as? JsonPrimitive ?: return
@@ -49,34 +49,53 @@ internal class BotNativeWorkspaceWebMessageCallback(
             if (!primitive.isString || primitive.content != context) return
         }
         val cancelled = AtomicBoolean(false)
+        val settled = AtomicBoolean(false)
         val cancelAction = AtomicReference<(() -> Unit)?>(null)
         val cancellationDelivered = AtomicBoolean(false)
         fun cancelOnce() {
             val action = cancelAction.get()
             if (action != null && cancellationDelivered.compareAndSet(false, true)) action()
         }
-        if (!gate.register(view, source, isMainFrame, binding, context, id) {
-                cancelled.set(true); cancelOnce()
-            }) return
-        try {
-            val cancel = dispatch(envelope) { response ->
-                // Never allow a background callback to reply to a different document or selection.
-                Handler(Looper.getMainLooper()).post {
-                    val current = selected()
-                    if (!cancelled.get() && generation == currentGeneration() && current != null &&
-                        response.toByteArray(Charsets.UTF_8).size <= MAX_MESSAGE_BYTES) {
-                        gate.deliver(view, source, isMainFrame, current, context, id) { replyProxy.postMessage(response) }
+        fun error(code: String) = "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":false,\"error\":{\"code\":\"$code\",\"retryable\":false}}"
+        fun postIfTrusted(response: String) {
+            Handler(Looper.getMainLooper()).post {
+                val current = selected()
+                if (generation == currentGeneration() && current != null &&
+                    gate.isTrusted(view, source, isMainFrame, current, context)) replyProxy.postMessage(response)
+            }
+        }
+        val control = op in CONTROL_OPS
+        val ticket = gate.register(view, source, isMainFrame, binding, context, id, control) {
+            cancelled.set(true)
+            runCatching { cancelOnce() }
+            if (settled.compareAndSet(false, true)) postIfTrusted(error("CANCELLED"))
+        } ?: run { postIfTrusted(error("BUSY")); return }
+        fun finish(response: String) {
+            Handler(Looper.getMainLooper()).post {
+                val current = selected()
+                if (generation == currentGeneration() && current != null && !cancelled.get()) {
+                    gate.deliver(view, source, isMainFrame, current, context, ticket) {
+                        if (settled.compareAndSet(false, true)) {
+                            val safe = if (response.toByteArray(Charsets.UTF_8).size <= MAX_OUTPUT_BYTES) response else error("TOO_LARGE")
+                            replyProxy.postMessage(safe)
+                        }
                     }
                 }
             }
+        }
+        try {
+            val cancel = dispatch(envelope, ::finish)
             cancelAction.set(cancel)
             if (cancelled.get()) cancelOnce()
         } catch (_: Exception) {
-            gate.cancel(view, source, isMainFrame, binding, context, id)
+            finish(error("NETWORK_FAILURE"))
         }
     }
     companion object {
-        private const val MAX_MESSAGE_BYTES = 2 * 1024 * 1024
+        private const val MAX_INPUT_BYTES = 2 * 1024 * 1024
+        // 2 MiB of raw response bytes encoded as base64, plus bounded metadata/envelope.
+        internal const val MAX_OUTPUT_BYTES = 4 * ((2 * 1024 * 1024 + 2) / 3) + 16 * 1024
+        private val CONTROL_OPS = setOf("cancel", "events.close", "transfer.cancel", "logout")
         private val ID = Regex("[A-Za-z0-9_-]{1,64}")
         private val OP = Regex("[a-z.]{1,32}")
     }

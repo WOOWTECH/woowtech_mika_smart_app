@@ -10,6 +10,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.ConcurrentHashMap
+import android.util.Base64
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -66,4 +68,81 @@ class BotNativeWorkspaceCallbackDeviceTest {
             instrumentation.runOnMainSync { gate.invalidate(); view.destroy() }
         }
     }
+    @Test fun actualCallbackHandlesSaturationCancellationReuseAndLargeResponses() {
+        assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val loaded = CountDownLatch(1)
+        val dispatches = LinkedBlockingQueue<String>()
+        val completes = ConcurrentHashMap<String, (String) -> Unit>()
+        val gate = BotNativeWorkspaceGate()
+        val binding = BotNativeWorkspaceGate.Binding("fixture", "profile", "https://workspace.example", "environment", "session", true)
+        lateinit var view: WebView
+        lateinit var context: String
+        instrumentation.runOnMainSync {
+            view = WebView(instrumentation.targetContext)
+            view.settings.javaScriptEnabled = true
+            context = gate.open(view, binding)
+            val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }) { envelope, complete ->
+                val id = envelope["id"]!!.toString().trim('"')
+                val op = envelope["op"]!!.toString().trim('"')
+                if (op == "cancel") {
+                    val cancelled = gate.cancel(view, binding.origin, true, binding, context, "p0")
+                    complete("{\"v\":1,\"id\":\"$id\",\"ok\":true,\"cancelled\":$cancelled}")
+                } else completes[id] = complete
+                dispatches.offer(id)
+                val cancellation: () -> Unit = {}
+                cancellation
+            }
+            WebViewCompat.addWebMessageListener(view, "woowWorkspace", setOf(binding.origin), callback)
+            view.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) { loaded.countDown() }
+            }
+            view.loadDataWithBaseURL(binding.origin + "/", "<html><body>fixture</body></html>", "text/html", "UTF-8", null)
+        }
+        fun js(code: String): String {
+            val latch = CountDownLatch(1); var result = ""
+            instrumentation.runOnMainSync { view.evaluateJavascript(code) { result = it; latch.countDown() } }
+            assertTrue("javascript completed", latch.await(10, TimeUnit.SECONDS))
+            return result
+        }
+        fun send(id: String, op: String = "request") {
+            js("window.woowWorkspace.postMessage(JSON.stringify({v:1,id:'$id',op:'$op',context:'$context',args:{}})); true")
+        }
+        fun waitFor(predicate: (String) -> Boolean): String {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            var value: String
+            do { value = js("JSON.stringify(window.replies.map(x=>({marker:x.marker,code:x.error?.code,id:x.id,base64Length:x.result?.bodyBase64?.length})))"); if (predicate(value)) return value; Thread.sleep(30) }
+            while (System.nanoTime() < deadline)
+            fail("expected callback reply"); return value
+        }
+        try {
+            assertTrue(loaded.await(10, TimeUnit.SECONDS))
+            js("window.replies=[]; window.woowWorkspace.onmessage=e=>window.replies.push(JSON.parse(e.data)); true")
+            repeat(8) { send("p$it"); assertEquals("p$it", dispatches.poll(10, TimeUnit.SECONDS)) }
+            val old = completes["p0"]!!
+            send("cancel0", "cancel"); assertEquals("cancel0", dispatches.poll(10, TimeUnit.SECONDS))
+            waitFor { it.contains("CANCELLED") && it.contains("cancel0") }
+            send("p0"); assertEquals("p0", dispatches.poll(10, TimeUnit.SECONDS))
+            val fresh = completes["p0"]!!
+            old("{\"marker\":\"old-late\"}")
+            fresh("{\"marker\":\"fresh\"}")
+            fresh("{\"marker\":\"fresh-duplicate\"}")
+            val observed = waitFor { it.contains("fresh") }
+            assertFalse(observed.contains("old-late")); assertFalse(observed.contains("fresh-duplicate"))
+            val raw = ("{\"value\":\"" + "a".repeat(2 * 1024 * 1024 - 12) + "\"}").toByteArray()
+            assertEquals(2 * 1024 * 1024, raw.size)
+            val base64 = Base64.encodeToString(raw, Base64.NO_WRAP)
+            completes["p1"]!!("{\"v\":1,\"id\":\"p1\",\"context\":\"$context\",\"ok\":true,\"result\":{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"bodyBase64\":\"$base64\"}}")
+            waitFor { it.contains("2796204") }
+            completes["p2"]!!("x".repeat(BotNativeWorkspaceWebMessageCallback.MAX_OUTPUT_BYTES + 1))
+            waitFor { it.contains("TOO_LARGE") }
+            send("released"); assertEquals("released", dispatches.poll(10, TimeUnit.SECONDS))
+            // A main-thread barrier lets queued duplicate completions run before final inspection.
+            val final = js("JSON.stringify(window.replies.map(x=>({marker:x.marker,code:x.error?.code,id:x.id,base64Length:x.result?.bodyBase64?.length})))")
+            assertFalse(final.contains("old-late")); assertFalse(final.contains("fresh-duplicate"))
+            assertEquals(1, Regex("CANCELLED").findAll(final).count())
+            assertEquals(1, Regex("TOO_LARGE").findAll(final).count())
+        } finally { instrumentation.runOnMainSync { gate.invalidate(); view.destroy() } }
+    }
+
 }
