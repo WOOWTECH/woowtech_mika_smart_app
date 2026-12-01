@@ -12,6 +12,7 @@ internal class BotNativeWorkspaceGate {
         val cancellable: Boolean, val cancel: (Ticket) -> Unit) {
         // Accessed only under lock; remains registered until the cancellation reply is delivered.
         var cancelling = false
+        var started = false
     }
     internal sealed class Registration {
         class Accepted(val ticket: Ticket) : Registration()
@@ -89,6 +90,20 @@ internal class BotNativeWorkspaceGate {
         } ?: return false
         runCatching { call.cancel(call) }
         return true
+    }
+
+    /**
+     * Linearize initiation against cancel, invalidate and context replacement. The initiation
+     * must be non-blocking and must not wait for WebView, network, disk or another thread.
+     * An asynchronous initiation accepted here counts as started even if I/O happens later.
+     */
+    fun startIfActive(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
+        context: String, ticket: Ticket, start: () -> Unit): Boolean = synchronized(lock) {
+        if (!matches(view, sourceOrigin, mainFrame, selected, context) || state!!.calls[ticket.id] !== ticket ||
+            ticket.cancelling || ticket.started) return@synchronized false
+        ticket.started = true
+        start()
+        true
     }
 
     /** Recheck the native selection before delivering on the WebView thread; the reply must be non-blocking. */

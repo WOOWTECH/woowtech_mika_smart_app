@@ -8,7 +8,7 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.Executor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -20,10 +20,13 @@ internal class BotNativeWorkspaceWebMessageCallback(
     private val gate: BotNativeWorkspaceGate,
     private val context: String,
     private val generation: Long,
+    /** Suppliers are also read on the worker; lifecycle must invalidate the gate before changing them. */
     private val currentGeneration: () -> Long,
     private val selected: () -> BotNativeWorkspaceGate.Binding?,
-    /** Schedule off the WebView thread; return a non-blocking cancellation for this operation's work/resources only. */
-    private val dispatch: (JsonObject, (String) -> Unit) -> (() -> Unit),
+    /** Must enqueue promptly and run tasks off the WebView thread. */
+    private val executor: Executor,
+    /** Must construct a side-effect-free, promptly returned operation. */
+    private val prepare: (JsonObject) -> BotNativeWorkspacePreparedOperation,
 ) : WebViewCompat.WebMessageListener {
     override fun onPostMessage(view: WebView, message: WebMessageCompat, sourceOrigin: Uri,
         isMainFrame: Boolean, replyProxy: JavaScriptReplyProxy) {
@@ -48,13 +51,13 @@ internal class BotNativeWorkspaceWebMessageCallback(
             val primitive = contextValue as? JsonPrimitive ?: return
             if (!primitive.isString || primitive.content != context) return
         }
+        // No work, resource or asynchronous callback may be created by prepare.
+        val prepared = if (op == "cancel") null else runCatching { prepare(envelope) }.getOrNull()
         val cancelled = AtomicBoolean(false)
         val settled = AtomicBoolean(false)
-        val cancelAction = AtomicReference<(() -> Unit)?>(null)
         val cancellationDelivered = AtomicBoolean(false)
         fun cancelOnce() {
-            val action = cancelAction.get()
-            if (action != null && cancellationDelivered.compareAndSet(false, true)) action()
+            if (prepared != null && cancellationDelivered.compareAndSet(false, true)) prepared.cancel()
         }
         fun error(code: String) = "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":false,\"error\":{\"code\":\"$code\",\"retryable\":false}}"
         val control = op in CONTROL_OPS
@@ -113,11 +116,23 @@ internal class BotNativeWorkspaceWebMessageCallback(
             }
             return
         }
+        if (prepared == null) { finish(error("NETWORK_FAILURE")); return }
         try {
-            val cancel = dispatch(envelope, ::finish)
-            cancelAction.set(cancel)
-            if (cancelled.get()) cancelOnce()
+            executor.execute {
+                try {
+                    val current = selected()
+                    if (generation == currentGeneration() && current != null) {
+                        gate.startIfActive(view, source, isMainFrame, current, context, ticket) {
+                            prepared.start(::finish)
+                        }
+                    }
+                } catch (_: Exception) {
+                    runCatching { cancelOnce() }
+                    finish(error("NETWORK_FAILURE"))
+                }
+            }
         } catch (_: Exception) {
+            runCatching { cancelOnce() }
             finish(error("NETWORK_FAILURE"))
         }
     }
