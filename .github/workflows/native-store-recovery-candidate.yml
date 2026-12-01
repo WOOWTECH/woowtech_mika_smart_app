@@ -88,6 +88,8 @@ jobs:
               for line in path.read_text(errors='replace').splitlines():
                   error = re.search(r'\b(?:java\.lang\.|androidx\.compose\.ui\.test\.)[A-Za-z]+(?:Exception|Error)\b', line)
                   location = re.search(r'BotNativeRecoveryDeviceTest\.kt:\d+', line)
+                  diagnostic = re.search(r'synthetic-recovery-diagnostic stageExists=(?:true|false) credentialInputVisible=(?:true|false) authFailed=(?:true|false) unavailable=(?:true|false) reviewVisible=(?:true|false)', line)
                   if error: print('failure type:', error.group())
                   if location: print('test location:', location.group())
+                  if diagnostic: print(diagnostic.group())
           PY

@@ -79,7 +79,20 @@ class BotNativeRecoveryDeviceTest {
             authenticate()
             shell("input text 864200")
             shell("input keyevent KEYCODE_ENTER")
-            waitText(label(R.string.bot_native_recovery_done))
+            try {
+                waitText(label(R.string.bot_native_recovery_done))
+            } catch (failure: Throwable) {
+                // Do not print screen content, fixture values, or credential input.
+                fun visible(id: Int) = runCatching {
+                    compose.onAllNodesWithText(label(id)).fetchSemanticsNodes().isNotEmpty()
+                }.getOrDefault(false)
+                val editableActive = runCatching { editable(instrumentation.uiAutomation.rootInActiveWindow) }.getOrDefault(false)
+                val diagnostic = "synthetic-recovery-diagnostic stageExists=${stage.exists()} " +
+                    "credentialInputVisible=$editableActive authFailed=${visible(R.string.bot_native_recovery_auth_failed)} " +
+                    "unavailable=${visible(R.string.bot_native_recovery_unavailable)} " +
+                    "reviewVisible=${visible(R.string.bot_native_recovery_review)}"
+                throw AssertionError(diagnostic, failure)
+            }
             assertFalse(stage.exists())
             assertArrayEquals(original, base.readBytes())
             val archived = directory.listFiles()!!.single { it.name.startsWith("woowbot-native-archive-") }
