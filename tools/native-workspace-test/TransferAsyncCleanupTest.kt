@@ -30,8 +30,13 @@ class TransferAsyncCleanupTest {
         val peerDir = java.io.File(dir, "peer").apply { check(mkdir()) }
         val callerDir = java.io.File(dir, "caller").apply { check(mkdir()) }
         val worker = Executors.newCachedThreadPool(); val done = CountDownLatch(1)
+        val releaseStart = CountDownLatch(1); val retirementDone = CountDownLatch(1)
         val binding = BotNativeWorkspaceGate.Binding("svc", "profile", "https://bot.example", "env", "native-session-id", true)
         val session = BotNativeWorkspaceVerifiedSession(binding, "synthetic-token", BotNativeWorkspaceRoutes.POLICY)
+        val retirement = object : BotNativeWorkspaceSessionRetirement by session {
+            override fun invalidateBoundContextsAsync(initiatingGate: BotNativeWorkspaceGate): java.util.concurrent.CompletionStage<Void> =
+                session.invalidateBoundContextsAsync(initiatingGate).also { it.whenComplete { _, _ -> retirementDone.countDown() } }
+        }
         val callerView = WebView(); val callerGate = BotNativeWorkspaceGate(); val callerContext = callerGate.open(callerView, binding)
         val peerView = WebView(); val peerGate = BotNativeWorkspaceGate(); val peerContext = peerGate.open(peerView, binding)
         assertTrue(session.attach(callerGate, callerView, callerContext)); assertTrue(session.attach(peerGate, peerView, peerContext))
@@ -54,7 +59,7 @@ class TransferAsyncCleanupTest {
                 assertEquals(1, peerDir.listFiles()!!.size)
                 BotNativeWorkspaceTransferDispatcher(session, callerContext, callerDir, client,
                     onUpstreamUnauthorized = { unauthorized.get()!!.invoke() }, resolveRequest = { null }).use { caller ->
-                    val cb = BotNativeWorkspaceWebMessageCallback(callerView, callerGate, callerContext, 1, { 1 }, { binding }, worker, session) { request ->
+                    val cb = BotNativeWorkspaceWebMessageCallback(callerView, callerGate, callerContext, 1, { 1 }, { binding }, worker, retirement) { request ->
                         val call = caller.call(request)
                         object : BotNativeWorkspacePreparedOperation {
                             override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {
@@ -62,6 +67,7 @@ class TransferAsyncCleanupTest {
                                 worker.execute { try { complete(call.execute()) } finally { done.countDown() } }
                             }
                             override fun cancel() { call.cancel() }
+                            override fun afterStart() { check(releaseStart.await(5, TimeUnit.SECONDS)) }
                         }
                     }
                     val request = buildJsonObject {
@@ -70,7 +76,11 @@ class TransferAsyncCleanupTest {
                     }
                     val reply = object : JavaScriptReplyProxy() { override fun postMessage(message: String) {} }
                     cb.onPostMessage(callerView, WebMessageCompat(request.toString()), Uri(binding.origin), true, reply)
-                    assertTrue(done.await(5, TimeUnit.SECONDS)); Handler.drain()
+                    assertTrue(done.await(5, TimeUnit.SECONDS))
+                    // The response worker may finish before the start barrier releases the 401 callback.
+                    assertTrue(session.isActive())
+                    releaseStart.countDown()
+                    assertTrue(retirementDone.await(5, TimeUnit.SECONDS)); Handler.drain()
                     assertFalse(session.isActive())
                     assertFalse(peerGate.isTrusted(peerView, binding.origin, true, binding, peerContext))
                     // This is a gap assertion: no registered owner has closed the idle peer store.
@@ -78,7 +88,7 @@ class TransferAsyncCleanupTest {
                 }
             }
             assertEquals(0, peerDir.listFiles()!!.size)
-        } finally { worker.shutdownNow(); worker.awaitTermination(5, TimeUnit.SECONDS); dir.deleteRecursively() }
+        } finally { releaseStart.countDown(); worker.shutdownNow(); worker.awaitTermination(5, TimeUnit.SECONDS); dir.deleteRecursively() }
     }
 
     @Test fun syntheticTransfer401RetiresBoundSessionWhile403LeavesItActive() {
