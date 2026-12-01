@@ -23,3 +23,11 @@ internal class BotNativeWorkspacePreparedRejection(val response: String) : BotNa
     }
     override fun cancel() {}
 }
+
+/** Candidate-only hooks; bind is side-effect-free and accepted is prompt under the gate boundary. */
+internal interface BotNativeWorkspaceTicketAware {
+    fun bindTicket(ticket: BotNativeWorkspaceGate.Ticket)
+}
+internal interface BotNativeWorkspaceDeliveryAware {
+    fun deliveryAccepted()
+}

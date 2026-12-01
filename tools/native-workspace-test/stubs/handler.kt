@@ -9,6 +9,7 @@ class Handler(looper: Looper) {
     companion object {
         val rejectNext = AtomicBoolean(false)
         private val tasks = ConcurrentLinkedQueue<() -> Unit>()
+        fun pending() = tasks.size
         fun drain() { while (true) (tasks.poll() ?: return).invoke() }
     }
 }

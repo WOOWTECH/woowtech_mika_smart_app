@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run only the synthetic SSE and gate JVM tests; retain compiler output in TMPDIR."""
+"""Run the synthetic SSE and related callback/lifecycle JVM tests; retain compiler output in TMPDIR."""
 import os
 from pathlib import Path
 import shutil
@@ -28,19 +28,27 @@ files = [main / (name + '.kt') for name in [
     'BotOrigin', 'BotNativeWorkspaceGate', 'BotNativeWorkspaceCancel', 'BotNativeWorkspacePreparedOperation',
     'BotNativeWorkspaceWebMessageCallback', 'BotNativeWorkspaceJsonDispatcher', 'BotNativeWorkspaceIngressCandidate',
     'BotNativeWorkspaceLifecycleCandidate', 'BotNativeWorkspaceEvents', 'BotNativeWorkspaceSseWireCandidate',
-    'BotNativeWorkspaceDeferredSseOpenCandidate', 'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceHttp',
+    'BotNativeWorkspaceDeferredSseOpenCandidate', 'BotNativeWorkspaceSseDispatcherCandidate', 'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceStartupCandidate', 'BotNativeWorkspaceHttp',
 ]]
 files += sorted((harness / 'stubs').glob('*.kt'))
-files += [harness / 'SseWireCandidateTest.kt', harness / 'DeferredSseOpenCandidateTest.kt',
+files += [harness / 'SseWireCandidateTest.kt', harness / 'DeferredSseOpenCandidateTest.kt', harness / 'IntegratedIngressJsonHarnessTest.kt',
           test / 'BotNativeWorkspaceEventsTest.kt', test / 'BotNativeWorkspaceGateTest.kt']
+files += [harness / (name + '.kt') for name in ['CallbackHarnessTest', 'JsonDispatcherHarnessTest',
+          'LegacyIngressRaceHarnessTest', 'LifecycleCandidateHarnessTest', 'IngressCandidateHarnessTest']]
 out = tempfile.mkdtemp(prefix='workspace-sse-jvm-')
 print(f'Retained synthetic compiler output: {out}', flush=True)
 options = [f'-Djava.io.tmpdir={out}', '-XX:+PerfDisableSharedMem', '-Xmx512m']
 subprocess.run([java, *options, '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                 '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', os.pathsep.join(libs),
                 '-d', out, *map(str, files)], check=True)
-subprocess.run([java, *options, '-cp', os.pathsep.join([out] + libs), 'org.junit.runner.JUnitCore',
+subprocess.run([java, *options, '-cp', os.pathsep.join([out, str(root / 'app/src/test/resources')] + libs), 'org.junit.runner.JUnitCore',
                 'com.wangzan101.mika.woowbot.SseWireCandidateTest',
                 'com.wangzan101.mika.woowbot.BotNativeWorkspaceEventsTest',
                 'com.wangzan101.mika.woowbot.BotNativeWorkspaceGateTest',
-                'com.wangzan101.mika.woowbot.DeferredSseOpenCandidateTest'], check=True)
+                'com.wangzan101.mika.woowbot.DeferredSseOpenCandidateTest',
+                'com.wangzan101.mika.woowbot.IntegratedIngressJsonHarnessTest',
+                'com.wangzan101.mika.woowbot.CallbackHarnessTest',
+                'com.wangzan101.mika.woowbot.JsonDispatcherHarnessTest',
+                'com.wangzan101.mika.woowbot.LegacyIngressRaceHarnessTest',
+                'com.wangzan101.mika.woowbot.LifecycleCandidateHarnessTest',
+                'com.wangzan101.mika.woowbot.IngressCandidateHarnessTest'], check=True)

@@ -17,7 +17,7 @@ internal class BotNativeWorkspaceDeferredSseOpenCandidate(
     private val selected: () -> BotNativeWorkspaceGate.Binding?,
     client: OkHttpClient = OkHttpClient(),
 ) : java.io.Closeable {
-    private val events = BotNativeWorkspaceEvents(verified.binding.origin, verified.bearer, client)
+    internal val events = BotNativeWorkspaceEvents(verified.binding.origin, verified.bearer, client)
 
     init {
         require(verified.ownsBoundary(gate, lifecycle, identity))
