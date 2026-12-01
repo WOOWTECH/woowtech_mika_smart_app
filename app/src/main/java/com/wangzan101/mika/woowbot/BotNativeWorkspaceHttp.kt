@@ -11,6 +11,9 @@ import kotlinx.serialization.json.Json
 import okhttp3.Authenticator
 import okhttp3.Call
 import okhttp3.CookieJar
+import okhttp3.Callback
+import okhttp3.Dispatcher
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -18,7 +21,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /** Candidate JSON transport. Frame/session/generation checks and concurrency belong to its future caller. */
 internal class BotNativeWorkspaceHttp(origin: String, private val token: String, client: OkHttpClient = OkHttpClient()) {
     private val origin = BotOrigin.parse(origin).also { require(it.value.startsWith("https://")) }.value
-    private val client = client.newBuilder().cookieJar(CookieJar.NO_COOKIES).cache(null)
+    private val client = client.newBuilder().dispatcher(Dispatcher().apply { maxRequests = 8; maxRequestsPerHost = 8 })
+        .eventListener(EventListener.NONE).cookieJar(CookieJar.NO_COOKIES).cache(null)
         .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE).followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(30, TimeUnit.SECONDS).build()
 
@@ -57,46 +61,67 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
     class Pending internal constructor(private val call: Call) {
         fun cancel() = call.cancel()
         fun execute(): Response = try {
-            call.execute().use { response ->
-                val conditionalNotModified = response.code == 304 && call.request().method == "GET" &&
-                    call.request().header("If-None-Match") != null
-                if (response.code in 300..399 && !conditionalNotModified) throw Failure("REDIRECT_REFUSED")
-                // OkHttp has already parsed these headers. This is not a parser-before-allocation hard limit.
-                var networkBytes = 0
-                val exposed = linkedMapOf<String, String>()
-                var exposedBytes = 0
-                for (i in 0 until response.headers.size) {
-                    val name = response.headers.name(i).lowercase(Locale.ROOT)
-                    val value = response.headers.value(i)
-                    val bytes = name.toByteArray(Charsets.UTF_8).size + value.toByteArray(Charsets.UTF_8).size
-                    networkBytes += bytes
-                    if (networkBytes > NETWORK_HEADERS_LIMIT) throw Failure("TOO_LARGE")
-                    if (name in RESPONSE_HEADERS) {
-                        if (exposed.containsKey(name) || value.any { it.isISOControl() && it != '\t' } ||
-                            value.toByteArray(Charsets.UTF_8).size > HEADER_VALUE_LIMIT) throw Failure("INVALID_REQUEST")
-                        exposedBytes += bytes
-                        if (exposedBytes > RESPONSE_HEADERS_LIMIT) throw Failure("TOO_LARGE")
-                        exposed[name] = value
-                    }
-                }
-                // HTTP explicitly forbids bodies for these statuses; 304 is accepted only for conditional GET.
-                if (response.code == 204 || response.code == 205 || conditionalNotModified) {
-                    val source = response.body?.source()
-                    if (source != null && source.request(1)) throw Failure("INVALID_RESPONSE")
-                    return Response(response.code, exposed, byteArrayOf())
-                }
-                if (response.body == null || !JSON_TYPE.matches(exposed["content-type"].orEmpty()))
-                    throw Failure("UNSUPPORTED_MEDIA_TYPE")
-                val source = response.body!!.source()
-                source.request(RESPONSE_LIMIT + 1L)
-                if (source.buffer.size > RESPONSE_LIMIT) throw Failure("TOO_LARGE")
-                val bytes = source.readByteArray()
-                if (!validJson(bytes)) throw Failure("UNSUPPORTED_MEDIA_TYPE")
-                Response(response.code, exposed, bytes)
-            }
+            call.execute().use(::readResponse)
         } catch (error: Failure) { throw error }
           catch (_: SSLException) { throw Failure("TLS_FAILURE") }
           catch (_: IOException) { throw Failure(if (call.isCanceled()) "CANCELLED" else "NETWORK_FAILURE") }
+
+        /** OkHttp enqueue only initiates work; response reading runs on its dispatcher thread. */
+        fun enqueue(complete: (Result<Response>) -> Unit) {
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    val code = if (call.isCanceled()) "CANCELLED" else if (e is SSLException) "TLS_FAILURE" else "NETWORK_FAILURE"
+                    complete(Result.failure(Failure(code)))
+                }
+                override fun onResponse(call: Call, response: okhttp3.Response) {
+                    val result = try { Result.success(response.use(::readResponse)) }
+                        catch (e: Failure) { Result.failure(e) }
+                        catch (_: SSLException) { Result.failure(Failure("TLS_FAILURE")) }
+                        catch (_: IOException) { Result.failure(Failure(if (call.isCanceled()) "CANCELLED" else "NETWORK_FAILURE")) }
+                        catch (_: Exception) { Result.failure(Failure("NETWORK_FAILURE")) }
+                    complete(result)
+                }
+            })
+        }
+
+        private fun readResponse(response: okhttp3.Response): Response {
+            val conditionalNotModified = response.code == 304 && call.request().method == "GET" &&
+                call.request().header("If-None-Match") != null
+            if (response.code in 300..399 && !conditionalNotModified) throw Failure("REDIRECT_REFUSED")
+            // OkHttp has already parsed these headers. This is not a parser-before-allocation hard limit.
+            var networkBytes = 0
+            val exposed = linkedMapOf<String, String>()
+            var exposedBytes = 0
+            for (i in 0 until response.headers.size) {
+                val name = response.headers.name(i).lowercase(Locale.ROOT)
+                val value = response.headers.value(i)
+                val bytes = name.toByteArray(Charsets.UTF_8).size + value.toByteArray(Charsets.UTF_8).size
+                networkBytes += bytes
+                if (networkBytes > NETWORK_HEADERS_LIMIT) throw Failure("TOO_LARGE")
+                if (name in RESPONSE_HEADERS) {
+                    if (exposed.containsKey(name) || value.any { it.isISOControl() && it != '\t' } ||
+                        value.toByteArray(Charsets.UTF_8).size > HEADER_VALUE_LIMIT) throw Failure("INVALID_REQUEST")
+                    exposedBytes += bytes
+                    if (exposedBytes > RESPONSE_HEADERS_LIMIT) throw Failure("TOO_LARGE")
+                    exposed[name] = value
+                }
+            }
+            // HTTP explicitly forbids bodies for these statuses; 304 is accepted only for conditional GET.
+            if (response.code == 204 || response.code == 205 || conditionalNotModified) {
+                val source = response.body?.source()
+                if (source != null && source.request(1)) throw Failure("INVALID_RESPONSE")
+                return Response(response.code, exposed, byteArrayOf())
+            }
+            if (response.body == null || !JSON_TYPE.matches(exposed["content-type"].orEmpty()))
+                throw Failure("UNSUPPORTED_MEDIA_TYPE")
+            val source = response.body!!.source()
+            source.request(RESPONSE_LIMIT + 1L)
+            if (source.buffer.size > RESPONSE_LIMIT) throw Failure("TOO_LARGE")
+            val bytes = source.readByteArray()
+            if (!validJson(bytes)) throw Failure("UNSUPPORTED_MEDIA_TYPE")
+            return Response(response.code, exposed, bytes)
+        }
+
     }
 
     companion object {
