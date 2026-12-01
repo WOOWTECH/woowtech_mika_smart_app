@@ -120,6 +120,33 @@ final class NativeWorkspaceRoutePolicyTests: XCTestCase {
             }
         }
     }
+    func testRequestHeaderAllowsTabOWSAndRejectsControlCharacters() throws {
+        let write = try approve("/api/bots/b/read", method: "POST")
+        let contentType = "application/json\t;\tcharset\t=\tUTF-8"
+        let headers = ["content-type": contentType]
+        XCTAssertEqual(try Policy.requestHeaders(headers, body: Data("{}".utf8), route: write), headers)
+        let read = try approve("/api/bots")
+        for value in ["x\ry", "x\ny", "x\r\ny", "x\u{007f}y", "x\u{0085}y", "x\u{009f}y"] {
+            XCTAssertThrowsError(try Policy.requestHeaders(["if-match": value], body: nil, route: read)) {
+                XCTAssertEqual($0 as? NativeWorkspacePolicyError, .invalidRequest)
+            }
+        }
+    }
+    func testRequestHeaderValueAndTotalByteBoundaries() throws {
+        let read = try approve("/api/bots")
+        let value2048 = String(repeating: "a", count: 2048)
+        XCTAssertEqual(try Policy.requestHeaders(["if-match": value2048], body: nil, route: read)["if-match"], value2048)
+        XCTAssertThrowsError(try Policy.requestHeaders(["if-match": value2048 + "a"], body: nil, route: read)) {
+            XCTAssertEqual($0 as? NativeWorkspacePolicyError, .tooLarge)
+        }
+        // 8 + 2048 + 4, plus 13 + 2019 + 4: exactly 4096 bytes.
+        let atLimit = ["if-match": value2048, "if-none-match": String(repeating: "b", count: 2019)]
+        XCTAssertEqual(try Policy.requestHeaders(atLimit, body: nil, route: read), atLimit)
+        let overLimit = ["if-match": value2048, "if-none-match": String(repeating: "b", count: 2020)]
+        XCTAssertThrowsError(try Policy.requestHeaders(overLimit, body: nil, route: read)) {
+            XCTAssertEqual($0 as? NativeWorkspacePolicyError, .tooLarge)
+        }
+    }
     func testResponseProjectsOnlyAllowedHeadersAndChecksBounds() throws {
         let headers = ["Content-Type": "application/json", "Set-Cookie": "fake=only", "Location": "https://example.invalid", "Authorization": "synthetic", "ETag": "v1", "X-Content-Type-Options": "nosniff"]
         let filtered = try Policy.responseHeaders(headers, requireJSON: true)
