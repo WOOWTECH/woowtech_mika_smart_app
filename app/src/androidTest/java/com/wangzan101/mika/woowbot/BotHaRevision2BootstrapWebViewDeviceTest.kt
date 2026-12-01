@@ -13,6 +13,8 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.io.File
+import java.util.UUID
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.concurrent.CompletableFuture
@@ -22,10 +24,20 @@ import java.util.concurrent.Executors
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.GZIPInputStream
-import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.MediaType
+import okhttp3.ResponseBody
+import okio.Buffer
+import okio.BufferedSource
+import okio.ForwardingSource
+import okio.Pipe
+import okio.buffer
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -103,7 +115,7 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
         }
     }
 
-    private class Fixture(private val native: Boolean = false, signedAssets: Map<String, ByteArray>? = null) {
+    private class Fixture(private val native: Boolean = false, signedAssets: Map<String, ByteArray>? = null, private val joint: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val assets = signedAssets ?: files()
         val resources = Collections.synchronizedList(mutableListOf<String>())
@@ -119,12 +131,13 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
         fun open() {
             assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
             assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+            instrumentation.runOnMainSync { view = WebView(instrumentation.targetContext) }
+            // Document construction waits for an owned worker, never on the WebView thread.
+            if (native) peer = NativePeer(view, joint)
             instrumentation.runOnMainSync {
-                view = WebView(instrumentation.targetContext)
                 view.settings.javaScriptEnabled = true
                 view.settings.allowFileAccess = false
                 view.settings.allowContentAccess = false
-                if (native) peer = NativePeer(view)
                 WebViewCompat.addWebMessageListener(view, "fixtureNativePort", setOf(ORIGIN)) { actual, message, origin, main, proxy ->
                     if (!main || origin.toString() != ORIGIN) return@addWebMessageListener
                     val envelope = JSONObject(message.data ?: error("expected string message"))
@@ -210,7 +223,9 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
                 .put("fileBytes", 67108864).put("sseFrameBytes", 1048576).put("requestTimeoutMs", 30000)
             val result = JSONObject().put("protocol", 1).put("routePolicy", if (valid) POLICY else "fixture.invalid")
                 .put("session", JSONObject().put("kind", "session").put("id", projectedContext))
-                .put("operations", org.json.JSONArray().put("request").put("cancel")).put("limits", limits)
+                .put("operations", org.json.JSONArray().put("request").put("cancel").apply {
+                    if (joint) listOf("events.open", "events.read", "events.close", "upload.open", "upload.write", "upload.finish", "download.open", "download.read", "transfer.cancel").forEach { put(it) }
+                }).put("limits", limits)
             instrumentation.runOnMainSync {
                 helloAccepted = valid
                 proxy.postMessage(reply(envelope, true).put("result", result).toString())
@@ -244,13 +259,14 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
     }
 
     /** Test-only owner: hello is answered by Fixture, never by the request-only dispatcher. */
-    private class NativePeer(private val view: WebView) {
-        val binding = BotNativeWorkspaceGate.Binding("fixture-service", "fixture-profile", ORIGIN, "fixture-environment", "native-session-synthetic", true)
-        val bearer = "native-bearer-synthetic"
+    private class NativePeer(private val view: WebView, private val joint: Boolean = false) {
+        val binding = BotNativeWorkspaceGate.Binding("fixture-service", "fixture-profile", ORIGIN, if (joint) "synthetic-environment" else "fixture-environment", if (joint) "synthetic-session" else "native-session-synthetic", true)
+        val bearer = if (joint) "synthetic-token" else "native-bearer-synthetic"
         val session = BotNativeWorkspaceVerifiedSession(binding, bearer, BotNativeWorkspaceRoutes.POLICY)
         val gate = session.gateCandidate()
         val context = gate.open(view, binding)
-        private val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, ORIGIN, true, 1)
+        val generation = if (joint) 2L else 1L
+        private val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, ORIGIN, true, generation)
         private val life = session.lifecycleCandidate(identity) { System.nanoTime() }
         private val ui = Handler(Looper.getMainLooper())
         private val decode = Executors.newSingleThreadExecutor()
@@ -263,21 +279,69 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
         val requests = LinkedBlockingQueue<Request>()
         val failures = ConcurrentLinkedQueue<String>()
         @Volatile private var current = true
+        val pipe = Pipe(8192)
+        val streamCloses = AtomicInteger()
+        val uploaded = AtomicReference<ByteArray?>(null)
+        val pauseWrite = AtomicBoolean(false)
+        val writeEntered = CountDownLatch(1)
+        val writeRelease = CountDownLatch(1)
+        val pendingUnauthorized = AtomicReference<CompletableFuture<Boolean>?>(null)
         private val client = OkHttpClient.Builder().addInterceptor { chain ->
-            val request = chain.request()
-            requests.put(request)
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("synthetic")
-                .header("Content-Type", "application/json")
-                .body((if (request.url.encodedPath == "/api/brand") "{\"name\":\"Fixture\"}" else "{}").toResponseBody()).build()
+            val request = chain.request(); requests.put(request)
+            val builder = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("synthetic")
+            when {
+                joint && request.url.encodedPath == "/api/events" -> {
+                    val body = object : ResponseBody() {
+                        private val input = object : ForwardingSource(pipe.source) {
+                            override fun close() { streamCloses.incrementAndGet(); super.close() }
+                        }.buffer()
+                        override fun contentType(): MediaType? = null
+                        override fun contentLength() = -1L
+                        override fun source(): BufferedSource = input
+                    }
+                    builder.code(200).header("Content-Type", "text/event-stream").body(body).build()
+                }
+                joint && request.url.encodedPath == "/api/files" -> {
+                    val buffer = Buffer(); checkNotNull(request.body).writeTo(buffer); uploaded.set(buffer.readByteArray())
+                    builder.code(201).header("Content-Type", "application/json").body("{\"synthetic\":true}".toResponseBody()).build()
+                }
+                joint && request.url.encodedPath == "/api/threads/t/messages/m/file" ->
+                    builder.code(200).header("Content-Type", "application/octet-stream").body(byteArrayOf(1, 2).toResponseBody()).build()
+                else -> builder.code(200).header("Content-Type", "application/json")
+                    .body((if (request.url.encodedPath == "/api/brand") "{\"name\":\"Fixture\"}" else "{}").toResponseBody()).build()
+            }
         }.build()
+        val root = if (joint) File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "joint-synthetic-${UUID.randomUUID()}").apply { check(mkdir()) } else null
+        private val owner = if (joint) BotNativeWorkspaceTransferJointOwner(session, client, afterChunkIo = {
+            if (it == "upload.write" && pauseWrite.compareAndSet(true, false)) {
+                writeEntered.countDown(); check(writeRelease.await(20, TimeUnit.SECONDS))
+            }
+        }) else null
+        private val document = owner?.openDocument(context, checkNotNull(root))?.toCompletableFuture()?.get(20, TimeUnit.SECONDS)
+        private val retirement = object : BotNativeWorkspaceSessionRetirement {
+            override fun markEnded() {
+                session.markEnded()
+                pendingUnauthorized.getAndSet(null)?.let { ack -> dispatch.execute { ack.complete(true) } }
+            }
+            override fun invalidateBoundContexts() { invalidateBoundContextsAsync() }
+            override fun invalidateBoundContextsAsync(): CompletionStage<Void> = CompletableFuture.allOf(
+                session.invalidateBoundContextsAsync().toCompletableFuture(), checkNotNull(owner).retire().toCompletableFuture())
+            override fun invalidateBoundContextsAsync(initiatingGate: BotNativeWorkspaceGate): CompletionStage<Void> = CompletableFuture.allOf(
+                session.invalidateBoundContextsAsync(initiatingGate).toCompletableFuture(), checkNotNull(owner).retire().toCompletableFuture())
+            override fun afterSessionTerminal(initiatingGate: BotNativeWorkspaceGate) = session.afterSessionTerminal(initiatingGate)
+            override fun onCancellationFailure(failure: Throwable) { failures.add("transfer cleanup failure"); session.onCancellationFailure(failure) }
+            override fun onTerminalScheduleFailure() = session.onTerminalScheduleFailure()
+            override fun runIfActive(block: () -> Unit) = session.runIfActive(block)
+        }
         private val host: BotNativeWorkspaceIngressCandidate.Host = object : BotNativeWorkspaceIngressCandidate.Host {
             override fun admitIfAuthorized(source: BotNativeWorkspaceIngressCandidate.Source, action: () -> Unit): Boolean = synchronized(lock) {
-                if (!current || source.view !== view || source.origin != ORIGIN || !source.mainFrame || source.generation != 1L ||
+                if (!current || source.view !== view || source.origin != ORIGIN || !source.mainFrame || source.generation != generation ||
                     !gate.isTrusted(view, source.origin, source.mainFrame, binding, context)) false else { action(); true }
             }
             override fun retireAndCancelIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source): CompletionStage<Boolean> = synchronized(lock) {
-                if (!current || source.view !== view || source.generation != 1L) CompletableFuture.completedFuture(false)
-                else gate.invalidateIfCurrent(view, binding, context).thenApply { true }
+                if (!current || source.view !== view || source.generation != generation) CompletableFuture.completedFuture(false)
+                else CompletableFuture.allOf(gate.invalidateIfCurrent(view, binding, context).toCompletableFuture(),
+                    document?.retire()?.toCompletableFuture() ?: CompletableFuture.completedFuture(null)).thenApply { true }
             }
             override fun postToDocumentThread(action: () -> Unit) { check(ui.post(action)) }
             override fun freezeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) { synchronized(lock) { if (source.view === view) current = false } }
@@ -286,7 +350,9 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
                 val proxy = synchronized(lock) { proxies.removeFirst() }
                 check(ui.post {
                     try {
-                        callback.onDecodedMessage(view, envelope, Uri.parse(source.origin), source.mainFrame, proxy)
+                        val op = envelope["op"]?.jsonPrimitive?.content
+                        val selectedCallback = if (joint && op in setOf("upload.open", "upload.write", "upload.finish", "download.open", "download.read", "transfer.cancel")) transferCallback else callback
+                        selectedCallback.onDecodedMessage(view, envelope, Uri.parse(source.origin), source.mainFrame, proxy)
                         handoffs.put(envelope.toString())
                     } finally { finished() }
                 })
@@ -300,25 +366,146 @@ class BotHaRevision2BootstrapWebViewDeviceTest {
             BotNativeWorkspaceIngressCandidate.Timer { future.cancel(false); Unit }
         }
         private val ingress = BotNativeWorkspaceIngressCandidate(
-            BotNativeWorkspaceIngressCandidate.Source(view, ORIGIN, true, 1), host, decode, watchdog, clock, sharedLifecycle = life)
+            BotNativeWorkspaceIngressCandidate.Source(view, ORIGIN, true, generation), host, decode, watchdog, clock, sharedLifecycle = life)
         private val dispatcher = BotNativeWorkspaceJsonDispatcher(session, client)
-        private val callback = dispatcher.callbackForIngress(view, gate, context, 1, life, ingress, { 1 },
-            { if (current) binding else null }, dispatch)
+        private val callback = dispatcher.callbackForIngress(view, gate, context, generation, life, ingress, { generation },
+            { if (current) binding else null }, dispatch, enableSseCandidate = joint)
+        private val transferCallback = if (joint) BotNativeWorkspaceWebMessageCallback(view, gate, context, generation, { generation },
+            { binding.takeIf { current && session.isActive() } }, dispatch, retirement,
+            { binding.takeIf { current } }, life::allowsStartUnderBoundary, onReplyScheduleFailure = ingress::replyScheduleFailed) { envelope -> prepareTransfer(envelope) }
+            else callback
+
+        private fun prepareTransfer(envelope: JsonObject): BotNativeWorkspacePreparedOperation = object : BotNativeWorkspacePreparedOperation {
+            private val operationLock = Any()
+            private var cancelled = false
+            private var operation: BotNativeWorkspaceTransferJointOwner.Operation? = null
+            private var unauthorized: CompletableFuture<Boolean>? = null
+            override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {
+                when (val admitted = checkNotNull(document).submit(envelope) {
+                    val ack = CompletableFuture<Boolean>()
+                    val wasCancelled = synchronized(operationLock) { unauthorized = ack; cancelled }
+                    check(pendingUnauthorized.compareAndSet(null, ack))
+                    if (wasCancelled) ack.complete(false) else onUpstreamUnauthorized()
+                    if (!session.isActive()) ack.complete(true)
+                    ack.whenComplete { _, _ -> pendingUnauthorized.compareAndSet(ack, null) }
+                    ack
+                }) {
+                    is BotNativeWorkspaceTransferJointOwner.Admission.Rejected -> complete(transferError(envelope, admitted.code))
+                    is BotNativeWorkspaceTransferJointOwner.Admission.Accepted -> {
+                        val op = admitted.operation
+                        val cancelNow = synchronized(operationLock) { operation = op; cancelled }
+                        if (cancelNow) op.cancel()
+                        op.result.whenComplete { response, failure ->
+                            if (failure == null) {
+                                val status = runCatching { Json.parseToJsonElement(response).jsonObject["error"]?.jsonObject?.get("httpStatus")?.jsonPrimitive?.intOrNull }.getOrNull()
+                                if (status != 401) complete(response)
+                            } else if (failure !is BotNativeWorkspaceTransferJointOwner.UnauthorizedRetirementFailure &&
+                                failure.cause !is BotNativeWorkspaceTransferJointOwner.UnauthorizedRetirementFailure) complete(transferError(envelope, "NETWORK_FAILURE"))
+                        }
+                    }
+                }
+            }
+            override fun cancel() { cancelAsync() }
+            override fun cancelAsync(): CompletionStage<Void> {
+                val op = synchronized(operationLock) { cancelled = true; unauthorized?.complete(false); operation }
+                    ?: return CompletableFuture.completedFuture(null)
+                op.cancel(); return op.settled.thenApply { null }
+            }
+        }
+        private fun transferError(envelope: JsonObject, code: String) = buildJsonObject {
+            put("v", 1); put("id", envelope.getValue("id")); put("context", context); put("ok", false)
+            put("error", buildJsonObject { put("code", code); put("retryable", false) })
+        }.toString()
 
         fun accept(actual: WebView, origin: Uri, main: Boolean, data: String?, proxy: JavaScriptReplyProxy, helloAccepted: Boolean) {
             if (!helloAccepted) { failures.add("message before valid test hello"); return }
             synchronized(lock) {
-                val result = ingress.accept(BotNativeWorkspaceIngressCandidate.Source(actual, origin.toString(), main, 1)) { data }
+                val result = ingress.accept(BotNativeWorkspaceIngressCandidate.Source(actual, origin.toString(), main, generation)) { data }
                 if (result == BotNativeWorkspaceIngressCandidate.Result.ACCEPTED) proxies.addLast(proxy)
                 admissions.put(result)
             }
         }
+        fun retire(): CompletionStage<Void> = CompletableFuture.allOf(ingress.invalidate().toCompletableFuture(),
+            gate.invalidateIfCurrent(view, binding, context).toCompletableFuture(),
+            document?.retire()?.toCompletableFuture() ?: CompletableFuture.completedFuture(null))
         fun close() {
-            ingress.invalidate()
+            writeRelease.countDown()
+            retire().toCompletableFuture().get(20, TimeUnit.SECONDS)
+            owner?.retire()?.toCompletableFuture()?.get(20, TimeUnit.SECONDS)
+            root?.let { check(it.listFiles()?.isEmpty() == true); check(it.delete()) }
             InstrumentationRegistry.getInstrumentation().runOnMainSync { current = false; gate.invalidate() }
             decode.shutdownNow(); dispatch.shutdownNow(); scheduler.shutdownNow()
-            client.dispatcher.executorService.shutdownNow(); client.connectionPool.evictAll()
+            client.dispatcher.executorService.shutdownNow(); client.connectionPool.evictAll(); pipe.cancel()
         }
+    }
+
+    @Test fun signedSnapshotUsesOneSessionForSseTransfersAndRetirement() {
+        // Synthetic approval, synthetic session and terminal interceptors; no external server.
+        val f = Fixture(native = true, signedAssets = signedFiles(), joint = true)
+        try {
+            f.open(); f.answerHello(f.nextHello(), true)
+            val signedBinding = JSONObject(f.instrumentation.context.assets.open("woowbot/joint-release/revision2-signed-fixture.json").bufferedReader().use { it.readText() }).getJSONObject("binding")
+            assertEquals(signedBinding.getString("origin"), f.peer.binding.origin)
+            assertEquals(signedBinding.getString("sessionId"), f.peer.binding.sessionId)
+            assertEquals(signedBinding.getString("environmentId"), f.peer.binding.environmentId)
+            assertEquals(signedBinding.getLong("generation"), f.peer.generation)
+            f.waitFor("document.getElementById('root') !== null")
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+            while (f.peer.requests.none { it.url.encodedPath == "/api/brand" } && System.nanoTime() < deadline) Thread.sleep(30)
+            assertTrue("signed renderer's startup brand used native HTTP", f.peer.requests.any { it.url.encodedPath == "/api/brand" })
+            assertTrue("signed entry and main module were served", f.paths().contains(ENTRY) && f.paths().contains(MAIN))
+
+            f.js("""
+                window.jointObserved=[]; window.jointUpload=null; window.jointDownload=null; window.jointError=null;
+                window.jointEvents=new EventSource('/api/events?screens=off&frames=thread&window=1');
+                jointEvents.onmessage=e=>jointObserved.push({data:e.data,cursor:e.lastEventId});
+                fetch('/api/files?name=a.csv&uploadId=12345678-1234-1234-1234-123456789abc',
+                    {method:'POST',headers:{'content-type':'text/csv'},body:new Uint8Array([1,2,3])})
+                    .then(r=>jointUpload=r.status).catch(e=>jointError=e.code||String(e));
+                fetch('/api/threads/t/messages/m/file',
+                    {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({path:'file'})})
+                    .then(r=>r.arrayBuffer()).then(b=>jointDownload=Array.from(new Uint8Array(b)))
+                    .catch(e=>jointError=e.code||String(e)); true
+            """.trimIndent())
+            val streamDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+            while (f.peer.requests.none { it.url.encodedPath == "/api/events" } && System.nanoTime() < streamDeadline) Thread.sleep(30)
+            assertTrue("SSE used same native peer", f.peer.requests.any { it.url.encodedPath == "/api/events" })
+            f.peer.pipe.sink.buffer().apply { writeUtf8("id: synthetic_cursor\ndata: synthetic_event\n\n"); flush() }
+            f.waitFor("jointError!==null || (jointUpload!==null && jointDownload!==null && jointObserved.length>0)")
+            assertEquals("null", f.js("jointError"))
+            assertEquals("true", f.js("jointUpload===201 && jointDownload.join(',')==='1,2' && jointObserved[0].data==='synthetic_event' && jointObserved[0].cursor==='synthetic_cursor'"))
+            assertArrayEquals(byteArrayOf(1, 2, 3), f.peer.uploaded.get())
+            val ops = f.recorded().map { it.optString("op") }.toSet()
+            assertTrue("fixed renderer sent SSE and transfer operations: $ops", ops.containsAll(setOf(
+                "events.open", "events.read", "upload.open", "upload.write", "upload.finish", "download.open", "download.read", "transfer.cancel")))
+            assertTrue("operations crossed the same ingress", listOf("events.open", "events.read", "upload.open", "upload.finish", "download.open", "download.read").all { op ->
+                f.peer.handoffs.any { JSONObject(it).optString("op") == op }
+            })
+            assertTrue(f.recorded().filter { it.optString("op") in ops && it.optString("op") != "hello" }
+                .all { it.optString("context") == f.peer.context })
+            assertTrue(f.peer.requests.all { it.header("Authorization") == "Bearer ${f.peer.bearer}" })
+
+            f.peer.pauseWrite.set(true)
+            f.js("""
+                window.retiredUpload=null;
+                fetch('/api/files?name=b.csv&uploadId=12345678-1234-1234-1234-123456789abc',
+                    {method:'POST',headers:{'content-type':'text/csv'},body:new Uint8Array([9])})
+                    .then(()=>retiredUpload='resolved').catch(e=>retiredUpload=e.code||String(e)); true
+            """.trimIndent())
+            assertTrue("transfer worker entered synthetic write", f.peer.writeEntered.await(20, TimeUnit.SECONDS))
+            f.js("window.dispatchEvent(new Event('pagehide')); true")
+            val retired = f.peer.retire().toCompletableFuture()
+            assertFalse("retirement joins in-flight transfer", retired.isDone)
+            f.peer.writeRelease.countDown(); retired.get(20, TimeUnit.SECONDS)
+            f.waitFor("retiredUpload!==null")
+            assertEquals("false", f.js("retiredUpload==='resolved'"))
+            assertEquals("no staged synthetic bytes after retirement", 0, f.peer.root!!.listFiles()!!.size)
+            assertTrue("SSE stream closed on retirement", f.peer.streamCloses.get() > 0)
+            val before = f.peer.requests.size
+            f.js("window.afterRetire=null; fetch('/api/brand').then(()=>afterRetire='resolved').catch(e=>afterRetire=e.code||String(e)); true")
+            f.waitFor("afterRetire!==null"); assertEquals("true", f.js("afterRetire==='SESSION_ENDED'"))
+            assertEquals(before, f.peer.requests.size); assertTrue(f.peer.failures.isEmpty()); f.assertNoDirectApiOrForeignResource()
+        } finally { f.close() }
     }
 
     @Test fun revision2BootstrapBrandThroughNativeIngressAndDispatcher() {
