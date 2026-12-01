@@ -61,6 +61,26 @@ async function main() {
   assert.equal(await other, 'SESSION_ENDED');
   assert.equal(port2.onmessage, null);
   await assert.rejects(bridge2.invoke({ v: 1, id: 'next', op: 'request', context, args: {} }), { code: 'SESSION_ENDED' });
-  console.log('adapter wire: cancel and freeze cleanup; SESSION_ENDED retires pending calls');
+  // A synchronous native late reply while cancel is sent must not win the abort race.
+  const sent3 = [];
+  const port3 = { onmessage: null, postMessage(text) {
+    const message = JSON.parse(text); sent3.push(message);
+    if (message.op === 'cancel') this.onmessage({ data: JSON.stringify({ v: 1, id: message.args.requestId, context, ok: true, result: {} }) });
+  } };
+  const bridge3 = realm.WorkspaceMessageCandidate.createMessageInvoke(port3, { realm });
+  const hello3 = bridge3.invoke({ v: 1, id: 'hello', op: 'hello', args: { rendererProtocol: 1, routePolicy: 'woow.native-workspace.core.v1.2' } });
+  port3.onmessage({ data: JSON.stringify({ v: 1, id: sent3[0].id, context, ok: true, result: {
+    protocol: 1, routePolicy: 'woow.native-workspace.core.v1.2', session: { kind: 'session', id: context },
+    operations: ['request', 'cancel'],
+    limits: { requestBytes: 1048576, responseBytes: 2097152, chunkBytes: 65536, fileBytes: 67108864, sseFrameBytes: 1048576, requestTimeoutMs: 30000 }
+  } }) });
+  await hello3;
+  const controller3 = new AbortController();
+  const aborted = bridge3.invoke({ v: 1, id: 'race', context, op: 'request', args: {} }, { signal: controller3.signal });
+  controller3.abort();
+  await assert.rejects(aborted, { code: 'CANCELLED' });
+  assert.equal(sent3.filter(x => x.op === 'cancel').length, 1);
+  bridge3.freeze();
+  console.log('adapter wire: cancel/freeze cleanup, session retirement, synchronous abort race');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
