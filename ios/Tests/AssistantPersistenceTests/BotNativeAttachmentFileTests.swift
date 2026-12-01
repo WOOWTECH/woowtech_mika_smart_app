@@ -71,6 +71,43 @@ final class BotNativeAttachmentFileTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: file.path))
     }
 
+    func testDedicatedCleanupIsNotStarvedByUnrelatedLegacyEntries() throws {
+        for index in 0..<(BotNativeAudioTempStore.scanLimit + 1) {
+            let unrelated = root.appendingPathComponent("unrelated-\(index)")
+            XCTAssertTrue(fm.createFile(atPath: unrelated.path, contents: nil))
+        }
+        let failedStore = BotNativeAudioTempStore(root: root) { _, _, _ in -1 }
+        var stale: BotNativeTemporaryFile? = try failedStore.create(extension: "wav")
+        let staleFile = try XCTUnwrap(stale?.url)
+        try Data("abandoned".utf8).write(to: staleFile)
+        stale = nil
+
+        let store = BotNativeAudioTempStore(root: root)
+        var active: BotNativeTemporaryFile? = try store.create(extension: "mp3")
+        let activeFile = try XCTUnwrap(active?.url)
+        try Data("in use".utf8).write(to: activeFile)
+        try store.cleanup()
+        XCTAssertFalse(fm.fileExists(atPath: staleFile.path))
+        XCTAssertTrue(fm.fileExists(atPath: activeFile.path))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("unrelated-0").path))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("unrelated-\(BotNativeAudioTempStore.scanLimit)").path))
+        active = nil
+        XCTAssertFalse(fm.fileExists(atPath: activeFile.path))
+    }
+
+    func testDedicatedDirectorySymlinkIsRejected() throws {
+        let outside = root.appendingPathComponent("outside", isDirectory: true)
+        try fm.createDirectory(at: outside, withIntermediateDirectories: false)
+        let target = try put("audio.wav", in: outside)
+        let link = root.appendingPathComponent(BotNativeAudioTempStore.directoryName)
+        try fm.createSymbolicLink(at: link, withDestinationURL: outside)
+        let store = BotNativeAudioTempStore(root: root)
+        XCTAssertThrowsError(try store.create(extension: "wav"))
+        XCTAssertThrowsError(try store.cleanup())
+        XCTAssertTrue(fm.fileExists(atPath: target.path))
+        XCTAssertEqual(try fm.destinationOfSymbolicLink(atPath: link.path), outside.path)
+    }
+
     func testDirectoryAndFileSymlinksNeverTouchTargets() throws {
         let outside = root.appendingPathComponent("outside", isDirectory: true)
         try fm.createDirectory(at: outside, withIntermediateDirectories: false)

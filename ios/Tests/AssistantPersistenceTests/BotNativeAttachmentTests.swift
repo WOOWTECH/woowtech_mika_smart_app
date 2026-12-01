@@ -218,8 +218,10 @@ final class BotNativeAttachmentTests: XCTestCase {
 
     func testCancelledAudioStreamCleansPartialFile() async throws {
         let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(BotNativeAudioTempStore.directoryName, isDirectory: true)
         func directories() throws -> Set<String> {
-            Set(try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasPrefix("bot-audio-") })
+            guard FileManager.default.fileExists(atPath: root.path) else { return [] }
+            return Set(try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasPrefix("bot-audio-") })
         }
         let before = try directories()
         AttachmentProtocol.headers = ["Content-Type": "audio/wav"]
