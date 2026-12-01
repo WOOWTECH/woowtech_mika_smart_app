@@ -230,11 +230,15 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
         state.floors[b.scopeKey] = 8
         XCTAssertFalse(state.isValid(), "A persisted floor cannot exist without a time high-water")
         let store = TestProfileTypedStore(state: state)
+        let clock = TestProfileClock([100, 101])
+        var receipt: NativeWorkspaceProfileCommittedReceipt?
         assertFailure(.storageUnavailable) {
-            _ = try gate(store, owner, TestProfileClock([100, 101])).verifyAndCommit(input: input(b))
+            receipt = try gate(store, owner, clock).verifyAndCommit(input: input(b))
         }
+        XCTAssertEqual(clock.readCount, 0, "The gate must reject corrupt typed state before consulting time")
         XCTAssertEqual(store.commits, 0)
         XCTAssertEqual(store.state, state)
+        XCTAssertNil(receipt)
     }
     func testConcurrentOlderCommitSeesLatestFloorAcrossProviderInstances() throws {
         let b = try binding()
@@ -285,6 +289,7 @@ private final class TestProfileClock: NativeWorkspaceProfileTrustedClock {
     private let lock = NSLock(); private let values: [Int64]; private var index = 0
     var onRead: ((Int) -> Void)?
     init(_ values: [Int64]) { self.values = values }
+    var readCount: Int { lock.lock(); defer { lock.unlock() }; return index }
     func nowMilliseconds() throws -> Int64 {
         lock.lock(); let i = index; index += 1; let hook = onRead; lock.unlock()
         guard i < values.count else { throw NSError(domain: "synthetic", code: 1) }

@@ -92,7 +92,10 @@ struct NativeWorkspaceProfileCommitInput {
     let bootstrapBytes: Data?
 }
 
-/// Not a profile, not an attestation of a running server and not a capability.
+/// Internal transaction result only. It deliberately omits the native binding,
+/// generation and expiry; it must never authorize document-start execution,
+/// handler registration, or later use of bootstrapSource. It is not a profile,
+/// a server runtime attestation, or a capability.
 struct NativeWorkspaceProfileCommittedReceipt {
     let releaseCounter: Int64
     let bootstrapSource: String?
