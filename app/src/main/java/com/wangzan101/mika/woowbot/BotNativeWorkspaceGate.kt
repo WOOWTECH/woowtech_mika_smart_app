@@ -65,6 +65,13 @@ internal class BotNativeWorkspaceGate {
     fun isTrusted(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding, context: String): Boolean =
         synchronized(lock) { matches(view, sourceOrigin, mainFrame, selected, context) }
 
+    /** A worker may prepare only for the still-current, not-yet-started ticket. */
+    fun mayPrepare(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
+        context: String, ticket: Ticket): Boolean = synchronized(lock) {
+        matches(view, sourceOrigin, mainFrame, selected, context) && state!!.calls[ticket.id] === ticket &&
+            !ticket.cancelling && !ticket.started
+    }
+
     /** Send an admission failure now, only if the ID has not since become active. */
     fun rejectBusy(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
         context: String, id: String, reply: () -> Unit): Boolean = synchronized(lock) {

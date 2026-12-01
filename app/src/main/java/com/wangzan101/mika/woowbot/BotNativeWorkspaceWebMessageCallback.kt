@@ -8,6 +8,7 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.Executor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +21,26 @@ internal interface BotNativeWorkspaceSessionRetirement {
     fun invalidateBoundContexts()
     /** Must run a non-blocking reply only while this native session remains active. */
     fun runIfActive(block: () -> Unit): Boolean
+}
+
+/** Cancellation may win while prepare is producing the handle; never call it under this lock. */
+private class WorkspacePreparedHolder {
+    private val lock = Any()
+    private var cancelled = false
+    private var prepared: BotNativeWorkspacePreparedOperation? = null
+    fun install(operation: BotNativeWorkspacePreparedOperation): Boolean {
+        val accepted = synchronized(lock) {
+            if (cancelled) false else { check(prepared == null); prepared = operation; true }
+        }
+        if (!accepted) runCatching { operation.cancel() }
+        return accepted
+    }
+    fun cancel() {
+        val operation = synchronized(lock) {
+            if (cancelled) null else { cancelled = true; prepared.also { prepared = null } }
+        }
+        if (operation != null) runCatching { operation.cancel() }
+    }
 }
 
 /** Unwired candidate. Install only after native session/profile verification; page claims are not proof. */
@@ -36,9 +57,11 @@ internal class BotNativeWorkspaceWebMessageCallback(
     private val retirement: BotNativeWorkspaceSessionRetirement? = null,
     /** Used only to recheck the native selection for a retired document's final reply. */
     private val terminalSelected: () -> BotNativeWorkspaceGate.Binding? = selected,
-    /** Must construct a side-effect-free, promptly returned operation. */
+    /** Must be side-effect-free; hello/control preparation also has to return promptly. */
     private val prepare: (JsonObject) -> BotNativeWorkspacePreparedOperation,
 ) : WebViewCompat.WebMessageListener {
+    private val localPreparations = AtomicInteger()
+
     override fun onPostMessage(view: WebView, message: WebMessageCompat, sourceOrigin: Uri,
         isMainFrame: Boolean, replyProxy: JavaScriptReplyProxy) {
         val source = sourceOrigin.toString()
@@ -62,17 +85,16 @@ internal class BotNativeWorkspaceWebMessageCallback(
             val primitive = contextValue as? JsonPrimitive ?: return
             if (!primitive.isString || primitive.content != context) return
         }
-        // No work, resource or asynchronous callback may be created by prepare.
-        val prepared = if (op == "cancel") null else runCatching { prepare(envelope) }.getOrNull()
+        val control = op in CONTROL_OPS
+        // Preserve the existing control and hello paths; ordinary preparation happens after admission.
+        val preparedControl = if (op != "cancel" && (control || op == "hello")) runCatching { prepare(envelope) }.getOrNull() else null
+        val holder = WorkspacePreparedHolder()
+        if (preparedControl != null) holder.install(preparedControl)
         val cancelled = AtomicBoolean(false)
         val settled = AtomicBoolean(false)
-        val cancellationDelivered = AtomicBoolean(false)
-        fun cancelOnce() {
-            if (prepared != null && cancellationDelivered.compareAndSet(false, true)) prepared.cancel()
-        }
+        fun cancelOnce() = holder.cancel()
         fun error(code: String) = "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":false,\"error\":{\"code\":\"$code\",\"retryable\":false}}"
         fun upstreamUnauthorized() = "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":false,\"error\":{\"code\":\"SESSION_ENDED\",\"retryable\":false,\"httpStatus\":401}}"
-        val control = op in CONTROL_OPS
         val registration = gate.registerResult(view, source, isMainFrame, binding, context, id, control,
             cancellable = !control && op != "hello", cancelControl = op == "cancel") { cancellingTicket ->
             cancelled.set(true)
@@ -133,7 +155,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
             }
             return
         }
-        if (prepared == null) { finish(error("NETWORK_FAILURE")); return }
+        if ((control || op == "hello") && preparedControl == null) { finish(error("NETWORK_FAILURE")); return }
         fun upstreamSessionEnded() {
             val current = selected() ?: return
             if (generation != currentGeneration()) return
@@ -156,26 +178,64 @@ internal class BotNativeWorkspaceWebMessageCallback(
                 }
             }
         }
+        val needsPreparation = !control && op != "hello"
+        if (needsPreparation && !reservePreparation()) { finish(error("BUSY")); return }
+        val released = AtomicBoolean(false)
+        fun releasePreparation() {
+            if (needsPreparation && released.compareAndSet(false, true)) {
+                localPreparations.decrementAndGet(); globalPreparations.decrementAndGet()
+            }
+        }
         try {
             executor.execute {
                 try {
-                    val current = selected()
+                    var current = selected()
+                    val operation = if (needsPreparation) {
+                        if (current == null || generation != currentGeneration() ||
+                            !gate.mayPrepare(view, source, isMainFrame, current, context, ticket)) return@execute
+                        // prepare remains side-effect-free; it may finish after cancellation.
+                        val prepared = prepare(envelope)
+                        if (!holder.install(prepared)) return@execute
+                        prepared
+                    } else preparedControl ?: return@execute
+                    current = selected()
                     if (generation == currentGeneration() && current != null) {
                         gate.startIfActive(view, source, isMainFrame, current, context, ticket) {
-                            prepared.start(::finish, ::upstreamSessionEnded)
+                            operation.start(::finish, ::upstreamSessionEnded)
                         }
                     }
                 } catch (_: Exception) {
                     runCatching { cancelOnce() }
                     finish(error("NETWORK_FAILURE"))
-                }
+                } catch (_: StackOverflowError) {
+                    runCatching { cancelOnce() }
+                    finish(error("NETWORK_FAILURE"))
+                } finally { releasePreparation() }
             }
         } catch (_: Exception) {
+            releasePreparation()
             runCatching { cancelOnce() }
             finish(error("NETWORK_FAILURE"))
         }
     }
+    private fun reservePreparation(): Boolean {
+        if (!reserve(localPreparations, MAX_LOCAL_PREPARATIONS)) return false
+        if (reserve(globalPreparations, MAX_GLOBAL_PREPARATIONS)) return true
+        localPreparations.decrementAndGet()
+        return false
+    }
     companion object {
+        // Permits survive cancellation until their queued/running runnable exits.
+        private const val MAX_LOCAL_PREPARATIONS = 8
+        private const val MAX_GLOBAL_PREPARATIONS = 64
+        private val globalPreparations = AtomicInteger()
+        private fun reserve(counter: AtomicInteger, limit: Int): Boolean {
+            while (true) {
+                val value = counter.get()
+                if (value >= limit) return false
+                if (counter.compareAndSet(value, value + 1)) return true
+            }
+        }
         private const val MAX_INPUT_BYTES = 2 * 1024 * 1024
         // 2 MiB of raw response bytes encoded as base64, plus bounded metadata/envelope.
         internal const val MAX_OUTPUT_BYTES = 4 * ((2 * 1024 * 1024 + 2) / 3) + 16 * 1024
