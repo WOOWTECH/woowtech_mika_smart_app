@@ -112,4 +112,8 @@ at commit `6988f6685be40595a200013d7a03011bf35baaf8` (SHA-256
 the ordinary old/new/old and full-file phases against this Direct candidate.
 The cipher and Android filesystem are JVM stand-ins; this does not establish
 Play application integration, Android Keystore compatibility, crash durability,
-or safe recovery of conflicting copies.
+or safe recovery of conflicting copies. Older Play code ignores unknown JSON fields
+and loses them when it writes again, including `environmentFromPairing`; it must
+not be treated as retaining that provenance. Different application IDs have separate
+private storage and Keystore keys, so this fixture does not justify copying ciphertext
+between the Play and Direct apps.
