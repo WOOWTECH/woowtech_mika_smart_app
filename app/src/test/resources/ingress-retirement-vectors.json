@@ -1,0 +1,211 @@
+{
+  "revision": "20261201-ingress-retirement-1",
+  "scope": "native lifecycle sequencing vectors; not full envelope parser or OS tests",
+  "cases": [
+    {
+      "name": "reordered cancel",
+      "input": {
+        "raw": "{\"args\":{\"requestId\":\"r\"},\"context\":\"synthetic\",\"id\":\"c\",\"op\":\"cancel\",\"v\":1}"
+      },
+      "expected": {
+        "operation": "cancel",
+        "id": "c",
+        "requestId": "r"
+      }
+    },
+    {
+      "name": "escaped keys and operation",
+      "input": {
+        "raw": "{\"v\":1,\"id\":\"c\",\"context\":\"synthetic\",\"o\\u0070\":\"ca\\u006ecel\",\"args\":{\"requestId\":\"r\"}}"
+      },
+      "expected": {
+        "operation": "cancel",
+        "id": "c",
+        "requestId": "r"
+      }
+    },
+    {
+      "name": "nested decoy",
+      "input": {
+        "raw": "{\"args\":{\"hint\":{\"op\":\"request\",\"id\":\"decoy\"},\"requestId\":\"r\"},\"v\":1,\"context\":\"synthetic\",\"op\":\"cancel\",\"id\":\"c\"}"
+      },
+      "expected": {
+        "operation": "cancel",
+        "id": "c",
+        "requestId": "r"
+      }
+    },
+    {
+      "name": "unauthorized overflow cannot retire main document",
+      "input": {
+        "binding": "iframe",
+        "rawCodeUnits": 2097153
+      },
+      "expected": {
+        "retired": false,
+        "retained": 0
+      }
+    },
+    {
+      "name": "oversized string",
+      "input": {
+        "rawCodeUnits": 2097153
+      },
+      "expected": {
+        "retired": true,
+        "parsed": 0,
+        "freeze": 1
+      }
+    },
+    {
+      "name": "unsupported payload type",
+      "input": {
+        "raw": {
+          "v": 1
+        }
+      },
+      "expected": {
+        "retired": true,
+        "parsed": 0,
+        "freeze": 1
+      }
+    },
+    {
+      "name": "retained UTF16 budget",
+      "input": {
+        "raw": "\"abc\"",
+        "budget": 8
+      },
+      "expected": {
+        "retired": true,
+        "parsed": 0,
+        "freeze": 1
+      }
+    },
+    {
+      "name": "overflow retains active worker reservation and drops queued text",
+      "input": {
+        "rawSlots": 2,
+        "inputs": [
+          "{}",
+          "{}",
+          "{}"
+        ]
+      },
+      "expected": {
+        "retired": true,
+        "retainedUntilWorkerExit": 1,
+        "admitted": 0
+      }
+    },
+    {
+      "name": "native binding changes during decode",
+      "input": {
+        "input": "{}",
+        "change": "selected generation"
+      },
+      "expected": {
+        "retired": true,
+        "admitted": 0
+      }
+    },
+    {
+      "name": "FIFO does not decode cancel ahead of target",
+      "input": {
+        "inputs": [
+          "{\"id\":\"r\"}",
+          "{\"id\":\"c\",\"op\":\"cancel\"}"
+        ]
+      },
+      "expected": {
+        "order": [
+          "r",
+          "c"
+        ]
+      }
+    },
+    {
+      "name": "arrival deadline does not reset at worker start",
+      "input": {
+        "arrival": 0,
+        "deadline": 30000,
+        "completion": 30000
+      },
+      "expected": {
+        "retired": true,
+        "admitted": 0
+      }
+    },
+    {
+      "name": "decoder failure retires without guessed ID",
+      "input": {
+        "raw": "{\"id\":\"reused\","
+      },
+      "expected": {
+        "retired": true,
+        "admitted": 0,
+        "freeze": 1
+      }
+    },
+    {
+      "name": "fixed IIFE overflow rejects pending original, queued cancel and late reply",
+      "input": {
+        "cause": "overflow",
+        "admittedRequests": 8,
+        "rawSlots": 12
+      },
+      "expected": {
+        "promiseCode": "SESSION_ENDED",
+        "cancelledNative": 8,
+        "freeze": 1,
+        "replay": 0
+      }
+    },
+    {
+      "name": "fixed IIFE deadline rejects pending original, queued cancel and late reply",
+      "input": {
+        "cause": "deadline",
+        "admittedRequests": 8,
+        "rawSlots": 12
+      },
+      "expected": {
+        "promiseCode": "SESSION_ENDED",
+        "cancelledNative": 8,
+        "freeze": 1,
+        "replay": 0
+      }
+    },
+    {
+      "name": "hello pending overload freezes once without context or HTTP401",
+      "input": {
+        "state": "hello-pending",
+        "overflow": true
+      },
+      "expected": {
+        "code": "SESSION_ENDED",
+        "httpStatusAbsent": true
+      }
+    },
+    {
+      "name": "old document freeze cannot affect replacement adapter",
+      "input": {
+        "oldRetired": true,
+        "newDocument": true
+      },
+      "expected": {
+        "newHello": true,
+        "oldCompletionIgnored": true
+      }
+    },
+    {
+      "name": "real worker parses escaped cancel away from parent thread",
+      "input": {
+        "raw": "{\"o\\u0070\":\"ca\\u006ecel\",\"id\":\"c\",\"args\":{\"requestId\":\"r\"}}"
+      },
+      "expected": {
+        "workerThread": true,
+        "op": "cancel"
+      }
+    }
+  ]
+}
