@@ -1,6 +1,7 @@
 package com.wangzan101.mika.woowbot
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -68,9 +69,13 @@ class PlayNativePairingDeviceTest {
             compose.onNodeWithContentDescription(labels.getValue(R.string.bot_services_address)).performScrollTo().performTextInput("https://bot.example")
             compose.onNodeWithContentDescription(labels.getValue(R.string.bot_native_code)).performScrollTo().performTextInput("7KQ2M9XDH4TP")
             compose.onNodeWithText(labels.getValue(R.string.bot_native_continue)).performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose.onNodeWithText(labels.getValue(R.string.bot_services_pair_confirm)).isDisplayed()
+            }
             compose.onNodeWithText(labels.getValue(R.string.bot_services_pair_confirm)).assertIsDisplayed()
             compose.onNodeWithText(labels.getValue(R.string.bot_services_cancel)).performClick()
             compose.waitForIdle()
+            compose.onNodeWithText(labels.getValue(R.string.bot_services_pair_confirm)).assertDoesNotExist()
             assertEquals(0 to 0, PairingExchangeAudit.counts())
             assertEquals(before, store.all().map { entry -> entry.id }.toSet())
         }
