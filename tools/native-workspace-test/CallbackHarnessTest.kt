@@ -126,6 +126,62 @@ class CallbackHarnessTest {
         gate.invalidate()
     }
 
+    @Test fun gateRetirementWaitsForAlreadyRunningSingleCancel() {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1); val stopped = AtomicInteger()
+        val cb = callback { _, _ ->
+            val stop: () -> Unit = { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)); stopped.incrementAndGet() }
+            stop
+        }
+        send(cb, "target", "request")
+        val cancelling = Thread { cancel(cb, "cancel", "target") }; cancelling.start()
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        try {
+            val completion = gate.invalidate().toCompletableFuture()
+            assertFalse("gate stop must not claim an in-progress cancel finished", completion.isDone)
+            assertFalse("repeated retirement must expose the same pending cleanup", gate.invalidate().toCompletableFuture().isDone)
+            assertFalse("identity-scoped retirement must also observe it", gate.invalidateIfCurrent(view, binding, context).toCompletableFuture().isDone)
+            assertEquals(0, stopped.get())
+            release.countDown(); cancelling.join(5000)
+            completion.get(5, TimeUnit.SECONDS)
+        } finally { release.countDown(); cancelling.join(5000) }
+        assertFalse(cancelling.isAlive); assertEquals(1, stopped.get()); Handler.drain()
+    }
+
+    @Test fun gateRetirementWaitsForCancelledPreparationAndLateHandle() {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1); val stopped = AtomicInteger()
+        val queue = ManualExecutor()
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, queue) { _ ->
+            entered.countDown(); check(release.await(5, TimeUnit.SECONDS))
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) { fail("stale start") }
+                override fun cancel() { stopped.incrementAndGet() }
+            }
+        }
+        send(cb, "target", "request")
+        val preparing = Thread { queue.runNext() }; preparing.start()
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        try {
+            val completion = gate.invalidate().toCompletableFuture()
+            assertFalse("in-flight preparation has not returned its handle", completion.isDone)
+            release.countDown(); preparing.join(5000); completion.get(5, TimeUnit.SECONDS)
+        } finally { release.countDown(); preparing.join(5000) }
+        assertFalse(preparing.isAlive); assertEquals(1, stopped.get()); Handler.drain(); assertTrue(replies.isEmpty())
+    }
+
+    @Test fun gateRetirementReportsCancellationFailureAfterStopping() {
+        val attempts = AtomicInteger()
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, Executor { it.run() }) { _ ->
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {}
+                override fun cancel() { attempts.incrementAndGet(); throw IllegalStateException("synthetic failure") }
+            }
+        }
+        send(cb, "target", "request")
+        val completion = gate.invalidate().toCompletableFuture()
+        assertTrue(completion.isCompletedExceptionally); assertEquals(1, attempts.get())
+        assertFalse(gate.isTrusted(view, binding.origin, true, binding, context)); Handler.drain()
+    }
+
     @Test fun cancelBeforeQueuedStartPreventsInitiationEvenAfterIdReuse() {
         val executor = ManualExecutor(); val started = AtomicInteger(); val stopped = AtomicInteger()
         val cb = scheduledCallback(executor, { _, _ -> started.incrementAndGet() }, { stopped.incrementAndGet() })
@@ -460,6 +516,8 @@ class CallbackHarnessTest {
         val retirement = object : BotNativeWorkspaceSessionRetirement {
             override fun markEnded() { ended.incrementAndGet() }
             override fun invalidateBoundContexts() {}
+            override fun onCancellationFailure(failure: Throwable) { throw AssertionError("unexpected cancellation failure", failure) }
+            override fun onTerminalScheduleFailure() { throw AssertionError("unexpected terminal scheduling failure") }
             override fun runIfActive(block: () -> Unit): Boolean { block(); return true }
         }
         val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }, retirement) { _ ->
@@ -482,6 +540,69 @@ class CallbackHarnessTest {
         oldUnauthorized(); Handler.drain()
         assertEquals(0, ended.get()); assertTrue(gate.isTrusted(view, binding.origin, true, binding, next))
         gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun synchronousGenericUnauthorizedCancelsOtherTicketOnlyAfterGateUnlocks() {
+        val lockField = BotNativeWorkspaceGate::class.java.getDeclaredField("lock").apply { isAccessible = true }
+        val gateLock = lockField.get(gate)
+        val cancelUnderGate = AtomicReference<Boolean>(); val cancelled = AtomicInteger(); val ended = AtomicInteger()
+        val retirement = object : BotNativeWorkspaceSessionRetirement {
+            override fun markEnded() { ended.incrementAndGet() }
+            override fun invalidateBoundContexts() {}
+            override fun onCancellationFailure(failure: Throwable) { throw AssertionError("unexpected cancellation failure", failure) }
+            override fun onTerminalScheduleFailure() { throw AssertionError("unexpected terminal scheduling failure") }
+            override fun runIfActive(block: () -> Unit): Boolean { block(); return true }
+        }
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }, retirement) { envelope ->
+            val id = envelope["id"]!!.jsonPrimitive.content
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {
+                    if (id == "unauthorized") onUpstreamUnauthorized()
+                }
+                override fun cancel() {
+                    if (id == "other") { cancelUnderGate.set(Thread.holdsLock(gateLock)); cancelled.incrementAndGet() }
+                }
+            }
+        }
+        send(cb, "other", "request"); send(cb, "unauthorized", "request"); Handler.drain()
+        assertEquals(1, ended.get()); assertEquals(1, cancelled.get()); assertEquals(false, cancelUnderGate.get())
+        val error = response("unauthorized")["error"]!!.jsonObject
+        assertEquals("SESSION_ENDED", error["code"]!!.jsonPrimitive.content)
+        assertEquals(401, error["httpStatus"]!!.jsonPrimitive.int)
+        gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun synchronousUnauthorizedWaitsForEarlierSingleCancelBeforeTerminalReply() {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1); val stopped = AtomicInteger()
+        val retirement = object : BotNativeWorkspaceSessionRetirement {
+            override fun markEnded() {}
+            override fun invalidateBoundContexts() {}
+            override fun onCancellationFailure(failure: Throwable) { throw AssertionError("unexpected cancellation failure", failure) }
+            override fun onTerminalScheduleFailure() { throw AssertionError("unexpected terminal scheduling failure") }
+            override fun runIfActive(block: () -> Unit): Boolean { block(); return true }
+        }
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }, retirement) { envelope ->
+            val id = envelope["id"]!!.jsonPrimitive.content
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {
+                    if (id == "unauthorized") onUpstreamUnauthorized()
+                }
+                override fun cancel() {
+                    if (id == "other") { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)); stopped.incrementAndGet() }
+                }
+            }
+        }
+        send(cb, "other", "request")
+        val cancelling = Thread { cancel(cb, "cancel", "other") }; cancelling.start()
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        try {
+            send(cb, "unauthorized", "request"); Handler.drain()
+            assertFalse(replies.any { it["id"]!!.jsonPrimitive.content == "unauthorized" })
+            release.countDown(); cancelling.join(5000); Handler.drain()
+            val error = response("unauthorized")["error"]!!.jsonObject
+            assertEquals("SESSION_ENDED", error["code"]!!.jsonPrimitive.content); assertEquals(401, error["httpStatus"]!!.jsonPrimitive.int)
+        } finally { release.countDown(); cancelling.join(5000); gate.invalidate(); Handler.drain() }
+        assertFalse(cancelling.isAlive); assertEquals(1, stopped.get())
     }
 
     @Test fun failedCompletionPostCanStillBeCancelled() {

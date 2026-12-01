@@ -11,5 +11,15 @@ package com.wangzan101.mika.woowbot
 internal interface BotNativeWorkspacePreparedOperation {
     /** Signal only an actual upstream HTTP 401, never a page claim or another session-ended condition. */
     fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit)
+    /** Release any completion held during start; call outside the gate even if start throws. */
+    fun afterStart() {}
     fun cancel()
+}
+
+/** A validation result to deliver after the gate start boundary, never as a start callback. */
+internal class BotNativeWorkspacePreparedRejection(val response: String) : BotNativeWorkspacePreparedOperation {
+    override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {
+        error("A prepared rejection must be delivered outside the start boundary")
+    }
+    override fun cancel() {}
 }
