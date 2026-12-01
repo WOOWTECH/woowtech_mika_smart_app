@@ -50,7 +50,7 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
             documentBytes: try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys]),
             assets: assets, bootstrapBytes: nil)
     }
-    private func gate(_ store: TestProfileFileStore, _ owner: TestProfileBindingOwner,
+    private func gate(_ store: any NativeWorkspaceProfileTransactionalStore, _ owner: TestProfileBindingOwner,
                       _ clock: TestProfileClock, minimum: Int64 = 1) -> NativeWorkspaceProfileCommitGate {
         NativeWorkspaceProfileCommitGate(store: store, authority: owner, clock: clock, pinnedKeys: pinned,
                                          mode: .sourceModules, appMinimum: minimum)
@@ -223,27 +223,49 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
         XCTAssertEqual(receipt.bootstrapSource, source)
         XCTAssertEqual(receipt.operations, []); XCTAssertFalse(receipt.fullWorkspace); XCTAssertFalse(receipt.runtimeAttestation)
     }
-    func testConcurrentOlderCommitSeesLatestFloorAcrossProviderInstances() throws {
+    func testTypedStateWithFloorButNoClockFailsWithoutCommit() throws {
         let b = try binding(); let owner = TestProfileBindingOwner(b)
+        var state = NativeWorkspaceProfileCommitState()
+        XCTAssertTrue(state.isValid(), "A fresh state may have no trusted-time observation")
+        state.floors[b.scopeKey] = 8
+        XCTAssertFalse(state.isValid(), "A persisted floor cannot exist without a time high-water")
+        let store = TestProfileTypedStore(state: state)
+        assertFailure(.storageUnavailable) {
+            _ = try gate(store, owner, TestProfileClock([100, 101])).verifyAndCommit(input: input(b))
+        }
+        XCTAssertEqual(store.commits, 0)
+        XCTAssertEqual(store.state, state)
+    }
+    func testConcurrentOlderCommitSeesLatestFloorAcrossProviderInstances() throws {
+        let b = try binding()
+        // Both bindings are immutable in this test. Separate owner locks isolate
+        // the shared file lock; production selection changes still require one
+        // common authority, as required by the gate's binding contract.
+        let newerOwner = TestProfileBindingOwner(b), olderOwner = TestProfileBindingOwner(b)
         let first = TestProfileFileStore(root: root), second = TestProfileFileStore(root: root)
         let newer = try input(b, counter: 11), older = try input(b, counter: 10)
-        let entered = DispatchSemaphore(value: 0), attempted = DispatchSemaphore(value: 0)
-        let clock = TestProfileClock([100, 100]); clock.onRead = { n in
-            if n == 1 { entered.signal(); _ = attempted.wait(timeout: .now() + 5) }
-        }
+        let entered = DispatchSemaphore(value: 0), contended = DispatchSemaphore(value: 0)
         let group = DispatchGroup(), results = TestProfileConcurrentResults()
+        second.onContended = { contended.signal() }
+        let clock = TestProfileClock([100, 100]); clock.onRead = { n in
+            if n == 1 {
+                entered.signal()
+                results.setContended(contended.wait(timeout: .now() + 5) == .success)
+            }
+        }
         group.enter(); DispatchQueue.global().async {
             defer { group.leave() }
-            do { _ = try self.gate(first, owner, clock).verifyAndCommit(input: newer); results.setNewSuccess() }
+            do { _ = try self.gate(first, newerOwner, clock).verifyAndCommit(input: newer); results.setNewSuccess() }
             catch { results.setNewFailure() }
         }
         XCTAssertEqual(entered.wait(timeout: .now() + 5), .success)
         group.enter(); DispatchQueue.global().async {
-            defer { group.leave() }; attempted.signal()
-            do { _ = try self.gate(second, owner, TestProfileClock([101, 101])).verifyAndCommit(input: older); results.setOldSuccess() }
+            defer { group.leave() }
+            do { _ = try self.gate(second, olderOwner, TestProfileClock([101, 101])).verifyAndCommit(input: older); results.setOldSuccess() }
             catch { results.setOldError(error as? NativeWorkspaceProfileCommitError) }
         }
         XCTAssertEqual(group.wait(timeout: .now() + 10), .success)
+        XCTAssertTrue(results.sawContention, "Older transaction must encounter the held OS flock")
         XCTAssertTrue(results.newSucceeded); XCTAssertFalse(results.oldSucceeded); XCTAssertEqual(results.oldError, .unverified)
         XCTAssertEqual(try second.readState().floors[b.scopeKey], 11)
     }
@@ -270,8 +292,10 @@ private final class TestProfileClock: NativeWorkspaceProfileTrustedClock {
     }
 }
 private final class TestProfileConcurrentResults {
-    private let lock = NSLock(); private var newer = false, older = false
+    private let lock = NSLock(); private var newer = false, older = false, contended = false
     private var oldFailure: NativeWorkspaceProfileCommitError?
+    func setContended(_ value: Bool) { lock.lock(); defer { lock.unlock() }; contended = value }
+    var sawContention: Bool { lock.lock(); defer { lock.unlock() }; return contended }
     func setNewSuccess() { lock.lock(); defer { lock.unlock() }; newer = true }
     func setNewFailure() { lock.lock(); defer { lock.unlock() }; newer = false }
     func setOldSuccess() { lock.lock(); defer { lock.unlock() }; older = true }
@@ -281,18 +305,41 @@ private final class TestProfileConcurrentResults {
     var oldError: NativeWorkspaceProfileCommitError? { lock.lock(); defer { lock.unlock() }; return oldFailure }
 }
 
+/// Deliberately returns a typed corrupt state rather than relying on JSON or
+/// the file fixture to detect corruption before the gate validates it.
+private final class TestProfileTypedStore: NativeWorkspaceProfileTransactionalStore {
+    private(set) var state: NativeWorkspaceProfileCommitState
+    private(set) var commits = 0
+    init(state: NativeWorkspaceProfileCommitState) { self.state = state }
+    func transaction<T>(_ operation: (inout NativeWorkspaceProfileCommitState) throws -> T) throws -> T {
+        var candidate = state
+        let result = try operation(&candidate)
+        state = candidate; commits += 1
+        return result
+    }
+}
+
 /// Test evidence only. A single stable lock file serializes all test instances;
 /// the state file is replaced atomically. This is not a trusted production store
 /// and does not claim crash durability, reinstall protection or OS rollback proof.
 private final class TestProfileFileStore: NativeWorkspaceProfileTransactionalStore {
     let stateURL: URL; private let lockURL: URL
     var failWrites = false
+    var onContended: (() -> Void)?
     init(root: URL) { stateURL = root.appendingPathComponent("profile-test-state.json"); lockURL = root.appendingPathComponent("profile-test.lock") }
     func transaction<T>(_ operation: (inout NativeWorkspaceProfileCommitState) throws -> T) throws -> T {
         let fd = open(lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, mode_t(0o600))
         guard fd >= 0 else { throw NSError(domain: "synthetic", code: 1) }
         defer { close(fd) }
-        guard flock(fd, LOCK_EX) == 0 else { throw NSError(domain: "synthetic", code: 2) }
+        if let onContended {
+            if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+                guard errno == EWOULDBLOCK || errno == EAGAIN else { throw NSError(domain: "synthetic", code: 2) }
+                onContended()
+                guard flock(fd, LOCK_EX) == 0 else { throw NSError(domain: "synthetic", code: 2) }
+            }
+        } else {
+            guard flock(fd, LOCK_EX) == 0 else { throw NSError(domain: "synthetic", code: 2) }
+        }
         defer { _ = flock(fd, LOCK_UN) }
         var state: NativeWorkspaceProfileCommitState
         if FileManager.default.fileExists(atPath: stateURL.path) {

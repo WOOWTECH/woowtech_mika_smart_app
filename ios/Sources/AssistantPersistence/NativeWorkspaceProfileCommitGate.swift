@@ -58,6 +58,7 @@ struct NativeWorkspaceProfileCommitState: Codable, Equatable {
     func isValid() -> Bool {
         let limit = NativeWorkspaceProfileCommitGate.maximumInteger
         return version == 1 && floors.count <= 4096 &&
+            (clockHighWater != nil || floors.isEmpty) &&
             (clockHighWater.map { (0...limit).contains($0) } ?? true) &&
             floors.allSatisfy { key, value in
                 key.utf8.count == 64 && key.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
