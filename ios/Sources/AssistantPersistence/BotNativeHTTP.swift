@@ -59,7 +59,8 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
             request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         }
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
+        // A rejected response may still be streaming; cancel it when leaving.
+        defer { session.invalidateAndCancel() }
         do {
             #if DEBUG
             if method.uppercased() == "POST", let observer = exchangeAttemptObserver {
@@ -67,8 +68,22 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
                 if let category { await observer(category) }
             }
             #endif
-            let (data, response) = try await session.data(for: request)
-            guard let response = response as? HTTPURLResponse, data.count <= 2_000_000 else { throw BotNativeError.invalidResponse }
+            #if canImport(Darwin)
+            try Task.checkCancellation()
+            let (bytes, rawResponse) = try await session.bytes(for: request)
+            guard let response = rawResponse as? HTTPURLResponse,
+                  rawResponse.expectedContentLength <= 2_000_000 else { throw BotNativeError.invalidResponse }
+            var data = Data()
+            for try await byte in bytes {
+                try Task.checkCancellation()
+                guard data.count < 2_000_000 else { throw BotNativeError.invalidResponse }
+                data.append(byte)
+            }
+            try Task.checkCancellation()
+            #else
+            let (data, rawResponse) = try await session.data(for: request)
+            guard let response = rawResponse as? HTTPURLResponse, data.count <= 2_000_000 else { throw BotNativeError.invalidResponse }
+            #endif
             switch response.statusCode {
             case 200...299: return data
             case 400, 401, 403, 404, 409, 410: throw BotNativeError.rejected
