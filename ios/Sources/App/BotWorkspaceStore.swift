@@ -85,9 +85,14 @@ struct BotWorkspaceSnapshot: Codable {
         do {
             if let vault { file = vault }
             else {
-                let location = try ConversationArchiveStore.location(arguments: ProcessInfo.processInfo.arguments)
-                file = EncryptedLearningFile(url: location.url.deletingLastPathComponent().appendingPathComponent("woowtechbot.vault"),
+                let arguments = ProcessInfo.processInfo.arguments
+                let location = try ConversationArchiveStore.location(arguments: arguments)
+                let workspaceFile = EncryptedLearningFile(url: location.url.deletingLastPathComponent().appendingPathComponent("woowtechbot.vault"),
                     keys: LearningKeychainStore(service: location.service + ".woowtechbot"))
+                #if DEBUG && targetEnvironment(simulator)
+                try BotWorkspaceUITestFixture.prepare(arguments: arguments, location: location, vault: workspaceFile)
+                #endif
+                file = workspaceFile
             }
         } catch { file = nil }
         self.vault = file

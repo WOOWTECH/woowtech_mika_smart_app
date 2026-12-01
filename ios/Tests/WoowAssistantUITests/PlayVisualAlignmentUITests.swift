@@ -87,6 +87,63 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         tap("bot.nativePair.cancel")
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    func testLegacySavedServicesRemainHiddenAfterCancelledRemovalAndRelaunch() {
+        let namespace = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-WoowSkipOnboarding",
+                               "-UITestMode", "-UITestNamespace", namespace, "-UITestResetStorage",
+                               "-UITestLegacyServicesFixture", "-UITestLegacyServicesSeed"]
+        app.launchEnvironment = [:]
+        app.launch()
+        let records = [
+            (id: "C8C2FC44-215B-42CD-93A1-3AA5F88850E1", name: "Legacy web fixture", origin: "https://legacy-web.invalid"),
+            (id: "C8C2FC44-215B-42CD-93A1-3AA5F88850E2", name: "Legacy native fixture", origin: "https://legacy-native.invalid")
+        ]
+        func assertHidden() {
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.open'")).count, 0)
+            XCTAssertTrue(app.buttons["bot.serviceTools.local"].isSelected)
+            XCTAssertTrue(app.buttons["bot.services.saved"].exists)
+        }
+        func assertSaved() {
+            XCTAssertTrue(app.buttons["bot.savedServices.close"].waitForExistence(timeout: 10))
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.savedService.' AND identifier ENDSWITH '.remove'")).count, records.count)
+            for record in records {
+                let row = app.descendants(matching: .any)["bot.savedService.\(record.id)"].firstMatch
+                XCTAssertTrue(row.waitForExistence(timeout: 10))
+                XCTAssertTrue(row.label.contains(record.name), "The saved name must survive unchanged")
+                XCTAssertTrue(row.label.contains(record.origin), "The saved origin must survive unchanged")
+                XCTAssertTrue(app.buttons["bot.savedService.\(record.id).remove"].exists)
+            }
+        }
+
+        openSwitcher()
+        assertHidden()
+        tap("bot.services.saved")
+        assertSaved()
+        for record in records {
+            tap("bot.savedService.\(record.id).remove")
+            XCTAssertTrue(app.buttons["bot.retire.confirm"].waitForExistence(timeout: 10))
+            tap("bot.retire.cancel")
+            XCTAssertTrue(app.buttons["bot.retire.confirm"].waitForNonExistence(timeout: 10))
+            assertSaved()
+        }
+        tap("bot.savedServices.close")
+        XCTAssertTrue(app.buttons["bot.savedServices.close"].waitForNonExistence(timeout: 10))
+        assertHidden()
+
+        app.terminate()
+        // Same namespace, with neither seed nor reset: missing persisted data must fail the test.
+        app.launchArguments.removeAll { $0 == "-UITestLegacyServicesSeed" || $0 == "-UITestResetStorage" }
+        app.launch()
+        openSwitcher()
+        assertHidden()
+        tap("bot.services.saved")
+        assertSaved()
+        capture("legacy-saved-services-after-relaunch")
+        // This case proves UI visibility and persistence, not absence of network verification.
+    }
+    #endif
+
     func testSettingsHomeAtLargestText() {
         checkSettings(large: true, english: false)
     }
