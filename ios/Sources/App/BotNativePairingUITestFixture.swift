@@ -5,24 +5,46 @@ import Foundation
 /// A closed, opt-in pairing transport. It cannot be enabled on devices or in Release.
 enum BotNativePairingUITestFixture {
     static let flag = "-UITestNativePairSynthetic"
+    static let chatFlag = "-UITestNativeChatSynthetic"
     static let origin = "https://pairing.example.invalid"
     static let code = "23456789ABCD"
     static let token = "omb_sess_" + String(repeating: "x", count: 43)
     static let sessionID = "E0499A88-0EBB-4913-BD6A-AD8E76B28967"
     static let environmentID = "synthetic-environment"
+    static let chatPrompt = "Hello native fixture"
+    static let chatReply = "Synthetic reply confirmed"
+    private static let botID = "synthetic_bot"
+    private static let threadID = "synthetic_thread"
 
     enum Invalid: Error { case arguments, origin }
 
     private static func namespace(arguments: [String]) throws -> UUID? {
-        guard arguments.contains(where: { $0.hasPrefix(flag) }) else { return nil }
+        let wantsChat = arguments.contains(where: { $0.hasPrefix(chatFlag) })
+        guard wantsChat || arguments.contains(where: { $0.hasPrefix(flag) }) else { return nil }
         let required = [flag, "-UITestMode", "-UITestNamespace", "-UITestNativePairDiagnostics"]
         guard required.allSatisfy({ item in arguments.filter { $0 == item }.count == 1 }),
               arguments.filter({ $0.hasPrefix(flag) }).count == 1,
+              (!wantsChat || (arguments.filter { $0 == chatFlag }.count == 1 &&
+                              arguments.filter { $0.hasPrefix(chatFlag) }.count == 1 &&
+                              required.allSatisfy { item in arguments.filter { $0.hasPrefix(item) }.count == 1 })),
               !arguments.contains(where: { $0.hasPrefix("-Live") || $0.hasPrefix("-UITestLegacyServices") }),
               let index = arguments.firstIndex(of: "-UITestNamespace"), arguments.indices.contains(index + 1),
               let id = UUID(uuidString: arguments[index + 1]),
               id.uuidString.lowercased() == arguments[index + 1].lowercased() else { throw Invalid.arguments }
         return id
+    }
+
+    fileprivate static func chatEnabled(arguments: [String]) throws -> Bool {
+        let wantsChat = arguments.contains(where: { $0.hasPrefix(chatFlag) })
+        guard wantsChat || arguments.contains(where: { $0.hasPrefix(flag) }) else { return false }
+        guard try namespace(arguments: arguments) != nil else { throw Invalid.arguments }
+        return wantsChat
+    }
+
+    fileprivate static func fixtureToken(arguments: [String]) throws -> String {
+        guard try chatEnabled(arguments: arguments) else { return token }
+        guard let id = try namespace(arguments: arguments) else { throw Invalid.arguments }
+        return "omb_sess_" + id.uuidString.replacingOccurrences(of: "-", with: "").lowercased() + String(repeating: "x", count: 11)
     }
 
     static func keychainService(arguments: [String]) throws -> String? {
@@ -37,6 +59,78 @@ enum BotNativePairingUITestFixture {
         configuration.protocolClasses = [BotNativePairingFixtureProtocol.self]
         return BotNativeHTTP(configuration: configuration)
     }
+
+    /// One binding owns one isolated chat transcript; the synthetic bearer is
+    /// unique to this test namespace and never forwarded outside URLProtocol.
+    static func chatBinding(arguments: [String], origin: BotServiceOrigin) throws -> BotNativeChatFixtureBinding? {
+        guard try chatEnabled(arguments: arguments) else { return nil }
+        guard origin.value == Self.origin else { throw Invalid.origin }
+        return try BotNativeChatFixtureBinding(token: fixtureToken(arguments: arguments))
+    }
+
+    /// Even an invalid fixture configuration must never fall back to the network.
+    static func offlineHTTP() -> BotNativeHTTP {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [BotNativePairingFixtureProtocol.self]
+        return BotNativeHTTP(configuration: configuration)
+    }
+
+    fileprivate static var syntheticBot: [String: String] {
+        ["id": botID, "threadId": threadID, "name": "Fixture Assistant"]
+    }
+}
+
+/// URLProtocol instances are per task, so the binding owns the state across the
+/// model's separate sessions. Tokens are synthetic, unique per namespace, and
+/// the binding removes its entry when the model releases it.
+final class BotNativeChatFixtureBinding {
+    let http: BotNativeHTTP
+    private let token: String
+    private let state: BotNativeChatFixtureState
+
+    fileprivate init(token: String) throws {
+        let state = BotNativeChatFixtureState()
+        guard BotNativeChatFixtureRegistry.bind(token, state: state) else { throw BotNativePairingUITestFixture.Invalid.arguments }
+        self.token = token; self.state = state
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [BotNativePairingFixtureProtocol.self]
+        self.http = BotNativeHTTP(configuration: configuration)
+    }
+
+    deinit { BotNativeChatFixtureRegistry.unbind(token, state: state) }
+}
+
+private final class BotNativeChatFixtureState {
+    private let lock = NSLock()
+    private var sent = false
+    func sendOnce() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard !sent else { return false }
+        sent = true; return true
+    }
+    func messages() -> [[String: String]] {
+        lock.lock(); defer { lock.unlock() }
+        guard sent else { return [] }
+        return [["id": "synthetic_user_1", "role": "user", "kind": "text", "text": BotNativePairingUITestFixture.chatPrompt],
+                ["id": "synthetic_bot_1", "role": "bot", "kind": "text", "text": BotNativePairingUITestFixture.chatReply]]
+    }
+}
+
+private enum BotNativeChatFixtureRegistry {
+    private static let lock = NSLock()
+    private static var states: [String: BotNativeChatFixtureState] = [:]
+    static func bind(_ token: String, state: BotNativeChatFixtureState) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard states[token] == nil else { return false }
+        states[token] = state; return true
+    }
+    static func get(_ token: String) -> BotNativeChatFixtureState? {
+        lock.lock(); defer { lock.unlock() }; return states[token]
+    }
+    static func unbind(_ token: String, state: BotNativeChatFixtureState) {
+        lock.lock(); defer { lock.unlock() }
+        if states[token] === state { states.removeValue(forKey: token) }
+    }
 }
 
 /// Captures every request in this session and fails closed for every unexpected request.
@@ -50,7 +144,9 @@ private final class BotNativePairingFixtureProtocol: URLProtocol {
               components.scheme == "https", components.host == "pairing.example.invalid", components.port == nil,
               components.user == nil, components.password == nil, components.fragment == nil,
               request.value(forHTTPHeaderField: "Cookie") == nil else { return fail() }
-        let token = BotNativePairingUITestFixture.token
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let token = try? BotNativePairingUITestFixture.fixtureToken(arguments: arguments),
+              let chatEnabled = try? BotNativePairingUITestFixture.chatEnabled(arguments: arguments) else { return fail() }
         let payload: [String: Any]
         let status: Int
         switch (request.httpMethod, components.path, components.query) {
@@ -68,7 +164,20 @@ private final class BotNativePairingFixtureProtocol: URLProtocol {
                                      "scopes": ["client"], "environmentId": BotNativePairingUITestFixture.environmentID]
         case ("GET", "/api/bots", "messages=1"):
             guard request.value(forHTTPHeaderField: "Authorization") == "Bearer " + token else { return fail() }
-            status = 200; payload = ["bots": []]
+            status = 200; payload = ["bots": chatEnabled ? [BotNativePairingUITestFixture.syntheticBot] : []]
+        case ("GET", "/api/threads/synthetic_thread/messages", "limit=50"):
+            guard chatEnabled, request.value(forHTTPHeaderField: "Authorization") == "Bearer " + token,
+                  let state = BotNativeChatFixtureRegistry.get(token) else { return fail() }
+            status = 200; payload = ["messages": state.messages()]
+        case ("POST", "/api/bots/synthetic_bot/messages", nil):
+            guard chatEnabled, request.value(forHTTPHeaderField: "Authorization") == "Bearer " + token,
+                  let state = BotNativeChatFixtureRegistry.get(token), let data = body(),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: String],
+                  Set(object.keys) == Set(["text", "threadId", "sendId"]),
+                  object["text"] == BotNativePairingUITestFixture.chatPrompt,
+                  object["threadId"] == "synthetic_thread", let sendID = object["sendId"], UUID(uuidString: sendID) != nil,
+                  state.sendOnce() else { return fail() }
+            status = 200; payload = ["ok": true]
         default: return fail()
         }
         guard let data = try? JSONSerialization.data(withJSONObject: payload),

@@ -37,7 +37,11 @@ private enum NativeChatError {
     @Published var sending = false
     private let service: BotServiceRecord
     private let workspace: BotWorkspaceStore
-    private let http = BotNativeHTTP()
+    private let http: BotNativeHTTP
+    #if DEBUG && targetEnvironment(simulator)
+    private let fixtureBinding: BotNativeChatFixtureBinding?
+    private let fixtureConfigurationInvalid: Bool
+    #endif
     private var credential: BotNativeCredential?
     private var cursor: String?
     private var refreshTask: Task<Void, Never>?
@@ -45,6 +49,20 @@ private enum NativeChatError {
 
     init(service: BotServiceRecord, workspace: BotWorkspaceStore) {
         self.service = service; self.workspace = workspace
+        #if DEBUG && targetEnvironment(simulator)
+        do {
+            let binding = try BotNativePairingUITestFixture.chatBinding(arguments: ProcessInfo.processInfo.arguments, origin: service.policy)
+            fixtureBinding = binding
+            http = binding?.http ?? BotNativeHTTP()
+            fixtureConfigurationInvalid = false
+        } catch {
+            fixtureBinding = nil
+            http = BotNativePairingUITestFixture.offlineHTTP()
+            fixtureConfigurationInvalid = true
+        }
+        #else
+        http = BotNativeHTTP()
+        #endif
     }
 
     private func safeID(_ value: String) -> Bool {
@@ -59,6 +77,9 @@ private enum NativeChatError {
     }
 
     func start() async {
+        #if DEBUG && targetEnvironment(simulator)
+        guard !fixtureConfigurationInvalid else { error = .connection; return }
+        #endif
         do {
             let saved = try workspace.nativeCredential(service)
             let checked = try await BotNativeVerification.session(origin: service.policy, credential: saved, http: http)

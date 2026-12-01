@@ -110,6 +110,38 @@ final class BotNativePairingUITests: XCTestCase {
         assertSingleSyntheticService()
     }
 
+    func testSyntheticPairingContinuesToNativeChatAndReceivesReply() {
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
+                               "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
+                               "-UITestNativePairDiagnostics", "-UITestNativePairSynthetic", "-UITestNativeChatSynthetic"]
+        app.launchEnvironment = [:]
+        app.launch()
+        openInbox(in: app)
+        tap("bot.serviceSwitcher")
+        openManualPairing()
+        enterSyntheticInvitation(origin: "https://pairing.example.invalid")
+        tap("bot.nativePair.manual")
+        tap("bot.nativePair.confirm")
+        XCTAssertTrue(app.descendants(matching: .any)["bot.nativePair.success"].firstMatch.waitForExistence(timeout: 30))
+        tap("bot.nativePair.continue")
+
+        let messages = app.scrollViews["bot.native.messages"].firstMatch
+        XCTAssertTrue(messages.waitForExistence(timeout: 20))
+        let draft = app.descendants(matching: .any)["bot.native.draft"].firstMatch
+        let send = app.buttons["bot.native.send"].firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 15))
+        XCTAssertTrue(send.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["Synthetic reply confirmed"].exists)
+        draft.tap()
+        draft.typeText("Hello native fixture")
+        let ready = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: send)
+        wait(for: [ready], timeout: 15)
+        send.tap()
+        XCTAssertTrue(app.staticTexts["Hello native fixture"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Synthetic reply confirmed"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["bot.native.error"].exists)
+    }
+
     private func assertSingleSyntheticService() {
         XCTAssertEqual(serviceRows.count, 1)
         XCTAssertTrue(serviceRows.firstMatch.label.contains("pairing.example.invalid"))

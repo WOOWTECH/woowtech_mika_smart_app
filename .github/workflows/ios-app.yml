@@ -33,7 +33,7 @@ on:
       test_scope:
         description: Focused validation without cancelling the full regression matrix
         type: choice
-        options: [all, live-model, live-mcp, interaction, parity, workspace, login, memory-tools, documents-chat, skill-settings, memory-ui, memory-rollback, learning, browser, core, native, startup, ui-startup, ui-chat, ui-language, ui-notifications, ui-archive, ui-workspace, ui-browser, ui-learning, ui-memory, ui-memory-tools, ui-documents, ui-mcp]
+        options: [all, ipad-candidate, live-model, live-mcp, interaction, parity, workspace, login, memory-tools, documents-chat, skill-settings, memory-ui, memory-rollback, learning, browser, core, native, startup, ui-startup, ui-chat, ui-language, ui-notifications, ui-archive, ui-workspace, ui-browser, ui-learning, ui-memory, ui-memory-tools, ui-documents, ui-mcp]
         default: all
 
 permissions:
@@ -332,11 +332,137 @@ jobs:
           overwrite: true
           retention-days: 14
 
+  ipad-candidate-core:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_scope == 'ipad-candidate' }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Check source and run native Swift candidate tests
+        run: |
+          mkdir -p build/ipad-candidate
+          git rev-parse HEAD | tee build/ipad-candidate/source-sha.txt
+          python3 scripts/sync_monorepo_workflows.py --check
+          xcodebuild -version | tee build/ipad-candidate/toolchain.log
+          export WOOW_NODE_BINARY="$(command -v node)"
+          swift test --filter '(NativeWorkspace|BotNative)' 2>&1 | tee build/ipad-candidate/swift-tests.log
+      - name: Verify required Swift methods completed without skips
+        if: always()
+        run: python3 scripts/ci_ipad_candidate.py core-verify --output build/ipad-candidate/core-receipt.json
+      - name: Preserve macOS Swift evidence separately from iPad
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-ipad-candidate-macos-${{ github.run_id }}
+          path: ios/build/ipad-candidate/
+          if-no-files-found: error
+          retention-days: 14
+
+  ipad-candidate:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_scope == 'ipad-candidate' }}
+    runs-on: macos-15
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: store
+            spec: project.yml
+            bundle: io.woowtech.assistant
+          - variant: bot
+            spec: project-woowtechbot.yml
+            bundle: io.woowtech.assistant.bot
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      WOOW_SIM_RUNTIME: iOS-26-2
+      WOOW_SIM_DEVICE: iPad (A16)
+      WOOW_PROJECT_SPEC: ${{ matrix.spec }}
+      WOOW_EXPECTED_BUNDLE: ${{ matrix.bundle }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Prepare exact candidate plan and toolchain
+        run: |
+          mkdir -p build/ipad-candidate
+          python3 scripts/sync_monorepo_workflows.py --check
+          python3 scripts/ci_ipad_candidate.py plan --output build/ipad-candidate/plan.json
+          xcodebuild -version | tee build/ipad-candidate/toolchain.log
+          xcrun simctl list devices available -j > build/ipad-candidate/available-devices.json
+          xcrun simctl list runtimes -j > build/ipad-candidate/available-runtimes.json
+      - name: Install pinned XcodeGen
+        run: bash scripts/release_install_xcodegen.sh
+      - name: Generate selected app and discover destinations
+        run: |
+          xcodegen generate --spec "$WOOW_PROJECT_SPEC"
+          xcodebuild -list -project WoowAssistant.xcodeproj
+          xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant -showdestinations
+      - name: Build selected app and tests
+        id: build
+        timeout-minutes: 40
+        run: |
+          xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData \
+            build-for-testing CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
+            2>&1 | tee build/ipad-candidate/build.log
+          python3 - <<'PYCODE'
+          import json, os, plistlib
+          from pathlib import Path
+          info = plistlib.loads(Path('build/DerivedData/Build/Products/Debug-iphonesimulator/WoowAssistant.app/Info.plist').read_bytes())
+          metadata = {k: info.get(k) for k in ('CFBundleIdentifier','CFBundleShortVersionString','CFBundleVersion')}
+          Path('build/ipad-candidate/app.json').write_text(json.dumps(metadata, indent=2)+'\n')
+          assert metadata['CFBundleIdentifier'] == os.environ['WOOW_EXPECTED_BUNDLE']
+          PYCODE
+      - name: Prepare owned iPad simulator
+        id: simulator
+        timeout-minutes: 10
+        run: |
+          device_id="$(python3 scripts/prepare_test_simulator.py prepare --runtime "$WOOW_SIM_RUNTIME" --device "$WOOW_SIM_DEVICE" --fresh --state build/ipad-candidate/simulator.json)"
+          printf '%s\n' "$device_id" > build/ipad-candidate/simulator-id.txt
+          xcrun simctl bootstatus "$device_id" -b 2>&1 | tee build/ipad-candidate/boot.log
+          xcrun simctl list runtimes -j | python3 scripts/prepare_simulator_webkit.py \
+            --runtime "$WOOW_SIM_RUNTIME" --products build/DerivedData/Build/Products/Debug-iphonesimulator
+      - name: Run WK21 and independent classic bootstrap CSV and 403
+        id: wk
+        continue-on-error: true
+        timeout-minutes: 15
+        run: bash scripts/ci_ipad_candidate.sh wk
+      - name: Run pairing and synthetic chat UI
+        id: ui
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 20
+        run: bash scripts/ci_ipad_candidate.sh ui
+      - name: Verify exact method completion and preserve failures
+        if: ${{ always() }}
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          SIMULATOR_OUTCOME: ${{ steps.simulator.outcome }}
+          WK_OUTCOME: ${{ steps.wk.outcome }}
+          UI_OUTCOME: ${{ steps.ui.outcome }}
+        run: python3 scripts/ci_ipad_candidate.py verify --output build/ipad-candidate/receipt.json
+      - name: Delete only this job's owned simulator
+        if: always()
+        timeout-minutes: 4
+        run: python3 scripts/prepare_test_simulator.py cleanup --state build/ipad-candidate/simulator.json
+      - name: Preserve complete candidate evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-ipad-candidate-${{ matrix.variant }}-${{ github.run_id }}
+          path: ios/build/ipad-candidate/
+          if-no-files-found: error
+          retention-days: 14
+
   build-and-test:
     # Preserve the existing focused manual scopes. Normal PR/push and manual
     # `all` use the source-bound portable-build matrix above.
     needs: unsigned-device-for-local-signing
-    if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.test_scope != 'all' && !contains(fromJSON('["live-model","live-mcp"]'), inputs.test_scope) }}
+    if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.test_scope != 'all' && inputs.test_scope != 'ipad-candidate' && !contains(fromJSON('["live-model","live-mcp"]'), inputs.test_scope) }}
     runs-on: macos-15
     timeout-minutes: 70
     strategy:

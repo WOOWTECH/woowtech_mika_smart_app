@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Source-bound, synthetic iPad candidate coverage; never release acceptance."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+EVIDENCE = ROOT / 'build/ipad-candidate'
+
+
+def plan():
+    target = 'AssistantBrowserIntegrationTests'
+    name = 'NativeWorkspaceWebKitAdapterTests'
+    source = ROOT / 'Tests' / target / (name + '.swift')
+    methods = re.findall(r'^    func (test\w+)\(', source.read_text(), re.M)
+    if len(methods) != 21 or len(set(methods)) != 21:
+        raise ValueError('Review WK candidate selection when method inventory changes')
+    wk = [f'{target}/{name}/{method}' for method in methods]
+    wk += [f'{target}/NativeWorkspaceBootstrapDownloadTests/{method}' for method in (
+        'testClassicIIFEWaitsForHelloThenDownloadsCSV',
+        'testClassicIIFEWaitsForHelloThenPreserves403WithoutHandle')]
+    wk += ['AssistantSkillsTests/BotNativePairingStoreTests/testConfirmedExchangeVerifiesAndPersistsEncryptedWorkspace']
+    ui = [f'WoowAssistantUITests/BotNativePairingUITests/{method}' for method in (
+        'testManualConfirmationCancelDoesNotAddService',
+        'testSyntheticCancelThenConfirmPersistsAfterRelaunch',
+        'testLinkRequiresConfirmationAndRejectsUnsupportedInvitation',
+        'testSyntheticPairingContinuesToNativeChatAndReceivesReply')]
+    ui += ['WoowAssistantUITests/ChatConversationTitleUITests/testTheFirstReplyNamesTheChatInTheCapsuleAndTheInbox']
+    for selector in wk + ui:
+        target, name, method = selector.split('/')
+        if not re.search(r'func\s+' + re.escape(method) + r'\(',
+                         (ROOT / 'Tests' / target / (name + '.swift')).read_text()):
+            raise ValueError('Selected method does not exist: ' + selector)
+    return {'source_sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
+            'scopes': {'wk': wk, 'ui': ui},
+            'scope_notes': ['WK uses synthetic native profile and HTTP fixtures.',
+                            'Native pairing/chat UI uses synthetic HTTP; transcript UI uses a separate model fixture.',
+                            'No physical device, live HA, signing, product profile or release acceptance.',
+                            'Legacy custom-scheme module-loader failures remain outside the classic slice.']}
+
+
+def completion(expected, summary, log):
+    keys = ('totalTestCount', 'passedTests', 'failedTests', 'skippedTests', 'expectedFailures')
+    counts = {key: summary.get(key) for key in keys}
+    found = {}
+    pattern = re.compile(r"Test Case '-\[(\w+)\.(\w+) (test\w+)\]' (passed|failed|skipped) \(")
+    for target, name, method, outcome in pattern.findall(log):
+        found.setdefault('/'.join((target, name, method)), []).append(outcome)
+    verified = (all(type(value) is int and value >= 0 for value in counts.values())
+                and summary.get('result') == 'Passed'
+                and counts['totalTestCount'] == counts['passedTests'] == len(expected)
+                and all(counts[key] == 0 for key in ('failedTests', 'skippedTests', 'expectedFailures'))
+                and set(found) == set(expected)
+                and all(outcomes == ['passed'] for outcomes in found.values()))
+    return {'verified': bool(verified), 'counts': counts, 'completions': found,
+            'missing': sorted(set(expected) - set(found)), 'unexpected': sorted(set(found) - set(expected))}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('command', choices=['plan', 'filters', 'verify', 'core-verify'])
+    parser.add_argument('--scope', choices=['wk', 'ui'])
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args()
+    current = plan()
+    if args.command == 'core-verify':
+        required = []
+        for name in ('NativeWorkspaceSignedProfileTests', 'NativeWorkspaceProfileJSONTests',
+                     'NativeWorkspaceProfileCommitGateTests', 'NativeWorkspaceRequestTransportTests',
+                     'NativeWorkspaceEventsTests', 'NativeWorkspaceDownloadTransportTests',
+                     'NativeWorkspaceFiles3TLSInteropTests', 'NativeWorkspaceDownloadLoopbackTLSTests',
+                     'NativeWorkspaceRequestLoopbackTLSTests'):
+            source = ROOT / 'Tests/AssistantPersistenceTests' / (name + '.swift')
+            required += [f'AssistantPersistenceTests/{name}/{method}' for method in
+                         re.findall(r'^    func (test\w+)\(', source.read_text(), re.M)]
+        text = (EVIDENCE / 'swift-tests.log').read_text(errors='replace')
+        found = {}
+        pattern = re.compile(r"Test Case '-\[(\w+)\.(\w+) (test\w+)\]' (passed|failed|skipped) \(")
+        for target, name, method, outcome in pattern.findall(text):
+            found.setdefault('/'.join((target, name, method)), []).append(outcome)
+        report = {'source_sha': current['source_sha'], 'required_count': len(required),
+                  'observed_count': len(found), 'completions': found,
+                  'missing': sorted(set(required) - set(found)),
+                  'nonpassing_or_repeated': sorted(key for key, values in found.items() if values != ['passed'])}
+        report['verified'] = not report['missing'] and not report['nonpassing_or_repeated']
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(report, indent=2) + '\n')
+        print(json.dumps({key: value for key, value in report.items() if key != 'completions'}, sort_keys=True))
+        if not report['verified']:
+            raise SystemExit(1)
+        return
+    if args.command == 'filters':
+        for selector in current['scopes'][args.scope]:
+            print('-only-testing:' + selector)
+        return
+    report = current
+    if args.command == 'verify':
+        statuses = {key: os.environ.get(key) for key in ('BUILD_OUTCOME', 'SIMULATOR_OUTCOME', 'WK_OUTCOME', 'UI_OUTCOME')}
+        report = {'source_sha': current['source_sha'], 'outcomes': statuses, 'scopes': {}}
+        saved = json.loads((EVIDENCE / 'plan.json').read_text())
+        for scope, expected in current['scopes'].items():
+            summary_path = EVIDENCE / (scope + '-summary.json')
+            log_path = EVIDENCE / (scope + '.log')
+            summary = json.loads(summary_path.read_text()) if summary_path.is_file() else {}
+            report['scopes'][scope] = completion(expected, summary, log_path.read_text(errors='replace') if log_path.is_file() else '')
+        report['verified'] = (saved == current and all(value == 'success' for value in statuses.values())
+                              and all(value['verified'] for value in report['scopes'].values()))
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(report, indent=2) + '\n')
+    print(json.dumps(report, sort_keys=True))
+    if args.command == 'verify' and not report['verified']:
+        raise SystemExit(1)
+
+
+if __name__ == '__main__':
+    main()
