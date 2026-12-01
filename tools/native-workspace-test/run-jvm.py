@@ -38,7 +38,7 @@ if not java:
 main = root / 'app/src/main/java/com/wangzan101/mika/woowbot'
 test = root / 'app/src/test/java/com/wangzan101/mika/woowbot'
 harness = root / 'tools/native-workspace-test'
-files = [main / (name + '.kt') for name in ['BotOrigin', 'BotNativeWorkspaceGate', 'BotNativeWorkspaceCancel', 'BotNativeWorkspaceWebMessageCallback',
+files = [main / (name + '.kt') for name in ['BotOrigin', 'BotNativeWorkspaceGate', 'BotNativeWorkspaceCancel', 'BotNativeWorkspacePreparedOperation', 'BotNativeWorkspaceWebMessageCallback',
          'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceHttp', 'BotNativeWorkspaceTransferQuota', 'BotNativeWorkspaceFilename',
          'BotNativeWorkspaceDownloadRequest', 'BotNativeWorkspaceDownloads', 'BotNativeWorkspaceUploads']]
 files += [test / (name + '.kt') for name in ['BotNativeWorkspaceGateTest', 'BotNativeWorkspaceCancelTest',

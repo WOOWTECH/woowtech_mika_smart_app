@@ -9,6 +9,7 @@ import androidx.webkit.WebViewFeature
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.ConcurrentHashMap
@@ -30,11 +31,13 @@ class BotNativeWorkspaceCallbackDeviceTest {
             view = WebView(instrumentation.targetContext)
             view.settings.javaScriptEnabled = true
             val context = gate.open(view, binding)
-            val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation.get() }, { binding }) { envelope, complete ->
-                messages.offer(envelope["id"].toString())
-                complete("{\"ok\":true}")
-                val cancellation: () -> Unit = { }
-                cancellation
+            val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation.get() }, { binding }, Executor { it.run() }) { envelope ->
+                object : BotNativeWorkspacePreparedOperation {
+                    override fun start(complete: (String) -> Unit) {
+                        messages.offer(envelope["id"].toString()); complete("{\"ok\":true}")
+                    }
+                    override fun cancel() {}
+                }
             }
             WebViewCompat.addWebMessageListener(view, "woowWorkspace", setOf(binding.origin)) { actual, message, origin, main, reply ->
                 if (!main) frameSeen.countDown()
@@ -84,12 +87,12 @@ class BotNativeWorkspaceCallbackDeviceTest {
             view = WebView(instrumentation.targetContext)
             view.settings.javaScriptEnabled = true
             context = gate.open(view, binding)
-            val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }) { envelope, complete ->
+            val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }) { envelope ->
                 val id = envelope["id"]!!.toString().trim('"')
-                completes[id] = complete
-                dispatches.offer(id)
-                val cancellation: () -> Unit = { if (id == "p0") cancellations.incrementAndGet() }
-                cancellation
+                object : BotNativeWorkspacePreparedOperation {
+                    override fun start(complete: (String) -> Unit) { completes[id] = complete; dispatches.offer(id) }
+                    override fun cancel() { if (id == "p0") cancellations.incrementAndGet() }
+                }
             }
             WebViewCompat.addWebMessageListener(view, "woowWorkspace", setOf(binding.origin), callback)
             view.webViewClient = object : WebViewClient() {

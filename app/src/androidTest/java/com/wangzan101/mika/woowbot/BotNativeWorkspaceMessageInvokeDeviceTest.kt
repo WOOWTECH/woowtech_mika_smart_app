@@ -10,6 +10,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -38,21 +39,21 @@ class BotNativeWorkspaceMessageInvokeDeviceTest {
             view = WebView(instrumentation.targetContext)
             view.settings.javaScriptEnabled = true
             context = gate.open(view, binding)
-            val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }) { envelope, complete ->
+            val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() }) { envelope ->
                 val id = (envelope["id"] as JsonPrimitive).content
                 val op = (envelope["op"] as JsonPrimitive).content
                 val args = envelope["args"] as JsonObject
-                when (op) {
+                object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit) { when (op) {
                     "hello" -> complete("""{"v":1,"id":"$id","context":"$context","ok":true,"result":{"protocol":1,"routePolicy":"woow.native-workspace.core.v1.2","session":{"kind":"session","id":"$context"},"operations":["request","cancel","events.read","download.open","upload.finish"],"limits":{"requestBytes":1048576,"responseBytes":2097152,"chunkBytes":65536,"fileBytes":67108864,"sseFrameBytes":1048576,"requestTimeoutMs":30000}}}""")
                     "request", "events.read", "download.open", "upload.finish" -> {
                         val tag = (args["tag"] as JsonPrimitive).content
                         wireByTag[tag] = id
                         completed[tag] = complete
                     }
+                }; calls.offer(op) }
+                override fun cancel() { if (op != "hello") cancelled.incrementAndGet() }
                 }
-                calls.offer(op)
-                val stop: () -> Unit = { if (op != "hello") cancelled.incrementAndGet() }
-                stop
             }
             WebViewCompat.addWebMessageListener(view, "woowWorkspace", setOf(binding.origin), callback)
             view.webViewClient = object : WebViewClient() {
