@@ -462,6 +462,8 @@ def resolve_and_verify_settings(common, child_env, variant="store"):
 
 def build(root, output, signed, method, build_number=None, variant="store"):
     bundle_id, extension_bundle_id, _ = variant_details(variant)
+    if signed and build_number is None:
+        raise ReleaseError("簽章交付必須明確提供建置編號，並先與 App Store Connect 核對。")
     if build_number is not None and not re.fullmatch(r"[1-9][0-9]{0,17}", build_number):
         raise ReleaseError("建置編號必須是 1 至 18 位正整數。")
     metadata = toolchain(signed)
@@ -527,7 +529,7 @@ def main():
     parser.add_argument("--variant", choices=tuple(VARIANTS), default="store")
     parser.add_argument("--export-method", choices=["app-store-connect", "release-testing"], default="app-store-connect")
     parser.add_argument("--output", type=Path, default=Path("build/release"))
-    parser.add_argument("--build-number", help="Unique numeric build number for a signed delivery")
+    parser.add_argument("--build-number", help="Positive numeric build number; signed delivery requires one checked against App Store Connect")
     args = parser.parse_args()
     try:
         if args.command == "preflight":

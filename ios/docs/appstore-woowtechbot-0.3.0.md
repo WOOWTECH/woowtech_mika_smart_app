@@ -3,7 +3,7 @@
 老闆 2026-11-29 決定（「對的要全面完整的補充上」「都照建議」）：App Store 版（`io.woowtech.assistant`）也是
 woowtechbot App，介面與服務和 Bot 版相同（收件匣、泡泡頭盔、右側面板、⇄ 服務、配對、下載）。🔔 推播在推播中繼上線前隱藏
 （`WoowFeatureBotPush` = false）；內建瀏覽器維持現在的網站相機／麥克風行為；問這一頁與語音服務商在隱私權政策更新前關閉。
-Bot 版（`io.woowtech.assistant.bot`）維持 TestFlight 內部測試。
+Bot 版（`io.woowtech.assistant.bot`）規劃供 TestFlight 內部測試；目前分發與審查狀態須在發行前核對，不預斷 Apple 審核結果。
 
 **本文件全部是草稿。** 本輪未查核或變更 App Store Connect、Apple 開發者網站、Firebase 或網站；歷史發布與審查狀態
 均須在發行前重新核對，下列各項由老闆或整合者確認後才做。
@@ -34,6 +34,9 @@ Bot 版（`io.woowtech.assistant.bot`）維持 TestFlight 內部測試。
 報告與交付 manifest 固定記錄 variant、主 App 及擴充 bundle；缺少新版身分欄位的舊報告不被上傳或裝置包流程接受，需重新產生並驗證。
 CI 的 Bot profile 使用 `IOS_BOT_PROVISION_PROFILE_BASE64` 及 `IOS_BOT_EXTENSION_PROVISION_PROFILE_BASE64`；Store 沿用原名稱。
 兩版 App 發行 profile 均須有 production `aps-environment`；通知擴充不需要該 entitlement。profile 檢查通過不等於實際封存或上傳通過。
+簽章封存、Ad Hoc 交付與 TestFlight 上傳必須明確提供 1 至 18 位正整數 `build_number`，格式通過不代表該編號在 App Store Connect
+可用或唯一；發行前須先核對所選 App 的最新狀態。未簽章裝置建置可在未輸入時使用 workflow run number。
+現有 iOS 17 驗證只使用 Store 專案，不可視為 Bot 版測試。
 
 1. Apple 開發者網站：`io.woowtech.assistant` 開 Push Notifications；新增 App ID `io.woowtech.assistant.NotificationService`；
    兩者的 App Store 描述檔（自動簽章時 Xcode 會建立）。`release_ios.py` 走 CI 時另需 secret

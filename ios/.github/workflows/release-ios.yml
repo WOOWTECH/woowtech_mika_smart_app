@@ -16,6 +16,10 @@ on:
         options: [store, bot]
         default: store
         required: true
+      build_number:
+        description: 簽章交付必填正整數；須先核對所選 App 的 App Store Connect 編號
+        type: string
+        required: false
       export_method:
         description: 簽章模式的描述檔類型
         type: choice
@@ -61,7 +65,7 @@ defaults:
     shell: bash
 
 concurrency:
-  group: release-ios-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.ios17_version }}-${{ inputs.ios17_test_scope }}-${{ inputs.ios17_host_arch }}-${{ inputs.ios17_prelaunch }}-${{ inputs.ios17_sample_bootstrap }}-${{ inputs.ios17_bounded_test_diagnostics }}-${{ inputs.ios17_build_before_boot }}
+  group: release-ios-${{ github.ref }}-${{ inputs.variant }}-${{ inputs.mode }}-${{ inputs.ios17_version }}-${{ inputs.ios17_test_scope }}-${{ inputs.ios17_host_arch }}-${{ inputs.ios17_prelaunch }}-${{ inputs.ios17_sample_bootstrap }}-${{ inputs.ios17_bounded_test_diagnostics }}-${{ inputs.ios17_build_before_boot }}
   cancel-in-progress: false
 
 jobs:
@@ -83,6 +87,22 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
+      - name: 驗證本次建置編號
+        if: inputs.mode == 'unsigned-device' || inputs.mode == 'signed-export' || inputs.mode == 'signed-device-artifact' || inputs.mode == 'signed-testflight'
+        env:
+          REQUESTED_BUILD_NUMBER: ${{ inputs.build_number }}
+          WORKFLOW_RUN_NUMBER: ${{ github.run_number }}
+          RELEASE_MODE: ${{ inputs.mode }}
+        run: |
+          number="$REQUESTED_BUILD_NUMBER"
+          if [[ "$RELEASE_MODE" == 'unsigned-device' && -z "$number" ]]; then
+            number="$WORKFLOW_RUN_NUMBER"
+          fi
+          if [[ ! "$number" =~ ^[1-9][0-9]{0,17}$ ]]; then
+            echo '簽章交付須明確指定 1 至 18 位正整數建置編號；並須先核對 App Store Connect。' >&2
+            exit 1
+          fi
+          printf 'BUILD_NUMBER=%s\n' "$number" >> "$GITHUB_ENV"
       - name: 測試發佈檢查程式
         run: python3 -m unittest discover -s scripts -p 'test_release_*.py' -v
       - name: 安裝固定版本 XcodeGen
@@ -123,8 +143,6 @@ jobs:
         run: bash scripts/release_install_transporter.sh
       - name: 未簽章裝置編譯與最低版本檢查
         if: inputs.mode == 'unsigned-device'
-        env:
-          BUILD_NUMBER: ${{ github.run_number }}
         run: python3 scripts/release_ios.py build --build-number "$BUILD_NUMBER" --output build/release --variant "$VARIANT"
       - name: 既有憑證簽章、封存與本地匯出
         if: inputs.mode == 'signed-export' || inputs.mode == 'signed-device-artifact' || inputs.mode == 'signed-testflight'
@@ -136,7 +154,6 @@ jobs:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           IOS_KEYCHAIN_PASSWORD: ${{ secrets.IOS_KEYCHAIN_PASSWORD }}
           EXPORT_METHOD: ${{ inputs.mode == 'signed-testflight' && 'app-store-connect' || inputs.mode == 'signed-device-artifact' && 'release-testing' || inputs.export_method }}
-          BUILD_NUMBER: ${{ github.run_number }}
         run: python3 scripts/release_ios.py build --signed --export-method "$EXPORT_METHOD" --build-number "$BUILD_NUMBER" --output build/release --variant "$VARIANT"
       - name: 加密已驗證的 Ad Hoc 測試包
         if: inputs.mode == 'signed-device-artifact'
@@ -147,7 +164,7 @@ jobs:
         if: inputs.mode == 'signed-device-artifact'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: encrypted-device-ipa-${{ github.run_id }}
+          name: encrypted-device-ipa-${{ inputs.variant }}-${{ github.run_id }}
           path: |
             build/device-delivery/WoowAssistant.ipa.enc
             build/device-delivery/manifest.json
@@ -166,7 +183,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: release-check-${{ inputs.mode }}-${{ github.run_id }}
+          name: release-check-${{ inputs.variant }}-${{ inputs.mode }}-${{ github.run_id }}
           path: |
             build/release/report.json
             build/release/upload-report.json
@@ -199,6 +216,11 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
+      - name: 限定現有 iOS 17 測試為 Store 版本
+        if: inputs.variant != 'store'
+        run: |
+          echo '現有 iOS 17 驗證只支援 Store 版本；不能當成 Bot 測試。' >&2
+          exit 1
       - name: Hosted runner 固定 Xcode 16.4
         if: inputs.mode == 'ios17-hosted'
         run: echo 'DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer' >> "$GITHUB_ENV"
@@ -276,7 +298,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ios17-${{ inputs.ios17_version }}-${{ github.run_id }}
+          name: ios17-store-${{ inputs.ios17_version }}-${{ github.run_id }}
           path: |
             build/ios17/*.json
             build/ios17/*.log

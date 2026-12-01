@@ -108,7 +108,7 @@ class UploadTests(unittest.TestCase):
             self.assertFalse((folder / "upload-report.json").exists())
 
     def test_build_number_is_validated_before_any_external_command(self):
-        for number in ["0", "-1", "1;echo", "$(true)", "1\nOTHER=YES", "9" * 19]:
+        for number in [None, "", "0", "00", "-1", "1;echo", "$(true)", "1\nOTHER=YES", "9" * 19]:
             with self.subTest(number=number), patch.object(release, "toolchain") as tool:
                 with self.assertRaises(release.ReleaseError):
                     release.build(Path("."), Path("unused"), True, "app-store-connect", number)
