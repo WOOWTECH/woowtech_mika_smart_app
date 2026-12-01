@@ -1,5 +1,31 @@
 # Transfer integration gap at f14f2027
 
+## Session and document ownership candidate after 96d1b8e2
+
+The verified session now registers at most one joint transfer owner before it can create a
+document. Session invalidation joins that owner's existing bounded asynchronous retirement,
+including in-progress construction, active requests, idle dispatchers and recorded failures.
+Registration racing session end fails closed; failed registration releases its cleanup reservation.
+
+The joint owner also exposes `openBoundDocument` for an already-attached exact native ingress,
+gate, context and generation. It attaches a separate transfer resource to the gate before worker
+construction, so navigation or replacement stops admission promptly and waits for late construction
+and cleanup. The existing SSE resource and the transfer resource have one bounded slot each; both
+are retired. Cleanup failures remain visible. A blocked worker, broker, cleanup task or completion
+callback can still delay the returned stage indefinitely; capacity bounds are not time bounds.
+
+The isolated ingress harness now uses this session/gate ownership instead of manually joining owner
+retirement; it includes synthetic JSON 401 and transfer 401, peer, cancellation, quota, 403 and
+failure cases. This is an internal candidate API, not product registration or native authentication.
+The older raw dispatcher remains unowned by the session or navigation, as the gap test below shows.
+Unbound `openDocument` is joined by session retirement but is not joined by document navigation.
+Callers must use the bound API for document-scoped safety and must actually invoke the existing
+gate/session retirement on navigation, logout and destruction. A stopped owner remains registered
+until its session ends, so re-creating an owner in an otherwise active session is fail-closed.
+Already-started physical I/O and remote writes cannot be rolled back, and late execution between
+the final cancellation check and I/O remains possible. No physical device, real HA, or product
+handler is used or enabled.
+
 ## Latest experiment: active-session 401 and claimed-worker cancellation
 
 The joint-ingress harness now applies the JSON dispatcher's active-session selection and its separate terminal-selection rule. A winning exact-call 401 asks the real callback to claim the current gate ticket before owner retirement marks the session. Its test-only acknowledgement lets the callback's start barrier release first, and distinguishes a gate claim from cancellation of a stale ticket. The owner remains stopped while waiting; a rejected claim retires its transfer resources without ending an otherwise active shared session. The acknowledgement must complete outside gate locks, including when the ticket is cancelled; the harness arranges that explicitly. This is a test seam, not a production session ownership protocol: an adapter that fails to acknowledge can leave retirement pending, and the shared session remains active until the callback claims the 401. No product handler is registered.

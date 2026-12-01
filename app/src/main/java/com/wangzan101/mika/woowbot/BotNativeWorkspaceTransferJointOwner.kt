@@ -1,5 +1,6 @@
 package com.wangzan101.mika.woowbot
 
+import android.webkit.WebView
 import java.io.File
 import java.util.IdentityHashMap
 import java.util.concurrent.ArrayBlockingQueue
@@ -28,8 +29,8 @@ private object WorkspaceJointCleanup {
  * worker's claim and retirement are ordered under [lock]. Retirement also signals claimed calls
  * without waiting for cleanup. A call already past its last cancellation check may begin I/O after retirement;
  * retirement waits for it and its cleanup. It does not prove server rollback or file deletion.
- * The isolated owner must be the exclusive retirement authority for its verified session; it
- * does not invalidate any separately attached WebView/gate or native credential store.
+ * The verified session owns one transfer owner and joins it on session retirement. This owner
+ * does not itself invalidate separately attached WebView gates or the native credential store.
  */
 internal class BotNativeWorkspaceTransferJointOwner(
     private val session: BotNativeWorkspaceVerifiedSession,
@@ -51,6 +52,7 @@ internal class BotNativeWorkspaceTransferJointOwner(
     private val afterStagingFailureForTest: () -> Unit = {},
     private val afterFailureSignalForTest: () -> Unit = {},
     private val retryInExclusiveDirectory: Boolean = false,
+    private val beforeRegistrationForTest: () -> Unit = {},
 ) {
     init { require(workers > 0 && queued > 0); require(session.isActive()) }
     private val lock = Any()
@@ -69,6 +71,17 @@ internal class BotNativeWorkspaceTransferJointOwner(
     private val calls = IdentityHashMap<BotNativeWorkspaceTransferDispatcher.Call, Operation>()
     private val currentWorker = ThreadLocal<Operation>()
 
+    init {
+        try {
+            beforeRegistrationForTest()
+            check(session.registerTransferOwner(this)) { "transfer owner unavailable" }
+        } catch (error: Throwable) {
+            sessionReservation.close()
+            executor.shutdown()
+            throw error
+        }
+    }
+
     internal fun isStoppedForTest(): Boolean = synchronized(lock) { stopped }
 
     private inner class Opening(val context: String, val reservation: BotNativeWorkspaceCleanupExecutor.Reservation,
@@ -78,15 +91,63 @@ internal class BotNativeWorkspaceTransferJointOwner(
         val done = CompletableFuture<Void>()
     }
 
+    private inner class OpeningStages(val result: CompletionStage<Document>, val done: CompletionStage<Void>)
+
+    /**
+     * Bind the retirement barrier before construction is scheduled. The gate and lifecycle
+     * must already belong to this exact session/document; no product handler is installed.
+     */
+    fun openBoundDocument(view: WebView, gate: BotNativeWorkspaceGate, context: String, generation: Long,
+        lifecycle: BotNativeWorkspaceLifecycleCandidate, ingress: BotNativeWorkspaceIngressCandidate,
+        privateDirectory: File): CompletionStage<Document> {
+        val resource = BoundOpening()
+        if (!session.attachTransferResource(this, gate, view, context, generation, lifecycle, ingress, resource::retire))
+            return failed(IllegalStateException("document unavailable"))
+        try { resource.start(openDocumentTracked(context, privateDirectory, resource.cancelled)) }
+        catch (error: Throwable) { resource.start(OpeningStages(failed(error), failed(error))) }
+        return view(resource.result)
+    }
+
+    private inner class BoundOpening {
+        val cancelled = AtomicBoolean(false)
+        val result = CompletableFuture<Document>()
+        private val setup = CompletableFuture<OpeningStages>()
+        private val cleanupDone = CompletableFuture<Void>()
+        fun start(stages: OpeningStages) {
+            setup.complete(stages)
+            stages.result.whenComplete { document, failure ->
+                if (failure != null) result.completeExceptionally(failure)
+                else if (cancelled.get()) result.completeExceptionally(IllegalStateException("document retired"))
+                else result.complete(document)
+            }
+        }
+        fun retire(): CompletionStage<Void> {
+            if (cancelled.compareAndSet(false, true)) {
+                setup.whenComplete { stages, setupFailure ->
+                    if (setupFailure != null) complete(cleanupDone, setupFailure)
+                    else stages.result.whenComplete { document, _ ->
+                        val cleanupStage = if (document == null) stages.done else document.retire()
+                        cleanupStage.whenComplete { _, error -> complete(cleanupDone, error) }
+                    }
+                }
+            }
+            return view(cleanupDone)
+        }
+    }
+
     /** Prompt admission; directory checks and dispatcher construction occur on an owned worker. */
-    fun openDocument(context: String, privateDirectory: File): CompletionStage<Document> {
-        val reservation = cleanup.reserve() ?: return failed(IllegalStateException("BUSY"))
-        val signalReservation = cleanup.reserve() ?: run { reservation.close(); return failed(IllegalStateException("BUSY")) }
+    fun openDocument(context: String, privateDirectory: File): CompletionStage<Document> =
+        openDocumentTracked(context, privateDirectory, AtomicBoolean(false)).result
+
+    private fun openDocumentTracked(context: String, privateDirectory: File, retired: AtomicBoolean): OpeningStages {
+        fun rejected(reason: String) = OpeningStages(failed(IllegalStateException(reason)), CompletableFuture.completedFuture(null))
+        val reservation = cleanup.reserve() ?: return rejected("BUSY")
+        val signalReservation = cleanup.reserve() ?: run { reservation.close(); return rejected("BUSY") }
         val opening = Opening(context, reservation, FailureSignal(signalReservation))
         synchronized(lock) {
-            if (stopped) { reservation.close(); opening.signal.close(); return failed(IllegalStateException("SESSION_ENDED")) }
+            if (stopped || retired.get()) { reservation.close(); opening.signal.close(); return rejected("SESSION_ENDED") }
             if (context.isBlank() || context in documents || context in openings || documents.size + openings.size >= MAX_DOCUMENTS) {
-                reservation.close(); opening.signal.close(); return failed(IllegalStateException("BUSY"))
+                reservation.close(); opening.signal.close(); return rejected("BUSY")
             }
             openings[context] = opening
         }
@@ -95,7 +156,7 @@ internal class BotNativeWorkspaceTransferJointOwner(
                 var dispatcher: BotNativeWorkspaceTransferDispatcher? = null
                 try {
                     beforeDocumentConstructionForTest()
-                    val mayConstruct = synchronized(lock) { !stopped && openings[context] === opening }
+                    val mayConstruct = synchronized(lock) { !stopped && !retired.get() && openings[context] === opening }
                     if (!mayConstruct) {
                         synchronized(lock) { openings.remove(context, opening) }
                         opening.reservation.close(); opening.signal.close()
@@ -109,10 +170,10 @@ internal class BotNativeWorkspaceTransferJointOwner(
                         },
                         idleTimeoutMsForTest = idleTimeoutMsForTest, retryInExclusiveDirectory = retryInExclusiveDirectory)
                     afterDocumentConstructionForTest()
-                    val document = Document(context, dispatcher, reservation, opening.signal)
+                    val document = Document(context, dispatcher, reservation, opening.signal, retired)
                     opening.signal.document = document
                     val installed = synchronized(lock) {
-                        if (stopped) false else { openings.remove(context, opening); documents[context] = document; true }
+                        if (stopped || retired.get()) false else { openings.remove(context, opening); documents[context] = document; true }
                     }
                     if (installed) {
                         opening.result.complete(document); opening.done.complete(null)
@@ -126,11 +187,11 @@ internal class BotNativeWorkspaceTransferJointOwner(
                     } else closeLateOpening(opening, dispatcher, error)
                 }
             }
-        } catch (error: RejectedExecutionException) {
+        } catch (error: Throwable) {
             synchronized(lock) { openings.remove(context, opening) }
             reservation.close(); opening.signal.close(); opening.result.completeExceptionally(error); opening.done.complete(null)
         }
-        return view(opening.result)
+        return OpeningStages(view(opening.result), view(opening.done))
     }
 
     /** Keep the opening visible to session retirement until the late dispatcher is closed. */
@@ -154,6 +215,7 @@ internal class BotNativeWorkspaceTransferJointOwner(
         internal val dispatcher: BotNativeWorkspaceTransferDispatcher,
         internal val closeReservation: BotNativeWorkspaceCleanupExecutor.Reservation,
         private val failureSignal: FailureSignal,
+        internal val retired: AtomicBoolean,
     ) {
         internal val entries = LinkedHashMap<String, Operation>() // owner lock
         internal val activeHandles = HashSet<String>() // owner lock
@@ -181,7 +243,7 @@ internal class BotNativeWorkspaceTransferJointOwner(
             val call = dispatcher.call(envelope) // validates bounded metadata only; no I/O
             val operation = Operation(this, id, op, handle, call, reservation, onUnauthorizedClaim)
             synchronized(lock) {
-                if (this.stopped || this@BotNativeWorkspaceTransferJointOwner.stopped || dispatcher.hasStagingFailure()) {
+                if (retired.get() || this.stopped || this@BotNativeWorkspaceTransferJointOwner.stopped || dispatcher.hasStagingFailure()) {
                     reservation.close(); return Admission.Rejected("SESSION_ENDED")
                 }
                 if (entries.size >= MAX_REQUESTS || id in entries || (handle != null && handle in activeHandles)) {
@@ -321,7 +383,7 @@ internal class BotNativeWorkspaceTransferJointOwner(
         try {
             beforeWorkerClaimForTest()
             val allowed = synchronized(lock) {
-                if (stopped || operation.document.stopped || operation.cancelled || operation.document.dispatcher.hasStagingFailure()) false
+                if (stopped || operation.document.retired.get() || operation.document.stopped || operation.cancelled || operation.document.dispatcher.hasStagingFailure()) false
                 else { operation.started = true; true }
             }
             if (allowed) {
