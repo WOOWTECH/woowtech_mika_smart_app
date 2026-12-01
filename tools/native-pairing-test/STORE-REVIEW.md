@@ -104,3 +104,12 @@ not printed or written to logs. Test files and subprocess temporary paths use `T
   emulator logs or screenshots. This is not a real-device, power-cut, or downgrade test.
 
 Set the approved `JAVA_HOME` and an owned external-volume `TMPDIR` before running the tools.
+
+`NATIVE_COMPAT_OLD_SOURCE` can select an explicit old store source for the same
+synthetic cross-process fixture. The Play candidate's `app/src/woowtech/.../BotNativeStore.kt`
+at commit `6988f6685be40595a200013d7a03011bf35baaf8` (SHA-256
+`1f35e63b414231049f1c24882c9257ca5ca95a26798cb9e7ba4e41983e208b9e`) passed
+the ordinary old/new/old and full-file phases against this Direct candidate.
+The cipher and Android filesystem are JVM stand-ins; this does not establish
+Play application integration, Android Keystore compatibility, crash durability,
+or safe recovery of conflicting copies.

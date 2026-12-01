@@ -35,8 +35,11 @@ def run(cmd, label, env=None):
 with tempfile.TemporaryDirectory(prefix='native-compat-') as tmp:
     base = Path(tmp)
     old_file = base / 'OldNativeStore.kt'
-    old_file.write_bytes(subprocess.run(['git','show','54284630:app/src/main/java/com/wangzan101/mika/woowbot/BotNativeStore.kt'],
-                                        cwd=root, check=True, stdout=subprocess.PIPE).stdout)
+    if os.environ.get('NATIVE_COMPAT_OLD_SOURCE'):
+        old_file.write_bytes(Path(os.environ['NATIVE_COMPAT_OLD_SOURCE']).read_bytes())
+    else:
+        old_file.write_bytes(subprocess.run(['git','show','54284630:app/src/main/java/com/wangzan101/mika/woowbot/BotNativeStore.kt'],
+                                            cwd=root, check=True, stdout=subprocess.PIPE).stdout)
     new_file = Path(os.environ.get('NATIVE_COMPAT_SOURCE', str(main / 'BotNativeStore.kt')))
     for name, store_source in [('old',old_file),('new',new_file)]:
         target = base / name
