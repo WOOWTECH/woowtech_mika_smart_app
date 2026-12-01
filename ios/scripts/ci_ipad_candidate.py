@@ -24,6 +24,13 @@ def plan():
         'testClassicIIFEWaitsForHelloThenPreserves403WithoutHandle')]
     wk += ['AssistantSkillsTests/BotNativePairingStoreTests/testConfirmedExchangeVerifiesAndPersistsEncryptedWorkspace']
     wk += ['AssistantBrowserIntegrationTests/ChatStreamingAppTests/testModelFailuresUsePlayWording']
+    wk += [f'AssistantModelsTests/ResponsesModelClientTests/{method}' for method in (
+        'testMissingMIMEStreamsChunkedEventsAndMetersUsage',
+        'testMissingMIMERejectsNonStreamAndMalformedBodies',
+        'testMissingMIMEBoundsOpeningBeforeParsingAnyReply',
+        'testMissingMIMEStillRequiresTerminalEvent',
+        'testExplicitUnsupportedMIMEDoesNotSniffEvenValidEvents',
+        'testMissingMIMEDoesNotOverrideHTTPFailure')]
     ui = [f'WoowAssistantUITests/BotNativePairingUITests/{method}' for method in (
         'testManualConfirmationCancelDoesNotAddService',
         'testSyntheticCancelThenConfirmPersistsAfterRelaunch',
@@ -41,6 +48,7 @@ def plan():
             'scope_notes': ['WK uses synthetic native profile and HTTP fixtures.',
                             'Native pairing/chat UI uses synthetic HTTP; transcript UI uses a separate model fixture.',
                             'Known ChatGPT capability errors are tested with synthetic responses, not the owner account.',
+                            'Missing-MIME Responses compatibility runs on iPad Simulator with synthetic URLProtocol bodies.',
                             'No physical device, live HA, signing, product profile or release acceptance.',
                             'Legacy custom-scheme module-loader failures remain outside the classic slice.']}
 

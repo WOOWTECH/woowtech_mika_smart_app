@@ -165,14 +165,32 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
             }
             let parser: ResponsesEventParser
             switch http.mimeType?.lowercased() {
-            case "text/event-stream":
+            case "text/event-stream", nil:
                 parser = try await withTaskCancellationHandler {
                     var parser = ResponsesEventParser(kind: route?.kind)
+                    // Some successful Responses streams have no Foundation MIME type.
+                    // Recognize a bounded SSE opening before passing any bytes to the
+                    // normal parser; explicit unsupported MIME types still fail below.
+                    var prefix: [UInt8] = []
+                    var recognized = http.mimeType != nil
                     for try await byte in bytes {
                         try Task.checkCancellation()
+                        if !recognized {
+                            guard prefix.count < 1024 else { throw HTTPChatModelError.invalidResponse }
+                            prefix.append(byte)
+                            guard try Self.hasEventStreamPrefix(prefix) else { continue }
+                            recognized = true
+                            // Replay the opening exactly once, including BOM/blank lines.
+                            for buffered in prefix {
+                                if let delta = try parser.append(buffered) { try sink.add(delta) }
+                            }
+                            prefix.removeAll()
+                            continue
+                        }
                         if let delta = try parser.append(byte) { try sink.add(delta) }
                         if parser.ended { break }
                     }
+                    guard recognized else { throw HTTPChatModelError.invalidResponse }
                     if !parser.ended { try parser.endOfStream() }
                     return parser
                 } onCancel: {
@@ -210,6 +228,26 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
             return outcome.usage
         }
         throw route.map { ModelAccountError.unauthorized($0.kind) as Error } ?? HTTPChatModelError.httpStatus(401)
+    }
+
+    /// Only used when MIME is absent. A recognizable opening is not acceptance:
+    /// UTF-8, event JSON, response limits and a terminal event are still required.
+    private static func hasEventStreamPrefix(_ bytes: [UInt8]) throws -> Bool {
+        var opening = bytes[...]
+        let bom: [UInt8] = [0xef, 0xbb, 0xbf]
+        if opening.first == bom[0] {
+            if opening.count < bom.count {
+                guard bom.starts(with: opening) else { throw HTTPChatModelError.invalidResponse }
+                return false
+            }
+            guard opening.starts(with: bom) else { throw HTTPChatModelError.invalidResponse }
+            opening = opening.dropFirst(bom.count)
+        }
+        opening = opening.drop(while: { $0 == 10 || $0 == 13 })
+        let fields = [Array("data:".utf8), Array("event:".utf8), [UInt8(58)]]
+        if fields.contains(where: { opening.starts(with: $0) }) { return true }
+        guard fields.contains(where: { $0.starts(with: opening) }) else { throw HTTPChatModelError.invalidResponse }
+        return false
     }
 
     private func bounded<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {

@@ -6,7 +6,7 @@ import Foundation
 final class AccountProtocolFixture: URLProtocol {
     struct Reply: Sendable {
         var status: Int
-        var mime: String = "application/json"
+        var mime: String? = "application/json"
         var chunks: [Data]
 
         static func json(_ status: Int, _ body: String) -> Reply { Reply(status: status, chunks: [Data(body.utf8)]) }
@@ -95,7 +95,7 @@ final class AccountProtocolFixture: URLProtocol {
                         body: Self.body(of: request))
         let reply = server.answer(seen)
         guard let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: "HTTP/1.1",
-                                             headerFields: ["Content-Type": reply.mime]) else {
+                                             headerFields: reply.mime.map { ["Content-Type": $0] } ?? [:]) else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
             return
         }

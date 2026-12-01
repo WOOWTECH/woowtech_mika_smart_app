@@ -706,7 +706,7 @@ jobs:
   unsigned-device-for-local-signing:
     # A PR build contains no signing credentials. The resulting App is not
     # installable until the device owner signs it with a compatible profile.
-    if: github.event_name == 'pull_request'
+    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.test_scope == 'ipad-candidate') }}
     runs-on: macos-15-intel
     # Cold package resolution has a separate 20-minute bound before the
     # existing 40-minute build bound; leave room for settings and artifacts.
@@ -722,7 +722,13 @@ jobs:
       - name: Build and verify unsigned iPhoneOS App
         env:
           BUILD_NUMBER: ${{ github.run_number }}
-        run: python3 scripts/release_ios.py build --build-number "$BUILD_NUMBER" --output build/unsigned-device
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            # The manual iPad candidate keeps the exact version from project.yml.
+            python3 scripts/release_ios.py build --output build/unsigned-device
+          else
+            python3 scripts/release_ios.py build --build-number "$BUILD_NUMBER" --output build/unsigned-device
+          fi
       - name: Preserve unsigned build diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

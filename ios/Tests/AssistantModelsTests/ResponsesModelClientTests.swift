@@ -219,6 +219,85 @@ final class ResponsesModelClientTests: XCTestCase {
 
     // MARK: The client over a fake server
 
+    func testMissingMIMEStreamsChunkedEventsAndMetersUsage() async throws {
+        for opening in ["", "\u{FEFF}\r\n\n", ": keep-alive\r\n\r\n", "event: response.created\n"] {
+            let payload = Data((opening + Self.hello.joined()).utf8)
+            let server = AccountProtocolFixture.register([
+                .init(status: 200, mime: nil, chunks: payload.map { Data([$0]) })])
+            let client = ResponsesModelClient(session: AccountProtocolFixture.session(), accounts: FakeAccountTokens())
+            let tally = ModelUsageTally()
+            let result = await ModelUsageScope.$tally.withValue(tally) {
+                await collect(client.stream(messages: [ModelMessage(role: "user", content: "Hi")],
+                                            configuration: configuration(server.base), apiKey: ""))
+            }
+            XCTAssertNil(result.error)
+            XCTAssertEqual(result.text, "Hello 🏡", "prefix bytes must not drop or duplicate deltas")
+            XCTAssertEqual(tally.seal(), ModelUsageTally.Snapshot(replies: 1, unreported: 0, input: 10, output: 5, cached: 2))
+            XCTAssertEqual(server.requests.count, 1)
+        }
+    }
+
+    func testMissingMIMERejectsNonStreamAndMalformedBodies() async throws {
+        let malformed: [Data] = [Data(), Data("\n\r\n".utf8), Data("<html>OK</html>".utf8),
+            Data("OK".utf8), Data(#"{"status":"completed","output":[]}"#.utf8),
+            Data("data: {not json}\n\n".utf8), Data([0xef, 0xbb, 0x00]),
+            Data("data: ".utf8) + Data([0xff, 10, 10])]
+        for body in malformed {
+            let server = AccountProtocolFixture.register([.init(status: 200, mime: nil, chunks: [body])])
+            let client = ResponsesModelClient(session: AccountProtocolFixture.session(), accounts: FakeAccountTokens())
+            let result = await collect(client.stream(messages: [ModelMessage(role: "user", content: "Hi")],
+                                                    configuration: configuration(server.base), apiKey: ""))
+            XCTAssertEqual(result.error as? HTTPChatModelError, .invalidResponse)
+            XCTAssertEqual(result.text, "")
+        }
+    }
+
+    func testMissingMIMEBoundsOpeningBeforeParsingAnyReply() async throws {
+        let server = AccountProtocolFixture.register([.init(status: 200, mime: nil,
+            chunks: [Data((String(repeating: "\n", count: 1024) + Self.hello.joined()).utf8)])])
+        let client = ResponsesModelClient(session: AccountProtocolFixture.session(), accounts: FakeAccountTokens())
+        let result = await collect(client.stream(messages: [ModelMessage(role: "user", content: "Hi")],
+                                                configuration: configuration(server.base), apiKey: ""))
+        XCTAssertEqual(result.error as? HTTPChatModelError, .invalidResponse)
+        XCTAssertEqual(result.text, "")
+    }
+
+    func testMissingMIMEStillRequiresTerminalEvent() async throws {
+        let body = Self.event(#"{"type":"response.output_text.delta","delta":"Partial"}"#)
+        let server = AccountProtocolFixture.register([.init(status: 200, mime: nil, chunks: [Data(body.utf8)])])
+        let client = ResponsesModelClient(session: AccountProtocolFixture.session(), accounts: FakeAccountTokens())
+        do {
+            _ = try await client.complete(messages: [ModelMessage(role: "user", content: "Hi")],
+                                          configuration: configuration(server.base), apiKey: "")
+            XCTFail("a missing MIME type does not turn a cut stream into a complete reply")
+        } catch {
+            XCTAssertEqual(error as? HTTPChatModelError, .incompleteResponse)
+        }
+    }
+
+    func testExplicitUnsupportedMIMEDoesNotSniffEvenValidEvents() async throws {
+        for mime in ["text/html", "text/plain", "application/octet-stream"] {
+            let server = AccountProtocolFixture.register([
+                .init(status: 200, mime: mime, chunks: [Data(Self.hello.joined().utf8)])])
+            let client = ResponsesModelClient(session: AccountProtocolFixture.session(), accounts: FakeAccountTokens())
+            let result = await collect(client.stream(messages: [ModelMessage(role: "user", content: "Hi")],
+                                                    configuration: configuration(server.base), apiKey: ""))
+            XCTAssertEqual(result.error as? HTTPChatModelError, .invalidResponse)
+            XCTAssertEqual(result.text, "")
+        }
+    }
+
+    func testMissingMIMEDoesNotOverrideHTTPFailure() async throws {
+        let server = AccountProtocolFixture.register([
+            .init(status: 403, mime: nil, chunks: [Data(Self.hello.joined().utf8)])])
+        let client = ResponsesModelClient(session: AccountProtocolFixture.session(), accounts: FakeAccountTokens())
+        let result = await collect(client.stream(messages: [ModelMessage(role: "user", content: "Hi")],
+                                                configuration: configuration(server.base), apiKey: ""))
+        XCTAssertEqual(result.error as? ModelAccountError, .planNotEligible)
+        XCTAssertEqual(result.text, "")
+        XCTAssertEqual(server.requests.count, 1)
+    }
+
     func testStreamsDeltasAndMetersTheUsage() async throws {
         let server = AccountProtocolFixture.register([.events(Self.hello)])
         let tokens = FakeAccountTokens()
