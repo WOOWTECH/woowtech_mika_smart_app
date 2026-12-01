@@ -203,6 +203,54 @@ final class NativeWorkspaceSignedProfileTests: XCTestCase {
         try runVectors(root, raw: true)
     }
 
+    func testOwnedSnapshotDetachesExternalStorageAndBoundsActualCount() throws {
+        let count = 65_536
+        let allocation = UnsafeMutableRawPointer.allocate(byteCount: count + 1, alignment: 1)
+        allocation.initializeMemory(as: UInt8.self, repeating: 0x61, count: count + 1)
+        defer { allocation.deallocate() }
+        let external = Data(bytesNoCopy: allocation, count: count, deallocator: .none)
+        let owned = try Verifier.ownedBytes(external, maximumBytes: count)
+        allocation.storeBytes(of: UInt8(0x62), as: UInt8.self)
+        XCTAssertEqual(owned.first, 0x61)
+        XCTAssertEqual(owned.count, count)
+        let oversized = Data(bytesNoCopy: allocation, count: count + 1, deallocator: .none)
+        XCTAssertThrowsError(try Verifier.ownedBytes(oversized, maximumBytes: count))
+    }
+
+    func testClassicProofRetainsSnapshotAfterExternalBootstrapMutation() throws {
+        let root = try load("profile-wire-v3-vectors.json", revision: "20261201-signed-profile-wire-v3-vectors-1", count: 76)
+        let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
+        let native = try input(root, XCTUnwrap(cases.first), raw: true)
+        let bytes = try XCTUnwrap(native.bootstrapBytes)
+        let allocation = UnsafeMutableRawPointer.allocate(byteCount: bytes.count, alignment: 1)
+        defer { allocation.deallocate() }
+        bytes.withUnsafeBytes { raw in allocation.copyMemory(from: raw.baseAddress!, byteCount: raw.count) }
+        let external = Data(bytesNoCopy: allocation, count: bytes.count, deallocator: .none)
+        let aliased = Verifier.Inputs(documentBytes: native.documentBytes, pinnedKeys: native.pinnedKeys,
+            session: native.session, origin: native.origin, minimumReleaseCounter: native.minimumReleaseCounter,
+            nowMilliseconds: native.nowMilliseconds, mode: native.mode, assets: native.assets, bootstrapBytes: external)
+        let proof = try Verifier.verify(aliased)
+        let snapshot = try XCTUnwrap(proof.bootstrap)
+        allocation.storeBytes(of: allocation.load(as: UInt8.self) ^ 1, as: UInt8.self)
+        XCTAssertEqual(Data(snapshot.source.utf8), bytes)
+        XCTAssertEqual(snapshot.sha256, SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
+        XCTAssertThrowsError(try Verifier.verify(aliased), "A new verification must reject the changed execution bytes")
+    }
+
+    func testNativeSessionMatchRechecksExpiryAndUnsignedSessionFacts() throws {
+        let root = try load("profile-wire-v3-vectors.json", revision: "20261201-signed-profile-wire-v3-vectors-1", count: 76)
+        let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
+        let native = try input(root, XCTUnwrap(cases.first), raw: true)
+        let proof = try Verifier.verify(native)
+        XCTAssertTrue(proof.matchesNativeSession(native.session, origin: native.origin, nowMilliseconds: native.nowMilliseconds))
+        XCTAssertFalse(proof.matchesNativeSession(native.session, origin: native.origin, nowMilliseconds: proof.expiresAtMs))
+        let other = Verifier.Session(kind: "session", via: "bearer", scopes: ["client"],
+                                     environmentID: "other", origin: native.origin)
+        XCTAssertFalse(proof.matchesNativeSession(other, origin: native.origin, nowMilliseconds: native.nowMilliseconds))
+        // This helper has no connection/session UUID, generation or document
+        // identity. It is intentionally NOT a proof-use admission API.
+    }
+
     func testFixtureSPKIRequiresExactEd25519DER() throws {
         let root = try load("profile-wire-v3-vectors.json", revision: "20261201-signed-profile-wire-v3-vectors-1", count: 76)
         let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])

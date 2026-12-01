@@ -22,6 +22,9 @@ enum NativeWorkspaceSignedProfile {
     }
 
     struct Inputs {
+        // Data may wrap caller-owned memory. The native owner must exclude
+        // mutation while verify snapshots it; a Swift value alone is not proof
+        // that external storage is immutable. Never use the input again to inject.
         let documentBytes: Data
         /// Native-approved immutable keyId -> Ed25519 SubjectPublicKeyInfo DER.
         let pinnedKeys: [String: Data]
@@ -121,8 +124,9 @@ enum NativeWorkspaceSignedProfile {
         let assets = try object(required(manifest, "assets"), keys: sourceNames)
         for name in sourceNames {
             let hash = try string(assets, name)
-            guard validHash(hash), let bytes = input.assets[name], bytes.count <= 2_097_152,
-                  exact(digest(bytes), hash) else { throw Failure.unverified }
+            guard validHash(hash), let supplied = input.assets[name] else { throw Failure.unverified }
+            let bytes = try ownedBytes(supplied, maximumBytes: 2_097_152)
+            guard exact(digest(bytes), hash) else { throw Failure.unverified }
         }
         var snapshot: BootstrapSnapshot?
         if classic {
@@ -133,9 +137,12 @@ enum NativeWorkspaceSignedProfile {
                   exact(try string(entry, "globalName"), "WorkspaceBootstrapCandidate"),
                   (1...65_536).contains(count), validHash(hash),
                   case .array(let names) = try required(entry, "sourceAssets"), names.count == sourceNames.count,
-                  let bytes = input.bootstrapBytes, bytes.count == Int(count), exact(digest(bytes), hash),
-                  String(decoding: bytes, as: UTF8.self).utf8.elementsEqual(bytes) else { throw Failure.unverified }
-            let source = String(decoding: bytes, as: UTF8.self)
+                  let supplied = input.bootstrapBytes, supplied.count == Int(count) else { throw Failure.unverified }
+            // Bound ACTUAL length before copying, then hash and decode the very
+            // same owned bytes. Do not hash caller storage and later reread it.
+            let bytes = try ownedBytes(supplied, maximumBytes: 65_536)
+            guard exact(digest(bytes), hash), let source = String(data: bytes, encoding: .utf8),
+                  source.utf8.elementsEqual(bytes) else { throw Failure.unverified }
             for (actual, expected) in zip(names, sourceNames) {
                 guard case .string(let name) = actual, exact(name, expected) else { throw Failure.unverified }
             }
@@ -147,6 +154,17 @@ enum NativeWorkspaceSignedProfile {
     }
 
     private static func exact(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
+
+    /// Internal bounded-copy seam also tested with Data(bytesNoCopy:). The
+    /// caller must synchronize access through this copy; concurrent mutation
+    /// of external memory is unsupported, including during withUnsafeBytes.
+    static func ownedBytes(_ supplied: Data, maximumBytes: Int) throws -> Data {
+        guard maximumBytes >= 0, supplied.count <= maximumBytes else { throw Failure.unverified }
+        return supplied.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress, !raw.isEmpty else { return Data() }
+            return Data(bytes: base, count: raw.count)
+        }
+    }
 
     static func canonicalHTTPSOrigin(_ origin: String) -> Bool {
         // Local native bound; HA profile v3 does not specify an origin byte limit.

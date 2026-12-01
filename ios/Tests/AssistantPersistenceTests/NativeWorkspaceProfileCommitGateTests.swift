@@ -68,7 +68,7 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
     }
     func testRealSignaturePersistsCounterAndTimeAcrossProviderRecreation() throws {
         let b = try binding(); let owner = TestProfileBindingOwner(b); let first = TestProfileFileStore(root: root)
-        let receipt = try gate(first, owner, TestProfileClock([100, 101])).verifyAndCommit(input: input(b, counter: 7))
+        let receipt = try gate(first, owner, TestProfileClock([100, 101, 101])).verifyAndCommit(input: input(b, counter: 7))
         XCTAssertEqual(receipt.releaseCounter, 7); XCTAssertEqual(receipt.operations, [])
         XCTAssertFalse(receipt.fullWorkspace); XCTAssertFalse(receipt.runtimeAttestation)
         XCTAssertTrue(FileManager.default.fileExists(atPath: first.stateURL.path))
@@ -80,8 +80,8 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
     }
     func testEqualCounterAcceptedAndAppMinimumEnforced() throws {
         let b = try binding(); let owner = TestProfileBindingOwner(b); let store = TestProfileFileStore(root: root)
-        _ = try gate(store, owner, TestProfileClock([10, 11]), minimum: 5).verifyAndCommit(input: input(b, counter: 5))
-        _ = try gate(store, owner, TestProfileClock([12, 13]), minimum: 5).verifyAndCommit(input: input(b, counter: 5))
+        _ = try gate(store, owner, TestProfileClock([10, 11, 11]), minimum: 5).verifyAndCommit(input: input(b, counter: 5))
+        _ = try gate(store, owner, TestProfileClock([12, 13, 13]), minimum: 5).verifyAndCommit(input: input(b, counter: 5))
         assertFailure(.unverified) { _ = try gate(store, owner, TestProfileClock([14, 15]), minimum: 8).verifyAndCommit(input: input(b, counter: 7)) }
         XCTAssertEqual(try store.readState().floors[b.scopeKey], 5)
     }
@@ -90,18 +90,18 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
         let other = try binding(environment: "\u{00e9}", connectionID: UUID())
         XCTAssertNotEqual(composed.scopeKey, decomposed.scopeKey); XCTAssertNotEqual(composed.scopeKey, other.scopeKey)
         let owner = TestProfileBindingOwner(composed); let store = TestProfileFileStore(root: root)
-        _ = try gate(store, owner, TestProfileClock([10, 10])).verifyAndCommit(input: input(composed, counter: 9))
+        _ = try gate(store, owner, TestProfileClock([10, 10, 10])).verifyAndCommit(input: input(composed, counter: 9))
         owner.set(decomposed)
-        _ = try gate(store, owner, TestProfileClock([11, 11])).verifyAndCommit(input: input(decomposed, counter: 2))
+        _ = try gate(store, owner, TestProfileClock([11, 11, 11])).verifyAndCommit(input: input(decomposed, counter: 2))
         owner.set(other)
-        _ = try gate(store, owner, TestProfileClock([12, 12])).verifyAndCommit(input: input(other, counter: 3))
+        _ = try gate(store, owner, TestProfileClock([12, 12, 12])).verifyAndCommit(input: input(other, counter: 3))
         let saved = try store.readState()
         XCTAssertEqual(saved.floors[composed.scopeKey], 9); XCTAssertEqual(saved.floors[decomposed.scopeKey], 2)
         XCTAssertEqual(saved.floors[other.scopeKey], 3)
     }
     func testRollbackAfterProviderRecreationRejectedWithoutChangingBytes() throws {
         let b = try binding(); let owner = TestProfileBindingOwner(b); let store = TestProfileFileStore(root: root)
-        _ = try gate(store, owner, TestProfileClock([500, 501])).verifyAndCommit(input: input(b))
+        _ = try gate(store, owner, TestProfileClock([500, 501, 501])).verifyAndCommit(input: input(b))
         let before = try Data(contentsOf: store.stateURL)
         assertFailure(.clockRollback) { _ = try gate(TestProfileFileStore(root: root), owner, TestProfileClock([500])).verifyAndCommit(input: input(b)) }
         XCTAssertEqual(try Data(contentsOf: store.stateURL), before)
@@ -144,6 +144,85 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
         assertFailure(.expired) { _ = try gate(store, owner, TestProfileClock([100, 105])).verifyAndCommit(input: input(b, expires: 105)) }
         let saved = try store.readState(); XCTAssertEqual(saved.clockHighWater, 105); XCTAssertNil(saved.floors[b.scopeKey])
     }
+    func testExpiryDuringPersistenceRejectsReceiptWithoutUndoingFloor() throws {
+        let b = try binding(); let owner = TestProfileBindingOwner(b)
+        let store = TestProfileTypedStore(state: NativeWorkspaceProfileCommitState())
+        let clock = TestProfileClock([100, 101, 105])
+        clock.onRead = { if $0 == 3 { XCTAssertEqual(store.commits, 1) } }
+        var receipt: NativeWorkspaceProfileCommittedReceipt?
+        assertFailure(.expired) {
+            receipt = try gate(store, owner, clock).verifyAndCommit(input: input(b, expires: 105))
+        }
+        XCTAssertNil(receipt); XCTAssertEqual(clock.readCount, 3)
+        XCTAssertEqual(store.state.floors[b.scopeKey], 5)
+        XCTAssertEqual(store.commits, 2)
+        XCTAssertEqual(store.state.clockHighWater, 105)
+        assertFailure(.clockRollback) {
+            _ = try gate(store, owner, TestProfileClock([102, 103, 103])).verifyAndCommit(input: input(b, expires: 105))
+        }
+        XCTAssertEqual(store.state.clockHighWater, 105)
+        XCTAssertEqual(store.commits, 2, "An expired profile must not revive on an older clock")
+    }
+    func testPostPersistenceUnavailableOrRolledBackClockCannotReturnReceipt() throws {
+        let b = try binding(); let owner = TestProfileBindingOwner(b)
+        for (values, failure) in [([Int64(100), 101], NativeWorkspaceProfileCommitError.clockUnavailable),
+                                  ([100, 101, 99], .clockRollback)] {
+            let store = TestProfileTypedStore(state: NativeWorkspaceProfileCommitState())
+            var receipt: NativeWorkspaceProfileCommittedReceipt?
+            assertFailure(failure) {
+                receipt = try gate(store, owner, TestProfileClock(values)).verifyAndCommit(input: input(b))
+            }
+            XCTAssertNil(receipt); XCTAssertEqual(store.commits, 1)
+            XCTAssertEqual(store.state.floors[b.scopeKey], 5)
+        }
+    }
+    func testConnectionSessionGenerationAndLogoutDuringPersistenceRejectReceipt() throws {
+        let b = try binding()
+        let sessionChanged = try NativeWorkspaceProfileBinding(connectionID: b.connectionID,
+            environmentUTF8: b.environmentUTF8, origin: b.origin, sessionBinding: UUID(), generation: b.generation)
+        let replacements: [NativeWorkspaceProfileBinding?] = [try binding(connectionID: UUID()),
+            sessionChanged, try binding(generation: 1), nil]
+        for replacement in replacements {
+            let owner = TestProfileBindingOwner(b)
+            let store = TestProfileTypedStore(state: NativeWorkspaceProfileCommitState())
+            store.onCommit = { owner.set(replacement) }
+            var receipt: NativeWorkspaceProfileCommittedReceipt?
+            assertFailure(.bindingChanged) {
+                receipt = try gate(store, owner, TestProfileClock([100, 101])).verifyAndCommit(input: input(b))
+            }
+            XCTAssertNil(receipt); XCTAssertEqual(store.commits, 1)
+            XCTAssertEqual(store.state.floors[b.scopeKey], 5)
+        }
+    }
+    func testInvalidationDuringPostPersistenceClockReadRejectsReceipt() throws {
+        let b = try binding(); let owner = TestProfileBindingOwner(b)
+        let store = TestProfileTypedStore(state: NativeWorkspaceProfileCommitState())
+        let clock = TestProfileClock([100, 101, 102])
+        clock.onRead = { if $0 == 3 { owner.set(nil) } }
+        assertFailure(.bindingChanged) { _ = try gate(store, owner, clock).verifyAndCommit(input: input(b)) }
+        XCTAssertEqual(store.commits, 1)
+    }
+    func testPostPersistenceClockObservationWriteFailureCannotReturnReceipt() throws {
+        let b = try binding(); let owner = TestProfileBindingOwner(b); let store = TestProfileFileStore(root: root)
+        let clock = TestProfileClock([100, 101, 102])
+        clock.onRead = { if $0 == 3 { store.failWrites = true } }
+        assertFailure(.storageUnavailable) { _ = try gate(store, owner, clock).verifyAndCommit(input: input(b)) }
+        XCTAssertEqual(try store.readState().floors[b.scopeKey], 5)
+        XCTAssertEqual(try store.readState().clockHighWater, 101)
+    }
+    func testNewerFloorBetweenPersistenceAndTimeCheckpointRefusesOlderReceipt() throws {
+        let b = try binding(); let owner = TestProfileBindingOwner(b); let store = TestProfileFileStore(root: root)
+        let concurrent = TestProfileFileStore(root: root)
+        let clock = TestProfileClock([100, 101, 103])
+        clock.onRead = { if $0 == 3 {
+            XCTAssertNoThrow(try concurrent.transaction { state in
+                state.floors[b.scopeKey] = 6; state.clockHighWater = 102
+            })
+        } }
+        assertFailure(.counterRollback) { _ = try gate(store, owner, clock).verifyAndCommit(input: input(b, counter: 5)) }
+        XCTAssertEqual(try store.readState().floors[b.scopeKey], 6)
+        XCTAssertEqual(try store.readState().clockHighWater, 103)
+    }
     func testClockFallsDuringVerificationPersistsFirstObservationOnly() throws {
         let b = try binding(); let owner = TestProfileBindingOwner(b); let store = TestProfileFileStore(root: root)
         assertFailure(.clockRollback) { _ = try gate(store, owner, TestProfileClock([100, 99])).verifyAndCommit(input: input(b)) }
@@ -162,7 +241,7 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
     }
     func testLogoutAndNewSessionPreserveOriginalConnectionFloor() throws {
         let b = try binding(); let owner = TestProfileBindingOwner(b); let store = TestProfileFileStore(root: root)
-        _ = try gate(store, owner, TestProfileClock([10, 11])).verifyAndCommit(input: input(b, counter: 9))
+        _ = try gate(store, owner, TestProfileClock([10, 11, 11])).verifyAndCommit(input: input(b, counter: 9))
         owner.set(nil)
         assertFailure(.bindingChanged) { _ = try gate(store, owner, TestProfileClock([12, 13])).verifyAndCommit(input: input(b)) }
         let freshSession = try NativeWorkspaceProfileBinding(connectionID: b.connectionID, environmentUTF8: b.environmentUTF8,
@@ -194,7 +273,7 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
         assertFailure(.storageUnavailable) { _ = try gate(store, owner, TestProfileClock([100, 101])).verifyAndCommit(input: input(b)) }
         XCTAssertEqual(try Data(contentsOf: store.stateURL), invalid)
     }
-    func testClassicRealSignatureReturnsOnlyVerifiedSourceSnapshot() throws {
+    func testClassicRealSignatureReceiptExposesOnlyArtifactDigest() throws {
         let b = try binding(); let owner = TestProfileBindingOwner(b); let store = TestProfileFileStore(root: root)
         let assets = ["bootstrap.mjs": Data("source bootstrap".utf8), "file-fetch.mjs": Data("source file".utf8),
                       "renderer-client.mjs": Data("source renderer".utf8)]
@@ -216,11 +295,11 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
         let input = NativeWorkspaceProfileCommitInput(binding: b, session: session,
             documentBytes: try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys]),
             assets: assets, bootstrapBytes: bytes)
-        let classic = NativeWorkspaceProfileCommitGate(store: store, authority: owner, clock: TestProfileClock([100, 101]),
+        let classic = NativeWorkspaceProfileCommitGate(store: store, authority: owner, clock: TestProfileClock([100, 101, 101]),
             pinnedKeys: pinned, mode: .classicIIFE, appMinimum: 1)
         let receipt = try classic.verifyAndCommit(input: input)
         bytes[0] ^= 1
-        XCTAssertEqual(receipt.bootstrapSource, source)
+        XCTAssertEqual(receipt.bootstrapSHA256, digest(Data(source.utf8)))
         XCTAssertEqual(receipt.operations, []); XCTAssertFalse(receipt.fullWorkspace); XCTAssertFalse(receipt.runtimeAttestation)
     }
     func testTypedStateWithFloorButNoClockFailsWithoutCommit() throws {
@@ -251,7 +330,7 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
         let entered = DispatchSemaphore(value: 0), contended = DispatchSemaphore(value: 0)
         let group = DispatchGroup(), results = TestProfileConcurrentResults()
         second.onContended = { contended.signal() }
-        let clock = TestProfileClock([100, 100]); clock.onRead = { n in
+        let clock = TestProfileClock([100, 100, 100]); clock.onRead = { n in
             if n == 1 {
                 entered.signal()
                 results.setContended(contended.wait(timeout: .now() + 5) == .success)
@@ -265,7 +344,7 @@ final class NativeWorkspaceProfileCommitGateTests: XCTestCase {
         XCTAssertEqual(entered.wait(timeout: .now() + 5), .success)
         group.enter(); DispatchQueue.global().async {
             defer { group.leave() }
-            do { _ = try self.gate(second, olderOwner, TestProfileClock([101, 101])).verifyAndCommit(input: older); results.setOldSuccess() }
+            do { _ = try self.gate(second, olderOwner, TestProfileClock([100, 100, 100])).verifyAndCommit(input: older); results.setOldSuccess() }
             catch { results.setOldError(error as? NativeWorkspaceProfileCommitError) }
         }
         XCTAssertEqual(group.wait(timeout: .now() + 10), .success)
@@ -315,11 +394,13 @@ private final class TestProfileConcurrentResults {
 private final class TestProfileTypedStore: NativeWorkspaceProfileTransactionalStore {
     private(set) var state: NativeWorkspaceProfileCommitState
     private(set) var commits = 0
+    var onCommit: (() -> Void)?
     init(state: NativeWorkspaceProfileCommitState) { self.state = state }
     func transaction<T>(_ operation: (inout NativeWorkspaceProfileCommitState) throws -> T) throws -> T {
         var candidate = state
         let result = try operation(&candidate)
         state = candidate; commits += 1
+        onCommit?()
         return result
     }
 }

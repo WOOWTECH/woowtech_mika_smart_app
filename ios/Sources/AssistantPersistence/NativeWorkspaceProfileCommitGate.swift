@@ -93,14 +93,14 @@ struct NativeWorkspaceProfileCommitInput {
 }
 
 /// Internal transaction result only. It deliberately omits the native binding,
-/// generation and expiry; it must never authorize document-start execution,
-/// handler registration, or later use of bootstrapSource. It is not a profile,
-/// a server runtime attestation, or a capability.
+/// generation and expiry, and exposes no executable source. It must never
+/// authorize document-start execution or handler registration. It is not a
+/// profile, a server runtime attestation, or a capability.
 struct NativeWorkspaceProfileCommittedReceipt {
     let releaseCounter: Int64
-    let bootstrapSource: String?
-    fileprivate init(releaseCounter: Int64, bootstrapSource: String?) {
-        self.releaseCounter = releaseCounter; self.bootstrapSource = bootstrapSource
+    let bootstrapSHA256: String?
+    fileprivate init(releaseCounter: Int64, bootstrapSHA256: String?) {
+        self.releaseCounter = releaseCounter; self.bootstrapSHA256 = bootstrapSHA256
     }
     var operations: [String] { [] }
     var fullWorkspace: Bool { false }
@@ -139,9 +139,9 @@ struct NativeWorkspaceProfileCommitGate {
             throw NativeWorkspaceProfileCommitError.bindingChanged
         }
         do {
-            let outcome: Result<NativeWorkspaceProfileCommittedReceipt, NativeWorkspaceProfileCommitError> = try authority.withLockedBinding { current in
+            return try authority.withLockedBinding { current in
                 guard current() == binding else { throw NativeWorkspaceProfileCommitError.bindingChanged }
-                return try store.transaction { state in
+                let outcome: Result<(proof: NativeWorkspaceSignedProfile.Proof, verifiedAt: Int64), NativeWorkspaceProfileCommitError> = try store.transaction { state in
                     guard state.isValid() else { throw NativeWorkspaceProfileCommitError.storageUnavailable }
                     guard current() == binding else { throw NativeWorkspaceProfileCommitError.bindingChanged }
                     let start: Int64
@@ -186,11 +186,43 @@ struct NativeWorkspaceProfileCommitGate {
                         return .failure(.storageUnavailable)
                     }
                     state.floors[binding.scopeKey] = Int64(proof.releaseCounter)
-                    return .success(NativeWorkspaceProfileCommittedReceipt(releaseCounter: Int64(proof.releaseCounter),
-                                                                            bootstrapSource: proof.bootstrap?.source))
+                    return .success((proof: proof, verifiedAt: finalTime))
                 }
+                let committed = try outcome.get()
+                // Storage may block after its callback. Keep the binding lock
+                // until persistence returns and reject a stale/expired result.
+                // A refusal here leaves the already-persisted floor intact; it
+                // does not roll back the transaction or authorize later use.
+                guard current() == binding else { throw NativeWorkspaceProfileCommitError.bindingChanged }
+                let returnedAt: Int64
+                do { returnedAt = try clock.nowMilliseconds() }
+                catch { throw NativeWorkspaceProfileCommitError.clockUnavailable }
+                guard current() == binding else { throw NativeWorkspaceProfileCommitError.bindingChanged }
+                guard (0...Self.maximumInteger).contains(returnedAt) else { throw NativeWorkspaceProfileCommitError.clockUnavailable }
+                guard returnedAt >= committed.verifiedAt else { throw NativeWorkspaceProfileCommitError.clockRollback }
+                // Persist this observation even when it discovers expiry, so a
+                // later retry cannot resurrect the profile with an older clock.
+                // Reopen a serializable transaction: other gates may meanwhile
+                // have advanced either time or this connection's release floor.
+                let final: Result<NativeWorkspaceProfileCommittedReceipt, NativeWorkspaceProfileCommitError> = try store.transaction { state in
+                    guard state.isValid() else { throw NativeWorkspaceProfileCommitError.storageUnavailable }
+                    guard current() == binding else { throw NativeWorkspaceProfileCommitError.bindingChanged }
+                    guard returnedAt >= (state.clockHighWater ?? 0) else { return .failure(.clockRollback) }
+                    state.clockHighWater = returnedAt
+                    guard let savedFloor = state.floors[binding.scopeKey],
+                          savedFloor >= Int64(committed.proof.releaseCounter) else { return .failure(.storageUnavailable) }
+                    guard savedFloor == Int64(committed.proof.releaseCounter) else { return .failure(.counterRollback) }
+                    guard committed.proof.matchesNativeSession(input.session, origin: binding.origin,
+                                                               nowMilliseconds: UInt64(returnedAt)) else { return .failure(.expired) }
+                    return .success(NativeWorkspaceProfileCommittedReceipt(releaseCounter: Int64(committed.proof.releaseCounter),
+                                                                           bootstrapSHA256: committed.proof.bootstrap?.sha256))
+                }
+                guard current() == binding else { throw NativeWorkspaceProfileCommitError.bindingChanged }
+                // Time can advance during this second persistence too. This
+                // digest-only receipt attests the recorded observation, never
+                // live admission; an execution consumer must check at use.
+                return try final.get()
             }
-            return try outcome.get()
         } catch let failure as NativeWorkspaceProfileCommitError { throw failure }
         catch { throw NativeWorkspaceProfileCommitError.storageUnavailable }
     }
