@@ -29,6 +29,7 @@ TESTS = [
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceSseWebViewDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceTransferWebViewDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeBoundTransferWebViewDeviceTest',
+    'com.wangzan101.mika.woowbot.BotNativeDocumentRetirementWebViewDeviceTest',
     'com.wangzan101.mika.woowbot.PlayNativePairingDeviceTest',
     'com.wangzan101.mika.woowbot.PlayServiceListDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeTapRecreationTest',
