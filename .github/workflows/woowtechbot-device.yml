@@ -66,6 +66,10 @@ jobs:
         env:
           COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Generate ephemeral synthetic loopback TLS identity
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: tools/joint-release-v1/generate-test-tls.sh app/src/androidTest/assets/woowbot/joint-tls
       - name: Build the woowtech debug app and its device tests
         run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:verifyProfileTinkArtifact :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - name: Verify HA revision2 fixture in the test APK
@@ -194,7 +198,7 @@ jobs:
             sleep 1
           done
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Run and validate 43 joint release vectors
+      - name: Run and validate 43 joint vectors, acquisition and loopback TLS
         env:
           PROFILE_API: ${{ matrix.api }}
         run: tools/joint-release-v1/run-github-emulator.sh
