@@ -225,6 +225,8 @@ jobs:
 
   validated-apk:
     name: Make validated test APK available
+    # This isolated run collects test evidence only while pairing recovery is under review.
+    if: ${{ false }}
     needs: [test-apk, emulator]
     runs-on: ubuntu-latest
     steps:
