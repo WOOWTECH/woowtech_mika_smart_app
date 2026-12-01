@@ -23,7 +23,7 @@ internal object BotNativeWorkspaceStartupCandidate {
     fun prepare(policy: String?, request: JsonElement?, nativeScopes: JsonElement?): Prepared {
         if (policy != POLICY) deny("UNSUPPORTED_ROUTE_POLICY")
         val scopes = (nativeScopes as? JsonArray)?.map { string(it) } ?: deny("FORBIDDEN_SCOPE")
-        if (scopes.any { it == null } || "client" !in scopes || scopes.toSet().size != scopes.size) deny("FORBIDDEN_SCOPE")
+        if (scopes.any { it !in setOf("client", "admin") } || "client" !in scopes || scopes.toSet().size != scopes.size) deny("FORBIDDEN_SCOPE")
         val obj = request as? JsonObject ?: deny("INVALID_REQUEST")
         if (obj.keys.any { it !in setOf("op", "method", "path", "contentType", "bodyBase64") }) deny("INVALID_REQUEST")
         val raw = string(obj["path"]) ?: deny("FORBIDDEN_ROUTE")
