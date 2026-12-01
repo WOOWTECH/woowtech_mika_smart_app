@@ -13,6 +13,10 @@ public final class NativeWorkspaceDownloadTransport: NSObject, URLSessionTaskDel
     private let configuration: URLSessionConfiguration
     private let store: NativeWorkspaceTransferStore
     private let maximumBytes: Int
+    #if DEBUG && (os(macOS) || targetEnvironment(simulator))
+    /// Set by an isolated fixture before the first request; never used by release.
+    var fixtureTrust: NativeWorkspaceTLSFixtureTrust?
+    #endif
 
     public init(store: NativeWorkspaceTransferStore, configuration: URLSessionConfiguration = .ephemeral,
                 maximumBytes: Int = NativeWorkspaceTransferStore.defaultLimit) throws {
