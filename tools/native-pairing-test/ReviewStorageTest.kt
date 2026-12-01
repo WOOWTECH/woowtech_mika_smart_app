@@ -5,15 +5,121 @@ import com.wangzan101.mika.settings.KeystoreKeyCipher
 import java.nio.file.Files
 import java.io.File
 import java.io.IOException
+import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
 class ReviewStorageTest {
+    @Test fun completedStageOnSyncFailureIsPreservedWithoutDisclosure() {
+        val dir = Files.createTempDirectory("review-stage-sync-").toFile()
+        try {
+            val store = BotNativeStore(Context(dir))
+            store.add("https://fixture.example", BotPairingSession("fixture-previous", "{}"))
+            val base = dir.resolve("woowbot-native-connections.enc")
+            val before = base.readBytes()
+            var staged: ByteArray? = null
+            var exchanges = 0
+            val io = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
+                override fun sync(output: FileOutputStream) {
+                    output.flush()
+                    staged = dir.resolve("woowbot-native-connections.enc.staging").readBytes()
+                    throw IOException("synthetic sync failure")
+                }
+            }
+            val result = runCatching { BotNativeStore(Context(dir), io).redeemAndAdd("https://fixture.example") {
+                exchanges++; BotPairingSession("fixture-new", "{}")
+            } }
+            assertTrue(result.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+            assertEquals(NativeStoreFailure.RECOVERY, nativeStoreFailure(result.exceptionOrNull()!!))
+            assertTrue(nativeStoreNeedsRefresh(result.exceptionOrNull()!!))
+            assertEquals(1, exchanges)
+            assertTrue(before.contentEquals(base.readBytes()))
+            val stagedNow = dir.resolve("woowbot-native-connections.enc.staging").readBytes()
+            assertTrue(stagedNow.isNotEmpty() && requireNotNull(staged).contentEquals(stagedNow))
+            val stagedRecords = Json.decodeFromString<List<BotNativeConnection>>(stagedNow.toString(Charsets.UTF_8))
+            assertTrue(stagedRecords.any { it.token == "fixture-new" })
+            assertTrue(runCatching { store.all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun expiredExchangeCannotCommitAndCapacityIsReleased() {
+        val dir = Files.createTempDirectory("review-reservation-expiry-").toFile()
+        val clock = AtomicLong(1000)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var first: Thread? = null
+        try {
+            val store = BotNativeStore(Context(dir), nowMillis = clock::get)
+            var firstResult: Result<BotNativeConnection>? = null
+            first = Thread { firstResult = runCatching { store.redeemAndAdd("https://fixture.example") {
+                entered.countDown(); check(release.await(10, TimeUnit.SECONDS)); BotPairingSession("fixture-expired", "{}")
+            } } }.also { it.start() }
+            assertTrue(entered.await(10, TimeUnit.SECONDS))
+            clock.addAndGet(45_000)
+            val next = BotNativeStore(Context(dir), nowMillis = clock::get).redeemAndAdd("https://fixture.example") {
+                BotPairingSession("fixture-live", "{}")
+            }
+            release.countDown(); first.join(10000)
+            assertFalse(first.isAlive)
+            assertTrue(requireNotNull(firstResult).exceptionOrNull() is BotNativeStoreRecoveryRequired)
+            val recovery = dir.listFiles()!!.single { it.name.startsWith("woowbot-native-connections.enc.recovery-") }
+            val unconfirmed = Json.decodeFromString<List<BotNativeConnection>>(recovery.readText()).single()
+            assertTrue(unconfirmed.token == "fixture-expired" && !unconfirmed.verified)
+            assertTrue(runCatching { store.all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+            // Fixture-only cleanup; production code never auto-promotes or removes this copy.
+            assertTrue(recovery.delete())
+            assertTrue(store.pending().single() == next)
+            assertTrue(dir.listFiles()!!.none { it.name.startsWith("woowbot-native-reservation-") })
+        } finally { release.countDown(); first?.join(10000); dir.deleteRecursively() }
+    }
+
+    @Test fun restartPurgesExpiredOrRebootedReservations() {
+        val dir = Files.createTempDirectory("review-reservation-restart-").toFile()
+        try {
+            val marker = dir.resolve("woowbot-native-reservation-fixture")
+            marker.writeText("1000")
+            var calls = 0
+            val store = BotNativeStore(Context(dir), nowMillis = { 46_000 })
+            store.redeemAndAdd("https://fixture.example") { calls++; BotPairingSession("fixture", "{}") }
+            assertFalse(marker.exists())
+            assertEquals(1, calls)
+            marker.writeText("90000") // uptime moved backwards on reboot
+            BotNativeStore(Context(dir), nowMillis = { 50 }).redeemAndAdd("https://fixture.example") {
+                calls++; BotPairingSession("fixture-2", "{}")
+            }
+            assertFalse(marker.exists())
+            assertEquals(2, calls)
+        } finally { dir.deleteRecursively() }
+    }
+    @Test fun pairingNetworkDoesNotBlockReadsOrOtherStoreMutations() {
+        val dir = Files.createTempDirectory("review-pair-nonblocking-").toFile()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val queryDone = CountDownLatch(1)
+        var pairing: Thread? = null
+        var query: Thread? = null
+        try {
+            val store = BotNativeStore(Context(dir))
+            val pending = store.add("https://fixture.example", BotPairingSession("previous", "{}"), verified = false)
+            pairing = Thread { runCatching { store.redeemAndAdd("https://fixture.example") {
+                entered.countDown(); check(release.await(10, TimeUnit.SECONDS)); BotPairingSession("new", "{}")
+            } } }.also { it.start() }
+            assertTrue(entered.await(10, TimeUnit.SECONDS))
+            val verified = java.util.concurrent.atomic.AtomicReference<BotNativeConnection?>()
+            query = Thread { try { assertEquals(1, store.all().size); verified.set(store.verify(pending)) }
+                finally { queryDone.countDown() } }.also { it.start() }
+            assertTrue("store operation blocked behind network exchange", queryDone.await(2, TimeUnit.SECONDS))
+            assertNotNull(verified.get())
+        } finally {
+            release.countDown(); pairing?.join(10000); query?.join(10000); dir.deleteRecursively()
+        }
+    }
     @Test fun loneUncommittedNewIsPreservedAndFailsClosed() {
         val dir = Files.createTempDirectory("review-new-").toFile()
         try {
@@ -51,9 +157,28 @@ class ReviewStorageTest {
             val io = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
                 override fun syncDirectory(directory: File) { throw IOException("fixture fsync failed") }
             }
-            assertTrue(runCatching { BotNativeStore(Context(dir), io).retire(first.id) }.isFailure)
+            val failure = runCatching { BotNativeStore(Context(dir), io).retire(first.id) }.exceptionOrNull()
+            assertTrue(failure is BotNativeStoreOutcomeUnknown)
+            assertEquals(NativeStoreFailure.UNKNOWN, nativeStoreFailure(failure!!))
+            assertTrue(nativeStoreNeedsRefresh(failure))
             // Failure happened after rename: observable new state is possible, not rollback.
             assertTrue(BotNativeStore(Context(dir)).retired().single().retired)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun verifyAfterRenameFailureIsVisibleAndCapturedRetryCannotPromoteAgain() {
+        val dir = Files.createTempDirectory("review-verify-unknown-").toFile()
+        try {
+            val store = BotNativeStore(Context(dir))
+            val pending = store.add("https://fixture.example", BotPairingSession("fixture", "{}"), verified = false)
+            val io = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
+                override fun syncDirectory(directory: File) { throw IOException("synthetic directory sync failure") }
+            }
+            val failure = runCatching { BotNativeStore(Context(dir), io).verify(pending) }.exceptionOrNull()
+            assertTrue(failure is BotNativeStoreOutcomeUnknown)
+            assertTrue(nativeStoreNeedsRefresh(failure!!))
+            assertEquals(1, store.visible().size)
+            assertNull(store.verify(pending))
         } finally { dir.deleteRecursively() }
     }
 
@@ -72,7 +197,7 @@ class ReviewStorageTest {
             var syncs = 0
             val failsAfterRename = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
                 override fun syncDirectory(directory: File) {
-                    if (++syncs == 2) throw IOException("fixture fsync failed after rename")
+                    if (++syncs == 3) throw IOException("fixture fsync failed after rename")
                     BotNativeStoreSystemFileIo.syncDirectory(directory)
                 }
             }
@@ -94,6 +219,10 @@ class ReviewStorageTest {
                 calls++; BotPairingSession("fixture", "x".repeat(200_000))
             } }.isFailure)
             assertEquals(1, calls)
+            val recovery = dir.listFiles()!!.single { it.name.startsWith("woowbot-native-connections.enc.recovery-") }
+            assertTrue(recovery.length() in 1..(512L * 1024))
+            assertTrue(runCatching { store.all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+            assertTrue(recovery.delete())
             assertEquals(listOf(previous), BotNativeStore(Context(dir)).all())
         } finally { dir.deleteRecursively() }
     }
@@ -199,7 +328,7 @@ class ReviewStorageTest {
         }
     }
 
-    @Test fun legacyNearLimitCanBeVerifiedAndRetired() {
+    @Test fun legacyNearLimitFailsClosedWithoutChangingLegacyEncoding() {
         val dir = Files.createTempDirectory("review-legacy-limit-").toFile()
         try {
             KeystoreKeyCipher.extraBytes = 28
@@ -210,9 +339,14 @@ class ReviewStorageTest {
             assertEquals(512 * 1024, fixture.size)
             dir.resolve("woowbot-native-connections.enc").writeBytes(fixture)
             val store = BotNativeStore(Context(dir))
-            val verified = requireNotNull(store.verify(entry))
-            assertNotNull(store.retire(verified.id))
-            assertTrue(BotNativeStore(Context(dir)).retired().single().verified)
+            val verifyFailure = runCatching { store.verify(entry) }.exceptionOrNull()
+            val retireFailure = runCatching { store.retire(entry.id) }.exceptionOrNull()
+            assertTrue(verifyFailure is BotNativeStoreCapacityExceeded)
+            assertTrue(retireFailure is BotNativeStoreCapacityExceeded)
+            assertEquals(NativeStoreFailure.CAPACITY, nativeStoreFailure(retireFailure!!))
+            assertFalse(nativeStoreNeedsRefresh(retireFailure))
+            assertArrayEquals(fixture, dir.resolve("woowbot-native-connections.enc").readBytes())
+            assertEquals(listOf(entry), BotNativeStore(Context(dir)).pending())
         } finally { KeystoreKeyCipher.extraBytes = 0; dir.deleteRecursively() }
     }
 }

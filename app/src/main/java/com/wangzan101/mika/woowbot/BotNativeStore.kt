@@ -1,6 +1,7 @@
 package com.wangzan101.mika.woowbot
 
 import android.content.Context
+import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -12,7 +13,10 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.channels.OverlappingFileLockException
 import java.util.UUID
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -58,24 +62,44 @@ internal object BotNativeStoreSystemFileIo : BotNativeStoreFileIo {
     }
 }
 
+/** No credential contents are included in these errors or their user-facing messages. */
+internal class BotNativeStoreRecoveryRequired(@Suppress("UNUSED_PARAMETER") cause: Throwable? = null) : IOException("native store has an unconfirmed copy")
+internal class BotNativeStoreOutcomeUnknown(@Suppress("UNUSED_PARAMETER") cause: Throwable? = null) : IOException("native store outcome is unknown")
+internal class BotNativeStoreCapacityExceeded : IOException("native store capacity exceeded")
+
 /** No credentials or service metadata are backed up; a keystore key protects the complete file. */
-internal class BotNativeStore(context: Context, private val io: BotNativeStoreFileIo = BotNativeStoreSystemFileIo) {
+internal class BotNativeStore(context: Context, private val io: BotNativeStoreFileIo = BotNativeStoreSystemFileIo,
+                              private val nowMillis: () -> Long = SystemClock::elapsedRealtime) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "woowbot-native-connections.enc"))
     private val lockFile = File(context.noBackupFilesDir, "woowbot-native-connections.lock")
     private val cipher = KeystoreKeyCipher("mika-woowbot-native-pairings-v1")
     private val json = Json { ignoreUnknownKeys = true }
 
     // Never remove or replace the lock file: cooperating processes must lock the same inode.
-    private fun <T> transaction(action: () -> T): T = synchronized(lock) {
-        RandomAccessFile(lockFile, "rw").use { handle -> handle.channel.lock().use { action() } }
+    private fun <T> transaction(action: () -> T): T {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LOCK_WAIT_MS)
+        if (!lock.tryLock(LOCK_WAIT_MS, TimeUnit.MILLISECONDS)) throw IOException("native store busy")
+        try {
+            RandomAccessFile(lockFile, "rw").use { handle ->
+                while (true) {
+                    val held = try { handle.channel.tryLock() } catch (_: OverlappingFileLockException) { null }
+                    if (held != null) return held.use { action() }
+                    if (System.nanoTime() >= deadline) throw IOException("native store busy")
+                    Thread.sleep(5)
+                }
+            }
+        } finally { lock.unlock() }
     }
 
     private fun read(): List<BotNativeConnection> {
         // AtomicFile.openRead deletes .new when a base exists. Its commit status is unknowable.
-        if (File(file.baseFile.path + ".new").exists()) throw IOException("uncommitted legacy native store requires recovery")
+        if (File(file.baseFile.path + ".new").exists()) throw BotNativeStoreRecoveryRequired()
         // A crash may have left the only copy of a just-redeemed credential in staging.
         // Do not promote, truncate, or delete it without knowing whether the rename occurred.
-        if (File(file.baseFile.path + ".staging").exists()) throw IOException("uncommitted native store staging requires recovery")
+        if (File(file.baseFile.path + ".staging").exists()) throw BotNativeStoreRecoveryRequired()
+        val recovery = file.baseFile.parentFile!!.listFiles { _, name -> name.startsWith(file.baseFile.name + ".recovery-") }
+            ?: throw IOException("native recovery listing failed")
+        if (recovery.isNotEmpty()) throw BotNativeStoreRecoveryRequired()
         val backup = File(file.baseFile.path + ".bak")
         if (!file.baseFile.exists() && !backup.exists()) return emptyList()
         val bytes = file.openRead().use {
@@ -91,13 +115,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
             it.forEach { entry -> require(BotOrigin.parse(entry.origin).value == entry.origin && entry.token.isNotBlank()) }
         }
     }
-    // Compact form is selected only when the legacy object encoding exceeds the hard limit.
-    // Positional records have six elements; bit flags make verify/retire size invariant.
-    private fun compact(entries: List<BotNativeConnection>) = JsonArray(entries.map { e -> JsonArray(listOf(
-        JsonPrimitive(e.id), JsonPrimitive(e.origin), JsonPrimitive(e.token), JsonPrimitive(e.session),
-        e.environmentId?.let(::JsonPrimitive) ?: JsonNull,
-        JsonPrimitive((if (e.retired) 1 else 0) or (if (e.verified) 2 else 0) or (if (e.environmentFromPairing) 4 else 0))
-    )) }).toString().toByteArray(Charsets.UTF_8)
+    // Read compact data produced by the earlier isolated candidate, but never write it.
     private fun decodeCompact(rows: JsonArray): List<BotNativeConnection> = rows.map { row ->
         val a = row as JsonArray
         require(a.size == 6)
@@ -113,33 +131,130 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
     fun pending(): List<BotNativeConnection> = transaction { read().filter { !it.retired && !it.verified } }
     fun retired(): List<BotNativeConnection> = transaction { read().filter { it.retired } }
 
-    fun add(origin: String, session: BotPairingSession, verified: Boolean = true): BotNativeConnection = transaction {
-        addLocked(read(), origin, session, verified)
+    private data class Reservation(val file: File, val created: Long)
+
+    // Reservations contain only an uptime timestamp and a random filename, never credentials.
+    // All enumeration, expiry and removal is performed under the store's process lock.
+    private fun activeReservations(): List<Reservation> {
+        val now = nowMillis()
+        require(now >= 0)
+        val directory = file.baseFile.parentFile!!
+        val candidates = directory.listFiles { _, name -> name.startsWith(RESERVATION_PREFIX) }
+            ?: throw IOException("native reservation listing failed")
+        if (candidates.size > 64) throw IOException("too many native reservation files")
+        val active = ArrayList<Reservation>()
+        for (candidate in candidates) {
+            val created = if (candidate.isFile && candidate.length() in 1..20) {
+                candidate.inputStream().use { input ->
+                    val buffer = ByteArray(21)
+                    var used = 0
+                    while (used < buffer.size) {
+                        val count = input.read(buffer, used, buffer.size - used)
+                        if (count < 0) break
+                        if (count == 0) break
+                        used += count
+                    }
+                    if (used > 20) null else String(buffer, 0, used, Charsets.US_ASCII).toLongOrNull()
+                }
+            } else null
+            if (created == null || created < 0 || created > now || now - created >= RESERVATION_TTL_MS) {
+                if (!candidate.delete()) throw IOException("expired native reservation removal failed")
+            } else active.add(Reservation(candidate, created))
+        }
+        return active
     }
-    /** Reserve the count and worst-case exchange space while holding the same process lock through redemption. */
-    fun redeemAndAdd(origin: String, redeem: () -> BotPairingSession): BotNativeConnection = transaction {
-        val entries = read()
-        require(entries.size < 20) { "native connection count limit" }
+    private fun encodedSize(entries: List<BotNativeConnection>) = json.encodeToString(entries).toByteArray(Charsets.UTF_8).size
+    private fun ensureCapacity(entries: List<BotNativeConnection>, reservationCount: Int) {
+        if (entries.size + reservationCount > 20) throw BotNativeStoreCapacityExceeded()
+        val reserved = encodedSize(entries).toLong() + CIPHER_OVERHEAD +
+            LIFECYCLE_RESERVE * (entries.size.toLong() + reservationCount) + PAIRING_RESERVE.toLong() * reservationCount
+        if (reserved > MAX_FILE_BYTES) throw BotNativeStoreCapacityExceeded()
+    }
+    private fun createReservation(): Reservation {
+        val created = nowMillis().also { require(it >= 0) }
+        val marker = File(file.baseFile.parentFile, RESERVATION_PREFIX + UUID.randomUUID())
+        check(marker.createNewFile())
+        try {
+            FileOutputStream(marker).use { output -> output.write(created.toString().toByteArray(Charsets.US_ASCII)); output.fd.sync() }
+            io.syncDirectory(file.baseFile.parentFile!!)
+            return Reservation(marker, created)
+        } catch (failure: Exception) {
+            marker.delete()
+            throw failure
+        }
+    }
+    private fun removeReservation(reservation: Reservation) {
+        if (reservation.file.exists() && !reservation.file.delete()) throw IOException("native reservation removal failed")
+    }
+
+    // If a response arrives too late to commit, keep a separate encrypted, unconfirmed copy.
+    // It is never promoted or interpreted as an active session by this code.
+    private fun retainUnconfirmed(origin: String, session: BotPairingSession, reservation: Reservation): Nothing {
+        val recovery = File(file.baseFile.parentFile, file.baseFile.name + ".recovery-" +
+            reservation.file.name.removePrefix(RESERVATION_PREFIX))
+        try {
+            session.requireOrigin(origin)
+            val environment = session.pairedEnvironment(origin)
+            val entry = BotNativeConnection(UUID.randomUUID().toString(), origin, session.token, session.sessionJson,
+                environmentId = environment, verified = false, environmentFromPairing = environment != null)
+            val bytes = cipher.encrypt(json.encodeToString(listOf(entry)).toByteArray(Charsets.UTF_8))
+            if (bytes.size > MAX_FILE_BYTES || !recovery.createNewFile()) throw IOException("recovery copy unavailable")
+            io.open(recovery).use { output -> output.write(bytes); io.sync(output) }
+            io.syncDirectory(file.baseFile.parentFile!!)
+        } catch (failure: Exception) {
+            if (recovery.exists()) throw BotNativeStoreRecoveryRequired(failure)
+            throw BotNativeStoreOutcomeUnknown(failure)
+        }
+        throw BotNativeStoreRecoveryRequired()
+    }
+
+    fun add(origin: String, session: BotPairingSession, verified: Boolean = true): BotNativeConnection = transaction {
+        addLocked(read(), origin, session, verified, reservations = activeReservations().size)
+    }
+    /** Reserve capacity under lock; never hold that lock while exchanging the one-shot code. */
+    fun redeemAndAdd(origin: String, redeem: () -> BotPairingSession): BotNativeConnection {
         val canonical = BotOrigin.parse(origin).value
-        // Actual AES-GCM expansion is 28 bytes; leave extra room for lifecycle and discovery fields.
-        val existing = compact(entries).size.toLong() + CIPHER_OVERHEAD + LIFECYCLE_RESERVE * (entries.size + 1L)
-        if (existing + PAIRING_RESERVE > MAX_FILE_BYTES) throw IOException("insufficient native pairing capacity")
-        // Probe known unsupported directory-sync implementations before consuming a code.
-        // This cannot predict failures in the subsequent exchange or actual commit.
-        io.syncDirectory(file.baseFile.parentFile!!)
-        val session = redeem()
-        addLocked(entries, canonical, session, false, PAIRING_RESERVE)
+        val reservation = transaction {
+            val entries = read()
+            val others = activeReservations()
+            ensureCapacity(entries, others.size + 1)
+            io.syncDirectory(file.baseFile.parentFile!!)
+            createReservation()
+        }
+        try {
+            val session = redeem()
+            var saveStarted = false
+            try {
+                return transaction {
+                    val entries = read()
+                    val active = activeReservations()
+                    if (active.none { it == reservation }) throw IOException("native pairing reservation expired")
+                    saveStarted = true
+                    val entry = addLocked(entries, canonical, session, false, PAIRING_RESERVE, active.size - 1)
+                    try { removeReservation(reservation); io.syncDirectory(file.baseFile.parentFile!!) }
+                    catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
+                    entry
+                }
+            } catch (failure: Exception) {
+                if (failure is BotNativeStoreOutcomeUnknown || failure is BotNativeStoreRecoveryRequired && saveStarted) throw failure
+                retainUnconfirmed(canonical, session, reservation)
+            }
+        } finally {
+            // If cleanup cannot obtain the lock or the process dies, later attempts expire it.
+            runCatching { transaction { removeReservation(reservation) } }
+        }
     }
     private fun addLocked(entries: List<BotNativeConnection>, origin: String, session: BotPairingSession,
-                          verified: Boolean, maximumAddition: Int? = null): BotNativeConnection {
-        require(entries.size < 20)
+                          verified: Boolean, maximumAddition: Int? = null, reservations: Int = 0): BotNativeConnection {
+        require(entries.size + reservations < 20)
         val canonicalOrigin = BotOrigin.parse(origin).value
         session.requireOrigin(canonicalOrigin)
         val environment = session.pairedEnvironment(canonicalOrigin)
         val entry = BotNativeConnection(UUID.randomUUID().toString(), canonicalOrigin, session.token, session.sessionJson,
             environmentId = environment, verified = verified, environmentFromPairing = environment != null)
-        if (maximumAddition != null && compact(entries + entry).size.toLong() - compact(entries).size > maximumAddition)
+        if (maximumAddition != null && encodedSize(entries + entry).toLong() - encodedSize(entries) > maximumAddition)
             throw IOException("pairing response exceeds reserved capacity")
+        if (reservations > 0) ensureCapacity(entries + entry, reservations)
         write(entries + entry)
         return entry
     }
@@ -175,18 +290,22 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         write(entries.filterNot { it.id == id && it.retired })
     }
     private fun write(entries: List<BotNativeConnection>) {
-        var bytes = cipher.encrypt(json.encodeToString(entries).toByteArray(Charsets.UTF_8))
-        if (bytes.size > MAX_FILE_BYTES) bytes = cipher.encrypt(compact(entries))
-        if (bytes.size > MAX_FILE_BYTES) throw IOException("native connection store exceeds limit")
+        val bytes = cipher.encrypt(json.encodeToString(entries).toByteArray(Charsets.UTF_8))
+        if (bytes.size > MAX_FILE_BYTES) throw BotNativeStoreCapacityExceeded()
         val staging = File(file.baseFile.parentFile, file.baseFile.name + ".staging")
+        var moveStarted = false
         try {
             io.open(staging).use { output -> output.write(bytes); io.sync(output) }
+            moveStarted = true
             io.move(staging, file.baseFile)
-            // Failure here is ambiguous: rename may already be visible, so never claim rollback.
             io.syncDirectory(file.baseFile.parentFile!!)
-        } finally {
-            if (staging.exists()) staging.delete()
+        } catch (failure: Exception) {
+            // A completed or partial staged copy may be the only surviving credential.
+            if (staging.exists()) throw BotNativeStoreRecoveryRequired(failure)
+            if (moveStarted) throw BotNativeStoreOutcomeUnknown(failure)
+            throw failure
         }
+        if (staging.exists()) throw BotNativeStoreRecoveryRequired()
         // Readback detects silent replacement failure; it is not proof of crash durability.
         val matches = try { file.openRead().use { input ->
             val buffer = ByteArray(8192)
@@ -199,13 +318,16 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
             }
             offset == bytes.size && input.read() == -1
         } } catch (_: IOException) { false }
-        if (!matches) throw IOException("native connection store commit not confirmed")
+        if (!matches) throw BotNativeStoreOutcomeUnknown()
     }
     companion object {
         private const val MAX_FILE_BYTES = 512 * 1024
         private const val CIPHER_OVERHEAD = 28
         private const val LIFECYCLE_RESERVE = 2048
         private const val PAIRING_RESERVE = 192 * 1024
-        private val lock = Any()
+        private const val RESERVATION_TTL_MS = 45_000L
+        private const val RESERVATION_PREFIX = "woowbot-native-reservation-"
+        private const val LOCK_WAIT_MS = 200L
+        private val lock = ReentrantLock()
     }
 }

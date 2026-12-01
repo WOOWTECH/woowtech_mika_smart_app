@@ -21,7 +21,7 @@ if not android.is_file():
     raise SystemExit('NATIVE_PAIRING_ANDROID_JAR must name an installed android.jar')
 java = str(Path(os.environ['JAVA_HOME']) / 'bin/java')
 main = root / 'app/src/main/java/com/wangzan101/mika/woowbot'
-files = [main / (n + '.kt') for n in ['BotOrigin', 'BotNativeStore', 'BotNativePairing', 'BotNativeIdentityJson',
+files = [main / (n + '.kt') for n in ['BotOrigin', 'BotNativeStore', 'BotNativeStoreFailure', 'BotNativePairing', 'BotNativeIdentityJson',
                                        'BotPairingIdentity', 'PairingExchangeAudit', 'BotNativeSessionIdentity']]
 files += [root / 'app/src/main/java/com/wangzan101/mika/settings/KeyCipher.kt', root / 'tools/native-pairing-test/stubs/buildconfig.kt']
 with tempfile.TemporaryDirectory(prefix='native-pair-android-compile-') as out:

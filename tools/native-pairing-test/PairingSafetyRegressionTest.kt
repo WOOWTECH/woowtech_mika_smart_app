@@ -24,9 +24,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
 
 private fun faultyIo(mode: String): BotNativeStoreFileIo = object : BotNativeStoreFileIo {
     override fun open(file: File): FileOutputStream = when (mode) {
@@ -147,8 +144,7 @@ class PairingSafetyRegressionTest {
             val entries = (1..7).map { store.add("https://fixture.example", BotPairingSession("fixture-$it", "x".repeat(60_000))) }
             // Match the real AES-GCM format's 12-byte IV and 16-byte tag.
             val emptyEntry = BotNativeConnection("0".repeat(36), "https://fixture.example", "fixture-8", "", verified = true)
-            val baseSize = JsonArray((entries + emptyEntry).map { JsonArray(listOf(JsonPrimitive(it.id), JsonPrimitive(it.origin),
-                JsonPrimitive(it.token), JsonPrimitive(it.session), JsonNull, JsonPrimitive(if (it.verified) 2 else 0))) }).toString().toByteArray().size
+            val baseSize = Json.encodeToString(entries + emptyEntry).toByteArray().size
             val filler = 512 * 1024 - baseSize - 14
             require(filler > 0)
             KeystoreKeyCipher.extraBytes = 28
@@ -167,6 +163,9 @@ class PairingSafetyRegressionTest {
             val first = store.add("https://fixture.example", BotPairingSession("fixture-first", "{}"))
             val failing = BotNativeStore(Context(dir), faultyIo("sync"))
             assertTrue(runCatching { failing.add("https://fixture.example", BotPairingSession("fixture-second", "{}")) }.isFailure)
+            assertTrue(dir.resolve("woowbot-native-connections.enc.staging").exists())
+            assertTrue(runCatching { BotNativeStore(Context(dir)).all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+            dir.resolve("woowbot-native-connections.enc.staging").delete()
             assertEquals(listOf(first), BotNativeStore(Context(dir)).all())
         } finally { dir.deleteRecursively() }
     }
@@ -178,8 +177,10 @@ class PairingSafetyRegressionTest {
             for (mode in listOf("write", "close", "move")) {
                 val failing = BotNativeStore(Context(dir), faultyIo(mode))
                 assertTrue(mode, runCatching { failing.add("https://fixture.example", BotPairingSession("fixture-second", "{}")) }.isFailure)
+                assertTrue(dir.resolve("woowbot-native-connections.enc.staging").exists())
+                assertTrue(runCatching { BotNativeStore(Context(dir)).all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+                dir.resolve("woowbot-native-connections.enc.staging").delete()
                 assertEquals(listOf(first), BotNativeStore(Context(dir)).all())
-                assertFalse(dir.resolve("woowbot-native-connections.enc.staging").exists())
             }
         } finally { dir.deleteRecursively() }
     }
@@ -189,7 +190,8 @@ class PairingSafetyRegressionTest {
         try {
             val store = BotNativeStore(Context(dir), faultyIo("silent-move"))
             assertTrue(runCatching { store.add("https://fixture.example", BotPairingSession("fixture-first", "{}")) }.isFailure)
-            assertTrue(BotNativeStore(Context(dir)).all().isEmpty())
+            assertTrue(dir.resolve("woowbot-native-connections.enc.staging").exists())
+            assertTrue(runCatching { BotNativeStore(Context(dir)).all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
         } finally { dir.deleteRecursively() }
     }
 
@@ -202,6 +204,9 @@ class PairingSafetyRegressionTest {
             assertTrue("silent rename failure must not report success", runCatching {
                 failing.add("https://fixture.example", BotPairingSession("fixture-second", "{}"))
             }.isFailure)
+            assertTrue(dir.resolve("woowbot-native-connections.enc.staging").exists())
+            assertTrue(runCatching { BotNativeStore(Context(dir)).all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+            dir.resolve("woowbot-native-connections.enc.staging").delete()
             assertEquals(listOf(first), BotNativeStore(Context(dir)).all())
         } finally { dir.deleteRecursively() }
     }

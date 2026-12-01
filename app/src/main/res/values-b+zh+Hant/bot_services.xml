@@ -59,9 +59,12 @@
     <string name="bot_native_continue">繼續</string>
     <string name="bot_native_invalid">請檢查 HTTPS 伺服器網址與配對碼，或掃描支援的 QR。</string>
     <string name="bot_native_expired">配對碼無效、已過期或已使用，請在伺服器重新產生。</string>
-    <string name="bot_native_validation_pending">配對已受理，但無法確認服務連線。請檢查網路，並重新產生配對碼再試。</string>
+    <string name="bot_native_validation_pending">配對已保存，但尚未完成驗證。請先檢查連線狀態，勿立即重新配對。</string>
     <string name="bot_native_failed">無法連接，請檢查網路再試；如果配對碼已使用，請重新產生。</string>
     <string name="bot_native_back">返回服務列表</string>
     <string name="bot_native_message">訊息</string>
     <string name="bot_native_send">傳送</string>
+    <string name="bot_native_store_recovery">本機已保留未確認資料，但內容可能不完整，需要協助檢查；目前無法自動復原，請暫勿重新配對。</string>
+    <string name="bot_native_store_unknown">連線變更可能已保存。請先確認狀態再重試；配對碼也可能已被使用。</string>
+    <string name="bot_native_store_capacity">本機連線資料已達上限，本次變更未完成；原資料已保留。</string>
 </resources>

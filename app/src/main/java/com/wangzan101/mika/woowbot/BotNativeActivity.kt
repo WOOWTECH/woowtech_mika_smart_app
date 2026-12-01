@@ -106,7 +106,10 @@ class BotNativeActivity : ComponentActivity() {
         var link by remember { mutableStateOf("") }
         var address by remember { mutableStateOf("") }
         var code by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf<Int?>(if (initial.isFailure) R.string.bot_services_storage_error else null) }
+        val initialFailure = initial.exceptionOrNull()
+        var storageNotice by remember { mutableStateOf<Int?>(initialFailure?.takeIf(::nativeStoreNeedsRefresh)
+            ?.let { nativeStoreErrorText(it, R.string.bot_services_storage_error) }) }
+        var error by remember { mutableStateOf<Int?>(initialFailure?.takeUnless(::nativeStoreNeedsRefresh)?.let { R.string.bot_services_storage_error }) }
         var busy by remember { mutableStateOf(false) }
         var scanning by remember { mutableStateOf(false) }
         var torch by remember { mutableStateOf(false) }
@@ -125,13 +128,17 @@ class BotNativeActivity : ComponentActivity() {
                 selected = null
             }, onLogout = { entry ->
                 scope.launch {
-                    val retired = runCatching { BotPushBootstrap.retireNative(this@BotNativeActivity, entry.id) }.getOrDefault(false)
-                    if (retired) {
-                        selected = null
-                    } else {
-                        selected = null
-                        error = R.string.bot_services_storage_error
+                    val result = runCatching { BotPushBootstrap.retireNative(this@BotNativeActivity, entry.id) }
+                    selected = null
+                    result.exceptionOrNull()?.let { failure ->
+                        if (nativeStoreNeedsRefresh(failure)) {
+                            storageNotice = nativeStoreErrorText(failure, R.string.bot_services_storage_error)
+                            BotPushBootstrap.nativeChanged(this@BotNativeActivity)
+                        }
                     }
+                    if (result.getOrDefault(false) != true)
+                        error = result.exceptionOrNull()?.let { nativeStoreErrorText(it, R.string.bot_services_storage_error) }
+                            ?: R.string.bot_services_storage_error
                 }
             })
         } else if (connected != null) {
@@ -199,7 +206,7 @@ class BotNativeActivity : ComponentActivity() {
                     invite = runCatching { BotPairingInvite.manual(address, code) }.getOrNull()
                     error = if (invite == null) R.string.bot_native_invalid else null
                 })
-                error?.let { Text(stringResource(it), color = c.bad) }
+                (storageNotice ?: error)?.let { Text(stringResource(it), color = c.bad) }
             }
         }
         invite?.let { current ->
@@ -207,7 +214,7 @@ class BotNativeActivity : ComponentActivity() {
                 onDismissRequest = { if (!busy) invite = null },
                 title = { Text(stringResource(R.string.bot_services_pair_confirm)) },
                 text = { Text(current.origin) },
-                confirmButton = { TextButton(enabled = !busy, onClick = {
+                confirmButton = { TextButton(enabled = !busy && storageNotice == null, onClick = {
                     if (!busy) {
                         busy = true
                         error = null
@@ -234,10 +241,21 @@ class BotNativeActivity : ComponentActivity() {
                                 link = ""
                             }.onFailure {
                                 invite = null
-                                error = if (it is BotPairingValidationFailure) R.string.bot_native_validation_pending else when ((it as? BotPairingFailure)?.kind) {
+                                if (nativeStoreNeedsRefresh(it) || it is BotPairingValidationFailure)
+                                    BotPushBootstrap.nativeChanged(this@BotNativeActivity)
+                                if (nativeStoreNeedsRefresh(it) || it is BotPairingFailure) { code = ""; link = "" }
+                                error = if (it is BotPairingValidationFailure) R.string.bot_native_validation_pending else if (nativeStoreFailure(it) != NativeStoreFailure.OTHER)
+                                    nativeStoreErrorText(it, R.string.bot_native_failed) else when ((it as? BotPairingFailure)?.kind) {
                                     BotPairingFailure.Kind.EXPIRED_OR_USED -> R.string.bot_native_expired
-                                    BotPairingFailure.Kind.TLS -> R.string.bot_services_tls_error
+                                    BotPairingFailure.Kind.TLS, BotPairingFailure.Kind.UNAVAILABLE,
+                                    BotPairingFailure.Kind.INVALID_RESPONSE, BotPairingFailure.Kind.RATE_LIMITED,
+                                    BotPairingFailure.Kind.OTHER -> R.string.bot_native_store_unknown
                                     else -> R.string.bot_native_failed
+                                }
+                                if (error == R.string.bot_native_store_recovery || error == R.string.bot_native_store_unknown) {
+                                    storageNotice = error
+                                    code = ""
+                                    link = ""
                                 }
                             }
                         }
@@ -246,6 +264,13 @@ class BotNativeActivity : ComponentActivity() {
                 dismissButton = { TextButton(enabled = !busy, onClick = { invite = null }) { Text(stringResource(R.string.bot_services_cancel)) } },
             )
         }
+    }
+
+    private fun nativeStoreErrorText(failure: Throwable, fallback: Int): Int = when (nativeStoreFailure(failure)) {
+        NativeStoreFailure.RECOVERY -> R.string.bot_native_store_recovery
+        NativeStoreFailure.UNKNOWN -> R.string.bot_native_store_unknown
+        NativeStoreFailure.CAPACITY -> R.string.bot_native_store_capacity
+        NativeStoreFailure.OTHER -> fallback
     }
 
     @Composable private fun PairingHeader(onClose: () -> Unit) {

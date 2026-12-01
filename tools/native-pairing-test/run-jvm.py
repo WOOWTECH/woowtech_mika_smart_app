@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compile actual pairing/store code with isolated JVM stand-ins; no Gradle or network."""
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -24,7 +25,7 @@ if not java:
     raise SystemExit('Java 17+ is required')
 main = root / 'app/src/main/java/com/wangzan101/mika/woowbot'
 harness = root / 'tools/native-pairing-test'
-files = [main / (n + '.kt') for n in ['BotOrigin', 'BotNativeStore', 'BotNativePairing', 'BotNativeIdentityJson',
+files = [main / (n + '.kt') for n in ['BotOrigin', 'BotNativeStore', 'BotNativeStoreFailure', 'BotNativePairing', 'BotNativeIdentityJson',
                                         'BotPairingIdentity', 'PairingExchangeAudit', 'BotNativeApi', 'BotLiveReply', 'BotNativeSessionIdentity']]
 core = root / 'core/src/main/kotlin/com/wangzan101/mika/core/woowbot/push'
 files += [core / (n + '.kt') for n in ['BotPushContract', 'BotPushHttp', 'BotNativePushHttp', 'BotPushLifecycle', 'BotPushPreview']]
@@ -33,7 +34,7 @@ files += sorted((harness / 'stubs').glob('*.kt')) + [harness / 'NativePairingSto
 if os.environ.get('NATIVE_STORE_SOURCE'):
     files[files.index(main / 'BotNativeStore.kt')] = Path(os.environ['NATIVE_STORE_SOURCE'])
 if os.environ.get('NATIVE_PROCESS_ONLY'):
-    files = [p for p in files if p.name not in {'NativePairingStoreTest.kt', 'PairingSafetyRegressionTest.kt', 'ReviewStorageTest.kt'}]
+    files = [p for p in files if p.name not in {'NativePairingStoreTest.kt', 'PairingSafetyRegressionTest.kt', 'ReviewStorageTest.kt', 'BotNativeStoreFailure.kt'}]
     junit_classes = ['com.wangzan101.mika.woowbot.ReviewProcessTest']
     if os.environ.get('NATIVE_BASELINE_NEW'):
         junit_classes = ['com.wangzan101.mika.woowbot.BaselineReviewTest']
@@ -41,10 +42,27 @@ else:
     junit_classes = ['com.wangzan101.mika.woowbot.NativePairingStoreTest', 'com.wangzan101.mika.woowbot.PairingSafetyRegressionTest',
                      'com.wangzan101.mika.woowbot.ReviewStorageTest', 'com.wangzan101.mika.woowbot.ReviewProcessTest',
                      'com.wangzan101.mika.woowbot.push.BotNativePushConnectionsTest', 'com.wangzan101.mika.woowbot.BotNativePairingTest']
+def run_sanitized(command, label):
+    # Do not display or log fixture credentials even on assertion/compiler failures.
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    output = result.stdout + '\n' + result.stderr
+    if result.returncode:
+        failures = re.findall(r'^\d+\) ([\w.$()]+)', output, re.MULTILINE)
+        print(f'{label} failed' + (': ' + ', '.join(failures) if failures else ''), file=sys.stderr)
+        locations = re.findall(r'^([^:\n]+\.kt):(\d+):(\d+): error:', output, re.MULTILINE)
+        for path, line, column in locations:
+            print(f'{Path(path).name}:{line}:{column}', file=sys.stderr)
+        for line in output.splitlines():
+            if re.match(r'^\s+at com\.wangzan101\.mika\.woowbot\.[\w.$]+\([^:]+:\d+\)$', line):
+                print(line, file=sys.stderr)
+        raise SystemExit(result.returncode)
+    count = re.search(r'OK \((\d+) tests?\)', output)
+    print(f'{label} passed' + (f' ({count.group(1)} tests)' if count else ''))
+
 with tempfile.TemporaryDirectory(prefix='native-pair-jvm-') as out:
     java_tmp = f'-Djava.io.tmpdir={out}'
-    subprocess.run([java, java_tmp, '-Xmx384m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+    run_sanitized([java, java_tmp, '-Xmx384m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
                     '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-Xplugin=' + plugin,
-                    '-classpath', os.pathsep.join(libs), '-d', out, *map(str, files)], check=True)
-    subprocess.run([java, java_tmp, '-cp', os.pathsep.join([out] + libs),
-                    'org.junit.runner.JUnitCore', *junit_classes], check=True)
+                    '-classpath', os.pathsep.join(libs), '-d', out, *map(str, files)], 'Fixture compilation')
+    run_sanitized([java, java_tmp, '-cp', os.pathsep.join([out] + libs),
+                    'org.junit.runner.JUnitCore', *junit_classes], 'Fixture tests')

@@ -1,48 +1,48 @@
-# Native store review fixture
+# Native store candidate: reservations, compatibility, and uncertain outcomes
 
-This is an isolated candidate, not an enabled workspace integration. The JVM tests use only
-synthetic values, a non-cryptographic stand-in for Android Keystore, a local TLS server, and
-an Android filesystem stand-in. They do not contact HA or a push provider.
+This isolated candidate is not a workspace integration. JVM fixtures use synthetic data,
+a non-cryptographic Keystore stand-in, and loopback TLS only. Harness output is captured
+in memory and restricted to statuses, test names, and source locations; fixture values are
+not printed or written to logs. Test files and subprocess temporary paths use `TMPDIR`.
 
-* A legacy `.new` is uncommitted and its history is unknown, even if a base file is also
-  present. Reads and writes stop before `AtomicFile.openRead()`; no file is promoted or
-  removed. There is no automatic recovery UI or claim that `.new` was committed.
-* The write path syncs and closes the staging file, atomically renames it, syncs the parent
-  directory, then checks the observed bytes. The public Android `android.system.Os` methods
-  used here are available on the app's minSdk 30. Unsupported directory syncing, errors, or
-  an unexpected non-directory cause failure; a post-rename error is ambiguous and can leave
-  either state visible. Readback only detects some silent failures. Neither it nor successful
-  fsync establishes a hardware power-loss guarantee. Android device/filesystem behavior has
-  not been tested by this harness.
-* The encrypted file remains bounded to 512 KiB. When the old JSON representation would
-  overflow, a positional encoding with a single-bit-field representation of lifecycle flags
-  gives old near-limit records room for verify and retire. Current code reads both formats;
-  an older app cannot read the compact format and fails closed on downgrade. The same limit
-  makes it impossible to promise that an arbitrarily full legacy record can acquire a new
-  512-byte push environment without freeing capacity; existing records are never discarded.
-* The pairing entry point checks the 20-record limit and reserves 192 KiB for a bounded
-  exchange plus 2 KiB per record for discovery/lifecycle before calling the server. The
-  exchange parser limits the entire response to 64 KiB and the token to 4096 UTF-16 units;
-  JSON nesting and escaping, origin and metadata fit the reservation for that contract. The
-  resulting actual entry is also checked against the reservation. This is conservative: a
-  small response can be rejected when the reserved maximum does not fit. Extra bounds,
-  remote rejection, invalid response, encryption, disk space, I/O, and process failure can
-  still occur after a one-use code was consumed; no transaction spans server and device.
-* A stable private lock file and in-process monitor serialize all cooperating store
-  transactions. The fixed staging file is used only while holding the lock; an abandoned
-  staging file is preserved and blocks operations pending recovery, never read or promoted.
-  Processes or old versions that do not acquire this
-  lock can still race. The lock is held during exchange to reserve capacity; the HTTP call
-  has a 20-second timeout, and other store operations wait (including any caller on the UI
-  thread). Lock acquisition itself has no timeout. Device/process-crash and hostile
-  same-UID filesystem behavior are not covered by JVM tests.
+* Transactions use a stable private file lock plus an in-process lock with a 200 ms
+  acquisition deadline. A stalled network exchange holds neither lock. Filesystem operations
+  within an acquired transaction, including fsync, have no deadline; an actual stuck I/O
+  operation can still block its calling thread. Locks coordinate only versions and processes
+  that use them, not an older installed version or arbitrary same-UID code.
+* A pairing reserves the 20-record limit and worst-case capacity under that lock. The marker
+  contains only a random filename and elapsed-realtime timestamp, never a credential. It
+  expires after 45 seconds and is cleaned on a later reservation or add; a process crash
+  therefore does not leave an indefinite reservation. Reboot or clock rollback invalidates
+  timestamps in the future. Other changes must respect live reservations. A late exchange
+  response cannot consume an expired slot. The one-shot HTTP call has a 20-second timeout.
+* After receiving a response that cannot be committed because the reservation has expired,
+  the store attempts to keep an encrypted, unconfirmed recovery copy. A partial or complete
+  copy is preserved even if a later write or sync fails. A failure before such a copy can be
+  created (e.g. encryption, lock, or disk failure) can still lose an already-consumed code.
+  No server/device transaction or automatic replay exists.
+* `.new`, `.staging`, and recovery copies are unconfirmed; reads and writes fail closed when
+  they are present. A failed staging write, close, fsync, or pre-rename move retains the copy,
+  including a possibly partial copy. Nothing here automatically promotes, overwrites, deletes,
+  or treats those files as a committed identity. **There is currently no product recovery or
+  review workflow**; the candidate UI explicitly says that assistance is required, and the
+  data must be preserved for a future authenticated, bounded recovery design.
+* After rename, parent-directory fsync failure or readback failure means the change may
+  already be visible. The store reports an unknown outcome; UI code presents that state and
+  triggers a native-change refresh rather than claiming no change. A failure to persist a
+  separate outcome marker means this notice does not necessarily survive activity/process
+  restart. Readback and successful fsync are not proof against power failure or hardware loss.
+  Android filesystem and UI behavior have not been tested on a device in this fixture.
+* New writes use the legacy JSON object format only. The store can read compact records from
+  the prior isolated `fa54` candidate, but it cannot make an already-full compact record
+  readable by old versions without extra space or data loss. Legacy ciphertext remains
+  bounded to 512 KiB. For an already-full legacy record, verify, retire, or push-environment
+  pinning may exceed the limit: the operation fails, the original file remains untouched,
+  and no claim is made that retirement succeeded. Fresh pairing reserves 192 KiB plus 2 KiB
+  per connection for lifecycle/push fields, so a small response may be conservatively denied.
+* `compatibility.py` compiles the actual `54284630` store and this candidate in separate JVMs,
+  exercises old → new → old reads, and tests the unchanged full legacy file. Setting
+  `NATIVE_COMPAT_SOURCE` to a copy of the `fa54` store and `NATIVE_COMPAT_NEGATIVE=1`
+  demonstrates the prior compact format being rejected by the actual old reader.
 
-To reproduce the prior cross-process lost update with this fixture, save the unmodified
-`54284630` `BotNativeStore.kt` to a file on the test volume, then set `NATIVE_STORE_SOURCE`
-to that file and `NATIVE_PROCESS_ONLY=1` when running `run-jvm.py`. The two processes both
-add a synthetic record; the original implementation leaves just the first record. Add
-`NATIVE_BASELINE_NEW=1` to run the separate control showing that the original store treats a
-lone `.new` as empty and deletes it on the next save. Unset all three variables to run the
-positive and negative regressions against current source. The fixture uses `TMPDIR` and forwards
-`java.io.tmpdir` to child JVMs. Set `JAVA_HOME` to the approved JDK 17 and `TMPDIR` to an
-owned external-volume directory.
+Set the approved `JAVA_HOME` and an owned external-volume `TMPDIR` before running the tools.

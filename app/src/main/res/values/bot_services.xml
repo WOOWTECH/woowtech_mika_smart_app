@@ -59,9 +59,12 @@
     <string name="bot_native_continue">Continue</string>
     <string name="bot_native_invalid">Check the HTTPS server address and pairing code or scan a supported QR.</string>
     <string name="bot_native_expired">This code is invalid, expired, or already used. Make a new code on the server.</string>
-    <string name="bot_native_validation_pending">Pairing was accepted, but the service could not be verified. Check the connection and create a new pairing code to try again.</string>
+    <string name="bot_native_validation_pending">Pairing was saved, but verification is incomplete. Check the connection status before pairing again.</string>
     <string name="bot_native_failed">Could not connect. Check the network and try again. If the code was used, make a new one.</string>
     <string name="bot_native_back">Back to services</string>
     <string name="bot_native_message">Message</string>
     <string name="bot_native_send">Send</string>
+    <string name="bot_native_store_recovery">Unconfirmed local data was kept, but may be incomplete. It needs assistance to review; automatic recovery is unavailable. Do not retry pairing yet.</string>
+    <string name="bot_native_store_unknown">The connection change may have been saved. Check its status before retrying; a pairing code may already be used.</string>
+    <string name="bot_native_store_capacity">Local connection data is full. This change was not completed; existing data was kept.</string>
 </resources>
