@@ -5,8 +5,8 @@ woowtechbot App，介面與服務和 Bot 版相同（收件匣、泡泡頭盔、
 （`WoowFeatureBotPush` = false）；內建瀏覽器維持現在的網站相機／麥克風行為；問這一頁與語音服務商在隱私權政策更新前關閉。
 Bot 版（`io.woowtech.assistant.bot`）維持 TestFlight 內部測試。
 
-**本文件全部是草稿。** 沒有任何內容送到 App Store Connect、Apple 開發者網站、Firebase 或網站；下列每一步都要在發行時由
-老闆或整合者確認後才做。
+**本文件全部是草稿。** 本輪未查核或變更 App Store Connect、Apple 開發者網站、Firebase 或網站；歷史發布與審查狀態
+均須在發行前重新核對，下列各項由老闆或整合者確認後才做。
 
 ## 兩個 App 的身分（project.yml／project-woowtechbot.yml）
 
@@ -14,7 +14,7 @@ Bot 版（`io.woowtech.assistant.bot`）維持 TestFlight 內部測試。
 | --- | --- | --- |
 | App／擴充功能 | `io.woowtech.assistant`／`io.woowtech.assistant.NotificationService` | `io.woowtech.assistant.bot`／`…bot.NotificationService` |
 | 名稱 | 渥屋助理／woowtech agent | 渥屋助理 Bot／WOOW Assistant Bot |
-| keychain 群組 | `$(AppIdentifierPrefix)io.woowtech.assistant`（第一個，保住 291／293 的金鑰）＋`…io.woowtech.assistant.push-preview` | `…io.woowtech.assistant.bot`＋`…io.woowtech.assistant.bot.push-preview` |
+| keychain 群組 | `$(AppIdentifierPrefix)io.woowtech.assistant`（第一個，供舊版金鑰相容）＋`…io.woowtech.assistant.push-preview` | `…io.woowtech.assistant.bot`＋`…io.woowtech.assistant.bot.push-preview` |
 | Firebase iOS App（`WOOW_FIREBASE_APP_ID`） | 尚無（Firebase 不會啟動） | `1:795023111689:ios:289442214db27c7f442ad8` |
 | Firebase 設定檔 | `Configuration/Private/Store/GoogleService-Info.plist`（尚無） | `Configuration/Private/GoogleService-Info.plist` |
 | 版本 | 0.3.0（296 起；上傳時的建置號在發行時定） | 0.3.0（297） |
@@ -47,34 +47,37 @@ CI 的 Bot profile 使用 `IOS_BOT_PROVISION_PROFILE_BASE64` 及 `IOS_BOT_EXTENS
    - 中繼：登記內容不帶 bundle（`{v, platform, serviceId, token, locale}`），FCM 依權杖決定 APNs topic，同一 Firebase 專案時原則上
      不用改；要確認 bot-mode 沒有寫死 topic 或 Firebase App ID。三個後端（PaaS／HA／Podman）仍要實作 `woowtechIOSPush`。
    - App 隱私、隱私權政策、審查備註再加推播那幾段（下方標「推播上線時」）。
-3. 291（0.1.0）的審查有結果、發佈或撤下之後，才能在 App Store Connect 建 0.3.0 送審；TestFlight 上傳不受影響。
+3. 291（0.1.0）的審查、發佈及撤下情況是歷史紀錄，本輪未查 App Store Connect；發行前須重新核對目前狀態與 0.3.0
+   的版本、送審及 TestFlight 條件，不將舊狀態當成已確認的目前阻塞。
 
 ## PrivacyInfo.xcprivacy（草稿，未改檔）
 
-- 0.3.0（推播關閉）：App 自己蒐集的資料不變。Firebase SDK 有連結但不會啟動；封存後用 Xcode 的 Privacy Report 核對 Firebase
-  自帶 manifest 宣告的項目。
+- 0.3.0（推播關閉）：須依實際 App、所選服務及 SDK 資料流重新盤點隱私聲明。Firebase SDK 有連結；封存後用 Xcode 的
+  Privacy Report 核對 SDK 自帶 manifest 宣告的項目與實際啟動設定。
 - 推播上線時，在 `NSPrivacyCollectedDataTypes` 加：
   `NSPrivacyCollectedDataTypeDeviceID`，Linked = true（服務端把權杖綁到該服務的登入身分），Tracking = false，
   Purposes = `NSPrivacyCollectedDataTypePurposeAppFunctionality`。
 
 ## App Store Connect「App 隱私」答案（草稿，要老闆核准）
 
-現在已發布的是「其他使用者內容／App 功能／不與身分連結」。
+先前紀錄的「其他使用者內容／App 功能／不與身分連結」屬歷史資料；本輪未查 App Store Connect，發行前須重新核對。
 
-- 0.3.0：woowtechbot 網頁內容直接在裝置和使用者自己加入的服務之間傳送。**要老闆決定**：如果那個服務是渥屋科技代管的
-  PaaS，網站在 App 內收的帳號（聯絡資訊／使用者 ID）、對話與上傳檔（其他使用者內容、照片或影片、其他檔案）算渥屋科技蒐集，
-  建議申報為「App 功能、與身分連結、不追蹤」；使用者自架的 HA add-on／Podman 不算。
+- 0.3.0：原生連線會在裝置與使用者選擇的服務 origin 之間傳送配對及聊天請求。對話、附件與其他資料由所選服務如何處理，
+  包含代管 PaaS 與自架服務是否構成資料蒐集，須依實際後端與政策核對後由老闆決定申報；此處不預設結論。
 - 推播上線時加：識別碼 › 裝置 ID（推播權杖）＝App 功能、與身分連結、不追蹤。
 
 ## 隱私權政策 /privacy/ios 要加的段落（草稿）
 
 **woowtechbot 服務**
-- 你在 App 加入的 woowtechbot 服務（名稱與網址）、以及每個服務各自的網站資料（Cookie、網站儲存的內容）只存在這台裝置；
-  移除服務或登出時一併清除。
-- 服務的網頁直接在這台裝置與你選的服務之間傳送，渥屋助理不轉送、不另存網頁內容；該服務如何處理資料，依該服務的條款與政策
-  （渥屋科技代管的服務另列出處）。
+- 新增原生連線的服務名稱、網址等 metadata 存於裝置的加密工作區；經驗證的 Bearer token 與 session／環境識別存於 Keychain。
+  配對及原生聊天由裝置直接連到使用者選擇的服務 origin；不使用瀏覽器 Cookie 兌換或作為原生聊天憑證。服務端資料處理方式
+  須依實際服務條款與政策另行核對。
+- 既有網站服務紀錄可能仍保留原本獨立的網站資料，包括 Cookie 與網站儲存資料；這是舊紀錄相容範圍，並非現行新增原生連線方式。
+  登出或移除會啟動本機清理與遠端撤銷；失敗時可能需要重試，不能保證遠端撤銷一定完成。
 - 原生配對 QR 在裝置上解碼；掃描、貼上連結或手動輸入後先顯示伺服器，使用者確認才向該服務兌換配對碼並安全保存憑證。
-- 從服務下載的檔案存在「檔案」App 的「渥屋助理」資料夾，只在這台裝置。
+- 原生音訊播放／分享會使用 App 私有、受保護的暫存檔；使用結束後嘗試清除，異常殘留於後續啟動時有限度重試。
+  其他原生附件可透過系統分享介面交付；目的地與是否保存由使用者及所選 App 決定，可能離開裝置。既有網站下載另有自己的
+  「檔案」App Documents 路徑，不代表所有原生附件都會存到該處。
 
 **機器人通知（推播上線時）**
 - 只有你開啟機器人通知後，App 才向 Apple 取得裝置的推播權杖，並經 Google Firebase Cloud Messaging 換成推播權杖。
@@ -87,11 +90,17 @@ CI 的 Bot profile 使用 `IOS_BOT_PROVISION_PROFILE_BASE64` 及 `IOS_BOT_EXTENS
 - 第三方：Google Firebase（推播傳遞）。
 
 English (same structure, for the en page):
-- woowtechbot services: the services you add (name and address) and each one's website data (cookies, site storage) stay on
-  this device and are cleared when you remove the service or sign out. Its pages travel directly between this device and
-  that service; woowtech agent does not relay or keep them. The app decodes pairing QR codes locally and shows the server before
-  exchanging the code with that service after user confirmation. Downloads are kept in
-  Files › woowtech agent on this device.
+- Native woowtechbot connections store service metadata, including name and address, in the device's encrypted workspace;
+  verified Bearer credentials and session/environment identifiers are stored in Keychain. Pairing and native chat connect
+  directly from the device to the selected service origin, without using browser cookies as native credentials. The app
+  decodes pairing QR codes locally and shows the server before exchanging a code after confirmation. Service-side handling
+  depends on the selected service and remains subject to policy review.
+- Retained legacy website records may have separate cookies and site storage; they are not the current flow for adding native
+  connections. Sign-out or removal initiates local cleanup and remote revocation; failures may require retry.
+- Native audio for playback or sharing uses protected private temporary files, with cleanup attempted after use and bounded
+  retry at later launches. Other native attachments can be handed to the system share sheet; the user and destination app
+  determine where copies are saved or sent, including outside the device. Existing website downloads have a separate Files
+  Documents path; not all native attachments are saved there.
 - Bot notifications (when push is live): only after you turn them on, the app gets this device's push token from Apple and an
   FCM token from Google Firebase Cloud Messaging, and registers it with your service with the service ID and app language.
   When a bot finishes, needs you or fails, the service sends a fixed-text notification through WOOW TECH's push relay, Google
@@ -99,8 +108,8 @@ English (same structure, for the en page):
   are read by this device directly from your service. Turning notifications off, signing out or removing the service revokes
   the registration and deletes the token.
 
-About 頁的資料說明句（MikaAboutInfo `dataNote`，老闆 11/29 定的那句）也要加一句服務：「連到 woowtechbot 服務時，網頁內容直接
-在裝置與那個服務之間傳送。」——改 App 文字前要老闆確認。
+About 頁的資料說明句（MikaAboutInfo `dataNote`）可考慮補充：「原生連線時，配對與聊天請求由裝置直接送至你選擇的
+woowtechbot 服務。」文字仍是草稿，改 App 文字前要老闆確認。
 
 ## 審查備註（英文草稿；示範服務與帳號放私密欄位，不進 repo）
 
@@ -108,39 +117,39 @@ About 頁的資料說明句（MikaAboutInfo `dataNote`，老闆 11/29 定的那�
 woowtech agent 0.3.0 adds woowtechbot, WOOW TECH's own bot service, next to the on-device assistant.
 
 To review the woowtechbot part (a demo service and account are in the private review fields):
-1. On the inbox screen (the first screen), tap ＋ › "Add woowtechbot service" (or ⇄ › "Add woowtechbot service"), enter
-   a name and the demo service address, and confirm.
+1. On the inbox screen, tap ＋ › "Add woowtechbot service" (or ⇄ › "Add woowtechbot service"), then choose
+   "Scan pairing QR" or "Enter server and pairing code".
 2. In the native pairing flow, scan a QR, paste a pairing link, or enter the HTTPS server and code. Review the displayed
    server and tap "Connect" to exchange the code. Cancelling the confirmation does not exchange it.
-3. The bot list opens. Choose "Demo bot" and send a message; it replies within a few seconds.
-4. Ask the demo bot for "sample file", then tap Download: the file is kept in Files › On My iPhone › woowtech agent.
+3. On the paired card tap "Continue". Choose "Demo bot" in the bot list and send a message.
+4. Ask the demo bot for a supported sample attachment, then tap "Get and share" and choose a destination in the system sheet.
 5. ⇄ switches between the on-device assistant and the service; "…" › "Log out of service" or "Remove service" ends it.
 
-Notes: push notifications are not part of this version. The service page is the service's own website; the app adds no
-JavaScript bridge and gives the page no device access. The camera is used only to scan a pairing QR or attach a photo in chat.
+Notes: push notifications are not part of this version. The native flow connects to the selected service and presents its
+bot list and chat in the app. The camera is used to scan a pairing QR or attach a photo in chat.
 The on-device assistant is reviewed as before with the AI service in the private notes.
 ```
 
 示範服務的條件：公開 HTTPS、24 小時開著、美國連得到（不能放在 Cloudflare Access 或 VPN 後面）；可重複使用的示範帳號或多組
 配對連結（一次性配對碼不夠，審查員可能換裝置重測）；示範機器人的模型額度撐過整個審查期（291 曾因審查員沒選到審查用的服務
-設定被退 2.1(a)）；不放真實客戶資料。
+設定被退 2.1(a)，此為歷史紀錄，發行前需核對）；不放真實客戶資料。
 
 原生真相機、確認前取消零兌換、有效碼與重啟保存、聊天串流的實機聯合驗收尚未完成；本草稿不是實機通過證據。
 
 ## 審查風險檢查表
 
-- 2.1：示範服務掛掉、配對碼失效、或看到「尚未就緒」都會退件（推播入口在這版已隱藏）。
-- 4.2：服務頁是網頁；靠原生助理、⇄ 服務切換、QR 配對、下載到「檔案」撐住，備註要寫清楚。
-- 4.7.2：App 不把原生功能開放給網頁（只有兩個使用者點擊的 woowtech-ui:// 連結），符合。
+- 2.1：示範服務離線、配對碼失效或服務尚未就緒可能影響審查；發行前要重新核對示範流程。
+- 4.2：審查備註應清楚說明原生助理、服務切換、原生配對、聊天與附件分享；舊網站紀錄是另外的相容範圍。
+- 4.7.2：需重新核對舊網站功能與原生功能的實際界線及適用要求，不以草稿斷定審查結果。
 - 4.8：要查 woowtechbot 網站的登入方式；若有 Google 等第三方登入，可能被要求 Sign in with Apple，而且 Google 擋 WKWebView 內登入。
 - 5.1.1(v)：若在 App 內能註冊服務帳號，就要能在 App 內刪帳號（或連到網站的刪除頁）。
 - 3.1.1：服務網站若有付費方案或儲值頁，在 App 內出現會被要求改用 App 內購買。
-- 4.3：Bot 版只走 TestFlight 內部、不經審查，不算重複；不要送外部測試或上架。woowtechbot 只在渥屋助理，和 Apporo Assistant 的差異變大，可用在 4.3 的回覆。
-- 截圖：中英各一組 iPhone 6.3 吋＋iPad 13 吋，要有收件匣、⇄ 服務、服務網頁、下載。
+- 4.3：既定方向是 Bot 版供 TestFlight 內部測試；實際分發及審查狀態發行前須核對，不預斷重複性審查結果。
+- 截圖：發行前核對當時的尺寸要求及實際畫面，涵蓋收件匣、服務切換、原生配對、聊天與附件分享。
 
 ## 要老闆決定
 
-1. App 隱私：渥屋代管的 PaaS 服務收的資料要不要申報為渥屋蒐集（建議要）。
+1. App 隱私：依實際服務資料流與政策，確認代管及自架服務的資料如何歸類與申報。
 2. 示範服務用哪個部署、誰維護、示範帳號怎麼給。
 3. 政策與 About 頁新句子的最後文字。
 4. 推播上線的時間（中繼部署、三個後端、APNs 金鑰）。
