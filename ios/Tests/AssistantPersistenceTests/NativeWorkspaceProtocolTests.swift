@@ -4,7 +4,8 @@ import XCTest
 
 final class NativeWorkspaceProtocolTests: XCTestCase {
     private func hello(_ changes: [String: Any] = [:]) -> [String: Any] {
-        var body: [String: Any] = ["v": 1, "id": "1", "op": "hello", "args": ["rendererProtocol": 1]]
+        var body: [String: Any] = ["v": 1, "id": "1", "op": "hello", "args": ["rendererProtocol": 1,
+            "routePolicy": NativeWorkspaceProtocolProfile.core]]
         changes.forEach { body[$0.key] = $0.value }
         return body
     }
@@ -20,11 +21,15 @@ final class NativeWorkspaceProtocolTests: XCTestCase {
         XCTAssertNil(valid.context)
         XCTAssertEqual(error(hello(["origin": "https://example.com"])), .invalidRequest)
         XCTAssertEqual(error(hello(["context": UUID().uuidString])), .invalidRequest)
-        XCTAssertEqual(error(hello(["args": ["rendererProtocol": 1, "extra": true]])), .invalidRequest)
-        XCTAssertEqual(error(hello(["args": ["rendererProtocol": true]])), .invalidRequest)
+        XCTAssertEqual(error(hello(["args": ["rendererProtocol": 1]])), .invalidRequest)
+        XCTAssertEqual(error(hello(["args": ["routePolicy": NativeWorkspaceProtocolProfile.core]])), .invalidRequest)
+        XCTAssertEqual(error(hello(["args": ["rendererProtocol": 1, "routePolicy": NativeWorkspaceProtocolProfile.core, "extra": true]])), .invalidRequest)
+        XCTAssertEqual(error(hello(["args": ["rendererProtocol": true, "routePolicy": NativeWorkspaceProtocolProfile.core]])), .invalidRequest)
+        XCTAssertEqual(error(hello(["args": ["rendererProtocol": 1, "routePolicy": false]])), .invalidRequest)
+        XCTAssertEqual(error(hello(["args": ["rendererProtocol": 1, "routePolicy": "wrong"]])), .unsupportedRoutePolicy)
         XCTAssertEqual(error(hello(["v": true])), .invalidRequest)
         XCTAssertEqual(error(hello(["v": 2])), .unsupportedVersion)
-        XCTAssertEqual(error(hello(["args": ["rendererProtocol": 2]])), .unsupportedVersion)
+        XCTAssertEqual(error(hello(["args": ["rendererProtocol": 2, "routePolicy": NativeWorkspaceProtocolProfile.core]])), .unsupportedVersion)
     }
 
     func testIDsAreOneTo64ASCIIBytesAndContextIsRequiredAfterHello() throws {
@@ -72,6 +77,7 @@ final class NativeWorkspaceProtocolTests: XCTestCase {
         let result = NativeWorkspaceHello(context: UUID())
         XCTAssertEqual(result.routePolicy, "woow.native-workspace.core.v1.1")
         XCTAssertTrue(result.capabilities.isEmpty)
+        XCTAssertTrue(result.operations.isEmpty)
         let limits = result.limits
         XCTAssertEqual([limits.requestBytes, limits.responseBytes, limits.chunkBytes, limits.fileBytes, limits.absoluteBytes],
                        [1_048_576, 2_097_152, 65_536, 67_108_864, 104_857_600])

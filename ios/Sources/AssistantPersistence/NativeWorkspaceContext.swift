@@ -44,8 +44,12 @@ public enum NativeWorkspaceDecision<Value> {
     private var ended = false
     private var pending: [String: NativeWorkspaceTicket] = [:]
 
-    public init(webViewID: UUID, origin: BotServiceOrigin, generation: UInt64, serviceID: UUID, profileID: UUID) throws {
+    /// The caller must independently verify this profile using trusted native
+    /// evidence before construction. A renderer's hello is not such evidence.
+    public init(webViewID: UUID, origin: BotServiceOrigin, generation: UInt64, serviceID: UUID, profileID: UUID,
+                independentlyVerifiedProfile: String) throws {
         guard !origin.insecureLAN else { throw NativeWorkspaceError.untrustedFrame }
+        guard independentlyVerifiedProfile == NativeWorkspaceProtocolProfile.core else { throw NativeWorkspaceError.unsupportedRoutePolicy }
         self.webViewID = webViewID; self.origin = origin; self.generation = generation
         self.serviceID = serviceID; self.profileID = profileID
     }

@@ -21,6 +21,10 @@ public enum NativeWorkspaceError: String, Error, Equatable {
     case unsupportedRoutePolicy = "UNSUPPORTED_ROUTE_POLICY"
 }
 
+public enum NativeWorkspaceProtocolProfile {
+    public static let core = "woow.native-workspace.core.v1.1"
+}
+
 /// Local iOS policy only. The server has not advertised or negotiated these limits.
 /// Enforcement belongs to each transport before that capability is advertised.
 public struct NativeWorkspaceLimits: Equatable {
@@ -50,10 +54,11 @@ public struct NativeWorkspaceHello {
     public let limits: NativeWorkspaceLimits
     public let routePolicy: String
     public let capabilities: [String]
+    public let operations: [String]
 
     init(context: UUID) {
         self.context = context; limits = NativeWorkspaceLimits()
-        routePolicy = "woow.native-workspace.core.v1.1"; capabilities = []
+        routePolicy = NativeWorkspaceProtocolProfile.core; capabilities = []; operations = []
     }
 }
 
@@ -79,11 +84,14 @@ public struct NativeWorkspaceEnvelope {
         let context: UUID?
         if operation == "hello" {
             guard Set(object.keys) == Set(["v", "id", "op", "args"]),
-                  Set(arguments.keys) == Set(["rendererProtocol"]),
-                  let renderer = Self.integer(arguments["rendererProtocol"]) else {
+                  Set(arguments.keys) == Set(["rendererProtocol", "routePolicy"]),
+                  let renderer = Self.integer(arguments["rendererProtocol"]),
+                  let requestedPolicy = arguments["routePolicy"] as? String else {
                 throw NativeWorkspaceError.invalidRequest
             }
             guard renderer == 1 else { throw NativeWorkspaceError.unsupportedVersion }
+            // The renderer's requested policy is not proof of server identity.
+            guard requestedPolicy == NativeWorkspaceProtocolProfile.core else { throw NativeWorkspaceError.unsupportedRoutePolicy }
             context = nil
         } else {
             guard Set(object.keys) == Set(["v", "id", "context", "op", "args"]),

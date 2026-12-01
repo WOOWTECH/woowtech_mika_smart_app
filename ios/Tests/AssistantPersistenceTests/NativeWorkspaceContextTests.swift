@@ -15,11 +15,13 @@ import XCTest
     }
 
     private func model() throws -> NativeWorkspaceContext {
-        try NativeWorkspaceContext(webViewID: web, origin: origin, generation: 1, serviceID: service, profileID: profile)
+        try NativeWorkspaceContext(webViewID: web, origin: origin, generation: 1, serviceID: service, profileID: profile,
+                                   independentlyVerifiedProfile: NativeWorkspaceProtocolProfile.core)
     }
 
     private func hello() throws -> NativeWorkspaceEnvelope {
-        try NativeWorkspaceEnvelope(body: ["v": 1, "id": "hello", "op": "hello", "args": ["rendererProtocol": 1]])
+        try NativeWorkspaceEnvelope(body: ["v": 1, "id": "hello", "op": "hello", "args": ["rendererProtocol": 1,
+            "routePolicy": NativeWorkspaceProtocolProfile.core]])
     }
 
     private func request(_ id: String, _ context: UUID) throws -> NativeWorkspaceEnvelope {
@@ -109,7 +111,8 @@ import XCTest
         let ticket = try accepted(first.admit(try request("one", old), snapshot: snapshot()))
         XCTAssertEqual(first.invalidate(), [ticket])
         rejected(first.complete(ticket, snapshot: snapshot()), .sessionEnded)
-        let next = try NativeWorkspaceContext(webViewID: web, origin: origin, generation: 2, serviceID: service, profileID: profile)
+        let next = try NativeWorkspaceContext(webViewID: web, origin: origin, generation: 2, serviceID: service, profileID: profile,
+                                              independentlyVerifiedProfile: NativeWorkspaceProtocolProfile.core)
         let fresh = try accepted(next.hello(try hello(), snapshot: snapshot(generation: 2))).context
         XCTAssertNotEqual(old, fresh)
         rejected(next.admit(try request("one", old), snapshot: snapshot(generation: 2)), .staleContext)
@@ -118,6 +121,20 @@ import XCTest
     func testHTTPOriginCannotCreatePolicy() throws {
         let insecure = try BotServiceOrigin("http://192.168.2.10", allowHTTPLAN: true)
         XCTAssertThrowsError(try NativeWorkspaceContext(webViewID: web, origin: insecure, generation: 1,
-                                                         serviceID: service, profileID: profile))
+                                                         serviceID: service, profileID: profile,
+                                                         independentlyVerifiedProfile: NativeWorkspaceProtocolProfile.core))
+    }
+
+    func testNativeProfileMustBeIndependentlySelectedBeforeHello() throws {
+        for invalid in ["", "wrong"] {
+            XCTAssertThrowsError(try NativeWorkspaceContext(webViewID: web, origin: origin, generation: 1, serviceID: service,
+                                                             profileID: profile, independentlyVerifiedProfile: invalid)) {
+                XCTAssertEqual($0 as? NativeWorkspaceError, .unsupportedRoutePolicy)
+            }
+        }
+        let context = try model()
+        let result = try accepted(context.hello(try hello(), snapshot: snapshot()))
+        XCTAssertEqual(result.routePolicy, NativeWorkspaceProtocolProfile.core)
+        XCTAssertTrue(result.operations.isEmpty)
     }
 }
