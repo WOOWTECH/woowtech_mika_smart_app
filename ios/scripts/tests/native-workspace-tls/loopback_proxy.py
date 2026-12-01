@@ -96,14 +96,24 @@ class Handler(socketserver.BaseRequestHandler):
                         return
                     request_body += piece
                 self.server.bump('http_body_complete')
-                body_valid = json.loads(request_body) == {'path': 'synthetic/file.bin'}
+                request_json = json.loads(request_body)
+                body_valid = request_json == {'path': 'synthetic/file.bin'}
                 has_cookie = 'cookie' in headers_in
                 bearer_valid = headers_in.get('authorization') == 'Bearer omb_sess_' + 'x' * 43
                 prefix = '/api/threads/thread-1/messages/'
                 if not path.startswith(prefix) or not path.endswith('/file'):
                     return
                 mode = path[len(prefix):-len('/file')]
-                if mode not in ('success', 'redirect', 'redirect-target', 'forbidden', 'cookie', 'check', 'stats'):
+                if mode == 'message_1':
+                    if request_json == {'path': 'fixture.bin'}:
+                        mode = 'files3_success'
+                    elif request_json == {'path': 'denied.bin'}:
+                        mode = 'files3_forbidden'
+                    else:
+                        return
+                    body_valid = True
+                if mode not in ('success', 'redirect', 'redirect-target', 'forbidden', 'cookie', 'check', 'stats',
+                                'files3_success', 'files3_forbidden'):
                     return
                 with self.server.lock:
                     self.server.request_counts[mode] = self.server.request_counts.get(mode, 0) + 1
@@ -119,7 +129,7 @@ class Handler(socketserver.BaseRequestHandler):
                 if mode == 'redirect':
                     status = '302 Found'
                     headers.append('Location: https://fixture.example.invalid/api/threads/thread-1/messages/redirect-target/file')
-                elif mode == 'forbidden':
+                elif mode in ('forbidden', 'files3_forbidden'):
                     status = '403 Forbidden'
                 elif mode == 'cookie':
                     headers.append('Set-Cookie: fixture=value; Path=/; Secure')

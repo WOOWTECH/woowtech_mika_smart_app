@@ -7,7 +7,7 @@ import Darwin
 
 /// This is a real download CONNECT/TLS exchange, not a URLProtocol response. The child
 /// process binds only loopback, permits three fixed names and never forwards.
-private final class DownloadLoopbackTLSFixture {
+final class DownloadLoopbackTLSFixture {
     let process: Process
     let input: Pipe
     let output: Pipe
