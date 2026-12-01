@@ -173,10 +173,10 @@ final class MemoryToolUITests: XCTestCase {
     private func addManualPreference(_ text: String, keywords: String) {
         assertEmptyMemories()
         tap("memory.add", scroll: true)
-        let kind = app.segmentedControls.buttons["偏好"].firstMatch
+        let kind = app.buttons["memory.kind.preference"].firstMatch
         ready(kind); kind.tap()
         XCTAssertTrue(kind.isSelected)
-        writeASCII(text, into: app.textViews["memory.editor.content"].firstMatch)
+        writeASCII(text, into: app.descendants(matching: .any)["memory.editor.content"].firstMatch)
         tap("memory.editor.done")
         absent(app.keyboards.firstMatch)
         let field = app.textFields["memory.editor.keywords"].firstMatch
