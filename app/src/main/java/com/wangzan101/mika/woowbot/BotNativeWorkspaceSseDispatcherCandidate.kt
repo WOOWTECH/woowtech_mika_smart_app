@@ -131,8 +131,13 @@ internal class BotNativeWorkspaceSseDispatcherCandidate(
             } catch (_: Exception) { finished.complete(null); complete(error(id, "BUSY")) }
         }
         override fun deliveryAccepted() {
-            readOwner.compareAndSet(this, null)
-            synchronized(cleanupLock) { reservation.also { reservation = null } }?.close()
+            val slot = synchronized(cleanupLock) {
+                // Cancellation retains the read owner until both cleanup and the worker finish.
+                if (cancellationStage != null) return
+                readOwner.compareAndSet(this, null)
+                reservation.also { reservation = null }
+            }
+            slot?.close()
         }
         override fun cancel() { cancelAsync() }
         override fun cancelAsync(): CompletionStage<Void> {

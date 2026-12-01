@@ -10,6 +10,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.*
 import okhttp3.*
 import okio.*
@@ -26,12 +27,15 @@ class SseAsyncCleanupTest {
         val life = session.lifecycleCandidate(identity) { System.nanoTime() }
         val pipe = Pipe(8192); val consumed = CountDownLatch(1); val readRelease = CountDownLatch(1)
         val closeEntered = CountDownLatch(1); val closeRelease = CountDownLatch(1); val closeCount = AtomicInteger()
+        val lastRead = AtomicReference<BotNativeWorkspacePreparedOperation>()
+        @Volatile var onClose: (() -> Unit)? = null
+        @Volatile var onReply: ((JsonObject) -> Unit)? = null
         val replies = java.util.concurrent.CopyOnWriteArrayList<JsonObject>()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val body = object : ResponseBody() {
                 val input = object : ForwardingSource(pipe.source) {
                     override fun close() {
-                        closeCount.incrementAndGet(); closeEntered.countDown(); check(closeRelease.await(10, TimeUnit.SECONDS))
+                        closeCount.incrementAndGet(); onClose?.invoke(); closeEntered.countDown(); check(closeRelease.await(10, TimeUnit.SECONDS))
                         if (failClose) throw java.io.IOException("synthetic close failure")
                         super.close()
                     }
@@ -46,8 +50,12 @@ class SseAsyncCleanupTest {
         val sse = BotNativeWorkspaceSseDispatcherCandidate(session, gate, life, identity, context, { 1 }, { binding }, client,
             beforeReadDeliveryForTest = { consumed.countDown(); check(readRelease.await(10, TimeUnit.SECONDS)) }, cleanup = pool)
         val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, Executor { it.run() },
-            session, { binding }, life::allowsStartUnderBoundary) { sse.prepare(it) }
-        val reply = object : JavaScriptReplyProxy() { override fun postMessage(message: String) { replies.add(Json.parseToJsonElement(message).jsonObject) } }
+            session, { binding }, life::allowsStartUnderBoundary) {
+                sse.prepare(it).also { operation -> if (it["op"]?.jsonPrimitive?.content == "events.read") lastRead.set(operation) }
+            }
+        val reply = object : JavaScriptReplyProxy() { override fun postMessage(message: String) {
+            val value = Json.parseToJsonElement(message).jsonObject; onReply?.invoke(value); replies.add(value)
+        } }
         init { check(gate.attachAsyncResource(view, binding, context, life::allowsStartUnderBoundary, sse::closeAsync)) }
         fun send(id: String, op: String, args: JsonObject) {
             val message = buildJsonObject { put("v", 1); put("id", id); put("op", op); put("context", context); put("args", args) }
@@ -64,11 +72,12 @@ class SseAsyncCleanupTest {
             until("open did not complete") { response("open") != null }
             return response("open")!!["result"]!!.jsonObject["stream"]!!.jsonPrimitive.content
         }
-        fun startRead() {
+        fun startRead(): String {
             val stream = open()
             send("read", "events.read", buildJsonObject { put("stream", stream); put("maxBytes", 4096); put("waitMs", 1000) })
             pipe.sink.buffer().apply { writeUtf8("data: {}\n\n"); flush() }
             assertTrue(consumed.await(5, TimeUnit.SECONDS))
+            return stream
         }
         fun cancel() = send("cancel", "cancel", buildJsonObject { put("requestId", "read") })
         fun release() { readRelease.countDown(); closeRelease.countDown() }
@@ -198,5 +207,110 @@ class SseAsyncCleanupTest {
             f.release(); f.until("reserved request cleanup did not finish") { f.response("cancel") != null }
             assertTrue(f.response("cancel")!!["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
         } finally { f.end() }
+    }
+
+    @Test fun lateDeliveryAcceptedCannotReleaseReadOwnerWhileCancellationIsClosing() {
+        val f = Fixture(pool = BotNativeWorkspaceCleanupExecutor(2, 2))
+        try {
+            val stream = f.startRead()
+            // Model a delivery-aware reference captured before cancellation, invoked afterwards.
+            val accepted = f.lastRead.get() as BotNativeWorkspaceDeliveryAware
+            f.cancel(); assertTrue(f.closeEntered.await(5, TimeUnit.SECONDS))
+            accepted.deliveryAccepted()
+            f.send("second", "events.read", buildJsonObject { put("stream", stream); put("maxBytes", 4096); put("waitMs", 0) })
+            f.until("second read did not settle") { f.response("second") != null }
+            assertEquals("BUSY", f.response("second")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            f.release(); f.until("cancel did not settle") { f.response("cancel") != null }
+        } finally { f.end() }
+    }
+
+    @Test fun sourceCloseCanReenterDocumentCloseWithoutBlockingOrDoubleClosing() {
+        val f = Fixture(); val called = CountDownLatch(1)
+        val reentered = AtomicReference<java.util.concurrent.CompletionStage<Void>>()
+        try {
+            f.open()
+            f.onClose = { reentered.set(f.sse.closeAsync()); called.countDown() }
+            val stage = f.sse.closeAsync()
+            assertTrue("source close did not reenter", called.await(5, TimeUnit.SECONDS))
+            assertSame(stage, reentered.get())
+            assertFalse("reentrant close must wait for source", stage.toCompletableFuture().isDone)
+            f.closeRelease.countDown(); stage.toCompletableFuture().get(5, TimeUnit.SECONDS)
+            assertSame(stage, f.sse.closeAsync())
+            assertEquals(1, f.closeCount.get())
+        } finally { f.end() }
+    }
+
+    @Test fun cancellationRacingWithAcceptedDeliveryObservesGateSettlement() {
+        val f = Fixture(); val delivering = CountDownLatch(1); val release = CountDownLatch(1); val cancelReturned = CountDownLatch(1)
+        try {
+            f.startRead()
+            f.onReply = { reply -> if (reply["id"]!!.jsonPrimitive.content == "read") {
+                delivering.countDown(); check(release.await(5, TimeUnit.SECONDS))
+            } }
+            f.readRelease.countDown()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (Handler.pending() == 0 && System.nanoTime() < deadline) Thread.sleep(2)
+            assertTrue("read delivery queued", Handler.pending() > 0)
+            val ui = Thread { Handler.drain() }; ui.start()
+            assertTrue("delivery entered", delivering.await(5, TimeUnit.SECONDS))
+            val cancel = Thread { try { f.cancel() } finally { cancelReturned.countDown() } }; cancel.start()
+            assertFalse("cancel cannot pass delivery gate", cancelReturned.await(100, TimeUnit.MILLISECONDS))
+            release.countDown(); ui.join(5000); assertTrue(cancelReturned.await(5, TimeUnit.SECONDS)); cancel.join(5000)
+            f.until("missing cancel result") { f.response("cancel") != null }
+            assertTrue(f.response("read")!!["ok"]!!.jsonPrimitive.boolean)
+            assertFalse(f.response("cancel")!!["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
+            assertEquals(1, f.replies.count { it["id"]!!.jsonPrimitive.content == "read" })
+        } finally { release.countDown(); f.end() }
+    }
+
+    @Test fun saturatedReservationsReturnExactlyOnceAfterCancellationAndRetirement() {
+        val pool = BotNativeWorkspaceCleanupExecutor(2, 2); val f = Fixture(pool = pool)
+        val held = mutableListOf<BotNativeWorkspaceCleanupExecutor.Reservation>()
+        try {
+            f.startRead()
+            repeat(2) { held.add(checkNotNull(pool.reserve())) }
+            assertNull("document, read and two held reservations fill capacity", pool.reserve())
+            f.cancel(); assertTrue(f.closeEntered.await(5, TimeUnit.SECONDS))
+            held.removeAt(0).also { it.close(); it.close() }
+            val replacement = checkNotNull(pool.reserve()); assertNull("double close cannot release twice", pool.reserve())
+            replacement.close(); held.removeAt(0).close()
+            f.release(); f.until("cancel did not finish") { f.response("cancel") != null }
+            repeat(3) { held.add(checkNotNull(pool.reserve())) }
+            assertNull("document still owns one permit", pool.reserve())
+            held.forEach { it.close() }; held.clear()
+            f.gate.invalidate().toCompletableFuture().get(5, TimeUnit.SECONDS)
+            repeat(4) { held.add(checkNotNull(pool.reserve())) }
+            assertNull("all four permits accounted for", pool.reserve())
+        } finally { held.forEach { it.close() }; f.end() }
+    }
+
+    @Test fun failedCloseStillReturnsBothCleanupReservations() {
+        val pool = BotNativeWorkspaceCleanupExecutor(1, 1); val f = Fixture(failClose = true, pool = pool)
+        val held = mutableListOf<BotNativeWorkspaceCleanupExecutor.Reservation>()
+        try {
+            f.startRead(); assertNull(pool.reserve())
+            f.cancel(); assertTrue(f.closeEntered.await(5, TimeUnit.SECONDS)); f.release()
+            f.until("failure reply") { f.response("cancel") != null }
+            try { f.gate.invalidate().toCompletableFuture().get(5, TimeUnit.SECONDS); fail("failed close falsely succeeded") }
+            catch (expected: java.util.concurrent.ExecutionException) { assertNotNull(expected.cause) }
+            repeat(2) { held.add(checkNotNull(pool.reserve())) }
+            assertNull(pool.reserve())
+        } finally { held.forEach { it.close() }; f.end() }
+    }
+
+    @Test fun deliveredReadReleasesItsPermitWhileDocumentKeepsItsReservation() {
+        val pool = BotNativeWorkspaceCleanupExecutor(1, 1); val f = Fixture(pool = pool)
+        val held = mutableListOf<BotNativeWorkspaceCleanupExecutor.Reservation>()
+        try {
+            f.startRead(); assertNull(pool.reserve())
+            f.readRelease.countDown(); f.until("read delivery") { f.response("read") != null }
+            assertTrue(f.response("read")!!["ok"]!!.jsonPrimitive.boolean)
+            held.add(checkNotNull(pool.reserve())); assertNull("document retains its permit", pool.reserve())
+            val stage = f.gate.invalidate().toCompletableFuture()
+            assertTrue(f.closeEntered.await(5, TimeUnit.SECONDS)); assertFalse(stage.isDone)
+            assertNull("blocked document cleanup still owns its permit", pool.reserve())
+            f.closeRelease.countDown(); stage.get(5, TimeUnit.SECONDS)
+            held.add(checkNotNull(pool.reserve())); assertNull(pool.reserve())
+        } finally { held.forEach { it.close() }; f.end() }
     }
 }

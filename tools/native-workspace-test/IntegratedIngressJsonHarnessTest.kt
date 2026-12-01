@@ -130,6 +130,31 @@ class IntegratedIngressJsonHarnessTest {
         fail(message)
     }
 
+    @Test fun failedSecondSseAttachmentKeepsOriginalIngressInSession() {
+        val d = Document(verified(), OkHttpClient(), enableSse = true)
+        val rogueFrozen = AtomicInteger(); val start = CountDownLatch(1); val done = CountDownLatch(1)
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val rogueHost = object : BotNativeWorkspaceIngressCandidate.Host by d.host {
+            override fun freezeIfCurrent(source: BotNativeWorkspaceIngressCandidate.Source) { rogueFrozen.incrementAndGet() }
+        }
+        val rogue = BotNativeWorkspaceIngressCandidate(d.source, rogueHost, decode, time, time, sharedLifecycle = d.life)
+        try {
+            val attempt = Thread {
+                try {
+                    check(start.await(5, TimeUnit.SECONDS))
+                    d.dispatcher.callbackForIngress(d.view, d.gate, d.context, 1, d.life, rogue, { 1 }, { binding }, dispatch, enableSseCandidate = true)
+                } catch (error: Throwable) { failure.set(error) } finally { done.countDown() }
+            }
+            attempt.start(); start.countDown(); assertTrue(done.await(5, TimeUnit.SECONDS)); attempt.join()
+            assertNotNull("second resource attachment must fail", failure.get())
+            d.session.markEnded()
+            d.session.invalidateBoundContextsAsync().toCompletableFuture().get(5, TimeUnit.SECONDS)
+            d.drainUi()
+            assertEquals("original ingress must receive retirement", 1, d.frozen.get())
+            assertEquals("failed attachment must not replace original ingress", 0, rogueFrozen.get())
+        } finally { start.countDown(); d.close() }
+    }
+
     @Test fun adapterTimeoutWireCancelTargetsOneRealCallAndLeavesOtherLive() {
         val entered = CountDownLatch(1); val release = CountDownLatch(1); val finished = CountDownLatch(1)
         val stopped = AtomicInteger(); val client = OkHttpClient.Builder().addInterceptor { chain ->
