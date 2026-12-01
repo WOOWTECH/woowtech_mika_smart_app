@@ -47,6 +47,17 @@ jobs:
         run: python3 tools/native-workspace-test/run-jvm.py
       - name: Adapter wire regression
         run: node tools/native-workspace-test/adapter-wire-test.cjs
+      - name: Prepare pinned Play pairing test dependencies
+        timeout-minutes: 4
+        run: python3 tools/native-pairing-test/prepare-ci.py
+      - name: Synthetic Play store and native identity regression
+        run: python3 tools/native-pairing-test/run-jvm.py
+      - name: Fetch pinned historical Play store source
+        run: git fetch --no-tags --depth=1 origin beb55c12dc9abd93e7b74705081521dfd35a263f
+      - name: Play old/new store compatibility fixture
+        run: python3 tools/native-pairing-test/compatibility.py
+      - name: Disabled entry and synthetic signed profile
+        run: python3 tools/native-workspace-test/run-entry-signed-jvm.py
 
   core:
     name: core (JVM)
