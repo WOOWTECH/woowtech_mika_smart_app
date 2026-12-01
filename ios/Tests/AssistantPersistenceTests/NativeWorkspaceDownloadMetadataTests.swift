@@ -1,0 +1,55 @@
+import Foundation
+import XCTest
+@testable import AssistantPersistence
+
+final class NativeWorkspaceDownloadMetadataTests: XCTestCase {
+    func testRequestJSONPreservesOnlyExactMessageReference() throws {
+        let reference = "../原樣/%2F/file.csv"
+        let body = try JSONSerialization.data(withJSONObject: ["path": reference])
+        let request = try NativeWorkspaceDownloadRequest(threadID: "thread-1", messageID: "message_1", requestJSON: body)
+        XCTAssertEqual(request.route, "/api/threads/thread-1/messages/message_1/file")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: request.body()) as? [String: String], ["path": reference])
+    }
+
+    func testRequestRejectsInvalidIDsReferenceAndUnsupportedKeys() throws {
+        let good = Data("{\"path\":\"fixture\"}".utf8)
+        for id in ["", "../x", String(repeating: "a", count: 129), "中"] {
+            XCTAssertThrowsError(try NativeWorkspaceDownloadRequest(threadID: id, messageID: "m", requestJSON: good))
+            XCTAssertThrowsError(try NativeWorkspaceDownloadRequest(threadID: "t", messageID: id, requestJSON: good))
+        }
+        for reference in ["", String(repeating: "a", count: 2049), "a\n", "a\u{7f}", "http:x", "HTTPS://invalid"] {
+            let body = try JSONSerialization.data(withJSONObject: ["path": reference])
+            XCTAssertThrowsError(try NativeWorkspaceDownloadRequest(threadID: "t", messageID: "m", requestJSON: body))
+        }
+        for body in ["{}", "{\"path\":1}", "[]", "{bad", "{\"reference\":\"fixture\"}"] {
+            XCTAssertThrowsError(try NativeWorkspaceDownloadRequest(threadID: "t", messageID: "m", requestJSON: Data(body.utf8)))
+        }
+        for body in ["{\"path\":\"p\",\"entry\":null}", "{\"path\":\"p\",\"entry\":\"\"}", "{\"path\":\"p\",\"listFolder\":true}"] {
+            XCTAssertThrowsError(try NativeWorkspaceDownloadRequest(threadID: "t", messageID: "m", requestJSON: Data(body.utf8))) {
+                XCTAssertEqual($0 as? NativeWorkspaceDownloadError, .unsupportedOperation)
+            }
+        }
+        let maximum = try JSONSerialization.data(withJSONObject: ["path": String(repeating: "a", count: 2048)])
+        XCTAssertNoThrow(try NativeWorkspaceDownloadRequest(threadID: "t", messageID: "m", requestJSON: maximum))
+    }
+
+    func testFilenameMatchesConservativeMetadataCases() {
+        let cases: [(String?, String)] = [
+            ("attachment; filename=ascii.csv; filename*=UTF-8''%E6%B8%A5%E5%B1%8B.csv", "渥屋.csv"),
+            ("attachment; filename=\"a;b.csv\"", "a;b.csv"),
+            (nil, "download"),
+            ("attachment; filename*=UTF-8''%FF", "download"),
+            ("attachment; filename*=UTF-8''..%2Fsecret", "download"),
+            ("attachment; filename=a; filename=b", "download"),
+            ("attachment; filename*=UTF-8''a%0Db", "download"),
+            ("attachment; filename=\"" + String(repeating: "a", count: 256) + "\"", "download"),
+            ("attachment; filename=\"..\"", "download"),
+            ("attachment; filename*=UTF-8''%E2%80%AEevil.csv", "download"),
+            ("attachment; filename=\" leading.csv\"", "download"),
+            ("attachment; filename*=UTF-8''%E4%B8%AD.csv; filename=ok.csv", "中.csv"),
+            ("attachment; filename*=UTF-8''%FF; filename=ok.csv", "download"),
+            ("attachment; filename=\"bad\\q.csv\"", "download")
+        ]
+        for (header, expected) in cases { XCTAssertEqual(NativeWorkspaceDownloadFilename.parse(header), expected) }
+    }
+}
