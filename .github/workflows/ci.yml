@@ -71,7 +71,7 @@ jobs:
           COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/prepare-compiler-repository.py
       - name: Unit tests
-        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :core:test --stacktrace
+        run: bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :core:test --stacktrace
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7
@@ -111,7 +111,7 @@ jobs:
         run: python3 .github/scripts/prepare-compiler-repository.py
       # cliTest 先跑 cliContractTest（经真实子进程调 Python CLI），再跑 tools/mika/tests 下的 unittest。
       - name: CLI tests
-        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :core:cliTest -PmikaPython=python3 --stacktrace
+        run: bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :core:cliTest -PmikaPython=python3 --stacktrace
       - name: Translation tool tests
         run: python3 -m unittest discover -s tools/i18n -v
       - name: Translation resource checks
@@ -156,7 +156,7 @@ jobs:
       - name: Unit tests, debug build and device-test compilation
         # WOOWTECH fork: 只跑 upstream flavor(woowtech 版由 woowtech.yml 建);两个 flavor 一起编会超出 2 GB 的编译内存
         # Compile device regressions too; execution remains a separate emulator/device check.
-        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:testUpstreamDebugUnitTest :app:assembleUpstreamDebug :app:compileUpstreamDebugAndroidTestKotlin --stacktrace
+        run: bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:testUpstreamDebugUnitTest :app:assembleUpstreamDebug :app:compileUpstreamDebugAndroidTestKotlin --stacktrace
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7
@@ -196,7 +196,7 @@ jobs:
         run: python3 .github/scripts/prepare-compiler-repository.py
       # relayTest 会先 go build 出真实网关，再在回环上跑 Kotlin→网关→隧道全链路。
       - name: Relay integration test
-        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :core:relayTest --stacktrace
+        run: bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :core:relayTest --stacktrace
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7
