@@ -11,6 +11,7 @@ on:
       - "app/src/main/res/**"
       - "app/src/woowtech/**"
       - "app/src/androidTest/java/com/wangzan101/mika/woowbot/**"
+      - "app/src/androidTest/assets/ha-revision2/**"
       - "app/src/androidTest/java/com/wangzan101/mika/ui/BotUiConversationDeviceTest.kt"
       - "core/src/main/kotlin/com/wangzan101/mika/core/woowbot/**"
       - "woowtech/tools/woowtechbot-device-test*.py"
