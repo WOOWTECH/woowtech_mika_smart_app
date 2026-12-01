@@ -16,6 +16,31 @@ const script = skin => source.replace('__WOOW_CONFIGURATION__', JSON.stringify({
     assert.equal(await page.locator('.woow-workspace-controls a').first().evaluate(a => a.getBoundingClientRect().width), 40);
     assert.equal(await page.locator('#original').count(), 1);
     assert.equal(await page.locator('#draft').inputValue(), 'preserve draft');
+    // The real phone header contains a flexible site spacer next to the injected controls.
+    // Keep notifications beside the site's new-chat button instead of halfway across the row.
+    const phone = await browser.newPage({viewport: {width: 390, height: 844}});
+    await phone.setContent(`<html><head><style>
+      *{box-sizing:border-box} body{margin:0}
+      [data-sidebar-top-row]{display:flex;align-items:center;width:390px;padding:0 8px 0 16px}
+      [data-sidebar-top-slot]{display:flex;align-items:center;min-width:0;flex:1}
+      [data-sidebar-top-spacer]{min-width:0;flex:1}
+      [data-sidebar-top-buttons]{display:flex;flex-shrink:0;align-items:center}
+      #new-chat{width:40px;height:40px}
+    </style></head><body><div data-look="app"><div data-sidebar-top-row>
+      <div data-sidebar-top-slot><div data-sidebar-top-spacer></div><div data-sidebar-top-switcher></div></div>
+      <div data-sidebar-top-buttons><button id="new-chat">+</button></div>
+    </div></div></body></html>`);
+    assert.equal(await phone.evaluate(script('midnight')), true);
+    const phoneLayout = await phone.evaluate(() => {
+      const service = document.querySelector('a[href="woowtech-ui://services"]').getBoundingClientRect();
+      const notifications = document.querySelector('a[href="woowtech-ui://notifications"]').getBoundingClientRect();
+      const next = document.querySelector('#new-chat').getBoundingClientRect();
+      return {serviceLeft: service.left, notificationsRight: notifications.right, nextLeft: next.left};
+    });
+    assert.ok(phoneLayout.serviceLeft < 50, 'services remains near the left edge');
+    assert.ok(phoneLayout.nextLeft - phoneLayout.notificationsRight <= 24, 'notifications is beside new chat');
+    assert.ok(phoneLayout.notificationsRight > 290, 'notifications stays on the right half');
+    await phone.close();
     for (const [skin, colorScheme] of [['daylight', 'light'], ['midnight', 'dark']]) {
       assert.equal(await page.evaluate(script(skin)), true);
       assert.equal(await page.locator('html').getAttribute('data-skin'), skin);

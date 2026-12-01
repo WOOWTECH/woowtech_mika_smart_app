@@ -220,6 +220,8 @@ android {
     // woowtechbot's Google Play services parts (FCM, the pairing QR scanner), for both Play editions (owner 2026-11-29).
     // Shared code loads them by name, so the other flavors build without these libraries.
     for (name in listOf("woowtech", "apporoplay")) sourceSets.getByName(name).java.srcDir("src/playbot/java")
+    // Native Bearer push currently belongs to woowtech only. Other flavors retain the original bot lifecycle.
+    for (name in listOf("upstream", "apporo", "apporoplay")) sourceSets.getByName(name).java.srcDir("src/otherbot/java")
     if (woowtechSigning != null) {
         productFlavors.getByName("woowtech").signingConfig = signingConfigs.create("woowtech") {
             storeFile = file(woowtechSigning.getProperty("storeFile"))

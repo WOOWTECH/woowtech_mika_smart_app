@@ -23,6 +23,9 @@ TESTS = [
     'com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest',
     'com.wangzan101.mika.woowbot.PlayNativePairingDeviceTest',
     'com.wangzan101.mika.woowbot.PlayServiceListDeviceTest',
+    'com.wangzan101.mika.woowbot.BotNativeTapRecreationTest',
+    'com.wangzan101.mika.woowbot.push.BotPushControllerIsolationTest',
+    'com.wangzan101.mika.woowbot.push.BotPushTapStoreTest',
 ]
 
 # The download test page runs on this host; the emulator reaches it as 10.0.2.2 (a LAN address for the app).

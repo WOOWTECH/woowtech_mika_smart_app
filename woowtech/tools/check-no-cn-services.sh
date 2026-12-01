@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fails when an endpoint or domain of a China-based service shows up in what the app ships.
 #
-# Scanned: app/src/main (code, manifest, resources and assets) and core/src/main, except
+# Scanned: app/src/main, the flavor-specific bot code, and core/src/main, except
 # core/src/main/resources/knowledge/, the on-screen know-how for phone apps and sites
 # (for example how to use the WeChat app), which may name such sites on purpose.
 #
@@ -21,15 +21,15 @@ if ! cd "$here/../.."; then
     exit 2
 fi
 
-for dir in app/src/main core/src/main; do
+for dir in app/src/main app/src/woowtech/java/com/wangzan101/mika/woowbot app/src/otherbot/java core/src/main; do
     if [ ! -d "$dir" ]; then
         echo "check-no-cn-services: $dir not found; run this script from inside the repository" >&2
         exit 2
     fi
 done
 
-# What to scan: app/src/main, and core/src/main without core/src/main/resources/knowledge.
-set -- app/src/main
+# Include the relocated bot code so flavor isolation does not reduce the original CI coverage.
+set -- app/src/main app/src/woowtech/java/com/wangzan101/mika/woowbot app/src/otherbot/java
 for entry in core/src/main/*; do
     [ -e "$entry" ] || continue
     if [ "$entry" = core/src/main/resources ]; then
@@ -79,7 +79,7 @@ case $status in
         exit 1
         ;;
     1)
-        echo "check-no-cn-services: no China-based service endpoints in app/src/main or core/src/main."
+        echo "check-no-cn-services: no China-based service endpoints in scanned app and core sources."
         exit 0
         ;;
     *)

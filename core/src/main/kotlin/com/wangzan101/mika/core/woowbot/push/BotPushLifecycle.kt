@@ -54,11 +54,11 @@ class BotPushLifecycle(private val api: BotPushDeviceApi, private val ledger: Bo
     }
     var serverNotReady: Boolean = false
         private set
-    suspend fun reconcile(token: String?, desired: Set<BotPushBinding>): Boolean = mutex.withLock {
+    suspend fun reconcile(token: String?, desired: Set<BotPushBinding>, unresolved: Set<BotPushBinding> = emptySet()): Boolean = mutex.withLock {
         serverNotReady = false
         val recorded = ledger.read().toMutableSet()
-        var complete = true
-        for (binding in recorded.toSet() - desired) {
+        var complete = recorded.intersect(unresolved).isEmpty()
+        for (binding in recorded.toSet() - desired - unresolved) {
             try {
                 api.revoke(binding)
                 recorded.remove(binding)
