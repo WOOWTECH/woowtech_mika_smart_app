@@ -15,6 +15,8 @@ jobs:
     name: Build and verify pairing and chat test APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      CI_DEBUG_KEYSTORE: ${{ runner.temp }}/woowtech-ci-debug.keystore
     steps:
       - name: Describe test scope
         run: |
@@ -64,11 +66,21 @@ jobs:
         run: |
           unset COMPILER_DOWNLOAD_TOKEN
           python3 .github/scripts/prepare-compiler-repository.py
+      - name: Create per-run debug signing key
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ ! -e "$CI_DEBUG_KEYSTORE" ]] || { echo 'Runner debug keystore already exists'; exit 1; }
+          if ! keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$CI_DEBUG_KEYSTORE" \
+            -storepass android -keypass android -alias androiddebugkey \
+            -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1; then
+            echo 'Failed to generate runner debug keystore'; exit 1
+          fi
       - name: Build dev-install debug APK
         run: |
           set -euo pipefail
           unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
-          ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug -PdevInstall -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+          ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - name: Verify APK identity, debug signature and source
         id: verify
         env:

@@ -63,6 +63,27 @@ android {
         sourceSets.getByName("debug").manifest.srcFile("src/devInstall/AndroidManifest.xml")
     }
 
+    // An explicitly generated, per-run CI key is allowed only for dev-install builds.
+    providers.gradleProperty("ciDebugKeystore").orNull?.let { keyPath ->
+        require(providers.gradleProperty("devInstall").isPresent &&
+            System.getenv("CI") == "true" && System.getenv("GITHUB_ACTIONS") == "true") {
+            "ciDebugKeystore requires GitHub Actions and devInstall"
+        }
+        val tempPath = requireNotNull(System.getenv("RUNNER_TEMP")) { "RUNNER_TEMP required" }
+        val tempDir = file(tempPath).canonicalFile
+        val debugKey = file(keyPath).canonicalFile
+        require(debugKey.isFile && debugKey.parentFile == tempDir && debugKey.name == "woowtech-ci-debug.keystore") {
+            "ciDebugKeystore must be the dedicated runner temporary key"
+        }
+        signingConfigs.getByName("debug") {
+            storeFile = debugKey
+            storeType = "PKCS12"
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         // The build-type suffix is applied after the flavor applicationId. CI checks the APK itself.
         // Separate test installation; CI debug certificates may differ between runs.
