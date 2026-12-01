@@ -125,7 +125,10 @@ fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen:
         BotUiSectionLabel(stringResource(R.string.bot_services_title))
         if (!supported) Text(stringResource(R.string.bot_services_unsupported), Modifier.padding(horizontal = 8.dp), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
         if (error) Text(stringResource(R.string.bot_services_action_error), Modifier.padding(horizontal = 8.dp), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
-        if (nativeStorageError) Text(stringResource(R.string.bot_services_storage_error), Modifier.padding(horizontal = 8.dp), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
+        if (nativeStorageError) {
+            Text(stringResource(R.string.bot_services_storage_error), Modifier.padding(horizontal = 8.dp), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
+            if (onNative != null) BotUiPillButton(stringResource(R.string.bot_native_recovery_review), onClick = onNative)
+        }
         if (onNativeOpen != null) nativeServices.forEach { (id, origin) ->
             BotUiHomeRow(title = origin, icon = MikaIcons.Link, onClick = { onNativeOpen(id) },
                 trailing = { Icon(MikaIcons.Chevron, null, Modifier.size(18.dp), tint = c.ink3) })

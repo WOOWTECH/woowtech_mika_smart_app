@@ -64,7 +64,15 @@
     <string name="bot_native_back">Back to services</string>
     <string name="bot_native_message">Message</string>
     <string name="bot_native_send">Send</string>
-    <string name="bot_native_store_recovery">Unconfirmed local data was kept, but may be incomplete. It needs assistance to review; automatic recovery is unavailable. Do not retry pairing yet.</string>
+    <string name="bot_native_store_recovery">Unconfirmed local data was kept and may be incomplete. Review it before retrying pairing.</string>
+    <string name="bot_native_recovery_review">Review local data</string>
+    <string name="bot_native_recovery_title">Review duplicate local data</string>
+    <string name="bot_native_recovery_confirm">The interrupted copy is identical to the saved connection data. It will be kept in a private archive, and saved connections will not change. Existing connections may resume. Confirm with your device screen lock.</string>
+    <string name="bot_native_recovery_auth">Confirm your screen lock to archive the duplicate copy.</string>
+    <string name="bot_native_recovery_archive">Authenticate and archive</string>
+    <string name="bot_native_recovery_auth_failed">Authentication was not completed. No changes were made.</string>
+    <string name="bot_native_recovery_unavailable">This data cannot be safely resolved here. It remains preserved and needs assistance.</string>
+    <string name="bot_native_recovery_done">The duplicate was archived. Your saved connections are unchanged.</string>
     <string name="bot_native_store_unknown">The connection change may have been saved. Check its status before retrying; a pairing code may already be used.</string>
     <string name="bot_native_store_capacity">Local connection data is full. This change was not completed; existing data was kept.</string>
 </resources>

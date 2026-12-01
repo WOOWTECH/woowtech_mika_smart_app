@@ -2,6 +2,8 @@ package com.wangzan101.mika.woowbot
 
 import android.content.Context
 import java.io.File
+import java.nio.file.Files
+import java.lang.reflect.Modifier
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -23,6 +25,29 @@ class CompatibilityFixture {
             "old-read" -> {
                 assertTrue(store.visible().size == 1)
                 assertTrue(store.retired().size == 1)
+            }
+            "new-stage-duplicate" -> {
+                val base = dir.resolve("woowbot-native-connections.enc")
+                Files.copy(base.toPath(), dir.resolve("woowbot-native-connections.enc.staging").toPath())
+            }
+            "old-read-unconfirmed" -> assertTrue(store.visible().size == 1)
+            "new-read-blocked" -> {
+                val failure = runCatching { store.visible() }.exceptionOrNull()
+                assertEquals("BotNativeStoreRecoveryRequired", failure?.javaClass?.simpleName)
+            }
+            "new-archive-duplicate" -> {
+                val base = dir.resolve("woowbot-native-connections.enc")
+                val before = base.readBytes()
+                val inspect = store.javaClass.declaredMethods.single { it.name.startsWith("inspectDuplicateStage") && Modifier.isPublic(it.modifiers) }
+                val reviewed = requireNotNull(inspect.invoke(store))
+                val archive = store.javaClass.declaredMethods.single { it.name.startsWith("archiveDuplicateStage") && Modifier.isPublic(it.modifiers) }
+                archive.invoke(store, reviewed)
+                assertTrue(before.contentEquals(base.readBytes()))
+            }
+            "old-read-archived" -> {
+                assertTrue(store.visible().size == 1)
+                assertTrue(store.retired().size == 1)
+                assertTrue(dir.listFiles()!!.any { it.name.startsWith("woowbot-native-archive-") })
             }
             "full-init" -> {
                 val first = BotNativeConnection("fixture", "https://fixture.example", "fixture", "")

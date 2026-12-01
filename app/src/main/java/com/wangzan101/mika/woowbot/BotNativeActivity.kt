@@ -99,7 +99,7 @@ class BotNativeActivity : ComponentActivity() {
     @Composable private fun Screen() {
         val scope = rememberCoroutineScope()
         val store = remember { BotNativeStore(this) }
-        val initial = remember { runCatching { store.all() } }
+        var initial by remember { mutableStateOf(runCatching { store.all() }) }
         var selected by remember { mutableStateOf(initial.getOrDefault(emptyList()).firstOrNull { it.id == intent.getStringExtra(EXTRA_CONNECTION_ID) }) }
         var invite by remember { mutableStateOf<BotPairingInvite?>(null) }
         var connected by remember { mutableStateOf<BotNativeConnection?>(null) }
@@ -111,6 +111,10 @@ class BotNativeActivity : ComponentActivity() {
             ?.let { nativeStoreErrorText(it, R.string.bot_services_storage_error) }) }
         var error by remember { mutableStateOf<Int?>(initialFailure?.takeUnless(::nativeStoreNeedsRefresh)?.let { R.string.bot_services_storage_error }) }
         var busy by remember { mutableStateOf(false) }
+        var recoveryReview by remember { mutableStateOf<BotNativeDuplicateStage?>(null) }
+        var recoveryFeedback by remember { mutableStateOf<Int?>(null) }
+        val recoveryAuthenticator = remember { BotNativeRecoveryAuthenticator(this) }
+        DisposableEffect(recoveryAuthenticator) { onDispose { recoveryAuthenticator.cancel() } }
         var scanning by remember { mutableStateOf(false) }
         var torch by remember { mutableStateOf(false) }
         val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -207,7 +211,53 @@ class BotNativeActivity : ComponentActivity() {
                     error = if (invite == null) R.string.bot_native_invalid else null
                 })
                 (storageNotice ?: error)?.let { Text(stringResource(it), color = c.bad) }
+                recoveryFeedback?.let { Text(stringResource(it), color = c.ink2) }
+                if (storageNotice == R.string.bot_native_store_recovery) {
+                    BotUiPillButton(stringResource(R.string.bot_native_recovery_review), enabled = !busy, onClick = {
+                        busy = true
+                        recoveryFeedback = null
+                        scope.launch {
+                            val candidate = withContext(Dispatchers.IO) { runCatching { store.inspectDuplicateStage() }.getOrNull() }
+                            busy = false
+                            if (candidate == null) recoveryFeedback = R.string.bot_native_recovery_unavailable
+                            else recoveryReview = candidate
+                        }
+                    })
+                }
             }
+        }
+        recoveryReview?.let { reviewed ->
+            AlertDialog(onDismissRequest = { recoveryReview = null },
+                title = { Text(stringResource(R.string.bot_native_recovery_title)) },
+                text = { Text(stringResource(R.string.bot_native_recovery_confirm)) },
+                confirmButton = { TextButton(enabled = !busy, onClick = {
+                    recoveryReview = null
+                    busy = true
+                    recoveryAuthenticator.authenticate(getString(R.string.bot_native_recovery_title),
+                        getString(R.string.bot_native_recovery_auth)) { authenticated ->
+                        if (!authenticated) {
+                            busy = false
+                            recoveryFeedback = R.string.bot_native_recovery_auth_failed
+                        } else scope.launch {
+                            val outcome = withContext(Dispatchers.IO) {
+                                runCatching { store.archiveDuplicateStage(reviewed); store.all() }
+                            }
+                            busy = false
+                            outcome.onSuccess {
+                                initial = Result.success(it)
+                                storageNotice = null
+                                error = null
+                                recoveryFeedback = R.string.bot_native_recovery_done
+                            }.onFailure {
+                                storageNotice = R.string.bot_native_store_recovery
+                                recoveryFeedback = R.string.bot_native_recovery_unavailable
+                            }
+                        }
+                    }
+                }) { Text(stringResource(R.string.bot_native_recovery_archive)) } },
+                dismissButton = { TextButton(enabled = !busy, onClick = { recoveryReview = null }) {
+                    Text(stringResource(R.string.bot_services_cancel))
+                } })
         }
         invite?.let { current ->
             AlertDialog(

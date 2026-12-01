@@ -1,7 +1,8 @@
 # Native store candidate: reservations, compatibility, and uncertain outcomes
 
 This isolated candidate is not a workspace integration. JVM fixtures use synthetic data,
-a non-cryptographic Keystore stand-in, and loopback TLS only. Harness output is captured
+a non-cryptographic Keystore stand-in by default, and loopback TLS only. A separate AES-GCM
+fixture uses a fixed synthetic key and is not Android Keystore. Harness output is captured
 in memory and restricted to statuses, test names, and source locations; fixture values are
 not printed or written to logs. Test files and subprocess temporary paths use `TMPDIR`.
 
@@ -32,14 +33,29 @@ not printed or written to logs. Test files and subprocess temporary paths use `T
   while a copy is being created. Subsequent operations detect it and fail closed.
 * `.new`, `.staging`, and recovery copies are unconfirmed; reads and writes fail closed when
   they are present. A failed staging write, close, fsync, or pre-rename move retains the copy,
-  including a possibly partial copy. Nothing here automatically promotes, overwrites, deletes,
-  or treats those files as a committed identity. **There is currently no product recovery or
-  review workflow**; the candidate UI explicitly says that assistance is required, and the
-  data must be preserved for a future authenticated, bounded recovery design.
+  including a possibly partial copy. The candidate UI offers a strictly limited review: only
+  when `.staging` and the valid base both authenticate and their decrypted bytes are identical,
+  with no other
+  unconfirmed copy, backup, or reservation, can a user confirm and pass a fresh Android device
+  credential challenge to archive the duplicate. The encrypted base is never replaced and
+  the archived duplicate is not deleted. The user is warned existing connections may resume.
+  File identity, both ciphertext digests, blockers, and the 64-archive bound are rechecked under the cooperating
+  store lock after authentication; devices without stable file identities fail closed.
+  Any reservation marker, including a stale one left by a crash, blocks this narrow review;
+  this workflow does not remove or expire reservations while the store is blocked.
+  Empty, partial, different, undecipherable, oversized, or otherwise ambiguous copies still
+  require assistance. There is no general conflict resolution or credential recovery workflow.
+  Archives are retained in no-backup app-private storage with no automatic deletion.
+  The device credential callback gates the UI action but is not a Keystore cryptographic
+  authorization token, and neither that UI nor the Android filesystem has been device-tested.
   Staging uses exclusive creation and syncs the directory before writing, so an interruption
   after that sync can leave even an empty marker. This is not a guarantee against hardware or
   filesystem loss, or a crash before that sync. If staging failed after redemption, the stage
   can be empty or partial; the additional recovery copy is best effort and can itself fail.
+  Archiving creates and syncs a unique private directory, atomically moves the duplicate into
+  it, then syncs both directories. Failures after the move are reported as unknown, and a
+  newly appearing recovery copy keeps subsequent reads blocked. Power loss can still leave
+  an uncertain directory state; the candidate never substitutes the archive for the base.
 * A lone legacy `.bak` is restored for compatibility. When both `.bak` and the base exist,
   both are preserved and access requires recovery: Android's automatic restore could replace
   the base. Commit readback uses the base directly and preserves late `.new` or `.bak` files.
@@ -60,7 +76,11 @@ not printed or written to logs. Test files and subprocess temporary paths use `T
   and no claim is made that retirement succeeded. Fresh pairing reserves 192 KiB plus 2 KiB
   per connection for lifecycle/push fields, so a small response may be conservatively denied.
 * `compatibility.py` compiles the actual `54284630` store and this candidate in separate JVMs,
-  exercises old → new → old reads, and tests the unchanged full legacy file. Setting
+  exercises old → new → old reads, demonstrates that the old reader ignores an unconfirmed
+  stage which the candidate blocks, tests the old reader after duplicate archiving, and tests
+  the unchanged full legacy file. Older versions ignore the archive and do not honor the
+  candidate's staging/recovery checks; this remains unsafe as a downgrade while interrupted
+  artifacts are present. Setting
   `NATIVE_COMPAT_SOURCE` to a copy of the `fa54` store and `NATIVE_COMPAT_NEGATIVE=1`
   demonstrates the prior compact format being rejected by the actual old reader.
 * `CrashStoreTest` uses synthetic data and child-process termination at stage creation,
@@ -68,5 +88,11 @@ not printed or written to logs. Test files and subprocess temporary paths use `T
   It also exercises both ambiguous rename outcomes, failed recovery encryption, legacy backup
   coexistence, and readback side files. These are JVM stand-ins, not a power-cut test or
   Android Keystore/filesystem validation.
+* `RecoveryWorkflowTest` covers stale reviews, conflicting files, bounded archive failures,
+  cross-thread and cross-process races, and child-process death during archiving.
+  `RecoveryAuthenticationTest` checks callback cancellation and one-shot behavior using JVM
+  framework stubs; it does not establish platform authentication behavior on an Android device.
+  `NATIVE_RECOVERY_CRYPTO=1` exercises matching and tampered ciphertext using the actual store
+  with the synthetic JVM AES-GCM stand-in.
 
 Set the approved `JAVA_HOME` and an owned external-volume `TMPDIR` before running the tools.

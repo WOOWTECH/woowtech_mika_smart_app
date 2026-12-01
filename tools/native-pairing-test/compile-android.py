@@ -22,7 +22,7 @@ if not android.is_file():
 java = str(Path(os.environ['JAVA_HOME']) / 'bin/java')
 main = root / 'app/src/main/java/com/wangzan101/mika/woowbot'
 files = [main / (n + '.kt') for n in ['BotOrigin', 'BotNativeStore', 'BotNativeStoreFailure', 'BotNativePairing', 'BotNativeIdentityJson',
-                                       'BotPairingIdentity', 'PairingExchangeAudit', 'BotNativeSessionIdentity']]
+                                       'BotPairingIdentity', 'PairingExchangeAudit', 'BotNativeSessionIdentity', 'BotNativeRecoveryAuthenticator']]
 files += [root / 'app/src/main/java/com/wangzan101/mika/settings/KeyCipher.kt', root / 'tools/native-pairing-test/stubs/buildconfig.kt']
 with tempfile.TemporaryDirectory(prefix='native-pair-android-compile-') as out:
     subprocess.run([java, f'-Djava.io.tmpdir={out}', '-Xmx384m', '-cp', os.pathsep.join(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',

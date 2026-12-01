@@ -13,7 +13,10 @@ import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.LinkOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.nio.channels.OverlappingFileLockException
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
@@ -67,6 +70,15 @@ internal class BotNativeStoreRecoveryRequired(@Suppress("UNUSED_PARAMETER") caus
 internal class BotNativeStoreOutcomeUnknown(@Suppress("UNUSED_PARAMETER") cause: Throwable? = null) : IOException("native store outcome is unknown")
 internal class BotNativeStoreCapacityExceeded : IOException("native store capacity exceeded")
 
+/** Opaque, short-lived evidence bound to the files reviewed before device authentication. */
+internal data class BotNativeDuplicateStage(
+    internal val baseKey: String, internal val stageKey: String,
+    internal val baseModified: Long, internal val stageModified: Long,
+    internal val baseDigest: String, internal val stageDigest: String,
+) {
+    override fun toString() = "BotNativeDuplicateStage([redacted])"
+}
+
 /** No credentials or service metadata are backed up; a keystore key protects the complete file. */
 internal class BotNativeStore(context: Context, private val io: BotNativeStoreFileIo = BotNativeStoreSystemFileIo,
                               private val nowMillis: () -> Long = SystemClock::elapsedRealtime) {
@@ -110,13 +122,88 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
             require(file.baseFile.length() <= MAX_FILE_BYTES)
             it.readBytes()
         }
-        val plain = cipher.decrypt(bytes).toString(Charsets.UTF_8)
+        return decode(bytes)
+    }
+    private fun decode(bytes: ByteArray): List<BotNativeConnection> {
+        return decodePlain(cipher.decrypt(bytes))
+    }
+    private fun decodePlain(bytes: ByteArray): List<BotNativeConnection> {
+        val plain = bytes.toString(Charsets.UTF_8)
         val parsed = json.parseToJsonElement(plain) as JsonArray
         val entries = if (parsed.firstOrNull() is JsonArray) decodeCompact(parsed) else json.decodeFromString<List<BotNativeConnection>>(plain)
         return entries.also {
             require(it.size <= 20 && it.map { entry -> entry.id }.distinct().size == it.size)
             it.forEach { entry -> require(BotOrigin.parse(entry.origin).value == entry.origin && entry.token.isNotBlank()) }
         }
+    }
+
+    // A candidate is available only for exact authenticated plaintext duplicates, never for a
+    // partial file, a different version of a record, or any other recovery artifact.
+    private fun duplicateStage(): BotNativeDuplicateStage? {
+        val base = file.baseFile
+        val stage = File(base.path + ".staging")
+        val dir = base.parentFile!!
+        val children = dir.listFiles() ?: throw IOException("native recovery listing failed")
+        if (children.any { it.name == base.name + ".new" || it.name == base.name + ".bak" ||
+                    it.name.startsWith(base.name + ".recovery-") || it.name.startsWith(RESERVATION_PREFIX) }) return null
+        if (children.count { it.name.startsWith(ARCHIVE_PREFIX) } >= MAX_ARCHIVES) return null
+        fun attributes(target: File): BasicFileAttributes? = try {
+            Files.readAttributes(target.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        } catch (_: java.nio.file.NoSuchFileException) { null }
+        val b = attributes(base) ?: return null
+        val s = attributes(stage) ?: return null
+        if (!b.isRegularFile || !s.isRegularFile || b.size() !in 1..MAX_FILE_BYTES.toLong() || b.size() != s.size()) return null
+        val bk = b.fileKey()?.toString() ?: return null
+        val sk = s.fileKey()?.toString() ?: return null
+        fun bounded(target: File): ByteArray = target.inputStream().use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                if (n == 0) throw IOException("native recovery read failed")
+                if (output.size() + n > MAX_FILE_BYTES) throw IOException("native recovery file too large")
+                output.write(buffer, 0, n)
+            }
+            output.toByteArray()
+        }
+        val baseBytes = bounded(base)
+        val stageBytes = bounded(stage)
+        // Both GCM tags must verify. Compare raw plaintext bytes, not parsed fields:
+        // unknown future fields and formatting must not be silently discarded.
+        val basePlain = cipher.decrypt(baseBytes)
+        val stagePlain = if (baseBytes.contentEquals(stageBytes)) basePlain else cipher.decrypt(stageBytes)
+        if (!basePlain.contentEquals(stagePlain)) return null
+        decodePlain(basePlain)
+        fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        return BotNativeDuplicateStage(bk, sk, b.lastModifiedTime().toMillis(), s.lastModifiedTime().toMillis(),
+            hash(baseBytes), hash(stageBytes))
+    }
+
+    fun inspectDuplicateStage(): BotNativeDuplicateStage? = transaction { duplicateStage() }
+
+    /** Called only after explicit confirmation and a fresh device-credential challenge. */
+    fun archiveDuplicateStage(reviewed: BotNativeDuplicateStage) = transaction {
+        if (duplicateStage() != reviewed) throw BotNativeStoreRecoveryRequired()
+        val dir = file.baseFile.parentFile!!
+        val archive = File(dir, ARCHIVE_PREFIX + UUID.randomUUID())
+        Files.createDirectory(archive.toPath())
+        io.syncDirectory(dir)
+        var moveStarted = false
+        try {
+            moveStarted = true
+            Files.move(File(file.baseFile.path + ".staging").toPath(), File(archive, "staging").toPath(), StandardCopyOption.ATOMIC_MOVE)
+            io.syncDirectory(archive)
+            io.syncDirectory(dir)
+        } catch (failure: Exception) {
+            if (File(file.baseFile.path + ".staging").exists()) throw BotNativeStoreRecoveryRequired(failure)
+            if (moveStarted) throw BotNativeStoreOutcomeUnknown(failure)
+            throw failure
+        }
+        // Another fallback can create an unconfirmed copy without taking this lock.
+        // Recheck before reporting success; subsequent reads check again as usual.
+        read()
+        Unit
     }
     // Read compact data produced by the earlier isolated candidate, but never write it.
     private fun decodeCompact(rows: JsonArray): List<BotNativeConnection> = rows.map { row ->
@@ -342,6 +429,8 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         private const val PAIRING_RESERVE = 192 * 1024
         private const val RESERVATION_TTL_MS = 45_000L
         private const val RESERVATION_PREFIX = "woowbot-native-reservation-"
+        private const val ARCHIVE_PREFIX = "woowbot-native-archive-"
+        private const val MAX_ARCHIVES = 64
         private const val LOCK_WAIT_MS = 200L
         private val lock = ReentrantLock()
     }

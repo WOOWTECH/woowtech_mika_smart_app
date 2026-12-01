@@ -48,7 +48,10 @@ with tempfile.TemporaryDirectory(prefix='native-compat-') as tmp:
     phases = ([('old','full-init','full'), ('new','compact-create','full'), ('old','old-reject-compact','full')]
               if os.environ.get('NATIVE_COMPAT_NEGATIVE') else
               [('old','old-init','ordinary'), ('new','new-update','ordinary'),
-               ('old','old-read','ordinary'), ('old','full-init','full'),
+               ('old','old-read','ordinary'), ('new','new-stage-duplicate','ordinary'),
+               ('old','old-read-unconfirmed','ordinary'), ('new','new-read-blocked','ordinary'),
+               ('new','new-archive-duplicate','ordinary'),
+               ('old','old-read-archived','ordinary'), ('old','full-init','full'),
                ('new','full-update','full'), ('old','full-read','full')])
     for name, phase, directory in phases:
         data = base / directory
