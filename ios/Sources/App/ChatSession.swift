@@ -1829,7 +1829,14 @@ final class ChatSession: ObservableObject {
             #if WOOWTECHBOT
             guard BotWorkspaceStore.shared.presentation(id.uuidString).title == nil else { return }
             #endif
-            try? archive.rename(id: id, expectedTitle: nil, to: normalized)
+            do {
+                try archive.rename(id: id, expectedTitle: nil, to: normalized)
+                // The chat header observes this session, while the inbox observes
+                // the archive directly. Refresh both after the title is saved.
+                self.objectWillChange.send()
+            } catch {
+                // Keep the existing title when storage or the rename guard fails.
+            }
         }
     }
 
