@@ -8,6 +8,8 @@ import zipfile
 expected = {
     'assets/woowbot/joint-release/joint-vectors.json': (75940, '4441bf2f3a3b3fd34da993cba52860a3fb274cef280264de04ed73eeddf2ad22'),
     'assets/woowbot/joint-release/joint-contract.json': (7771, '4a868ac84563427ced65d4821d498255361502b25807fcab82166728cf545856'),
+    'assets/woowbot/joint-release/revision2-signed-fixture.json': (194259, 'c9b730f81703357d8ea355cd27164cc8882d08ee0b289a79fa06b80fbb4d5b39'),
+    'assets/ha-revision2/workspace-test-input.tar.gz.bin': (7983230, '5c56c1afebe00cac749f8a9933091195bb476c95f2c5ea107ebb24697d6f219c'),
 }
 assert len(sys.argv) == 3, 'usage: check-test-apk.py APP.apk ANDROID_TEST.apk'
 with zipfile.ZipFile(Path(sys.argv[1])) as app, zipfile.ZipFile(Path(sys.argv[2])) as test:

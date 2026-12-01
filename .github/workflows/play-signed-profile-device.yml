@@ -38,6 +38,8 @@ jobs:
         run: PYTHONDONTWRITEBYTECODE=1 python3 tools/signed-profile-wire-v3/test-android-result-validator.py
       - name: Test emulator runner with fake SDK
         run: PYTHONDONTWRITEBYTECODE=1 python3 tools/signed-profile-wire-v3/test-github-runner.py
+      - name: Test signed revision2 selector and result parser
+        run: PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test_play_native_pairing_device.py -v
       - name: Test joint receipt validation
         run: PYTHONDONTWRITEBYTECODE=1 python3 tools/joint-release-v1/test-android-result-validator.py
       - name: Test joint emulator runner with fake SDK
@@ -159,5 +161,48 @@ jobs:
         with:
           name: play-joint-release-api${{ matrix.api }}-${{ github.sha }}
           path: joint-release-evidence/
+          retention-days: 7
+          if-no-files-found: error
+
+  signed-revision2-webview:
+    name: Play signed revision2 WebView (API ${{ matrix.api }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: actions/download-artifact@v8
+        with:
+          name: play-signed-profile-apks-${{ github.sha }}
+          path: device-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          for attempt in {1..10}; do
+            if test -r /dev/kvm && test -w /dev/kvm; then break; fi
+            sleep 1
+          done
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Run exact signed 284-asset acquisition and WebView ingress case
+        run: >-
+          python3 .github/scripts/play-native-pairing-device.py --api ${{ matrix.api }}
+          --apks device-apks --out signed-revision2-evidence
+          --tests 'com.wangzan101.mika.woowbot.BotHaRevision2BootstrapWebViewDeviceTest#signedRevision2SnapshotStartsInWebViewThroughNativeIngress'
+      - name: Upload signed revision2 device evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: play-signed-revision2-api${{ matrix.api }}-${{ github.sha }}
+          path: signed-revision2-evidence/
           retention-days: 7
           if-no-files-found: error

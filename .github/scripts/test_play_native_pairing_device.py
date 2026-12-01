@@ -23,5 +23,19 @@ class SystemUiWaitButtonTest(unittest.TestCase):
         self.assertIsNone(play_device.systemui_wait_button('not xml'))
 
 
+class SignedRevision2SelectorTest(unittest.TestCase):
+    def test_requires_exact_signed_case_and_rejects_failure(self):
+        selector = ('com.wangzan101.mika.woowbot.BotHaRevision2BootstrapWebViewDeviceTest#'
+                    'signedRevision2SnapshotStartsInWebViewThroughNativeIngress')
+        cls, method = selector.split('#')
+        fields = f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\n'
+        receipt = (fields + 'INSTRUMENTATION_STATUS: numtests=1\nINSTRUMENTATION_STATUS_CODE: 1\n' +
+                   fields + 'INSTRUMENTATION_STATUS_CODE: 0\nINSTRUMENTATION_CODE: -1\n')
+        self.assertEqual([], play_device.parse_instrumentation(receipt, [selector])[1])
+        self.assertTrue(play_device.parse_instrumentation('INSTRUMENTATION_CODE: -1\n', [selector])[1])
+        self.assertTrue(play_device.parse_instrumentation(receipt.replace('CODE: 0', 'CODE: -2'), [selector])[1])
+        self.assertTrue(play_device.parse_instrumentation(receipt.replace('CODE: 0', 'CODE: -4'), [selector])[1])
+
+
 if __name__ == '__main__':
     unittest.main()
