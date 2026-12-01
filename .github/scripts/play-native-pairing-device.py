@@ -84,6 +84,9 @@ def parse_instrumentation(out, selectors):
             name = current['class'] + '#' + current['test']
             if m.group(1) == '1':
                 started.add(name)
+            elif m.group(1) == '2':
+                # Instrumentation progress, not a terminal test result.
+                pass
             else:
                 result = STATUS.get(m.group(1), 'unknown status ' + m.group(1))
                 # Never allow a later status to conceal a failure or skip.

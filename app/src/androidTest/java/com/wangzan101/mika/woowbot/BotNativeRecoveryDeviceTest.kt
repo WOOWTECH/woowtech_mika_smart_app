@@ -2,6 +2,7 @@ package com.wangzan101.mika.woowbot
 
 import android.app.KeyguardManager
 import android.os.Build
+import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -29,6 +30,11 @@ class BotNativeRecoveryDeviceTest {
         try {
         check(Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish"))
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        fun markPhase(next: String) {
+            phase = next
+            instrumentation.sendStatus(2, Bundle().apply { putString("synthetic-recovery-phase", next) })
+        }
+        markPhase(phase)
         val context = instrumentation.targetContext
         val directory = context.noBackupFilesDir
         val base = File(directory, "woowbot-native-connections.enc")
@@ -41,11 +47,11 @@ class BotNativeRecoveryDeviceTest {
         fun shell(command: String): String = instrumentation.uiAutomation.executeShellCommand(command).use {
             it.fileDescriptor.let { fd -> java.io.FileInputStream(fd).bufferedReader().readText() }
         }
-        phase = "set-screen-lock"
+        markPhase("set-screen-lock")
         shell("locksettings set-pin 864200")
         check(context.getSystemService(KeyguardManager::class.java).isDeviceSecure)
 
-        phase = "prepare-duplicate"
+        markPhase("prepare-duplicate")
         val store = BotNativeStore(context)
         store.add("https://recovery.example", BotPairingSession("synthetic-only-recovery-token", "{}"))
         val original = base.readBytes()
@@ -76,14 +82,14 @@ class BotNativeRecoveryDeviceTest {
         }
 
         ActivityScenario.launch(BotNativeActivity::class.java).use { scenario ->
-            phase = "first-review"
+            markPhase("first-review")
             review()
-            phase = "recreate"
+            markPhase("recreate")
             scenario.recreate()
             assertTrue(stage.exists())
-            phase = "review-after-recreate"
+            markPhase("review-after-recreate")
             review()
-            phase = "cancel-authentication"
+            markPhase("cancel-authentication")
             authenticate()
             shell("input keyevent KEYCODE_BACK")
             try {
@@ -103,13 +109,13 @@ class BotNativeRecoveryDeviceTest {
             }
             assertTrue(stage.exists())
             assertArrayEquals(original, base.readBytes())
-            phase = "review-after-cancel"
+            markPhase("review-after-cancel")
             review()
-            phase = "confirm-authentication"
+            markPhase("confirm-authentication")
             authenticate()
             shell("input text 864200")
             shell("input keyevent KEYCODE_ENTER")
-            phase = "wait-for-archive"
+            markPhase("wait-for-archive")
             try {
                 waitText(label(R.string.bot_native_recovery_done))
             } catch (failure: Throwable) {
@@ -127,7 +133,7 @@ class BotNativeRecoveryDeviceTest {
                     "activityState=${scenario.state.name}"
                 throw AssertionError(diagnostic, failure)
             }
-            phase = "verify-archive"
+            markPhase("verify-archive")
             assertFalse(stage.exists())
             assertArrayEquals(original, base.readBytes())
             val archived = directory.listFiles()!!.single { it.name.startsWith("woowbot-native-archive-") }
