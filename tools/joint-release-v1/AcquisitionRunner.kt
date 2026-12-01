@@ -39,6 +39,11 @@ fun main(args: Array<String>) {
             input.keys, input.bundle, input.mode, transport)
         block(input, transport, config)
     }
+    test("authority does not expose credential or identity in diagnostic text") { scenario { i, _, _ ->
+        val rendered = BotJointReleaseAcquisition.Authority(i.binding(), "synthetic-token").toString()
+        check(!rendered.contains("synthetic-token") && !rendered.contains(i.binding().sessionId) &&
+            !rendered.contains(i.binding().environmentId))
+    } }
     test("complete verified retrieval and exact routes") { scenario { _, t, c ->
         val result = checkNotNull(BotJointReleaseAcquisition.acquire(c)); check(t.assetCalls > 0)
         check(result.asset("web/index.html") != null && !result.productEnabled && result.operations.isEmpty())

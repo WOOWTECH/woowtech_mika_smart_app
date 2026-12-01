@@ -19,7 +19,9 @@ internal object BotJointReleaseAcquisition {
     private val assetPath = Regex("[A-Za-z0-9._/-]{1,240}")
     private val tokenPattern = Regex("[A-Za-z0-9._~-]{1,4089}")
     private val names = listOf("bootstrap.mjs", "file-fetch.mjs", "renderer-client.mjs")
-    data class Authority(val binding: BotJointReleaseVerifier.Binding, val token: String)
+    data class Authority(val binding: BotJointReleaseVerifier.Binding, val token: String) {
+        override fun toString() = "Authority([redacted])"
+    }
     interface Transport {
         fun get(origin: String, path: String, token: String, type: String, limit: Int, remainingMs: Long): ByteArray
     }
