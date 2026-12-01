@@ -458,8 +458,11 @@ class BuildTests(unittest.TestCase):
                 (app / "Info.plist").write_bytes(plistlib.dumps(info, fmt=plistlib.FMT_BINARY))
                 add_extension(app, info)
                 for signed in [False, True]:
-                    with self.subTest(ats=ats, signed=signed), patch.object(release, "run", side_effect=fake_run):
-                        report = release.verify_app(app, signed=signed, identity=DIGEST if signed else None)
+                    with self.subTest(ats=ats, signed=signed), patch.object(release, "run", side_effect=fake_run), \
+                         patch.object(release, "verify_signed_entitlements") as entitlement_check:
+                        report = release.verify_app(app, signed=signed, identity=DIGEST if signed else None,
+                                                    signing={"identity": DIGEST} if signed else None)
+                        self.assertEqual(entitlement_check.call_count, int(signed))
                         self.assertEqual(report["ats_key_absent"], ats is None)
                         self.assertTrue(report["ats_local_networking_only"])
                         self.assertTrue(report["notification_extension_verified"])
@@ -467,6 +470,8 @@ class BuildTests(unittest.TestCase):
                         self.assertTrue(report["browser_media_purpose_strings_verified"])
                         self.assertTrue(report["required_reason_entries_verified"])
                         self.assertEqual(report["signature_verified"], signed)
+                        self.assertEqual(report["signed_entitlements_verified"], signed)
+                        self.assertEqual(report["production_apns_verified"], signed)
 
     def test_release_requires_the_one_notification_extension_with_the_app_version(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -540,8 +545,9 @@ class BuildTests(unittest.TestCase):
                 if len(args) == 4 and args[2].startswith("--extract-certificates="):
                     Path(args[2].split("=", 1)[1] + "0").write_bytes(CERT)
                 return b""
-            with patch.object(release, "run", side_effect=fake_run):
-                self.assertTrue(release.verify_app(app, signed=True, identity=DIGEST)["signature_verified"])
+            with patch.object(release, "run", side_effect=fake_run), patch.object(release, "verify_signed_entitlements"):
+                self.assertTrue(release.verify_app(app, signed=True, identity=DIGEST,
+                                                   signing={"identity": DIGEST})["signature_verified"])
                 with self.assertRaisesRegex(release.ReleaseError, "distribution"):
                     release.verify_app(app, signed=True, identity="0" * 40)
 

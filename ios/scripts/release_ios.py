@@ -20,6 +20,7 @@ import sys
 import tempfile
 import uuid
 from contextlib import contextmanager
+from xml.parsers.expat import ExpatError
 
 BUNDLE_ID = "io.woowtech.assistant"
 # The notification service extension in PlugIns (woowtechbot previews), signed with its own explicit profile.
@@ -272,7 +273,66 @@ def verify_required_reasons(app):
                 raise ReleaseError(label + " 缺少正確且唯一的 required-reason API 宣告：" + category)
 
 
-def verify_app(app, signed=False, identity=None, expected_build_number=None, variant="store"):
+def verify_signed_entitlements(app, extension, signing, method, variant):
+    """Verify the signed claims against the actual embedded distribution profiles.
+
+    Neither the decoded profiles nor codesign output is returned or logged.
+    Profile prefixes, not Team ID, define legacy keychain namespaces.
+    """
+    if not isinstance(signing, dict) or method not in ("app-store-connect", "release-testing"):
+        raise ReleaseError("缺少已驗證的簽章上下文。")
+    team = signing.get("team")
+    bundle, extension_bundle, _ = variant_details(variant)
+    expected_ids = (signing.get("profile_id"), signing.get("extension_profile_id"))
+    expected_hashes = (signing.get("profile_sha256"), signing.get("extension_profile_sha256"))
+    if (not isinstance(team, str) or not all(isinstance(value, str) for value in expected_ids)
+            or not all(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) for value in expected_hashes)):
+        raise ReleaseError("缺少已驗證的簽章上下文。")
+
+    signed_claims = []
+    for path, bundle_id, expected_id, expected_hash in ((app, bundle, expected_ids[0], expected_hashes[0]),
+                                                         (extension, extension_bundle, expected_ids[1], expected_hashes[1])):
+        try:
+            if hashlib.sha256((path / "embedded.mobileprovision").read_bytes()).hexdigest() != expected_hash:
+                raise ReleaseError("內嵌描述檔與已選描述檔不符。")
+            profile = plistlib.loads(run(["security", "cms", "-D", "-i", str(path / "embedded.mobileprovision")],
+                                         "驗證內嵌描述檔"))
+            claims = plistlib.loads(run(["codesign", "-d", "--entitlements", "-", "--xml", str(path)],
+                                        "驗證簽章權限"))
+            if not isinstance(profile, dict) or not isinstance(claims, dict):
+                raise ValueError("invalid plist")
+            profile_id, allowed = validate_profile(profile, team, method, bundle_id=bundle_id)
+            if profile_id != expected_id or signing.get("identity") not in allowed:
+                raise ReleaseError("內嵌描述檔與已選簽章資料不符。")
+            permitted = profile["Entitlements"]
+            app_id = permitted["application-identifier"]
+            if (claims.get("application-identifier") != app_id
+                    or claims.get("com.apple.developer.team-identifier") != team
+                    or ("get-task-allow" in claims and claims["get-task-allow"] is not False)):
+                raise ReleaseError("簽章 App ID、Team 或除錯權限不符。")
+            prefix = app_id[:-(len(bundle_id) + 1)]
+            preview = prefix + "." + bundle + ".push-preview"
+            expected_groups = [prefix + "." + bundle, preview] if path == app else [preview]
+            groups = claims.get("keychain-access-groups")
+            allowed_groups = permitted.get("keychain-access-groups")
+            if (not isinstance(groups, list) or groups != expected_groups
+                    or not isinstance(allowed_groups, list)
+                    or any(not isinstance(value, str) for value in allowed_groups)):
+                raise ReleaseError("簽章 Keychain 群組範圍不符。")
+            for group in groups:
+                if not any(value == group or (value.endswith(".*") and group.startswith(value[:-1]))
+                           for value in allowed_groups):
+                    raise ReleaseError("簽章 Keychain 群組未獲內嵌描述檔授權。")
+            signed_claims.append(claims)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, ExpatError, plistlib.InvalidFileException):
+            raise ReleaseError("簽章權限或內嵌描述檔無法驗證。") from None
+    if signed_claims[0].get("aps-environment") != "production":
+        raise ReleaseError("簽章 App 缺少 production APNs entitlement。")
+    if signed_claims[0]["keychain-access-groups"][1] != signed_claims[1]["keychain-access-groups"][0]:
+        raise ReleaseError("App 與通知擴充功能的共享 Keychain 群組不符。")
+
+
+def verify_app(app, signed=False, identity=None, expected_build_number=None, variant="store", signing=None, method=None):
     bundle_id, extension_bundle_id, _ = variant_details(variant)
     info = plistlib.loads((app / "Info.plist").read_bytes())
     if expected_build_number is not None and info.get("CFBundleVersion") != expected_build_number:
@@ -332,16 +392,21 @@ def verify_app(app, signed=False, identity=None, expected_build_number=None, var
         # codesign --verify alone also accepts ad-hoc signatures. Require the
         # actual certificate used by this build, not merely an intact seal.
         with tempfile.TemporaryDirectory(prefix="woow-cert-check-") as directory:
-            prefix = str(Path(directory) / "cert")
-            # The optional long-option value must use '='; a separate prefix
-            # is interpreted by codesign as another code path to inspect.
-            run(["codesign", "-d", "--extract-certificates=" + prefix, str(app)], "驗證簽章憑證")
-            leaf = Path(prefix + "0")
-            if not identity or not leaf.is_file() or hashlib.sha1(leaf.read_bytes()).hexdigest().upper() != identity:
-                raise ReleaseError("App 未使用指定 distribution 憑證簽章。")
+            for index, target in enumerate((app, plugins[0])):
+                prefix = str(Path(directory) / ("cert%d-" % index))
+                # The optional long-option value must use '='; a separate prefix
+                # is interpreted by codesign as another code path to inspect.
+                run(["codesign", "-d", "--extract-certificates=" + prefix, str(target)], "驗證簽章憑證")
+                leaf = Path(prefix + "0")
+                if not identity or not leaf.is_file() or hashlib.sha1(leaf.read_bytes()).hexdigest().upper() != identity:
+                    raise ReleaseError("App 或通知擴充功能未使用指定 distribution 憑證簽章。")
+        if not isinstance(signing, dict) or signing.get("identity") != identity:
+            raise ReleaseError("簽章身分與已驗證的簽章上下文不符。")
+        verify_signed_entitlements(app, plugins[0], signing, method, variant)
     return {"variant": variant, "bundle_id": bundle_id, "extension_bundle_id": extension_bundle_id,
             "minimum_os": "17.0", "platform": "iphoneos",
             "verified_binary_count": len(binaries), "signature_verified": signed,
+            "signed_entitlements_verified": signed, "production_apns_verified": signed,
             "ats_key_absent": "NSAppTransportSecurity" not in info, "ats_local_networking_only": True,
             "notification_extension_verified": True, "native_documents_enabled": True,
             "browser_media_purpose_strings_verified": True,
@@ -398,7 +463,9 @@ def signing_material(method, variant="store"):
                     except FileExistsError:
                         raise ReleaseError("同 UUID 描述檔已存在；拒絕覆寫。請使用乾淨的 CI runner。") from None
             yield {"team": env["IOS_TEAM_ID"], "identity": identity, "profile_id": profile_id,
-                   "extension_profile_id": extension_id, "keychain": str(keychain)}
+                   "extension_profile_id": extension_id, "keychain": str(keychain),
+                   "profile_sha256": hashlib.sha256(profile_file.read_bytes()).hexdigest(),
+                   "extension_profile_sha256": hashlib.sha256(extension_file.read_bytes()).hexdigest()}
         finally:
             errors = []
             for args in (["security", "list-keychains", "-d", "user", "-s"] + original,
@@ -493,7 +560,7 @@ def build(root, output, signed, method, build_number=None, variant="store"):
             archive = output / "WoowAssistant.xcarchive"
             run(common + ["-archivePath", str(archive), "archive", "CODE_SIGNING_ALLOWED=YES",
                           "OTHER_CODE_SIGN_FLAGS=--keychain " + signing["keychain"]], "簽章封存", timeout=2400, env=child_env)
-            verify_app(archive / "Products/Applications/WoowAssistant.app", signed=True, identity=signing["identity"], expected_build_number=build_number, variant=variant)
+            verify_app(archive / "Products/Applications/WoowAssistant.app", signed=True, identity=signing["identity"], expected_build_number=build_number, variant=variant, signing=signing, method=method)
             options = {"method": method, "destination": "export", "signingStyle": "manual",
                        "teamID": signing["team"], "signingCertificate": signing["identity"],
                        "provisioningProfiles": {bundle_id: signing["profile_id"],
@@ -514,7 +581,7 @@ def build(root, output, signed, method, build_number=None, variant="store"):
                 apps = list((expanded / "Payload").glob("*.app"))
                 if len(apps) != 1:
                     raise ReleaseError("IPA 中找不到唯一的 App。")
-                metadata.update(verify_app(apps[0], signed=True, identity=signing["identity"], expected_build_number=build_number, variant=variant))
+                metadata.update(verify_app(apps[0], signed=True, identity=signing["identity"], expected_build_number=build_number, variant=variant, signing=signing, method=method))
                 metadata["ipa_sha256"] = hashlib.sha256(ipas[0].read_bytes()).hexdigest()
             metadata.update(artifact_kind="signed-local-export", export_method=method)
     metadata.update(runtime_tested=False, uploaded=False)
