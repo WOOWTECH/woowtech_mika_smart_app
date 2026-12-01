@@ -8,7 +8,7 @@ internal class BotNativeWorkspaceGate {
         val environmentId: String, val sessionId: String, val enabled: Boolean) {
         override fun toString(): String = "Binding(serviceId=$serviceId, origin=$origin, identity=[redacted])"
     }
-    internal class Ticket internal constructor(val id: String, val control: Boolean, val cancel: () -> Unit)
+    internal class Ticket internal constructor(val id: String, val control: Boolean, val requestCancellable: Boolean, val cancel: () -> Unit)
     private class State(val view: Any, val binding: Binding, val context: String) {
         val calls = linkedMapOf<String, Ticket>()
     }
@@ -43,19 +43,22 @@ internal class BotNativeWorkspaceGate {
     fun isTrusted(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding, context: String): Boolean =
         synchronized(lock) { matches(view, sourceOrigin, mainFrame, selected, context) }
 
-    /** Caller supplies a cancel callback for one bounded REST call. Never accept an id supplied twice. */
+    /** Register one bounded operation. Only explicitly marked requests accept the cancel control. */
     fun register(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
-        context: String, id: String, control: Boolean = false, cancel: () -> Unit): Ticket? = synchronized(lock) {
+        context: String, id: String, control: Boolean = false, requestCancellable: Boolean = false, cancel: () -> Unit): Ticket? = synchronized(lock) {
         if (!matches(view, sourceOrigin, mainFrame, selected, context) || !ID.matches(id)) return@synchronized null
         val calls = state!!.calls
         if (id in calls || calls.values.count { it.control == control } >= if (control) MAX_CONTROLS else MAX_REQUESTS) return@synchronized null
-        Ticket(id, control, cancel).also { calls[id] = it }
+        Ticket(id, control, requestCancellable && !control, cancel).also { calls[id] = it }
     }
 
     /** Abort a request in this document; cancellation does not prove a server mutation was rolled back. */
     fun cancel(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding, context: String, id: String): Boolean {
         val call = synchronized(lock) {
-            if (!matches(view, sourceOrigin, mainFrame, selected, context)) null else state!!.calls.remove(id)
+            if (!matches(view, sourceOrigin, mainFrame, selected, context)) null else {
+                val calls = state!!.calls
+                calls[id]?.takeIf { it.requestCancellable }?.also { calls.remove(id) }
+            }
         } ?: return false
         runCatching { call.cancel() }
         return true

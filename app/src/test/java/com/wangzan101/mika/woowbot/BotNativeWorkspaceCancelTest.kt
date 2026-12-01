@@ -1,0 +1,73 @@
+package com.wangzan101.mika.woowbot
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.*
+import org.junit.Test
+
+class BotNativeWorkspaceCancelTest {
+    private val binding = BotNativeWorkspaceGate.Binding("service", "profile", "https://bot.example", "env", "session", true)
+    private fun args(json: String) = Json.parseToJsonElement(json) as JsonObject
+
+    @Test fun cancelsOnlyTargetAndRetiresItsTicket() {
+        val gate = BotNativeWorkspaceGate(); val view = Any(); val context = gate.open(view, binding)
+        var first = 0; var second = 0
+        val old = gate.register(view, binding.origin, true, binding, context, "first", requestCancellable = true) { first++ }!!
+        val other = gate.register(view, binding.origin, true, binding, context, "second") { second++ }!!
+        val input = args("""{"requestId":"first"}""")
+        assertEquals(true, BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, input))
+        assertEquals(false, BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, input))
+        assertEquals(1, first); assertEquals(0, second)
+        val fresh = gate.register(view, binding.origin, true, binding, context, "first") {}!!
+        assertFalse(gate.deliver(view, binding.origin, true, binding, context, old) { fail("late completion") })
+        assertTrue(gate.deliver(view, binding.origin, true, binding, context, other) {})
+        assertTrue(gate.deliver(view, binding.origin, true, binding, context, fresh) {})
+    }
+
+    @Test fun rejectsMalformedAndUntrustedWithoutCancelling() {
+        val gate = BotNativeWorkspaceGate(); val view = Any(); val context = gate.open(view, binding)
+        var cancelled = 0
+        gate.register(view, binding.origin, true, binding, context, "target", requestCancellable = true) { cancelled++ }!!
+        for (input in listOf(null, args("{}"), args("""{"requestId":1}"""), args("""{"requestId":""}"""), args("""{"requestId":"bad/id"}"""), args("""{"requestId":"${"x".repeat(65)}"}"""))) {
+            assertNull(BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, input))
+        }
+        val input = args("""{"requestId":"target"}""")
+        assertEquals(false, BotNativeWorkspaceCancel.apply(gate, view, binding.origin, false, binding, context, input))
+        assertEquals(false, BotNativeWorkspaceCancel.apply(gate, Any(), binding.origin, true, binding, context, input))
+        assertEquals(false, BotNativeWorkspaceCancel.apply(gate, view, "https://other.example", true, binding, context, input))
+        assertEquals(false, BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding.copy(sessionId = "changed"), context, input))
+        assertEquals(false, BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, "stale", input))
+        assertEquals(0, cancelled)
+        gate.invalidate(); assertEquals(1, cancelled)
+        assertEquals(false, BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, input))
+    }
+
+    @Test fun cannotCancelControlOrNonRequestWork() {
+        val gate = BotNativeWorkspaceGate(); val view = Any(); val context = gate.open(view, binding)
+        var cancelled = 0
+        gate.register(view, binding.origin, true, binding, context, "control", true, true) { cancelled++ }!!
+        gate.register(view, binding.origin, true, binding, context, "upload") { cancelled++ }!!
+        for (id in listOf("control", "upload", "missing")) {
+            assertEquals(false, BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, args("""{"requestId":"$id"}""")))
+        }
+        assertEquals(0, cancelled)
+        gate.invalidate(); assertEquals(2, cancelled)
+    }
+
+    @Test fun completionAndCancellationHaveOneWinner() {
+        repeat(100) {
+            val gate = BotNativeWorkspaceGate(); val view = Any(); val context = gate.open(view, binding)
+            val winners = AtomicInteger(); val start = CountDownLatch(1)
+            val ticket = gate.register(view, binding.origin, true, binding, context, "request", requestCancellable = true) { winners.incrementAndGet() }!!
+            val cancel = Thread {
+                start.await()
+                BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, args("""{"requestId":"request"}"""))
+            }
+            cancel.start(); start.countDown()
+            gate.deliver(view, binding.origin, true, binding, context, ticket) { winners.incrementAndGet() }
+            cancel.join(); assertEquals(1, winners.get())
+        }
+    }
+}

@@ -86,11 +86,7 @@ class BotNativeWorkspaceCallbackDeviceTest {
             context = gate.open(view, binding)
             val callback = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }) { envelope, complete ->
                 val id = envelope["id"]!!.toString().trim('"')
-                val op = envelope["op"]!!.toString().trim('"')
-                if (op == "cancel") {
-                    val cancelled = gate.cancel(view, binding.origin, true, binding, context, "p0")
-                    complete("{\"v\":1,\"id\":\"$id\",\"ok\":true,\"cancelled\":$cancelled}")
-                } else completes[id] = complete
+                completes[id] = complete
                 dispatches.offer(id)
                 val cancellation: () -> Unit = { if (id == "p0") cancellations.incrementAndGet() }
                 cancellation
@@ -107,8 +103,8 @@ class BotNativeWorkspaceCallbackDeviceTest {
             assertTrue("javascript completed", latch.await(10, TimeUnit.SECONDS))
             return result
         }
-        fun send(id: String, op: String = "request") {
-            js("window.woowWorkspace.postMessage(JSON.stringify({v:1,id:'$id',op:'$op',context:'$context',args:{}})); true")
+        fun send(id: String, op: String = "request", args: String = "{}") {
+            js("window.woowWorkspace.postMessage(JSON.stringify({v:1,id:'$id',op:'$op',context:'$context',args:$args})); true")
         }
         fun waitFor(predicate: (String) -> Boolean): String {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
@@ -122,8 +118,9 @@ class BotNativeWorkspaceCallbackDeviceTest {
             js("window.replies=[]; window.woowWorkspace.onmessage=e=>window.replies.push(JSON.parse(e.data)); true")
             repeat(8) { send("p$it"); assertEquals("p$it", dispatches.poll(10, TimeUnit.SECONDS)) }
             val old = completes["p0"]!!
-            send("cancel0", "cancel"); assertEquals("cancel0", dispatches.poll(10, TimeUnit.SECONDS))
+            send("cancel0", "cancel", "{requestId:'p0'}")
             waitFor { it.contains("CANCELLED") && it.contains("cancel0") }
+            assertNull("cancel does not reach the fake dispatcher", dispatches.poll(200, TimeUnit.MILLISECONDS))
             assertEquals("single pending native work cancelled", 1, cancellations.get())
             send("p0"); assertEquals("p0", dispatches.poll(10, TimeUnit.SECONDS))
             val fresh = completes["p0"]!!
