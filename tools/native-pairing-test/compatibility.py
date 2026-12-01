@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Compile old/current stores separately; never emit fixture or subprocess output."""
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -38,8 +39,11 @@ with tempfile.TemporaryDirectory(prefix='native-compat-') as tmp:
     if os.environ.get('NATIVE_COMPAT_OLD_SOURCE'):
         old_file.write_bytes(Path(os.environ['NATIVE_COMPAT_OLD_SOURCE']).read_bytes())
     else:
-        old_file.write_bytes(subprocess.run(['git','show','54284630:app/src/main/java/com/wangzan101/mika/woowbot/BotNativeStore.kt'],
-                                            cwd=root, check=True, stdout=subprocess.PIPE).stdout)
+        old_bytes = subprocess.run(['git','show','54284630dbbb00e006ee4aa9440097e7152e1f4b:app/src/main/java/com/wangzan101/mika/woowbot/BotNativeStore.kt'],
+                                   cwd=root, check=True, stdout=subprocess.PIPE).stdout
+        if hashlib.sha256(old_bytes).hexdigest() != 'b1f648d86c0ba252e5f4a3e77170421ce7c778afd38cc2891f6289c647d62df6':
+            raise SystemExit('Unexpected Direct baseline source')
+        old_file.write_bytes(old_bytes)
     new_file = Path(os.environ.get('NATIVE_COMPAT_SOURCE', str(main / 'BotNativeStore.kt')))
     for name, store_source in [('old',old_file),('new',new_file)]:
         target = base / name

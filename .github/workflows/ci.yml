@@ -47,6 +47,17 @@ jobs:
         run: python3 tools/native-workspace-test/run-jvm.py
       - name: Adapter wire regression
         run: node tools/native-workspace-test/adapter-wire-test.cjs
+      - name: Prepare pinned Direct pairing test dependencies
+        timeout-minutes: 4
+        run: python3 tools/native-pairing-test/prepare-ci.py
+      - name: Synthetic Direct store and native identity regression
+        run: python3 tools/native-pairing-test/run-jvm.py
+      - name: Fetch pinned historical Direct store source
+        run: git fetch --no-tags --depth=1 origin 54284630dbbb00e006ee4aa9440097e7152e1f4b
+      - name: Direct old/new store compatibility fixture
+        run: python3 tools/native-pairing-test/compatibility.py
+      - name: Disabled entry and synthetic signed profile
+        run: python3 tools/native-workspace-test/run-entry-signed-jvm.py
 
   core:
     name: core (JVM)
