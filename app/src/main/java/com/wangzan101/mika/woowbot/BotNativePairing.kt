@@ -7,8 +7,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -117,7 +117,7 @@ internal class BotPairingAttempt(
                 val bytes = source.readByteArray()
                 val obj = runCatching { Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject }.getOrNull()
                     ?: throw BotPairingFailure(BotPairingFailure.Kind.INVALID_RESPONSE)
-                val token = obj["token"]?.jsonPrimitive?.contentOrNull
+                val token = (obj["token"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
                 val session = obj["session"] as? kotlinx.serialization.json.JsonObject
                 if (token.isNullOrBlank() || token.length > 4096 || token.any { it.isWhitespace() || it.isISOControl() } || session == null)
                     throw BotPairingFailure(BotPairingFailure.Kind.INVALID_RESPONSE)
