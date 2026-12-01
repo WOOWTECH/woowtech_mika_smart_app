@@ -10,6 +10,7 @@ import javax.crypto.spec.SecretKeySpec
 class KeystoreKeyCipher(@Suppress("UNUSED_PARAMETER") alias: String) {
     private val key = SecretKeySpec(ByteArray(16) { (it + 1).toByte() }, "AES")
     fun encrypt(bytes: ByteArray): ByteArray {
+        encryptHook?.invoke()
         if (failNext) { failNext = false; throw IOException("synthetic encryption failure") }
         lastPlainSize = bytes.size
         val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
@@ -22,5 +23,5 @@ class KeystoreKeyCipher(@Suppress("UNUSED_PARAMETER") alias: String) {
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes, 0, 12))
         return cipher.doFinal(bytes, 12, bytes.size - 12)
     }
-    companion object { var failNext = false; var extraBytes = 0; var lastPlainSize = 0; var lastCipherSize = 0 }
+    companion object { var failNext = false; var extraBytes = 0; var lastPlainSize = 0; var lastCipherSize = 0; @Volatile var encryptHook: (() -> Unit)? = null }
 }
