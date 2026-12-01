@@ -139,6 +139,20 @@ class SignedEntitlementsTests(unittest.TestCase):
                     entitlement_targets = [args.args[0][-1] for args in runner.call_args_list
                         if args.args[0][:5] == ['codesign', '-d', '--entitlements', '-', '--xml']]
                     self.assertEqual(entitlement_targets, [str(app), str(extension)])
+                    self.assertIn(['codesign', '--verify', '--deep', '--strict', str(app)],
+                                  [call.args[0] for call in runner.call_args_list])
+                    self.assertIn(['codesign', '--verify', '--strict', str(extension)],
+                                  [call.args[0] for call in runner.call_args_list])
+                    def failing_extension_seal(args, label, **kwargs):
+                        if args == ['codesign', '--verify', '--strict', str(extension)]:
+                            raise release.ReleaseError('synthetic extension seal failure')
+                        return fake_run(args, label, **kwargs)
+                    with patch.object(release, 'run', side_effect=failing_extension_seal) as failing_run:
+                        with self.assertRaisesRegex(release.ReleaseError, 'synthetic extension seal failure'):
+                            release.verify_app(app, signed=True, identity=DIGEST, variant=variant,
+                                signing=data['signing'], method='app-store-connect')
+                        self.assertFalse(any(call.args[0][:5] == ['codesign', '-d', '--entitlements', '-', '--xml']
+                                             for call in failing_run.call_args_list))
                     data['ext_claims']['get-task-allow'] = True
                     with self.assertRaises(release.ReleaseError):
                         release.verify_app(app, signed=True, identity=DIGEST, variant=variant,

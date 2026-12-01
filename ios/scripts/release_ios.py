@@ -389,6 +389,7 @@ def verify_app(app, signed=False, identity=None, expected_build_number=None, var
         if not (app / "embedded.mobileprovision").is_file() or not (plugins[0] / "embedded.mobileprovision").is_file():
             raise ReleaseError("簽章 App 或通知擴充功能缺少內嵌描述檔。")
         run(["codesign", "--verify", "--deep", "--strict", str(app)], "驗證 App 與內嵌程式簽章")
+        run(["codesign", "--verify", "--strict", str(plugins[0])], "驗證通知擴充功能簽章")
         # codesign --verify alone also accepts ad-hoc signatures. Require the
         # actual certificate used by this build, not merely an intact seal.
         with tempfile.TemporaryDirectory(prefix="woow-cert-check-") as directory:
