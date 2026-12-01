@@ -2,7 +2,9 @@ package com.wangzan101.mika.woowbot
 
 import android.content.Context
 import com.wangzan101.mika.settings.SyntheticAndroidKeyStore
+import com.wangzan101.mika.settings.KeystoreKeyCipher
 import java.nio.file.Files
+import java.security.KeyStore
 import java.security.Security
 import org.junit.Assert.*
 import org.junit.Before
@@ -61,5 +63,24 @@ class PlayStoreProviderTest {
         } }.isFailure)
         assertEquals(0, exchanges); assertEquals(0, SyntheticAndroidKeyStore.generations)
         assertArrayEquals(byteArrayOf(1, 2, 3), retained.readBytes())
+    }
+
+    @Test fun suppliedFixtureAliasIsUsedForLegacyFileAndNeverTouchesDefaultAlias() {
+        val dir = Files.createTempDirectory("play-provider-test-alias-").toFile()
+        val alias = "synthetic-owned-alias"
+        val legacy = """[{"id":"synthetic","origin":"https://fixture.example","token":"synthetic","session":"{}"}]"""
+        val bytes = KeystoreKeyCipher(alias).encrypt(legacy.toByteArray())
+        val base = dir.resolve(BASE).apply { writeBytes(bytes) }
+        val store = BotNativeStore(Context(dir), keyAlias = alias)
+        assertEquals(1, store.all().size)
+        val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        assertFalse(keys.containsAlias(ALIAS)); assertTrue(keys.containsAlias(alias))
+        SyntheticAndroidKeyStore.remove(alias)
+        var exchanges = 0
+        assertTrue(runCatching { store.redeemAndAdd("https://fixture.example") {
+            exchanges++; BotPairingSession("synthetic-new", "{}")
+        } }.isFailure)
+        assertEquals(0, exchanges); assertFalse(keys.containsAlias(alias)); assertFalse(keys.containsAlias(ALIAS))
+        assertArrayEquals(bytes, base.readBytes())
     }
 }
