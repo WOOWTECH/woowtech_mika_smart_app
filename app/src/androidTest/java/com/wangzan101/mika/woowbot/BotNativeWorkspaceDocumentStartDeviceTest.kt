@@ -76,4 +76,45 @@ class BotNativeWorkspaceDocumentStartDeviceTest {
             assertEquals("false", js("window.fixtureError===true"))
         } finally { instrumentation.runOnMainSync { gate.invalidate(); view.destroy() } }
     }
+    @Test fun missingHelloReplyFailsClosedBeforeApplicationStarts() {
+        assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+        assertTrue(WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val script = instrumentation.context.assets.open("message-invoke.js").use { it.readBytes().toString(Charsets.UTF_8) }
+        val loaded = CountDownLatch(1); val received = CountDownLatch(1)
+        lateinit var view: WebView
+        instrumentation.runOnMainSync {
+            view = WebView(instrumentation.targetContext)
+            view.settings.javaScriptEnabled = true
+            WebViewCompat.addWebMessageListener(view, "woowWorkspace", setOf("https://workspace.example")) { _, _, _, main, _ ->
+                if (main) received.countDown() // Deliberately never reply to hello.
+            }
+            WebViewCompat.addDocumentStartJavaScript(view, script + """
+                ;if(window.top===window){
+                  window.candidateBridge=WorkspaceMessageCandidate.createMessageInvoke(window.woowWorkspace,{timeoutMs:150});
+                  window.workspaceReady=window.candidateBridge.invoke({v:1,id:'hello',op:'hello',args:{rendererProtocol:1,routePolicy:'woow.native-workspace.core.v1.2'}});
+                }
+            """.trimIndent(), setOf("https://workspace.example"))
+            view.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) { loaded.countDown() }
+            }
+            view.loadDataWithBaseURL("https://workspace.example/", """<html><head><script>
+                window.workspaceReady.then(()=>{window.fixtureStarted=true;}).catch(e=>{window.fixtureFailure=e.code;});
+                </script></head><body>fixture</body></html>""", "text/html", "UTF-8", null)
+        }
+        fun js(code: String): String {
+            val latch = CountDownLatch(1); var value = ""
+            instrumentation.runOnMainSync { view.evaluateJavascript(code) { value = it; latch.countDown() } }
+            assertTrue(latch.await(10, TimeUnit.SECONDS)); return value
+        }
+        try {
+            assertTrue(loaded.await(10, TimeUnit.SECONDS)); assertTrue(received.await(10, TimeUnit.SECONDS))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            var failed = false
+            while (System.nanoTime() < deadline) { if (js("window.fixtureFailure==='NETWORK_FAILURE'") == "true") { failed = true; break }; Thread.sleep(30) }
+            assertTrue("hello timeout stops the fixture", failed)
+            assertEquals("false", js("window.fixtureStarted===true"))
+        } finally { instrumentation.runOnMainSync { view.destroy() } }
+    }
+
 }
