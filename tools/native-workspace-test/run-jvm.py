@@ -25,7 +25,7 @@ main = root / 'app/src/main/java/com/wangzan101/mika/woowbot'
 test = root / 'app/src/test/java/com/wangzan101/mika/woowbot'
 harness = root / 'tools/native-workspace-test'
 files = [main / (name + '.kt') for name in ['BotOrigin', 'BotNativeWorkspaceGate', 'BotNativeWorkspaceCancel', 'BotNativeWorkspacePreparedOperation', 'BotNativeWorkspaceWebMessageCallback', 'BotNativeWorkspaceJsonDispatcher',
-         'BotNativeWorkspaceIngressCandidate', 'BotNativeWorkspaceLifecycleCandidate', 'BotNativeWorkspaceEvents', 'BotNativeWorkspaceSseWireCandidate', 'BotNativeWorkspaceDeferredSseOpenCandidate', 'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceStartupCandidate', 'BotNativeWorkspaceHttp', 'BotNativeWorkspaceTransferQuota', 'BotNativeWorkspaceFilename',
+         'BotNativeWorkspaceIngressCandidate', 'BotNativeWorkspaceLifecycleCandidate', 'BotNativeWorkspaceEvents', 'BotNativeWorkspaceSseWireCandidate', 'BotNativeWorkspaceDeferredSseOpenCandidate', 'BotNativeWorkspaceSseDispatcherCandidate', 'BotNativeWorkspaceRoutes', 'BotNativeWorkspaceStartupCandidate', 'BotNativeWorkspaceHttp', 'BotNativeWorkspaceTransferQuota', 'BotNativeWorkspaceFilename',
          'BotNativeWorkspaceDownloadRequest', 'BotNativeWorkspaceDownloads', 'BotNativeWorkspaceUploads']]
 files += [test / (name + '.kt') for name in ['BotNativeWorkspaceGateTest', 'BotNativeWorkspaceCancelTest',
           'BotNativeWorkspaceDownloadsTest', 'BotNativeWorkspaceUploadsTest', 'BotNativeWorkspaceHttpTest',

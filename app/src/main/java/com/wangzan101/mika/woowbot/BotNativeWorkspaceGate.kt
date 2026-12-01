@@ -29,6 +29,7 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
     }
     private class State(val view: Any, val binding: Binding, val context: String) {
         val calls = linkedMapOf<String, Ticket>()
+        val resources = mutableListOf<Ticket>()
         val ledger = CancellationLedger()
     }
     private class Cancellation(val ticket: Ticket, val done: CompletableFuture<Void>)
@@ -47,7 +48,7 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
         val next = State(view, binding, UUID.randomUUID().toString())
         val cancelled = synchronized(lock) {
             val old = state; state = next; endedNotice = null
-            val plans = old?.calls?.values?.filterNot { it.cancelling }?.map(::cancellationLocked).orEmpty()
+            val plans = old?.let { scope -> (scope.calls.values + scope.resources).filterNot { it.cancelling }.map(::cancellationLocked) }.orEmpty()
             if (old != null) retiredScope = RetiredScope(old.view, old.binding, old.context, cancellationBarrierLocked(old.ledger))
             plans
         }
@@ -59,7 +60,7 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
     fun invalidate(): CompletionStage<Void> {
         val (cancelled, barrier) = synchronized(lock) {
             val old = state; state = null; endedNotice = null
-            val plans = old?.calls?.values?.filterNot { it.cancelling }?.map(::cancellationLocked).orEmpty()
+            val plans = old?.let { scope -> (scope.calls.values + scope.resources).filterNot { it.cancelling }.map(::cancellationLocked) }.orEmpty()
             val stage = old?.let { cancellationBarrierLocked(it.ledger).also { stage -> retiredScope = RetiredScope(it.view, it.binding, it.context, stage) } }
                 ?: retiredScope?.completion ?: CompletableFuture<Void>().apply { complete(null) }
             plans to stage
@@ -78,7 +79,7 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
             }
             else {
                 state = null
-                val plans = old.calls.values.filterNot { it.cancelling }.map(::cancellationLocked)
+                val plans = (old.calls.values + old.resources).filterNot { it.cancelling }.map(::cancellationLocked)
                 val stage = cancellationBarrierLocked(old.ledger)
                 retiredScope = RetiredScope(old.view, old.binding, old.context, stage)
                 plans to stage
@@ -99,6 +100,17 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
     fun isTrusted(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding, context: String,
         guard: () -> Boolean = { true }): Boolean =
         synchronized(lock) { guard() && matches(view, sourceOrigin, mainFrame, selected, context) }
+
+    /** Attach one context-owned resource; retirement invokes its cleanup outside the gate lock. */
+    internal fun attachResource(view: Any, binding: Binding, context: String, guard: () -> Boolean,
+        cancel: () -> Unit): Boolean = synchronized(lock) {
+        if (!guard() || !matches(view, binding.origin, true, binding, context)) return@synchronized false
+        val scope = state!!
+        if (scope.resources.isNotEmpty()) return@synchronized false
+        scope.resources.add(Ticket("", false, false, false, { cancel() },
+            { CompletableFuture.completedFuture(null) }, scope.ledger))
+        true
+    }
 
     /** A worker may prepare only for the still-current, not-yet-started ticket. */
     fun mayPrepare(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
@@ -217,7 +229,7 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
             val marked = runCatching { markEnded() }.isSuccess
             val old = state!!; state = null
             endedNotice = if (marked) EndedNotice(view, old.binding, context, ticket) else null
-            val plans = old.calls.values.filterNot { it.cancelling || it === ticket }.map(::cancellationLocked)
+            val plans = (old.calls.values + old.resources).filterNot { it.cancelling || it === ticket }.map(::cancellationLocked)
             val stage = cancellationBarrierLocked(old.ledger)
             retiredScope = RetiredScope(old.view, old.binding, old.context, stage)
             plans to stage

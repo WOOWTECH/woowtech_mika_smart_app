@@ -20,7 +20,14 @@ import kotlinx.serialization.json.*
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
+import okhttp3.ResponseBody
+import okhttp3.MediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.Pipe
+import okio.BufferedSource
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -56,7 +63,8 @@ class IntegratedIngressJsonHarnessTest {
             .header("content-type", "application/json").body("{}".toResponseBody()).build()
 
     private inner class Document(val session: BotNativeWorkspaceVerifiedSession, client: OkHttpClient,
-        beforeGateStart: () -> Unit = {}) {
+        enableSse: Boolean = false, beforeSseDeferredStart: () -> Unit = {},
+        afterSseDeferredStart: () -> Unit = {}, beforeGateStart: () -> Unit = {}) {
         val view = WebView(); val gate = session.gateCandidate(); val context = gate.open(view, binding)
         val source = BotNativeWorkspaceIngressCandidate.Source(view, binding.origin, true, 1)
         val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, 1)
@@ -64,9 +72,11 @@ class IntegratedIngressJsonHarnessTest {
         val replies = ConcurrentLinkedQueue<JsonObject>(); val events = ConcurrentLinkedQueue<String>()
         val ui = ConcurrentLinkedQueue<() -> Unit>(); val frozen = AtomicInteger()
         private val lock = Any(); @Volatile var current = true; var rejectHandoff = false
+        @Volatile var failReplyId: String? = null
         val reply = object : JavaScriptReplyProxy() {
             override fun postMessage(message: String) {
                 val decoded = Json.parseToJsonElement(message).jsonObject
+                if (decoded["id"]?.jsonPrimitive?.content == failReplyId) throw IllegalStateException("synthetic delivery failure")
                 events.add("reply:${decoded["id"]!!.jsonPrimitive.content}"); replies.add(decoded)
             }
         }
@@ -97,7 +107,7 @@ class IntegratedIngressJsonHarnessTest {
             override fun onCancellationFailure(source: BotNativeWorkspaceIngressCandidate.Source, failure: Throwable) { events.add("cancel-failed") }
         }
         val ingress = BotNativeWorkspaceIngressCandidate(source, host, decode, time, time, sharedLifecycle = life)
-        init { callback = dispatcher.callbackForIngress(view, gate, context, 1, life, ingress, { 1 }, { if (current) binding else null }, dispatch, beforeGateStart) }
+        init { callback = dispatcher.callbackForIngress(view, gate, context, 1, life, ingress, { 1 }, { if (current) binding else null }, dispatch, beforeGateStart, enableSseCandidate = enableSse, beforeSseDeferredStartForTest = beforeSseDeferredStart, afterSseDeferredStartForTest = afterSseDeferredStart) }
         fun post(id: String, op: String, args: JsonObject = buildJsonObject {}): BotNativeWorkspaceIngressCandidate.Result {
             val raw = buildJsonObject { put("v", 1); put("id", id); put("op", op); put("context", context); put("args", args) }.toString()
             return ingress.accept(source) { raw }
@@ -384,4 +394,212 @@ class IntegratedIngressJsonHarnessTest {
             otherGate.invalidate(); assertEquals(0, calls.get())
         } finally { d.close() }
     }
+
+    private fun eventBody(pipe: Pipe, closed: AtomicInteger) = object : ResponseBody() {
+        private val source = object : ForwardingSource(pipe.source) {
+            override fun close() { closed.incrementAndGet(); super.close() }
+        }.buffer()
+        override fun contentType(): MediaType? = null
+        override fun contentLength() = -1L
+        override fun source(): BufferedSource = source
+    }
+    private fun eventClient(pipe: Pipe, closed: AtomicInteger) = OkHttpClient.Builder().addInterceptor { chain ->
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("synthetic")
+            .header("Content-Type", "text/event-stream").body(eventBody(pipe, closed)).build()
+    }.build()
+    private fun eventOpenArgs() = buildJsonObject { put("path", "/api/events?screens=off&frames=thread&window=1") }
+    private fun eventReadArgs(stream: String) = buildJsonObject { put("stream", stream); put("maxBytes", 64); put("waitMs", 1000) }
+    private fun eventOpen(d: Document): String {
+        d.post("open", "events.open", eventOpenArgs()); d.deliver(); dispatch.runOne()
+        until("missing synthetic SSE open") { d.response("open") != null }
+        return d.response("open")!!["result"]!!.jsonObject["stream"]!!.jsonPrimitive.content
+    }
+    private fun waitForQueuedReply() {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (Handler.pending() == 0 && System.nanoTime() < deadline) Thread.sleep(5)
+        assertTrue("reply was not queued", Handler.pending() > 0)
+    }
+    private fun writeEvent(pipe: Pipe, value: String) {
+        val bytes = value.toByteArray(); pipe.sink.write(Buffer().write(bytes), bytes.size.toLong())
+    }
+
+    @Test fun integratedSseOpenAndReadPreserveConsecutiveSequenceOnDelivery() {
+        val pipe = Pipe(8192); val closed = AtomicInteger(); val d = Document(verified(), eventClient(pipe, closed), enableSse = true)
+        try {
+            val stream = eventOpen(d)
+            writeEvent(pipe, "data: one\n\n")
+            d.post("r1", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne()
+            until("missing first read") { d.response("r1") != null }
+            assertEquals(0L, d.response("r1")!!["result"]!!.jsonObject["sequence"]!!.jsonPrimitive.long)
+            writeEvent(pipe, "data: two\n\n")
+            d.post("r2", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne()
+            until("missing second read") { d.response("r2") != null }
+            assertEquals(1L, d.response("r2")!!["result"]!!.jsonObject["sequence"]!!.jsonPrimitive.long)
+        } finally { d.close(); pipe.cancel() }
+        assertTrue(closed.get() > 0)
+    }
+
+    @Test fun cancelledConsumedReadClosesStreamBeforeAnyFurtherRead() {
+        val pipe = Pipe(8192); val closed = AtomicInteger(); val d = Document(verified(), eventClient(pipe, closed), enableSse = true)
+        try {
+            val stream = eventOpen(d); writeEvent(pipe, "data: one\n\n")
+            d.post("read", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne(); waitForQueuedReply()
+            d.post("cancel-read", "cancel", cancel("read")); d.deliver(); Handler.drain()
+            assertEquals("CANCELLED", d.response("read")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertTrue(d.response("cancel-read")!!["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
+            d.post("after", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne()
+            until("missing read after cancel") { d.response("after") != null }
+            assertEquals("INVALID_REQUEST", d.response("after")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertTrue(closed.get() > 0)
+        } finally { d.close(); pipe.cancel() }
+    }
+
+    @Test fun failedReadDeliveryClosesConsumedStream() {
+        val pipe = Pipe(8192); val closed = AtomicInteger(); val d = Document(verified(), eventClient(pipe, closed), enableSse = true)
+        try {
+            val stream = eventOpen(d); writeEvent(pipe, "data: one\n\n")
+            d.failReplyId = "read"
+            d.post("read", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne(); waitForQueuedReply(); Handler.drain()
+            assertNull(d.response("read")); assertTrue(closed.get() > 0)
+            d.post("after", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne()
+            until("missing read after rejected delivery") { d.response("after") != null }
+            assertEquals("INVALID_REQUEST", d.response("after")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        } finally { d.close(); pipe.cancel() }
+    }
+
+    @Test fun anotherContext401ClosesAnAlreadyDeliveredSseStream() {
+        val pipe = Pipe(8192); val closed = AtomicInteger(); val calls = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val status = if (calls.getAndIncrement() == 0) 200 else 401
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(status).message("synthetic")
+                .header("Content-Type", "text/event-stream").body(if (status == 200) eventBody(pipe, closed) else "synthetic".toResponseBody()).build()
+        }.build()
+        val session = verified(); val a = Document(session, client, enableSse = true); val b = Document(session, client, enableSse = true)
+        try {
+            eventOpen(a)
+            b.post("unauth", "events.open", eventOpenArgs()); b.deliver(); dispatch.runOne()
+            until("missing session terminal") { b.response("unauth") != null }
+            assertEquals("SESSION_ENDED", b.response("unauth")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertFalse(session.isActive()); assertTrue(closed.get() > 0)
+        } finally { a.close(); b.close(); pipe.cancel() }
+    }
+
+
+    @Test fun cancelledQueuedSseOpenNeverStartsAfterReplacement() {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1); val finished = CountDownLatch(1); val first = AtomicBoolean(true)
+        val oldWorker = java.util.concurrent.atomic.AtomicReference<Thread>()
+        val calls = AtomicInteger(); val pipe = Pipe(8192); val closed = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            calls.incrementAndGet()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("synthetic")
+                .header("Content-Type", "text/event-stream").body(eventBody(pipe, closed)).build()
+        }.build()
+        val d = Document(verified(), client, enableSse = true, beforeSseDeferredStart = {
+            if (first.compareAndSet(true, false)) { oldWorker.set(Thread.currentThread()); entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+        }, afterSseDeferredStart = { if (Thread.currentThread() === oldWorker.get()) finished.countDown() })
+        try {
+            d.post("old", "events.open", eventOpenArgs()); d.deliver(); dispatch.runOne()
+            assertTrue(entered.await(3, TimeUnit.SECONDS))
+            d.post("cancel-old", "cancel", cancel("old")); d.deliver(); Handler.drain()
+            assertEquals("CANCELLED", d.response("old")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            d.post("new", "events.open", eventOpenArgs()); d.deliver(); dispatch.runOne()
+            until("missing replacement open") { d.response("new") != null }
+            assertTrue(d.response("new")!!["ok"]!!.jsonPrimitive.boolean)
+            release.countDown(); assertTrue(finished.await(3, TimeUnit.SECONDS))
+            assertEquals(1, calls.get())
+        } finally { release.countDown(); d.close(); pipe.cancel() }
+    }
+
+    @Test fun secondReadIsBusyUntilFirstReplyActuallyDelivered() {
+        val pipe = Pipe(8192); val closed = AtomicInteger(); val d = Document(verified(), eventClient(pipe, closed), enableSse = true)
+        try {
+            val stream = eventOpen(d); writeEvent(pipe, "data: one\n\n")
+            d.post("first", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne(); waitForQueuedReply()
+            d.post("second", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne()
+            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (Handler.pending() < 2 && System.nanoTime() < end) Thread.sleep(5)
+            assertTrue(Handler.pending() >= 2)
+            Handler.drain()
+            assertEquals(0L, d.response("first")!!["result"]!!.jsonObject["sequence"]!!.jsonPrimitive.long)
+            assertEquals("BUSY", d.response("second")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        } finally { d.close(); pipe.cancel() }
+    }
+
+    @Test fun navigationAfterReadConsumptionSuppressesReplyAndClosesStream() {
+        val pipe = Pipe(8192); val closed = AtomicInteger(); val d = Document(verified(), eventClient(pipe, closed), enableSse = true)
+        try {
+            val stream = eventOpen(d); writeEvent(pipe, "data: one\n\n")
+            d.post("read", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne(); waitForQueuedReply()
+            d.ingress.invalidate(); d.gate.invalidate().toCompletableFuture().get(3, TimeUnit.SECONDS); Handler.drain()
+            assertNull(d.response("read")); assertTrue(closed.get() > 0)
+        } finally { d.close(); pipe.cancel() }
+    }
+
+
+    @Test fun cancellationBeforeReadConsumesPreservesStreamAndSequence() {
+        val pipe = Pipe(8192); val closed = AtomicInteger(); val d = Document(verified(), eventClient(pipe, closed), enableSse = true)
+        try {
+            val stream = eventOpen(d)
+            d.post("waiting", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne()
+            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            fun waiting() = Thread.getAllStackTraces().any { (thread, stack) ->
+                thread.name == "workspace-sse-integrated" && thread.state == Thread.State.TIMED_WAITING &&
+                    stack.any { it.className.contains("BotNativeWorkspaceEvents") && it.methodName == "read" }
+            }
+            while (!waiting() && System.nanoTime() < end) Thread.yield()
+            assertTrue(waiting())
+            d.post("cancel-waiting", "cancel", cancel("waiting")); d.deliver(); Handler.drain()
+            assertEquals("CANCELLED", d.response("waiting")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertEquals(0, closed.get())
+            writeEvent(pipe, "data: one\n\n")
+            d.post("after", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne()
+            until("missing post-cancellation read") { d.response("after") != null }
+            assertEquals(0L, d.response("after")!!["result"]!!.jsonObject["sequence"]!!.jsonPrimitive.long)
+        } finally { d.close(); pipe.cancel() }
+    }
+
+    @Test fun failedReplySchedulingClosesConsumedReadStream() {
+        val pipe = Pipe(8192); val closed = AtomicInteger(); val d = Document(verified(), eventClient(pipe, closed), enableSse = true)
+        try {
+            val stream = eventOpen(d); writeEvent(pipe, "data: one\n\n")
+            d.post("read", "events.read", eventReadArgs(stream)); d.deliver()
+            Handler.rejectNext.set(true); dispatch.runOne()
+            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (closed.get() == 0 && System.nanoTime() < end) Thread.sleep(5)
+            assertTrue("failed scheduling did not close the consumed stream", closed.get() > 0)
+            assertTrue(d.session.hadTerminalScheduleFailure())
+            assertNull(d.response("read"))
+            d.post("after", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne()
+            until("missing read after rejected scheduling") { d.response("after") != null }
+            assertEquals("INVALID_REQUEST", d.response("after")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        } finally { Handler.rejectNext.set(false); d.close(); pipe.cancel() }
+    }
+
+
+    @Test fun sseRemainsDisabledUnlessExplicitCandidateSwitchIsSet() {
+        val calls = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain -> calls.incrementAndGet(); response(chain) }.build()
+        val d = Document(verified(), client)
+        try {
+            d.post("open", "events.open", eventOpenArgs()); d.deliver(); dispatch.runOne()
+            until("missing disabled SSE response") { d.response("open") != null }
+            assertEquals("UNSUPPORTED_OPERATION", d.response("open")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertEquals(0, calls.get())
+        } finally { d.close() }
+    }
+
+    @Test fun integratedCloseReleasesTheCurrentStream() {
+        val pipe = Pipe(8192); val closed = AtomicInteger(); val d = Document(verified(), eventClient(pipe, closed), enableSse = true)
+        try {
+            val stream = eventOpen(d)
+            d.post("close", "events.close", buildJsonObject { put("stream", stream) }); d.deliver(); dispatch.runOne()
+            until("missing close reply") { d.response("close") != null }
+            assertTrue(d.response("close")!!["result"]!!.jsonObject["closed"]!!.jsonPrimitive.boolean)
+            assertTrue(closed.get() > 0)
+            d.post("after", "events.read", eventReadArgs(stream)); d.deliver(); dispatch.runOne()
+            until("missing read after close") { d.response("after") != null }
+            assertEquals("INVALID_REQUEST", d.response("after")!!["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        } finally { d.close(); pipe.cancel() }
+    }
+
 }

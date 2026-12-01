@@ -102,10 +102,10 @@ internal class BotNativeWorkspaceVerifiedSession(
     override fun toString() = "BotNativeWorkspaceVerifiedSession([redacted])"
 }
 
-/** Candidate request-only dispatcher; caller owns verification and lifecycle. No product registration. */
+/** Candidate dispatcher; SSE is explicit opt-in. Caller owns verification and lifecycle. No product registration. */
 internal class BotNativeWorkspaceJsonDispatcher(
     private val verified: BotNativeWorkspaceVerifiedSession,
-    client: okhttp3.OkHttpClient = okhttp3.OkHttpClient(),
+    private val client: okhttp3.OkHttpClient = okhttp3.OkHttpClient(),
 ) {
     private val http = BotNativeWorkspaceHttp(verified.binding.origin, verified.bearer, client)
     private val secrets = listOf(verified.bearer, verified.binding.sessionId)
@@ -127,15 +127,28 @@ internal class BotNativeWorkspaceJsonDispatcher(
     fun callbackForIngress(view: WebView, gate: BotNativeWorkspaceGate, context: String, generation: Long,
         lifecycle: BotNativeWorkspaceLifecycleCandidate, ingress: BotNativeWorkspaceIngressCandidate, currentGeneration: () -> Long,
         selected: () -> BotNativeWorkspaceGate.Binding?, executor: Executor,
-        beforeGateStartForTest: () -> Unit = {}): BotNativeWorkspaceWebMessageCallback {
+        beforeGateStartForTest: () -> Unit = {}, enableSseCandidate: Boolean = false,
+        beforeSseDeferredStartForTest: () -> Unit = {}, afterSseDeferredStartForTest: () -> Unit = {}): BotNativeWorkspaceWebMessageCallback {
         val binding = verified.binding
         val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, generation)
         require(verified.ownsBoundary(gate, lifecycle, identity))
         require(gate.isTrusted(view, binding.origin, true, binding, context, lifecycle::allowsStartUnderBoundary))
         require(!hasSecret(context)); require(verified.attachIngress(gate, view, context, generation, lifecycle, ingress))
+        val sse = if (enableSseCandidate) {
+            val candidate = BotNativeWorkspaceSseDispatcherCandidate(verified, gate, lifecycle, identity, context, currentGeneration, selected, client,
+                beforeSseDeferredStartForTest, afterSseDeferredStartForTest)
+            if (!gate.attachResource(view, binding, context, lifecycle::allowsStartUnderBoundary, candidate::close)) {
+                candidate.close(); error("SSE context retired during attachment")
+            }
+            candidate
+        } else null
         return BotNativeWorkspaceWebMessageCallback(view, gate, context, generation, currentGeneration,
             { selected()?.takeIf { verified.isActive() && it == binding } }, executor, verified,
-            { selected()?.takeIf { it == binding } }, lifecycle::allowsStartUnderBoundary, beforeGateStartForTest) { envelope -> prepare(envelope, context) }
+            { selected()?.takeIf { it == binding } }, lifecycle::allowsStartUnderBoundary, beforeGateStartForTest) { envelope ->
+            val op = (envelope["op"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            if (sse != null && op in setOf("events.open", "events.read", "events.close")) sse.prepare(envelope)
+            else prepare(envelope, context)
+        }
     }
 
     /** Constructs an unexecuted OkHttp call only; no I/O, scheduling, or external resources. */
