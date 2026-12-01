@@ -13,6 +13,8 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -77,17 +79,17 @@ class CallbackHarnessTest {
         }
     }
 
-    @Test fun retirementBeforeQueuedStartCancelsPreparedHandleAndPreventsInitiation() {
+    @Test fun retirementBeforeQueuedPreparationPreventsHandleCreationAndInitiation() {
         val executor = ManualExecutor(); val started = AtomicInteger(); val stopped = AtomicInteger()
         val cb = scheduledCallback(executor, { _, _ -> started.incrementAndGet() }, { stopped.incrementAndGet() })
         send(cb, "target", "upload.finish")
         gate.invalidate()
-        assertEquals(1, stopped.get())
+        assertEquals(0, stopped.get())
         executor.runNext(); Handler.drain()
-        assertEquals(0, started.get()); assertEquals(1, stopped.get()); assertTrue(replies.isEmpty())
+        assertEquals(0, started.get()); assertEquals(0, stopped.get()); assertTrue(replies.isEmpty())
     }
 
-    @Test fun retirementBetweenRegistrationAndEnqueueCancelsPrecreatedHandle() {
+    @Test fun retirementBetweenRegistrationAndEnqueuePreventsPreparation() {
         val entered = CountDownLatch(1); val release = CountDownLatch(1); val queue = ManualExecutor()
         val started = AtomicInteger(); val stopped = AtomicInteger()
         val cb = scheduledCallback(Executor { task ->
@@ -95,28 +97,33 @@ class CallbackHarnessTest {
         }, { _, _ -> started.incrementAndGet() }, { stopped.incrementAndGet() })
         val sender = Thread { send(cb, "target", "request") }; sender.start()
         assertTrue(entered.await(5, TimeUnit.SECONDS))
-        try { gate.invalidate(); assertEquals(1, stopped.get()) }
+        try { gate.invalidate(); assertEquals(0, stopped.get()) }
         finally { release.countDown(); sender.join(5000) }
         assertFalse(sender.isAlive); queue.runNext(); Handler.drain()
-        assertEquals(0, started.get()); assertEquals(1, stopped.get()); assertTrue(replies.isEmpty())
+        assertEquals(0, started.get()); assertEquals(0, stopped.get()); assertTrue(replies.isEmpty())
     }
 
-    @Test fun retirementWhilePreparingDoesNotAdmitOrStartTheOperation() {
+    @Test fun retirementWhilePreparingCancelsProducedHandleExactlyOnce() {
         val entered = CountDownLatch(1); val release = CountDownLatch(1); val queue = ManualExecutor()
         val started = AtomicInteger(); val stopped = AtomicInteger()
         val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, queue) { _ ->
-            // Blocking is for deterministic test scheduling only; production preparation must return promptly.
+            // Deliberate blocking is used only to control the preparation race.
             entered.countDown(); check(release.await(5, TimeUnit.SECONDS))
             object : BotNativeWorkspacePreparedOperation {
                 override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) { started.incrementAndGet() }
                 override fun cancel() { stopped.incrementAndGet() }
             }
         }
-        val sender = Thread { send(cb, "target", "request") }; sender.start()
+        send(cb, "target", "request")
+        val sender = Thread { queue.runNext() }; sender.start()
         assertTrue(entered.await(5, TimeUnit.SECONDS))
-        try { gate.invalidate() } finally { release.countDown(); sender.join(5000) }
+        lateinit var replacement: String
+        try { gate.invalidate(); generation = 2; replacement = gate.open(view, binding) }
+        finally { release.countDown(); sender.join(5000) }
         assertFalse(sender.isAlive); Handler.drain()
-        assertEquals(0, started.get()); assertEquals(0, stopped.get()); assertTrue(replies.isEmpty())
+        assertEquals(0, started.get()); assertEquals(1, stopped.get()); assertTrue(replies.isEmpty())
+        assertTrue(gate.isTrusted(view, binding.origin, true, binding, replacement))
+        gate.invalidate()
     }
 
     @Test fun cancelBeforeQueuedStartPreventsInitiationEvenAfterIdReuse() {
@@ -124,11 +131,11 @@ class CallbackHarnessTest {
         val cb = scheduledCallback(executor, { _, _ -> started.incrementAndGet() }, { stopped.incrementAndGet() })
         send(cb, "target", "download.open")
         cancel(cb, "cancel", "target"); Handler.drain()
-        assertEquals(1, stopped.get())
+        assertEquals(0, stopped.get())
         send(cb, "target", "download.open")
         executor.runNext(); assertEquals(0, started.get())
         executor.runNext(); assertEquals(1, started.get())
-        gate.invalidate(); Handler.drain(); assertEquals(2, stopped.get())
+        gate.invalidate(); Handler.drain(); assertEquals(1, stopped.get())
     }
 
     @Test fun startBeforeRetirementCancelsTheStartedHandleAndSuppressesLateReply() {
@@ -176,14 +183,161 @@ class CallbackHarnessTest {
         assertEquals(1, stopped.get()); Handler.drain(); assertTrue(replies.isEmpty())
     }
 
-    @Test fun executorRejectionCancelsPreparedHandleAndReturnsError() {
+    @Test fun executorRejectionTerminatesTicketWithoutCreatingHandle() {
         val stopped = AtomicInteger(); val started = AtomicInteger()
         val cb = scheduledCallback(Executor { throw RejectedExecutionException() },
             { _, _ -> started.incrementAndGet() }, { stopped.incrementAndGet() })
         send(cb, "target", "request"); Handler.drain()
-        assertEquals(0, started.get()); assertEquals(1, stopped.get())
+        assertEquals(0, started.get()); assertEquals(0, stopped.get())
         assertEquals("NETWORK_FAILURE", response("target")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
-        gate.invalidate(); assertEquals(1, stopped.get()); Handler.drain()
+        gate.invalidate(); assertEquals(0, stopped.get()); Handler.drain()
+    }
+
+    @Test fun repeatedExecutorRejectionReleasesTicketAndWorkerPermits() {
+        val prepared = AtomicInteger()
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding },
+            Executor { throw RejectedExecutionException() }) { _ ->
+            prepared.incrementAndGet(); error("must not prepare")
+        }
+        repeat(70) { send(cb, "reused", "request"); Handler.drain() }
+        assertEquals(0, prepared.get()); assertEquals(70, replies.size)
+        assertTrue(replies.all { it["error"]!!.jsonObject["code"]!!.jsonPrimitive.content == "NETWORK_FAILURE" })
+        gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun prepareFailureTerminatesTicketAndAllowsIdReuse() {
+        val queue = ManualExecutor(); val attempts = AtomicInteger()
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, queue) { _ ->
+            if (attempts.getAndIncrement() == 0) throw IllegalArgumentException("synthetic preparation failure")
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {
+                    complete("""{"v":1,"id":"target","context":"$context","ok":true,"result":{}}""")
+                }
+                override fun cancel() {}
+            }
+        }
+        send(cb, "target", "request"); queue.runNext(); Handler.drain()
+        assertEquals("NETWORK_FAILURE", response("target")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        send(cb, "target", "request"); queue.runNext(); Handler.drain()
+        assertEquals(2, replies.size); assertTrue(replies.last()["ok"]!!.jsonPrimitive.boolean)
+        gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun admissionPrecedesPreparationAndQueuedCancellationStaysBounded() {
+        val queue = ManualExecutor(); val prepared = AtomicInteger(); val started = AtomicInteger(); val stopped = AtomicInteger()
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, queue) { _ ->
+            prepared.incrementAndGet()
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) { started.incrementAndGet() }
+                override fun cancel() { stopped.incrementAndGet() }
+            }
+        }
+        repeat(8) { send(cb, "p$it", "request") }
+        send(cb, "p0", "request") // Duplicate cannot prepare or acquire another worker permit.
+        repeat(8) { cancel(cb, "cancel$it", "p$it") }
+        Handler.drain(); assertEquals(0, prepared.get())
+        send(cb, "fresh", "request"); Handler.drain()
+        assertEquals("BUSY", response("fresh")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        repeat(8) { queue.runNext() }
+        assertEquals(0, prepared.get()); assertEquals(0, started.get()); assertEquals(0, stopped.get())
+        send(cb, "fresh", "request"); queue.runNext()
+        assertEquals(1, prepared.get()); assertEquals(1, started.get())
+        gate.invalidate(); Handler.drain(); assertEquals(1, stopped.get())
+    }
+
+    @Test fun preparationRunsOnWorkerOnlyAfterAdmitted() {
+        val queue = ManualExecutor(); val preparationThread = AtomicReference<Thread>()
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, queue) { _ ->
+            preparationThread.set(Thread.currentThread())
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {}
+                override fun cancel() {}
+            }
+        }
+        send(cb, "target", "request"); assertNull(preparationThread.get())
+        val worker = Thread { queue.runNext() }; worker.start(); worker.join(5000)
+        assertFalse(worker.isAlive); assertSame(worker, preparationThread.get())
+        gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun processPreparationBudgetRemainsBoundedAcrossRetiredContexts() {
+        val queue = ManualExecutor(); val created = AtomicInteger(); val gates = mutableListOf<BotNativeWorkspaceGate>()
+        fun newContext(): Pair<BotNativeWorkspaceWebMessageCallback, String> {
+            val gate = BotNativeWorkspaceGate(); gates.add(gate)
+            val context = gate.open(view, binding)
+            val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { 1 }, { binding }, queue) { _ ->
+                created.incrementAndGet()
+                object : BotNativeWorkspacePreparedOperation {
+                    override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) {}
+                    override fun cancel() {}
+                }
+            }
+            return cb to context
+        }
+        fun sendTo(cb: BotNativeWorkspaceWebMessageCallback, ctx: String, id: String) = cb.onPostMessage(view,
+            WebMessageCompat("""{"v":1,"id":"$id","context":"$ctx","op":"request","args":{}}"""), Uri(binding.origin), true, reply)
+        repeat(8) { n ->
+            val (cb, ctx) = newContext()
+            repeat(8) { sendTo(cb, ctx, "p${n}_$it") }
+            gates.last().invalidate() // Queued tasks still occupy the global budget.
+        }
+        val (fresh, ctx) = newContext()
+        sendTo(fresh, ctx, "fresh"); Handler.drain()
+        assertEquals("BUSY", response("fresh")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        repeat(64) { queue.runNext() }
+        assertEquals(0, created.get())
+        sendTo(fresh, ctx, "fresh"); queue.runNext(); assertEquals(1, created.get())
+        gates.forEach { it.invalidate() }; Handler.drain()
+    }
+
+    @Test fun cancelDuringPreparationCancelsOnlyOldHandleAfterIdReuse() {
+        val queue = ManualExecutor(); val entered = CountDownLatch(1); val release = CountDownLatch(1)
+        val prepared = AtomicInteger(); val started = AtomicInteger(); val stopped = AtomicInteger()
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, queue) { _ ->
+            val number = prepared.incrementAndGet()
+            if (number == 1) { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) }
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) { started.incrementAndGet() }
+                override fun cancel() { stopped.incrementAndGet() }
+            }
+        }
+        send(cb, "target", "request")
+        val worker = Thread { queue.runNext() }; worker.start(); assertTrue(entered.await(5, TimeUnit.SECONDS))
+        try {
+            cancel(cb, "cancel", "target"); Handler.drain()
+            assertEquals("CANCELLED", response("target")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            send(cb, "target", "request")
+        } finally { release.countDown(); worker.join(5000) }
+        assertFalse(worker.isAlive); assertEquals(1, stopped.get()); assertEquals(0, started.get())
+        queue.runNext(); assertEquals(1, started.get()); assertEquals(1, stopped.get())
+        gate.invalidate(); Handler.drain(); assertEquals(2, stopped.get())
+    }
+
+    @Test fun cancelAfterPreparationBeforeStartCancelsHandleAndCannotStartReusedTicket() {
+        val queue = ManualExecutor(); val entered = CountDownLatch(1); val release = CountDownLatch(1)
+        val produced = AtomicBoolean(); val started = AtomicInteger(); val stopped = AtomicInteger()
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, {
+            if (Thread.currentThread().name == "workspace-preparation-test" && produced.get()) {
+                entered.countDown(); check(release.await(5, TimeUnit.SECONDS))
+            }
+            binding
+        }, queue) { _ ->
+            produced.set(true)
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit, onUpstreamUnauthorized: () -> Unit) { started.incrementAndGet() }
+                override fun cancel() { stopped.incrementAndGet() }
+            }
+        }
+        send(cb, "target", "request")
+        val worker = Thread({ queue.runNext() }, "workspace-preparation-test"); worker.start()
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        try {
+            cancel(cb, "cancel", "target"); Handler.drain(); assertEquals(1, stopped.get())
+            send(cb, "target", "request")
+        } finally { release.countDown(); worker.join(5000) }
+        assertFalse(worker.isAlive); assertEquals(0, started.get()); assertEquals(1, stopped.get())
+        queue.runNext(); assertEquals(1, started.get())
+        gate.invalidate(); Handler.drain(); assertEquals(2, stopped.get())
     }
 
     @Test fun startFailureCancelsHandleOnceAndReturnsError() {

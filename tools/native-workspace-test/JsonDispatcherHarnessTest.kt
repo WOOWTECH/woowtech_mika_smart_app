@@ -125,6 +125,23 @@ class JsonDispatcherHarnessTest {
         gate.invalidate(); Handler.drain()
     }
 
+    @Test fun nearLimitJsonBodyIsPreparedOnWorkerAndSentExactly() {
+        val body = "{\"text\":\"" + "x".repeat(1024 * 1024 - 11) + "\"}"
+        assertEquals(1024 * 1024, body.toByteArray().size)
+        val seen = AtomicInteger()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val bytes = Buffer(); chain.request().body!!.writeTo(bytes)
+            assertEquals(body, bytes.readUtf8()); seen.incrementAndGet(); response(chain)
+        }.build()
+        val cb = callback(client)
+        send(cb, "large-post", "request", request("/api/bots/b/messages", "POST", body))
+        assertEquals(0, seen.get()); assertTrue(replies.isEmpty())
+        val worker = Thread { runTask() }; worker.start(); worker.join(10000)
+        assertFalse(worker.isAlive)
+        assertTrue(waitReply("large-post")["ok"]!!.jsonPrimitive.boolean)
+        assertEquals(1, seen.get()); gate.invalidate(); Handler.drain()
+    }
+
     @Test fun cancelStartedCallDoesNotCancelOtherAndNeverExposesSecrets() {
         val entered = CountDownLatch(2); val release = CountDownLatch(1); val calls = ConcurrentLinkedQueue<String>()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
