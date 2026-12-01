@@ -12,6 +12,8 @@ struct NativeAttachmentPayload {
     let data: Data
     let typeIdentifier: String
     var file: BotNativeTemporaryFile? = nil
+    /// Display metadata only; never used as a filesystem path.
+    var suggestedName: String? = nil
 }
 
 struct NativeSharedData: Identifiable {

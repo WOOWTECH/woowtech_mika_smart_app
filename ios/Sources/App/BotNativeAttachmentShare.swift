@@ -19,7 +19,7 @@ struct NativeAttachmentActivity: UIViewControllerRepresentable {
     let payload: NativeAttachmentPayload
     func makeUIViewController(context: Context) -> UIActivityViewController {
         if payload.typeIdentifier == "public.comma-separated-values-text", payload.file == nil {
-            let provider = NativeCSVShare.provider(data: payload.data)
+            let provider = NativeCSVShare.provider(data: payload.data, name: payload.suggestedName)
             return UIActivityViewController(activityItemsConfiguration: UIActivityItemsConfiguration(itemProviders: [provider]))
         }
         return UIActivityViewController(activityItems: [NativeAttachmentItem(payload)], applicationActivities: nil)
@@ -86,9 +86,30 @@ func nativeAttachmentErrorText(_ failure: NativeAttachmentCoordinator.Failure, l
 }
 
 enum NativeCSVShare {
-    static func provider(data: Data) -> NSItemProvider {
+    static func safeName(_ name: String?) -> String {
+        guard let name else { return "woowtechbot.csv" }
+        let basename = name.replacingOccurrences(of: "\\", with: "/")
+            .split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        let scalars = basename.unicodeScalars.filter {
+            !CharacterSet.controlCharacters.contains($0) && !CharacterSet.illegalCharacters.contains($0) &&
+                !(0x202A...0x202E).contains($0.value) && !(0x2066...0x2069).contains($0.value) && $0.value != 0x3A
+        }
+        let cleaned = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleaned.lowercased().hasSuffix(".csv") else { return "woowtechbot.csv" }
+        let stem = String(cleaned.dropLast(4)).trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        guard !stem.isEmpty else { return "woowtechbot.csv" }
+        var bounded = ""
+        for character in stem {
+            let next = String(character)
+            guard bounded.utf8.count + next.utf8.count <= 180 else { break }
+            bounded.append(character)
+        }
+        return bounded.isEmpty ? "woowtechbot.csv" : bounded + ".csv"
+    }
+
+    static func provider(data: Data, name: String? = nil) -> NSItemProvider {
         let provider = NSItemProvider()
-        provider.suggestedName = "woowtechbot.csv"
+        provider.suggestedName = safeName(name)
         provider.registerDataRepresentation(forTypeIdentifier: "public.comma-separated-values-text", visibility: .all) { completion in
             completion(data, nil)
             return nil

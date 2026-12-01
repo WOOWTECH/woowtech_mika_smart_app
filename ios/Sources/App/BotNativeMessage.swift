@@ -32,6 +32,10 @@ struct BotNativeMessage: Identifiable {
             if case .file(let name, _) = self { return (name as NSString).pathExtension.lowercased() == "csv" }
             return false
         }
+        var csvSuggestedName: String? {
+            if case .file(let name, _) = self, isCSVCandidate { return name }
+            return nil
+        }
     }
     struct Activity {
         let name: String

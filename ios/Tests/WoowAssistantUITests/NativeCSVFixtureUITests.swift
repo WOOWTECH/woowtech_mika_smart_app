@@ -4,13 +4,18 @@ import XCTest
 /// NativeCSVFixtureHarness. It never uses a saved service or credentials.
 final class NativeCSVFixtureUITests: XCTestCase {
     private let app = XCUIApplication()
+    private let namespace = UUID().uuidString
 
     override func setUpWithError() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["WOOW_NATIVE_CSV_UI_FIXTURE"] == "1",
-                          "Requires the explicitly integrated DEBUG CSV fixture entry point")
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("The native CSV fixture is simulator-only")
+        #endif
         continueAfterFailure = false
-        app.launchArguments = ["-UITestMode", "-UITestNativeCSVFixture", "-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW"]
+        app.launchArguments = ["-UITestMode", "-UITestNativeCSVFixture", "-UITestNamespace", namespace,
+                               "-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW"]
         app.launch()
+        XCTAssertTrue(app.buttons["bot.native.csv.fixture.seed"].waitForExistence(timeout: 15),
+                      "DEBUG WOOWTECHBOT simulator fixture did not open")
     }
     override func tearDownWithError() throws { app.terminate() }
 
@@ -68,13 +73,13 @@ final class NativeCSVFixtureUITests: XCTestCase {
     }
 
     func testSeededCSVIsSelectedInFilesAndActuallyPreviewed() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["WOOW_NATIVE_CSV_SEEDED_FILE"] == "1",
-                          "Requires the golden 中文驗收.csv in the simulator Files picker")
+        app.buttons["bot.native.csv.fixture.seed"].tap()
+        let status = app.staticTexts["bot.native.csv.fixture.seedStatus"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertEqual(status.label, "seed ready", "the isolated synthetic seed must be created")
         let choose = app.buttons["bot.native.csv.chooseLocal"].firstMatch
         XCTAssertTrue(choose.waitForExistence(timeout: 10)); choose.tap()
-        let file = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "中文驗收.csv")).firstMatch
-        XCTAssertTrue(file.waitForExistence(timeout: 15), "the seeded file must appear in the real Files picker")
-        file.tap()
+        selectIsolatedSeedFromFiles()
         assertCell(0, 0, contains: "姓名")
         assertCell(1, 1, contains: "含,逗號")
         assertCell(2, 1, contains: "他說\"你好\"")
@@ -86,5 +91,74 @@ final class NativeCSVFixtureUITests: XCTestCase {
         XCTAssertTrue(activity.waitForExistence(timeout: 15), "the selected local CSV must open the system share sheet")
         app.swipeDown()
         XCTAssertTrue(app.buttons["bot.native.csv.close"].waitForExistence(timeout: 10))
+        app.buttons["bot.native.csv.close"].tap()
+        let clean = app.buttons["bot.native.csv.fixture.clean"]
+        XCTAssertTrue(clean.waitForExistence(timeout: 10)); clean.tap()
+        XCTAssertEqual(status.label, "seed removed")
+    }
+
+    private func selectIsolatedSeedFromFiles() {
+        // Do not select a similarly named file from Recents: enter our UUID folder first.
+        let folder = "NativeCSVFixture-" + namespace
+        var visited = Set<String>()
+        var enteredFolder = false
+        for _ in 0..<9 {
+            let deadline = Date().addingTimeInterval(12)
+            var action: (String, XCUIElement)?
+            while Date() < deadline && action == nil {
+                if enteredFolder, let file = knownItem(containing: "中文驗收") { action = ("file", file); break }
+                if !enteredFolder, let item = knownItem(containing: folder) { action = ("folder", item); break }
+                for (step, labels) in [
+                    ("app", ["渥屋助理", "渥屋助理 Bot", "WoowAssistant"]),
+                    ("local", ["我的 iPhone", "在我的 iPhone 上", "On My iPhone", "我的 iPad", "On My iPad", "我的iPhone", "我的iPad"]),
+                    ("locations", ["位置", "Locations"]),
+                    ("browse", ["瀏覽", "Browse"])
+                ] where !visited.contains(step) {
+                    if let element = knownItem(labels: labels) { action = (step, element); break }
+                }
+                if action == nil { Thread.sleep(forTimeInterval: 0.2) }
+            }
+            guard let (step, element) = action else {
+                XCTFail("Files did not expose the isolated seed path. Test build must enable UIFileSharingEnabled and LSSupportsOpeningDocumentsInPlace; no provider fallback.")
+                return
+            }
+            visited.insert(step)
+            element.tap()
+            if step == "folder" { enteredFolder = true }
+            if step == "file" {
+                let cell = app.descendants(matching: .any)["bot.native.csv.cell.0.0"].firstMatch
+                if !cell.waitForExistence(timeout: 3), let open = knownItem(labels: ["開啟", "Open", "完成", "Done"]) { open.tap() }
+                XCTAssertTrue(cell.waitForExistence(timeout: 15), "fileImporter must actually deliver the selected CSV")
+                return
+            }
+            let next = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                if step == "folder" { return self.knownItem(containing: "中文驗收") != nil }
+                if self.knownItem(containing: folder) != nil { return true }
+                if step != "app", self.knownItem(labels: ["渥屋助理", "渥屋助理 Bot", "WoowAssistant"]) != nil { return true }
+                if step == "browse" || step == "locations" {
+                    return self.knownItem(labels: ["我的 iPhone", "在我的 iPhone 上", "On My iPhone", "我的 iPad", "On My iPad", "我的iPhone", "我的iPad"]) != nil ||
+                        (step == "browse" && self.knownItem(labels: ["位置", "Locations"]) != nil)
+                }
+                return false
+            }, object: nil)
+            guard XCTWaiter.wait(for: [next], timeout: 12) == .completed else {
+                XCTFail("Files did not advance after \(step) toward the isolated fixture")
+                return
+            }
+        }
+        XCTFail("Files navigation exceeded its bounded route")
+    }
+
+    private func knownItem(containing text: String) -> XCUIElement? {
+        knownItem(predicate: NSPredicate(format: "label CONTAINS %@", text))
+    }
+    private func knownItem(labels: [String]) -> XCUIElement? {
+        knownItem(predicate: NSPredicate(format: "label IN %@", labels))
+    }
+    private func knownItem(predicate: NSPredicate) -> XCUIElement? {
+        for query in [app.cells, app.buttons, app.staticTexts] {
+            if let item = query.matching(predicate).allElementsBoundByIndex.prefix(6).first(where: { $0.exists && $0.isHittable && $0.isEnabled }) { return item }
+        }
+        return nil
     }
 }

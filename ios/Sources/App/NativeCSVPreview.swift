@@ -12,10 +12,11 @@ struct NativeCSVPreviewTable: Sendable {
 
     private enum FieldState { case start, unquoted, quoted, closedQuote }
 
-    static func parse(_ data: Data) -> NativeCSVPreviewTable? {
+    static func parse(_ data: Data, isCancelled: () -> Bool = { Task<Never, Never>.isCancelled }) -> NativeCSVPreviewTable? {
         guard data.count <= 8 * 1024 * 1024, !data.contains(0), String(data: data, encoding: .utf8) != nil else { return nil }
         let bytes = [UInt8](data)
         var index = bytes.starts(with: [0xef, 0xbb, 0xbf]) ? 3 : 0
+        var nextCancellationCheck = index
         var state = FieldState.start, rows: [[String]] = [], row: [String] = []
         var column = 0, retained = 0, field = Data(), truncated = false, rowOpen = false
 
@@ -42,7 +43,10 @@ struct NativeCSVPreviewTable: Sendable {
         }
 
         while index < bytes.count {
-            if index & 4095 == 0, Task<Never, Never>.isCancelled { return nil }
+            if index >= nextCancellationCheck {
+                if isCancelled() { return nil }
+                nextCancellationCheck = index + 4096
+            }
             let byte = bytes[index]
             switch state {
             case .quoted:
@@ -74,6 +78,7 @@ struct NativeCSVPreviewTable: Sendable {
 }
 
 #if WOOWTECHBOT && os(iOS)
+import AssistantPersistence
 import SwiftUI
 import UIKit
 import Darwin
@@ -116,7 +121,8 @@ enum NativeCSVLocalReader {
             guard let result else { throw BotNativeAttachmentError.unavailable }
             let data = try result.get()
             try Task.checkCancellation()
-            return NativeAttachmentPayload(data: data, typeIdentifier: "public.comma-separated-values-text")
+            return NativeAttachmentPayload(data: data, typeIdentifier: "public.comma-separated-values-text",
+                                           suggestedName: url.lastPathComponent)
         }
         return try await withTaskCancellationHandler(operation: { try await task.value }, onCancel: {
             task.cancel(); coordinator.cancel()

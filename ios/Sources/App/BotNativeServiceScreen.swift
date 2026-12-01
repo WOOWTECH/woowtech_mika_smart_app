@@ -373,7 +373,8 @@ struct BotNativeServiceScreen: View {
                                 offersPlayback: attachment.isAudioCandidate, offersCSVPreview: attachment.isCSVCandidate,
                                 coordinator: attachments) {
                                 let payload = try await model.attachment(attachment, messageID: message.id)
-                                return NativeAttachmentPayload(data: payload.data, typeIdentifier: payload.typeIdentifier, file: payload.file)
+                                return NativeAttachmentPayload(data: payload.data, typeIdentifier: payload.typeIdentifier,
+                                                               file: payload.file, suggestedName: attachment.csvSuggestedName)
                             }
                         } else {
                             Text(t("此附件無法在此分享。", "This attachment cannot be shared here."))

@@ -54,6 +54,7 @@ import AssistantPersistence
         XCTAssertEqual(fixtures.count, 6)
         for fixture in fixtures {
             let id = try XCTUnwrap(fixture["id"] as? String)
+            let filename = try XCTUnwrap(fixture["filename"] as? String)
             let bytes = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(fixture["base64"] as? String)))
             XCTAssertEqual(bytes.count, fixture["byteCount"] as? Int, id)
             let sha = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
@@ -64,13 +65,14 @@ import AssistantPersistence
                 XCTAssertEqual(table?.truncated, false, id)
                 let coordinator = NativeAttachmentCoordinator()
                 let (ready, observation) = observe(coordinator, .previewing(key))
-                coordinator.start(key, intent: .preview) { .init(data: bytes, typeIdentifier: self.type) }
+                coordinator.start(key, intent: .preview) { .init(data: bytes, typeIdentifier: self.type, suggestedName: filename) }
                 await fulfillment(of: [ready], timeout: 3)
                 let preview = try XCTUnwrap(coordinator.preview)
                 XCTAssertEqual(preview.table.rows, expected, id)
                 XCTAssertEqual(preview.payload.data, bytes, id)
-                let provider = NativeCSVShare.provider(data: preview.payload.data)
-                XCTAssertEqual(provider.suggestedName, "woowtechbot.csv")
+                let provider = NativeCSVShare.provider(data: preview.payload.data, name: preview.payload.suggestedName)
+                XCTAssertEqual(provider.suggestedName, NativeCSVShare.safeName(filename))
+                if filename == "中文驗收.csv" { XCTAssertEqual(provider.suggestedName, "中文驗收.csv") }
                 let received = expectation(description: "original bytes for \(id)")
                 provider.loadDataRepresentation(forTypeIdentifier: type) { copy, error in
                     XCTAssertNil(error)
@@ -105,6 +107,7 @@ import AssistantPersistence
             let payload = try await NativeCSVLocalReader.read(url)
             XCTAssertEqual(payload.data, bytes, name)
             XCTAssertEqual(payload.typeIdentifier, type)
+            XCTAssertEqual(payload.suggestedName, name)
             XCTAssertEqual(NativeCSVPreviewTable.parse(payload.data)?.rows, fixture["expectedRows"] as? [[String]], name)
             XCTAssertEqual(try Data(contentsOf: url), bytes, "local selection must not modify its original")
         }
@@ -116,6 +119,63 @@ import AssistantPersistence
         do { _ = try await NativeCSVLocalReader.read(oversized); XCTFail("oversized local file accepted") }
         catch { XCTAssertEqual(error as? BotNativeAttachmentError, .tooLarge) }
     }
+
+    func testCRLFParsingChecksCancellationAcrossOddByteOffsets() {
+        let input = Data(("x" + String(repeating: "\r\n", count: 10_000)).utf8)
+        var checks = 0
+        let result = NativeCSVPreviewTable.parse(input, isCancelled: {
+            checks += 1
+            return checks == 2
+        })
+        XCTAssertNil(result)
+        XCTAssertEqual(checks, 2, "the parser must check even when CRLF crosses a byte checkpoint")
+    }
+
+    func testShareProviderRetainsOriginalBytesAfterPreviewDismissal() async throws {
+        let coordinator = NativeAttachmentCoordinator()
+        let (ready, observation) = observe(coordinator, .previewing(key))
+        coordinator.start(key, intent: .preview) { .init(data: self.original, typeIdentifier: self.type, suggestedName: "中文驗收.csv") }
+        await fulfillment(of: [ready], timeout: 3)
+        let provider: NSItemProvider
+        do {
+            let preview = try XCTUnwrap(coordinator.preview)
+            provider = NativeCSVShare.provider(data: preview.payload.data, name: preview.payload.suggestedName)
+            coordinator.previewDismissed()
+        }
+        XCTAssertNil(coordinator.preview)
+        let received = expectation(description: "share reads after preview dismissal")
+        provider.loadDataRepresentation(forTypeIdentifier: type) { data, error in
+            XCTAssertNil(error)
+            XCTAssertEqual(data, self.original)
+            received.fulfill()
+        }
+        await fulfillment(of: [received], timeout: 3)
+        withExtendedLifetime(observation) { }
+    }
+
+    func testCSVShareNamesAreSafeMetadataAndPreserveChinese() {
+        XCTAssertEqual(NativeCSVShare.safeName("中文驗收.csv"), "中文驗收.csv")
+        XCTAssertEqual(NativeCSVShare.safeName("../report.csv"), "report.csv")
+        XCTAssertEqual(NativeCSVShare.safeName("C:\\folder\\報表.CSV"), "報表.csv")
+        XCTAssertEqual(NativeCSVShare.safeName("a\u{202E}b.csv"), "ab.csv")
+        XCTAssertEqual(NativeCSVShare.safeName("report.csv.exe"), "woowtechbot.csv")
+        XCTAssertEqual(NativeCSVShare.safeName("../../.csv"), "woowtechbot.csv")
+        XCTAssertEqual(NativeCSVShare.safeName(nil), "woowtechbot.csv")
+        XCTAssertLessThanOrEqual(NativeCSVShare.safeName(String(repeating: "中", count: 200) + ".csv").utf8.count, 184)
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    func testCSVFixtureRequiresExplicitModeFlagAndUniqueCanonicalNamespace() {
+        let id = UUID().uuidString
+        let good = ["app", "-UITestMode", "-UITestNativeCSVFixture", "-UITestNamespace", id]
+        XCTAssertEqual(NativeCSVFixtureHarness.namespace(arguments: good)?.uuidString, id)
+        XCTAssertNil(NativeCSVFixtureHarness.namespace(arguments: ["app", "-UITestNativeCSVFixture", "-UITestNamespace", id]))
+        XCTAssertNil(NativeCSVFixtureHarness.namespace(arguments: ["app", "-UITestMode", "-UITestNamespace", id]))
+        XCTAssertNil(NativeCSVFixtureHarness.namespace(arguments: ["app", "-UITestMode", "-UITestNativeCSVFixture", "-UITestNamespace", "invalid"]))
+        XCTAssertNil(NativeCSVFixtureHarness.namespace(arguments: good + ["-UITestNamespace", id]))
+        XCTAssertNil(NativeCSVFixtureHarness.namespace(arguments: good + ["-LiveServer"]))
+    }
+    #endif
 
     func testRowColumnAndCellLimitsRetainVisibleTruncation() throws {
         let row = Array(repeating: "x", count: NativeCSVPreviewTable.maximumColumns + 1).joined(separator: ",")

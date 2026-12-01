@@ -1,13 +1,28 @@
-#if DEBUG && WOOWTECHBOT && os(iOS)
+#if DEBUG && WOOWTECHBOT && os(iOS) && targetEnvironment(simulator)
 import SwiftUI
 import UniformTypeIdentifiers
 import AssistantPersistence
+import Darwin
 
-/// Standalone synthetic UI fixture. The app entry point must opt in explicitly
-/// under DEBUG and -UITestNativeCSVFixture; it never uses a saved service.
+/// Isolated simulator fixture; it never uses a saved service or credentials.
 struct NativeCSVFixtureHarness: View {
+    static func namespace(arguments: [String]) -> UUID? {
+        let flag = "-UITestNativeCSVFixture"
+        guard arguments.filter({ $0 == flag }).count == 1,
+              arguments.filter({ $0 == "-UITestMode" }).count == 1,
+              arguments.filter({ $0 == "-UITestNamespace" }).count == 1,
+              !arguments.contains(where: { $0.hasPrefix("-Live") }),
+              let index = arguments.firstIndex(of: "-UITestNamespace"), arguments.indices.contains(index + 1),
+              let id = UUID(uuidString: arguments[index + 1]),
+              id.uuidString.lowercased() == arguments[index + 1].lowercased() else { return nil }
+        return id
+    }
+
+    let namespace: UUID
     @StateObject private var coordinator = NativeAttachmentCoordinator()
     @State private var choosing = false
+    @State private var seedDirectory: URL?
+    @State private var seedStatus = ""
     private let localizer = AppLocalizer(language: .traditionalChinese)
     private let localKey = NativeAttachmentKey(messageID: "local-fixture", index: 0)
     private let csv = Data(base64Encoded: "77u/5aeT5ZCNLOWCmeiouyzmlbjph48s56m65qyEDQrmuKzoqabnlLIsIuWQqyzpgJfomZ8iLDIsDQrmuKzoqabkuZksIuS7luiqqiIi5L2g5aW9IiIiLDAsDQrmuKzoqabkuJksIuesrOS4gOihjA0K56ys5LqM6KGMIiwzLA0K5ris6Kmm5LiBLOWJjeW+jCDnqbrnmb0gLC0xLOWujOaIkA0K")!
@@ -25,6 +40,9 @@ struct NativeCSVFixtureHarness: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    Button("準備測試 CSV") { seed() }.accessibilityIdentifier("bot.native.csv.fixture.seed")
+                    Button("清理測試 CSV") { cleanSeed() }.accessibilityIdentifier("bot.native.csv.fixture.clean")
+                    Text(verbatim: seedStatus).accessibilityIdentifier("bot.native.csv.fixture.seedStatus")
                     Button("選擇本機 CSV 預覽") { choosing = true }.accessibilityIdentifier("bot.native.csv.chooseLocal")
                     ForEach(Array(message.attachments.enumerated()), id: \.offset) { index, attachment in
                         VStack(alignment: .leading) {
@@ -34,7 +52,9 @@ struct NativeCSVFixtureHarness: View {
                                 offersPlayback: attachment.isAudioCandidate, offersCSVPreview: attachment.isCSVCandidate,
                                 coordinator: coordinator) {
                                 switch attachment.reference {
-                                case "synthetic-opaque-good": return .init(data: csv, typeIdentifier: "public.comma-separated-values-text")
+                                case "synthetic-opaque-good":
+                                    return .init(data: csv, typeIdentifier: "public.comma-separated-values-text",
+                                                 suggestedName: attachment.csvSuggestedName)
                                 case "synthetic-opaque-invalid": return .init(data: Data("a,\"unclosed".utf8), typeIdentifier: "public.comma-separated-values-text")
                                 case "synthetic-opaque-slow":
                                     try await Task.sleep(for: .seconds(30))
@@ -69,6 +89,32 @@ struct NativeCSVFixtureHarness: View {
                 coordinator.start(localKey, intent: .preview) { throw BotNativeAttachmentError.unavailable }
             }
         }, onCancellation: { })
+    }
+
+    private func seed() {
+        guard seedDirectory == nil,
+              let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            seedStatus = "seed unavailable"; return
+        }
+        let directory = documents.appendingPathComponent("NativeCSVFixture-" + namespace.uuidString, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+            guard mkdir(directory.path, 0o700) == 0 else { seedStatus = "seed unavailable"; return }
+            do { try csv.write(to: directory.appendingPathComponent("中文驗收.csv"), options: .withoutOverwriting) }
+            catch { _ = rmdir(directory.path); throw error }
+            seedDirectory = directory
+            seedStatus = "seed ready"
+        } catch { seedStatus = "seed unavailable" }
+    }
+
+    private func cleanSeed() {
+        guard let directory = seedDirectory else { seedStatus = "no seed"; return }
+        do {
+            try FileManager.default.removeItem(at: directory.appendingPathComponent("中文驗收.csv"))
+            guard rmdir(directory.path) == 0 else { seedStatus = "seed cleanup incomplete"; return }
+            seedDirectory = nil
+            seedStatus = "seed removed"
+        } catch { seedStatus = "seed cleanup incomplete" }
     }
 }
 #endif
