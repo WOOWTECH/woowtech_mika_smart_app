@@ -11,7 +11,7 @@ import XCTest
 /// verifier/receiver below is NOT evidence of a deployed server or a dispatcher.
 @MainActor final class NativeWorkspaceWebKitAdapterTests: XCTestCase {
     private typealias Adapter = NativeWorkspaceWebKitAdapter
-    private enum FixtureError: Error { case deadline, missingNavigation }
+    private enum FixtureError: Error { case deadline, missingNavigation, nativeState(String) }
 
     func testDocumentStartHelloWaitsForExactCommitWhileStillLoading() async throws {
         let host = try Host(preload: true); defer { host.close() }
@@ -24,6 +24,7 @@ import XCTest
         try await assertJavaScript(host, "String(window.fixtureBootstrapSawTransport)", equals: "true")
         try await assertJavaScript(host, "String(window.fixtureReplies.length)", equals: "0")
         try await assertJavaScript(host, "String(window.fixtureAppStarted)", equals: "false")
+        try await assertJavaScript(host, "String(window.fixtureResourceExecuted)", equals: "false")
         try host.releaseCommit()
         try await assertReply(host, key: "kind", equals: "ok")
         XCTAssertEqual(host.gate.helloCalls, 1)
@@ -39,6 +40,8 @@ import XCTest
         XCTAssertEqual(host.adapter?.pendingCount, 0)
         host.resource.release()
         try await host.wait { host.loadFinished && !host.webView.isLoading }
+        try await assertJavaScript(host, "String(window.fixtureResourceExecuted)", equals: "true")
+        try await assertJavaScript(host, "window.fixtureResourceStatus", equals: "loaded")
     }
 
     func testPrecommitSecondHelloAndIframeCannotDispatch() async throws {
@@ -578,14 +581,17 @@ import XCTest
     /// TLS exception is installed. A stopped WK task never receives a callback.
     @MainActor private final class HeldScript: NSObject, WKURLSchemeHandler {
         private var tasks: [ObjectIdentifier: WKURLSchemeTask] = [:]
+        private(set) var starts = 0, stops = 0
         var hasPending: Bool { !tasks.isEmpty }
         func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+            starts += 1
             guard urlSchemeTask.request.url?.absoluteString == "woow-fixture-stall://hold/script.js", tasks.isEmpty else {
                 urlSchemeTask.didFailWithError(URLError(.unsupportedURL)); return
             }
             tasks[ObjectIdentifier(urlSchemeTask)] = urlSchemeTask
         }
         func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
+            stops += 1
             tasks.removeValue(forKey: ObjectIdentifier(urlSchemeTask))
         }
         func release() {
@@ -595,7 +601,7 @@ import XCTest
                         "Access-Control-Allow-Origin": "https://workspace.example.invalid"]) else { continue }
                 task.didReceive(response)
                 guard tasks[id] != nil else { continue }
-                task.didReceive(Data("/* local fixture released */".utf8))
+                task.didReceive(Data("window.fixtureResourceExecuted=true;".utf8))
                 guard tasks.removeValue(forKey: id) != nil else { continue }
                 task.didFinish()
             }
@@ -630,6 +636,8 @@ import XCTest
         private var loadError: Error?
         private var localLoadPending = false
         private var expectedLoad: WKNavigation?
+        private var initialPolicyMatches = false
+        private var initialStartMatches = false
 
         init(controller: WKUserContentController? = nil, preload: Bool = false) throws {
             var record = try BotServiceRecord(name: "Synthetic callback service", address: "https://workspace.example.invalid")
@@ -679,6 +687,7 @@ import XCTest
             let json = String(decoding: try JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys]), as: UTF8.self)
             let source = """
             window.fixtureReplies=[]; window.fixtureAppStarted=false;
+            window.fixtureResourceExecuted=false; window.fixtureResourceStatus='pending';
             window.fixtureStartState=document.readyState;
             window.fixtureStartBeforeBody=document.body===null;
             window.fixtureHandshake=window.webkit.messageHandlers['\(adapter.handlerName)'].postMessage(\(json));
@@ -690,13 +699,18 @@ import XCTest
             // The inline bootstrap runs after documentStart, sees the pending
             // transport, and awaits it before marking the synthetic app started.
             // No HA asset or deployed server is part of this lifecycle fixture.
+            // HTTPS -> custom scheme must use CORS. A default classic script's
+            // no-CORS request can be rejected before WKURLSchemeHandler starts;
+            // the response's ACAO header alone cannot make that request legal.
             let html = """
             <!doctype html><html><head><meta http-equiv="Content-Security-Policy"
             content="default-src 'none'; script-src 'unsafe-inline' woow-fixture-stall:; frame-src 'self' about:">
             <script>window.fixtureBootstrapSawTransport=!!window.fixtureHandshake;
             window.fixtureHandshake.then(()=>window.fixtureAppStarted=true,()=>{});</script></head>
             <body><iframe id="child" srcdoc="<!doctype html><p>Local child</p>"></iframe>
-            <script src="woow-fixture-stall://hold/script.js"></script>Local preload fixture</body></html>
+            <script src="woow-fixture-stall://hold/script.js" crossorigin="anonymous"
+            onload="window.fixtureResourceStatus='loaded'"
+            onerror="window.fixtureResourceStatus='failed'"></script>Local preload fixture</body></html>
             """
             let navigation = try adapter.beginInitialNavigation(to: url) { webView.loadHTMLString(html, baseURL: url) }
             expectedLoad = navigation
@@ -705,11 +719,25 @@ import XCTest
 
         func waitForQueuedDocumentStartHello() async throws {
             try await waitForHeldCommit()
-            try await wait { self.adapter?.pendingCount == 1 }
+            try await wait("documentStart hello queued") {
+                self.adapter?.pendingCount == 1 || self.adapter?.isRegistered != true
+            }
+            guard adapter?.pendingCount == 1 else {
+                throw FixtureError.nativeState("documentStart hello rejected: \(nativeState)")
+            }
         }
 
         func waitForHeldCommit() async throws {
-            try await wait { self.committedNavigation != nil && self.resource.hasPending }
+            // Keep distinct stages: the old combined predicate hid whether the
+            // native commit, resource admission or hello queue was missing.
+            try await wait("matching didCommit") { self.committedNavigation != nil || self.loadError != nil }
+            if let loadError { throw loadError }
+            try await wait("custom-scheme script start") { self.resource.hasPending || self.loadFinished || self.loadError != nil }
+            if let loadError { throw loadError }
+            guard resource.hasPending else {
+                let status = try await js("String(window.fixtureResourceStatus)")
+                throw FixtureError.nativeState("custom-scheme script not held (DOM status=\(status)): \(nativeState)")
+            }
             XCTAssertTrue(webView.isLoading, "The real subresource must hold loading; no timing-only positive")
             XCTAssertFalse(loadFinished)
         }
@@ -812,12 +840,22 @@ import XCTest
             return value as? String ?? String(describing: value)
         }
 
-        func wait(_ condition: () -> Bool) async throws {
+        private var nativeState: String {
+            // Fixed fixture flags/counters only; no source URL, body or credential.
+            "policyMatches=\(initialPolicyMatches), startMatches=\(initialStartMatches), "
+                + "commit=\(committedNavigation != nil), resourceStarts=\(resource.starts), resourceStops=\(resource.stops), "
+                + "resourcePending=\(resource.hasPending), loading=\(webView.isLoading), finished=\(loadFinished), "
+                + "loadFailed=\(loadError != nil), registered=\(adapter?.isRegistered == true), "
+                + "generation=\(adapter?.generation ?? 0), pending=\(adapter?.pendingCount ?? 0)"
+        }
+
+        func wait(_ stage: String = "native state", _ condition: () -> Bool) async throws {
             let deadline = Date().addingTimeInterval(30)
             while !condition() {
                 if Date() >= deadline {
-                    XCTFail("Native WK fixture state did not arrive before the deadline")
-                    throw FixtureError.deadline
+                    // Throw one diagnostic failure, rather than first recording
+                    // XCTFail and then masking that stage with a second error.
+                    throw FixtureError.nativeState("Timed out waiting for \(stage): \(nativeState)")
                 }
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
@@ -825,6 +863,9 @@ import XCTest
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if preloadMode, localLoadPending, action.targetFrame?.isMainFrame == true {
+                initialPolicyMatches = action.request.url == url
+            }
             if forwardLifecycle {
                 let hadPending = (adapter?.pendingCount ?? 0) > 0
                 adapter?.willAllowNavigation(in: webView, action: action)
@@ -847,6 +888,7 @@ import XCTest
             decisionHandler(action.request.url?.scheme == "about" ? .allow : .cancel)
         }
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            if preloadMode { initialStartMatches = expectedLoad != nil && navigation === expectedLoad }
             if forwardLifecycle {
                 if preloadMode { adapter?.didStartProvisionalNavigation(in: webView, navigation: navigation) }
                 else { adapter?.didStartProvisionalNavigation(in: webView) }
