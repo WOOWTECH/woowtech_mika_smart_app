@@ -51,9 +51,25 @@ import Foundation
             {"kind":"audio","path":"/api/attachments/voice","mime":"audio/wav","durationMs":1000,"text":"A spoken note"},
             {"kind":"audio","path":"/api/attachments/other","mime":"audio/example"}]}
           """))!
-        check(files.attachments == [.file(name: "report.pdf"), .audio(transcript: "A spoken note"), .audio(transcript: nil)],
+        check(files.attachments == [.file(name: "report.pdf", reference: "/api/attachments/private"),
+                                    .audio(transcript: "A spoken note", reference: "/api/attachments/voice"),
+                                    .audio(transcript: nil, reference: "/api/attachments/other")],
               "file and audio display metadata in wire order")
-        check(!files.hasUnsupportedContent && files.text.isEmpty, "metadata-only messages remain visible")
+        check(!files.hasUnsupportedContent && files.text.isEmpty && files.permitsAttachmentRequest, "metadata-only bot messages remain visible")
+        check(!files.attachments[0].isAudioCandidate && files.attachments[1].isAudioCandidate,
+              "only explicit audio or a known audio filename offers playback")
+        check(BotNativeMessage.Attachment.file(name: "SOUND.MP3", reference: "p").isAudioCandidate,
+              "audio filename recognition is case insensitive")
+        let csv = BotNativeMessage.parse(try row("""
+          {"id":"csv","role":"bot","kind":"text","attachments":[
+            {"kind":"file","path":"synthetic-opaque-reference","mime":"text/csv","name":"中文驗收.csv"}]}
+          """))!
+        check(csv.permitsAttachmentRequest && csv.attachments.count == 1 && csv.attachments[0].isCSVCandidate,
+              "structured CSV attachment offers preview")
+        check(csv.attachments == [.file(name: "中文驗收.csv", reference: "synthetic-opaque-reference")] &&
+              !csv.attachments[0].audioOnly, "Chinese name and opaque reference stay bound to a non-audio file")
+        check(!BotNativeMessage.Attachment.file(name: "report.csv.txt", reference: "p").isCSVCandidate,
+              "misleading final extension does not offer CSV preview")
         let partial = BotNativeMessage.parse(try row("""
           {"id":"partial","role":"user","kind":"text","text":"see files","attachments":[
             {"kind":"file","path":"p","mime":"application/pdf","name":"C:\\\\private\\\\safe.pdf"},
@@ -62,16 +78,16 @@ import Foundation
             {"kind":"file","mime":"application/pdf","name":"missing-path.pdf"},
             42]}
           """))!
-        check(partial.attachments == [.file(name: "safe.pdf")] && partial.hasUnsupportedContent,
+        check(partial.attachments == [.file(name: "safe.pdf", reference: "p")] && partial.hasUnsupportedContent && !partial.permitsAttachmentRequest,
               "valid metadata survives alongside unknown or malformed attachments")
         let unsafeName = BotNativeMessage.parse(try row("""
           {"id":"safe","role":"bot","kind":"text","attachments":[
             {"kind":"file","path":"p","mime":"x","name":"a\\u202E\\u000Ab.pdf"}]}
           """))!
-        check(unsafeName.attachments == [.file(name: "ab.pdf")], "control and bidi characters removed from filename")
+        check(unsafeName.attachments == [.file(name: "ab.pdf", reference: "p")], "control and bidi characters removed from filename")
         let boundedName = BotNativeMessage.parse(["id": "long", "role": "bot", "kind": "text", "attachments": [
             ["kind": "file", "path": "p", "mime": "x", "name": String(repeating: "a", count: 200)]]])!
-        check(boundedName.attachments == [.file(name: String(repeating: "a", count: 160))], "filename length bounded")
+        check(boundedName.attachments == [.file(name: String(repeating: "a", count: 160), reference: "p")], "filename length bounded")
         let badAttachments = BotNativeMessage.parse(try row("""
           {"id":"f2","role":"bot","kind":"text","text":"hello","attachments":{}}
           """))!

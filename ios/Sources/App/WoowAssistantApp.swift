@@ -1,13 +1,18 @@
 import SwiftUI
+import AssistantPersistence
 
 @main
 struct WoowAssistantApp: App {
     @UIApplicationDelegateAdaptor(TaskNotificationAppDelegate.self) private var notificationDelegate
 
     init() {
+        #if DEBUG && targetEnvironment(simulator) && WOOWTECHBOT
+        if NativeCSVFixtureHarness.namespace(arguments: ProcessInfo.processInfo.arguments) != nil { return }
+        #endif
         // Before anything opens the Keychain: ContentView's state objects (chat,
         // MCP, browser and learning stores) do only later; the delegate never does.
         FreshInstallKeychainReset.live()?.run()
+        BotNativeTemporaryFile.startAbandonedFileCleanup()
     }
 
     #if DEBUG && targetEnvironment(simulator)
@@ -28,7 +33,15 @@ struct WoowAssistantApp: App {
     #endif
     var body: some Scene {
         WindowGroup {
-            #if DEBUG && targetEnvironment(simulator)
+            #if DEBUG && targetEnvironment(simulator) && WOOWTECHBOT
+            if let namespace = NativeCSVFixtureHarness.namespace(arguments: ProcessInfo.processInfo.arguments) {
+                NativeCSVFixtureHarness(namespace: namespace)
+            } else if Self.accessibilitySizeFixtureEnabled {
+                ContentView().dynamicTypeSize(.accessibility5)
+            } else {
+                ContentView()
+            }
+            #elseif DEBUG && targetEnvironment(simulator)
             if Self.accessibilitySizeFixtureEnabled {
                 ContentView().dynamicTypeSize(.accessibility5)
             } else {

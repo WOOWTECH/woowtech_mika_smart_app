@@ -13406,6 +13406,546 @@
         "zh-Hant": "不同意的話，什麼都不會傳出去，語音轉文字維持不變。",
         "en": "If you don’t agree, nothing is sent and speech to text stays as it is."
       }
+    },
+    {
+      "case": "audioSpeechTitle",
+      "key": "audio.speech.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "中文朗讀",
+        "en": "Chinese speech"
+      }
+    },
+    {
+      "case": "audioSpeechHint",
+      "key": "audio.speech.hint",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "使用裝置的中文系統語音產生朗讀檔案；音色依裝置提供，僅供朗讀。",
+        "en": "Create spoken audio with an available Chinese system voice. Voices vary by device."
+      }
+    },
+    {
+      "case": "audioSpeechVoice",
+      "key": "audio.speech.voice",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "語音",
+        "en": "Voice"
+      }
+    },
+    {
+      "case": "audioSpeechTaiwan",
+      "key": "audio.speech.taiwan",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "中文（台灣）",
+        "en": "Mandarin (Taiwan)"
+      }
+    },
+    {
+      "case": "audioSpeechMainland",
+      "key": "audio.speech.mainland",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "中文（中國大陸）",
+        "en": "Mandarin (mainland China)"
+      }
+    },
+    {
+      "case": "audioSpeechCantonese",
+      "key": "audio.speech.cantonese",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "粵語（香港）",
+        "en": "Cantonese (Hong Kong)"
+      }
+    },
+    {
+      "case": "audioSpeechText",
+      "key": "audio.speech.text",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "朗讀文字",
+        "en": "Text to speak"
+      }
+    },
+    {
+      "case": "audioSpeechGenerating",
+      "key": "audio.speech.generating",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "正在產生語音…",
+        "en": "Generating speech…"
+      }
+    },
+    {
+      "case": "audioSpeechCancel",
+      "key": "audio.speech.cancel",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "取消",
+        "en": "Cancel"
+      }
+    },
+    {
+      "case": "audioSpeechGenerate",
+      "key": "audio.speech.generate",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "產生朗讀",
+        "en": "Generate speech"
+      }
+    },
+    {
+      "case": "audioSpeechPlay",
+      "key": "audio.speech.play",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "播放",
+        "en": "Play"
+      }
+    },
+    {
+      "case": "audioSpeechStop",
+      "key": "audio.speech.stop",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "停止播放",
+        "en": "Stop playback"
+      }
+    },
+    {
+      "case": "audioSpeechShare",
+      "key": "audio.speech.share",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "儲存或分享",
+        "en": "Save or share"
+      }
+    },
+    {
+      "case": "audioSpeechTemporary",
+      "key": "audio.speech.temporary",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "CAF 音訊為暫存檔，請使用分享選單儲存。",
+        "en": "This CAF file is temporary; use the share menu to save it."
+      }
+    },
+    {
+      "case": "audioSpeechInvalidText",
+      "key": "audio.speech.invalidText",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "請輸入 1–300 個字，且不超過 4,000 個 UTF-8 位元組。",
+        "en": "Enter 1–300 characters, up to 4,000 UTF-8 bytes."
+      }
+    },
+    {
+      "case": "audioSpeechVoiceUnavailable",
+      "key": "audio.speech.voiceUnavailable",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "此裝置沒有可用的所選中文語音。",
+        "en": "The selected Chinese voice is unavailable on this device."
+      }
+    },
+    {
+      "case": "audioSpeechCleanupFailed",
+      "key": "audio.speech.cleanupFailed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法移除先前的暫存語音，請稍後再試。",
+        "en": "Could not remove the previous temporary audio. Try again later."
+      }
+    },
+    {
+      "case": "audioSpeechStorageUnavailable",
+      "key": "audio.speech.storageUnavailable",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "暫存語音空間不足或無法使用，請稍後再試。",
+        "en": "Temporary audio storage is full or unavailable. Try again later."
+      }
+    },
+    {
+      "case": "audioSpeechTimedOut",
+      "key": "audio.speech.timedOut",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "語音產生逾時，請縮短文字再試。",
+        "en": "Speech generation timed out; try shorter text."
+      }
+    },
+    {
+      "case": "audioSpeechFailed",
+      "key": "audio.speech.failed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法產生語音，請縮短文字或換個語音再試。",
+        "en": "Could not generate speech; try shorter text or another voice."
+      }
+    },
+    {
+      "case": "audioSpeechPlaybackFailed",
+      "key": "audio.speech.playbackFailed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法播放此檔案。",
+        "en": "Could not play the file."
+      }
+    },
+    {
+      "case": "audioMixHint",
+      "key": "audio.mix.hint",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "可選擇錄音，或將目前朗讀加上固定節奏（100 BPM、每 20 秒重拍）。兩分鐘音檔會在 0、20、40、60、80、100 秒出現重拍。處理在裝置上進行；雲端檔案可能需先下載。人聲較大時伴奏會自動降低，雜音也可能觸發。音檔須非靜音、最多 120 秒及 32 MiB。",
+        "en": "Mix a recording or current speech with a fixed 100 BPM pulse and an accent every 20 seconds. A two-minute file has accents at 0, 20, 40, 60, 80 and 100 seconds. Processing is on this device; cloud files may need downloading first. Louder speech or noise lowers the pulse. Audio must be non-silent, at most 120 seconds and 32 MiB."
+      }
+    },
+    {
+      "case": "audioMixImport",
+      "key": "audio.mix.import",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "選擇錄音並加伴奏",
+        "en": "Choose a recording and add backing"
+      }
+    },
+    {
+      "case": "audioMixCurrent",
+      "key": "audio.mix.current",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "為目前音訊加伴奏",
+        "en": "Add backing to current audio"
+      }
+    },
+    {
+      "case": "audioMixWorking",
+      "key": "audio.mix.working",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "正在混合音訊…",
+        "en": "Mixing audio…"
+      }
+    },
+    {
+      "case": "audioMixCancelling",
+      "key": "audio.mix.cancelling",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "正在取消並清理…",
+        "en": "Cancelling and cleaning up…"
+      }
+    },
+    {
+      "case": "audioMixFailed",
+      "key": "audio.mix.failed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法混合音訊。請確認檔案已下載至裝置、允許存取、格式可讀、非靜音，且不超過 120 秒及 32 MiB。",
+        "en": "Could not mix the audio. Check that the file is downloaded, accessible, readable, non-silent, at most 120 seconds and 32 MiB."
+      }
+    },
+    {
+      "case": "audioMixImportFailed",
+      "key": "audio.mix.importFailed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法開啟所選音檔。",
+        "en": "Could not open the selected audio file."
+      }
+    },
+    {
+      "case": "audioMixCancelled",
+      "key": "audio.mix.cancelled",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已取消混音。",
+        "en": "Mixing cancelled."
+      }
+    },
+    {
+      "case": "botInboxRobots",
+      "key": "bot.inbox.robots",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "機器人",
+        "en": "Robot"
+      }
+    },
+    {
+      "case": "botInboxExpanded",
+      "key": "bot.inbox.expanded",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已展開",
+        "en": "Expanded"
+      }
+    },
+    {
+      "case": "botInboxCollapsed",
+      "key": "bot.inbox.collapsed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已收合",
+        "en": "Collapsed"
+      }
+    },
+    {
+      "case": "botSavedServicesTitle",
+      "key": "bot.savedServices.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "管理已保存的服務",
+        "en": "Manage saved services"
+      }
+    },
+    {
+      "case": "botSavedServicesNote",
+      "key": "bot.savedServices.note",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "切換清單只顯示已完成配對驗證的服務。此處可管理保留的紀錄。",
+        "en": "The switcher shows services with verified pairing. Manage preserved records here."
+      }
+    },
+    {
+      "case": "botSavedServicesEmpty",
+      "key": "bot.savedServices.empty",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "尚無已保存的服務",
+        "en": "No saved services"
+      }
+    },
+    {
+      "case": "botSavedServicesError",
+      "key": "bot.savedServices.error",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法儲存變更，請稍後再試。",
+        "en": "Could not save the change. Try again later."
+      }
+    },
+    {
+      "case": "chatAudioMixEntry",
+      "key": "chat.audioMix.entry",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "本機音訊混音",
+        "en": "Mix audio on device"
+      }
+    },
+    {
+      "case": "chatAudioMixResult",
+      "key": "chat.audioMix.result",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "本機混音結果",
+        "en": "Local audio mix"
+      }
+    },
+    {
+      "case": "chatAudioMixPrivacy",
+      "key": "chat.audioMix.privacy",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "此音檔不會傳給模型；分享由你自行操作。離開對話後，暫存結果會清除。",
+        "en": "This audio is not sent to the model. You choose whether to share it. The temporary result is removed when you leave this conversation."
+      }
+    },
+    {
+      "case": "chatAudioSourceTitle",
+      "key": "chat.audioSource.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "選擇音訊來源",
+        "en": "Choose audio source"
+      }
+    },
+    {
+      "case": "chatAudioSourcePurpose",
+      "key": "chat.audioSource.purpose",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "選擇一個音檔，為這次操作在裝置上混音。音訊不會傳給模型。",
+        "en": "Choose one audio file to mix on this device. The audio is not sent to the model."
+      }
+    },
+    {
+      "case": "chatAudioSourceLimits",
+      "key": "chat.audioSource.limits",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "加上 100 BPM 簡易節奏、每 20 秒重拍；較大的人聲或雜音會降低伴奏。音檔須已下載，最多 120 秒、32 MiB。",
+        "en": "Adds a simple 100 BPM pulse with an accent every 20 seconds; louder speech or noise lowers the backing. Audio must be downloaded, up to 120 seconds and 32 MiB."
+      }
+    },
+    {
+      "case": "chatAudioSourceConfirmation",
+      "key": "chat.audioSource.confirmation",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "確認後只允許這次本機操作使用副本一次；選取檔案本身不代表同意。",
+        "en": "Confirm one use of this copy for this local operation. Choosing a file alone does not grant permission."
+      }
+    },
+    {
+      "case": "chatAudioSourceChoose",
+      "key": "chat.audioSource.choose",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "選擇音檔",
+        "en": "Choose audio"
+      }
+    },
+    {
+      "case": "chatAudioSourceChooseAnother",
+      "key": "chat.audioSource.chooseAnother",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "選擇其他音檔",
+        "en": "Choose another audio file"
+      }
+    },
+    {
+      "case": "chatAudioSourceApprove",
+      "key": "chat.audioSource.approve",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "同意本次本機混音",
+        "en": "Allow one local mix"
+      }
+    },
+    {
+      "case": "chatAudioSourceCancel",
+      "key": "chat.audioSource.cancel",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "取消",
+        "en": "Cancel"
+      }
+    },
+    {
+      "case": "chatAudioSourceRetry",
+      "key": "chat.audioSource.retry",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "重試",
+        "en": "Try again"
+      }
+    },
+    {
+      "case": "chatAudioSourceWorking",
+      "key": "chat.audioSource.working",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "正在準備音訊…",
+        "en": "Preparing audio…"
+      }
+    },
+    {
+      "case": "chatAudioSourceFile",
+      "key": "chat.audioSource.file",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "音檔",
+        "en": "Audio"
+      }
+    },
+    {
+      "case": "chatAudioSourceUnnamed",
+      "key": "chat.audioSource.unnamed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已選音檔",
+        "en": "Selected audio"
+      }
+    },
+    {
+      "case": "chatAudioSourceSize",
+      "key": "chat.audioSource.size",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "大小",
+        "en": "Size"
+      }
+    },
+    {
+      "case": "chatAudioSourceDuration",
+      "key": "chat.audioSource.duration",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "長度",
+        "en": "Duration"
+      }
+    },
+    {
+      "case": "chatAudioSourceSecondsUnit",
+      "key": "chat.audioSource.secondsUnit",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "秒",
+        "en": "s"
+      }
+    },
+    {
+      "case": "chatAudioSourceTooLarge",
+      "key": "chat.audioSource.tooLarge",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "音檔超過 32 MiB。",
+        "en": "The audio exceeds 32 MiB."
+      }
+    },
+    {
+      "case": "chatAudioSourceTooLong",
+      "key": "chat.audioSource.tooLong",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "音檔超過 120 秒。",
+        "en": "The audio exceeds 120 seconds."
+      }
+    },
+    {
+      "case": "chatAudioSourceUnsupported",
+      "key": "chat.audioSource.unsupported",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "不支援此音訊格式。",
+        "en": "This audio format is not supported."
+      }
+    },
+    {
+      "case": "chatAudioSourceSpace",
+      "key": "chat.audioSource.space",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "裝置儲存空間不足。",
+        "en": "There is not enough storage."
+      }
+    },
+    {
+      "case": "chatAudioSourceCleanup",
+      "key": "chat.audioSource.cleanup",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "暫存音訊尚未清理完成，請稍後重試。",
+        "en": "Temporary audio cleanup has not finished. Try again later."
+      }
+    },
+    {
+      "case": "chatAudioSourceUnavailable",
+      "key": "chat.audioSource.unavailable",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法使用此音訊，或這次操作已結束。",
+        "en": "The audio is unavailable or this operation has ended."
+      }
     }
   ]
 }

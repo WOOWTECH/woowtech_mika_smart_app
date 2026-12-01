@@ -454,17 +454,17 @@ final class BrowserWorkspace: ObservableObject {
 
     /// Play's 登出這個網站: remove what WebKit keeps for the site's domain, then
     /// take it off the list.
-    func signOut(site: BrowserSignInSite) {
+    func signOut(site: BrowserSignInSite, completion: @escaping (Bool) -> Void = { _ in }) {
         let known = websiteRecords.filter { site.isCovered(byRecordNamed: $0.displayName) }.count
-        removeWebsiteData(selecting: { site.isCovered(byRecordNamed: $0) }, knownRecords: known) { library, removed in
+        removeWebsiteData(selecting: { site.isCovered(byRecordNamed: $0) }, knownRecords: known, completion: completion) { library, removed in
             library.removeSignInSite(host: site.host)
             for name in removed { library.removeSignInSites(coveredByRecordNamed: name) }
         }
     }
 
     /// Play's 全部登出並清除網頁資料: every site's website data and the whole list.
-    func signOutAll() {
-        removeWebsiteData(selecting: { _ in true }, knownRecords: websiteRecords.count) { library, _ in
+    func signOutAll(completion: @escaping (Bool) -> Void = { _ in }) {
+        removeWebsiteData(selecting: { _ in true }, knownRecords: websiteRecords.count, completion: completion) { library, _ in
             library.clearSignInSites()
         }
     }
@@ -490,8 +490,9 @@ final class BrowserWorkspace: ObservableObject {
     /// records are verified gone, [forget] updates the sign-in list with the
     /// names that were removed.
     private func removeWebsiteData(selecting selects: @escaping (String) -> Bool, knownRecords: Int,
+                                   completion: @escaping (Bool) -> Void = { _ in },
                                    forget: @escaping (inout BrowserLibraryState, Set<String>) -> Void) {
-        guard !isClearingWebsiteData else { return }
+        guard !isClearingWebsiteData else { completion(false); return }
         websiteRecordRevision = UUID() // Earlier enumeration cannot republish stale records.
         errorText = nil
         #if DEBUG
@@ -548,6 +549,7 @@ final class BrowserWorkspace: ObservableObject {
                 #if DEBUG
                 trace("sessionsReplaced", ["ready": 0])
                 #endif
+                completion(false)
                 return
             }
             // Re-enumerate after every page has stopped. The selected record
@@ -570,8 +572,13 @@ final class BrowserWorkspace: ObservableObject {
                         guard let self else { return }
                         let selected = remaining.filter { selects($0.displayName) }
                         self.websiteRecords = remaining.sorted { $0.displayName < $1.displayName }
-                        self.errorText = selected.isEmpty ? nil : .browserClearRemaining
-                        if selected.isEmpty { self.record { forget(&$0, removedNames) } }
+                        let saved: Bool
+                        if selected.isEmpty {
+                            saved = self.update { forget(&$0, removedNames) }
+                        } else {
+                            self.errorText = .browserClearRemaining
+                            saved = false
+                        }
                         #if DEBUG
                         let classifiedTypes: Set<String> = [WKWebsiteDataTypeCookies, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeDiskCache]
                         trace("recordsRefreshed", ["allRecords": remaining.count, "selectedRecords": selected.count,
@@ -584,8 +591,9 @@ final class BrowserWorkspace: ObservableObject {
                         self.sessions.removeAll()
                         self.selected = self.makeSession(id: self.library.selectedID)
                         #if DEBUG
-                        trace("sessionsReplaced", ["ready": selected.isEmpty ? 1 : 0])
+                        trace("sessionsReplaced", ["ready": saved ? 1 : 0])
                         #endif
+                        completion(saved)
                     }
                 }
                 guard !selectedRecords.isEmpty, !selectedTypes.isEmpty else {

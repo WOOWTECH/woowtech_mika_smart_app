@@ -16,10 +16,74 @@ import sys
 import tempfile
 import uuid
 
-from release_ios import BUNDLE_ID, ReleaseError, SECRET_NAMES
+from release_ios import ReleaseError, SECRET_NAMES, VARIANTS, variant_details
 
 UPLOAD_SECRETS = ("ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_PRIVATE_KEY_BASE64")
 TRANSPORTER = Path("/usr/local/itms/bin/iTMSTransporter")
+OVERRIDE_PATH = "WOOW_IOS_UPLOAD_TOOL_PATH"
+OVERRIDE_KIND = "WOOW_IOS_UPLOAD_TOOL_KIND"
+
+
+def child_environment(env):
+    # Never let discovery, signature checks, help probes, or the uploader
+    # inherit release credentials or an unrelated private-key search directory.
+    excluded = SECRET_NAMES + UPLOAD_SECRETS + ("API_PRIVATE_KEYS_DIR",)
+    return {key: value for key, value in env.items() if key not in excluded}
+
+
+def xcode_tool(name, env):
+    try:
+        result = subprocess.run(["/usr/bin/xcrun", "--find", name], capture_output=True, text=True,
+                                timeout=15, env=child_environment(env))
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    path = result.stdout.strip()
+    return Path(path) if result.returncode == 0 and path.startswith("/") and "\n" not in path else None
+
+
+def apple_signed(path, env):
+    try:
+        result = subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "-R", "=anchor apple", str(path)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15,
+                                env=child_environment(env))
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def supports_interface(path, kind, env):
+    flags = ["-m", "-assetFile", "-apiKey", "-apiIssuer"] if kind == "transporter" else [
+        "--upload-app", "--api-key", "--api-issuer", "./private_keys"]
+    try:
+        result = subprocess.run([str(path), "-help" if kind == "transporter" else "--help"],
+                                capture_output=True, timeout=15, env=child_environment(env))
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    output = result.stdout + result.stderr
+    return result.returncode == 0 and len(output) <= 131072 and all(flag.encode() in output for flag in flags)
+
+
+def upload_tool(env):
+    override = env.get(OVERRIDE_PATH, "")
+    kind = env.get(OVERRIDE_KIND, "")
+    if override or kind:
+        if not override or kind not in ("transporter", "altool") or not Path(override).is_absolute():
+            raise ReleaseError("上傳工具 override 不完整或格式不符；尚未嘗試上傳。")
+        path = Path(override)
+        if not (path.is_file() and os.access(path, os.X_OK) and apple_signed(path, env)
+                and supports_interface(path, kind, env)):
+            raise ReleaseError("指定工具的 Apple 簽章或介面驗證失敗；尚未嘗試上傳。")
+        return kind, path
+    # Preserve the existing CI path, installed by the separately verified
+    # Transporter installer. Its entry point may be an unsigned shell script.
+    if TRANSPORTER.is_file() and os.access(TRANSPORTER, os.X_OK):
+        return "transporter", TRANSPORTER
+    for candidate_kind, name in (("transporter", "iTMSTransporter"), ("altool", "altool")):
+        path = xcode_tool(name, env)
+        if path and path.is_file() and os.access(path, os.X_OK) and apple_signed(path, env) \
+                and supports_interface(path, candidate_kind, env):
+            return candidate_kind, path
+    raise ReleaseError("尚未找到可用的 Apple 上傳工具；尚未嘗試上傳。")
 
 
 def credentials(env):
@@ -40,12 +104,14 @@ def credentials(env):
     return key_id, issuer, key
 
 
-def verified_export(folder, method="app-store-connect"):
+def verified_export(folder, method="app-store-connect", variant="store"):
+    bundle_id, extension_bundle_id, _ = variant_details(variant)
     if method not in ("app-store-connect", "release-testing"):
         raise ReleaseError("不支援的簽章匯出類型。")
     report = json.loads((folder / "report.json").read_text())
     if not (isinstance(report, dict) and report.get("signature_verified") is True
-            and report.get("bundle_id") == BUNDLE_ID
+            and report.get("variant") == variant and report.get("bundle_id") == bundle_id
+            and report.get("extension_bundle_id") == extension_bundle_id
             and report.get("artifact_kind") == "signed-local-export"
             and report.get("export_method") == method):
         raise ReleaseError("只接受同一次建置已驗證且匯出模式相符的簽章 IPA。")
@@ -61,17 +127,18 @@ def verified_export(folder, method="app-store-connect"):
     return ipas[0].resolve(), digest.hexdigest()
 
 
-def upload(folder):
+def upload(folder, variant="store"):
+    bundle_id, extension_bundle_id, _ = variant_details(variant)
     # A prior attempt, even one whose completion is unknown, must not be sent
     # again implicitly. A fresh CI build has its own unique build number.
     output = folder / "upload-report.json"
     if output.exists():
         raise ReleaseError("已有上傳紀錄；請先查核 Apple 狀態，不會自動重送。")
-    if not TRANSPORTER.is_file() or not os.access(TRANSPORTER, os.X_OK):
-        raise ReleaseError("尚未安裝 Apple Transporter；尚未嘗試上傳。")
+    tool_kind, tool = upload_tool(os.environ)
     key_id, issuer, key = credentials(os.environ)
-    ipa, digest = verified_export(folder)
-    report = {"bundle_id": BUNDLE_ID, "ipa_sha256": digest,
+    ipa, digest = verified_export(folder, variant=variant)
+    report = {"variant": variant, "bundle_id": bundle_id, "extension_bundle_id": extension_bundle_id, "ipa_sha256": digest,
+              "tool_kind": tool_kind,
               "upload_attempted": False, "upload_accepted": None,
               "processing_verified": False, "testflight_available": None}
 
@@ -89,12 +156,14 @@ def upload(folder):
             handle.write(key)
         # Transporter documents cwd/private_keys as its first lookup path.
         # Do not copy keys into HOME or expose secret env vars to the tool.
-        env = {k: v for k, v in os.environ.items() if k not in SECRET_NAMES + UPLOAD_SECRETS}
+        env = child_environment(os.environ)
         report["upload_attempted"] = True
         save()
         try:
-            completed = subprocess.run([str(TRANSPORTER), "-m", "upload", "-assetFile", str(ipa),
-                "-apiKey", key_id, "-apiIssuer", issuer], cwd=directory, env=env,
+            command = ([str(tool), "-m", "upload", "-assetFile", str(ipa), "-apiKey", key_id, "-apiIssuer", issuer]
+                       if tool_kind == "transporter" else
+                       [str(tool), "--upload-app", "-f", str(ipa), "--api-key", key_id, "--api-issuer", issuer])
+            completed = subprocess.run(command, cwd=directory, env=env,
                 capture_output=True, timeout=1800)
         except subprocess.TimeoutExpired:
             report["timed_out"] = True
@@ -117,9 +186,10 @@ def upload(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release", type=Path, default=Path("build/release"))
+    parser.add_argument("--variant", choices=tuple(VARIANTS), default="store")
     args = parser.parse_args()
     try:
-        print(json.dumps(upload(args.release.resolve()), ensure_ascii=False, indent=2))
+        print(json.dumps(upload(args.release.resolve(), args.variant), ensure_ascii=False, indent=2))
     except (ReleaseError, OSError, ValueError, TypeError):
         error = sys.exc_info()[1]
         print(str(error) if isinstance(error, ReleaseError) else "上傳前置檢查失敗；未顯示私密內容。", file=sys.stderr)

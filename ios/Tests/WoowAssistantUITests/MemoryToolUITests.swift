@@ -60,7 +60,7 @@ final class MemoryToolUITests: XCTestCase {
         XCTAssertFalse(memory("Prefer jasmine tea").exists)
         // Inspect the actual persisted keywords through the normal editor.
         tap(originalID.replacingOccurrences(of: "memory.item.", with: "memory.edit."), scroll: true)
-        XCTAssertEqual(app.textViews["memory.editor.content"].firstMatch.value as? String, "Prefer coffee")
+        XCTAssertEqual(app.descendants(matching: .any)["memory.editor.content"].firstMatch.value as? String, "Prefer coffee")
         XCTAssertEqual(app.textFields["memory.editor.keywords"].firstMatch.value as? String, "coffee")
         tap("memory.editor.cancel")
         absent(app.buttons["memory.editor.cancel"].firstMatch)
@@ -173,10 +173,10 @@ final class MemoryToolUITests: XCTestCase {
     private func addManualPreference(_ text: String, keywords: String) {
         assertEmptyMemories()
         tap("memory.add", scroll: true)
-        let kind = app.segmentedControls.buttons["偏好"].firstMatch
+        let kind = app.buttons["memory.kind.preference"].firstMatch
         ready(kind); kind.tap()
         XCTAssertTrue(kind.isSelected)
-        writeASCII(text, into: app.textViews["memory.editor.content"].firstMatch)
+        writeASCII(text, into: app.descendants(matching: .any)["memory.editor.content"].firstMatch)
         tap("memory.editor.done")
         absent(app.keyboards.firstMatch)
         let field = app.textFields["memory.editor.keywords"].firstMatch

@@ -21,6 +21,7 @@ struct BotServicesSheet: View {
     let onManage: (UUID) -> Void
     let onClose: () -> Void
     @State private var adding: Bool
+    @State private var managingSaved = false
     @State private var nativePairing = false
     @State private var nativePairingStartsWithCamera = false
     @State private var failed = false
@@ -54,58 +55,64 @@ struct BotServicesSheet: View {
     private var switcher: some View {
         let palette = MikaVisualPalette(scheme, look: .sheet)
         return BotSheetScaffold(title: t("切換助理／服務", "Switch assistant or service"), closeLabel: t("關閉", "Close"),
-                         closeIdentifier: "bot.services.done", close: onClose) {
+                         closeIdentifier: "bot.services.done", home: true, close: onClose) {
             Text(t("切換服務後會打開它的機器人列表。各服務的對話與登入分開保留。",
                    "Switching opens the service's bot list. Each service keeps its own conversations and sign-in."))
                 .scaledFont(size: 14).foregroundStyle(palette.secondaryInk).lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
             BotSectionLabel(text: BotBrand.isTablet ? t("這台裝置", "This device") : t("這支手機", "This phone"))
-            BotCard {
-                BotSettingsRow(title: BotBrand.appName(localizer), subtitle: t("對話、工具與設定", "Your conversations, tools and settings"),
-                               symbol: "bubble.left.and.bubble.right", identifier: "bot.serviceTools.local", action: onLocal) {
-                    if selectedID == nil {
-                        Image(systemName: "checkmark").font(.system(size: 16, weight: .regular)).foregroundStyle(palette.ink)
-                            .accessibilityLabel(t("已選取", "Selected"))
-                    } else { BotChevron() }
-                }
+            BotSettingsRow(title: BotBrand.appName(localizer), subtitle: t("對話、工具與設定", "Your conversations, tools and settings"),
+                           symbol: "bubble.left.and.bubble.right", home: true, selected: selectedID == nil,
+                           identifier: "bot.serviceTools.local", action: onLocal) {
+                if selectedID == nil {
+                    Image(systemName: "checkmark").font(.system(size: 16, weight: .regular)).foregroundStyle(palette.ink)
+                        .accessibilityHidden(true)
+                } else { BotChevron() }
             }
-            BotSectionLabel(text: t("助理與服務", "Assistants and services"))
+            if !workspace.selectableServices.isEmpty {
+                BotSectionLabel(text: t("助理與服務", "Assistants and services"))
+            }
             if failed {
                 Text(t("無法儲存變更。若已清除多個工作階段，請重新啟動 App 完成舊設定檔刪除，再重試。",
                        "Could not save this change. If many sessions were cleared, restart the app to finish deleting old profiles and try again."))
                     .scaledFont(size: 13).foregroundStyle(palette.destructive).padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("bot.services.error")
             }
-            if !workspace.services.isEmpty {
-                BotCard {
-                    ForEach(Array(workspace.services.enumerated()), id: \.element.id) { index, service in
-                        if index > 0 { BotCardDivider() }
-                        BotSettingsRow(title: service.name,
-                                       subtitle: service.enabled ? service.origin : service.origin + "\n" + (BotBrand.isTablet
-                                           ? t("已在這台裝置中斷連線", "Disconnected on this device") : t("已在這支手機中斷連線", "Disconnected on this phone")),
-                                       symbol: "link", enabled: workspace.available, identifier: "bot.service.\(service.id).open",
-                                       action: { open(service) }) {
-                            if selectedID == service.id {
-                                Image(systemName: "checkmark").font(.system(size: 16, weight: .regular)).foregroundStyle(palette.ink)
-                                    .accessibilityLabel(t("已選取", "Selected"))
-                            }
-                        } accessory: {
-                            Button { manage(service) } label: {
-                                Image(systemName: "ellipsis").font(.system(size: 17, weight: .regular)).foregroundStyle(palette.secondaryInk)
-                                    .frame(width: 40, height: 40).contentShape(Circle())
-                            }
-                            .buttonStyle(.plain).padding(.trailing, 8).disabled(!workspace.available)
-                            .accessibilityLabel(t("管理登入／移除服務", "Manage sign-in / remove service"))
-                            .accessibilityIdentifier("bot.service.\(service.id).menu")
-                        }
+            ForEach(workspace.selectableServices) { service in
+                BotSettingsRow(title: service.name,
+                               subtitle: service.enabled ? service.origin : service.origin + "\n" + (BotBrand.isTablet
+                                   ? t("已在這台裝置中斷連線", "Disconnected on this device") : t("已在這支手機中斷連線", "Disconnected on this phone")),
+                               symbol: "link", enabled: workspace.available, home: true, selected: selectedID == service.id,
+                               identifier: "bot.service.\(service.id).open",
+                               action: { open(service) }) {
+                    if selectedID == service.id {
+                        Image(systemName: "checkmark").font(.system(size: 16, weight: .regular)).foregroundStyle(palette.ink)
+                            .accessibilityHidden(true)
                     }
+                } accessory: {
+                    Button { manage(service) } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 17, weight: .regular)).foregroundStyle(palette.secondaryInk)
+                            .frame(width: 48, height: 48).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).padding(.trailing, 8).disabled(!workspace.available)
+                    .accessibilityLabel(t("管理登入／移除服務", "Manage sign-in / remove service"))
+                    .accessibilityValue(service.name)
+                    .accessibilityIdentifier("bot.service.\(service.id).menu")
                 }
             }
             BotPillButton(title: t("新增 woowtechbot 服務", "Add woowtechbot service"), symbol: "plus",
                           enabled: workspace.available && workspace.services.count < 20, identifier: "bot.services.add") { adding = true }
+            if !workspace.services.isEmpty {
+                BotSettingsRow(title: localizer.text(.botSavedServicesTitle), symbol: "tray.full", home: true,
+                               identifier: "bot.services.saved", action: { managingSaved = true }) { BotChevron() }
+            }
+        }
+        .sheet(isPresented: $managingSaved) {
+            BotSavedServicesSheet(workspace: workspace, localizer: localizer) { managingSaved = false }
         }
         .botDialog(isPresented: adding, dismiss: { adding = false }) {
-            BotAddServiceDialog(workspace: workspace, localizer: localizer, pair: { scan in
+            BotAddServiceDialog(localizer: localizer, pair: { scan in
                 adding = false; nativePairingStartsWithCamera = scan; nativePairing = true
             }) { adding = false }
         }
@@ -120,23 +127,78 @@ struct BotServicesSheet: View {
     private func open(_ service: BotServiceRecord) {
         do { try workspace.setEnabled(service.id, true); onOpen(service.id) } catch { failed = true }
     }
-    /// The "…" opens the service with its manage sheet; a disconnected service has no page to show without connecting first.
+    /// Native connections are managed locally without enabling or opening them.
+    /// Browser connections retain their existing workspace management sheet.
     private func manage(_ service: BotServiceRecord) {
+        if service.nativePairing == true { managingSaved = true; return }
         do { try workspace.setEnabled(service.id, true); onManage(service.id) } catch { failed = true }
     }
 }
 
-/// A dialog on the website's popover surface (Android `AddServiceDialog`).
-private struct BotAddServiceDialog: View {
+/// Explicit management of preserved records. Showing this sheet never opens,
+/// reconnects or verifies a service; only a confirmed removal calls retire.
+private struct BotSavedServicesSheet: View {
     @ObservedObject var workspace: BotWorkspaceStore
+    let localizer: AppLocalizer
+    let close: () -> Void
+    @State private var pending: BotServiceRecord?
+    @State private var removing = false
+    @State private var failed = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let palette = MikaVisualPalette(scheme, look: .sheet)
+        BotSheetScaffold(title: localizer.text(.botSavedServicesTitle), closeLabel: localizer.text(.commonClose),
+                         closeIdentifier: "bot.savedServices.close", home: true, close: { if !removing { close() } }) {
+            Text(localizer.text(.botSavedServicesNote)).scaledFont(size: 14).foregroundStyle(palette.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true).padding(8)
+            if failed {
+                Text(localizer.text(.botSavedServicesError)).scaledFont(size: 13).foregroundStyle(palette.destructive)
+                    .accessibilityIdentifier("bot.savedServices.error")
+            }
+            if workspace.services.isEmpty {
+                Text(localizer.text(.botSavedServicesEmpty)).scaledFont(size: 14).foregroundStyle(palette.secondaryInk)
+                    .accessibilityIdentifier("bot.savedServices.empty")
+            }
+            ForEach(workspace.services) { service in
+                BotSettingsRow(title: service.name, subtitle: service.origin, symbol: "link", home: true,
+                               identifier: "bot.savedService.\(service.id)") { EmptyView() } accessory: {
+                    Button { pending = service } label: {
+                        Image(systemName: "trash").font(.system(size: 17)).foregroundStyle(palette.destructive)
+                            .frame(width: 48, height: 48).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).disabled(removing || !workspace.available)
+                    .accessibilityLabel(localizer.text(.commonDeleteName(name: service.name)))
+                    .accessibilityIdentifier("bot.savedService.\(service.id).remove")
+                }
+            }
+        }
+        .interactiveDismissDisabled(removing)
+        .botDialog(isPresented: pending != nil, dismiss: { if !removing { pending = nil } }) {
+            if let pending {
+                BotRetireDialog(remove: true, localizer: localizer, serviceName: pending.name,
+                                confirm: { remove(pending.id) }, cancel: { self.pending = nil })
+                    .disabled(removing)
+            }
+        }
+    }
+
+    private func remove(_ id: UUID) {
+        guard !removing else { return }
+        removing = true; failed = false
+        Task {
+            do { try await workspace.retire(id, remove: true) }
+            catch { failed = true }
+            removing = false; pending = nil
+        }
+    }
+}
+
+/// Choose a native pairing method without creating a service record.
+private struct BotAddServiceDialog: View {
     let localizer: AppLocalizer
     let pair: (Bool) -> Void
     let done: () -> Void
-    @State private var name = ""
-    @State private var address = ""
-    @State private var allowLAN = false
-    @State private var invalid = false
-    @State private var failed = false
     @Environment(\.colorScheme) private var scheme
     private func t(_ zh: String, _ en: String) -> String { botText(localizer, zh, en) }
 
@@ -149,35 +211,6 @@ private struct BotAddServiceDialog: View {
                               identifier: "bot.add.scanPair") { pair(true) }
                 BotPillButton(title: t("輸入伺服器網址與配對碼", "Enter server and pairing code"),
                               identifier: "bot.add.manualPair") { pair(false) }
-                Text(t("或新增舊版網頁服務", "Or add a legacy web service"))
-                    .scaledFont(size: 13).foregroundStyle(palette.secondaryInk)
-                BotTextField(label: t("服務名稱", "Service name"), text: Binding(get: { name }, set: { name = String($0.prefix(80)) }),
-                             identifier: "bot.add.name", look: .app)
-                BotTextField(label: t("服務網址（https://bot.example.com）", "Service origin (https://bot.example.com)"),
-                             text: Binding(get: { address }, set: { address = String($0.prefix(2048)) }),
-                             identifier: "bot.add.address", keyboard: .URL, look: .app)
-                Button { allowLAN.toggle() } label: {
-                    HStack(alignment: .top, spacing: 4) {
-                        BotCheckbox(checked: allowLAN)
-                        Text(t("允許信任的區域網路位址（私有 IP 或 .local）使用未加密 HTTP。同一網路可能看見密碼與訊息。",
-                               "Allow unencrypted HTTP for a trusted LAN address (private IP or .local). Passwords and messages may be visible on that network."))
-                            .scaledFont(size: 13).lineSpacing(2).foregroundStyle(palette.secondaryInk).multilineTextAlignment(.leading)
-                            .padding(.top, 14).padding(.trailing, 4).frame(maxWidth: .infinity, alignment: .leading)
-                    }.contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityRepresentation {
-                    Toggle(t("允許信任的區域網路位址（私有 IP 或 .local）使用未加密 HTTP。同一網路可能看見密碼與訊息。",
-                             "Allow unencrypted HTTP for a trusted LAN address (private IP or .local). Passwords and messages may be visible on that network."),
-                           isOn: $allowLAN).accessibilityIdentifier("bot.add.lan")
-                }
-                if invalid || failed {
-                    Text(failed ? t("無法儲存變更。若已清除多個工作階段，請重新啟動 App 完成舊設定檔刪除，再重試。",
-                                    "Could not save this change. If many sessions were cleared, restart the app to finish deleting old profiles and try again.")
-                                : t("請輸入名稱與服務來源網址，不含路徑、登入碼、帳密或查詢參數。除非啟用信任的區網 HTTP，否則必須使用 HTTPS。",
-                                    "Enter a name and an origin only: no path, sign-in code, credentials, or query. HTTPS is required unless trusted LAN HTTP is enabled."))
-                        .scaledFont(size: 13).foregroundStyle(palette.destructive).accessibilityIdentifier("bot.services.error")
-                }
             }.padding(.top, 16)
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
@@ -185,34 +218,8 @@ private struct BotAddServiceDialog: View {
                     Text(t("取消", "Cancel")).scaledFont(size: 14, weight: .medium).foregroundStyle(palette.secondaryInk)
                         .padding(.horizontal, 12).frame(minHeight: 40).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("bot.add.cancel")
-                BotPillButton(title: t("新增 woowtechbot 服務", "Add woowtechbot service"), primary: true, fill: false, look: .app,
-                              identifier: "bot.add.save", action: add)
             }.padding(.top, 24)
         }
-    }
-
-    private func add() {
-        invalid = false; failed = false
-        do { _ = try workspace.add(name: name, address: address, allowLAN: allowLAN); done() }
-        catch BotServiceError.invalidAddress { invalid = true }
-        catch BotServiceError.invalidName { invalid = true }
-        catch { failed = true }
-    }
-}
-
-/// Material's checkbox: an 18-point box, filled with the accent when checked, in a 48-point target.
-private struct BotCheckbox: View {
-    let checked: Bool
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        let palette = MikaVisualPalette(scheme)
-        ZStack {
-            RoundedRectangle(cornerRadius: 3).strokeBorder(checked ? Color.clear : palette.secondaryInk, lineWidth: 2)
-            if checked {
-                RoundedRectangle(cornerRadius: 3).fill(palette.accent)
-                Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(palette.background)
-            }
-        }.frame(width: 18, height: 18).frame(width: 48, height: 48).accessibilityHidden(true)
     }
 }
 
@@ -283,12 +290,14 @@ private final class BotShareText: NSObject, UIActivityItemSource {
 struct BotRetireDialog: View {
     let remove: Bool
     let localizer: AppLocalizer
+    var serviceName: String? = nil
     let confirm: () -> Void
     let cancel: () -> Void
     private func t(_ zh: String, _ en: String) -> String { botText(localizer, zh, en) }
     var body: some View {
         BotDialogSurface {
-            BotDialogTitle(text: remove ? t("移除服務", "Remove service") : t("登出服務", "Log out of service"))
+            BotDialogTitle(text: serviceName.map { localizer.text(.commonDeleteName(name: $0)) }
+                           ?? (remove ? t("移除服務", "Remove service") : t("登出服務", "Log out of service")))
             BotDialogBody(text: BotBrand.isTablet
                 ? t("清除此服務在這台裝置上的 Cookie 與網頁資料，並嘗試撤銷伺服器登入。若離線，請稍後在服務的工作階段設定撤銷。其他服務與本機助理不受影響。",
                     "Clear this service’s cookies and website data on this device. We will also try to revoke the server session; if offline, revoke it later in the service’s session settings. Other services and the local assistant are unaffected.")
@@ -305,7 +314,7 @@ struct BotRetireDialog: View {
 // MARK: Bot notifications
 
 /// Bot notifications as a bottom sheet (Android `BotPushSettingsActivity`): a privacy line, one card with the switch, the retry
-/// row when a check is incomplete and the system settings row, then one status row per enabled service.
+/// row when a check is incomplete and the system settings row, then one status row per enabled, verified service.
 struct BotNotificationsSheet: View {
     let localizer: AppLocalizer
     let close: () -> Void
@@ -362,7 +371,7 @@ struct BotNotificationsSheet: View {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }) { BotChevron() }
             }
-            let enabled = workspace.services.filter(\.enabled)
+            let enabled = workspace.selectableServices.filter(\.enabled)
             if !enabled.isEmpty {
                 BotSectionLabel(text: t("助理與服務", "Assistants and services"))
                 BotCard {

@@ -120,6 +120,37 @@ import XCTest
         try await wait("turn \(savedTurns) saved") { !session.isSubmitting && e.record(session)?.turns.count == savedTurns }
     }
 
+    func testModelContextPersistsThroughFileRepositoryAndSessionReload() throws {
+        let e = try Environment(); defer { e.close() }
+        let credentials = Credentials()
+        let providersURL = e.root.appendingPathComponent("context-providers.json")
+        let repository = ModelSettingsRepository(defaults: e.defaults, credentials: credentials,
+                                                 providers: ModelProvidersFile(url: providersURL))
+        // Match the UI failure's synthetic ChatGPT account and listed model.
+        let account = ChatGPTSession(clientId: "fixture-client", sub: "fixture-user",
+                                     accessToken: "fixture-access-not-a-token", refreshToken: "fixture-refresh-not-a-token",
+                                     scopes: [ChatGPTSignIn.planScope])
+        let provider = try repository.connectAccount(.chatGPT, session: account, models: [ListedModel(id: "gpt-fixture", vision: true)])
+        let ref = ModelRef(providerID: provider.id, model: "gpt-fixture")
+        _ = try repository.chooseMain(ref, typed: false, verified: false, consentedAt: Date())
+        let model = TitleModel(title: .fail)
+        let session = ChatSession(learning: e.learning, repository: repository, client: model, archive: e.archive)
+        let settings = ModelContextSettings(windowTokens: 32_000, triggerTokens: 20_000)
+
+        XCTAssertEqual(session.providerDocument.contextSettings(for: ref), ModelContextSettings())
+        XCTAssertTrue(session.setModelContext(settings, for: ref))
+        XCTAssertEqual(try XCTUnwrap(repository.document()).contextSettings(for: ref), settings)
+        XCTAssertEqual(session.providerDocument.contextSettings(for: ref), settings)
+        session.reloadProviders()
+        XCTAssertEqual(session.providerDocument.contextSettings(for: ref), settings)
+
+        let reopened = ModelSettingsRepository(defaults: e.defaults, credentials: credentials,
+                                               providers: ModelProvidersFile(url: providersURL))
+        XCTAssertEqual(try XCTUnwrap(reopened.document()).contextSettings(for: ref), settings)
+        let reloadedSession = ChatSession(learning: e.learning, repository: reopened, client: model, archive: e.archive)
+        XCTAssertEqual(reloadedSession.providerDocument.contextSettings(for: ref), settings)
+    }
+
     func testTheFirstTurnTitlesTheChatOnceFromItsOwnWords() async throws {
         let e = try Environment(); defer { e.close() }
         let model = TitleModel(title: .reply("「附近的川菜」"))

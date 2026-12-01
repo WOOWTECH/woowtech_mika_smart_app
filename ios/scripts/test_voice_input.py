@@ -10,6 +10,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class VoiceInputStandaloneTests(unittest.TestCase):
+    def test_audio_mix_handoff_full_checks(self):
+        result = subprocess.run(["bash", str(ROOT / "scripts/check_audio_mix_handoff.sh")],
+                                cwd=ROOT, text=True, capture_output=True, timeout=600)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("ChatAudioMix flow checks passed", result.stdout)
+        self.assertIn("PASS audio mix handoff full standalone checks", result.stdout)
+
     def test_voice_ui_fixture_and_release_exclusion(self):
         result = subprocess.run(["python3", str(ROOT / "scripts/check_voice_ui_fixture.py")],
                                 cwd=ROOT, text=True, capture_output=True, timeout=90)
@@ -88,6 +95,11 @@ class VoiceInputStandaloneTests(unittest.TestCase):
             # This is not a browser/audio participant. Native HTML preview is
             # checked separately; this inventory does not claim quiescence.
             "Sources/App/DocumentExportView.swift",
+            # Inactive native-workspace candidate, exercised only by synthetic
+            # WK fixtures. Construction forces user-initiated media playback.
+            # It has no production caller, capture permission delegate or audio
+            # lease; this review does not certify capture or mixed-audio safety.
+            "Sources/App/NativeWorkspaceWebKitAdapter.swift",
         }, "Review the audio admission inventory when a new direct constructor appears")
 
     def test_revocation_type_rejects_synchronous_nonisolated_call(self):

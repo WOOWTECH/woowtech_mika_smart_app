@@ -1,6 +1,8 @@
 #if WOOWTECHBOT
+import AVFoundation
 import AssistantPersistence
 import SwiftUI
+import UniformTypeIdentifiers
 
 private struct NativeBot: Identifiable {
     let id: String
@@ -59,12 +61,9 @@ private enum NativeChatError {
     func start() async {
         do {
             let saved = try workspace.nativeCredential(service)
-            let result = try object(await http.request(origin: service.policy, path: "/api/auth/session", token: saved.token))
-            guard result["kind"] as? String == "session", result["via"] as? String == "bearer",
-                  (result["id"] as? String)?.lowercased() == saved.sessionID.lowercased(),
-                  let scopes = result["scopes"] as? [String], scopes.contains("client"),
-                  let environmentID = result["environmentId"] as? String else { throw BotNativeError.rejected }
-            credential = try workspace.bindNativeEnvironment(service, credential: saved, environmentID: environmentID)
+            let checked = try await BotNativeVerification.session(origin: service.policy, credential: saved, http: http)
+            guard let environmentID = checked.environmentID else { throw BotNativeError.rejected }
+            credential = try workspace.bindNativeEnvironment(service, credential: checked, environmentID: environmentID)
             try await refresh()
             error = nil
         } catch { self.error = .connection }
@@ -72,7 +71,7 @@ private enum NativeChatError {
 
     func refresh() async throws {
         guard let credential else { throw BotNativeError.storage }
-        let result = try object(await http.request(origin: service.policy, path: "/api/bots?messages=1", token: credential.token))
+        let result = try object(await http.request(origin: service.policy, path: BotNativeVerification.botListPath, token: credential.token))
         guard let rows = result["bots"] as? [[String: Any]] else { throw BotNativeError.invalidResponse }
         let next = rows.compactMap { row -> NativeBot? in
             guard let id = row["id"] as? String, let thread = row["threadId"] as? String,
@@ -100,6 +99,22 @@ private enum NativeChatError {
             }
             refreshTask = nil
         }
+    }
+
+    func attachment(_ attachment: BotNativeMessage.Attachment, messageID: String) async throws -> BotNativeAttachmentData {
+        guard let credential, let bot = bots.first(where: { $0.id == selected }),
+              messages.contains(where: { $0.id == messageID && $0.permitsAttachmentRequest && $0.attachments.contains(attachment) })
+        else { throw BotNativeAttachmentError.invalid }
+        let result = try await http.attachment(origin: service.policy, threadID: bot.threadID, messageID: messageID,
+                                               reference: attachment.reference, audioOnly: attachment.audioOnly, token: credential.token,
+                                               limit: attachment.isAudioCandidate ? 64 * 1024 * 1024 : 8 * 1024 * 1024,
+                                               streamAudioToFile: attachment.isAudioCandidate)
+        try Task.checkCancellation()
+        guard selected == bot.id, bots.contains(where: { $0.id == bot.id && $0.threadID == bot.threadID }),
+              self.credential?.sessionID == credential.sessionID, self.credential?.environmentID == credential.environmentID,
+              messages.contains(where: { $0.id == messageID && $0.permitsAttachmentRequest && $0.attachments.contains(attachment) })
+        else { throw BotNativeAttachmentError.unavailable }
+        return result
     }
 
     func stream() async {
@@ -146,11 +161,18 @@ struct BotNativeServiceScreen: View {
     let localizer: AppLocalizer
     let close: () -> Void
     @StateObject private var model: NativeChatModel
+    @StateObject private var attachments = NativeAttachmentCoordinator()
     @State private var retryGeneration = 0
     @State private var showManagement = false
     @State private var confirmRemoval = false
     @State private var expandedMessages: Set<String> = []
+    @State private var choosingLocalCSV = false
+    @State private var localCSVKey = NativeAttachmentKey(messageID: UUID().uuidString, index: 0)
+    @State private var localPickerRequest: UUID?
+    @State private var localPickerBot: String?
+    @State private var screenActive = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
 
     init(service: BotServiceRecord, workspace: BotWorkspaceStore, localizer: AppLocalizer, close: @escaping () -> Void) {
         self.service = service; self.workspace = workspace; self.localizer = localizer; self.close = close
@@ -171,11 +193,26 @@ struct BotNativeServiceScreen: View {
                 if !model.bots.isEmpty {
                     Picker(t("助理", "Assistant"), selection: $model.selected) {
                         ForEach(model.bots) { bot in Text(bot.name).tag(Optional(bot.id)) }
-                    }.onChange(of: model.selected) { _, _ in model.scheduleRefresh() }
+                    }
                 }
                 if let error = model.error {
                     Text(error.text(english: localizer.language == .english)).foregroundStyle(.red).font(.caption).accessibilityIdentifier("bot.native.error")
                     Button(t("重試", "Retry")) { retryGeneration += 1 }
+                }
+                HStack {
+                    Button(t("選擇本機 CSV 預覽", "Choose local CSV to preview")) {
+                        localPickerBot = model.selected; localPickerRequest = UUID(); choosingLocalCSV = true
+                    }
+                        .accessibilityIdentifier("bot.native.csv.chooseLocal")
+                    if attachments.state == .loading(localCSVKey, .preview) {
+                        ProgressView()
+                        Button(t("取消讀取", "Cancel reading")) { attachments.stopAndDismiss() }
+                            .accessibilityIdentifier("bot.native.csv.cancelLocal")
+                    }
+                }.font(.caption)
+                if case let .failed(key, failure) = attachments.state, key == localCSVKey {
+                    Text(nativeAttachmentErrorText(failure, localizer: localizer)).font(.caption)
+                        .accessibilityIdentifier("bot.native.csv.localError")
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
@@ -223,9 +260,45 @@ struct BotNativeServiceScreen: View {
                 } message: {
                     Text(t("將清除這台裝置的登入，並嘗試撤銷伺服器工作階段。", "The local sign-in will be cleared and the server session will be revoked if reachable."))
                 }
-                .onAppear { if workspace.manageOnOpen { workspace.manageOnOpen = false; showManagement = true } }
+                .onAppear {
+                    screenActive = true
+                    if workspace.manageOnOpen { workspace.manageOnOpen = false; showManagement = true }
+                }
                 .task(id: retryGeneration) { await model.start(); await model.stream() }
         }
+        .sheet(item: $attachments.shared, onDismiss: { attachments.shareDismissed() }) { item in
+            NativeAttachmentActivity(payload: item.payload)
+                .onAppear { attachments.sharePresented(item.id) }
+        }
+        .sheet(item: $attachments.preview, onDismiss: { attachments.previewDismissed() }) { item in
+            NativeCSVPreviewView(item: item, localizer: localizer)
+                .onAppear { attachments.previewPresented(item.id) }
+        }
+        .fileImporter(isPresented: $choosingLocalCSV, allowedContentTypes: [.commaSeparatedText], allowsMultipleSelection: false,
+                      onCompletion: { result in
+            guard screenActive, localPickerRequest != nil, localPickerBot == model.selected else { return }
+            localPickerRequest = nil
+            switch result {
+            case .success(let urls):
+                guard urls.count == 1, let url = urls.first else { return }
+                attachments.start(localCSVKey, intent: .preview) { try await NativeCSVLocalReader.read(url) }
+            case .failure:
+                attachments.start(localCSVKey, intent: .preview) { throw BotNativeAttachmentError.unavailable }
+            }
+        }, onCancellation: { localPickerRequest = nil })
+        .onChange(of: model.selected) { _, _ in
+            localPickerRequest = nil; choosingLocalCSV = false
+            attachments.stopAndDismiss(); model.scheduleRefresh()
+        }
+        .onChange(of: service.id) { _, _ in
+            localPickerRequest = nil; choosingLocalCSV = false; attachments.stopAndDismiss()
+        }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { attachments.enteredBackground() } }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
+            if let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+               raw == AVAudioSession.InterruptionType.began.rawValue { attachments.enteredBackground() }
+        }
+        .onDisappear { screenActive = false; localPickerRequest = nil; attachments.stopAndDismiss() }
     }
 
     @ViewBuilder private func nativeBubble(_ message: BotNativeMessage, palette: MikaVisualPalette) -> some View {
@@ -280,23 +353,32 @@ struct BotNativeServiceScreen: View {
                 ForEach(Array(message.attachments.enumerated()), id: \.offset) { index, attachment in
                     VStack(alignment: .leading, spacing: 5) {
                         switch attachment {
-                        case .file(let name):
+                        case .file(let name, _):
                             Label {
                                 Text(verbatim: name).lineLimit(2).truncationMode(.middle)
                             } icon: {
                                 Image(systemName: "doc")
                             }
-                            Text(t("此版本尚無法開啟檔案。", "Opening files is not available in this version."))
-                                .font(.caption)
-                        case .audio(let transcript):
+                        case .audio(let transcript, _):
                             Label(t("音訊", "Audio"), systemImage: "waveform")
-                            Text(t("此版本尚無法播放音訊。", "Audio playback is not available in this version."))
-                                .font(.caption)
                             if let transcript {
                                 DisclosureGroup(t("顯示逐字稿", "Show transcript")) {
                                     Text(verbatim: transcript).frame(maxWidth: .infinity, alignment: .leading)
                                 }.font(.caption)
                             }
+                        }
+                        if message.permitsAttachmentRequest {
+                            NativeAttachmentControls(localizer: localizer,
+                                key: NativeAttachmentKey(messageID: message.id, index: index),
+                                offersPlayback: attachment.isAudioCandidate, offersCSVPreview: attachment.isCSVCandidate,
+                                coordinator: attachments) {
+                                let payload = try await model.attachment(attachment, messageID: message.id)
+                                return NativeAttachmentPayload(data: payload.data, typeIdentifier: payload.typeIdentifier,
+                                                               file: payload.file, suggestedName: attachment.csvSuggestedName)
+                            }
+                        } else {
+                            Text(t("此附件無法在此分享。", "This attachment cannot be shared here."))
+                                .font(.caption)
                         }
                     }
                     .padding(10)

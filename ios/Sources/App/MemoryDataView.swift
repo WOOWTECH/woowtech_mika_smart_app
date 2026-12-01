@@ -3,6 +3,41 @@ import AssistantSkills
 import Combine
 import SwiftUI
 
+#if DEBUG && WOOWTECHBOT && targetEnvironment(simulator)
+/// Synthetic UI-test only: counts the save path without logging field values.
+@MainActor private enum MemorySaveDiagnostics {
+    private static let enabled: Bool = {
+        let args = ProcessInfo.processInfo.arguments
+        let required = ["-UITestMemorySaveDiagnostics", "-UITestMode", "-UITestNamespace", "-UITestResetStorage"]
+        guard required.allSatisfy({ flag in args.filter { $0 == flag }.count == 1 }),
+              !args.contains(where: { $0.hasPrefix("-Live") }),
+              let index = args.firstIndex(of: "-UITestNamespace"), args.indices.contains(index + 1),
+              let id = UUID(uuidString: args[index + 1]) else { return false }
+        return id.uuidString.lowercased() == args[index + 1].lowercased()
+    }()
+    private static var actions = 0
+    private static var closes = 0
+    private static var hidden = 0
+
+    static func opened() {
+        guard enabled else { return }
+        actions = 0; closes = 0; hidden = 0; emit("open")
+    }
+    static func action() { guard enabled else { return }; actions += 1; emit("action") }
+    static func closeRequested() {
+        guard enabled, actions > 0 else { return }
+        closes += 1; emit("close")
+    }
+    static func presentationHidden() {
+        guard enabled, actions > 0, closes > 0 else { return }
+        hidden += 1; emit("hidden")
+    }
+    private static func emit(_ phase: String) {
+        NSLog("MEMORY_SAVE_DIAGNOSTIC phase=%@ actions=%d closes=%d hidden=%d", phase, actions, closes, hidden)
+    }
+}
+#endif
+
 @MainActor
 struct MemoryDataView: View {
     @ObservedObject var store: LearningStore
@@ -138,6 +173,11 @@ struct MemoryDataView: View {
         .botDialog(isPresented: dialog != nil, dismiss: { dialog = nil; store.dismissNotice() }) {
             if let dialog { dialogView(dialog) }
         }
+        #if DEBUG && targetEnvironment(simulator)
+        .onChange(of: dialog != nil) { _, shown in
+            if !shown { MemorySaveDiagnostics.presentationHidden() }
+        }
+        #endif
         // Android's MikaNoticeDialog: what a change could not do, or what it did, once the editor has gone.
         // The import dialog keeps its problem under its own box.
         .onChange(of: store.error) { _, error in showNotice(error) }
@@ -484,10 +524,27 @@ struct MemoryDataView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("skills.item.\(skill.name)")
                 Toggle(copy.text(.enableReference), isOn: Binding(get: { skill.isEnabled }, set: { enabled in
-                    store.mutateSkills {
+                    #if DEBUG
+                    let diagnose = ProcessInfo.processInfo.arguments.contains("-UITestSkillSwitchDiagnostics")
+                    if diagnose {
+                        let before = store.skills.installed.first(where: { $0.id == skill.id }).map { $0.isEnabled ? 1 : 0 } ?? -1
+                        NSLog("SKILL_SWITCH setter requested=%d before=%d", enabled ? 1 : 0,
+                              before)
+                    }
+                    #endif
+                    let saved = store.mutateSkills {
                         if enabled { try $0.resume(name: skill.name) }
                         else { try $0.suspend(name: skill.name) }
                     }
+                    #if DEBUG
+                    if diagnose {
+                        let after = store.skills.installed.first(where: { $0.id == skill.id }).map { $0.isEnabled ? 1 : 0 } ?? -1
+                        NSLog("SKILL_SWITCH result saved=%d after=%d error=%d", saved ? 1 : 0,
+                              after, store.error == nil ? 0 : 1)
+                    }
+                    #else
+                    _ = saved
+                    #endif
                 }))
                 .labelsHidden()
                 .accessibilityLabel(copy.text(.enableReference))
@@ -681,7 +738,12 @@ struct MemoryDataView: View {
     @ViewBuilder private func dialogView(_ dialog: MemoryDialog) -> some View {
         switch dialog {
         case .memory(let item):
-            MemoryEditDialog(store: store, item: item, copy: copy, close: { self.dialog = nil })
+            MemoryEditDialog(store: store, item: item, copy: copy, close: {
+                #if DEBUG && targetEnvironment(simulator)
+                MemorySaveDiagnostics.closeRequested()
+                #endif
+                self.dialog = nil
+            })
         case .importSkill:
             SkillEditDialog(store: store, draft: nil, toolNames: toolNames, copy: copy,
                             close: { self.dialog = nil },
@@ -1113,6 +1175,9 @@ private struct MemoryEditDialog: View {
             }
             .padding(.top, 20)
         }
+        #if DEBUG && targetEnvironment(simulator)
+        .onAppear { MemorySaveDiagnostics.opened() }
+        #endif
     }
 
     private func field(_ label: String, text: Binding<String>, lines: Int, focus: Int, id: String) -> some View {
@@ -1132,6 +1197,9 @@ private struct MemoryEditDialog: View {
     }
 
     private func save() {
+        #if DEBUG && targetEnvironment(simulator)
+        MemorySaveDiagnostics.action()
+        #endif
         let words = keywords.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         let item = item, kind = kind, content = content
         close()
@@ -1185,7 +1253,10 @@ private struct SkillEditDialog: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .scrollContentBackground(.hidden)
                 .scaledFont(size: 14).foregroundStyle(palette.ink).tint(palette.accent)
-                .frame(minHeight: 240, maxHeight: 320)
+                // The enclosing dialog already scrolls within the keyboard-safe
+                // viewport. Keep its actions in that viewport on compact phones
+                // while typing; restore the larger editing area after focus ends.
+                .frame(minHeight: focused ? 96 : 240, maxHeight: focused ? 120 : 320)
                 .padding(8)
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.hair, lineWidth: 1))
                 .padding(.top, 8)

@@ -221,7 +221,7 @@ final class MemoryUITests: XCTestCase {
     }
 
     func testSkillImportFailureReviewAndEnablementPersist() {
-        launch()
+        launch(skillSwitchDiagnostics: true)
         openMemory()
         select("skills")
         tap("skills.import", scroll: true)
@@ -233,6 +233,11 @@ final class MemoryUITests: XCTestCase {
         assertKeyboardDoneDismisses("skills.editor.done", in: app)
         XCTAssertEqual(app.descendants(matching: .any)["skills.editor.markdown"].firstMatch.value as? String, markdown(version: "VersionOne"))
         saveSkillEditor()
+        let notice = app.staticTexts["memory.notice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertTrue(notice.label.contains("已匯入"))
+        tap("memory.notice.done")
+        waitForAbsence(notice)
         select("pending")
         XCTAssertTrue(app.buttons["skills.draft.notes-test"].firstMatch.exists)
         select("skills")
@@ -250,14 +255,43 @@ final class MemoryUITests: XCTestCase {
         tap("skills.item.notes-test", scroll: true)
         let share = app.buttons["skills.action.share"]
         XCTAssertTrue(share.waitForExistence(timeout: 5))
-        share.swipeDown()
+        // The action row is not the sheet's drag handle. Dismiss the native
+        // sheet by tapping its dimmed backdrop, well above the sheet title.
+        let sheetTitle = app.staticTexts["memory.sheet.title"].firstMatch
+        XCTAssertTrue(sheetTitle.waitForExistence(timeout: 5))
+        let backdrop = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        XCTAssertLessThan(backdrop.screenPoint.y, sheetTitle.frame.minY - 44,
+                          "The dismissal tap must be outside the action sheet.")
+        backdrop.tap()
         XCTAssertTrue(share.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(enabled.value as? String, "1")
         launch(reset: false)
         openMemory()
         select("skills")
         reveal(app.switches["skills.enabled.notes-test"].firstMatch)
         XCTAssertEqual(app.switches["skills.enabled.notes-test"].firstMatch.value as? String, "1")
         assertSkillText(contains: "ReviewedVersion")
+    }
+
+    func testSkillImportSaveVisibleWithinDialogWhileKeyboardOpen() {
+        launch()
+        openMemory()
+        select("skills")
+        tap("skills.import", scroll: true)
+        enter("not a skill document", into: app.descendants(matching: .any)["skills.editor.markdown"].firstMatch)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        // tap checks the dialog's actual scroll viewport as well as the keyboard.
+        tap("skills.editor.save")
+        XCTAssertTrue(app.staticTexts["skills.editor.error"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testMemorySaveWithKeyboardDiagnostics() {
+        launch(memorySaveDiagnostics: true)
+        openMemory()
+        // Preserve the same keyboard-open save path as the failing CI methods.
+        // The DEBUG simulator fixture logs only the action/close/hidden counters.
+        addMemory("Synthetic save diagnostic")
+        XCTAssertTrue(memory("Synthetic save diagnostic").waitForExistence(timeout: 5))
     }
 
     func testSkillUpdateRejectionAndRollback() {
@@ -341,12 +375,15 @@ final class MemoryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["memory.empty"].firstMatch.exists)
     }
 
-    private func launch(reset: Bool = true, configureModel: Bool = false) {
+    private func launch(reset: Bool = true, configureModel: Bool = false, skillSwitchDiagnostics: Bool = false,
+                        memorySaveDiagnostics: Bool = false) {
         app.terminate()
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding"]
         if reset { app.launchArguments.append("-UITestResetStorage") }
         if configureModel { app.launchArguments.append("-UITestTranscriptFixture") }
+        if skillSwitchDiagnostics { app.launchArguments.append("-UITestSkillSwitchDiagnostics") }
+        if memorySaveDiagnostics { app.launchArguments.append("-UITestMemorySaveDiagnostics") }
         app.launch()
         enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)
@@ -477,6 +514,14 @@ final class MemoryUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         let current = editor.value as? String ?? ""
         editor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count + 4))
+        // 26e78672: the immediate AX value still held all but one character,
+        // while the failure screenshot and AX later showed an empty editor
+        // and disabled import. Wait for that same exact empty value; do not
+        // send extra deletes or type the replacement while clearing is pending.
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", ""), object: editor)
+        let clearResult = XCTWaiter.wait(for: [cleared], timeout: 15)
+        XCTAssertEqual(clearResult, .completed, "The editor must receive every delete before replacement.")
+        guard clearResult == .completed else { return }
         XCTAssertEqual(editor.value as? String, "")
         if prefix == "memory" {
             // 776 SE recording: clear left an empty focused editor, but one
@@ -522,9 +567,35 @@ final class MemoryUITests: XCTestCase {
             if keyboard.exists {
                 viewport.size.height = max(0, min(viewport.maxY, keyboard.frame.minY) - viewport.minY)
             }
+            if id == "skills.editor.save" {
+                // The modal's scroll frame can end above the keyboard accessory
+                // bar. A frame above the keyboard can still be clipped by it.
+                let containers = app.scrollViews.containing(.button, identifier: id).allElementsBoundByIndex
+                    .filter { !$0.frame.isEmpty && !$0.frame.isNull && !$0.frame.isInfinite }
+                guard let dialog = containers.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else {
+                    XCTFail("The skill editor must have a measurable scroll viewport."); return
+                }
+                viewport = viewport.intersection(dialog.frame)
+                // If larger text still requires scrolling, use the dialog's own
+                // edge rather than dragging inside the nested text editor.
+                let keyboardWasOpen = keyboard.exists
+                for _ in 0..<2 where !learningFrameIsVisible(button.frame, in: viewport, visibility: .fullyVisible) {
+                    let start = dialog.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.8))
+                    let end = dialog.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.3))
+                    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+                    if keyboardWasOpen {
+                        XCTAssertTrue(keyboard.exists, "Revealing the save action must not dismiss the keyboard.")
+                        guard keyboard.exists else { return }
+                    }
+                    viewport = app.frame.intersection(dialog.frame)
+                    if keyboard.exists {
+                        viewport.size.height = max(0, min(viewport.maxY, keyboard.frame.minY) - viewport.minY)
+                    }
+                }
+            }
             let visible = learningFrameIsVisible(button.frame, in: viewport, visibility: .fullyVisible)
             let enabled = button.isEnabled
-            XCTAssertTrue(visible, "The fixed control must be fully visible above navigation and keyboard.")
+            XCTAssertTrue(visible, "The control must be fully visible within its viewport and above the keyboard.")
             XCTAssertTrue(enabled, "The fixed control must be enabled before tapping.")
             guard visible && enabled else { return }
             button.tap()
@@ -618,10 +689,10 @@ final class MemoryUITests: XCTestCase {
     }
 
     private func setSwitch(_ element: XCUIElement, value: String) {
-        let native = element.switches.firstMatch
-        let target = native.exists ? native : element
-        waitUntilHittable(target)
-        target.tap()
+        // The caller passes the identified switch itself. A nested switch can
+        // be a separate accessibility representation of another control.
+        waitUntilHittable(element)
+        element.tap()
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: element)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
         assertNoMemoryProblem(in: app)

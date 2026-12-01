@@ -29,7 +29,8 @@ def fixture(folder):
     (folder / "export").mkdir()
     ipa = folder / "export/App.ipa"
     ipa.write_bytes(b"synthetic-signed-artifact")
-    data = {"signature_verified": True, "bundle_id": release.BUNDLE_ID,
+    data = {"signature_verified": True, "variant": "store", "bundle_id": release.BUNDLE_ID,
+            "extension_bundle_id": release.EXTENSION_BUNDLE_ID,
             "artifact_kind": "signed-local-export", "export_method": "app-store-connect",
             "ipa_sha256": hashlib.sha256(ipa.read_bytes()).hexdigest()}
     (folder / "report.json").write_text(json.dumps(data))
@@ -100,14 +101,75 @@ class UploadTests(unittest.TestCase):
     def test_missing_transporter_never_attempts_upload(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory); fixture(folder)
-            with patch.object(upload, "TRANSPORTER", folder / "missing"), patch.object(upload.subprocess, "run") as tool:
-                with self.assertRaisesRegex(release.ReleaseError, "尚未安裝 Apple Transporter"):
+            with patch.dict(os.environ, {}, clear=True), patch.object(upload, "TRANSPORTER", folder / "missing"), \
+                 patch.object(upload, "xcode_tool", return_value=None), \
+                 patch.object(upload.subprocess, "run") as tool:
+                with self.assertRaisesRegex(release.ReleaseError, "尚未找到可用的 Apple 上傳工具"):
                     upload.upload(folder)
                 tool.assert_not_called()
             self.assertFalse((folder / "upload-report.json").exists())
 
+    def test_explicit_override_is_first_and_invalid_override_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory); path = executable(folder)
+            env = {upload.OVERRIDE_PATH: str(path), upload.OVERRIDE_KIND: "altool"}
+            with patch.object(upload, "TRANSPORTER", path), patch.object(upload, "apple_signed", return_value=True), \
+                 patch.object(upload, "supports_interface", return_value=True), patch.object(upload, "xcode_tool") as find:
+                self.assertEqual(upload.upload_tool(env), ("altool", path))
+                find.assert_not_called()
+            for changes in ({upload.OVERRIDE_KIND: ""}, {upload.OVERRIDE_PATH: "relative"},
+                            {upload.OVERRIDE_KIND: "unexpected"}):
+                invalid = dict(env); invalid.update(changes)
+                with self.subTest(changes=changes), patch.object(upload, "xcode_tool") as find, \
+                     self.assertRaises(release.ReleaseError):
+                    upload.upload_tool(invalid)
+                find.assert_not_called()
+            with patch.object(upload, "apple_signed", return_value=False), patch.object(upload, "xcode_tool") as find, \
+                 self.assertRaises(release.ReleaseError):
+                upload.upload_tool(env)
+            find.assert_not_called()
+
+    def test_discovery_rejects_unusable_transporter_shim_and_uses_altool(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory); transporter = executable(folder); altool = folder / "altool"
+            altool.write_text("#!/bin/sh\nexit 127\n"); altool.chmod(0o700)
+            with patch.object(upload, "TRANSPORTER", folder / "missing"), \
+                 patch.object(upload, "xcode_tool", side_effect=[transporter, altool]), \
+                 patch.object(upload, "apple_signed", return_value=True), \
+                 patch.object(upload, "supports_interface", side_effect=[False, True]):
+                self.assertEqual(upload.upload_tool({}), ("altool", altool))
+
+    def test_interface_probe_fails_closed_and_never_exposes_secret_environment(self):
+        env = environment(); env["API_PRIVATE_KEYS_DIR"] = "/unrelated"
+        help_text = b"--upload-app --api-key --api-issuer ./private_keys"
+        for returncode, output, expected in [(0, help_text, True), (1, help_text, False),
+                                             (0, b"--upload-app", False), (0, help_text + b"x" * 131073, False)]:
+            with self.subTest(returncode=returncode, expected=expected), \
+                 patch.object(upload.subprocess, "run", return_value=subprocess.CompletedProcess([], returncode, output, b"")) as run:
+                self.assertEqual(upload.supports_interface(Path("/fake/altool"), "altool", env), expected)
+                self.assertFalse(set(release.SECRET_NAMES + upload.UPLOAD_SECRETS + ("API_PRIVATE_KEYS_DIR",)) & run.call_args.kwargs["env"].keys())
+
+    def test_altool_uses_distinct_interface_and_keeps_credentials_out_of_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory); fixture(folder); path = executable(folder)
+            env = environment(); env["API_PRIVATE_KEYS_DIR"] = "/unrelated"
+            def run(args, **kwargs):
+                self.assertEqual(args, [str(path), "--upload-app", "-f", str((folder / "export/App.ipa").resolve()),
+                                        "--api-key", "ABC123DEF4", "--api-issuer", env["ASC_ISSUER_ID"]])
+                self.assertFalse(set(release.SECRET_NAMES + upload.UPLOAD_SECRETS + ("API_PRIVATE_KEYS_DIR",)) & kwargs["env"].keys())
+                key = Path(kwargs["cwd"]) / "private_keys/AuthKey_ABC123DEF4.p8"
+                self.assertEqual(key.read_bytes(), KEY)
+                self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
+                return subprocess.CompletedProcess(args, 0, stdout=b"PRIVATE ACCOUNT INFO", stderr=b"")
+            with patch.dict(os.environ, env, clear=True), patch.object(upload, "upload_tool", return_value=("altool", path)), \
+                 patch.object(upload.subprocess, "run", side_effect=run):
+                report = upload.upload(folder)
+            self.assertEqual(report["tool_kind"], "altool")
+            self.assertTrue(report["upload_accepted"])
+            self.assertFalse(report["processing_verified"])
+
     def test_build_number_is_validated_before_any_external_command(self):
-        for number in ["0", "-1", "1;echo", "$(true)", "1\nOTHER=YES", "9" * 19]:
+        for number in [None, "", "0", "00", "-1", "1;echo", "$(true)", "1\nOTHER=YES", "9" * 19]:
             with self.subTest(number=number), patch.object(release, "toolchain") as tool:
                 with self.assertRaises(release.ReleaseError):
                     release.build(Path("."), Path("unused"), True, "app-store-connect", number)

@@ -20,6 +20,7 @@ final class NativePushRecoveryTests: XCTestCase {
         let profile = UUID(), storage = NativePushFileLedger(directory: directory)
         XCTAssertNil(try storage.read(profileID: profile))
         var state = try NativePushRecovery(profileID: profile, storage: storage)
+        state.setTransportAvailable(true)
         try state.setOptedIn(true)
         state.setAuthorization(.allowed)
         state.setTokenRevision(UUID())
@@ -42,6 +43,7 @@ final class NativePushRecoveryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let profile = UUID(), storage = NativePushFileLedger(directory: directory)
         var first = try NativePushRecovery(profileID: profile, storage: storage)
+        first.setTransportAvailable(true)
         XCTAssertFalse(first.lifecycle.optedIn)
         XCTAssertNil(try first.beginNextOperation())
         try first.setOptedIn(true)
@@ -56,6 +58,9 @@ final class NativePushRecoveryTests: XCTestCase {
         XCTAssertEqual(restored.lifecycle.authorization, .unknown)
         XCTAssertNil(restored.lifecycle.tokenRevision)
         XCTAssertNil(restored.lifecycle.confirmedRevision)
+        XCTAssertFalse(restored.lifecycle.transportAvailable)
+        XCTAssertNil(try restored.beginNextOperation())
+        restored.setTransportAvailable(true)
         guard case .revoke = try XCTUnwrap(restored.beginNextOperation()) else { return XCTFail("expected cleanup intent") }
         let data = try XCTUnwrap(storage.read(profileID: profile))
         let fields = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -65,6 +70,7 @@ final class NativePushRecoveryTests: XCTestCase {
     func testFailedWritesCannotPermitAnUnrecordedRegistrationOrDiscardCleanup() throws {
         let storage = PushLedgerFixture(), profile = UUID()
         var state = try NativePushRecovery(profileID: profile, storage: storage)
+        state.setTransportAvailable(true)
         try state.setOptedIn(true)
         state.setAuthorization(.allowed)
         state.setTokenRevision(UUID())
@@ -102,6 +108,7 @@ final class NativePushRecoveryTests: XCTestCase {
     func testOptOutPersistsAndDoesNotPretendRemoval() throws {
         let storage = PushLedgerFixture(), profile = UUID()
         var state = try NativePushRecovery(profileID: profile, storage: storage)
+        state.setTransportAvailable(true)
         try state.setOptedIn(true)
         state.setAuthorization(.allowed)
         state.setTokenRevision(UUID())
@@ -112,12 +119,15 @@ final class NativePushRecoveryTests: XCTestCase {
         XCTAssertFalse(restored.lifecycle.optedIn)
         XCTAssertTrue(restored.lifecycle.mayExistOnServer)
         XCTAssertNil(restored.lifecycle.confirmedRevision)
+        XCTAssertNil(try restored.beginNextOperation())
+        restored.setTransportAvailable(true)
         guard case .revoke = try XCTUnwrap(restored.beginNextOperation()) else { return XCTFail("expected cleanup intent") }
     }
 
     func testFailedOptOutStillRevokesEligibilityInMemory() throws {
         let storage = PushLedgerFixture(), profile = UUID()
         var state = try NativePushRecovery(profileID: profile, storage: storage)
+        state.setTransportAvailable(true)
         try state.setOptedIn(true)
         state.setAuthorization(.allowed)
         state.setTokenRevision(UUID())

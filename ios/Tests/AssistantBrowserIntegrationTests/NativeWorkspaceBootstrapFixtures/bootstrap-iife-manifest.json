@@ -1,0 +1,27 @@
+{
+  "revision": "20261201-bootstrap-iife-1",
+  "builder": "esbuild@0.28.2",
+  "scope": "fixed unchanged source modules bundled as classic-script fixture; not module-loader/WK/TLS/product evidence",
+  "globalName": "WorkspaceBootstrapCandidate",
+  "autoStarts": false,
+  "files": {
+    "bootstrap.mjs": {
+      "bytes": 6972,
+      "sha256": "e377f32eb65c90a28a324ba72efee2722f06186af1b813a9b706e89d77a680ca"
+    },
+    "file-fetch.mjs": {
+      "bytes": 3906,
+      "sha256": "99b09ced1057f9d87aa3e1d3fda31eb5a7cae4d24740c02c62c09e232c8b0612"
+    },
+    "renderer-client.mjs": {
+      "bytes": 12451,
+      "sha256": "f90bce11241162e18b22b10a0b80a6d55befcb77b162dd300ed0197f3698a81e"
+    }
+  },
+  "artifact": {
+    "name": "bootstrap-iife.js",
+    "bytes": 28607,
+    "sha256": "4b659fd624d05fe78ca29f90ba9007a99e0729a79439e2122e828612569fdefc"
+  },
+  "required": "Native independently verified profile/session, exact HTTPS origin/main frame/generation; explicit invoke; no credentials in JS"
+}

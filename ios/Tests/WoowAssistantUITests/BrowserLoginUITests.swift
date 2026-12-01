@@ -367,16 +367,17 @@ final class BrowserLoginUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(identifier: "signIns.openLogin").firstMatch.exists,
                       "Like Play, a listed site offers 開啟登入.")
         tap(signOut)
+        // Use the existing 60 s clear budget for the operation, before its
+        // success dialog can hide the underlying accessibility tree.
+        let clearing = app.descendants(matching: .any)["signIns.clearing"]
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: clearing)
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 60), .completed)
         let noticeDone = app.buttons.matching(identifier: "signIns.notice.done").firstMatch
         XCTAssertTrue(noticeDone.waitForExistence(timeout: 15))
         tap(noticeDone)
-        // 1747c20 SE/Large: removeData completed after 18.8/19.9 s and the
-        // synthetic cookie count was zero, while fetchDataRecords was still
-        // pending. Share one 60 s deadline across both callbacks; do not retry
-        // deletion. The empty list and the real HTTP checks below remain.
         let empty = app.descendants(matching: .any)["signIns.empty"]
-        XCTAssertTrue(empty.waitForExistence(timeout: 60),
-                      "Wait for the post-deletion WebKit website-record refresh to show an empty list.")
+        XCTAssertTrue(empty.exists,
+                      "The list must be empty after the verified clear succeeds.")
         XCTAssertFalse(app.staticTexts["browser.workspace.error"].exists,
                        "Stopping-page failure must not be mistaken for successful deletion.")
         app.navigationBars["網站登入"].buttons.firstMatch.tap()

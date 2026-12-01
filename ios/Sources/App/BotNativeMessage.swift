@@ -5,11 +5,37 @@ import Foundation
 /// HA rc.28 pins OpenMausBot b832de78c43c8d76e92d6f50fb1a8d33be364480.
 /// WireMessage/WireTool and server/host/message-pages.ts define these activity fields.
 struct BotNativeMessage: Identifiable {
-    /// Display metadata only. Paths and MIME types are deliberately not retained:
-    /// neither a filename nor an attachment record proves that a file is accessible.
+    /// The server reference is used only in the message-scoped POST, never as a URL or log value.
     enum Attachment: Equatable {
-        case file(name: String)
-        case audio(transcript: String?)
+        case file(name: String, reference: String)
+        case audio(transcript: String?, reference: String)
+
+        var reference: String {
+            switch self {
+            case .file(_, let value), .audio(_, let value): return value
+            }
+        }
+        var audioOnly: Bool {
+            if case .audio = self { return true }
+            return false
+        }
+        /// A filename only decides whether to offer the button; the response MIME and bytes are still checked.
+        var isAudioCandidate: Bool {
+            switch self {
+            case .audio: return true
+            case .file(let name, _):
+                return ["mp3", "wav", "m4a"].contains((name as NSString).pathExtension.lowercased())
+            }
+        }
+        /// A filename only offers preview; the response type and bytes still decide acceptance.
+        var isCSVCandidate: Bool {
+            if case .file(let name, _) = self { return (name as NSString).pathExtension.lowercased() == "csv" }
+            return false
+        }
+        var csvSuggestedName: String? {
+            if case .file(let name, _) = self, isCSVCandidate { return name }
+            return nil
+        }
     }
     struct Activity {
         let name: String
@@ -24,6 +50,7 @@ struct BotNativeMessage: Identifiable {
     let text: String
     let activity: Activity?
     let attachments: [Attachment]
+    let permitsAttachmentRequest: Bool
     let hasUnsupportedContent: Bool
 
     static func parse(_ row: [String: Any]) -> BotNativeMessage? {
@@ -44,14 +71,14 @@ struct BotNativeMessage: Identifiable {
             if let list = raw as? [Any] {
                 for item in list {
                     guard let fields = item as? [String: Any],
-                          nonempty(fields["path"]) != nil, nonempty(fields["mime"]) != nil,
+                          let reference = nonempty(fields["path"]), nonempty(fields["mime"]) != nil,
                           let attachmentKind = fields["kind"] as? String else { unsupported = true; continue }
                     switch attachmentKind {
                     case "file":
-                        if let name = displayFilename(fields["name"]) { attachments.append(.file(name: name)) }
+                        if let name = displayFilename(fields["name"]) { attachments.append(.file(name: name, reference: reference)) }
                         else { unsupported = true }
                     case "audio":
-                        attachments.append(.audio(transcript: nonempty(fields["text"])))
+                        attachments.append(.audio(transcript: nonempty(fields["text"]), reference: reference))
                     default:
                         unsupported = true
                     }
@@ -60,7 +87,8 @@ struct BotNativeMessage: Identifiable {
         }
         guard !text.isEmpty || activity != nil || !attachments.isEmpty || unsupported else { return nil }
         return BotNativeMessage(id: id, role: role, text: text, activity: activity,
-                                attachments: attachments, hasUnsupportedContent: unsupported)
+                                attachments: attachments, permitsAttachmentRequest: role == "bot" && kind == "text",
+                                hasUnsupportedContent: unsupported)
     }
 
     private static func displayFilename(_ value: Any?) -> String? {

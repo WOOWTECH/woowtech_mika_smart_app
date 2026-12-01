@@ -1371,6 +1371,66 @@ enum AppText: Equatable {
     case voiceConsentLead(provider: String, host: String)
     case voiceConsentItemRecording
     case voiceConsentDecline
+    case audioSpeechTitle
+    case audioSpeechHint
+    case audioSpeechVoice
+    case audioSpeechTaiwan
+    case audioSpeechMainland
+    case audioSpeechCantonese
+    case audioSpeechText
+    case audioSpeechGenerating
+    case audioSpeechCancel
+    case audioSpeechGenerate
+    case audioSpeechPlay
+    case audioSpeechStop
+    case audioSpeechShare
+    case audioSpeechTemporary
+    case audioSpeechInvalidText
+    case audioSpeechVoiceUnavailable
+    case audioSpeechCleanupFailed
+    case audioSpeechStorageUnavailable
+    case audioSpeechTimedOut
+    case audioSpeechFailed
+    case audioSpeechPlaybackFailed
+    case audioMixHint
+    case audioMixImport
+    case audioMixCurrent
+    case audioMixWorking
+    case audioMixCancelling
+    case audioMixFailed
+    case audioMixImportFailed
+    case audioMixCancelled
+    case botInboxRobots
+    case botInboxExpanded
+    case botInboxCollapsed
+    case botSavedServicesTitle
+    case botSavedServicesNote
+    case botSavedServicesEmpty
+    case botSavedServicesError
+    case chatAudioMixEntry
+    case chatAudioMixResult
+    case chatAudioMixPrivacy
+    case chatAudioSourceTitle
+    case chatAudioSourcePurpose
+    case chatAudioSourceLimits
+    case chatAudioSourceConfirmation
+    case chatAudioSourceChoose
+    case chatAudioSourceChooseAnother
+    case chatAudioSourceApprove
+    case chatAudioSourceCancel
+    case chatAudioSourceRetry
+    case chatAudioSourceWorking
+    case chatAudioSourceFile
+    case chatAudioSourceUnnamed
+    case chatAudioSourceSize
+    case chatAudioSourceDuration
+    case chatAudioSourceSecondsUnit
+    case chatAudioSourceTooLarge
+    case chatAudioSourceTooLong
+    case chatAudioSourceUnsupported
+    case chatAudioSourceSpace
+    case chatAudioSourceCleanup
+    case chatAudioSourceUnavailable
 
     var key: String {
         switch self {
@@ -2742,6 +2802,66 @@ enum AppText: Equatable {
         case .voiceConsentLead: return "voice.consent.lead"
         case .voiceConsentItemRecording: return "voice.consent.item.recording"
         case .voiceConsentDecline: return "voice.consent.decline"
+        case .audioSpeechTitle: return "audio.speech.title"
+        case .audioSpeechHint: return "audio.speech.hint"
+        case .audioSpeechVoice: return "audio.speech.voice"
+        case .audioSpeechTaiwan: return "audio.speech.taiwan"
+        case .audioSpeechMainland: return "audio.speech.mainland"
+        case .audioSpeechCantonese: return "audio.speech.cantonese"
+        case .audioSpeechText: return "audio.speech.text"
+        case .audioSpeechGenerating: return "audio.speech.generating"
+        case .audioSpeechCancel: return "audio.speech.cancel"
+        case .audioSpeechGenerate: return "audio.speech.generate"
+        case .audioSpeechPlay: return "audio.speech.play"
+        case .audioSpeechStop: return "audio.speech.stop"
+        case .audioSpeechShare: return "audio.speech.share"
+        case .audioSpeechTemporary: return "audio.speech.temporary"
+        case .audioSpeechInvalidText: return "audio.speech.invalidText"
+        case .audioSpeechVoiceUnavailable: return "audio.speech.voiceUnavailable"
+        case .audioSpeechCleanupFailed: return "audio.speech.cleanupFailed"
+        case .audioSpeechStorageUnavailable: return "audio.speech.storageUnavailable"
+        case .audioSpeechTimedOut: return "audio.speech.timedOut"
+        case .audioSpeechFailed: return "audio.speech.failed"
+        case .audioSpeechPlaybackFailed: return "audio.speech.playbackFailed"
+        case .audioMixHint: return "audio.mix.hint"
+        case .audioMixImport: return "audio.mix.import"
+        case .audioMixCurrent: return "audio.mix.current"
+        case .audioMixWorking: return "audio.mix.working"
+        case .audioMixCancelling: return "audio.mix.cancelling"
+        case .audioMixFailed: return "audio.mix.failed"
+        case .audioMixImportFailed: return "audio.mix.importFailed"
+        case .audioMixCancelled: return "audio.mix.cancelled"
+        case .botInboxRobots: return "bot.inbox.robots"
+        case .botInboxExpanded: return "bot.inbox.expanded"
+        case .botInboxCollapsed: return "bot.inbox.collapsed"
+        case .botSavedServicesTitle: return "bot.savedServices.title"
+        case .botSavedServicesNote: return "bot.savedServices.note"
+        case .botSavedServicesEmpty: return "bot.savedServices.empty"
+        case .botSavedServicesError: return "bot.savedServices.error"
+        case .chatAudioMixEntry: return "chat.audioMix.entry"
+        case .chatAudioMixResult: return "chat.audioMix.result"
+        case .chatAudioMixPrivacy: return "chat.audioMix.privacy"
+        case .chatAudioSourceTitle: return "chat.audioSource.title"
+        case .chatAudioSourcePurpose: return "chat.audioSource.purpose"
+        case .chatAudioSourceLimits: return "chat.audioSource.limits"
+        case .chatAudioSourceConfirmation: return "chat.audioSource.confirmation"
+        case .chatAudioSourceChoose: return "chat.audioSource.choose"
+        case .chatAudioSourceChooseAnother: return "chat.audioSource.chooseAnother"
+        case .chatAudioSourceApprove: return "chat.audioSource.approve"
+        case .chatAudioSourceCancel: return "chat.audioSource.cancel"
+        case .chatAudioSourceRetry: return "chat.audioSource.retry"
+        case .chatAudioSourceWorking: return "chat.audioSource.working"
+        case .chatAudioSourceFile: return "chat.audioSource.file"
+        case .chatAudioSourceUnnamed: return "chat.audioSource.unnamed"
+        case .chatAudioSourceSize: return "chat.audioSource.size"
+        case .chatAudioSourceDuration: return "chat.audioSource.duration"
+        case .chatAudioSourceSecondsUnit: return "chat.audioSource.secondsUnit"
+        case .chatAudioSourceTooLarge: return "chat.audioSource.tooLarge"
+        case .chatAudioSourceTooLong: return "chat.audioSource.tooLong"
+        case .chatAudioSourceUnsupported: return "chat.audioSource.unsupported"
+        case .chatAudioSourceSpace: return "chat.audioSource.space"
+        case .chatAudioSourceCleanup: return "chat.audioSource.cleanup"
+        case .chatAudioSourceUnavailable: return "chat.audioSource.unavailable"
         }
     }
 
@@ -4289,6 +4409,66 @@ enum AppText: Equatable {
         case .voiceConsentLead: return "%1$@（%2$@）會收到下面這些內容，好讓它的模型轉成文字："
         case .voiceConsentItemRecording: return "按住說話時的錄音：放開後整段送去轉成文字"
         case .voiceConsentDecline: return "不同意的話，什麼都不會傳出去，語音轉文字維持不變。"
+        case .audioSpeechTitle: return "中文朗讀"
+        case .audioSpeechHint: return "使用裝置的中文系統語音產生朗讀檔案；音色依裝置提供，僅供朗讀。"
+        case .audioSpeechVoice: return "語音"
+        case .audioSpeechTaiwan: return "中文（台灣）"
+        case .audioSpeechMainland: return "中文（中國大陸）"
+        case .audioSpeechCantonese: return "粵語（香港）"
+        case .audioSpeechText: return "朗讀文字"
+        case .audioSpeechGenerating: return "正在產生語音…"
+        case .audioSpeechCancel: return "取消"
+        case .audioSpeechGenerate: return "產生朗讀"
+        case .audioSpeechPlay: return "播放"
+        case .audioSpeechStop: return "停止播放"
+        case .audioSpeechShare: return "儲存或分享"
+        case .audioSpeechTemporary: return "CAF 音訊為暫存檔，請使用分享選單儲存。"
+        case .audioSpeechInvalidText: return "請輸入 1–300 個字，且不超過 4,000 個 UTF-8 位元組。"
+        case .audioSpeechVoiceUnavailable: return "此裝置沒有可用的所選中文語音。"
+        case .audioSpeechCleanupFailed: return "無法移除先前的暫存語音，請稍後再試。"
+        case .audioSpeechStorageUnavailable: return "暫存語音空間不足或無法使用，請稍後再試。"
+        case .audioSpeechTimedOut: return "語音產生逾時，請縮短文字再試。"
+        case .audioSpeechFailed: return "無法產生語音，請縮短文字或換個語音再試。"
+        case .audioSpeechPlaybackFailed: return "無法播放此檔案。"
+        case .audioMixHint: return "可選擇錄音，或將目前朗讀加上固定節奏（100 BPM、每 20 秒重拍）。兩分鐘音檔會在 0、20、40、60、80、100 秒出現重拍。處理在裝置上進行；雲端檔案可能需先下載。人聲較大時伴奏會自動降低，雜音也可能觸發。音檔須非靜音、最多 120 秒及 32 MiB。"
+        case .audioMixImport: return "選擇錄音並加伴奏"
+        case .audioMixCurrent: return "為目前音訊加伴奏"
+        case .audioMixWorking: return "正在混合音訊…"
+        case .audioMixCancelling: return "正在取消並清理…"
+        case .audioMixFailed: return "無法混合音訊。請確認檔案已下載至裝置、允許存取、格式可讀、非靜音，且不超過 120 秒及 32 MiB。"
+        case .audioMixImportFailed: return "無法開啟所選音檔。"
+        case .audioMixCancelled: return "已取消混音。"
+        case .botInboxRobots: return "機器人"
+        case .botInboxExpanded: return "已展開"
+        case .botInboxCollapsed: return "已收合"
+        case .botSavedServicesTitle: return "管理已保存的服務"
+        case .botSavedServicesNote: return "切換清單只顯示已完成配對驗證的服務。此處可管理保留的紀錄。"
+        case .botSavedServicesEmpty: return "尚無已保存的服務"
+        case .botSavedServicesError: return "無法儲存變更，請稍後再試。"
+        case .chatAudioMixEntry: return "本機音訊混音"
+        case .chatAudioMixResult: return "本機混音結果"
+        case .chatAudioMixPrivacy: return "此音檔不會傳給模型；分享由你自行操作。離開對話後，暫存結果會清除。"
+        case .chatAudioSourceTitle: return "選擇音訊來源"
+        case .chatAudioSourcePurpose: return "選擇一個音檔，為這次操作在裝置上混音。音訊不會傳給模型。"
+        case .chatAudioSourceLimits: return "加上 100 BPM 簡易節奏、每 20 秒重拍；較大的人聲或雜音會降低伴奏。音檔須已下載，最多 120 秒、32 MiB。"
+        case .chatAudioSourceConfirmation: return "確認後只允許這次本機操作使用副本一次；選取檔案本身不代表同意。"
+        case .chatAudioSourceChoose: return "選擇音檔"
+        case .chatAudioSourceChooseAnother: return "選擇其他音檔"
+        case .chatAudioSourceApprove: return "同意本次本機混音"
+        case .chatAudioSourceCancel: return "取消"
+        case .chatAudioSourceRetry: return "重試"
+        case .chatAudioSourceWorking: return "正在準備音訊…"
+        case .chatAudioSourceFile: return "音檔"
+        case .chatAudioSourceUnnamed: return "已選音檔"
+        case .chatAudioSourceSize: return "大小"
+        case .chatAudioSourceDuration: return "長度"
+        case .chatAudioSourceSecondsUnit: return "秒"
+        case .chatAudioSourceTooLarge: return "音檔超過 32 MiB。"
+        case .chatAudioSourceTooLong: return "音檔超過 120 秒。"
+        case .chatAudioSourceUnsupported: return "不支援此音訊格式。"
+        case .chatAudioSourceSpace: return "裝置儲存空間不足。"
+        case .chatAudioSourceCleanup: return "暫存音訊尚未清理完成，請稍後重試。"
+        case .chatAudioSourceUnavailable: return "無法使用此音訊，或這次操作已結束。"
         }
     }
 }

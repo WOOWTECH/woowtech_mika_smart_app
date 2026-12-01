@@ -73,15 +73,15 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
             VStack(alignment: .leading, spacing: 0) {
                 MikaSettingsStatusCard(problem: problem, localizer: localizer, palette: palette) { statusFix }
                     .padding(.top, 12)
-                MikaSettingsGroupLabel(title: localizer.text(.settingsHomeBasic))
-                MikaSettingsCard {
+                MikaSettingsGroupLabel(title: localizer.text(.settingsHomeBasic), home: true)
+                MikaSettingsCard(home: true) {
                     VStack(spacing: 0) {
                         NavigationLink {
                             MikaModelSettingsDetailView(session: session, languages: languages)
                         } label: {
                             MikaSettingsRow(icon: .spark, title: localizer.text(.settingsHomeModel),
                                             subtitle: localizer.text(modelDetail),
-                                            value: configuredProviderName)
+                                            value: configuredProviderName, home: true)
                         }
                         .buttonStyle(.plain)
                         .accessibilityHint(Text(verbatim: localizer.text(.settingsHomeModelOpenHint)))
@@ -92,7 +92,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                         } label: {
                             // Android settings_language_appearance has no subtitle.
                             MikaSettingsRow(icon: .globe, title: localizer.text(.settingsHomeLanguageAppearance),
-                                            value: localizer.languageName(languages.language))
+                                            value: localizer.languageName(languages.language), home: true)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("settings.appearance")
@@ -103,43 +103,43 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                             MikaSettingsRow(icon: .bell, title: localizer.text(.settingsNotificationsTitle),
                                             subtitle: localizer.text(.settingsHomeNotificationDetail),
                                             value: notificationSummary.map { localizer.text($0.text) },
-                                            valueTone: notificationTone)
+                                            valueTone: notificationTone, home: true)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("settings.notifications")
                     }
                 }
-                MikaSettingsGroupLabel(title: localizer.text(.settingsHomeMyData))
+                MikaSettingsGroupLabel(title: localizer.text(.settingsHomeMyData), home: true)
                     .padding(.top, 8)
-                MikaSettingsCard {
+                MikaSettingsCard(home: true) {
                     NavigationLink {
                         memoryDestination()
                     } label: {
                         MikaSettingsRow(icon: .heart, title: localizer.text(.shellMemoryTitle),
-                                        subtitle: localizer.text(.settingsHomeMemoryDetail))
+                                        subtitle: localizer.text(.settingsHomeMemoryDetail), home: true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.memoryJump")
                 }
-                MikaSettingsGroupLabel(title: aboutCopy.text(.group))
+                MikaSettingsGroupLabel(title: aboutCopy.text(.group), home: true)
                     .padding(.top, 8)
-                MikaSettingsCard {
+                MikaSettingsCard(home: true) {
                     NavigationLink {
                         MikaAdvancedSettingsView(languages: languages, mcpServerCount: mcpServerCount, mcpDestination: mcpDestination)
                     } label: {
                         MikaSettingsRow(icon: .wrench, title: localizer.text(.settingsAdvancedTitle),
-                                        subtitle: localizer.text(.settingsAdvancedDetail))
+                                        subtitle: localizer.text(.settingsAdvancedDetail), home: true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.advanced")
                 }
                 .padding(.bottom, 8)
-                MikaSettingsCard {
+                MikaSettingsCard(home: true) {
                     NavigationLink {
                         MikaAboutView(languages: languages, info: aboutInfo)
                     } label: {
                         MikaSettingsRow(icon: .info, title: aboutCopy.text(.title),
-                                        value: aboutInfo.version ?? aboutCopy.text(.unavailable))
+                                        value: aboutInfo.version ?? aboutCopy.text(.unavailable), home: true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.about")
@@ -150,6 +150,8 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
             }
             .padding(.horizontal, 16)
         }
+        .accessibilityIdentifier("settings.home.scroll")
+        .scrollDismissesKeyboard(.interactively)
         .mikaReadableColumn()
         .mikaPageCanvas(palette.page)
         .navigationTitle(localizer.text(.settingsHomeTitle))
@@ -268,21 +270,21 @@ private struct MikaSettingsStatusCard<Fix: View>: View {
     }
 
     var body: some View {
-        MikaSettingsCard {
+        MikaSettingsCard(home: true) {
             HStack(spacing: 12) {
                 Image(systemName: problem == nil ? "checkmark" : "exclamationmark")
                     .scaledFont(size: 16, weight: .bold).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .foregroundStyle(palette.color(for: tone))
-                    .frame(width: 36, height: 36)
+                    .frame(width: 32, height: 32)
                     .background(palette.softColor(for: tone), in: Circle())
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: localizer.text(copy.title))
-                        .font(.headline).foregroundStyle(palette.ink)
+                        .scaledFont(size: 14).foregroundStyle(palette.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("settings.status")
                     Text(verbatim: localizer.text(copy.detail))
-                        .font(.caption).foregroundStyle(palette.hint)
+                        .scaledFont(size: 13).foregroundStyle(palette.secondary).lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("settings.status.detail")
                     // At the accessibility sizes the fix goes under the words, which keep the width.
@@ -297,7 +299,7 @@ private struct MikaSettingsStatusCard<Fix: View>: View {
     }
 }
 
-/// Android MikaButton(kind = Tonal, size = Small): a 32 point capsule.
+/// Keep the compact capsule inside a full iOS touch target.
 private struct MikaSettingsStatusFix: View {
     let title: String
     let palette: MikaSettingsPalette
@@ -305,11 +307,12 @@ private struct MikaSettingsStatusFix: View {
     var body: some View {
         Text(verbatim: title)
             .scaledFont(size: 13.5, weight: .semibold).foregroundStyle(palette.ink)
-            .lineLimit(1).fixedSize()
+            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14)
             .frame(minHeight: 32)
             .background(palette.fill, in: Capsule())
-            .contentShape(Capsule())
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 }
 

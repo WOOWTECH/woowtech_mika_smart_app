@@ -77,16 +77,45 @@ struct BotWorkspaceSnapshot: Codable {
     private var dataStores: [UUID: WKWebsiteDataStore] = [:]
     private var cleaning = Set<UUID>()
     var services: [BotServiceRecord] { state.registry.services }
-    private let nativeKeys = LearningKeychainStore(service: "io.woowtech.assistant.woowtechbot.native-session.v1")
+    var selectableServices: [BotServiceRecord] { services.filter(\.isSelectable) }
+    private let nativeKeys: LearningKeychainStore
 
-    init(vault: EncryptedLearningFile? = nil) {
+    init(vault: EncryptedLearningFile? = nil, nativeKeys: LearningKeychainStore? = nil) {
+        let defaultKeys = LearningKeychainStore(service: "io.woowtech.assistant.woowtechbot.native-session.v1")
+        #if DEBUG && targetEnvironment(simulator)
+        let chosenKeys: LearningKeychainStore
+        var invalidFixture = false
+        do {
+            if let service = try BotNativePairingUITestFixture.keychainService(arguments: ProcessInfo.processInfo.arguments) {
+                guard nativeKeys == nil else { throw BotNativeError.storage }
+                chosenKeys = LearningKeychainStore(service: service)
+            } else { chosenKeys = nativeKeys ?? defaultKeys }
+        } catch {
+            // A malformed fixture configuration never falls back to personal storage.
+            chosenKeys = LearningKeychainStore(service: "io.woowtech.assistant.native-fixture-disabled." + UUID().uuidString)
+            invalidFixture = true
+        }
+        self.nativeKeys = chosenKeys
+        if invalidFixture {
+            self.vault = nil
+            self.notice = .unreadable
+            return
+        }
+        #else
+        self.nativeKeys = nativeKeys ?? defaultKeys
+        #endif
         let file: EncryptedLearningFile?
         do {
             if let vault { file = vault }
             else {
-                let location = try ConversationArchiveStore.location(arguments: ProcessInfo.processInfo.arguments)
-                file = EncryptedLearningFile(url: location.url.deletingLastPathComponent().appendingPathComponent("woowtechbot.vault"),
+                let arguments = ProcessInfo.processInfo.arguments
+                let location = try ConversationArchiveStore.location(arguments: arguments)
+                let workspaceFile = EncryptedLearningFile(url: location.url.deletingLastPathComponent().appendingPathComponent("woowtechbot.vault"),
                     keys: LearningKeychainStore(service: location.service + ".woowtechbot"))
+                #if DEBUG && targetEnvironment(simulator)
+                try BotWorkspaceUITestFixture.prepare(arguments: arguments, location: location, vault: workspaceFile)
+                #endif
+                file = workspaceFile
             }
         } catch { file = nil }
         self.vault = file
@@ -119,12 +148,14 @@ struct BotWorkspaceSnapshot: Codable {
         try change { try $0.registry.add(record) }; return record.id
     }
 
-    /// The caller has already obtained an explicit confirmation and redeemed
-    /// the one-time code. Never put the server token in workspace metadata.
-    @discardableResult func installNative(_ record: BotServiceRecord, credential: BotNativeCredential) throws -> UUID {
+    /// A redeemed credential is installed only after authenticated API verification.
+    /// Never put the server token in workspace metadata.
+    @discardableResult func installNative(_ record: BotServiceRecord, verified: BotVerifiedNativeConnection) throws -> UUID {
+        guard record.policy == verified.origin, let environment = verified.credential.environmentID else { throw BotNativeError.rejected }
+        let credential = verified.credential
         var native = record
-        native.nativePairing = true
-        let data = try JSONSerialization.data(withJSONObject: ["token": credential.token, "sessionID": credential.sessionID])
+        native.nativePairing = true; native.nativeVerified = true
+        let data = try JSONSerialization.data(withJSONObject: ["token": credential.token, "sessionID": credential.sessionID, "environmentID": environment])
         try nativeKeys.insert(data, id: native.profileID.uuidString)
         do { try change { try $0.registry.add(native) } }
         catch { try? nativeKeys.remove(id: native.profileID.uuidString); throw error }
@@ -153,6 +184,7 @@ struct BotWorkspaceSnapshot: Codable {
 
     /// Opening or switching to a service lands on its bot list, behind the transition page (owner 2026-11-27).
     func openService(_ id: UUID, manage: Bool = false) {
+        guard selectableServices.contains(where: { $0.id == id }) else { return }
         manageOnOpen = manage
         if services.first(where: { $0.id == id })?.nativePairing != true { session(id)?.openList() }
         selectedService = id
@@ -180,7 +212,7 @@ struct BotWorkspaceSnapshot: Codable {
     func resumeIfNeeded() {
         guard !resumeSuppressed, let id = state.resume else { return }
         forgetResume()
-        guard selectedService == nil, let service = services.first(where: { $0.id == id && $0.enabled }) else { return }
+        guard selectedService == nil, let service = selectableServices.first(where: { $0.id == id && $0.enabled }) else { return }
         if service.nativePairing != true {
             guard let web = session(id) else { return }
             web.openResume()
@@ -189,7 +221,7 @@ struct BotWorkspaceSnapshot: Codable {
     }
 
     func session(_ id: UUID) -> BotWebSession? {
-        guard available, let record = services.first(where: { $0.id == id && $0.enabled && $0.nativePairing != true }) else { return nil }
+        guard available, let record = selectableServices.first(where: { $0.id == id && $0.enabled && $0.nativePairing != true }) else { return nil }
         if let current = sessions[id], current.service.profileID == record.profileID { return current }
         let session = BotWebSession(service: record, dataStore: websiteDataStore(record.profileID))
         sessions[id] = session
@@ -299,7 +331,7 @@ struct BotWorkspaceSnapshot: Codable {
     /// Payloads contain IDs, never URLs, commands, model text or credentials.
     @discardableResult func openNotificationTarget(_ target: BotNotificationTarget) -> Bool {
         guard !state.openedEvents.contains(target.deduplicationKey),
-              let record = services.first(where: { $0.id == target.serviceID }),
+              let record = selectableServices.first(where: { $0.id == target.serviceID }),
               let url = try? target.url(for: record), let web = session(record.id) else { return false }
         do {
             try change {

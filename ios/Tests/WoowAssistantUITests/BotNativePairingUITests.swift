@@ -55,6 +55,104 @@ final class BotNativePairingUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["https://bot.example.com"].exists)
     }
 
+    func testSyntheticCancelThenConfirmPersistsAfterRelaunch() {
+        let namespace = UUID().uuidString
+        let origin = "https://pairing.example.invalid"
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
+                               "-UITestNamespace", namespace, "-UITestResetStorage", "-WoowSkipOnboarding",
+                               "-UITestNativePairDiagnostics", "-UITestNativePairSynthetic"]
+        app.launchEnvironment = [:]
+        app.launch()
+        openInbox(in: app)
+        tap("bot.serviceSwitcher")
+        XCTAssertEqual(serviceRows.count, 0)
+        openManualPairing()
+        enterSyntheticInvitation(origin: origin)
+        tap("bot.nativePair.manual")
+        XCTAssertTrue(app.staticTexts[origin].waitForExistence(timeout: 10))
+        let counts = app.staticTexts["bot.nativePair.attemptCounts"].firstMatch
+        XCTAssertTrue(counts.waitForExistence(timeout: 10))
+        XCTAssertEqual(counts.label, "authPair=0 legacyPair=0")
+        tap("bot.nativePair.confirmCancel")
+        reveal(counts)
+        XCTAssertEqual(counts.label, "authPair=0 legacyPair=0")
+        tap("bot.nativePair.cancel")
+        XCTAssertTrue(app.buttons["bot.services.add"].waitForExistence(timeout: 10))
+        XCTAssertEqual(serviceRows.count, 0)
+
+        openManualPairing()
+        enterSyntheticInvitation(origin: origin)
+        tap("bot.nativePair.manual")
+        XCTAssertTrue(app.staticTexts[origin].waitForExistence(timeout: 10))
+        XCTAssertEqual(counts.label, "authPair=0 legacyPair=0")
+        tap("bot.nativePair.confirm")
+        let success = app.descendants(matching: .any)["bot.nativePair.success"].firstMatch
+        XCTAssertTrue(success.waitForExistence(timeout: 30))
+        tap("bot.nativePair.cancel")
+        XCTAssertTrue(app.buttons["bot.services.add"].waitForExistence(timeout: 10))
+        assertSingleSyntheticService()
+
+        // The diagnostic object is per-process; inspect it before terminating the app.
+        openManualPairing()
+        XCTAssertTrue(counts.waitForExistence(timeout: 10))
+        reveal(counts)
+        XCTAssertEqual(counts.label, "authPair=1 legacyPair=0")
+        tap("bot.nativePair.cancel")
+        tap("bot.services.done")
+        tap("bot.serviceSwitcher")
+        assertSingleSyntheticService()
+
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-UITestResetStorage" }
+        app.launch()
+        openInbox(in: app)
+        tap("bot.serviceSwitcher")
+        assertSingleSyntheticService()
+
+        // A successful native pairing is not proof that the complete web
+        // workspace is available. Opening it must keep the saved connection
+        // while offering a usable way back, without starting a browser page.
+        serviceRows.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["bot.nativeWorkspace.unavailable"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.staticTexts["bot.nativeWorkspace.origin"].label, origin)
+        XCTAssertEqual(app.webViews.count, 0)
+        tap("bot.nativeWorkspace.close")
+        tap("bot.serviceSwitcher")
+        assertSingleSyntheticService()
+        let menu = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "bot.service.", ".menu")).firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10)); menu.tap()
+        XCTAssertTrue(app.buttons["bot.savedServices.close"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["bot.nativeWorkspace.unavailable"].exists)
+        XCTAssertEqual(app.webViews.count, 0)
+        tap("bot.savedServices.close")
+        assertSingleSyntheticService()
+    }
+
+    private func assertSingleSyntheticService() {
+        XCTAssertEqual(serviceRows.count, 1)
+        XCTAssertTrue(serviceRows.firstMatch.label.contains("pairing.example.invalid"))
+    }
+
+    private var serviceRows: XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "bot.service.", ".open"))
+    }
+
+    private func openManualPairing() {
+        tap("bot.services.add")
+        tap("bot.add.manualPair")
+        XCTAssertTrue(app.scrollViews["bot.nativePair.scroll"].waitForExistence(timeout: 15))
+    }
+
+    private func enterSyntheticInvitation(origin: String) {
+        let address = app.textFields["bot.nativePair.origin"]
+        XCTAssertTrue(address.waitForExistence(timeout: 15))
+        reveal(address); address.tap(); address.typeText(origin); dismissKeyboard()
+        let code = app.secureTextFields["bot.nativePair.code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        reveal(code); code.tap(); code.typeText("23456789ABCD"); dismissKeyboard()
+        XCTAssertFalse(app.buttons["bot.nativePair.confirm"].exists)
+    }
+
     func testLinkRequiresConfirmationAndRejectsUnsupportedInvitation() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
                                "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
@@ -103,8 +201,15 @@ final class BotNativePairingUITests: XCTestCase {
     private func reveal(_ element: XCUIElement) {
         let scroll = app.scrollViews["bot.nativePair.scroll"].firstMatch
         let inPairingPage = scroll.exists
+        func reachable() -> Bool {
+            guard element.exists, element.isHittable else { return false }
+            // On iOS 18 a text field extending below the SE viewport was
+            // reported hittable, yet its tap did not give it keyboard focus.
+            guard inPairingPage, element.elementType == .textField || element.elementType == .secureTextField else { return true }
+            return pairingFieldFullyVisible(element.frame, scrollFrame: scroll.frame, appFrame: app.frame)
+        }
         for attempt in 0..<8 {
-            if element.isHittable { return }
+            if reachable() { return }
             if inPairingPage {
                 XCTAssertTrue(scroll.exists, "Pairing page must remain open while scrolling")
                 let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: attempt < 4 ? 0.75 : 0.25))
@@ -112,7 +217,7 @@ final class BotNativePairingUITests: XCTestCase {
                 start.press(forDuration: 0.05, thenDragTo: end)
             } else if attempt < 4 { app.swipeUp() } else { app.swipeDown() }
         }
-        XCTAssertTrue(element.isHittable, "Element must be reachable")
+        XCTAssertTrue(reachable(), "Element must be fully visible and reachable")
     }
 
     private func dismissKeyboard() {

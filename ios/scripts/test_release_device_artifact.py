@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import release_device_artifact as device
-from release_ios import BUNDLE_ID, ReleaseError
+from release_ios import BUNDLE_ID, EXTENSION_BUNDLE_ID, ReleaseError
 
 
 PASSPHRASE = "sV9uK2Aq4Zp7Rj6M8xY3Hn5Bf0Tc1DwQ"
@@ -24,7 +24,8 @@ class DeviceArtifactTests(unittest.TestCase):
         self.ipa = export / "WoowAssistant.ipa"
         self.ipa.write_bytes(b"fake signed IPA payload for packaging boundary\n" * 8)
         self.report = {
-            "bundle_id": BUNDLE_ID, "minimum_os": "17.0", "platform": "iphoneos",
+            "variant": "store", "bundle_id": BUNDLE_ID, "extension_bundle_id": EXTENSION_BUNDLE_ID,
+            "minimum_os": "17.0", "platform": "iphoneos",
             "build_number": "118", "signature_verified": True,
             "artifact_kind": "signed-local-export", "export_method": "release-testing",
             "ipa_sha256": hashlib.sha256(self.ipa.read_bytes()).hexdigest(),
@@ -76,7 +77,8 @@ class DeviceArtifactTests(unittest.TestCase):
                     self.package()
                 self.assertFalse(self.output.exists())
                 self.report = {
-                    "bundle_id": BUNDLE_ID, "minimum_os": "17.0", "platform": "iphoneos",
+                    "variant": "store", "bundle_id": BUNDLE_ID, "extension_bundle_id": EXTENSION_BUNDLE_ID,
+                    "minimum_os": "17.0", "platform": "iphoneos",
                     "build_number": "118", "signature_verified": True,
                     "artifact_kind": "signed-local-export", "export_method": "release-testing",
                     "ipa_sha256": hashlib.sha256(self.ipa.read_bytes()).hexdigest(),

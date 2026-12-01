@@ -1,8 +1,12 @@
 """Check dispatch gates before any release secret can reach a runner."""
 
 import ast
+import os
 from pathlib import Path
 import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
 import sync_monorepo_workflows as sync
@@ -79,6 +83,48 @@ def enabled(expression, mode, ref):
 
 
 class ReleaseWorkflowGuardTests(unittest.TestCase):
+    def test_build_number_gate_is_early_and_signed_modes_never_fall_back(self):
+        checked_modes = {"unsigned-device", "signed-export", "signed-device-artifact", "signed-testflight"}
+        invalid = ("", "0", "00", "01", "-1", "1.2", "1\nOTHER=YES", "$(true)", "9" * 19)
+        for path in self.workflow_paths():
+            block = jobs(path.read_text(encoding="utf-8"))["device-build"]
+            parsed = steps(block)
+            gate = next(step for step in parsed if "- name: 驗證本次建置編號" in step)
+            self.assertLess(parsed.index(gate), next(i for i, step in enumerate(parsed) if "${{ secrets." in step))
+            self.assertEqual({mode for mode in MODES if enabled(condition(gate, 8), mode, "refs/heads/main")}, checked_modes)
+            self.assertIn("REQUESTED_BUILD_NUMBER: ${{ inputs.build_number }}", gate)
+            self.assertIn("WORKFLOW_RUN_NUMBER: ${{ github.run_number }}", gate)
+            script = textwrap.dedent(gate.split("        run: |\n", 1)[1])
+            def run(mode, number, fallback="23"):
+                with tempfile.TemporaryDirectory() as folder:
+                    output = Path(folder) / "github-env"
+                    env = dict(os.environ, REQUESTED_BUILD_NUMBER=number, WORKFLOW_RUN_NUMBER=fallback,
+                               RELEASE_MODE=mode, GITHUB_ENV=str(output))
+                    result = subprocess.run(["/bin/bash", "-e", "-c", script], env=env, capture_output=True)
+                    return result.returncode, output.read_text() if output.exists() else ""
+            for mode in checked_modes:
+                for value in ("1", "123456789012345678"):
+                    with self.subTest(path=path.name, mode=mode, value=value):
+                        self.assertEqual(run(mode, value), (0, "BUILD_NUMBER=" + value + "\n"))
+                for value in invalid:
+                    if mode == "unsigned-device" and value == "": continue
+                    with self.subTest(path=path.name, mode=mode, value=value):
+                        result, written = run(mode, value)
+                        self.assertNotEqual(result, 0); self.assertEqual(written, "")
+            self.assertEqual(run("unsigned-device", ""), (0, "BUILD_NUMBER=23\n"))
+            self.assertNotEqual(run("unsigned-device", "", "0")[0], 0)
+            self.assertNotIn("BUILD_NUMBER: ${{ github.run_number }}", block)
+
+    def test_artifact_names_and_concurrency_include_variant(self):
+        for path in self.workflow_paths():
+            source = path.read_text(encoding="utf-8")
+            self.assertRegex(source, r"group: release-ios-\$\{\{ github.ref \}\}-\$\{\{ inputs.variant \}\}")
+            self.assertIn("name: encrypted-device-ipa-${{ inputs.variant }}-${{ github.run_id }}", source)
+            self.assertIn("name: release-check-${{ inputs.variant }}-${{ inputs.mode }}-${{ github.run_id }}", source)
+            ios17 = jobs(source)["ios17-validation"]
+            self.assertIn("if: inputs.variant != 'store'", ios17)
+            self.assertIn("name: ios17-store-${{ inputs.ios17_version }}-${{ github.run_id }}", ios17)
+
     def test_modes_and_branch_truth_table(self):
         for path in self.workflow_paths():
             source = path.read_text(encoding="utf-8")
@@ -100,10 +146,10 @@ class ReleaseWorkflowGuardTests(unittest.TestCase):
             secret_steps = []
             for name, block in blocks.items():
                 parsed = steps(block)
-                self.assertEqual(block.count("${{ secrets."),
-                                 sum(step.count("${{ secrets.") for step in parsed), path)
+                secret_refs = lambda text: len(re.findall(r"\$\{\{\s*secrets(?:\.|\[)", text))
+                self.assertEqual(secret_refs(block), sum(secret_refs(step) for step in parsed), path)
                 for step in parsed:
-                    if "${{ secrets." in step:
+                    if secret_refs(step):
                         self.assertEqual(name, "device-build")
                         self.assertIsNotNone(condition(step, 8))
                         secret_steps.append(step)

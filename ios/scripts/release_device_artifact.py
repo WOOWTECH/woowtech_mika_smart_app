@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-from release_ios import BUNDLE_ID, ReleaseError
+from release_ios import ReleaseError, VARIANTS, variant_details
 from release_testflight import verified_export
 
 
@@ -43,7 +43,8 @@ def _crypt(args, passphrase):
         raise ReleaseError("測試 IPA 加密或驗證失敗；未保留部分交付檔。") from None
 
 
-def package(release, output, env=None):
+def package(release, output, env=None, variant="store"):
+    bundle_id, extension_bundle_id, _ = variant_details(variant)
     env = os.environ if env is None else env
     passphrase = env.get(PASSPHRASE_NAME, "")
     if not re.fullmatch(r"[!-~]{32,256}", passphrase):
@@ -55,9 +56,9 @@ def package(release, output, env=None):
     if output == release or release in output.parents or output.exists():
         raise ReleaseError("測試包輸出目錄必須為新的獨立路徑。")
 
-    ipa, ipa_hash = verified_export(release, method="release-testing")
+    ipa, ipa_hash = verified_export(release, method="release-testing", variant=variant)
     report = json.loads((release / "report.json").read_text())
-    if (report.get("bundle_id") != BUNDLE_ID or report.get("minimum_os") != "17.0"
+    if (report.get("bundle_id") != bundle_id or report.get("minimum_os") != "17.0"
             or report.get("platform") != "iphoneos" or not re.fullmatch(
                 r"[1-9][0-9]{0,17}", str(report.get("build_number", "")))):
         raise ReleaseError("簽章報告缺少正確的裝置識別或建置編號。")
@@ -75,7 +76,9 @@ def package(release, output, env=None):
                 raise ReleaseError("加密測試包的解密驗證與簽章報告不符。")
         manifest = {
             "schema": "woow-encrypted-ad-hoc-ipa-v1",
-            "bundle_id": BUNDLE_ID,
+            "variant": variant,
+            "bundle_id": bundle_id,
+            "extension_bundle_id": extension_bundle_id,
             "build_number": report["build_number"],
             "minimum_os": "17.0",
             "cipher": "openssl-aes-256-cbc-pbkdf2-sha256",
@@ -98,9 +101,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--variant", choices=tuple(VARIANTS), default="store")
     args = parser.parse_args()
     try:
-        print(json.dumps(package(args.release, args.output), indent=2))
+        print(json.dumps(package(args.release, args.output, variant=args.variant), indent=2))
     except (ReleaseError, OSError, ValueError, KeyError, json.JSONDecodeError) as error:
         print(str(error) if isinstance(error, ReleaseError) else
               "加密測試包檢查失敗；未顯示私密資料。", file=sys.stderr)

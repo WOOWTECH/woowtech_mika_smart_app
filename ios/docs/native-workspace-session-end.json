@@ -1,0 +1,47 @@
+{
+  "revision": "20261201-ios-session-end-transport-1",
+  "state": "candidate-disabled",
+  "haSource": {
+    "commit": "9312c9536bb5045b059ac63d62246720dca5f820",
+    "revision": "20261201-session-end-1",
+    "gzipBytes": 21258,
+    "gzipSHA256": "a4485cc05a96a3f77ebb672d2a7ac81f7ceb5f166643b0030d0856308178eafd",
+    "fileIntegrity": "7 supplied files independently checked; no Node execution on this lane",
+    "reportedRuns": [
+      {"scope": "HA Node reference normal loopback TLS session termination", "passed": 10, "total": 10},
+      {"scope": "HA separate binary TLS regression", "passed": 33, "total": 33}
+    ],
+    "sumAsProductScenarios": false
+  },
+  "swiftChanges": [
+    "REST classifies a matching task/URL's 401 and claims terminal state under the same lock, reporting sessionEnded(httpStatus: 401) before MIME, header budget and body validation. Earlier terminal cancellation stays terminal.",
+    "SSE reports observed 401 separately from generic rejection before MIME and header validation; existing terminal cleanup cancels its connection.",
+    "Download keeps an observed 401 when task cancellation occurs during awaited cleanup of its staging handle.",
+    "No global conversion of NativeWorkspaceError.sessionEnded into HTTP 401: local navigation, selection and logout errors have no observed HTTP status."
+  ],
+  "preparedRegressionCoverage": [
+    "REST 401 with missing/HTML/SSE MIME, invalid body and oversized headers; JSON 403 followed by 200 on the same transport.",
+    "SSE 401 precedence, wrong-URL rejection, 403 without sessionEnded, own connection stop/error-body discard; a separately closed sibling has closed, not HTTP 401.",
+    "Download real URLSession/URLProtocol 401 followed by deterministic cancellation in the store clock during cancel(handle); staged file removed and both shared slots reusable."
+  ],
+  "validation": {
+    "kind": "source-only; Swift compilation and test execution pending",
+    "reason": "Shared Mac free space below existing 2 GiB Swift runner reserve; no new compiler, test or simulator started.",
+    "nextFilter": "NativeWorkspaceRequestTransportTests|NativeWorkspaceEventsTests|NativeWorkspaceDownloadTransportTests",
+    "previousSwiftAndWKResultsReused": false,
+    "tlsTest": false,
+    "webKitTest": false,
+    "deviceTest": false
+  },
+  "sessionOwnerWorkStillRequired": [
+    "Bind each operation to native connection/session/context/generation and accept a 401 only for that binding; stale responses must not retire a replacement session.",
+    "Record the originating observed 401 before invalidating admission and cancelling tasks. The originating wire error carries SESSION_ENDED/httpStatus:401; sibling invalidations carry STALE_CONTEXT without an invented status.",
+    "Retire the matching owner's in-memory and durable credential, close all matching streams and transfer contexts, and complete pending replies once. Credential persistence and cross-context cleanup are not implemented by these transports.",
+    "Serialize a bounded fixed error without response body, credential, reference or server identifiers. The current generic WK callback error path is not a status-preserving product dispatcher.",
+    "Wire hello/session revalidation, upload.finish and active SSE revalidation through the same session owner. These paths are not established by the REST/SSE/download transport fixes.",
+    "Verify 403 leaves the owning session usable. Server revocation, already-started mutation rollback and full application logout remain separate behaviors."
+  ],
+  "productHandlerEnabled": false,
+  "formalProfileEndpointOrReleaseKeyAdded": false,
+  "nativeQRManualPairingChanged": false
+}

@@ -1,0 +1,102 @@
+{
+  "revision": "20261201-signed-profile-prototype-3",
+  "status": "prototype only; no endpoint or release key installed",
+  "candidateNativeOnlyEndpoint": "GET /api/native-workspace/profile after successful native GET /api/auth/session; endpoint NOT present in tested current HA image",
+  "httpAuthentication": "normal trusted HTTPS to exact selected connection origin + native Bearer, no cookies, no redirects; recheck active selected connection/generation before and after reply; endpoint not renderer route allowlist",
+  "protocol": {
+    "document": {
+      "environmentId": "must equal native verified bearer session environmentId",
+      "signed": {
+        "v": 1,
+        "algorithm": "Ed25519",
+        "keyId": "native pinned release key ID",
+        "payloadBase64": "exact signed UTF-8 JSON bytes, <=32KiB",
+        "signatureBase64": "64 bytes Ed25519 signature"
+      }
+    },
+    "manifest": {
+      "manifestVersion": 1,
+      "releaseCounter": "monotonic integer, reject below app minimum and last successful per connection/environment counter",
+      "expiresAtMs": "signed expiry; fail closed if expired",
+      "routePolicy": "woow.native-workspace.core.v1.2",
+      "serverBundleSHA256": "signed release artifact claim, not runtime attestation",
+      "assets": {
+        "renderer-client.mjs": "sha256",
+        "bootstrap.mjs": "sha256",
+        "file-fetch.mjs": "sha256"
+      },
+      "fullWorkspace": false,
+      "operations": [],
+      "note": "Source-only manifestVersion1; never authorizes loading the derived IIFE. Version2 below is required by a native classic-iife caller."
+    },
+    "classicManifestVersion2": {
+      "manifestVersion": 2,
+      "otherFields": "same routePolicy/releaseCounter/expiry/serverBundleSHA256/source assets/fullWorkspace=false/operations=[] as v1",
+      "bootstrap": {
+        "format": "classic-iife",
+        "name": "bootstrap-iife.js",
+        "bytes": "integer1..65536, equal supplied actual bytes",
+        "sha256": "SHA-256 of actual execution bytes signed inside payload",
+        "globalName": "WorkspaceBootstrapCandidate",
+        "sourceAssets": [
+          "bootstrap.mjs",
+          "file-fetch.mjs",
+          "renderer-client.mjs"
+        ]
+      },
+      "nativeSelection": "requiredBootstrapMode=classic-iife is chosen by native, not renderer; rejects signed v1 and all other manifest versions",
+      "load": "Return immutable UTF-8 verified source snapshot; native loads this exact snapshot after native binding/commit checks, without re-fetching by name",
+      "scope": "Binds transport IIFE only; not the full application asset graph, runtime attestation, product capability or source reproducibility proof"
+    }
+  },
+  "keyManagement": "Candidate contract: App binary ships an approved immutable keyId->Ed25519 public-key map and minimum release counter. Test SPKI DER public keys in vectors are NOT release keys. Release private key stays in approved offline/CI signer; never HA image/runtime/page. Unknown IDs reject. Key IDs cannot be reassigned. Rotation requires a signed App update including approved current/next public key and floor; only then may a candidate manifest use the new ID. Remove compromised/retired key through another trusted App update. Remote rotation metadata is not supported in this revision. No approved release public key, signing service, pin installation or rotation rollout currently exists.",
+  "assetVerification": "Native bounded fetch over exact-origin normal TLS; verify signed source digests and, in classic mode, the actual execution IIFE descriptor/bytes. The unsigned build manifest alone is not trust. Complete release entry/UI dependency graph binding still required; page hello never authorizes.",
+  "capability": "Prototype intentionally only validates transport artifact identity and returns operations=[]/fullWorkspace=false. Do not expose handler/request operations based only on verifier success.",
+  "runtimeLimit": "Signed bundle digest asserts publisher artifact identity. It cannot remotely prove running container image or absence of server compromise. TLS/session binding and native release trust remain explicit assumptions.",
+  "variants": "HA/Podman/PaaS require each candidate build to carry a matching signed manifest and serve authenticated endpoint; none currently enabled/verified by this prototype. Unknown/old manifest -> unsupported/upgrade required, no cookie fallback.",
+  "rollout": "Build candidate endpoint+signed assets, test native verifier and document-start/commit lifecycle, then actual REST/SSE/file and full workspace UI. Candidate signing test keys only until release trust configured. No formal deploy in this task.",
+  "evidence": {
+    "tests": "profile-tests.json",
+    "passed": 17,
+    "total": 17,
+    "scope": "Node native-side prototype with ephemeral in-memory test signing key. No live HTTPS profile endpoint, iOS/Android verifier or App registration.",
+    "legacyV1": {
+      "tests": "profile-tests.json",
+      "passed": 17,
+      "total": 17,
+      "scope": "Node native-side prototype with ephemeral in-memory test signing key. No live HTTPS profile endpoint, iOS/Android verifier or App registration."
+    },
+    "classicV2": {
+      "focusedChecks": 41,
+      "portableVectors": 36,
+      "scope": "Node native reference with in-memory ephemeral test signer; portable vectors independently serialized/replayed with public fixture key, not a second implementation. No endpoint/TLS/mobile/product capability."
+    },
+    "rawWireV3": {
+      "checks": 76,
+      "portableVectors": 76,
+      "scope": "Node raw-byte parser/verifier + serialized same-implementation replay; no native mobile verifier, live endpoint, TLS or release trust."
+    }
+  },
+  "rawDocument": {
+    "entry": "verifyProfileBytes(documentBytes, nativeInputs); do not preparse into a dictionary",
+    "maximumBytes": 49152,
+    "encoding": "strict UTF-8, no leading BOM; JSON whitespace allowed; one complete object only",
+    "duplicates": "Reject at every object level by decoded key string, including equivalent JSON escapes, even equal values. No Unicode normalization.",
+    "strings": "Reject escaped unpaired UTF-16 surrogates; no replacement decoding.",
+    "depth": "Root depth0, each member/array element depth+1, reject >16.",
+    "unknownKeys": "Reject unknown/missing keys in document, signed envelope, manifest, assets and bootstrap. This strict rule applies to both manifestVersion1 and2.",
+    "numbers": "All numeric tokens must be decimal nonnegative integer lexemes (0 or [1-9][0-9]*), value <=9007199254740991; reject signs, decimal points and exponents even if integer-valued, before rounding. Individual fields also enforce minima/version constants.",
+    "base64": "RFC4648 standard alphabet with canonical padding, no whitespace or URL alphabet; decode then exact encode equality; payload <=32768 bytes, signature exactly64 bytes.",
+    "signature": "Ed25519 over decoded payload bytes exactly, no prehash, canonicalization, reserialization or concatenated context. Verify with native pinned public key; then strictly parse signed payload.",
+    "keyId": "ASCII ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$; exact case-sensitive lookup, no remote key acceptance."
+  },
+  "nativeInputs": {
+    "origin": "canonical HTTPS origin string with no credentials/path/query/fragment, equals independently validated native session.origin; URL origin serialization exact (no trailing /, explicit default port or uppercase host)",
+    "session": "native validated session kind=session, via=bearer, scopes array includes client; nonempty well-formed environmentId <=256 UTF8 bytes matches unsigned document.environmentId; session ID/client/binding/generation validated by native caller, never page values",
+    "minimumReleaseCounter": "max(App bundled minimum >=1, last committed counter for this native connection+environment); verifier pure function does NOT persist. Caller stores atomically only after every signature/asset check and final binding/generation recheck; concurrent jobs must compare against latest persisted floor. Logout/restart does not reset floor.",
+    "now": "native UTC milliseconds safe integer >=0, never page supplied; expiresAtMs strictly >now; no grace or maximum-future policy in this prototype. If trustworthy time unavailable fail closed; clock rollback and persisted time high-water are caller responsibilities, not implemented here.",
+    "requiredBootstrapMode": "native constant source-modules -> manifest1 only; classic-iife -> manifest2 only; not page negotiated",
+    "assetBytes": "all three actual signed source Buffer equivalents <=2MiB each; classic actual execution bytes1..65536, validated before decoding. Use immutable returned source snapshot; no refetch/path mutation."
+  },
+  "environmentSignatureBoundary": "environmentId and envelope keyId are outside signed payload. Environment is authenticated by normal selected-origin TLS and validated Bearer session equality, NOT release signature. Altering both matching native session environment and outer environment preserves release signature (covered positive vector). No session ID/token in payload. Future signed-environment semantics require a separate version."
+}

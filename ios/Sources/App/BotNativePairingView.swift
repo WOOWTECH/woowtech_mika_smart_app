@@ -267,7 +267,19 @@ struct BotNativePairingView: View {
         }
         requesting = true; error = nil
         Task { @MainActor in
-            let http = BotNativeHTTP()
+            let http: BotNativeHTTP
+            #if DEBUG && targetEnvironment(simulator)
+            do {
+                http = try BotNativePairingUITestFixture.http(arguments: ProcessInfo.processInfo.arguments, origin: invitation.origin) ?? BotNativeHTTP()
+            } catch {
+                requesting = false
+                self.error = t("連線未完成。請檢查網路後重試。", "Connection failed. Check the network and retry.")
+                return
+            }
+            #else
+            http = BotNativeHTTP()
+            #endif
+            var didRedeem = false
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-UITestNativePairDiagnostics") {
                 http.exchangeAttemptObserver = { attempt in
@@ -277,17 +289,26 @@ struct BotNativePairingView: View {
             #endif
             do {
                 let credential = try await BotNativePairing.redeem(invitation, label: UIDevice.current.model + " · 渥屋助理", http: http)
+                didRedeem = true
                 do {
-                    let id = try workspace.installNative(record, credential: credential)
+                    let verified = try await BotNativeVerification.connection(origin: invitation.origin, credential: credential, http: http)
+                    guard visible else { throw CancellationError() }
+                    let id: UUID
+                    do { id = try workspace.installNative(record, verified: verified) }
+                    catch { throw BotNativeError.storage }
                     clear(); scanning = false; requesting = false; pairedID = id
                 } catch {
                     _ = try? await http.request(origin: invitation.origin, path: "/api/auth/logout", method: "POST",
                                                 body: Data("{}".utf8), token: credential.token)
-                    throw BotNativeError.storage
+                    throw error
                 }
             } catch {
                 requesting = false
                 switch error {
+                case BotNativeError.rejected where didRedeem,
+                     BotNativeError.invalidResponse where didRedeem:
+                    self.error = t("配對碼已兌換，但伺服器連線驗證未完成，尚未加入服務。請產生新碼後重試。",
+                                   "The code was redeemed, but the server connection could not be verified. No service was added. Generate a new code to retry.")
                 case BotNativeError.rejected: self.error = t("配對碼無效、已使用或已過期，請產生新碼後重試。", "The code is invalid, used or expired. Generate a new code.")
                 case BotNativeError.rateLimited: self.error = t("嘗試次數過多，請稍後再試。", "Too many attempts. Try again later.")
                 case BotNativeError.tls: self.error = t("無法驗證伺服器的安全連線，請檢查憑證與網址。", "The secure connection could not be verified. Check the certificate and address.")

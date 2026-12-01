@@ -1,5 +1,7 @@
 # Native Bot attachment metadata cards — 2026-11-30
 
+Historical record: the later [attachment sharing implementation](native-bot-attachment-sharing-20261130.md) retains the server reference in memory for a user-initiated message-scoped request. The no-request and no-reference statements below describe this earlier card-only change.
+
 Baseline: iOS commit `955cb5915697999d7202d506e7f82d06c335b723`. The existing native pairing audit records HA rc.28 pinned to OpenMausBot `b832de78c43c8d76e92d6f50fb1a8d33be364480`; this work inspected that pinned upstream source, not a running HA instance.
 
 The pinned [WireMessage](https://github.com/milind-soni/OpenMausBot/blob/b832de78c43c8d76e92d6f50fb1a8d33be364480/packages/phone-protocol/src/wire.ts) defines `attachments` as image, file or audio records. File records have `path`, `mime` and `name`; audio records have `path`, `mime`, and optional `durationMs` and `text`. The source says audio text belongs behind a collapsed transcript. The [message page](https://github.com/milind-soni/OpenMausBot/blob/b832de78c43c8d76e92d6f50fb1a8d33be364480/server/host/message-pages.ts) passes these message fields through; the iOS native client requests that page with its existing Bearer transport.

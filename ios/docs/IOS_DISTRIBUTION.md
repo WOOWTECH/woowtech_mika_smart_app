@@ -47,7 +47,7 @@ Apple 提供 `xcodebuild -downloadPlatform iOS -buildVersion <版本>` 安裝指
 
 ## 已實作的流程
 
-`.github/workflows/release-ios.yml` 只有手動 `workflow_dispatch`，`contents: read`，checkout 不保存認證。使用者已授權 push 與 CI；已提交整合版的 `unsigned-device` 與兩個精確版本的 `ios17-hosted`。沒有另設 environment 核准閘門。
+根目錄 `.github/workflows/ios-release.yml`（由 `ios/.github/workflows/release-ios.yml` 產生）只有手動 `workflow_dispatch`，`contents: read`，checkout 不保存認證。既有紀錄包含整合版的 `unsigned-device` 與兩個精確版本的 `ios17-hosted`；不能代替本次版本驗收。沒有另設 environment 核准閘門。
 
 | mode | 工具鏈 | 執行內容／產物 |
 | --- | --- | --- |
@@ -59,11 +59,15 @@ Apple 提供 `xcodebuild -downloadPlatform iOS -buildVersion <版本>` 安裝指
 | `ios17-hosted` | `macos-15-intel`、Xcode 16.4 | 指定 runtime 若缺少便下載；建立專用 iPhone 15 simulator，執行現有 `WoowAssistant` 完整 XCTest scheme，保存 `.xcresult`／測試 log |
 | `ios17-self-hosted` | `[self-hosted, macOS, woow-ios17]`，使用 runner 已選定的 Xcode | 僅用已預裝的指定 runtime；缺少即失敗，不自動改用其他 OS |
 
-建置與測試在獨立產生的 `.xcodeproj` 進行，不修改 `project.yml`；Debug／Release plist 均複製到該專案的 Configuration 路徑。簽章 profile 只指定給 App，framework 不套用 App profile。未知的 App extension／額外 App 明確拒絕，需要未來增加各自的 profile mapping。
+建置與測試在獨立產生的 `.xcodeproj` 進行，不修改 `project.yml`；Debug／Release plist 均複製到該專案的 Configuration 路徑。App 與通知擴充功能使用各自 profile，framework 不套用 App profile。未知的 App extension／額外 App 明確拒絕，需要未來增加各自的 profile mapping。
+
+請明確選 `--variant store` 或 `--variant bot`（省略時預設 Store）；Bot 的 CI 主 App 與擴充 profile 分別使用 `IOS_BOT_PROVISION_PROFILE_BASE64`、`IOS_BOT_EXTENSION_PROVISION_PROFILE_BASE64`。不可用一版的 profile、產物報告或 IPA 代替另一版。現有 iOS 17 runtime 流程只支援 Store。
+
+目前新配對服務仍開啟原生聊天；Web workspace adapter 與傳輸元件是未接入產品流程的候選，不代表完整 Web workspace 已啟用或通過真機驗收。發布文案、截圖與審查說明須以實際啟用版本及驗收證據更新。
 
 App 的最低版本必須恰為 17.0；內嵌二進位檔不得要求高於 17.0。這是靜態檢查，仍需 runtime 測試。無簽章 `.app` 不是可安裝的 release；腳本不會把它包成假 IPA。簽章檢查也不把 ad-hoc code signature 當作 distribution 憑證。
 
-unsigned build、signed archive 與匯出 IPA 的實際 App `Info.plist` 的 `NSAppTransportSecurity` 只能是 `NSAllowsLocalNetworking: true`（0.3.0 起連到區網的 woowtechbot、模型與 MCP 服務需要）；空字典、其他鍵與 Debug 的 `127.0.0.1` 例外都拒絕，通過後報告記錄 `ats_local_networking_only: true`。PlugIns 必須恰有一個 `io.woowtech.assistant.NotificationService`，版本與建置編號和 App 相同（`notification_extension_verified: true`）。文件共享的兩個實際 plist 布林值也必須為 true，報告記錄 `native_documents_enabled: true`。這些是產物檢查，不取代原生 Files 操作驗收。
+unsigned build、signed archive 與匯出 IPA 的實際 App `Info.plist` 的 `NSAppTransportSecurity` 只能是 `NSAllowsLocalNetworking: true`（0.3.0 起連到區網的 woowtechbot、模型與 MCP 服務需要）；空字典、其他鍵與 Debug 的 `127.0.0.1` 例外都拒絕，通過後報告記錄 `ats_local_networking_only: true`。PlugIns 必須恰有一個對應 variant 的通知擴充功能（Store 為 `io.woowtech.assistant.NotificationService`、Bot 為 `io.woowtech.assistant.bot.NotificationService`），版本與建置編號和 App 相同（`notification_extension_verified: true`）。文件共享的兩個實際 plist 布林值也必須為 true，報告記錄 `native_documents_enabled: true`。這些是產物檢查，不取代原生 Files 操作驗收。
 
 `PrivacyInfo.xcprivacy` 宣告 App 自有設定的 UserDefaults（`CA92.1`）及計時用途的 SystemBootTime（`35F9.1`）。後者對應語音輸入與瀏覽器計時用的 `systemUptime`；不收集裝置開機時間。發行檢查會讀取實際 App bundle 內的 manifest，驗證這兩個條目，報告記錄 `required_reason_entries_verified: true`。這是打包與已知 API 用途的檢查，不代表 App Store 審核或資料收集標籤已獲確認。[Apple 用途代碼](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)
 
@@ -78,9 +82,9 @@ unsigned build、signed archive 與匯出 IPA 的實際 App `Info.plist` 的 `NS
 | `IOS_TEAM_ID` | 與 profile 相符的 10 位 Team ID |
 | `IOS_KEYCHAIN_PASSWORD` | 暫存鑰匙圈的非空密碼 |
 
-`signed-device-artifact` 另需 `IOS_DEVICE_ARTIFACT_PASSPHRASE`：請自行產生並妥善保存 **32 至 256 字元的隨機 ASCII 密碼**，只設在 repository Actions secret，不貼到公開 repo 或對話。這個模式只接受 `release-testing` Ad Hoc profile，該 profile 必須包含預定實測 iPhone 的 UDID。`signing-preflight` 可先選 `export_method=release-testing` 快速核對五項 Apple 簽章資料；它不需要測試包密碼。
+`signed-device-artifact` 另需 `IOS_DEVICE_ARTIFACT_PASSPHRASE`：請自行產生並妥善保存 **32 至 256 字元的隨機 ASCII 密碼**，只設在 repository Actions secret，不貼到公開 repo 或對話。這個模式只接受 `release-testing` Ad Hoc profile，該 profile 必須包含預定實測 iPhone 的 UDID。`signing-preflight` 可先選 `export_method=release-testing` 快速核對所需 Apple 簽章資料；它不需要測試包密碼。
 
-此 repo 公開，GitHub Actions artifact 對有讀取權限的登入者可下載。因此工作流程**只上傳加密後的** `WoowAssistant.ipa.enc` 與 `manifest.json`，不保存未加密 IPA、憑證、profile 或私鑰。密碼以環境變數傳給 OpenSSL，沒有放在命令列參數或日誌；使用 AES-256-CBC、PBKDF2-SHA256、200,000 次迭代。CI 先解密一次，與簽章建置報告的 IPA SHA-256 比對。下載者也必須解密並核對 manifest 中的 `ipa_sha256`，再安裝至 profile 已登記且開啟 Developer Mode 的 iPhone。這個流程是可用路徑的實作，**尚未有真實簽章資料，因此未實測簽章匯出、上傳或安裝**。[GitHub artifact 存取說明](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)；[Apple Ad Hoc 設定](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/)。
+此 repo 公開，GitHub Actions artifact 對有讀取權限的登入者可下載。因此工作流程**只上傳加密後的** `WoowAssistant.ipa.enc` 與 `manifest.json`，不保存未加密 IPA、憑證、profile 或私鑰。密碼以環境變數傳給 OpenSSL，沒有放在命令列參數或日誌；使用 AES-256-CBC、PBKDF2-SHA256、200,000 次迭代。CI 先解密一次，與簽章建置報告的 IPA SHA-256 比對。下載者也必須解密並核對 manifest 中的 `ipa_sha256`，再安裝至 profile 已登記且開啟 Developer Mode 的 iPhone。這是交付路徑的實作；文件所列歷史證據不代表本版本已通過真實 distribution 簽章匯出、上傳或安裝。[GitHub artifact 存取說明](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)；[Apple Ad Hoc 設定](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/)。
 
 下載加密 artifact 後，可在已登入 GitHub 的 Mac 用 `gh run download <run-id> --repo WOOWTECH/woow-assistant-ios -n encrypted-device-ipa-<run-id> --dir <資料夾>` 取得檔案。以私下保存的相同密碼設定環境變數，然後執行以下命令；不要把密碼直接寫入命令或 shell 歷史：
 
@@ -96,6 +100,8 @@ unset IOS_DEVICE_ARTIFACT_PASSPHRASE
 
 `export_method=app-store-connect` 要求 App Store distribution profile；`release-testing` 要求含已登記裝置的 Ad Hoc profile。不接受 development、enterprise 或 wildcard profile。檢查 App ID 時支援舊帳號的 App ID prefix 與 Team ID 不同。
 
+本版簽章驗證程式設計為在 archive 和匯出 IPA 分別讀取 App 及通知擴充的 codesign entitlements，與各自內嵌的已選 profile（含原始檔 SHA-256）比對 App ID、Team、證書及 Keychain 群組；主 App 必須是 production APNs，簽章不得啟用 get-task-allow，擴充不要求 APNs。支援 profile 的 legacy App ID prefix，兩者預覽群組仍須相同。簽章檢查通過的報告會記錄 `signed_entitlements_verified`、`production_apns_verified` 兩個布林值，未簽章則均為 false；不輸出 entitlement 或 profile 內容。本輪為候選程式與合成測試案例，尚無此版本真實 archive／IPA 實測，亦不代表推播後端或實機送達已完成。
+
 匯入的有效 distribution 身分必須與 profile 的 certificate SHA-1 相符且唯一。暫存 keychain 的搜尋清單會在 `finally` 還原，僅刪除本次安裝的 profile；同 UUID 檔案已存在時拒絕覆寫。簽章 secrets 不傳給 XcodeGen／xcodebuild 子程序環境；`security` 需要的密碼僅作參數傳入，命令、輸出及密碼不回顯。
 
 簽章作業限 hosted ephemeral runner。一般錯誤會清理 keychain／profile；強制終止仍依賴 GitHub 銷毀 VM。工作流程最後移除本次 archive／未加密 IPA；一般 `signed-export` 只上傳不含憑證資料的 `report.json`，`signed-device-artifact` 額外保留一天的加密包。只有另外選擇 `signed-testflight` 才會呼叫 Apple 上傳工具；其他模式不連線 Apple 上傳。GitHub Release 尚未實作，不能把本地 export 稱為已發布。未使用 `-allowProvisioningUpdates`，不會自動註冊裝置或建立憑證。
@@ -104,13 +110,12 @@ Apple 自 2026-04-28 起要求 App Store Connect 上傳使用 Xcode 26 以上與
 
 ## 可選的 TestFlight 上傳路徑（尚未實際發行）
 
-`mode=signed-testflight` 使用既有五項簽章 secrets，另需 repository secrets
+`mode=signed-testflight` 使用既有簽章 secrets（App 和通知擴充各有獨立 profile），另需 repository secrets
 `ASC_KEY_ID`、`ASC_ISSUER_ID`、`ASC_PRIVATE_KEY_BASE64`（既有 App Store Connect
 團隊 API `.p8` 的 Base64）。工作流程先離線檢查其格式；不建立新金鑰、App
 記錄、憑證或描述檔。簽章步驟強制 `app-store-connect`，不使用 Ad Hoc profile。
 
-每次 workflow 的 `github.run_number` 作為建置編號，並檢查 archive／匯出 IPA
-實際 `CFBundleVersion`；上傳模式禁止重新執行同一次 run，因為它不會產生新的編號。需先查核 Apple 的接收狀態，再明確啟動新 run。`release_testflight.py` 只接受同次建置的簽章成功報告、正確
+簽章模式必須明確指定 1–18 位正整數 `build_number`，先核對對應 App 在 App Store Connect 的可用性，並檢查 archive／匯出 IPA 實際 `CFBundleVersion`；僅未簽章裝置建置可預設使用 `github.run_number`。上傳模式禁止重新執行同一次 run。需先查核 Apple 的接收狀態，再明確啟動新 run。`release_testflight.py` 只接受同次建置的簽章成功報告、正確
 Bundle ID、App Store 匯出方法及完全相同的 IPA SHA-256；不接受 unsigned
 產物或匯出後被修改的檔案。
 
@@ -133,10 +138,11 @@ Store 審核或設定公開 TestFlight 連結。[Apple 上傳說明](https://dev
 
 ```sh
 python3 -B -m unittest discover -s scripts -p 'test_release_*.py' -v
-python3 scripts/release_ios.py preflight
-python3 scripts/release_ios.py preflight --signed
-python3 scripts/release_ios.py build --output build/release
-python3 scripts/release_ios.py build --signed --export-method app-store-connect --output build/release
+python3 scripts/release_ios.py preflight --variant store
+python3 scripts/release_ios.py preflight --signed --variant store
+python3 scripts/release_ios.py build --variant store --output build/release-unsigned-store
+# BUILD_NUMBER 應是已針對目標 App 核對可用的正整數；以下只封存匯出，不上傳。
+python3 scripts/release_ios.py build --signed --variant store --build-number "$BUILD_NUMBER" --export-method app-store-connect --output build/release-signed-store
 python3 scripts/release_ios17.py --os 17.0.1 --download --output build/ios17
 ```
 
@@ -184,7 +190,7 @@ minimum-ios17:
 
 尚需 owner 提供／完成的具體項目：
 
-1. signed 模式缺少上述五個 repository secrets；需提供既有 distribution `.p12`、相符 profile／Team ID 與密碼，不建立或撤銷憑證，不將 secret 值傳入對話。現有兩個 repository secrets 與 Apple 簽章無關。
+1. 簽章所需 secrets 與 Apple App／extension profile 是否可用須重新核對；需使用既有 distribution `.p12`、相符 profile／Team ID 與密碼，不建立或撤銷憑證，不將 secret 值傳入對話。
 2. `d160a24` 的 unsigned 與 simulator 流程均已提交；這些工作不需 Apple secrets，也沒有 environment 核准閘門。
 3. 17.0.1 與 17.5 分開執行，保存 run URL、runtime inventory、boot log 與 `.xcresult`；若 installer 失敗，保存 download log 與 status。17.5 成功不替代 17.0.1。
 4. 如果 hosted 安裝／啟動失敗而需備援，須配置有 `woow-ios17` label 的 runner 與前述工具鏈；repository runners API 目前為空。USB 查核未見 iOS 裝置，Wi-Fi 配對狀態未確認，也沒有已確認的實體 iOS 17 測試裝置；本流程不連接實體裝置執行測試。
