@@ -1,5 +1,8 @@
 package com.wangzan101.mika.woowbot
 
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
+
 /**
  * Unwired dispatcher boundary. Construction must be side-effect-free: no I/O, resource
  * acquisition, scheduling or completion. Both methods must return promptly and not wait
@@ -14,6 +17,11 @@ internal interface BotNativeWorkspacePreparedOperation {
     /** Release any completion held during start; call outside the gate even if start throws. */
     fun afterStart() {}
     fun cancel()
+    /** Completes only after cancellation cleanup. Blocking implementations must override this. */
+    fun cancelAsync(): CompletionStage<Void> {
+        cancel()
+        return CompletableFuture.completedFuture(null)
+    }
 }
 
 /** A validation result to deliver after the gate start boundary, never as a start callback. */

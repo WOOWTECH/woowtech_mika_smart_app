@@ -29,7 +29,7 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
     init { require(token.isNotBlank() && token.none { it.isISOControl() }) }
 
     /** Only fixed error codes leave the broker; neither payloads nor credentials belong in errors. */
-    class Failure(val code: String) : IOException(code)
+    class Failure(val code: String, val httpStatus: Int? = null) : IOException(code)
     /** Distinct from other SESSION_ENDED causes: constructed only on an upstream HTTP 401. */
     class UpstreamUnauthorized : IOException()
     class Response(val status: Int, val headers: Map<String, String>, val body: ByteArray)
@@ -63,8 +63,16 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
     class Pending internal constructor(private val call: Call) {
         fun cancel() = call.cancel()
         fun execute(): Response = try {
-            call.execute().use(::readResponse)
-        } catch (error: Failure) { throw error }
+            call.execute().use { response ->
+                if (response.code == 401) throw UpstreamUnauthorized()
+                try { readResponse(response) } catch (e: Failure) {
+                    // A non-JSON upload refusal cannot be returned as a JSON response body.
+                    // Preserve its actual status without exposing the unvalidated body.
+                    if (response.code == 403) throw Failure(e.code, 403) else throw e
+                }
+            }
+        } catch (error: UpstreamUnauthorized) { throw error }
+          catch (error: Failure) { throw error }
           catch (_: SSLException) { throw Failure("TLS_FAILURE") }
           catch (_: IOException) { throw Failure(if (call.isCanceled()) "CANCELLED" else "NETWORK_FAILURE") }
 

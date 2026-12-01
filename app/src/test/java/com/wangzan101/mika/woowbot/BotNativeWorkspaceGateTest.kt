@@ -84,6 +84,20 @@ class BotNativeWorkspaceGateTest {
         assertFalse(gate.retireOnSessionEnded(view, binding.origin, true, binding, ctx, ticket) { fail("old mark") })
     }
 
+    @Test fun deferredClaimRejectsRetiredAndReplacedTickets() {
+        val gate = BotNativeWorkspaceGate(); val view = Any(); val context = gate.open(view, binding)
+        val ticket = gate.register(view, binding.origin, true, binding, context, "id", cancellable = true) {}!!
+        assertTrue(gate.startIfActive(view, binding.origin, true, binding, context, ticket) {})
+        var claims = 0
+        assertTrue(gate.claimStartedIfActive(view, binding.origin, true, binding, context, ticket) { claims++ })
+        assertFalse(gate.claimStartedIfActive(view, binding.origin, true, binding, context, ticket) { claims++ })
+        gate.invalidate().toCompletableFuture().get()
+        val replacement = gate.open(view, binding)
+        assertFalse(gate.claimStartedIfActive(view, binding.origin, true, binding, context, ticket) { claims++ })
+        assertTrue(gate.isTrusted(view, binding.origin, true, binding, replacement))
+        assertEquals(1, claims)
+    }
+
     @Test fun failedNativeRetirementClosesContextWithoutClaimingSessionEnded() {
         val gate = BotNativeWorkspaceGate(); val view = Any(); val ctx = gate.open(view, binding)
         val ticket = gate.register(view, binding.origin, true, binding, ctx, "id", cancellable = true) {}!!

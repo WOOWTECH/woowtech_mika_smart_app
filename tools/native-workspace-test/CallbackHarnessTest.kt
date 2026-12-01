@@ -361,10 +361,12 @@ class CallbackHarnessTest {
         val worker = Thread { queue.runNext() }; worker.start(); assertTrue(entered.await(5, TimeUnit.SECONDS))
         try {
             cancel(cb, "cancel", "target"); Handler.drain()
-            assertEquals("CANCELLED", response("target")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+            assertTrue(replies.isEmpty())
             send(cb, "target", "request")
         } finally { release.countDown(); worker.join(5000) }
         assertFalse(worker.isAlive); assertEquals(1, stopped.get()); assertEquals(0, started.get())
+        Handler.drain(); assertEquals("CANCELLED", response("target")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        send(cb, "target", "request")
         queue.runNext(); assertEquals(1, started.get()); assertEquals(1, stopped.get())
         gate.invalidate(); Handler.drain(); assertEquals(2, stopped.get())
     }
@@ -392,6 +394,8 @@ class CallbackHarnessTest {
             send(cb, "target", "request")
         } finally { release.countDown(); worker.join(5000) }
         assertFalse(worker.isAlive); assertEquals(0, started.get()); assertEquals(1, stopped.get())
+        Handler.drain(); assertEquals("CANCELLED", response("target")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        send(cb, "target", "request")
         queue.runNext(); assertEquals(1, started.get())
         gate.invalidate(); Handler.drain(); assertEquals(2, stopped.get())
     }
