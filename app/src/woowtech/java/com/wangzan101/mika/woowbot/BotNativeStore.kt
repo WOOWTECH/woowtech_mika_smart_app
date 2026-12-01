@@ -76,11 +76,13 @@ internal data class BotNativeDuplicateStage(
 }
 
 /** No credentials or service metadata are backed up; a keystore key protects the complete file. */
+// The optional alias allows isolated synthetic instrumentation; normal callers use KEY_ALIAS.
 internal class BotNativeStore(context: Context, private val io: BotNativeStoreFileIo = BotNativeStoreSystemFileIo,
-                              private val nowMillis: () -> Long = SystemClock::elapsedRealtime) {
+                              private val nowMillis: () -> Long = SystemClock::elapsedRealtime,
+                              private val keyAlias: String = KEY_ALIAS) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "woowbot-native-connections.enc"))
     private val lockFile = File(context.noBackupFilesDir, "woowbot-native-connections.lock")
-    private val cipher = existingKeystoreKeyCipher(KEY_ALIAS)
+    private val cipher = existingKeystoreKeyCipher(keyAlias)
     private val json = Json { ignoreUnknownKeys = true }
 
     // Never remove or replace the lock file: cooperating processes must lock the same inode.
@@ -124,7 +126,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
             it.name == file.baseFile.name || it.name.startsWith(file.baseFile.name + ".") ||
                 it.name.startsWith(ARCHIVE_PREFIX) || it.name.startsWith(RESERVATION_PREFIX)
         }
-        ensureKeystoreKey(KEY_ALIAS, createIfMissing = !evidence)
+        ensureKeystoreKey(keyAlias, createIfMissing = !evidence)
         // A one-shot exchange must not start if either operation is unavailable.
         check(cipher.decrypt(cipher.encrypt(ByteArray(0))).isEmpty())
     }
@@ -417,7 +419,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         write(entries.filterNot { it.id == id && it.retired })
     }
     private fun write(entries: List<BotNativeConnection>) {
-        ensureKeystoreKey(KEY_ALIAS, createIfMissing = false)
+        ensureKeystoreKey(keyAlias, createIfMissing = false)
         val bytes = cipher.encrypt(json.encodeToString(entries).toByteArray(Charsets.UTF_8))
         if (bytes.size > MAX_FILE_BYTES) throw BotNativeStoreCapacityExceeded()
         val staging = File(file.baseFile.parentFile, file.baseFile.name + ".staging")

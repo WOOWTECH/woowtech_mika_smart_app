@@ -92,6 +92,13 @@ API 35 Keystore and recovery UI tests; it does not upload emulator logs or scree
 the actual Play store and shared `KeyCipher.kt` together against an in-memory synthetic JCA
 provider and filesystem stubs; neither test substitutes for testing key deletion, alias
 states or concurrency in Android Keystore.
+The separate synthetic Keystore workflow runs API 35 and 36 on fresh disposable emulators.
+Each case creates a random test-only alias and isolated directory, encrypts a fixture in the
+old Play JSON/AES-GCM format, verifies it is readable, then deletes only that case's alias.
+Cases check missing-key behavior before and after the one-shot exchange and report each
+result without uploading raw emulator logs or screenshots. The fixture is not an APK upgrade
+from the old Play build; the tests do not cover actual servers, physical hardware, key loss
+caused by reboot or operating-system policy, cross-package ciphertext, or production data.
 An earlier integration run, https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/46684699563,
 failed `BotNativeRecoveryDeviceTest#screenLockCancellationRecreationAndAuthenticatedArchive`
 while both store device tests passed. Its sanitized log reports `java.lang.AssertionError`
