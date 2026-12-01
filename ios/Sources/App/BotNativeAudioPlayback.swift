@@ -19,6 +19,12 @@ struct NativeSharedData: Identifiable {
     let payload: NativeAttachmentPayload
 }
 
+struct NativeCSVPreviewData: Identifiable {
+    let id = UUID()
+    let payload: NativeAttachmentPayload
+    let table: NativeCSVPreviewTable
+}
+
 @MainActor protocol NativeAudioEngine: AnyObject {
     func play(_ payload: NativeAttachmentPayload, finished: @escaping @MainActor (Bool) -> Void) throws -> Bool
     func stop()
@@ -67,31 +73,37 @@ struct NativeSharedData: Identifiable {
 
 /// Owns only one request, player or share per screen. No action begins until the person taps a control.
 @MainActor final class NativeAttachmentCoordinator: ObservableObject {
-    enum Intent: Equatable { case play, share }
-    enum Failure: Equatable { case tooLarge, unsupported, download, playback }
+    enum Intent: Equatable { case play, share, preview }
+    enum Failure: Equatable { case tooLarge, unsupported, invalidCSV, download, playback }
     enum State: Equatable {
         case idle, loading(NativeAttachmentKey, Intent), playing(NativeAttachmentKey)
-        case sharing(NativeAttachmentKey), failed(NativeAttachmentKey, Failure)
+        case sharing(NativeAttachmentKey), previewing(NativeAttachmentKey), failed(NativeAttachmentKey, Failure)
     }
 
     @Published private(set) var state: State = .idle
     @Published var shared: NativeSharedData?
+    @Published var preview: NativeCSVPreviewData?
     private let makeEngine: @MainActor () -> any NativeAudioEngine
+    private let parseCSV: @Sendable (Data) -> NativeCSVPreviewTable?
     private var engine: (any NativeAudioEngine)?
     private var operation: Task<Void, Never>?
     private var playingPayload: NativeAttachmentPayload?
     private var generation = UUID()
     private var presentedShare: UUID?
     private var awaitingShareDismissal = false
+    private var presentedPreview: UUID?
+    private var awaitingPreviewDismissal = false
 
-    init(makeEngine: @escaping @MainActor () -> any NativeAudioEngine = { NativeAVAudioEngine() }) {
+    init(parseCSV: @escaping @Sendable (Data) -> NativeCSVPreviewTable? = { NativeCSVPreviewTable.parse($0) },
+         makeEngine: @escaping @MainActor () -> any NativeAudioEngine = { NativeAVAudioEngine() }) {
+        self.parseCSV = parseCSV
         self.makeEngine = makeEngine
     }
 
     func start(_ key: NativeAttachmentKey, intent: Intent,
                fetch: @escaping @MainActor () async throws -> NativeAttachmentPayload) {
         // The share controller owns its data until dismissed. Do not replace it under an active share.
-        guard shared == nil, !isSharing, !awaitingShareDismissal else { return }
+        guard shared == nil, preview == nil, !isSharing, !awaitingShareDismissal, !awaitingPreviewDismissal else { return }
         stopAndDismiss()
         let current = UUID(); generation = current
         state = .loading(key, intent)
@@ -105,6 +117,18 @@ struct NativeSharedData: Identifiable {
                 case .share:
                     state = .sharing(key)
                     shared = NativeSharedData(payload: payload)
+                case .preview:
+                    guard payload.typeIdentifier == "public.comma-separated-values-text", payload.file == nil
+                    else { throw BotNativeAttachmentError.unsupportedType }
+                    let bytes = payload.data
+                    let parseCSV = self.parseCSV
+                    let worker = Task.detached(priority: .userInitiated) { parseCSV(bytes) }
+                    let parsed = await withTaskCancellationHandler(operation: { await worker.value }, onCancel: { worker.cancel() })
+                    try Task.checkCancellation()
+                    guard generation == current else { return }
+                    guard let table = parsed else { throw CSVPreviewFailure() }
+                    state = .previewing(key)
+                    preview = NativeCSVPreviewData(payload: payload, table: table)
                 case .play:
                     guard ["public.mp3", "public.mpeg-4-audio", "com.microsoft.waveform-audio"].contains(payload.typeIdentifier)
                     else { throw BotNativeAttachmentError.unsupportedType }
@@ -131,7 +155,9 @@ struct NativeSharedData: Identifiable {
                 switch error as? BotNativeAttachmentError {
                 case .tooLarge?: failure = .tooLarge
                 case .unsupportedType?: failure = .unsupported
-                default: failure = intent == .play && error is PlaybackFailure ? .playback : .download
+                default:
+                    if error is CSVPreviewFailure { failure = .invalidCSV }
+                    else { failure = intent == .play && error is PlaybackFailure ? .playback : .download }
                 }
                 state = .failed(key, failure)
             }
@@ -140,6 +166,7 @@ struct NativeSharedData: Identifiable {
     }
 
     private struct PlaybackFailure: Error { }
+    private struct CSVPreviewFailure: Error { }
     private var isSharing: Bool { if case .sharing = state { return true }; return false }
 
     func stopAndDismiss() {
@@ -147,13 +174,15 @@ struct NativeSharedData: Identifiable {
         operation?.cancel(); operation = nil
         engine?.stop(); engine = nil; playingPayload = nil
         if let shared, presentedShare == shared.id { awaitingShareDismissal = true }
+        if let preview, presentedPreview == preview.id { awaitingPreviewDismissal = true }
         shared = nil
+        preview = nil
         state = .idle
     }
 
     /// Backgrounding must stop playback without invalidating data already handed to the share sheet.
     func enteredBackground() {
-        if !isSharing { stopAndDismiss() }
+        if !isSharing && !isPreviewing { stopAndDismiss() }
     }
 
     func sharePresented(_ id: UUID) {
@@ -164,5 +193,13 @@ struct NativeSharedData: Identifiable {
         awaitingShareDismissal = false
         presentedShare = nil
         if isSharing { shared = nil; state = .idle }
+    }
+
+    private var isPreviewing: Bool { if case .previewing = state { return true }; return false }
+    func previewPresented(_ id: UUID) { if preview?.id == id { presentedPreview = id } }
+    func previewDismissed() {
+        awaitingPreviewDismissal = false
+        presentedPreview = nil
+        if isPreviewing { preview = nil; state = .idle }
     }
 }

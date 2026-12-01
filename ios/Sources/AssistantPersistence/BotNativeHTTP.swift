@@ -195,7 +195,8 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
     static func plausibleAttachment(_ data: Data, type: String) -> Bool {
         switch type {
         case "com.adobe.pdf": return data.starts(with: Data("%PDF-".utf8))
-        case "public.plain-text": return !data.contains(0) && String(data: data, encoding: .utf8) != nil
+        case "public.plain-text", "public.comma-separated-values-text":
+            return !data.contains(0) && String(data: data, encoding: .utf8) != nil
         case "public.mp3":
             return data.starts(with: Data("ID3".utf8)) || (data.count >= 2 && data[0] == 0xff && data[1] & 0xe0 == 0xe0)
         case "com.microsoft.waveform-audio":
@@ -210,6 +211,9 @@ public final class BotNativeHTTP: NSObject, URLSessionTaskDelegate {
         case "audio/mpeg": return "public.mp3"
         case "audio/mp4": return "public.mpeg-4-audio"
         case "audio/wav", "audio/x-wav", "audio/wave": return "com.microsoft.waveform-audio"
+        case "text/csv", "text/comma-separated-values":
+            guard !audioOnly else { throw BotNativeAttachmentError.unsupportedType }
+            return "public.comma-separated-values-text"
         case "application/pdf" where !audioOnly: return "com.adobe.pdf"
         case "text/plain" where !audioOnly: return "public.plain-text"
         default: throw BotNativeAttachmentError.unsupportedType

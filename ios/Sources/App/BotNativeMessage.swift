@@ -27,6 +27,11 @@ struct BotNativeMessage: Identifiable {
                 return ["mp3", "wav", "m4a"].contains((name as NSString).pathExtension.lowercased())
             }
         }
+        /// A filename only offers preview; the response type and bytes still decide acceptance.
+        var isCSVCandidate: Bool {
+            if case .file(let name, _) = self { return (name as NSString).pathExtension.lowercased() == "csv" }
+            return false
+        }
     }
     struct Activity {
         let name: String

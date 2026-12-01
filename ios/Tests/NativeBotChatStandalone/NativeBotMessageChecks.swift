@@ -60,6 +60,14 @@ import Foundation
               "only explicit audio or a known audio filename offers playback")
         check(BotNativeMessage.Attachment.file(name: "SOUND.MP3", reference: "p").isAudioCandidate,
               "audio filename recognition is case insensitive")
+        let csv = BotNativeMessage.parse(try row("""
+          {"id":"csv","role":"bot","kind":"text","attachments":[
+            {"kind":"file","path":"/api/attachments/synthetic","mime":"text/csv","name":"報表.CSV"}]}
+          """))!
+        check(csv.permitsAttachmentRequest && csv.attachments.count == 1 && csv.attachments[0].isCSVCandidate,
+              "structured CSV attachment offers preview")
+        check(!BotNativeMessage.Attachment.file(name: "report.csv.txt", reference: "p").isCSVCandidate,
+              "misleading final extension does not offer CSV preview")
         let partial = BotNativeMessage.parse(try row("""
           {"id":"partial","role":"user","kind":"text","text":"see files","attachments":[
             {"kind":"file","path":"p","mime":"application/pdf","name":"C:\\\\private\\\\safe.pdf"},

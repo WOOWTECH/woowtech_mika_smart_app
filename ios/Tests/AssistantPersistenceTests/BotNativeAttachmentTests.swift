@@ -151,6 +151,71 @@ final class BotNativeAttachmentTests: XCTestCase {
         catch { XCTAssertEqual(error as? BotNativeAttachmentError, .unavailable) }
     }
 
+    func testCSVUsesMessageScopedBearerAndPreservesOriginalUTF8Bytes() async throws {
+        // HA synthetic golden csv-bom-crlf; keep the original BOM and CRLF bytes.
+        let bytes = try XCTUnwrap(Data(base64Encoded: "77u/5aeT5ZCNLOWCmeiouyzmlbjph48s56m65qyEDQrmuKzoqabnlLIsIuWQqyzpgJfomZ8iLDIsDQrmuKzoqabkuZksIuS7luiqqiIi5L2g5aW9IiIiLDAsDQrmuKzoqabkuJksIuesrOS4gOihjA0K56ys5LqM6KGMIiwzLA0K5ris6Kmm5LiBLOWJjeW+jCDnqbrnmb0gLC0xLOWujOaIkA0K"))
+        AttachmentProtocol.headers = ["Content-Type": "text/csv; charset=utf-8", "Content-Length": String(bytes.count)]
+        AttachmentProtocol.data = bytes
+        let value = try await fetch(transport(), reference: "/private/fixture.csv", limit: 1024)
+        XCTAssertEqual(value.typeIdentifier, "public.comma-separated-values-text")
+        XCTAssertEqual(value.data, bytes)
+        XCTAssertTrue(value.data.starts(with: [0xef, 0xbb, 0xbf]))
+        let request = try XCTUnwrap(AttachmentProtocol.requests.first)
+        XCTAssertEqual(request.url?.path, "/api/threads/thread-1/messages/message_1/file")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer " + token)
+        XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(AttachmentProtocol.bodies.first)) as? [String: String],
+                       ["path": "/private/fixture.csv"])
+    }
+
+    func testCSVRejectsInvalidBytesAudioUseLimitsAndHTTPFailure() async throws {
+        AttachmentProtocol.headers = ["Content-Type": "text/csv; charset=utf-8"]
+        for bytes in [Data([0xff, 0xfe]), Data([0x61, 0, 0x62])] {
+            AttachmentProtocol.data = bytes
+            do { _ = try await fetch(transport()); XCTFail("invalid CSV text accepted") }
+            catch { XCTAssertEqual(error as? BotNativeAttachmentError, .unsupportedType) }
+        }
+        AttachmentProtocol.data = Data("a,b\r\n".utf8)
+        do { _ = try await fetch(transport(), audio: true); XCTFail("CSV accepted as audio") }
+        catch { XCTAssertEqual(error as? BotNativeAttachmentError, .unsupportedType) }
+        AttachmentProtocol.headers["Content-Length"] = String(8 * 1024 * 1024 + 1)
+        do { _ = try await fetch(transport(), limit: 8 * 1024 * 1024); XCTFail("oversized CSV accepted") }
+        catch { XCTAssertEqual(error as? BotNativeAttachmentError, .tooLarge) }
+        AttachmentProtocol.headers = ["Content-Type": "text/csv"]
+        AttachmentProtocol.data = Data("a,b\r\n".utf8)
+        do { _ = try await fetch(transport(), limit: 4); XCTFail("oversized CSV stream accepted") }
+        catch { XCTAssertEqual(error as? BotNativeAttachmentError, .tooLarge) }
+        for status in [403, 500] {
+            AttachmentProtocol.status = status
+            do { _ = try await fetch(transport()); XCTFail("HTTP failure accepted") }
+            catch { XCTAssertEqual(error as? BotNativeAttachmentError, .unavailable) }
+        }
+    }
+
+    func testValidUTF8WithUnclosedQuoteRemainsOpaqueOnDownload() async throws {
+        let bytes = try XCTUnwrap(Data(base64Encoded: "bmFtZSx2YWx1ZQpmaXh0dXJlLCJ1bmZpbmlzaGVkCg=="))
+        AttachmentProtocol.headers = ["Content-Type": "text/csv; charset=utf-8"]
+        AttachmentProtocol.data = bytes
+        let result = try await fetch(transport(), limit: 1024)
+        XCTAssertEqual(result.data, bytes, "download does not pretend the server validates CSV syntax")
+        XCTAssertEqual(result.typeIdentifier, "public.comma-separated-values-text")
+    }
+
+    func testCancelledCSVRequestDoesNotReturnBytes() async {
+        AttachmentProtocol.headers = ["Content-Type": "text/csv"]
+        AttachmentProtocol.hold = true
+        let started = expectation(description: "CSV request started")
+        let stopped = expectation(description: "CSV request stopped")
+        AttachmentProtocol.onStart = { started.fulfill() }
+        AttachmentProtocol.onStop = { stopped.fulfill() }
+        let task = Task { try await self.fetch(self.transport(), reference: "/private/fixture.csv") }
+        await fulfillment(of: [started], timeout: 3)
+        task.cancel()
+        do { _ = try await task.value; XCTFail("cancelled CSV returned") } catch { }
+        await fulfillment(of: [stopped], timeout: 3)
+    }
+
     private func audioFile(limit: Int) async throws -> BotNativeAttachmentData {
         try await transport().attachment(origin: origin, threadID: "thread-1", messageID: "message_1",
             reference: "/api/attachments/audio", audioOnly: true, token: token,

@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "syntheticOnly": true,
+  "transportMime": "text/csv; charset=utf-8",
+  "downloadExpectation": "byte-for-byte; preserve BOM, CRLF and quoted field line breaks",
+  "previewExpectation": "first row is header; quoted delimiters/newlines are one cell; empty cells retained; no formula evaluation",
+  "fixtures": [
+    {
+      "id": "csv-bom-crlf",
+      "filename": "中文驗收.csv",
+      "byteCount": 165,
+      "sha256": "a84dd62c18aa604935b3f16eabd9e3f8c6f8b024928332d9d905f241bfb99ad3",
+      "base64": "77u/5aeT5ZCNLOWCmeiouyzmlbjph48s56m65qyEDQrmuKzoqabnlLIsIuWQqyzpgJfomZ8iLDIsDQrmuKzoqabkuZksIuS7luiqqiIi5L2g5aW9IiIiLDAsDQrmuKzoqabkuJksIuesrOS4gOihjA0K56ys5LqM6KGMIiwzLA0K5ris6Kmm5LiBLOWJjeW+jCDnqbrnmb0gLC0xLOWujOaIkA0K",
+      "expectedRows": [
+        [
+          "姓名",
+          "備註",
+          "數量",
+          "空欄"
+        ],
+        [
+          "測試甲",
+          "含,逗號",
+          "2",
+          ""
+        ],
+        [
+          "測試乙",
+          "他說\"你好\"",
+          "0",
+          ""
+        ],
+        [
+          "測試丙",
+          "第一行\r\n第二行",
+          "3",
+          ""
+        ],
+        [
+          "測試丁",
+          "前後 空白 ",
+          "-1",
+          "完成"
+        ]
+      ],
+      "previewRejectionReason": null
+    },
+    {
+      "id": "csv-lf",
+      "filename": "simple.csv",
+      "byteCount": 44,
+      "sha256": "04c9eb4eb01b37b04286e3821c1025459acc0dd299f931edff5067fb30a935b1",
+      "base64": "bmFtZSxub3RlCmFscGhhLCJvbmUsdHdvIgpiZXRhLCJzYXkgIiJoaSIiIgo=",
+      "expectedRows": [
+        [
+          "name",
+          "note"
+        ],
+        [
+          "alpha",
+          "one,two"
+        ],
+        [
+          "beta",
+          "say \"hi\""
+        ]
+      ],
+      "previewRejectionReason": null
+    },
+    {
+      "id": "csv-header-only",
+      "filename": "header-only.csv",
+      "byteCount": 12,
+      "sha256": "2e3fbe44d7171d88d1129d6cfb3c06bdbf6b3d23e9f0c7b71dcf8381c241df4d",
+      "base64": "5ZCN56ixLOWAvA0K",
+      "expectedRows": [
+        [
+          "名稱",
+          "值"
+        ]
+      ],
+      "previewRejectionReason": null
+    },
+    {
+      "id": "invalid-utf8",
+      "filename": "invalid-utf8.csv",
+      "byteCount": 21,
+      "sha256": "2a6a98f4613a266a434d40410355b01a5b5d8c5d40d0a3afdfe4c6b15fee65b8",
+      "base64": "bmFtZSx2YWx1ZQpmaXh0dXJlLP8K",
+      "expectedRows": null,
+      "previewRejectionReason": "invalid_utf8"
+    },
+    {
+      "id": "embedded-nul",
+      "filename": "embedded-nul.csv",
+      "byteCount": 21,
+      "sha256": "ab25cf976684d30af395c5700a0c4b84f92c4db1f85bcd9dccd80b5b5be70ca8",
+      "base64": "bmFtZSx2YWx1ZQpmaXh0dXJlLAAK",
+      "expectedRows": null,
+      "previewRejectionReason": "nul_character"
+    },
+    {
+      "id": "unclosed-quote",
+      "filename": "unclosed-quote.csv",
+      "byteCount": 31,
+      "sha256": "de719d7ab33c0a2f42fbb0f4c64a5ebdf6f56d3605c99871060068773a66a214",
+      "base64": "bmFtZSx2YWx1ZQpmaXh0dXJlLCJ1bmZpbmlzaGVkCg==",
+      "expectedRows": null,
+      "previewRejectionReason": "unclosed_quote"
+    }
+  ]
+}

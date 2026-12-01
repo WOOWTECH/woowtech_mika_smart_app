@@ -2,6 +2,7 @@
 import AVFoundation
 import AssistantPersistence
 import SwiftUI
+import UniformTypeIdentifiers
 
 private struct NativeBot: Identifiable {
     let id: String
@@ -165,6 +166,11 @@ struct BotNativeServiceScreen: View {
     @State private var showManagement = false
     @State private var confirmRemoval = false
     @State private var expandedMessages: Set<String> = []
+    @State private var choosingLocalCSV = false
+    @State private var localCSVKey = NativeAttachmentKey(messageID: UUID().uuidString, index: 0)
+    @State private var localPickerRequest: UUID?
+    @State private var localPickerBot: String?
+    @State private var screenActive = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
 
@@ -192,6 +198,21 @@ struct BotNativeServiceScreen: View {
                 if let error = model.error {
                     Text(error.text(english: localizer.language == .english)).foregroundStyle(.red).font(.caption).accessibilityIdentifier("bot.native.error")
                     Button(t("重試", "Retry")) { retryGeneration += 1 }
+                }
+                HStack {
+                    Button(t("選擇本機 CSV 預覽", "Choose local CSV to preview")) {
+                        localPickerBot = model.selected; localPickerRequest = UUID(); choosingLocalCSV = true
+                    }
+                        .accessibilityIdentifier("bot.native.csv.chooseLocal")
+                    if attachments.state == .loading(localCSVKey, .preview) {
+                        ProgressView()
+                        Button(t("取消讀取", "Cancel reading")) { attachments.stopAndDismiss() }
+                            .accessibilityIdentifier("bot.native.csv.cancelLocal")
+                    }
+                }.font(.caption)
+                if case let .failed(key, failure) = attachments.state, key == localCSVKey {
+                    Text(nativeAttachmentErrorText(failure, localizer: localizer)).font(.caption)
+                        .accessibilityIdentifier("bot.native.csv.localError")
                 }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
@@ -239,21 +260,45 @@ struct BotNativeServiceScreen: View {
                 } message: {
                     Text(t("將清除這台裝置的登入，並嘗試撤銷伺服器工作階段。", "The local sign-in will be cleared and the server session will be revoked if reachable."))
                 }
-                .onAppear { if workspace.manageOnOpen { workspace.manageOnOpen = false; showManagement = true } }
+                .onAppear {
+                    screenActive = true
+                    if workspace.manageOnOpen { workspace.manageOnOpen = false; showManagement = true }
+                }
                 .task(id: retryGeneration) { await model.start(); await model.stream() }
         }
         .sheet(item: $attachments.shared, onDismiss: { attachments.shareDismissed() }) { item in
             NativeAttachmentActivity(payload: item.payload)
                 .onAppear { attachments.sharePresented(item.id) }
         }
-        .onChange(of: model.selected) { _, _ in attachments.stopAndDismiss(); model.scheduleRefresh() }
-        .onChange(of: service.id) { _, _ in attachments.stopAndDismiss() }
+        .sheet(item: $attachments.preview, onDismiss: { attachments.previewDismissed() }) { item in
+            NativeCSVPreviewView(item: item, localizer: localizer)
+                .onAppear { attachments.previewPresented(item.id) }
+        }
+        .fileImporter(isPresented: $choosingLocalCSV, allowedContentTypes: [.commaSeparatedText], allowsMultipleSelection: false,
+                      onCompletion: { result in
+            guard screenActive, localPickerRequest != nil, localPickerBot == model.selected else { return }
+            localPickerRequest = nil
+            switch result {
+            case .success(let urls):
+                guard urls.count == 1, let url = urls.first else { return }
+                attachments.start(localCSVKey, intent: .preview) { try await NativeCSVLocalReader.read(url) }
+            case .failure:
+                attachments.start(localCSVKey, intent: .preview) { throw BotNativeAttachmentError.unavailable }
+            }
+        }, onCancellation: { localPickerRequest = nil })
+        .onChange(of: model.selected) { _, _ in
+            localPickerRequest = nil; choosingLocalCSV = false
+            attachments.stopAndDismiss(); model.scheduleRefresh()
+        }
+        .onChange(of: service.id) { _, _ in
+            localPickerRequest = nil; choosingLocalCSV = false; attachments.stopAndDismiss()
+        }
         .onChange(of: scenePhase) { _, phase in if phase == .background { attachments.enteredBackground() } }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
             if let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                raw == AVAudioSession.InterruptionType.began.rawValue { attachments.enteredBackground() }
         }
-        .onDisappear { attachments.stopAndDismiss() }
+        .onDisappear { screenActive = false; localPickerRequest = nil; attachments.stopAndDismiss() }
     }
 
     @ViewBuilder private func nativeBubble(_ message: BotNativeMessage, palette: MikaVisualPalette) -> some View {
@@ -325,7 +370,8 @@ struct BotNativeServiceScreen: View {
                         if message.permitsAttachmentRequest {
                             NativeAttachmentControls(localizer: localizer,
                                 key: NativeAttachmentKey(messageID: message.id, index: index),
-                                offersPlayback: attachment.isAudioCandidate, coordinator: attachments) {
+                                offersPlayback: attachment.isAudioCandidate, offersCSVPreview: attachment.isCSVCandidate,
+                                coordinator: attachments) {
                                 let payload = try await model.attachment(attachment, messageID: message.id)
                                 return NativeAttachmentPayload(data: payload.data, typeIdentifier: payload.typeIdentifier, file: payload.file)
                             }
