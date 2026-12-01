@@ -143,7 +143,7 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
         val calls = state!!.calls
         if (id in calls) return@synchronized Registration.Duplicate
         val count = calls.values.count { it.control == control && it.cancelControl == cancelControl }
-        val limit = if (cancelControl) 1 else if (control) MAX_CONTROLS else MAX_REQUESTS
+        val limit = if (cancelControl) MAX_REQUESTS else if (control) MAX_CONTROLS else MAX_REQUESTS
         if (count >= limit) return@synchronized Registration.Unavailable
         Registration.Accepted(Ticket(id, control, cancelControl, cancellable && !control, cancel, cleanup, state!!.ledger).also { calls[id] = it })
     }
@@ -164,6 +164,24 @@ internal class BotNativeWorkspaceGate(private val lock: Any = Any()) {
         } ?: return false to CompletableFuture.completedFuture(null)
         cancelOutsideLock(call)
         return true to call.done
+    }
+
+    /** When reply slots are full, signal the exact target but return BUSY, never a cleanup acknowledgement.
+     * No control ticket or completion listener is allocated for the overflow message. */
+    fun cancelWhenControlFull(view: Any, sourceOrigin: String, mainFrame: Boolean, selected: Binding,
+        context: String, controlId: String, targetId: String, guard: () -> Boolean, replyBusy: () -> Unit): Boolean {
+        var cancellation: Cancellation? = null
+        val handled = synchronized(lock) {
+            if (!guard() || !matches(view, sourceOrigin, mainFrame, selected, context) ||
+                !ID.matches(controlId) || !ID.matches(targetId)) return@synchronized false
+            val calls = state!!.calls
+            if (controlId in calls || calls.values.count { it.cancelControl } < MAX_REQUESTS) return@synchronized false
+            cancellation = calls[targetId]?.takeIf { it.cancellable && !it.cancelling }?.let(::cancellationLocked)
+            try { replyBusy() } catch (_: Exception) { }
+            true
+        }
+        cancellation?.let(::cancelOutsideLock)
+        return handled
     }
 
     private fun cancellationLocked(ticket: Ticket): Cancellation {

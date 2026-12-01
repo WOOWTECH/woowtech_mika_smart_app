@@ -124,6 +124,9 @@ internal class BotNativeWorkspaceIngressCandidate(
         return lifecycle.retirementCompletion()
     }
 
+    /** A failed reply schedule must stop the exact document and run its normal owner retirement. */
+    internal fun replyScheduleFailed() = retire(document)
+
     /** Called only after the session owner has stopped this gate and its cancellation stage. */
     internal fun sessionEnded() {
         lifecycle.invalidate(identity)

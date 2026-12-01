@@ -560,6 +560,28 @@ class IntegratedIngressJsonHarnessTest {
         } finally { d.close(); pipe.cancel() }
     }
 
+    @Test fun failedAsyncCancelReplyRetiresIngressAndFreezesAfterCleanup() {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1)
+        val client = OkHttpClient.Builder().addInterceptor { chain -> response(chain) }.build()
+        val d = Document(verified(), client, beforeGateStart = { entered.countDown(); check(release.await(5, TimeUnit.SECONDS)) })
+        var worker: Thread? = null
+        try {
+            assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, d.post("target", "request", request("/api/bots")))
+            d.deliver(); worker = Thread { dispatch.runOne() }.also { it.start() }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            assertEquals(BotNativeWorkspaceIngressCandidate.Result.ACCEPTED, d.post("cancel", "cancel", cancel("target")))
+            d.deliver(); Handler.drain(); assertNull(d.response("cancel")); assertNull(d.response("target"))
+            Handler.rejectNext.set(true); release.countDown(); worker.join(5000); assertFalse(worker.isAlive)
+            until("gate was not retired") { !d.gate.isTrusted(d.view, binding.origin, true, binding, d.context) }
+            assertTrue(d.session.hadTerminalScheduleFailure())
+            // The host refuses admission once its gate is stopped, before ingress can
+            // report RETIRED. Either way the new operation must never be accepted.
+            assertEquals(BotNativeWorkspaceIngressCandidate.Result.UNAUTHORIZED, d.post("after", "request", request("/api/bots")))
+            until("document was not frozen after cancellation") { d.drainUi(); d.frozen.get() == 1 }
+            assertTrue(d.session.isActive())
+        } finally { release.countDown(); worker?.join(5000); Handler.rejectNext.set(false); d.close() }
+    }
+
     @Test fun failedReplySchedulingClosesConsumedReadStream() {
         val pipe = Pipe(8192); val closed = AtomicInteger(); val d = Document(verified(), eventClient(pipe, closed), enableSse = true)
         try {
