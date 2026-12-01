@@ -19,9 +19,11 @@ jars = {d['artifact']: resolve(d) for d in DEPENDENCIES}
 compiler = [jars[n] for n in ['kotlin-compiler-embeddable', 'kotlin-stdlib', 'kotlin-script-runtime', 'kotlin-reflect', 'kotlin-daemon-embeddable', 'trove4j', 'kotlinx-coroutines-core-jvm', 'annotations']]
 libs = [jars['kotlin-stdlib'], jars['annotations'], str(tink)]
 base = root / 'app/src/androidTest/java/com/wangzan101/mika/woowbot'
-files = [root / 'app/src/main/java/com/wangzan101/mika/woowbot/BotOrigin.kt'] + [base / n for n in ['BotProfileJson.kt', 'BotSignedProfileVerifier.kt', 'BotJointReleaseVerifier.kt', 'BotJointReleaseFixture.kt']] + [root / 'tools/joint-release-v1/VectorRunner.kt']
+files = [root / 'app/src/main/java/com/wangzan101/mika/woowbot/BotOrigin.kt'] + [base / n for n in ['BotProfileJson.kt', 'BotSignedProfileVerifier.kt', 'BotJointReleaseVerifier.kt', 'BotJointReleaseFixture.kt', 'BotJointReleaseAcquisition.kt']] + [root / 'tools/joint-release-v1/VectorRunner.kt', root / 'tools/joint-release-v1/AcquisitionRunner.kt']
 java = os.environ.get('JAVA_BIN', 'java')
 with tempfile.TemporaryDirectory(prefix='joint-jvm-', dir=scratch) as tmp:
     cp = os.pathsep.join
     subprocess.run([java, '-Djava.io.tmpdir='+tmp, '-Xmx512m', '-cp', cp(compiler), 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', cp(libs), '-d', tmp, *map(str, files)], check=True)
     subprocess.run([java, '-Djava.io.tmpdir='+tmp, '-cp', cp([tmp, *libs]), 'com.wangzan101.mika.woowbot.VectorRunnerKt', str(root/'app/src/androidTest/assets/woowbot/joint-release/joint-vectors.json')], check=True)
+
+    subprocess.run([java, '-Djava.io.tmpdir='+tmp, '-cp', cp([tmp, *libs]), 'com.wangzan101.mika.woowbot.AcquisitionRunnerKt', str(root/'app/src/androidTest/assets/woowbot/joint-release/joint-vectors.json')], check=True)
