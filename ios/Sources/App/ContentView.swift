@@ -93,8 +93,15 @@ struct ContentView: View {
             if let id = botWorkspace.selectedService,
                let record = botWorkspace.services.first(where: { $0.id == id && $0.enabled }),
                record.nativePairing == true {
-                BotNativeServiceScreen(service: record, workspace: botWorkspace, localizer: localizer,
-                    close: { botWorkspace.forgetResume(); botWorkspace.selectedService = nil })
+                BotNativeWorkspaceEntryScreen(service: record, localizer: localizer,
+                    close: {
+                        botWorkspace.manageOnOpen = false
+                        botWorkspace.forgetResume(); botWorkspace.selectedService = nil
+                    }, returnToServices: {
+                        selection = .chat; showsDrawer = true
+                        botWorkspace.manageOnOpen = false
+                        botWorkspace.forgetResume(); botWorkspace.selectedService = nil
+                    })
                     .id(record.profileID)
             } else if let id = botWorkspace.selectedService, let web = botWorkspace.session(id) {
                 BotServiceScreen(web: web, chat: session, notifications: notifications, localizer: localizer,

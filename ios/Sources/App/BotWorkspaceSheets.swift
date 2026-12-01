@@ -127,8 +127,10 @@ struct BotServicesSheet: View {
     private func open(_ service: BotServiceRecord) {
         do { try workspace.setEnabled(service.id, true); onOpen(service.id) } catch { failed = true }
     }
-    /// The "…" opens the service with its manage sheet; a disconnected service has no page to show without connecting first.
+    /// Native connections are managed locally without enabling or opening them.
+    /// Browser connections retain their existing workspace management sheet.
     private func manage(_ service: BotServiceRecord) {
+        if service.nativePairing == true { managingSaved = true; return }
         do { try workspace.setEnabled(service.id, true); onManage(service.id) } catch { failed = true }
     }
 }

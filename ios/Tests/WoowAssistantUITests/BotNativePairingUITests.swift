@@ -108,6 +108,24 @@ final class BotNativePairingUITests: XCTestCase {
         openInbox(in: app)
         tap("bot.serviceSwitcher")
         assertSingleSyntheticService()
+
+        // A successful native pairing is not proof that the complete web
+        // workspace is available. Opening it must keep the saved connection
+        // while offering a usable way back, without starting a browser page.
+        serviceRows.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["bot.nativeWorkspace.unavailable"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.staticTexts["bot.nativeWorkspace.origin"].label, origin)
+        XCTAssertEqual(app.webViews.count, 0)
+        tap("bot.nativeWorkspace.close")
+        tap("bot.serviceSwitcher")
+        assertSingleSyntheticService()
+        let menu = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier ENDSWITH %@", "bot.service.", ".menu")).firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10)); menu.tap()
+        XCTAssertTrue(app.buttons["bot.savedServices.close"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["bot.nativeWorkspace.unavailable"].exists)
+        XCTAssertEqual(app.webViews.count, 0)
+        tap("bot.savedServices.close")
+        assertSingleSyntheticService()
     }
 
     private func assertSingleSyntheticService() {
