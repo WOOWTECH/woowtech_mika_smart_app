@@ -14,7 +14,7 @@ RUN = 'joint_35_1234567890123456'
 def receipts():
     records, logs = [], []
     for index, case in enumerate(cases):
-        name = f'exactBytesAndExpected[{index}: {case["name"]}]'
+        name = f'exactBytesAndExpectedResult[{index}: {case["name"]}]'
         identity = f'vector-{index + 1:02d}'
         common = f'INSTRUMENTATION_STATUS: class={module.WIRE[:-1]}\nINSTRUMENTATION_STATUS: test={name}\n'
         records.append(common + 'INSTRUMENTATION_STATUS: numtests=43\nINSTRUMENTATION_STATUS_CODE: 1\n' +
@@ -37,4 +37,5 @@ if __name__ == "__main__":
                               (inst, log.replace('JointRelease(  123)', 'JointRelease(  124)', 1)), (inst + 'extra\n', log)]:
         assert module.validate(fixture, bad_inst, bad_log, 35, RUN)[0]
     assert module.validate(fixture + b' ', inst, log, 35, RUN)[0]
+    assert module.validate(fixture, inst.replace('exactBytesAndExpectedResult[', 'exactBytesAndExpected['), log, 35, RUN)[0]
     print('Joint result validator: complete receipt accepted; missing, duplicate, failed, altered and mismatched receipts rejected')

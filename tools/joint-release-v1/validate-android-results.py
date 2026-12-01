@@ -24,7 +24,7 @@ def validate(fixture_bytes, instrumentation, logcat, api, run_id):
     if len(cases) != 43:
         return ['fixture must contain exactly 43 cases'], []
     tests = {}
-    tests.update({WIRE + f'exactBytesAndExpected[{i}: {case["name"]}]': f'vector-{i + 1:02d}'
+    tests.update({WIRE + f'exactBytesAndExpectedResult[{i}: {case["name"]}]': f'vector-{i + 1:02d}'
                   for i, case in enumerate(cases)})
     if len(tests) != 43 or len(set(tests.values())) != 43:
         return ['duplicate fixture test identities'], []
