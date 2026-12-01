@@ -41,8 +41,9 @@ internal object BotNativeWorkspaceRoutes {
         Rule("logout", "POST", Regex("/api/auth/logout"), body = Body.JSON),
     )
 
-    /** Validate a relative target and its declared request MIME; callers must enforce all other bridge limits. */
-    fun allows(op: String, method: String, target: String, contentType: String?): Boolean {
+    /** The caller must independently verify the profile binding and enforce all other bridge limits. */
+    fun allows(verifiedPolicy: String?, op: String, method: String, target: String, contentType: String?): Boolean {
+        if (verifiedPolicy != POLICY) return false
         if (target.length > 4096 || '#' in target || '\\' in target || target.any { it.code < 0x20 || it.code == 0x7f }) return false
         val path = target.substringBefore('?')
         val rawQuery = target.substringAfter('?', "")
