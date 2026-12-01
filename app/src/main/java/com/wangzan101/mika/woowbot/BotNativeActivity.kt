@@ -294,6 +294,7 @@ class BotNativeActivity : ComponentActivity() {
                     if (!busy) {
                         busy = true
                         error = null
+                        recoveryFeedback = null
                         val attempt = BotPairingAttempt(current)
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
