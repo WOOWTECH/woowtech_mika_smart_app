@@ -24,7 +24,7 @@ jobs:
         run: |
           {
             echo '### Test APK scope'
-            echo 'Intended for native pairing and existing chat testing with the selected service.'
+            echo 'Validation dry run only. Do not install or use these artifacts for pairing.'
             echo 'Full workspace integration is not yet connected; workspace availability is not established.'
             echo 'Product server settings are unchanged; Firebase configuration is absent.'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -211,6 +211,8 @@ jobs:
 
   validated-apk:
     name: Make validated test APK available
+    # Dry-run branch: the store review is not complete, so never publish a validated artifact.
+    if: ${{ false }}
     needs: [test-apk, emulator]
     runs-on: ubuntu-latest
     steps:
