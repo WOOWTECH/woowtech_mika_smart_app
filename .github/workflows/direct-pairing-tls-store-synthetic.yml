@@ -1,7 +1,8 @@
 name: Direct pairing TLS store synthetic
 on:
   push:
-    branches: ["codex/direct-pairing-instrumentation-1202"]
+    branches: [main, "codex/direct-pairing-instrumentation-1202", "codex/direct-release-version-1202"]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
