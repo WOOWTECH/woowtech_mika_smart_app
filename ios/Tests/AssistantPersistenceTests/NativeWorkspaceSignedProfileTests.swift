@@ -37,9 +37,25 @@ final class NativeWorkspaceSignedProfileTests: XCTestCase {
     }
 
     private func load(_ filename: String, revision: String, count: Int) throws -> [String: Any] {
+        let expectedBytes: Int
+        let expectedSHA256: String
+        switch filename {
+        case "profile-v2-vectors.json":
+            expectedBytes = 311_233
+            expectedSHA256 = "3117637a1884d66496356577358d392ee21559021265278a861744d00bc5bbc7"
+        case "profile-wire-v3-vectors.json":
+            expectedBytes = 440_342
+            expectedSHA256 = "8ecbf65a3737080ee0eced62497624237a9911bafbcd6950841f44fab0fb5268"
+        default:
+            throw FixtureError.invalid("unknown fixture")
+        }
         let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Fixtures/signed-profile-v3/" + filename)
         let data = try Data(contentsOf: path)
+        guard data.count == expectedBytes,
+              SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == expectedSHA256 else {
+            throw FixtureError.invalid("fixture byte count or SHA-256 mismatch")
+        }
         let root = try dictionary(JSONSerialization.jsonObject(with: data), "root")
         XCTAssertEqual(root["revision"] as? String, revision)
         guard let cases = root["cases"] as? [[String: Any]] else { throw FixtureError.invalid("cases") }
