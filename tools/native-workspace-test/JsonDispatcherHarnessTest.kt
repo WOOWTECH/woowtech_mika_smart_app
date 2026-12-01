@@ -70,6 +70,7 @@ class JsonDispatcherHarnessTest {
     @Test fun unverifiedOrMismatchedBindingCannotConstructCallback() {
         fun invalid(block: () -> Unit) { try { block(); fail("expected rejection") } catch (_: IllegalArgumentException) {} }
         invalid { BotNativeWorkspaceVerifiedSession(binding, token, "page-claimed-policy") }
+        invalid { BotNativeWorkspaceVerifiedSession(binding, token, BotNativeWorkspaceStartupCandidate.POLICY) }
         invalid { BotNativeWorkspaceVerifiedSession(binding.copy(enabled = false), token, BotNativeWorkspaceRoutes.POLICY) }
         invalid { BotNativeWorkspaceVerifiedSession(binding.copy(origin = "https://$token.example"), token, BotNativeWorkspaceRoutes.POLICY) }
         val client = OkHttpClient.Builder().addInterceptor { error("no network") }.build()
