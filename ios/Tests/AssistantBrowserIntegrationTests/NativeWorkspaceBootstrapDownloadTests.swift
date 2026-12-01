@@ -1,6 +1,7 @@
 #if os(iOS) && canImport(WebKit)
 import AssistantPersistence
 import CryptoKit
+import Darwin
 import Foundation
 import UIKit
 import WebKit
@@ -249,6 +250,41 @@ private enum BootstrapAssets {
     }
 }
 
+/// A bounded failure-only probe of the same filesystem and protection operations
+/// as directory initialization. It owns and removes only its unique empty child;
+/// fixed labels and numeric error codes avoid exposing a simulator's paths.
+private enum BootstrapProtectionProbe {
+    static func run(root: URL) -> String {
+        let parent = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard parent >= 0 else { return "root-open-errno-\(errno)" }
+        defer { close(parent) }
+        let child = "bootstrap-probe-" + UUID().uuidString
+        guard mkdirat(parent, child, mode_t(0o700)) == 0 else { return "mkdir-errno-\(errno)" }
+        defer { _ = unlinkat(parent, child, AT_REMOVEDIR) }
+        let fd = openat(parent, child, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return "child-open-errno-\(errno)" }
+        defer { close(fd) }
+        guard fchmod(fd, mode_t(0o700)) == 0 else { return "chmod-errno-\(errno)" }
+        let path = root.appendingPathComponent(child, isDirectory: true).path
+        do {
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: path)
+        } catch { return "protection-set-\(errorClass(error))" }
+        let attributes: [FileAttributeKey: Any]
+        do { attributes = try FileManager.default.attributesOfItem(atPath: path) }
+        catch { return "protection-read-\(errorClass(error))" }
+        let raw = (attributes[.protectionKey] as? FileProtectionType)?.rawValue ??
+                  (attributes[.protectionKey] as? String)
+        guard let raw else { return "protection-missing" }
+        return raw == FileProtectionType.complete.rawValue ? "protection-complete" : "protection-other"
+    }
+    private static func errorClass(_ error: Error) -> String {
+        let value = error as NSError
+        let domain = value.domain == NSCocoaErrorDomain ? "cocoa" :
+                     value.domain == NSPOSIXErrorDomain ? "posix" : "other"
+        return "\(domain)-\(value.code)"
+    }
+}
+
 @MainActor private final class BootstrapHost: NSObject, WKNavigationDelegate {
     let url = URL(string: "https://workspace.example.invalid/page")!
     let root: URL
@@ -269,16 +305,21 @@ private enum BootstrapAssets {
     init(denied: Bool) async throws {
         let assets = try BootstrapAssets.checked()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("wk-bootstrap-" + UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        } catch { throw BootstrapFixtureError.state("host.init.root-create") }
         self.root = root
+        var initStage = "store"
         do {
             let store = try NativeWorkspaceTransferStore(root: root)
             self.store = store
             let localContext = await store.openContext()
             context = localContext
+            initStage = "transport"
             let config = URLSessionConfiguration.ephemeral
             config.protocolClasses = [BootstrapHTTP.self]
             let transport = try NativeWorkspaceDownloadTransport(store: store, configuration: config)
+            initStage = "service"
             let origin = try BotServiceOrigin("https://workspace.example.invalid")
             var record = try BotServiceRecord(name: "WK bootstrap fixture", address: origin.value)
             record.nativePairing = true; record.nativeVerified = true
@@ -289,6 +330,7 @@ private enum BootstrapAssets {
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
             configuration.setURLSchemeHandler(resource, forURLScheme: "woow-bootstrap-fixture")
+            initStage = "adapter"
             let candidate = try NativeWorkspaceWebKitAdapter.prepare(configuration: configuration,
                 verifiedServerProfile: .init(serviceID: record.id, profileID: record.profileID,
                     origin: record.policy, identifier: NativeWorkspaceProtocolProfile.core),
@@ -299,6 +341,7 @@ private enum BootstrapAssets {
                 })
             let prepared = try XCTUnwrap(candidate)
             webView = prepared.webView; adapter = prepared.adapter
+            initStage = "scene"
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
             window = UIWindow(windowScene: scene)
@@ -307,8 +350,13 @@ private enum BootstrapAssets {
             webView.frame = window.bounds; webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             controller.view.addSubview(webView); webView.navigationDelegate = self; window.makeKeyAndVisible()
         } catch {
+            let unavailable = (error as? NativeWorkspaceTransferStore.Failure) == .unavailable
+            // A replica probe is run only after store init fails, on a new owned
+            // sibling directory. It distinguishes likely causes without changing
+            // the store, disclosing paths, or claiming the original syscall failed.
+            let probe = initStage == "store" && unavailable ? BootstrapProtectionProbe.run(root: root) : "not-run"
             try? FileManager.default.removeItem(at: root)
-            throw error
+            throw BootstrapFixtureError.state("host.init=\(initStage), storeUnavailable=\(unavailable), replica=\(probe)")
         }
     }
 
