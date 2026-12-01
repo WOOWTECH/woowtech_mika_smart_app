@@ -3,7 +3,7 @@ package com.wangzan101.mika.woowbot
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** Single-request control for the unwired WebView candidate. Null means malformed arguments. */
+/** Single-operation control for the unwired WebView candidate. Null means malformed arguments. */
 internal object BotNativeWorkspaceCancel {
     private val ID = Regex("[A-Za-z0-9_-]{1,64}")
 

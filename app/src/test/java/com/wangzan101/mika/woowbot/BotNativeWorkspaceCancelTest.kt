@@ -14,13 +14,14 @@ class BotNativeWorkspaceCancelTest {
     @Test fun cancelsOnlyTargetAndRetiresItsTicket() {
         val gate = BotNativeWorkspaceGate(); val view = Any(); val context = gate.open(view, binding)
         var first = 0; var second = 0
-        val old = gate.register(view, binding.origin, true, binding, context, "first", requestCancellable = true) { first++ }!!
+        val old = gate.register(view, binding.origin, true, binding, context, "first", cancellable = true) { first++ }!!
         val other = gate.register(view, binding.origin, true, binding, context, "second") { second++ }!!
         val input = args("""{"requestId":"first"}""")
         assertEquals(true, BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, input))
         assertEquals(false, BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, input))
         assertEquals(1, first); assertEquals(0, second)
-        val fresh = gate.register(view, binding.origin, true, binding, context, "first") {}!!
+        assertNull(gate.register(view, binding.origin, true, binding, context, "first") {})
+        val fresh = gate.register(view, binding.origin, true, binding, context, "fresh") {}!!
         assertFalse(gate.deliver(view, binding.origin, true, binding, context, old) { fail("late completion") })
         assertTrue(gate.deliver(view, binding.origin, true, binding, context, other) {})
         assertTrue(gate.deliver(view, binding.origin, true, binding, context, fresh) {})
@@ -29,7 +30,7 @@ class BotNativeWorkspaceCancelTest {
     @Test fun rejectsMalformedAndUntrustedWithoutCancelling() {
         val gate = BotNativeWorkspaceGate(); val view = Any(); val context = gate.open(view, binding)
         var cancelled = 0
-        gate.register(view, binding.origin, true, binding, context, "target", requestCancellable = true) { cancelled++ }!!
+        gate.register(view, binding.origin, true, binding, context, "target", cancellable = true) { cancelled++ }!!
         for (input in listOf(null, args("{}"), args("""{"requestId":1}"""), args("""{"requestId":""}"""), args("""{"requestId":"bad/id"}"""), args("""{"requestId":"${"x".repeat(65)}"}"""))) {
             assertNull(BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, input))
         }
@@ -44,12 +45,12 @@ class BotNativeWorkspaceCancelTest {
         assertEquals(false, BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, input))
     }
 
-    @Test fun cannotCancelControlOrNonRequestWork() {
+    @Test fun cannotCancelControlOrHello() {
         val gate = BotNativeWorkspaceGate(); val view = Any(); val context = gate.open(view, binding)
         var cancelled = 0
         gate.register(view, binding.origin, true, binding, context, "control", true, true) { cancelled++ }!!
-        gate.register(view, binding.origin, true, binding, context, "upload") { cancelled++ }!!
-        for (id in listOf("control", "upload", "missing")) {
+        gate.register(view, binding.origin, true, binding, context, "hello") { cancelled++ }!!
+        for (id in listOf("control", "hello", "missing")) {
             assertEquals(false, BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, args("""{"requestId":"$id"}""")))
         }
         assertEquals(0, cancelled)
@@ -60,7 +61,7 @@ class BotNativeWorkspaceCancelTest {
         repeat(100) {
             val gate = BotNativeWorkspaceGate(); val view = Any(); val context = gate.open(view, binding)
             val winners = AtomicInteger(); val start = CountDownLatch(1)
-            val ticket = gate.register(view, binding.origin, true, binding, context, "request", requestCancellable = true) { winners.incrementAndGet() }!!
+            val ticket = gate.register(view, binding.origin, true, binding, context, "request", cancellable = true) { winners.incrementAndGet() }!!
             val cancel = Thread {
                 start.await()
                 BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, args("""{"requestId":"request"}"""))

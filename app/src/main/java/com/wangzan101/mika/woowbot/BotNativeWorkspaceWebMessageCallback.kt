@@ -22,7 +22,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
     private val generation: Long,
     private val currentGeneration: () -> Long,
     private val selected: () -> BotNativeWorkspaceGate.Binding?,
-    /** Must schedule work off the WebView thread; returns cancellation for that work. */
+    /** Schedule off the WebView thread; return a non-blocking cancellation for this operation's work/resources only. */
     private val dispatch: (JsonObject, (String) -> Unit) -> (() -> Unit),
 ) : WebViewCompat.WebMessageListener {
     override fun onPostMessage(view: WebView, message: WebMessageCompat, sourceOrigin: Uri,
@@ -65,11 +65,21 @@ internal class BotNativeWorkspaceWebMessageCallback(
             }
         }
         val control = op in CONTROL_OPS
-        val ticket = gate.register(view, source, isMainFrame, binding, context, id, control, requestCancellable = op == "request") {
+        val registration = gate.registerResult(view, source, isMainFrame, binding, context, id, control,
+            cancellable = !control && op != "hello", cancelControl = op == "cancel") {
             cancelled.set(true)
             runCatching { cancelOnce() }
             if (settled.compareAndSet(false, true)) postIfTrusted(error("CANCELLED"))
-        } ?: run { postIfTrusted(error("BUSY")); return }
+        }
+        val ticket = when (registration) {
+            is BotNativeWorkspaceGate.Registration.Accepted -> registration.ticket
+            BotNativeWorkspaceGate.Registration.Duplicate -> return // An error with this ID could settle an earlier call.
+            BotNativeWorkspaceGate.Registration.Exhausted -> {
+                gate.invalidateIfCurrent(view, source, isMainFrame, binding, context)
+                return // No room to remember this ID or safely send a reply.
+            }
+            BotNativeWorkspaceGate.Registration.Unavailable -> { postIfTrusted(error("BUSY")); return }
+        }
         fun finish(response: String) {
             Handler(Looper.getMainLooper()).post {
                 val current = selected()
@@ -85,8 +95,16 @@ internal class BotNativeWorkspaceWebMessageCallback(
         }
         if (op == "cancel") {
             val cancelledRequest = BotNativeWorkspaceCancel.apply(gate, view, source, isMainFrame, binding, context, envelope["args"] as? JsonObject)
-            if (cancelledRequest == null) finish(error("INVALID_REQUEST"))
-            else finish("{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":true,\"result\":{\"cancelled\":$cancelledRequest}}")
+            val response = if (cancelledRequest == null) error("INVALID_REQUEST")
+                else "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":true,\"result\":{\"cancelled\":$cancelledRequest}}"
+            // WebMessageListener runs on the main thread. Retire this control immediately so a
+            // burst of adapter cleanup messages can reuse the reserved cancellation slot.
+            val current = selected()
+            if (generation == currentGeneration() && current != null) {
+                gate.deliver(view, source, isMainFrame, current, context, ticket) {
+                    if (settled.compareAndSet(false, true)) replyProxy.postMessage(response)
+                }
+            }
             return
         }
         try {
