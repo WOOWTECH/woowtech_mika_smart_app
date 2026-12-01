@@ -128,7 +128,8 @@ internal class BotNativeWorkspaceJsonDispatcher(
         lifecycle: BotNativeWorkspaceLifecycleCandidate, ingress: BotNativeWorkspaceIngressCandidate, currentGeneration: () -> Long,
         selected: () -> BotNativeWorkspaceGate.Binding?, executor: Executor,
         beforeGateStartForTest: () -> Unit = {}, enableSseCandidate: Boolean = false,
-        beforeSseDeferredStartForTest: () -> Unit = {}, afterSseDeferredStartForTest: () -> Unit = {}): BotNativeWorkspaceWebMessageCallback {
+        beforeSseDeferredStartForTest: () -> Unit = {}, afterSseDeferredStartForTest: () -> Unit = {},
+        beforeSseReadDeliveryForTest: () -> Unit = {}, afterSseReadDeliveryForTest: () -> Unit = {}): BotNativeWorkspaceWebMessageCallback {
         val binding = verified.binding
         val identity = BotNativeWorkspaceLifecycleCandidate.Identity(view, binding.origin, true, generation)
         require(verified.ownsBoundary(gate, lifecycle, identity))
@@ -136,7 +137,7 @@ internal class BotNativeWorkspaceJsonDispatcher(
         require(!hasSecret(context)); require(verified.attachIngress(gate, view, context, generation, lifecycle, ingress))
         val sse = if (enableSseCandidate) {
             val candidate = BotNativeWorkspaceSseDispatcherCandidate(verified, gate, lifecycle, identity, context, currentGeneration, selected, client,
-                beforeSseDeferredStartForTest, afterSseDeferredStartForTest)
+                beforeSseDeferredStartForTest, afterSseDeferredStartForTest, beforeSseReadDeliveryForTest, afterSseReadDeliveryForTest)
             if (!gate.attachResource(view, binding, context, lifecycle::allowsStartUnderBoundary, candidate::close)) {
                 candidate.close(); error("SSE context retired during attachment")
             }

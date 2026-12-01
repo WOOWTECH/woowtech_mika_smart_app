@@ -23,6 +23,11 @@ on:
       - "woowtech/tools/check-ha-revision2-test-apk.py"
       - ".github/workflows/woowtechbot-device.yml"
   workflow_dispatch:
+    inputs:
+      sse_only:
+        description: Run only the synthetic SSE WebView candidate on API 35 and 36
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -113,7 +118,13 @@ jobs:
           done
           test -r /dev/kvm && test -w /dev/kvm
       - name: woowtechbot device tests
+        if: ${{ inputs.sse_only != true }}
         run: python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --shots --apks device-apks --out device-evidence
+      - name: SSE candidate WebView tests
+        if: ${{ inputs.sse_only == true }}
+        run: >-
+          python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --apks device-apks --out device-evidence
+          --tests 'com.wangzan101.mika.woowbot.BotNativeWorkspaceSseWebViewDeviceTest#fixedRendererCursorReconnectAndSequenceThroughRealWebView,com.wangzan101.mika.woowbot.BotNativeWorkspaceSseWebViewDeviceTest#rendererFreezeCancelsConsumedReadAndSuppressesLateSuccess'
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -124,6 +135,7 @@ jobs:
           if-no-files-found: ignore
 
   signed-profile:
+    if: ${{ inputs.sse_only != true }}
     name: signed profile wire vectors (API ${{ matrix.api }})
     needs: build
     runs-on: ubuntu-24.04
@@ -208,6 +220,7 @@ jobs:
           if-no-files-found: error
 
   tablet:
+    if: ${{ inputs.sse_only != true }}
     name: tablet layout (Pixel Tablet, API 35)
     needs: build
     runs-on: ubuntu-24.04
