@@ -276,7 +276,7 @@ final class ResponsesModelClientTests: XCTestCase {
     }
 
     func testExplicitUnsupportedMIMEDoesNotSniffEvenValidEvents() async throws {
-        for mime in ["text/html", "text/plain", "application/octet-stream"] {
+        for mime in ["text/html", "text/plain", "application/octet-stream", "", "not-a-mime"] {
             let server = AccountProtocolFixture.register([
                 .init(status: 200, mime: mime, chunks: [Data(Self.hello.joined().utf8)])])
             let client = ResponsesModelClient(session: AccountProtocolFixture.session(), accounts: FakeAccountTokens())

@@ -163,8 +163,13 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
                 if let diagnostic { observeHTTPFailure(diagnostic.classifying(data)) }
                 throw ResponsesFailure.http(status: status, body: data ?? Data(), kind: route?.kind)
             }
+            // URLSession can infer text/plain when no Content-Type was sent.
+            // Use header presence, not that inferred MIME, for the bounded fallback.
+            // A present but unparseable Content-Type remains unsupported.
+            let hasContentType = http.value(forHTTPHeaderField: "Content-Type") != nil
+            let mimeType = hasContentType ? (http.mimeType?.lowercased() ?? "") : nil
             let parser: ResponsesEventParser
-            switch http.mimeType?.lowercased() {
+            switch mimeType {
             case "text/event-stream", nil:
                 parser = try await withTaskCancellationHandler {
                     var parser = ResponsesEventParser(kind: route?.kind)
@@ -172,7 +177,7 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
                     // Recognize a bounded SSE opening before passing any bytes to the
                     // normal parser; explicit unsupported MIME types still fail below.
                     var prefix: [UInt8] = []
-                    var recognized = http.mimeType != nil
+                    var recognized = mimeType != nil
                     for try await byte in bytes {
                         try Task.checkCancellation()
                         if !recognized {
