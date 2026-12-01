@@ -60,9 +60,31 @@ class BotNativeRecoveryDeviceTest {
             if (node.isEditable) return true
             return (0 until node.childCount).any { editable(node.getChild(it)) }
         }
-        fun authenticate() {
+        val systemPackages = setOf("com.android.systemui", "com.android.settings")
+        fun systemRoot(node: AccessibilityNodeInfo?) = node?.packageName?.toString() in systemPackages
+        fun credentialInputVisible(): Boolean {
+            val automation = instrumentation.uiAutomation
+            // Focus may move to the keyboard; inspect the remaining interactive windows as well.
+            val roots = listOfNotNull(automation.rootInActiveWindow) + automation.windows.mapNotNull { it.root }
+            return roots.any { systemRoot(it) && editable(it) }
+        }
+        fun authenticate(scenario: ActivityScenario<BotNativeActivity>) {
             compose.onNodeWithText(label(R.string.bot_native_recovery_archive)).performClick()
-            compose.waitUntil(20_000) { editable(instrumentation.uiAutomation.rootInActiveWindow) }
+            try {
+                compose.waitUntil(20_000) { credentialInputVisible() }
+            } catch (failure: Throwable) {
+                val automation = instrumentation.uiAutomation
+                val active = automation.rootInActiveWindow
+                val windows = automation.windows.mapNotNull { it.root }
+                fun visible(id: Int) = runCatching {
+                    compose.onAllNodesWithText(label(id)).fetchSemanticsNodes().isNotEmpty()
+                }.getOrDefault(false)
+                val diagnostic = "synthetic-auth-diagnostic stageExists=${stage.exists()} " +
+                    "activeSystem=${systemRoot(active)} activeEditable=${editable(active)} " +
+                    "systemWindow=${windows.any { systemRoot(it) }} credentialInputVisible=${credentialInputVisible()} " +
+                    "authFailed=${visible(R.string.bot_native_recovery_auth_failed)} activityState=${scenario.state.name}"
+                throw AssertionError(diagnostic, failure)
+            }
         }
 
         ActivityScenario.launch(BotNativeActivity::class.java).use { scenario ->
@@ -70,13 +92,24 @@ class BotNativeRecoveryDeviceTest {
             scenario.recreate()
             assertTrue(stage.exists())
             review()
-            authenticate()
+            authenticate(scenario)
             shell("input keyevent KEYCODE_BACK")
-            waitText(label(R.string.bot_native_recovery_auth_failed))
+            val dismissed = try {
+                compose.waitUntil(4_000) {
+                    compose.onAllNodesWithText(label(R.string.bot_native_recovery_auth_failed)).fetchSemanticsNodes().isNotEmpty()
+                }
+                true
+            } catch (_: androidx.compose.ui.test.ComposeTimeoutException) { false }
+            if (!dismissed) {
+                // Back may first dismiss the keyboard; do not send Back to the app.
+                check(credentialInputVisible())
+                shell("input keyevent KEYCODE_BACK")
+                waitText(label(R.string.bot_native_recovery_auth_failed))
+            }
             assertTrue(stage.exists())
             assertArrayEquals(original, base.readBytes())
             review()
-            authenticate()
+            authenticate(scenario)
             shell("input text 864200")
             shell("input keyevent KEYCODE_ENTER")
             try {
@@ -86,7 +119,7 @@ class BotNativeRecoveryDeviceTest {
                 fun visible(id: Int) = runCatching {
                     compose.onAllNodesWithText(label(id)).fetchSemanticsNodes().isNotEmpty()
                 }.getOrDefault(false)
-                val editableActive = runCatching { editable(instrumentation.uiAutomation.rootInActiveWindow) }.getOrDefault(false)
+                val editableActive = runCatching { credentialInputVisible() }.getOrDefault(false)
                 val diagnostic = "synthetic-recovery-diagnostic stageExists=${stage.exists()} " +
                     "credentialInputVisible=$editableActive authFailed=${visible(R.string.bot_native_recovery_auth_failed)} " +
                     "unavailable=${visible(R.string.bot_native_recovery_unavailable)} " +
