@@ -15,9 +15,9 @@ jobs:
     name: Build and verify pairing and chat test APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      CI_DEBUG_KEYSTORE: ${{ runner.temp }}/woowtech-ci-debug.keystore
     steps:
+      - name: Select temporary debug signing key path
+        run: echo "CI_DEBUG_KEYSTORE=$RUNNER_TEMP/woowtech-ci-debug.keystore" >> "$GITHUB_ENV"
       - name: Describe test scope
         run: |
           {
