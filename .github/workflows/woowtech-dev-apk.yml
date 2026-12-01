@@ -1,0 +1,220 @@
+name: WOOWTECH pairing and chat test APK
+
+on:
+  pull_request:
+  push:
+    branches: ["codex/android-safe-test-apk-1201"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-apk:
+    # Full workspace integration is not yet connected; test native pairing and existing chat.
+    name: Build and verify pairing and chat test APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      source: ${{ steps.source.outputs.head }}
+    steps:
+      - name: Select temporary debug signing key path
+        run: echo "CI_DEBUG_KEYSTORE=$RUNNER_TEMP/woowtech-ci-debug.keystore" >> "$GITHUB_ENV"
+      - name: Describe test scope
+        run: |
+          {
+            echo '### Test APK scope'
+            echo 'Intended for native pairing and existing chat testing with the selected service.'
+            echo 'Full workspace integration is not yet connected; workspace availability is not established.'
+            echo 'Product server settings are unchanged; Firebase configuration is absent.'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Require public source and a trusted branch
+        env:
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          [[ "$REPOSITORY_PRIVATE" == 'false' ]] || { echo 'Public source repository required'; exit 1; }
+          [[ "$EVENT_NAME" != 'pull_request' || "$PR_HEAD_REPOSITORY" == "$GITHUB_REPOSITORY" ]] || { echo 'Fork PRs are not supported'; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify source commit
+        id: source
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
+          echo "head=$EXPECTED_HEAD" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - name: Bootstrap verified Gradle distribution
+        timeout-minutes: 7
+        run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare verified compiler repository
+        timeout-minutes: 6
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Create per-run debug signing key
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ ! -e "$CI_DEBUG_KEYSTORE" ]] || { echo 'Runner debug keystore already exists'; exit 1; }
+          if ! keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$CI_DEBUG_KEYSTORE" \
+            -storepass android -keypass android -alias androiddebugkey \
+            -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1; then
+            echo 'Failed to generate runner debug keystore'; exit 1
+          fi
+      - name: Build dev-install debug APK and instrumentation
+        run: |
+          set -euo pipefail
+          unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
+          ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+      - name: Verify APK identity, debug signature and source
+        id: verify
+        env:
+          EXPECTED_HEAD: ${{ steps.source.outputs.head }}
+          LC_ALL: C
+        run: |
+          .github/scripts/verify-woowtech-dev-apk.sh app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk "$RUNNER_TEMP/test-apk" "$EXPECTED_HEAD"
+      - name: Collect sanitized APK diagnostics
+        if: ${{ failure() && steps.verify.outcome == 'failure' }}
+        run: |
+          python3 .github/scripts/collect-woowtech-apk-diagnostics.py app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk "$RUNNER_TEMP/apk-diagnostics"
+      - name: Upload sanitized APK diagnostics
+        if: ${{ failure() && steps.verify.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: woowtech-TEST-diagnostics-${{ steps.source.outputs.head }}
+          path: |
+            ${{ runner.temp }}/apk-diagnostics/aapt-badging.txt
+            ${{ runner.temp }}/apk-diagnostics/aapt-permissions.txt
+            ${{ runner.temp }}/apk-diagnostics/aapt-manifest-resources.txt
+            ${{ runner.temp }}/apk-diagnostics/apksigner.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload verified candidate for emulator validation
+        uses: actions/upload-artifact@v7
+        with:
+          name: woowtech-TEST-candidate-${{ steps.source.outputs.head }}
+          path: |
+            ${{ runner.temp }}/test-apk/woowtech-TEST-debug.apk
+            ${{ runner.temp }}/test-apk/SHA256SUMS.txt
+            ${{ runner.temp }}/test-apk/README.txt
+            ${{ runner.temp }}/test-apk/aapt-badging.txt
+            ${{ runner.temp }}/test-apk/aapt-permissions.txt
+            ${{ runner.temp }}/test-apk/apksigner.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload synthetic instrumentation inputs
+        uses: actions/upload-artifact@v7
+        with:
+          name: woowtech-TEST-instrumentation-${{ steps.source.outputs.head }}
+          path: |
+            app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk
+            app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  emulator:
+    name: Verify test APK ${{ matrix.suite }} on API ${{ matrix.api }}
+    needs: test-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 35
+            suite: pairing-store
+            tests: com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest
+          - api: 36
+            suite: pairing-store
+            tests: com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest
+          - api: 35
+            suite: recovery
+            tests: com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest
+          - api: 36
+            suite: recovery
+            tests: com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.test-apk.outputs.source }}
+          persist-credentials: false
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: woowtech-TEST-instrumentation-${{ needs.test-apk.outputs.source }}
+          path: device-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          for attempt in {1..10}; do
+            if test -r /dev/kvm && test -w /dev/kvm; then break; fi
+            sleep 1
+          done
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Test synthetic pairing, encrypted store or recovery
+        env:
+          DEVICE_TESTS: ${{ matrix.tests }}
+        run: >-
+          python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --apks device-apks --out "$RUNNER_TEMP/dev-apk-evidence"
+          --tests "$DEVICE_TESTS"
+      - name: Report sanitized recovery failure locations
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'dev-apk-evidence/instrument.txt'
+          if path.exists():
+              for line in path.read_text(errors='replace').splitlines():
+                  error = re.search(r'\b(?:java\.lang\.|androidx\.compose\.ui\.test\.)[A-Za-z]+(?:Exception|Error)\b', line)
+                  location = re.search(r'BotNative(?:Recovery|Store)DeviceTest\.kt:\d+', line)
+                  diagnostic = re.search(r'synthetic-recovery-diagnostic stageExists=(?:true|false) credentialInputVisible=(?:true|false) authFailed=(?:true|false) unavailable=(?:true|false) reviewVisible=(?:true|false)', line)
+                  if error: print('failure type:', error.group())
+                  if location: print('test location:', location.group())
+                  if diagnostic: print(diagnostic.group())
+          PY
+      - name: Upload sanitized test summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: woowtech-TEST-emulator-${{ matrix.suite }}-api${{ matrix.api }}-${{ needs.test-apk.outputs.source }}
+          path: ${{ runner.temp }}/dev-apk-evidence/summary.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  validated-apk:
+    name: Make validated test APK available
+    needs: [test-apk, emulator]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: woowtech-TEST-candidate-${{ needs.test-apk.outputs.source }}
+          path: test-apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: woowtech-TEST-debug-${{ needs.test-apk.outputs.source }}
+          path: test-apk/
+          if-no-files-found: error
+          retention-days: 7
