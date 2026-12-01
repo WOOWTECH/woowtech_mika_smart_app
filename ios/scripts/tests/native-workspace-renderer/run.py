@@ -15,11 +15,12 @@ import tempfile
 here = pathlib.Path(__file__).resolve().parent
 repo = here.parents[3]
 parser = argparse.ArgumentParser()
-parser.add_argument('--revision', choices=('review-1', 'files-2', 'all'), default='all')
+parser.add_argument('--revision', choices=('review-1', 'files-2', 'files-3', 'all'), default='all')
 options = parser.parse_args()
 expected = {
     'ios/Tests/Fixtures/native-workspace-renderer-review-1.mjs': 'd2d45f1b0572ccc989a6153ae2439696daf254bf9348ed357c46a41f190825d4',
     'ios/Tests/Fixtures/native-workspace-renderer-files-2.mjs': '1f9243e56fc3f7713050efcab027a618bd33002cc53dc6326b00787eac296b93',
+    'ios/Tests/Fixtures/native-workspace-renderer-files-3.mjs': 'f90bce11241162e18b22b10a0b80a6d55befcb77b162dd300ed0197f3698a81e',
     'ios/Sources/AssistantPersistence/NativeWorkspaceRoutePolicy.swift': 'd7c1d310a42638e0703c2cff6b3dc73220ddd3ec0eb012fbcb554efa0598dcd0',
     'ios/Sources/AssistantPersistence/BotServiceModels.swift': 'a28e8313da9f0242744afca0d35c63c2601836e89d9d08d6d5e71cf94cbfe772',
 }
@@ -42,6 +43,6 @@ with tempfile.TemporaryDirectory(prefix='native-workspace-renderer-') as tmp:
                     str(repo / 'ios/Sources/AssistantPersistence/NativeWorkspaceRoutePolicy.swift'),
                     str(here / 'policy-probe.swift'), '-o', str(binary)], check=True, timeout=120)
     # Separate processes keep observations and seven-case results independent.
-    for revision in (('review-1', 'files-2') if options.revision == 'all' else (options.revision,)):
+    for revision in (('review-1', 'files-2', 'files-3') if options.revision == 'all' else (options.revision,)):
         subprocess.run(['node', str(here / 'interoperability.mjs'), str(binary), revision],
                        check=True, timeout=30)

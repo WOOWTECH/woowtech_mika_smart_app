@@ -34,8 +34,9 @@ const api = await connectWorkspace(invoke);
 let cases = 0;
 for (const status of [204, 205, 304]) {
   const headers = status === 304 ? {etag:'"fixture-etag"', 'content-length':'42'} : {};
+  const init = status === 304 ? {headers:{'if-none-match':'"fixture-etag"'}} : {};
   syntheticReply = {status, headers, bodyBase64:''};
-  const response = await api.fetch('/api/inbox');
+  const response = await api.fetch('/api/inbox', init);
   assert.equal(response.status, status);
   assert.equal(response.body, null);
   assert.equal((await response.arrayBuffer()).byteLength, 0);
@@ -46,7 +47,7 @@ for (const status of [204, 205, 304]) {
   cases++;
 
   syntheticReply = {status, headers, bodyBase64:'YQ=='};
-  await assert.rejects(() => api.fetch('/api/inbox'), error => error?.code === 'INVALID_RESPONSE');
+  await assert.rejects(() => api.fetch('/api/inbox', init), error => error?.code === 'INVALID_RESPONSE');
   cases++;
 }
 assert.equal(cases, 6);

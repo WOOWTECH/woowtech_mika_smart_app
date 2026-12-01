@@ -5,6 +5,7 @@ import {createInterface} from 'node:readline';
 const fixtures={
  'review-1':['../../../Tests/Fixtures/native-workspace-renderer-review-1.mjs','20261201-renderer-review-1'],
  'files-2':['../../../Tests/Fixtures/native-workspace-renderer-files-2.mjs','20261201-renderer-files-2'],
+ 'files-3':['../../../Tests/Fixtures/native-workspace-renderer-files-3.mjs','20261201-renderer-files-3'],
 };
 const fixture=fixtures[process.argv[3] ?? 'review-1'];
 if(!fixture)throw new Error('unknown renderer fixture');
