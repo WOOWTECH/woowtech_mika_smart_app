@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """CI-only private Maven repository for exactly one compiler version.
 JAR SHA256/size: official JetBrains asset API598635327; SHA1: Maven Central.
-POM SHA256 pins the unmodified official Maven POM (including all transitives).
+The checked-in POM is the unmodified Maven Central POM (including all transitives),
+verified against the existing size/SHA256 pins before publication.
+Source: https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compiler-embeddable/2.1.20/kotlin-compiler-embeddable-2.1.20.pom
 No dependency cache/binary metadata writes, mirrors, retries, or Gradle execution.
 Publish GITHUB_ENV only after both files verify; init script rechecks them before use.
 This is the final single-coordinate workaround, not an offline-build guarantee.
@@ -17,14 +19,12 @@ import sys
 import tempfile
 
 NAME = 'kotlin-compiler-embeddable-2.1.20.jar'
-URL = 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-compiler-embeddable/2.1.20/' + NAME
 SIZE = 56909275
 SHA256 = 'c54a00718c8c0e3ee858bf42771c7f401c5e3c1738861e18e9536371042fa1b3'
 SHA1 = '4ef56b3316798316bfac7a0ae443391c9e900ea1'
 
 
 POM_NAME = NAME.removesuffix('.jar') + '.pom'
-POM_URL = URL.removesuffix('.jar') + '.pom'
 API_URL = 'https://api.github.com/repos/JetBrains/kotlin/releases/assets/598635327'
 POM_SHA256 = '227404eac6d809bc0d94def89336dfdf7d9a7d538792a234d52bdbafc2ae85af'
 POM_SIZE = 2666
@@ -91,12 +91,12 @@ def prepare(repo):
     try:
         stage = private / 'staging'
         stage.mkdir()
+        shutil.copyfile(repo / '.github/scripts' / POM_NAME, stage / POM_NAME)
+        if not verified(stage / POM_NAME, POM_SIZE, POM_SHA256):
+            raise RuntimeError('Compiler POM size/checksum mismatch')
         download(stage / NAME, API_URL, api=True)
         if not verified(stage / NAME, SIZE, SHA256, SHA1):
             raise RuntimeError('Compiler JAR size/checksum mismatch')
-        download(stage / POM_NAME, POM_URL)
-        if not verified(stage / POM_NAME, POM_SIZE, POM_SHA256):
-            raise RuntimeError('Compiler POM size/checksum mismatch')
         destination = private / 'repository' / MODULE_PATH
         destination.parent.mkdir(parents=True)
         os.replace(stage, destination)  # Publish only the complete verified pair.
