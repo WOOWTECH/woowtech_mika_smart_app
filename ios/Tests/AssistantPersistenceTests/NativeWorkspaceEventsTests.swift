@@ -56,6 +56,36 @@ final class NativeWorkspaceEventsTests: XCTestCase {
         XCTAssertNil(fixture.requests.first?.value(forHTTPHeaderField: "Last-Event-ID"))
     }
 
+    func testOptionalWindowPathIsPreservedWithHeaderOnlyCursor() async throws {
+        let fixture = try EventsFixture()
+        let events = NativeWorkspaceEvents(configuration: fixture.configuration)
+        defer { events.close() }
+        let path = "/api/events?screens=off&frames=thread&window=1"
+        try await events.open(origin: fixture.origin, token: token, lastEventID: "fixture:7", path: path)
+        let request = try XCTUnwrap(fixture.requests.first)
+        XCTAssertEqual(request.url?.absoluteString, fixture.origin.value + path)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Last-Event-ID"), "fixture:7")
+        XCTAssertEqual(fixture.requests.count, 1)
+        XCTAssertTrue(events.snapshot.suspended)
+    }
+
+    func testUnapprovedEventPathsNeverStartTransport() async throws {
+        let fixture = try EventsFixture()
+        let events = NativeWorkspaceEvents(configuration: fixture.configuration)
+        defer { events.close() }
+        let base = "/api/events?screens=off&frames=thread"
+        for path in ["/api/events", base + "&since=fixture:7", base + "&window=0", base + "&window=2",
+                     base + "&window=1&since=fixture:7", base + "&window=1&window=1", base + "&extra=1",
+                     base + "&%77indow=1", base + "#fragment", base + "&window=1#fragment",
+                     "/api/events?frames=thread&screens=off", "/api/events?screens=on&frames=thread",
+                     "/api/events?screens=off&frames=all", "https://elsewhere.invalid" + base] {
+            await assertError(.invalidArgument, context: path) {
+                try await events.open(origin: fixture.origin, token: self.token, lastEventID: nil, path: path)
+            }
+        }
+        XCTAssertTrue(fixture.requests.isEmpty)
+    }
+
     func testRejectsOptedInHTTPLANBeforeCreatingRequest() async throws {
         let fixture = try EventsFixture(httpLAN: true)
         XCTAssertTrue(fixture.origin.insecureLAN)
@@ -284,12 +314,12 @@ final class NativeWorkspaceEventsTests: XCTestCase {
     }
 
     func testRequiresHTTP200SSEMimeAndExactResponseURL() async throws {
-        for (status, headers, wrongURL, expected) in [
-            (401, ["Content-Type": "text/event-stream"], false, NativeWorkspaceEventsError.rejected),
-            (204, ["Content-Type": "text/event-stream"], false, .rejected),
-            (200, ["Content-Type": "application/json"], false, .invalidResponse),
-            (200, [:], false, .invalidResponse),
-            (200, ["Content-Type": "text/event-stream"], true, .invalidResponse)
+        for (label, status, headers, wrongURL, expected) in [
+            ("unauthorized", 401, ["Content-Type": "text/event-stream"], false, NativeWorkspaceEventsError.rejected),
+            ("no content", 204, ["Content-Type": "text/event-stream"], false, .rejected),
+            ("JSON MIME", 200, ["Content-Type": "application/json"], false, .invalidResponse),
+            ("missing Content-Type", 200, [:], false, .invalidResponse),
+            ("different response URL", 200, ["Content-Type": "text/event-stream"], true, .invalidResponse)
         ] {
             let fixture = try EventsFixture(automaticallyRespond: false)
             let events = NativeWorkspaceEvents(configuration: fixture.configuration)
@@ -298,7 +328,11 @@ final class NativeWorkspaceEventsTests: XCTestCase {
             try await waitFor { fixture.requests.count == 1 }
             fixture.respond(status: status, headers: headers,
                             url: wrongURL ? URL(string: "https://wrong.invalid/api/events") : nil)
-            await assertError(expected) { try await opening.value }
+            // Without Content-Type, CFNetwork can defer response delivery while sniffing MIME.
+            // These refusal fixtures must finish a response, not leave a header-only stream hanging.
+            if status != 204 { fixture.send(Data("data: fixture\n\n".utf8)) }
+            fixture.finish()
+            await assertError(expected, context: label) { try await opening.value }
         }
     }
 
@@ -329,6 +363,7 @@ final class NativeWorkspaceEventsTests: XCTestCase {
 
     func testRejectsNonUTF8AndAmbiguousCharsetButAcceptsQuotedUTF8() async throws {
         for parameter in ["charset=iso-8859-1", "charset=utf-16", "charset=\"UTF-16\"", "charset=",
+                          "charset=\"utf-8", "charset=utf-8\"",
                           "charset=utf-8; charset=iso-8859-1", "charset=utf-8; charset=utf-8"] {
             let fixture = try EventsFixture(automaticallyRespond: false)
             let events = NativeWorkspaceEvents(configuration: fixture.configuration)
@@ -336,16 +371,20 @@ final class NativeWorkspaceEventsTests: XCTestCase {
             let opening = Task { try await events.open(origin: fixture.origin, token: self.token, lastEventID: nil) }
             try await waitFor { fixture.requests.count == 1 }
             fixture.respond(headers: ["Content-Type": "text/event-stream; " + parameter])
-            await assertError(.invalidResponse) { try await opening.value }
+            fixture.send(Data("data: fixture\n\n".utf8))
+            fixture.finish()
+            await assertError(.invalidResponse, context: parameter) { try await opening.value }
         }
-        let fixture = try EventsFixture(automaticallyRespond: false)
-        let events = NativeWorkspaceEvents(configuration: fixture.configuration)
-        defer { events.close() }
-        let opening = Task { try await events.open(origin: fixture.origin, token: self.token, lastEventID: nil) }
-        try await waitFor { fixture.requests.count == 1 }
-        fixture.respond(headers: ["Content-Type": "text/event-stream; CHARSET=\"UTF-8\""])
-        try await opening.value
-        XCTAssertTrue(events.snapshot.suspended)
+        for parameter in ["charset=utf-8", "charset=\"utf-8\"", "CHARSET=\"UTF-8\""] {
+            let fixture = try EventsFixture(automaticallyRespond: false)
+            let events = NativeWorkspaceEvents(configuration: fixture.configuration)
+            defer { events.close() }
+            let opening = Task { try await events.open(origin: fixture.origin, token: self.token, lastEventID: nil) }
+            try await waitFor { fixture.requests.count == 1 }
+            fixture.respond(headers: ["Content-Type": "text/event-stream; " + parameter])
+            try await opening.value
+            XCTAssertTrue(events.snapshot.suspended, parameter)
+        }
     }
 
     func testRejectsSameOriginAndCrossOriginRedirectsWithoutFollowing() async throws {
@@ -376,13 +415,13 @@ final class NativeWorkspaceEventsTests: XCTestCase {
         }
     }
 
-    private func assertError<T>(_ expected: NativeWorkspaceEventsError, file: StaticString = #filePath, line: UInt = #line,
+    private func assertError<T>(_ expected: NativeWorkspaceEventsError, context: String = "", file: StaticString = #filePath, line: UInt = #line,
                                 _ action: () async throws -> T) async {
         do {
             _ = try await action()
-            XCTFail("Expected fixed transport error", file: file, line: line)
+            XCTFail("Expected fixed transport error: " + context, file: file, line: line)
         } catch {
-            XCTAssertEqual(error as? NativeWorkspaceEventsError, expected, file: file, line: line)
+            XCTAssertEqual(error as? NativeWorkspaceEventsError, expected, context, file: file, line: line)
         }
     }
 

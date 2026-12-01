@@ -29,15 +29,18 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
         connection = Connection(configuration: configuration)
     }
 
-    /// Supports the fixed HA v1 subset only: no query `since` or optional `window=1`.
-    public func open(origin: BotServiceOrigin, token: String, lastEventID: String?) async throws {
+    /// Accepts only the two canonical events paths approved by the caller's route policy.
+    /// Replay cursors belong in Last-Event-ID, never in a query `since` parameter.
+    public func open(origin: BotServiceOrigin, token: String, lastEventID: String?,
+                     path: String = "/api/events?screens=off&frames=thread") async throws {
         guard !origin.insecureLAN, origin.url.scheme == "https",
+              path == "/api/events?screens=off&frames=thread" || path == "/api/events?screens=off&frames=thread&window=1",
               BotNativeHTTP.validToken(token), lastEventID.map({ value in
             value.utf8.count <= 128 && !value.unicodeScalars.contains {
                 CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0)
             }
         }) ?? true,
-              let url = URL(string: origin.value + "/api/events?screens=off&frames=thread"), origin.allows(url)
+              let url = URL(string: origin.value + path), origin.allows(url)
         else { throw NativeWorkspaceEventsError.invalidArgument }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.httpShouldHandleCookies = false
@@ -280,8 +283,8 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
         private static func validEventStreamType(_ response: HTTPURLResponse) -> Bool {
             guard response.mimeType?.lowercased() == "text/event-stream",
                   let type = response.value(forHTTPHeaderField: "Content-Type") else { return false }
-            // mimeType alone discards charset. Do not accept a non-UTF-8 or ambiguous declaration.
-            if let encoding = response.textEncodingName, encoding.lowercased() != "utf-8" { return false }
+            // mimeType discards charset, while Darwin textEncodingName can retain its quotes.
+            // Validate the raw declaration once, including quoting and duplicate parameters.
             var hasCharset = false
             for parameter in type.split(separator: ";", omittingEmptySubsequences: false).dropFirst() {
                 let pair = parameter.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
