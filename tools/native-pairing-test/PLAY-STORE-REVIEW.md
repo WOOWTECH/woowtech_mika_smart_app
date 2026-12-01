@@ -81,3 +81,11 @@ underlying state or cause. A later successful run does not explain or
 erase it. Subsequent failures emit only whitelisted test names, result categories, exception
 types, source locations, fixed phase labels and selected boolean states to job log and summary;
 the diagnostics can still be unavailable if instrumentation never produced them.
+Run https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/46688316436 failed the
+recovery test while waiting for cancellation feedback and failed the unknown-outcome test
+while waiting for its initial confirmation; both StoreDevice tests passed. The recovery
+test could mistake the app's editable pairing fields for the system credential prompt. A
+failed recovery also leaves synthetic staging that can block the next test. These are
+plausible test-interference causes, not proven explanations for either run. Later CI runs
+use isolated disposable emulators for the two UI tests and wait for a system credential
+window before sending input, retaining failure outcomes and sanitized diagnostics.
