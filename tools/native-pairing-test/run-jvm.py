@@ -30,12 +30,14 @@ files = [main / (n + '.kt') for n in ['BotOrigin', 'BotNativePairing', 'PairingE
 files += [play / 'BotNativeStore.kt', harness / 'PlayExistingBehaviorTest.kt']
 files += [p for p in sorted((harness / 'stubs').glob('*.kt')) if p.name != 'push.kt'] + sorted((harness / 'stubs-auth').glob('*.kt'))
 if not os.environ.get('NATIVE_PLAY_BASELINE'):
-    files += [play / 'BotNativeRecoveryAuthenticator.kt', play / 'BotNativeStoreFailure.kt', harness / 'PairingSafetyRegressionTest.kt', harness / 'ReviewStorageTest.kt', harness / 'ReviewProcessTest.kt', harness / 'CrashStoreTest.kt', harness / 'RecoveryWorkflowTest.kt', harness / 'RecoveryAuthenticationTest.kt', harness / 'RecoveryBlockersTest.kt', harness / 'PublicationRegressionTest.kt', harness / 'KeyLossRegressionTest.kt']
+    files += [play / 'BotNativeRecoveryAuthenticator.kt', play / 'BotNativeStoreFailure.kt', harness / 'PairingSafetyRegressionTest.kt', harness / 'ReviewStorageTest.kt', harness / 'ReviewProcessTest.kt', harness / 'CrashStoreTest.kt', harness / 'RecoveryWorkflowTest.kt', harness / 'RecoveryAuthenticationTest.kt', harness / 'RecoveryBlockersTest.kt', harness / 'PublicationRegressionTest.kt', harness / 'KeyLossRegressionTest.kt', harness / 'BackupSupportRegressionTest.kt']
 if os.environ.get('NATIVE_RECOVERY_CRYPTO'):
     files[files.index(harness / 'stubs/cipher.kt')] = harness / 'stubs-crypto/cipher.kt'
     files += [harness / 'RecoveryCipherIntegrityTest.kt']
 if os.environ.get('NATIVE_PLAY_BASELINE'):
     junit_classes = ['com.wangzan101.mika.woowbot.PlayExistingBehaviorTest']
+elif os.environ.get('NATIVE_BACKUP_SUPPORT_ONLY'):
+    junit_classes = ['com.wangzan101.mika.woowbot.BackupSupportRegressionTest']
 elif os.environ.get('NATIVE_KEY_ONLY'):
     junit_classes = ['com.wangzan101.mika.woowbot.KeyLossRegressionTest']
 elif os.environ.get('NATIVE_RECOVERY_CRYPTO'):
@@ -47,7 +49,7 @@ elif os.environ.get('NATIVE_PUBLICATION_ONLY'):
 else:
     junit_classes = ['com.wangzan101.mika.woowbot.' + name for name in [
         'PlayExistingBehaviorTest', 'PairingSafetyRegressionTest', 'ReviewStorageTest',
-        'ReviewProcessTest', 'CrashStoreTest', 'RecoveryWorkflowTest', 'RecoveryAuthenticationTest', 'RecoveryBlockersTest', 'PublicationRegressionTest', 'KeyLossRegressionTest']]
+        'ReviewProcessTest', 'CrashStoreTest', 'RecoveryWorkflowTest', 'RecoveryAuthenticationTest', 'RecoveryBlockersTest', 'PublicationRegressionTest', 'KeyLossRegressionTest', 'BackupSupportRegressionTest']]
 def run_sanitized(command, label):
     # Do not display or log fixture credentials even on assertion/compiler failures.
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
