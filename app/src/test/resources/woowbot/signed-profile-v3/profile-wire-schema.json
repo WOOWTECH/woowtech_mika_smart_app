@@ -1,0 +1,223 @@
+{
+  "revision": "20261201-signed-profile-schema-3",
+  "description": "Closed decoded-value schemas using JSON Schema keywords; byte/parser/signature/caller constraints are in profile-contract.json. This schema alone is insufficient verification.",
+  "document": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "environmentId",
+      "signed"
+    ],
+    "properties": {
+      "environmentId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "UTF8 <=256 bytes and equals native session environment, unsigned"
+      },
+      "signed": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "v",
+          "algorithm",
+          "keyId",
+          "payloadBase64",
+          "signatureBase64"
+        ],
+        "properties": {
+          "v": {
+            "const": 1
+          },
+          "algorithm": {
+            "const": "Ed25519"
+          },
+          "keyId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "payloadBase64": {
+            "type": "string",
+            "maxLength": 43692
+          },
+          "signatureBase64": {
+            "type": "string",
+            "minLength": 88,
+            "maxLength": 88
+          }
+        }
+      }
+    }
+  },
+  "manifest1": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "manifestVersion",
+      "releaseCounter",
+      "expiresAtMs",
+      "routePolicy",
+      "serverBundleSHA256",
+      "assets",
+      "fullWorkspace",
+      "operations"
+    ],
+    "properties": {
+      "manifestVersion": {
+        "const": 1
+      },
+      "releaseCounter": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "expiresAtMs": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "routePolicy": {
+        "const": "woow.native-workspace.core.v1.2"
+      },
+      "serverBundleSHA256": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      },
+      "assets": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bootstrap.mjs",
+          "file-fetch.mjs",
+          "renderer-client.mjs"
+        ],
+        "properties": {
+          "bootstrap.mjs": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "file-fetch.mjs": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "renderer-client.mjs": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      },
+      "fullWorkspace": {
+        "const": false
+      },
+      "operations": {
+        "type": "array",
+        "maxItems": 0
+      }
+    }
+  },
+  "manifest2": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "manifestVersion",
+      "releaseCounter",
+      "expiresAtMs",
+      "routePolicy",
+      "serverBundleSHA256",
+      "assets",
+      "fullWorkspace",
+      "operations",
+      "bootstrap"
+    ],
+    "properties": {
+      "manifestVersion": {
+        "const": 2
+      },
+      "releaseCounter": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "expiresAtMs": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 9007199254740991
+      },
+      "routePolicy": {
+        "const": "woow.native-workspace.core.v1.2"
+      },
+      "serverBundleSHA256": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      },
+      "assets": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bootstrap.mjs",
+          "file-fetch.mjs",
+          "renderer-client.mjs"
+        ],
+        "properties": {
+          "bootstrap.mjs": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "file-fetch.mjs": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "renderer-client.mjs": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      },
+      "fullWorkspace": {
+        "const": false
+      },
+      "operations": {
+        "type": "array",
+        "maxItems": 0
+      },
+      "bootstrap": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "format",
+          "name",
+          "bytes",
+          "sha256",
+          "globalName",
+          "sourceAssets"
+        ],
+        "properties": {
+          "format": {
+            "const": "classic-iife"
+          },
+          "name": {
+            "const": "bootstrap-iife.js"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65536
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "globalName": {
+            "const": "WorkspaceBootstrapCandidate"
+          },
+          "sourceAssets": {
+            "const": [
+              "bootstrap.mjs",
+              "file-fetch.mjs",
+              "renderer-client.mjs"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
