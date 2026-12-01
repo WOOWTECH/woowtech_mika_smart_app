@@ -37,6 +37,9 @@ struct BotNativePairingView: View {
     @State private var pairedID: UUID?
     @State private var visible = false
     @State private var pending: BotNativeInvitation?
+    @State private var attempt: BotNativePairingAttempt?
+    @State private var storageNeedsReview = false
+    @State private var storageOutcomeUnknown = false
     @State private var scanning = false
     @State private var cameraStarting = false
     @State private var requesting = false
@@ -134,6 +137,10 @@ struct BotNativePairingView: View {
                             Text(error).scaledFont(size: 13).foregroundStyle(palette.destructive)
                                 .accessibilityIdentifier("bot.nativePair.error")
                         }
+                        if storageNeedsReview {
+                            BotPillButton(title: t("重新讀取已存連線", "Reload saved connections"), enabled: !requesting,
+                                          identifier: "bot.nativePair.reloadStorage") { reloadStorage() }
+                        }
                     }
                     #if DEBUG
                     if ProcessInfo.processInfo.arguments.contains("-UITestNativePairDiagnostics") {
@@ -160,13 +167,13 @@ struct BotNativePairingView: View {
                 }
             }
         }
-        .botDialog(isPresented: pending != nil, dismiss: { if !requesting { pending = nil } }) {
+        .botDialog(isPresented: pending != nil, dismiss: { if !requesting { clear() } }) {
             BotDialogSurface {
                 BotDialogTitle(text: t("連線至此伺服器？", "Connect to this server?"))
                 BotDialogBody(text: pending?.origin.value ?? "")
                 if let error { Text(error).scaledFont(size: 13).foregroundStyle(palette.destructive).accessibilityIdentifier("bot.nativePair.confirmError") }
                 HStack(spacing: 10) {
-                    BotDialogButton(title: t("取消", "Cancel"), identifier: "bot.nativePair.confirmCancel") { if !requesting { pending = nil } }
+                    BotDialogButton(title: t("取消", "Cancel"), identifier: "bot.nativePair.confirmCancel") { if !requesting { clear() } }
                         .disabled(requesting)
                     BotDialogButton(title: requesting ? t("連線中…", "Connecting…") : t("確認連線", "Connect"),
                                     kind: .confirm, identifier: "bot.nativePair.confirm") { redeem() }
@@ -221,14 +228,31 @@ struct BotNativePairingView: View {
             .background(palette.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    private func clear() { code = ""; link = ""; pending = nil }
+    private func clear() { attempt?.cancel(); attempt = nil; code = ""; link = ""; pending = nil }
+    private func reloadStorage() {
+        guard !requesting else { return }
+        clear()
+        do {
+            try workspace.prepareNativePairing(); storageNeedsReview = false
+            // Readable local storage alone does not settle a previous exchange.
+            error = storageOutcomeUnknown
+                ? t("已重新讀取本機資料。若服務清單沒有這次連線，請先在伺服器檢查並移除未確認的裝置，再產生新碼。",
+                    "Local data was reloaded. If this connection is absent from the service list, review and remove the unconfirmed device on the server before generating a new code.")
+                : nil
+        }
+        catch { storageNeedsReview = true; self.error = storageMessage }
+    }
+    private var storageMessage: String {
+        t("無法確認已存連線，原有資料保留。請解鎖裝置後重新讀取；這不會重新兌換配對碼。",
+          "Saved connections could not be checked. Existing data is preserved. Unlock and reload; this does not exchange the pairing code again.")
+    }
     private func prepareManual() {
         guard visible, !requesting, pending == nil, pairedID == nil else { return }
         linkError = nil
         do {
             let candidate = try BotNativeInvitation.manual(origin: origin, code: code)
             if let initialOrigin, try BotServiceOrigin(initialOrigin).value != candidate.origin.value { throw BotServiceError.invalidAddress }
-            scanning = false; pending = candidate; code = ""; link = ""; error = nil
+            scanning = false; pending = candidate; attempt = BotNativePairingAttempt(candidate); code = ""; link = ""; error = nil
         }
         catch { self.error = t("請輸入有效 HTTPS 伺服器網址和 12 碼配對碼。", "Enter a valid HTTPS server and 12-character pairing code.") }
     }
@@ -238,7 +262,7 @@ struct BotNativePairingView: View {
         do {
             let candidate = try BotNativeInvitation.parse(raw)
             if let initialOrigin, try BotServiceOrigin(initialOrigin).value != candidate.origin.value { throw BotServiceError.invalidAddress }
-            scanning = false; pending = candidate; origin = candidate.origin.value; code = ""; link = ""; linkError = nil; error = nil
+            scanning = false; pending = candidate; attempt = BotNativePairingAttempt(candidate); origin = candidate.origin.value; code = ""; link = ""; linkError = nil; error = nil
         } catch { linkError = t("配對連結或 QR 格式不正確，或不屬於目前伺服器。", "The pairing link or QR is invalid or belongs to a different server.") }
     }
     private func startScanner() async {
@@ -257,7 +281,9 @@ struct BotNativePairingView: View {
         cameraError = nil; scanning = true
     }
     private func redeem() {
-        guard !requesting, let invitation = pending else { return }
+        guard !requesting, let invitation = pending, let attempt else { return }
+        do { try workspace.prepareNativePairing(); storageNeedsReview = false }
+        catch { clear(); storageNeedsReview = true; error = storageMessage; return }
         guard workspace.available, workspace.services.count < 20 else {
             error = t("無法儲存連線，請確認服務數量及裝置儲存狀態。", "Cannot save the connection. Check device storage and the service limit."); return
         }
@@ -265,7 +291,7 @@ struct BotNativePairingView: View {
         guard let record = try? BotServiceRecord(name: name, address: invitation.origin.value) else {
             error = t("伺服器網址無效。", "Invalid server address."); return
         }
-        requesting = true; error = nil
+        requesting = true; error = nil; storageOutcomeUnknown = false
         Task { @MainActor in
             let http: BotNativeHTTP
             #if DEBUG && targetEnvironment(simulator)
@@ -288,32 +314,45 @@ struct BotNativePairingView: View {
             }
             #endif
             do {
-                let credential = try await BotNativePairing.redeem(invitation, label: UIDevice.current.model + " · 渥屋助理", http: http)
+                let credential = try await attempt.redeem(label: UIDevice.current.model + " · 渥屋助理", http: http)
                 didRedeem = true
                 do {
                     let verified = try await BotNativeVerification.connection(origin: invitation.origin, credential: credential, http: http)
                     guard visible else { throw CancellationError() }
                     let id: UUID
                     do { id = try workspace.installNative(record, verified: verified) }
+                    catch BotNativeError.storageRecoveryRequired { throw BotNativeError.storageRecoveryRequired }
                     catch { throw BotNativeError.storage }
                     clear(); scanning = false; requesting = false; pairedID = id
                 } catch {
+                    // Do not revoke a credential whose local publication may have
+                    // succeeded. A local-only review must resolve that state first.
+                    if error as? BotNativeError == .storageRecoveryRequired { throw error }
                     _ = try? await http.request(origin: invitation.origin, path: "/api/auth/logout", method: "POST",
                                                 body: Data("{}".utf8), token: credential.token)
                     throw error
                 }
             } catch {
-                requesting = false
+                requesting = false; clear() // Every finished exchange requires a new confirmation/input.
                 switch error {
-                case BotNativeError.rejected where didRedeem,
-                     BotNativeError.invalidResponse where didRedeem:
+                case BotNativeError.storageRecoveryRequired:
+                    storageNeedsReview = true; storageOutcomeUnknown = true
+                    self.error = t("保存結果尚未確認，資料已保留，未自動登出或重送。請先重新讀取已存連線；若仍無法恢復，請在伺服器檢查此裝置後使用新碼。",
+                                   "Saving could not be confirmed. Data is preserved; no automatic logout or resend occurred. Reload saved connections first. If recovery still fails, review this device on the server before using a new code.")
+                case BotNativeError.pairingOutcomeUnknown:
+                    self.error = t("配對結果不明，這個一次性碼可能已使用。請先在伺服器檢查並移除未確認的裝置，再產生新碼；App 不會自動重送。",
+                                   "Pairing outcome is unknown; the one-use code may have been consumed. Review and remove any unconfirmed device on the server, then generate a new code. The App will not resend automatically.")
+                case BotNativeError.storage:
+                    storageNeedsReview = true
+                    self.error = t("無法安全保存連線。請重新讀取已存連線；若無法確認登出，請在伺服器移除此裝置後產生新碼。",
+                                   "Could not securely save the connection. Reload saved connections. If logout is unconfirmed, remove this device on the server and generate a new code.")
+                case _ where didRedeem:
                     self.error = t("配對碼已兌換，但伺服器連線驗證未完成，尚未加入服務。請產生新碼後重試。",
                                    "The code was redeemed, but the server connection could not be verified. No service was added. Generate a new code to retry.")
                 case BotNativeError.rejected: self.error = t("配對碼無效、已使用或已過期，請產生新碼後重試。", "The code is invalid, used or expired. Generate a new code.")
                 case BotNativeError.rateLimited: self.error = t("嘗試次數過多，請稍後再試。", "Too many attempts. Try again later.")
                 case BotNativeError.tls: self.error = t("無法驗證伺服器的安全連線，請檢查憑證與網址。", "The secure connection could not be verified. Check the certificate and address.")
-                case BotNativeError.storage: self.error = t("無法安全保存連線，請重試；若無法確認登出，請在伺服器移除此裝置。", "Could not securely save the connection. If logout is unconfirmed, remove this device on the server.")
-                default: self.error = t("連線未完成。請檢查網路；若配對碼已使用，請產生新碼。", "Connection failed. Check the network; generate a new code if it was used.")
+                default: self.error = t("連線未完成。請確認伺服器上的裝置狀態後使用新配對碼。", "Connection was not completed. Review the device on the server before using a new pairing code.")
                 }
             }
         }

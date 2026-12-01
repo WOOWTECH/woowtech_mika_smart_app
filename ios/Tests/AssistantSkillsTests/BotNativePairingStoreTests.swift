@@ -145,7 +145,7 @@ import XCTest
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.vaultURL.path))
         try FileManager.default.createDirectory(at: fixture.vaultURL, withIntermediateDirectories: false)
         XCTAssertThrowsError(try fixture.store.installNative(record, verified: verified)) { error in
-            // This error comes from the vault reload, after the credential insert.
+            // Recheck the vault before inserting any credential.
             XCTAssertEqual(error as? LearningFileError, .invalidData)
         }
         XCTAssertTrue(fixture.store.services.isEmpty)

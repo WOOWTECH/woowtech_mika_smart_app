@@ -5,6 +5,10 @@ import FoundationNetworking
 
 public enum BotNativeError: Error, Equatable {
     case rejected, rateLimited, unavailable, tls, invalidResponse, storage
+    /// The exchange may have consumed the invitation; never suggest reusing it.
+    case pairingOutcomeUnknown
+    /// Local publication/readback is uncertain. Preserve data and inspect locally.
+    case storageRecoveryRequired
 }
 
 public enum BotNativeAttachmentError: Error, Equatable {
@@ -437,16 +441,38 @@ public enum BotNativePairing {
         case .legacyCredential(let credential):
             path = "/api/pair"; body = ["credential": credential, "deviceName": label, "pairRequestId": UUID().uuidString]
         }
-        let data = try await http.request(origin: invitation.origin, path: path, method: "POST",
+        try Task.checkCancellation()
+        let data: Data
+        do {
+            data = try await http.request(origin: invitation.origin, path: path, method: "POST",
                                           body: JSONSerialization.data(withJSONObject: body))
+        } catch BotNativeError.rejected { throw BotNativeError.rejected }
+        catch BotNativeError.rateLimited { throw BotNativeError.rateLimited }
+        catch BotNativeError.tls { throw BotNativeError.tls }
+        catch { throw BotNativeError.pairingOutcomeUnknown }
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let token = object["token"] as? String, BotNativeHTTP.validToken(token) else { throw BotNativeError.invalidResponse }
+              let token = object["token"] as? String, BotNativeHTTP.validToken(token) else { throw BotNativeError.pairingOutcomeUnknown }
         let identity: [String: Any]?
         switch invitation.secret {
         case .code: identity = object["session"] as? [String: Any]
         case .legacyCredential: identity = object["device"] as? [String: Any]
         }
-        guard let id = identity?["id"] as? String, UUID(uuidString: id) != nil else { throw BotNativeError.invalidResponse }
+        guard let id = identity?["id"] as? String, UUID(uuidString: id) != nil else { throw BotNativeError.pairingOutcomeUnknown }
         return BotNativeCredential(token: token, sessionID: id)
+    }
+}
+
+/// One displayed confirmation owns one exchange, even if its result is unknown.
+/// Cancelling before confirmation consumes only this in-memory invitation.
+@MainActor public final class BotNativePairingAttempt {
+    private var invitation: BotNativeInvitation?
+    private var cancelled = false
+    public init(_ invitation: BotNativeInvitation) { self.invitation = invitation }
+    public func cancel() { cancelled = true; invitation = nil }
+    public func redeem(label: String, http: BotNativeHTTP) async throws -> BotNativeCredential {
+        guard !cancelled, !Task.isCancelled else { cancel(); throw CancellationError() }
+        guard let invitation else { throw BotNativeError.pairingOutcomeUnknown }
+        self.invitation = nil // Before the first suspension; a second tap cannot send.
+        return try await BotNativePairing.redeem(invitation, label: label, http: http)
     }
 }
