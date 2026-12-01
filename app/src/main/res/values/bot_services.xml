@@ -71,7 +71,11 @@
     <string name="bot_native_recovery_auth">Confirm your screen lock to archive the duplicate copy.</string>
     <string name="bot_native_recovery_archive">Authenticate and archive</string>
     <string name="bot_native_recovery_auth_failed">Authentication was not completed. No changes were made.</string>
-    <string name="bot_native_recovery_unavailable">These local files cannot be safely resolved here. They are kept but may be incomplete; please seek assistance.</string>
+    <string name="bot_native_recovery_unavailable">These local files cannot be safely resolved here. Their contents may be incomplete; please seek assistance.</string>
+    <string name="bot_native_support_button">View support information</string>
+    <string name="bot_native_support_help">Ask support for help and quote this code. It describes file categories at the time of checking; it cannot confirm that credentials were saved. Keep the app and local files. Do not send pairing codes, credentials, or files.</string>
+    <string name="bot_native_support_code">Support classification: %1$s</string>
+    <string name="bot_native_support_unavailable">The support classification is unavailable. Keep the app and local files and ask support for help. Do not send pairing codes, credentials, or files.</string>
     <string name="bot_native_recovery_done">The duplicate was archived. Your saved connections are unchanged.</string>
     <string name="bot_native_store_unknown">The connection change may have been saved. Check its status before retrying; a pairing code may already be used.</string>
     <string name="bot_native_refresh_local">Recheck local connections</string>

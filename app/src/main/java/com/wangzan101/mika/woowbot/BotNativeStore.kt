@@ -135,6 +135,11 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
     }
 
     private fun read(): List<BotNativeConnection> {
+        // Unknown sibling artifacts may be another version or interrupted copy. Do not
+        // infer that they are disposable or proceed to a write while they exist.
+        val names = file.baseFile.parentFile!!.listFiles()?.map { it.name }
+            ?: throw IOException("native store listing failed")
+        if (hasUnknownSide(names)) throw BotNativeStoreRecoveryRequired()
         // AtomicFile.openRead deletes .new when a base exists. Its commit status is unknowable.
         if (File(file.baseFile.path + ".new").exists()) throw BotNativeStoreRecoveryRequired()
         // A crash may have left the only copy of a just-redeemed credential in staging.
@@ -178,6 +183,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         val stage = File(base.path + ".staging")
         val dir = base.parentFile!!
         val children = dir.listFiles() ?: throw IOException("native recovery listing failed")
+        if (hasUnknownSide(children.map { it.name })) return null
         if (children.any { it.name == base.name + ".new" || it.name == base.name + ".bak" ||
                     it.name.startsWith(base.name + ".recovery-") || it.name.startsWith(RESERVATION_PREFIX) }) return null
         if (children.count { it.name.startsWith(ARCHIVE_PREFIX) } >= MAX_ARCHIVES) return null
@@ -215,6 +221,30 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
     }
 
     fun inspectDuplicateStage(): BotNativeDuplicateStage? = transaction { duplicateStage() }
+
+    private fun hasUnknownSide(names: List<String>): Boolean {
+        val base = file.baseFile.name
+        val known = setOf("$base.staging", "$base.new", "$base.bak")
+        return names.any { it.startsWith("$base.") && it !in known && !it.startsWith("$base.recovery-") }
+    }
+
+    // Only fixed presence categories, never file contents, names, counts, or exception details.
+    // This is a snapshot, not evidence that any credential is complete or saved.
+    fun recoverySupportCode(): String = transaction { publication {
+        val names = (file.baseFile.parentFile!!.listFiles() ?: throw IOException("native recovery listing failed"))
+            .map { it.name }
+        val base = file.baseFile.name
+        var bits = 0
+        if (base in names) bits = bits or 1
+        if ("$base.staging" in names) bits = bits or 2
+        if ("$base.new" in names) bits = bits or 4
+        if ("$base.bak" in names) bits = bits or 8
+        if (names.any { it.startsWith("$base.recovery-") }) bits = bits or 16
+        if (names.any { it.startsWith(RESERVATION_PREFIX) }) bits = bits or 32
+        if (names.any { it.startsWith(ARCHIVE_PREFIX) }) bits = bits or 64
+        if (hasUnknownSide(names)) bits = bits or 128
+        "NRS-%02X".format(java.util.Locale.ROOT, bits)
+    } }
 
     /** Called only after explicit confirmation and a fresh device-credential challenge. */
     fun archiveDuplicateStage(reviewed: BotNativeDuplicateStage) = transaction {

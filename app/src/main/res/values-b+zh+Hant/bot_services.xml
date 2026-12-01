@@ -71,7 +71,11 @@
     <string name="bot_native_recovery_auth">請確認螢幕鎖定，以封存重複副本。</string>
     <string name="bot_native_recovery_archive">驗證並封存</string>
     <string name="bot_native_recovery_auth_failed">未完成驗證，資料未變更。</string>
-    <string name="bot_native_recovery_unavailable">無法在此安全處理這些本機檔案。檔案會保留但可能不完整，請尋求協助。</string>
+    <string name="bot_native_recovery_unavailable">無法在此安全處理這些本機檔案，內容可能不完整，請尋求協助。</string>
+    <string name="bot_native_support_button">檢視支援資訊</string>
+    <string name="bot_native_support_help">請尋求支援並提供此代碼。代碼僅表示檢查當時的檔案類別，無法確認憑證是否已保存。請保留應用程式和本機檔案，勿傳送配對碼、憑證或檔案。</string>
+    <string name="bot_native_support_code">支援分類：%1$s</string>
+    <string name="bot_native_support_unavailable">無法取得支援分類。請保留應用程式和本機檔案並尋求支援，勿傳送配對碼、憑證或檔案。</string>
     <string name="bot_native_recovery_done">已封存重複副本，已儲存的連線未變更。</string>
     <string name="bot_native_store_unknown">連線變更可能已保存。請先確認狀態再重試；配對碼也可能已被使用。</string>
     <string name="bot_native_refresh_local">重新檢查本機連線</string>
