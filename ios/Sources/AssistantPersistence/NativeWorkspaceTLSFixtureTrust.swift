@@ -55,6 +55,17 @@ struct NativeWorkspaceTLSFixtureTrust {
 }
 
 extension NativeWorkspaceDownloadTransport {
+    @objc public func urlSession(_ session: URLSession, task: URLSessionTask,
+                                 didReceive challenge: URLAuthenticationChallenge,
+                                 completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust {
+            fixtureTrust?.onStage?("task_trust_challenge")
+        }
+        // Use the identical host, SSL hostname policy and per-fixture CA checks
+        // for either callback. Non-fixture challenges retain default handling.
+        urlSession(session, didReceive: challenge, completionHandler: completionHandler)
+    }
+
     @objc public func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                           completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         guard let fixtureTrust else { completionHandler(.performDefaultHandling, nil); return }

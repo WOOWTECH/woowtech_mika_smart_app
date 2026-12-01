@@ -67,7 +67,9 @@ public final class NativeWorkspaceDownloadTransport: NSObject, URLSessionTaskDel
             let file = try await store.begin(in: context)
             handle = file
             try Task.checkCancellation()
-            let (bytes, rawResponse) = try await session.bytes(for: http)
+            // Async URLSession tasks deliver task callbacks to the explicitly
+            // supplied delegate, including redirect decisions.
+            let (bytes, rawResponse) = try await session.bytes(for: http, delegate: self)
             guard let response = rawResponse as? HTTPURLResponse, response.url == url else {
                 throw NativeWorkspaceDownloadError.networkFailure
             }

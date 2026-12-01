@@ -117,7 +117,7 @@ private final class TrustResults {
     private var counts: [String: Int] = [:]
     static let stages = ["trust_not_server", "trust_host_rejected", "trust_port_rejected", "trust_missing",
                          "trust_policy_error", "trust_anchor_error", "trust_evaluation_failed", "trust_accepted",
-                         "trust_challenge", "task_completed", "task_other_error", "task_dns_error", "task_connect_error",
+                         "trust_challenge", "task_trust_challenge", "task_completed", "task_other_error", "task_dns_error", "task_connect_error",
                          "task_timeout", "task_tls_error", "task_certificate_error", "task_connection_lost",
                          "task_cancelled", "task_other_url_error", "task_client_certificate_error", "task_ats_error",
                          "catch_other_error", "catch_dns_error",
@@ -228,6 +228,8 @@ private final class TrustResults {
                                                                  onStage: results.recordStage)
         let sessionSelector = transport.responds(to: NSSelectorFromString("URLSession:didReceiveChallenge:completionHandler:"))
         let taskSelector = transport.responds(to: NSSelectorFromString("URLSession:task:didCompleteWithError:"))
+        let taskChallengeSelector = transport.responds(to: NSSelectorFromString("URLSession:task:didReceiveChallenge:completionHandler:"))
+        XCTAssertTrue(taskChallengeSelector, "task_trust_selector_missing")
 
         // A successful actual download is the positive control for the proxy.
         let success: NativeWorkspaceDownloadTransport.Result
@@ -239,7 +241,7 @@ private final class TrustResults {
             let proxy = fixture.diagnostics()
             let proxyCounts = proxy.map { fixedCounts($0, keys: DownloadLoopbackTLSFixture.proxyStages) } ?? "unavailable"
             let trustCounts = fixedCounts(results.stages, keys: TrustResults.stages)
-            XCTFail("TLS_POSITIVE_FAILED code=\(fixedFailure(error)) offlineValid=\(offlineValid) offlineWrongHost=\(offlineWrongHost) sessionSelector=\(sessionSelector) taskSelector=\(taskSelector) proxy=\(proxyCounts) trust=\(trustCounts)")
+            XCTFail("TLS_POSITIVE_FAILED code=\(fixedFailure(error)) offlineValid=\(offlineValid) offlineWrongHost=\(offlineWrongHost) sessionSelector=\(sessionSelector) taskSelector=\(taskSelector) taskChallengeSelector=\(taskChallengeSelector) proxy=\(proxyCounts) trust=\(trustCounts)")
             return
         }
         XCTAssertTrue(success.filename == "fixture.bin", "fixture filename mismatch")
