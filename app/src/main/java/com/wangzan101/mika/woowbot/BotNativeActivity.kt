@@ -113,6 +113,7 @@ class BotNativeActivity : ComponentActivity() {
         var busy by remember { mutableStateOf(false) }
         var recoveryReview by remember { mutableStateOf<BotNativeDuplicateStage?>(null) }
         var recoveryFeedback by remember { mutableStateOf<Int?>(null) }
+        var supportCode by remember { mutableStateOf<String?>(null) }
         val recoveryAuthenticator = remember { BotNativeRecoveryAuthenticator(this) }
         DisposableEffect(recoveryAuthenticator) { onDispose { recoveryAuthenticator.cancel() } }
         var scanning by remember { mutableStateOf(false) }
@@ -212,10 +213,26 @@ class BotNativeActivity : ComponentActivity() {
                 })
                 (storageNotice ?: error)?.let { Text(stringResource(it), color = c.bad) }
                 recoveryFeedback?.let { Text(stringResource(it), color = c.ink2) }
+                supportCode?.let { Text(stringResource(R.string.bot_native_support_code, it), color = c.ink2) }
+                if (storageNotice != null || initial.isFailure) {
+                    BotUiPillButton(stringResource(R.string.bot_native_support_button), enabled = !busy, onClick = {
+                        busy = true
+                        supportCode = null
+                        recoveryFeedback = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { runCatching { store.recoverySupportCode() } }
+                            busy = false
+                            supportCode = result.getOrNull()
+                            recoveryFeedback = if (result.isSuccess) R.string.bot_native_support_help
+                                else R.string.bot_native_support_unavailable
+                        }
+                    })
+                }
                 if (storageNotice == R.string.bot_native_store_unknown) {
                     BotUiPillButton(stringResource(R.string.bot_native_refresh_local), enabled = !busy, onClick = {
                         busy = true
                         recoveryFeedback = null
+                        supportCode = null
                         scope.launch {
                             val result = withContext(Dispatchers.IO) { store.refreshLocalAfterUnknown() }
                             busy = false
@@ -235,6 +252,7 @@ class BotNativeActivity : ComponentActivity() {
                     BotUiPillButton(stringResource(R.string.bot_native_recovery_review), enabled = !busy, onClick = {
                         busy = true
                         recoveryFeedback = null
+                        supportCode = null
                         scope.launch {
                             val candidate = withContext(Dispatchers.IO) { runCatching { store.inspectDuplicateStage() }.getOrNull() }
                             busy = false
@@ -295,6 +313,7 @@ class BotNativeActivity : ComponentActivity() {
                         busy = true
                         error = null
                         recoveryFeedback = null
+                        supportCode = null
                         val attempt = BotPairingAttempt(current)
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
