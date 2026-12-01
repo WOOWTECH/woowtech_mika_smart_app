@@ -52,10 +52,14 @@ internal class BotNativeWorkspaceVerifiedSession(
     internal fun ownsBoundary(gate: BotNativeWorkspaceGate, lifecycle: BotNativeWorkspaceLifecycleCandidate,
         identity: BotNativeWorkspaceLifecycleCandidate.Identity): Boolean =
         gate.sharesBoundary(lock) && lifecycle.sharesBoundary(lock) && lifecycle.isBoundTo(identity)
+    // Gate resource attachment and session ownership commit under the same owner boundary.
     internal fun attachIngress(gate: BotNativeWorkspaceGate, view: WebView, context: String, generation: Long,
-        lifecycle: BotNativeWorkspaceLifecycleCandidate, ingress: BotNativeWorkspaceIngressCandidate): Boolean = synchronized(lock) {
+        lifecycle: BotNativeWorkspaceLifecycleCandidate, ingress: BotNativeWorkspaceIngressCandidate,
+        resource: (() -> CompletionStage<Void>)? = null): Boolean = synchronized(lock) {
         if (ended || !gate.sharesBoundary(lock) || !ingress.usesLifecycle(lifecycle) ||
-            !ingress.sharesBoundary(lock, view, binding.origin, generation)) false
+            !ingress.sharesBoundary(lock, view, binding.origin, generation) ||
+            !gate.isTrusted(view, binding.origin, true, binding, context, lifecycle::allowsStartUnderBoundary) ||
+            (resource != null && !gate.attachAsyncResource(view, binding, context, lifecycle::allowsStartUnderBoundary, resource))) false
         else { contexts[gate] = BoundContext(WeakReference(view), context, WeakReference(ingress)); true }
     }
     /** Candidate only: document provenance and owner retirement still require independent proof. */
@@ -139,11 +143,9 @@ internal class BotNativeWorkspaceJsonDispatcher(
             BotNativeWorkspaceSseDispatcherCandidate(verified, gate, lifecycle, identity, context, currentGeneration, selected, client,
                 beforeSseDeferredStartForTest, afterSseDeferredStartForTest, beforeSseReadDeliveryForTest, afterSseReadDeliveryForTest)
         } else null
-        if (!verified.attachIngress(gate, view, context, generation, lifecycle, ingress)) {
-            sse?.closeAsync(); throw IllegalArgumentException("SSE or JSON context retired during attachment")
-        }
-        if (sse != null && !gate.attachAsyncResource(view, binding, context, lifecycle::allowsStartUnderBoundary, sse::closeAsync)) {
-            sse.closeAsync(); error("SSE context retired during attachment")
+        if (!verified.attachIngress(gate, view, context, generation, lifecycle, ingress, sse?.let { it::closeAsync })) {
+            sse?.closeAsync()?.whenComplete { _, failure -> if (failure != null) verified.onCancellationFailure(failure) }
+            throw IllegalArgumentException("SSE or JSON context retired during attachment")
         }
         return BotNativeWorkspaceWebMessageCallback(view, gate, context, generation, currentGeneration,
             { selected()?.takeIf { verified.isActive() && it == binding } }, executor, verified,
