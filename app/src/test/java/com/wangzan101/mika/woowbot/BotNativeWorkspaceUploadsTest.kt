@@ -143,4 +143,22 @@ class BotNativeWorkspaceUploadsTest {
             }
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun quotaIsSharedWithOtherTransferTypesAndReleasedOnlyOnce() {
+        val dir = Files.createTempDirectory("upload-unit").toFile()
+        try {
+            val client = OkHttpClient.Builder().addInterceptor { error("network must not be reached") }.build()
+            val quota = BotNativeWorkspaceTransferQuota()
+            BotNativeWorkspaceUploads("https://bot.example", "synthetic-token", dir, client, quota = quota).use { uploads ->
+                val otherTransfer = quota.acquire()
+                val upload = uploads.open(policy, target, "text/csv", 1)
+                assertEquals("BUSY", failure { uploads.open(policy, target, "text/csv", 1) })
+                assertTrue(uploads.cancel(upload))
+                otherTransfer.close(); otherTransfer.close()
+                val first = quota.acquire(); val second = quota.acquire()
+                assertEquals("BUSY", failure { quota.acquire() })
+                first.close(); second.close()
+            }
+        } finally { dir.deleteRecursively() }
+    }
 }
