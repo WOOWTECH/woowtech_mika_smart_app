@@ -111,24 +111,37 @@ import XCTest
     func testPrecommitNativeSelectionChangesRejectQueuedHello() async throws {
         for change in 0..<5 {
             let host = try Host(preload: true); defer { host.close() }
-            try host.startPreload()
-            try await host.waitForQueuedDocumentStartHello()
-            switch change {
-            case 0: host.selected = nil
-            case 1: host.selected?.profileID = UUID()
-            case 2: host.selected?.enabled = false
-            case 3: host.selected?.nativeVerified = false
-            default:
-                var other = try BotServiceRecord(name: "Other synthetic service", address: host.url.absoluteString)
-                other.nativePairing = true; other.nativeVerified = true; host.selected = other
+            do {
+                host.checkpoint = "selection[\(change)] initial load"
+                try host.startPreload()
+                host.checkpoint = "selection[\(change)] queued documentStart hello"
+                try await host.waitForQueuedDocumentStartHello()
+                host.checkpoint = "selection[\(change)] change native selection"
+                switch change {
+                case 0: host.selected = nil
+                case 1: host.selected?.profileID = UUID()
+                case 2: host.selected?.enabled = false
+                case 3: host.selected?.nativeVerified = false
+                default:
+                    var other = try BotServiceRecord(name: "Other synthetic service", address: host.url.absoluteString)
+                    other.nativePairing = true; other.nativeVerified = true; host.selected = other
+                }
+                host.checkpoint = "selection[\(change)] release matching commit"
+                try host.releaseCommit()
+                host.checkpoint = "selection[\(change)] wait SESSION_ENDED reply"
+                try await assertReply(host, key: "error", equals: NativeWorkspaceError.sessionEnded.rawValue)
+                host.checkpoint = "selection[\(change)] no-dispatch assertions"
+                XCTAssertEqual(host.gate.helloCalls, 0)
+                XCTAssertEqual(host.gate.operationCalls, 0)
+                XCTAssertEqual(host.gate.cancellations, 0, "The receiver was never dispatched")
+                XCTAssertEqual(host.adapter?.pendingCount, 0)
+                XCTAssertFalse(try XCTUnwrap(host.adapter).isRegistered)
+                host.checkpoint = "selection[\(change)] completed"
+            } catch {
+                // Capture this iteration's stage before the outer defer tears down WK.
+                host.recordPrimaryFailure(error)
+                throw error
             }
-            try host.releaseCommit()
-            try await assertReply(host, key: "error", equals: NativeWorkspaceError.sessionEnded.rawValue)
-            XCTAssertEqual(host.gate.helloCalls, 0)
-            XCTAssertEqual(host.gate.operationCalls, 0)
-            XCTAssertEqual(host.gate.cancellations, 0, "The receiver was never dispatched")
-            XCTAssertEqual(host.adapter?.pendingCount, 0)
-            XCTAssertFalse(try XCTUnwrap(host.adapter).isRegistered)
         }
     }
 
