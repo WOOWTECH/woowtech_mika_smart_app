@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
-import {connectWorkspace} from '../../../Tests/Fixtures/native-workspace-renderer-review-1.mjs';
+
+const fixtures={
+ 'review-1':['../../../Tests/Fixtures/native-workspace-renderer-review-1.mjs','20261201-renderer-review-1'],
+ 'files-2':['../../../Tests/Fixtures/native-workspace-renderer-files-2.mjs','20261201-renderer-files-2'],
+};
+const fixture=fixtures[process.argv[3] ?? 'review-1'];
+if(!fixture)throw new Error('unknown renderer fixture');
+const {connectWorkspace,rendererCapability}=await import(fixture[0]);
+assert.equal(rendererCapability.revision,fixture[1]);
 
 // hello/profile and safe session projection are synthetic. Swift's real policy
 // decides route, headers, JSON body, and whether session projection is required.
@@ -35,8 +43,8 @@ async function invoke(message){
 }
 let completed=false,caseCount=0;
 async function check(name, fn){
- try{await fn();caseCount++;console.log('PASS '+name);}
- catch(error){console.error('FAIL '+name);throw error;}
+ try{await fn();caseCount++;console.log('PASS ['+fixture[1]+'] '+name);}
+ catch(error){console.error('FAIL ['+fixture[1]+'] '+name);throw error;}
 }
 try{
  const api=await connectWorkspace(invoke);
@@ -62,7 +70,7 @@ try{
  await check('unknown route rejected',async()=>{
   await assert.rejects(()=>api.fetch('/api/unknown'),e=>e?.code==='FORBIDDEN_ROUTE');
  });
- completed=true;console.log(JSON.stringify({cases:caseCount,renderer:'20261201-renderer-review-1',helloAndProjection:'synthetic',network:false,webKit:false}));
+ completed=true;console.log(JSON.stringify({cases:caseCount,renderer:fixture[1],helloAndProjection:'synthetic',http:false,network:false,webKit:false,download:false,sse:false}));
 } finally {
  proc.stdin.end();
  const status=await closed;
