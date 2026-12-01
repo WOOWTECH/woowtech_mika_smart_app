@@ -22,7 +22,7 @@ libs = [jars[n] for n in ['kotlin-stdlib','annotations','kotlinx-serialization-j
 java = str(Path(os.environ['JAVA_HOME']) / 'bin/java')
 main = root / 'app/src/main/java/com/wangzan101/mika/woowbot'
 harness = root / 'tools/native-pairing-test'
-sources = [main / (n + '.kt') for n in ['BotOrigin','BotNativePairing','PairingExchangeAudit']]
+sources = [main / (n + '.kt') for n in ['BotOrigin','BotNativeIdentityJson','BotPairingIdentity','BotNativePairing','PairingExchangeAudit']]
 sources += [harness / 'stubs' / (n + '.kt') for n in ['android','atomic','cipher','clock','system','buildconfig']]
 sources += [harness / 'CompatibilityFixture.kt']
 
