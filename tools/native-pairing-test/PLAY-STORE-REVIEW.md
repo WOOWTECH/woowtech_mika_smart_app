@@ -75,8 +75,9 @@ API 35 Keystore and recovery UI tests; it does not upload emulator logs or scree
 An earlier integration run, https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/46684699563,
 failed `BotNativeRecoveryDeviceTest#screenLockCancellationRecreationAndAuthenticatedArchive`
 while both store device tests passed. Its sanitized log reports `java.lang.AssertionError`
-at `BotNativeRecoveryDeviceTest.kt:94`, the wrapper around the wait for archive-complete UI;
-it did not expose the underlying state or cause. A later successful run does not explain or
+at `BotNativeRecoveryDeviceTest.kt:94`, wrapping the `ComposeTimeoutException` at line 50
+while waiting at line 83 for archive-complete UI after PIN input. It did not expose the
+underlying state or cause. A later successful run does not explain or
 erase it. Subsequent failures emit only whitelisted test names, result categories, exception
 types, source locations, fixed phase labels and selected boolean states to job log and summary;
 the diagnostics can still be unavailable if instrumentation never produced them.

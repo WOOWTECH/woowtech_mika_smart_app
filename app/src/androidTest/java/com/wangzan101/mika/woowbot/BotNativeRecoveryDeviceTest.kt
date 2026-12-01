@@ -101,7 +101,10 @@ class BotNativeRecoveryDeviceTest {
                 val diagnostic = "synthetic-recovery-diagnostic stageExists=${stage.exists()} " +
                     "credentialInputVisible=$editableActive authFailed=${visible(R.string.bot_native_recovery_auth_failed)} " +
                     "unavailable=${visible(R.string.bot_native_recovery_unavailable)} " +
-                    "reviewVisible=${visible(R.string.bot_native_recovery_review)}"
+                    "reviewVisible=${visible(R.string.bot_native_recovery_review)} " +
+                    "unknown=${visible(R.string.bot_native_store_unknown)} " +
+                    "archiveExists=${directory.listFiles()?.any { it.name.startsWith("woowbot-native-archive-") } == true} " +
+                    "activityState=${scenario.state.name}"
                 throw AssertionError(diagnostic, failure)
             }
             phase = "verify-archive"
