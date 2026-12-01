@@ -122,6 +122,7 @@ class CallbackHarnessTest {
     @Test fun queuedCancellationCannotBeConfusedWithReusedWireId() {
         val cb = callback()
         send(cb, "a", "events.read")
+        val old = pending["a"]!!
         cancel(cb, "cancel", "a")
         send(cb, "a", "download.open")
         Handler.drain()
@@ -129,6 +130,81 @@ class CallbackHarnessTest {
         assertEquals(1, count("a"))
         assertEquals("CANCELLED", response("a")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
         assertEquals(1, replies.count { it["id"]!!.jsonPrimitive.content == "a" })
+        send(cb, "a", "download.open")
+        assertEquals(listOf("a", "a"), dispatches.toList())
+        old("""{"v":1,"id":"a","ok":true,"result":{"marker":"old"}}""")
+        pending["a"]!!("""{"v":1,"id":"a","ok":true,"result":{"marker":"fresh"}}""")
+        Handler.drain()
+        val values = replies.filter { it["id"]!!.jsonPrimitive.content == "a" }
+        assertEquals(2, values.size)
+        assertEquals("fresh", values.last()["result"]!!.jsonObject["marker"]!!.jsonPrimitive.content)
+        gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun invalidatingContextDiscardsQueuedCancellationBeforeNewContextReusesId() {
+        val cb = callback()
+        send(cb, "a", "request"); cancel(cb, "cancel", "a")
+        gate.invalidate()
+        val next = gate.open(view, binding)
+        lateinit var finish: (String) -> Unit
+        val nextCallback = BotNativeWorkspaceWebMessageCallback(view, gate, next, 1, { 1 }, { binding }) { _, complete ->
+            finish = complete
+            val stop: () -> Unit = {}
+            stop
+        }
+        nextCallback.onPostMessage(view,
+            WebMessageCompat("""{"v":1,"id":"a","op":"request","context":"$next","args":{}}"""),
+            Uri(binding.origin), true, reply)
+        Handler.drain()
+        assertFalse(replies.any { it["id"]!!.jsonPrimitive.content == "a" })
+        finish("""{"v":1,"id":"a","context":"$next","ok":true,"result":{"marker":"new-context"}}""")
+        Handler.drain()
+        assertEquals("new-context", response("a")["result"]!!.jsonObject["marker"]!!.jsonPrimitive.content)
+        gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun completedIdCanBeReusedAndOldCompletionCannotSettleNewTicket() {
+        val cb = callback()
+        send(cb, "a", "request")
+        val old = pending["a"]!!
+        old("""{"v":1,"id":"a","ok":true,"result":{"marker":"first"}}""")
+        Handler.drain()
+        send(cb, "a", "download.open")
+        assertEquals(listOf("a", "a"), dispatches.toList())
+        old("""{"v":1,"id":"a","ok":true,"result":{"marker":"old-duplicate"}}""")
+        pending["a"]!!("""{"v":1,"id":"a","ok":true,"result":{"marker":"second"}}""")
+        Handler.drain()
+        val values = replies.filter { it["id"]!!.jsonPrimitive.content == "a" }
+        assertEquals(2, values.size)
+        assertEquals("first", values[0]["result"]!!.jsonObject["marker"]!!.jsonPrimitive.content)
+        assertEquals("second", values[1]["result"]!!.jsonObject["marker"]!!.jsonPrimitive.content)
+        gate.invalidate(); Handler.drain()
+    }
+
+    @Test fun failedCompletionPostCanStillBeCancelled() {
+        var failNext = true
+        val flaky = object : JavaScriptReplyProxy() {
+            override fun postMessage(message: String) {
+                if (failNext) { failNext = false; throw IllegalStateException("synthetic post failure") }
+                replies += Json.parseToJsonElement(message).jsonObject
+            }
+        }
+        lateinit var finish: (String) -> Unit
+        val cb = callback { _, complete ->
+            finish = complete
+            val stop: () -> Unit = {}
+            stop
+        }
+        fun call(id: String, op: String, args: String) = cb.onPostMessage(view,
+            WebMessageCompat("""{"v":1,"id":"$id","op":"$op","context":"$context","args":$args}"""),
+            Uri(binding.origin), true, flaky)
+        call("a", "request", "{}")
+        finish("""{"v":1,"id":"a","ok":true,"result":{}}""")
+        Handler.drain()
+        call("cancel", "cancel", """{"requestId":"a"}""")
+        Handler.drain()
+        assertTrue(response("cancel")["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
+        assertEquals("CANCELLED", response("a")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
         gate.invalidate(); Handler.drain()
     }
 
@@ -146,18 +222,21 @@ class CallbackHarnessTest {
         gate.invalidate(); Handler.drain()
     }
 
-    @Test fun exhaustingIdBudgetRetiresOnlyThatContextAndCancelsWork() {
-        val small = BotNativeWorkspaceGate(2); val ctx = small.open(view, binding); val stopped = AtomicInteger()
-        val cb = BotNativeWorkspaceWebMessageCallback(view, small, ctx, 1, { 1 }, { binding }) { _, _ ->
-            { stopped.incrementAndGet(); Unit }
-        }
-        fun call(id: String) = cb.onPostMessage(view,
-            WebMessageCompat("""{"v":1,"id":"$id","op":"request","context":"$ctx","args":{}}"""),
-            Uri(binding.origin), true, reply)
-        call("one"); call("two"); call("three"); Handler.drain()
-        assertEquals(2, stopped.get())
-        assertFalse(small.isTrusted(view, binding.origin, true, binding, ctx))
-        assertTrue(replies.isEmpty())
+    @Test fun busyIsDeliveredBeforeIdCanBeRetried() {
+        val cb = callback()
+        repeat(8) { send(cb, "p$it", "request") }
+        send(cb, "retry", "request")
+        assertEquals("BUSY", response("retry")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        pending["p0"]!!("""{"v":1,"id":"p0","ok":true,"result":{}}""")
+        Handler.drain()
+        send(cb, "retry", "request")
+        assertTrue(dispatches.contains("retry"))
+        pending["retry"]!!("""{"v":1,"id":"retry","ok":true,"result":{"marker":"fresh"}}""")
+        Handler.drain()
+        val values = replies.filter { it["id"]!!.jsonPrimitive.content == "retry" }
+        assertEquals(2, values.size)
+        assertEquals("fresh", values.last()["result"]!!.jsonObject["marker"]!!.jsonPrimitive.content)
+        gate.invalidate(); Handler.drain()
     }
 
     @Test fun untrustedAndStaleMessagesCannotCancel() {

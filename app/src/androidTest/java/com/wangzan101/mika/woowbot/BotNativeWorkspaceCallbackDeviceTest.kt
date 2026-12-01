@@ -122,8 +122,8 @@ class BotNativeWorkspaceCallbackDeviceTest {
             waitFor { it.contains("CANCELLED") && it.contains("cancel0") }
             assertNull("cancel does not reach the fake dispatcher", dispatches.poll(200, TimeUnit.MILLISECONDS))
             assertEquals("single pending native work cancelled", 1, cancellations.get())
-            send("fresh0"); assertEquals("fresh0", dispatches.poll(10, TimeUnit.SECONDS))
-            val fresh = completes["fresh0"]!!
+            send("p0"); assertEquals("p0", dispatches.poll(10, TimeUnit.SECONDS))
+            val fresh = completes["p0"]!!
             old("{\"marker\":\"old-late\"}")
             fresh("{\"marker\":\"fresh\"}")
             fresh("{\"marker\":\"fresh-duplicate\"}")

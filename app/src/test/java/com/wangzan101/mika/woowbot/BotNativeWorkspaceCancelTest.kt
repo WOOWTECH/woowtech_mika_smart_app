@@ -21,8 +21,12 @@ class BotNativeWorkspaceCancelTest {
         assertEquals(false, BotNativeWorkspaceCancel.apply(gate, view, binding.origin, true, binding, context, input))
         assertEquals(1, first); assertEquals(0, second)
         assertNull(gate.register(view, binding.origin, true, binding, context, "first") {})
-        val fresh = gate.register(view, binding.origin, true, binding, context, "fresh") {}!!
         assertFalse(gate.deliver(view, binding.origin, true, binding, context, old) { fail("late completion") })
+        assertTrue(gate.deliverCancellation(view, binding.origin, true, binding, context, old) {
+            assertNull("terminal post has not returned", gate.register(view, binding.origin, true, binding, context, "first") {})
+        })
+        val fresh = gate.register(view, binding.origin, true, binding, context, "first") {}!!
+        assertFalse(gate.deliverCancellation(view, binding.origin, true, binding, context, old) { fail("late cancellation") })
         assertTrue(gate.deliver(view, binding.origin, true, binding, context, other) {})
         assertTrue(gate.deliver(view, binding.origin, true, binding, context, fresh) {})
     }
@@ -70,5 +74,26 @@ class BotNativeWorkspaceCancelTest {
             gate.deliver(view, binding.origin, true, binding, context, ticket) { winners.incrementAndGet() }
             cancel.join(); assertEquals(1, winners.get())
         }
+    }
+
+    @Test fun invalidationDoesNotCancelAnAlreadyCancellingTicketTwice() {
+        val gate = BotNativeWorkspaceGate(); val view = Any(); val context = gate.open(view, binding)
+        var cancelled = 0
+        val ticket = gate.register(view, binding.origin, true, binding, context, "id", cancellable = true) { cancelled++ }!!
+        assertTrue(gate.cancel(view, binding.origin, true, binding, context, "id"))
+        gate.invalidate()
+        assertEquals(1, cancelled)
+        assertFalse(gate.deliverCancellation(view, binding.origin, true, binding, context, ticket) { fail("retired") })
+    }
+
+    @Test fun failedTerminalPostKeepsIdReservedUntilInvalidation() {
+        val gate = BotNativeWorkspaceGate(); val view = Any(); val context = gate.open(view, binding)
+        val ticket = gate.register(view, binding.origin, true, binding, context, "id", cancellable = true) {}!!
+        assertTrue(gate.cancel(view, binding.origin, true, binding, context, "id"))
+        assertFalse(gate.deliverCancellation(view, binding.origin, true, binding, context, ticket) { throw IllegalStateException("failed post") })
+        assertNull(gate.register(view, binding.origin, true, binding, context, "id") {})
+        gate.invalidate()
+        val next = gate.open(view, binding)
+        assertNotNull(gate.register(view, binding.origin, true, binding, next, "id") {})
     }
 }

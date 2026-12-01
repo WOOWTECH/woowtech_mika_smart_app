@@ -57,28 +57,31 @@ internal class BotNativeWorkspaceWebMessageCallback(
             if (action != null && cancellationDelivered.compareAndSet(false, true)) action()
         }
         fun error(code: String) = "{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":false,\"error\":{\"code\":\"$code\",\"retryable\":false}}"
-        fun postIfTrusted(response: String) {
-            Handler(Looper.getMainLooper()).post {
-                val current = selected()
-                if (generation == currentGeneration() && current != null &&
-                    gate.isTrusted(view, source, isMainFrame, current, context)) replyProxy.postMessage(response)
-            }
-        }
         val control = op in CONTROL_OPS
         val registration = gate.registerResult(view, source, isMainFrame, binding, context, id, control,
-            cancellable = !control && op != "hello", cancelControl = op == "cancel") {
+            cancellable = !control && op != "hello", cancelControl = op == "cancel") { cancellingTicket ->
             cancelled.set(true)
             runCatching { cancelOnce() }
-            if (settled.compareAndSet(false, true)) postIfTrusted(error("CANCELLED"))
+            if (settled.compareAndSet(false, true)) Handler(Looper.getMainLooper()).post {
+                val current = selected()
+                if (generation == currentGeneration() && current != null) {
+                    gate.deliverCancellation(view, source, isMainFrame, current, context, cancellingTicket) {
+                        replyProxy.postMessage(error("CANCELLED"))
+                    }
+                }
+            }
         }
         val ticket = when (registration) {
             is BotNativeWorkspaceGate.Registration.Accepted -> registration.ticket
             BotNativeWorkspaceGate.Registration.Duplicate -> return // An error with this ID could settle an earlier call.
-            BotNativeWorkspaceGate.Registration.Exhausted -> {
-                gate.invalidateIfCurrent(view, source, isMainFrame, binding, context)
-                return // No room to remember this ID or safely send a reply.
+            BotNativeWorkspaceGate.Registration.Unavailable -> {
+                // The listener is on the WebView thread. Do not queue an unowned BUSY reply
+                // which could arrive after the caller has reused this ID.
+                val current = selected()
+                if (generation == currentGeneration() && current != null)
+                    gate.rejectBusy(view, source, isMainFrame, current, context, id) { replyProxy.postMessage(error("BUSY")) }
+                return
             }
-            BotNativeWorkspaceGate.Registration.Unavailable -> { postIfTrusted(error("BUSY")); return }
         }
         fun finish(response: String) {
             Handler(Looper.getMainLooper()).post {
@@ -87,7 +90,10 @@ internal class BotNativeWorkspaceWebMessageCallback(
                     gate.deliver(view, source, isMainFrame, current, context, ticket) {
                         if (settled.compareAndSet(false, true)) {
                             val safe = if (response.toByteArray(Charsets.UTF_8).size <= MAX_OUTPUT_BYTES) response else error("TOO_LARGE")
-                            replyProxy.postMessage(safe)
+                            try { replyProxy.postMessage(safe) } catch (error: Exception) {
+                                settled.set(false)
+                                throw error
+                            }
                         }
                     }
                 }
