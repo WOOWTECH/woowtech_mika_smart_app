@@ -137,6 +137,8 @@ class BotNativeWorkspaceCallbackDeviceTest {
             val base64 = Base64.encodeToString(raw, Base64.NO_WRAP)
             completes["p1"]!!("{\"v\":1,\"id\":\"p1\",\"context\":\"$context\",\"ok\":true,\"result\":{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"bodyBase64\":\"$base64\"}}")
             waitFor { it.contains("2796204") }
+            send("fill0"); assertEquals("fill0", dispatches.poll(10, TimeUnit.SECONDS))
+            send("fill1"); assertEquals("fill1", dispatches.poll(10, TimeUnit.SECONDS))
             completes["p2"]!!("x".repeat(BotNativeWorkspaceWebMessageCallback.MAX_OUTPUT_BYTES + 1))
             waitFor { it.contains("TOO_LARGE") }
             send("released"); assertEquals("released", dispatches.poll(10, TimeUnit.SECONDS))
