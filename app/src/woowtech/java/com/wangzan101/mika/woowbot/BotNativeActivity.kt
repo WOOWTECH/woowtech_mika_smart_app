@@ -102,7 +102,7 @@ class BotNativeActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val focusManager = LocalFocusManager.current
         val store = remember { BotNativeStore(this) }
-        var initial by remember { mutableStateOf(runCatching { store.all() }) }
+        var initial by remember { mutableStateOf(runCatching { store.allForPairingEntry() }) }
         var selected by remember { mutableStateOf(initial.getOrDefault(emptyList()).firstOrNull { it.id == intent.getStringExtra(EXTRA_CONNECTION_ID) }) }
         var invite by remember { mutableStateOf<BotPairingInvite?>(null) }
         var connected by remember { mutableStateOf<BotNativeConnection?>(null) }
@@ -283,7 +283,7 @@ class BotNativeActivity : ComponentActivity() {
                             val outcome = withContext(Dispatchers.IO) {
                                 runCatching {
                                     store.archiveDuplicateStage(reviewed)
-                                    try { store.all() } catch (failure: BotNativeStoreRecoveryRequired) { throw failure }
+                                    try { store.allForPairingEntry() } catch (failure: BotNativeStoreRecoveryRequired) { throw failure }
                                     catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
                                 }
                             }

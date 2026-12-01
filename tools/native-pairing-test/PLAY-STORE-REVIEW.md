@@ -46,6 +46,14 @@ tool or a promise that support can recover data. Unknown exchange results allow 
 local-only refresh, then a new invitation; this neither verifies the server nor replays a
 request. A user must check the service independently before requesting a fresh invitation.
 
+The pairing/support screen and its unknown-outcome refresh use a non-restoring entry read:
+any `.bak` name blocks with recovery status, and the base is opened directly rather than
+through `AtomicFile.openRead`, which can restore `.bak` or remove `.new`. A lone backup is
+preserved and can be reported as `NRS-08`; no filename, connection or credential is shown.
+Ordinary `all()` and other legacy callers retain their prior lone-backup restoration behavior.
+The entry read cannot prevent old versions, arbitrary same-UID code, or independent existing
+push/background reads from restoring a backup separately; no global freeze is claimed.
+
 Current cooperating processes use a separate stable `woowbot-native-publication.lock` to
 order recovery-marker creation against the final success check of a write or duplicate-stage
 archive. The publication lock is never held while acquiring the store lock or while writing

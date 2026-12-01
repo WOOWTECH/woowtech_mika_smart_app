@@ -8,6 +8,7 @@ import java.nio.file.StandardCopyOption
 class AtomicFile(val baseFile: File) {
     private val pending = File(baseFile.path + ".new")
     fun openRead(): FileInputStream {
+        openReadCalls++
         val backup = File(baseFile.path + ".bak")
         if (backup.exists() && !failRestore) Files.move(backup.toPath(), baseFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
         if (baseFile.exists() && pending.exists()) pending.delete()
@@ -22,5 +23,5 @@ class AtomicFile(val baseFile: File) {
         runCatching { Files.move(pending.toPath(), baseFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) }
     }
     fun failWrite(stream: FileOutputStream) { runCatching { stream.close() }; pending.delete() }
-    companion object { var silentNextFinish = false; var failRestore = false }
+    companion object { var silentNextFinish = false; var failRestore = false; var openReadCalls = 0 }
 }
