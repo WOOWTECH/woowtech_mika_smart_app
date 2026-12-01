@@ -26,7 +26,7 @@ class BotNativeWorkspaceGateTest {
 
     @Test fun separateBoundedControlsCanCancelWhenEightRequestsArePending() {
         val gate = BotNativeWorkspaceGate(); val view = Any(); val ctx = gate.open(view, binding); var cancelled = 0
-        repeat(8) { assertNotNull(gate.register(view, binding.origin, true, binding, ctx, "id_$it") { cancelled++ }) }
+        repeat(8) { assertNotNull(gate.register(view, binding.origin, true, binding, ctx, "id_$it", requestCancellable = true) { cancelled++ }) }
         assertNull(gate.register(view, binding.origin, true, binding, ctx, "ninth") {})
         val controls = (0..3).map { gate.register(view, binding.origin, true, binding, ctx, "control_$it", true) {}!! }
         assertNull(gate.register(view, binding.origin, true, binding, ctx, "control_4", true) {})

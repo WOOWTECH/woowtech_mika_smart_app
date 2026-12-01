@@ -65,7 +65,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
             }
         }
         val control = op in CONTROL_OPS
-        val ticket = gate.register(view, source, isMainFrame, binding, context, id, control) {
+        val ticket = gate.register(view, source, isMainFrame, binding, context, id, control, requestCancellable = op == "request") {
             cancelled.set(true)
             runCatching { cancelOnce() }
             if (settled.compareAndSet(false, true)) postIfTrusted(error("CANCELLED"))
@@ -82,6 +82,12 @@ internal class BotNativeWorkspaceWebMessageCallback(
                     }
                 }
             }
+        }
+        if (op == "cancel") {
+            val cancelledRequest = BotNativeWorkspaceCancel.apply(gate, view, source, isMainFrame, binding, context, envelope["args"] as? JsonObject)
+            if (cancelledRequest == null) finish(error("INVALID_REQUEST"))
+            else finish("{\"v\":1,\"id\":\"$id\",\"context\":\"$context\",\"ok\":true,\"result\":{\"cancelled\":$cancelledRequest}}")
+            return
         }
         try {
             val cancel = dispatch(envelope, ::finish)
