@@ -30,14 +30,15 @@ internal class BotNativeWorkspaceSseDispatcherCandidate(
     private val beforeReadDeliveryForTest: () -> Unit = {},
     private val afterReadDeliveryForTest: () -> Unit = {},
     private val cleanup: BotNativeWorkspaceCleanupExecutor = sharedCleanup,
+    private val beforeDocumentCloseForTest: () -> Unit = {},
 ) {
     private val deferred = BotNativeWorkspaceDeferredSseOpenCandidate(verified, gate, lifecycle, identity, context, generation, selected, client)
-    // One reservation protects document-owned resources even when all other slots are busy.
-    private val documentCleanup = requireNotNull(cleanup.reserve()) { "SSE cleanup capacity exhausted" }
     private val documentClose = AtomicReference<CompletionStage<Void>?>()
     private val readOwner = AtomicReference<Operation?>()
     private val worker = ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(8),
         { runnable -> Thread(runnable, "workspace-sse-integrated").apply { isDaemon = true } }, ThreadPoolExecutor.AbortPolicy())
+    // Acquire last: a failed constructor cannot strand a document reservation.
+    private val documentCleanup = requireNotNull(cleanup.reserve()) { "SSE cleanup capacity exhausted" }
 
     fun prepare(envelope: JsonObject): BotNativeWorkspacePreparedOperation {
         val id = (envelope["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
@@ -169,12 +170,12 @@ internal class BotNativeWorkspaceSseDispatcherCandidate(
         if (!documentClose.compareAndSet(null, result)) return checkNotNull(documentClose.get())
         // Queued work must run its guarded check and release its own cancellation stage.
         worker.shutdown()
-        documentCleanup.submit { deferred.close() }.whenComplete { _, failure ->
+        documentCleanup.submit { beforeDocumentCloseForTest(); deferred.close() }.whenComplete { _, failure ->
             if (failure == null) result.complete(null) else result.completeExceptionally(failure)
         }
         return result
     }
-    companion object { private val sharedCleanup = BotNativeWorkspaceCleanupExecutor() }
+    companion object { internal val sharedCleanup = BotNativeWorkspaceCleanupExecutor() }
 
     private fun success(id: String, result: JsonObject) = buildJsonObject {
         put("v", 1); put("id", id); put("context", context); put("ok", true); put("result", result)
