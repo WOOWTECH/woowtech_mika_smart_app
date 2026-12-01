@@ -35,7 +35,10 @@ service may be a production service. Full workspace integration is not yet
 connected; workspace availability is not established. Firebase-dependent
 features are unavailable because this build has no Firebase configuration.
 
-The debug signing key is generated on the runner and can change between runs.
+CI generates a dedicated debug signing key in the runner temporary directory,
+passes its explicit path to Gradle, and independently compares the exported
+public certificate with the APK signer. The private key is not uploaded.
+The key can change between runs.
 Do not assume a later artifact can update an earlier test installation or retain
 its data. Follow-up: design a separately managed, securely stored test signing
 identity if update compatibility across CI runs is needed. Do not reuse the

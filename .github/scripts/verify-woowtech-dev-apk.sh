@@ -2,7 +2,8 @@
 # Verify the built APK itself; fail closed before it is uploaded.
 set -euo pipefail
 stage='arguments'
-trap 'rc=$?; if [ "$rc" -ne 0 ]; then printf "Verification failed at: %s (exit %s)\n" "$stage" "$rc" >&2; fi' EXIT
+cert_tmp=''
+trap 'rc=$?; if [ -n "$cert_tmp" ]; then rm -f "$cert_tmp"; fi; if [ "$rc" -ne 0 ]; then printf "Verification failed at: %s (exit %s)\n" "$stage" "$rc" >&2; fi' EXIT
 step() { stage=$1; printf 'Verification: %s\n' "$stage"; }
 
 apk=$1
@@ -58,7 +59,15 @@ step "signer count"
 step "APK certificate digest"
 apk_cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$out/apksigner.txt" | tr '[:upper:]' '[:lower:]')
 step "runner debug certificate"
-debug_cert=$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android | sed -n 's/^[[:space:]]*SHA256: //p' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+[[ "${CI_DEBUG_KEYSTORE:-}" == "$RUNNER_TEMP/woowtech-ci-debug.keystore" && -f "$CI_DEBUG_KEYSTORE" ]] || {
+    echo 'Runner debug keystore missing or path invalid' >&2; exit 1;
+}
+cert_tmp=$(mktemp "$RUNNER_TEMP/woowtech-debug-cert.XXXXXX")
+if ! keytool -exportcert -storetype PKCS12 -keystore "$CI_DEBUG_KEYSTORE" -alias androiddebugkey \
+    -storepass android -file "$cert_tmp" >/dev/null 2>&1; then
+    echo 'Failed to export public certificate from runner debug keystore' >&2; exit 1
+fi
+debug_cert=$(sha256sum "$cert_tmp" | awk '{print $1}')
 step "certificate format and debug key match"
 [[ "$apk_cert" =~ ^[0-9a-f]{64}$ ]] || exit 1
 [[ "$apk_cert" == "$debug_cert" ]] || { echo "APK certificate does not match runner debug key" >&2; exit 1; }
