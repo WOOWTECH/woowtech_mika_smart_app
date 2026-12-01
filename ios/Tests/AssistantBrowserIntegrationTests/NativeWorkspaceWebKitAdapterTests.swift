@@ -18,7 +18,7 @@ import XCTest
         do {
             host.checkpoint = "initial load"
             try host.startPreload()
-            host.checkpoint = "commit/resource/hello admission"
+            host.checkpoint = "commit/subframe/hello admission"
             try await host.waitForQueuedDocumentStartHello()
             host.checkpoint = "precommit documentStart assertions"
             XCTAssertEqual(host.gate.helloCalls, 0)
@@ -28,7 +28,7 @@ import XCTest
             try await assertJavaScript(host, "String(window.fixtureBootstrapSawTransport)", equals: "true")
             try await assertJavaScript(host, "String(window.fixtureReplies.length)", equals: "0")
             try await assertJavaScript(host, "String(window.fixtureAppStarted)", equals: "false")
-            try await assertJavaScript(host, "String(window.fixtureResourceExecuted)", equals: "false")
+            try await assertJavaScript(host, "String(window.fixtureChildReady)", equals: "false")
             host.checkpoint = "release matching native commit"
             try host.releaseCommit()
             host.checkpoint = "committed hello reply while loading"
@@ -44,11 +44,15 @@ import XCTest
             XCTAssertEqual(value["operations"] as? [String], [])
             XCTAssertEqual(value["capabilities"] as? [String], [])
             XCTAssertEqual(host.adapter?.pendingCount, 0)
-            host.checkpoint = "release held script and didFinish"
-            host.resource.release()
+            host.checkpoint = "release held subframe policy and didFinish"
+            try host.releaseSubframe()
             try await host.wait { host.loadFinished && !host.webView.isLoading }
-            try await assertJavaScript(host, "String(window.fixtureResourceExecuted)", equals: "true")
-            try await assertJavaScript(host, "window.fixtureResourceStatus", equals: "loaded")
+            try await assertJavaScript(host, "String(window.fixtureChildReady)", equals: "true")
+            try await assertJavaScript(host, "String(window.fixtureChildLoads)", equals: "1")
+            XCTAssertEqual(host.subframePolicyRequests, 1)
+            XCTAssertEqual(host.subframePolicyResolutions, 1)
+            XCTAssertEqual(host.subframePolicyCancellations, 0)
+            XCTAssertFalse(host.hasHeldSubframe)
             host.checkpoint = "positive assertions completed"
         } catch {
             // Preserve the primary error BEFORE window/WebView teardown can
@@ -63,6 +67,13 @@ import XCTest
         try host.startPreload()
         try await host.waitForQueuedDocumentStartHello()
         let name = try XCTUnwrap(host.adapter).handlerName
+        // Finish only the child so it has a real WK script-message endpoint.
+        // The main document's native commit barrier and queued hello stay held.
+        try host.releaseSubframe()
+        try await host.wait { host.loadFinished && !host.webView.isLoading }
+        try await assertJavaScript(host, "String(window.fixtureChildReady)", equals: "true")
+        XCTAssertEqual(host.adapter?.pendingCount, 1)
+        XCTAssertEqual(host.gate.helloCalls, 0)
         try await host.post(["isMainFrame": true], name: name, inSubframe: true)
         try await assertReply(host, key: "error", equals: NativeWorkspaceError.untrustedFrame.rawValue)
         try await host.post(hello(), name: name)
@@ -591,44 +602,12 @@ import XCTest
         init(_ value: BotServiceRecord) { self.value = value }
     }
 
-    /// Only a fixed local subresource is held; HTTPS is not intercepted and no
-    /// TLS exception is installed. A stopped WK task never receives a callback.
-    @MainActor private final class HeldScript: NSObject, WKURLSchemeHandler {
-        private var tasks: [ObjectIdentifier: WKURLSchemeTask] = [:]
-        private(set) var starts = 0, stops = 0
-        var hasPending: Bool { !tasks.isEmpty }
-        func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-            starts += 1
-            guard urlSchemeTask.request.url?.absoluteString == "woow-fixture-stall://hold/script.js", tasks.isEmpty else {
-                urlSchemeTask.didFailWithError(URLError(.unsupportedURL)); return
-            }
-            tasks[ObjectIdentifier(urlSchemeTask)] = urlSchemeTask
-        }
-        func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {
-            stops += 1
-            tasks.removeValue(forKey: ObjectIdentifier(urlSchemeTask))
-        }
-        func release() {
-            for (id, task) in Array(tasks) {
-                guard let url = task.request.url, let response = HTTPURLResponse(url: url, statusCode: 200,
-                    httpVersion: nil, headerFields: ["Content-Type": "application/javascript; charset=utf-8",
-                        "Access-Control-Allow-Origin": "https://workspace.example.invalid"]) else { continue }
-                task.didReceive(response)
-                guard tasks[id] != nil else { continue }
-                task.didReceive(Data("window.fixtureResourceExecuted=true;".utf8))
-                guard tasks.removeValue(forKey: id) != nil else { continue }
-                task.didFinish()
-            }
-        }
-    }
-
     @MainActor private final class Host: NSObject, WKNavigationDelegate {
         let url = URL(string: "https://workspace.example.invalid/page")!
         let webView: WKWebView
         let window: UIWindow
         let previousKeyWindow: UIWindow?
         let gate: Gate
-        let resource: HeldScript
         private let selection: Selection
         private let preloadMode: Bool
         var selected: BotServiceRecord? {
@@ -653,19 +632,22 @@ import XCTest
         var checkpoint = "setup"
         private var javaScriptEvaluations = 0
         private var recordedPrimaryFailure = false
+        private var closed = false
+        private var heldSubframePolicy: ((WKNavigationActionPolicy) -> Void)?
+        private(set) var subframePolicyRequests = 0, subframePolicyResolutions = 0, subframePolicyCancellations = 0
+        var hasHeldSubframe: Bool { heldSubframePolicy != nil }
         private var initialPolicyMatches = false
         private var initialStartMatches = false
 
         init(controller: WKUserContentController? = nil, preload: Bool = false) throws {
             var record = try BotServiceRecord(name: "Synthetic callback service", address: "https://workspace.example.invalid")
             record.nativePairing = true; record.nativeVerified = true
-            let selection = Selection(record), gate = Gate(), resource = HeldScript()
-            self.selection = selection; self.gate = gate; self.resource = resource; preloadMode = preload
+            let selection = Selection(record), gate = Gate()
+            self.selection = selection; self.gate = gate; preloadMode = preload
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
             if let controller { configuration.userContentController = controller }
             if preload {
-                configuration.setURLSchemeHandler(resource, forURLScheme: "woow-fixture-stall")
                 let candidate = try Adapter.prepare(configuration: configuration,
                     verifiedServerProfile: .init(serviceID: record.id, profileID: record.profileID,
                         origin: record.policy, identifier: NativeWorkspaceProtocolProfile.core),
@@ -704,7 +686,7 @@ import XCTest
             let json = String(decoding: try JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys]), as: UTF8.self)
             let source = """
             window.fixtureReplies=[]; window.fixtureAppStarted=false;
-            window.fixtureResourceExecuted=false; window.fixtureResourceStatus='pending';
+            window.fixtureChildReady=false; window.fixtureChildLoads=0;
             window.fixtureStartState=document.readyState;
             window.fixtureStartBeforeBody=document.body===null;
             window.fixtureHandshake=window.webkit.messageHandlers['\(adapter.handlerName)'].postMessage(\(json));
@@ -716,18 +698,18 @@ import XCTest
             // The inline bootstrap runs after documentStart, sees the pending
             // transport, and awaits it before marking the synthetic app started.
             // No HA asset or deployed server is part of this lifecycle fixture.
-            // HTTPS -> custom scheme must use CORS. A default classic script's
-            // no-CORS request can be rejected before WKURLSchemeHandler starts;
-            // the response's ACAO header alone cannot make that request legal.
+            // Hold the real srcdoc navigation policy to delay parent completion.
+            // Unlike an initial empty about:blank load (whose policy response
+            // WebKit may ignore), srcdoc supplies a nonempty substitute document.
+            // Only inline/local content is used; no scheme handler or TLS bypass.
             let html = """
             <!doctype html><html><head><meta http-equiv="Content-Security-Policy"
-            content="default-src 'none'; script-src 'unsafe-inline' woow-fixture-stall:; frame-src 'self' about:">
+            content="default-src 'none'; script-src 'unsafe-inline'; frame-src 'self' about:">
             <script>window.fixtureBootstrapSawTransport=!!window.fixtureHandshake;
             window.fixtureHandshake.then(()=>window.fixtureAppStarted=true,()=>{});</script></head>
-            <body><iframe id="child" srcdoc="<!doctype html><p>Local child</p>"></iframe>
-            <script src="woow-fixture-stall://hold/script.js" crossorigin="anonymous"
-            onload="window.fixtureResourceStatus='loaded'"
-            onerror="window.fixtureResourceStatus='failed'"></script>Local preload fixture</body></html>
+            <body><iframe id="child" onload="window.fixtureChildLoads+=1"
+            srcdoc="<!doctype html><html><body><script>parent.fixtureChildReady=true;</script><p>Local child</p></body></html>"></iframe>
+            Local preload fixture</body></html>
             """
             let navigation = try adapter.beginInitialNavigation(to: url) { webView.loadHTMLString(html, baseURL: url) }
             expectedLoad = navigation
@@ -745,18 +727,33 @@ import XCTest
         }
 
         func waitForHeldCommit() async throws {
-            // Keep distinct stages: the old combined predicate hid whether the
-            // native commit, resource admission or hello queue was missing.
             try await wait("matching didCommit") { self.committedNavigation != nil || self.loadError != nil }
             if let loadError { throw loadError }
-            try await wait("custom-scheme script start") { self.resource.hasPending || self.loadFinished || self.loadError != nil }
+            try await wait("srcdoc subframe policy") { self.hasHeldSubframe || self.loadFinished || self.loadError != nil }
             if let loadError { throw loadError }
-            guard resource.hasPending else {
-                let status = try await js("String(window.fixtureResourceStatus)")
-                throw FixtureError.nativeState("custom-scheme script not held (DOM status=\(status)): \(nativeState)")
+            guard hasHeldSubframe else {
+                throw FixtureError.nativeState("srcdoc subframe policy not held: \(nativeState)")
             }
-            XCTAssertTrue(webView.isLoading, "The real subresource must hold loading; no timing-only positive")
+            XCTAssertEqual(subframePolicyRequests, 1)
+            XCTAssertEqual(subframePolicyResolutions, 0)
+            XCTAssertTrue(webView.isLoading, "The real subframe must hold loading; no timing-only positive")
             XCTAssertFalse(loadFinished)
+        }
+
+        func releaseSubframe() throws {
+            guard hasHeldSubframe else {
+                throw FixtureError.nativeState("No held subframe policy to release: \(nativeState)")
+            }
+            finishSubframePolicy(.allow)
+        }
+
+        private func finishSubframePolicy(_ policy: WKNavigationActionPolicy) {
+            guard let decision = heldSubframePolicy else { return }
+            // Detach before calling WebKit; release and teardown resolve once.
+            heldSubframePolicy = nil
+            subframePolicyResolutions += 1
+            if policy == .cancel { subframePolicyCancellations += 1 }
+            decision(policy)
         }
 
         func releaseCommit() throws {
@@ -880,8 +877,10 @@ import XCTest
         private var nativeState: String {
             // Fixed fixture flags/counters only; no source URL, body or credential.
             "policyMatches=\(initialPolicyMatches), startMatches=\(initialStartMatches), "
-                + "commit=\(committedNavigation != nil), resourceStarts=\(resource.starts), resourceStops=\(resource.stops), "
-                + "resourcePending=\(resource.hasPending), loading=\(webView.isLoading), finished=\(loadFinished), "
+                + "commit=\(committedNavigation != nil), subframeRequests=\(subframePolicyRequests), "
+                + "subframeResolutions=\(subframePolicyResolutions), subframeHeld=\(hasHeldSubframe), "
+                + "subframeCancellations=\(subframePolicyCancellations), "
+                + "loading=\(webView.isLoading), finished=\(loadFinished), "
                 + "loadFailed=\(loadError != nil), registered=\(adapter?.isRegistered == true), "
                 + "generation=\(adapter?.generation ?? 0), pending=\(adapter?.pendingCount ?? 0)"
         }
@@ -909,6 +908,15 @@ import XCTest
                 if hadPending, action.targetFrame?.isMainFrame == true {
                     endedBeforeAllow = adapter?.pendingCount == 0 && adapter?.isRegistered == false
                 }
+            }
+            if preloadMode, webView === self.webView, action.targetFrame?.isMainFrame == false,
+               action.request.url?.absoluteString == "about:srcdoc" {
+                subframePolicyRequests += 1
+                guard subframePolicyRequests == 1, heldSubframePolicy == nil else {
+                    decisionHandler(.cancel); return
+                }
+                heldSubframePolicy = decisionHandler
+                return
             }
             if action.targetFrame?.isMainFrame == true, let holdNavigationTo,
                action.request.url == holdNavigationTo, heldNavigationPolicy == nil {
@@ -956,8 +964,11 @@ import XCTest
         }
 
         func close() {
+            guard !closed else { return }
+            closed = true
             adapter?.close(); adapter = nil
             cancelHeldNavigation()
+            finishSubframePolicy(.cancel)
             webView.stopLoading(); webView.navigationDelegate = nil
             webView.removeFromSuperview(); window.isHidden = true; window.rootViewController = nil
             previousKeyWindow?.makeKeyAndVisible()
