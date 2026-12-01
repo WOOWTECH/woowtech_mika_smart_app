@@ -1,0 +1,79 @@
+01 | exact signed bytes accepted | expected=verified-no-capabilities | actual=verified-no-capabilities | PASS
+02 | JSON whitespace and field order do not require canonical serialization | expected=verified-no-capabilities | actual=verified-no-capabilities | PASS
+03 | JSON escaped property spelling accepted when unique | expected=verified-no-capabilities | actual=verified-no-capabilities | PASS
+04 | JSON numeric exponent rejected even for integer value | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+05 | outer whitespace accepted | expected=verified-no-capabilities | actual=verified-no-capabilities | PASS
+06 | outer exact byte cap accepted | expected=verified-no-capabilities | actual=verified-no-capabilities | PASS
+07 | outer above byte cap | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+08 | payload exact byte cap accepted | expected=verified-no-capabilities | actual=verified-no-capabilities | PASS
+09 | payload above byte cap | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+10 | duplicate same manifest key | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+11 | duplicate escaped decoded manifest key | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+12 | duplicate nested asset key | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+13 | duplicate nested bootstrap key | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+14 | duplicate outer environment key | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+15 | duplicate escaped outer key | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+16 | duplicate signed envelope key | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+17 | unknown outer key | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+18 | unknown signed key | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+19 | unknown manifest key | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+20 | unknown source asset key | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+21 | unknown bootstrap key | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+22 | missing manifest manifestVersion | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+23 | missing manifest releaseCounter | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+24 | missing manifest expiresAtMs | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+25 | missing manifest routePolicy | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+26 | missing manifest serverBundleSHA256 | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+27 | missing manifest assets | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+28 | missing manifest fullWorkspace | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+29 | missing manifest operations | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+30 | missing manifest bootstrap | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+31 | missing envelope v | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+32 | missing envelope algorithm | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+33 | missing envelope keyId | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+34 | missing envelope payloadBase64 | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+35 | missing envelope signatureBase64 | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+36 | signed payload BOM before payload | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+37 | signed payload trailing garbage | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+38 | signed payload trailing comma | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+39 | signed payload JSON comment | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+40 | signed payload deep payload | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+41 | signed payload unpaired escaped surrogate | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+42 | signed payload fractional counter | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+43 | signed payload fractional counter cannot round to integer | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+44 | signed payload negative zero | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+45 | signed payload unsafe counter | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+46 | signed payload nonfinite numeric exponent | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+47 | signed payload negative counter | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+48 | signed payload leading zero | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+49 | signed payload array instead of manifest | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+50 | signed payload null manifest | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+51 | signed payload prototype property | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+52 | signed invalid UTF8 | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+53 | invalid outer UTF8 | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+54 | BOM before outer JSON | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+55 | null outer JSON | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+56 | array outer JSON | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+57 | empty response | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+58 | signature tamper | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+59 | whitespace in payload base64 | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+60 | unpadded signature base64 | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+61 | base64url signature | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+62 | nonzero base64 pad bits | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+63 | signature wrong size | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+64 | unknown key ID | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+65 | empty key ID | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+66 | invalid key ID syntax | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+67 | oversized key ID | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+68 | unsupported algorithm | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+69 | unsupported envelope version | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+70 | wrong outer environment | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+71 | reserialized payload without resigning | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+72 | equal counter floor accepted | expected=verified-no-capabilities | actual=verified-no-capabilities | PASS
+73 | higher persisted counter refuses rollback | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+74 | one millisecond before expiry | expected=verified-no-capabilities | actual=verified-no-capabilities | PASS
+75 | exact expiry refuses | expected=PROFILE_UNVERIFIED | actual=PROFILE_UNVERIFIED | PASS
+76 | environment has no signature binding: native session supplies a different matching environment | expected=verified-no-capabilities | actual=verified-no-capabilities | PASS
+TOTAL 76 mismatches=0
+PASS source-v1, snapshots, limits; sample-time expiry; reentrancy and host positive/negative controls; locked races
+PASS 64 MiB bootstrap rejected without copy under 96 MiB heap

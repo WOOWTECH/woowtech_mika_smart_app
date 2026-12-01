@@ -1,5 +1,6 @@
 import java.io.File
 import java.util.Properties
+import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.android.application)
@@ -62,6 +63,11 @@ android {
 
     // 评测任务集(仓库根目录 eval/tasks)打进测试包的 assets,真机评测跑器从那里读题
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("eval/tasks"))
+    // Only the dedicated profile job opts these sources and assets into androidTest.
+    if (providers.gradleProperty("profileWireTests").isPresent) {
+        sourceSets.getByName("androidTest").java.srcDir("src/profileWireTest/java")
+        sourceSets.getByName("androidTest").assets.srcDir("src/profileWireTest/assets")
+    }
 
     buildTypes {
         // 真机验收时并排安装,保留发行版和用户数据;默认构建标识不变。
@@ -92,6 +98,14 @@ kotlin {
 
 dependencies {
     implementation(project(":core"))
+    // Test APK only. This low-level primitive uses the jar's shaded code and JDK/Android APIs;
+    // exclude its POM transitives so this candidate has exactly one new pinned artifact.
+    if (providers.gradleProperty("profileWireTests").isPresent) {
+        androidTestImplementation("com.google.crypto.tink:tink-android") {
+            version { strictly("1.24.0") }
+            isTransitive = false
+        }
+    }
     implementation(libs.protobuf.lite)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -119,6 +133,46 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.junit)
+}
+
+// Candidate CI verifies the actual resolved jar as well as the strictly pinned version.
+// This observed digest does not replace independent provenance/security review.
+tasks.register("verifyProfileTinkArtifact") {
+    doLast {
+        for (configurationName in listOf("woowtechDebugRuntimeClasspath", "woowtechReleaseRuntimeClasspath")) {
+            val appArtifacts = configurations.getByName(configurationName).resolvedConfiguration.resolvedArtifacts
+            check(appArtifacts.none { it.moduleVersion.id.group == "com.google.crypto.tink" }) {
+                "Tink must not be included in the app: $configurationName"
+            }
+        }
+        val testArtifacts = configurations.getByName("woowtechDebugAndroidTestRuntimeClasspath")
+            .resolvedConfiguration.resolvedArtifacts
+        val artifacts = testArtifacts.filter { it.moduleVersion.id.group == "com.google.crypto.tink" }
+        check(artifacts.size == 1 && artifacts.single().name == "tink-android" &&
+            artifacts.single().moduleVersion.id.version == "1.24.0") {
+            "Expected exactly one tink-android:1.24.0 artifact"
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        artifacts.single().file.inputStream().use { input ->
+            val buffer = ByteArray(32768)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        check(actual == "86ff5d879d4ac5e827ae3974c90fce1a25e7c2698538af833ed824efbfe4c06e") {
+            "Unexpected tink-android artifact SHA-256: $actual"
+        }
+        val report = layout.buildDirectory.file("reports/profile-wire-dependencies.txt").get().asFile
+        report.parentFile.mkdirs()
+        report.writeText("test-only tink-android:1.24.0 sha256=$actual transitive=false\n" +
+            "app debug/release runtime: no com.google.crypto.tink artifacts\n" +
+            "test runtime resolved artifacts (the pre-existing graph is not locked by this task):\n" +
+            testArtifacts.map { "${it.moduleVersion.id.group}:${it.name}:${it.moduleVersion.id.version}" }
+                .sorted().joinToString("\n", postfix = "\n"))
+    }
 }
 
 // LicensesTest 读仓库的 licenses/THIRD_PARTY_NOTICES.md:让它参与测试的增量判断

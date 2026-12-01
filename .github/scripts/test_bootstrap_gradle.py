@@ -117,6 +117,35 @@ class BootstrapTest(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assertFalse(list(self.cache_root.glob('gradle-bootstrap-*')))
 
+    def test_api_forbidden_falls_back_to_official_distribution_with_clean_target(self):
+        payload = b'verified official stand-in'
+        def fetch(command, **kwargs):
+            path = Path(command[command.index('--output') + 1])
+            if command[-1] == b.ASSET:
+                path.write_bytes(b'partial')
+                return subprocess.CompletedProcess(command, 22, b'403', b'private signed url')
+            self.assertEqual(command[-1], b.OFFICIAL_DISTRIBUTION)
+            self.assertFalse(path.exists())
+            self.assertNotIn('Accept: application/octet-stream', command)
+            path.write_bytes(payload)
+            return subprocess.CompletedProcess(command, 0, b'200', b'')
+        with patch.object(b, 'SIZE', len(payload)), patch.object(b, 'SHA256', hashlib.sha256(payload).hexdigest()), patch.object(b, 'check_properties'), patch.object(b.subprocess, 'run', side_effect=fetch) as run:
+            self.run_bootstrap()
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(self.target.read_bytes(), payload)
+
+    def test_fallback_wrong_digest_never_enters_wrapper_cache(self):
+        def fetch(command, **kwargs):
+            path = Path(command[command.index('--output') + 1])
+            if command[-1] == b.ASSET:
+                return subprocess.CompletedProcess(command, 22, b'429', b'')
+            path.write_bytes(b'wrong')
+            return subprocess.CompletedProcess(command, 0, b'200', b'')
+        with patch.object(b, 'SIZE', 5), patch.object(b, 'check_properties'), patch.object(b.subprocess, 'run', side_effect=fetch):
+            with self.assertRaisesRegex(RuntimeError, 'size/SHA-256'):
+                self.run_bootstrap()
+        self.assertFalse(self.target.exists())
+
     def test_subprocess_timeout_cleans_candidate(self):
         with patch.object(b.subprocess, 'run', side_effect=subprocess.TimeoutExpired('curl', 375)):
             with self.assertRaisesRegex(RuntimeError, '375s'):

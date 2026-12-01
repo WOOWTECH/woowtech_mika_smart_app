@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,6 +99,7 @@ class BotNativeActivity : ComponentActivity() {
 
     @Composable private fun Screen() {
         val scope = rememberCoroutineScope()
+        val focusManager = LocalFocusManager.current
         val store = remember { BotNativeStore(this) }
         val initial = remember { runCatching { store.all() } }
         var selected by remember { mutableStateOf(initial.getOrDefault(emptyList()).firstOrNull { it.id == intent.getStringExtra(EXTRA_CONNECTION_ID) }) }
@@ -188,7 +190,9 @@ class BotNativeActivity : ComponentActivity() {
                 Text(stringResource(R.string.bot_pair_link_label), color = c.ink2)
                 PairingField(stringResource(R.string.bot_pair_link_placeholder), link) { link = it.take(BotOrigin.MAX_URL) }
                 BotUiPillButton(stringResource(R.string.bot_pair_link_continue), enabled = link.isNotBlank() && !busy, onClick = {
-                    invite = runCatching { BotPairingInvite.qr(link.trim()) }.getOrNull()
+                    val parsed = runCatching { BotPairingInvite.qr(link.trim()) }.getOrNull()
+                    if (parsed != null) focusManager.clearFocus()
+                    invite = parsed
                     error = if (invite == null) R.string.bot_native_invalid else null
                 })
                 Text(stringResource(R.string.bot_native_manual), color = c.ink2)
@@ -196,7 +200,9 @@ class BotNativeActivity : ComponentActivity() {
                 PairingField(stringResource(R.string.bot_native_code), code) { code = it.take(256) }
                 Text(stringResource(R.string.bot_pair_code_hint), color = c.ink2, fontSize = 14.sp)
                 BotUiPillButton(stringResource(R.string.bot_native_continue), enabled = initial.isSuccess && !busy, onClick = {
-                    invite = runCatching { BotPairingInvite.manual(address, code) }.getOrNull()
+                    val parsed = runCatching { BotPairingInvite.manual(address, code) }.getOrNull()
+                    if (parsed != null) focusManager.clearFocus()
+                    invite = parsed
                     error = if (invite == null) R.string.bot_native_invalid else null
                 })
                 error?.let { Text(stringResource(it), color = c.bad) }

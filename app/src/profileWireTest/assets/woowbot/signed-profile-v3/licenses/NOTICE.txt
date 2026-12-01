@@ -1,0 +1,14 @@
+Test-only signed-profile candidate
+
+Tink Android 1.24.0, copyright Google LLC and contributors, is distributed
+under Apache-2.0. The full upstream license is TINK-APACHE-2.0.txt.
+Source: https://github.com/tink-crypto/tink-java/tree/v1.24.0
+
+The Tink jar contains relocated com.google.crypto.tink.shaded.protobuf classes.
+Protocol Buffers is copyright 2008 Google Inc. and contributors, licensed under
+BSD-3-Clause; the full license and disclaimer are PROTOBUF-BSD-3-CLAUSE.txt.
+Source: https://github.com/protocolbuffers/protobuf/tree/v33.6
+
+The Tink POM's four transitive dependencies are excluded for this isolated
+low-level verification candidate. Other dependencies already present in the
+test APK have their own notices and remain subject to their own review.
