@@ -100,10 +100,10 @@ class ReleaseWorkflowGuardTests(unittest.TestCase):
             secret_steps = []
             for name, block in blocks.items():
                 parsed = steps(block)
-                self.assertEqual(block.count("${{ secrets."),
-                                 sum(step.count("${{ secrets.") for step in parsed), path)
+                secret_refs = lambda text: len(re.findall(r"\$\{\{\s*secrets(?:\.|\[)", text))
+                self.assertEqual(secret_refs(block), sum(secret_refs(step) for step in parsed), path)
                 for step in parsed:
-                    if "${{ secrets." in step:
+                    if secret_refs(step):
                         self.assertEqual(name, "device-build")
                         self.assertIsNotNone(condition(step, 8))
                         secret_steps.append(step)

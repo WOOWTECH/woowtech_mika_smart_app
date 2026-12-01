@@ -29,6 +29,12 @@ Bot 版（`io.woowtech.assistant.bot`）維持 TestFlight 內部測試。
 
 ## 發行時要做的事（未做）
 
+`release_ios.py`、`release_testflight.py` 與 `release_device_artifact.py` 的 `--variant` 均可選 `store` 或 `bot`，預設
+`store`；Bot 請明確指定 `--variant bot`。簽章前置與封存、IPA 上傳檢查、加密裝置包必須使用同一 variant。
+報告與交付 manifest 固定記錄 variant、主 App 及擴充 bundle；缺少新版身分欄位的舊報告不被上傳或裝置包流程接受，需重新產生並驗證。
+CI 的 Bot profile 使用 `IOS_BOT_PROVISION_PROFILE_BASE64` 及 `IOS_BOT_EXTENSION_PROVISION_PROFILE_BASE64`；Store 沿用原名稱。
+兩版 App 發行 profile 均須有 production `aps-environment`；通知擴充不需要該 entitlement。profile 檢查通過不等於實際封存或上傳通過。
+
 1. Apple 開發者網站：`io.woowtech.assistant` 開 Push Notifications；新增 App ID `io.woowtech.assistant.NotificationService`；
    兩者的 App Store 描述檔（自動簽章時 Xcode 會建立）。`release_ios.py` 走 CI 時另需 secret
    `IOS_EXTENSION_PROVISION_PROFILE_BASE64`。匯出後用 `codesign -d --entitlements` 確認 `aps-environment` 是 production。
@@ -67,7 +73,7 @@ Bot 版（`io.woowtech.assistant.bot`）維持 TestFlight 內部測試。
   移除服務或登出時一併清除。
 - 服務的網頁直接在這台裝置與你選的服務之間傳送，渥屋助理不轉送、不另存網頁內容；該服務如何處理資料，依該服務的條款與政策
   （渥屋科技代管的服務另列出處）。
-- 掃描配對 QR 只在裝置上解碼；配對連結只交給該服務的網站。
+- 原生配對 QR 在裝置上解碼；掃描、貼上連結或手動輸入後先顯示伺服器，使用者確認才向該服務兌換配對碼並安全保存憑證。
 - 從服務下載的檔案存在「檔案」App 的「渥屋助理」資料夾，只在這台裝置。
 
 **機器人通知（推播上線時）**
@@ -83,7 +89,8 @@ Bot 版（`io.woowtech.assistant.bot`）維持 TestFlight 內部測試。
 English (same structure, for the en page):
 - woowtechbot services: the services you add (name and address) and each one's website data (cookies, site storage) stay on
   this device and are cleared when you remove the service or sign out. Its pages travel directly between this device and
-  that service; woowtech agent does not relay or keep them. Pairing QR codes are decoded on the device. Downloads are kept in
+  that service; woowtech agent does not relay or keep them. The app decodes pairing QR codes locally and shows the server before
+  exchanging the code with that service after user confirmation. Downloads are kept in
   Files › woowtech agent on this device.
 - Bot notifications (when push is live): only after you turn them on, the app gets this device's push token from Apple and an
   FCM token from Google Firebase Cloud Messaging, and registers it with your service with the service ID and app language.
@@ -103,8 +110,8 @@ woowtech agent 0.3.0 adds woowtechbot, WOOW TECH's own bot service, next to the 
 To review the woowtechbot part (a demo service and account are in the private review fields):
 1. On the inbox screen (the first screen), tap ＋ › "Add woowtechbot service" (or ⇄ › "Add woowtechbot service"), enter
    a name and the demo service address, and confirm.
-2. The service's own sign-in page opens. Sign in with the demo account. To pair instead, tap "…" › "Scan pairing QR" and
-   either scan the attached QR image or paste the demo pairing link under "Or paste pairing link".
+2. In the native pairing flow, scan a QR, paste a pairing link, or enter the HTTPS server and code. Review the displayed
+   server and tap "Connect" to exchange the code. Cancelling the confirmation does not exchange it.
 3. The bot list opens. Choose "Demo bot" and send a message; it replies within a few seconds.
 4. Ask the demo bot for "sample file", then tap Download: the file is kept in Files › On My iPhone › woowtech agent.
 5. ⇄ switches between the on-device assistant and the service; "…" › "Log out of service" or "Remove service" ends it.
@@ -117,6 +124,8 @@ The on-device assistant is reviewed as before with the AI service in the private
 示範服務的條件：公開 HTTPS、24 小時開著、美國連得到（不能放在 Cloudflare Access 或 VPN 後面）；可重複使用的示範帳號或多組
 配對連結（一次性配對碼不夠，審查員可能換裝置重測）；示範機器人的模型額度撐過整個審查期（291 曾因審查員沒選到審查用的服務
 設定被退 2.1(a)）；不放真實客戶資料。
+
+原生真相機、確認前取消零兌換、有效碼與重啟保存、聊天串流的實機聯合驗收尚未完成；本草稿不是實機通過證據。
 
 ## 審查風險檢查表
 

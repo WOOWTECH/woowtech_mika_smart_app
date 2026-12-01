@@ -50,7 +50,7 @@ def profile(bundle_id=release.BUNDLE_ID, uuid=PROFILE_ID):
             "Platform": ["iOS"], "DeveloperCertificates": [CERT],
             "Entitlements": {"com.apple.developer.team-identifier": TEAM,
                              "application-identifier": "OLDPREFIX1." + bundle_id,
-                             "get-task-allow": False}}
+                             "get-task-allow": False, "aps-environment": "production"}}
 
 
 def extension_profile():
@@ -328,7 +328,7 @@ class BuildTests(unittest.TestCase):
             self.assertEqual(call.kwargs["env"], env)
         self.assertEqual(runner.call_args_list[0].kwargs["timeout"], 1200)
         self.assertEqual(runner.call_args_list[1].kwargs["timeout"], 300)
-        verify.assert_called_once_with([{"target": "BotNotificationService"}])
+        verify.assert_called_once_with([{"target": "BotNotificationService"}], "store")
         with patch.object(release, "run", side_effect=release.ReleaseToolError("fixture", "timeout")) as runner, \
              patch.object(release, "verify_settings") as verify:
             with self.assertRaises(release.ReleaseToolError):

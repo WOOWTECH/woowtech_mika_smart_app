@@ -29,7 +29,8 @@ def fixture(folder):
     (folder / "export").mkdir()
     ipa = folder / "export/App.ipa"
     ipa.write_bytes(b"synthetic-signed-artifact")
-    data = {"signature_verified": True, "bundle_id": release.BUNDLE_ID,
+    data = {"signature_verified": True, "variant": "store", "bundle_id": release.BUNDLE_ID,
+            "extension_bundle_id": release.EXTENSION_BUNDLE_ID,
             "artifact_kind": "signed-local-export", "export_method": "app-store-connect",
             "ipa_sha256": hashlib.sha256(ipa.read_bytes()).hexdigest()}
     (folder / "report.json").write_text(json.dumps(data))

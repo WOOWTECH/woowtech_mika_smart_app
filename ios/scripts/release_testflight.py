@@ -16,7 +16,7 @@ import sys
 import tempfile
 import uuid
 
-from release_ios import BUNDLE_ID, ReleaseError, SECRET_NAMES
+from release_ios import ReleaseError, SECRET_NAMES, VARIANTS, variant_details
 
 UPLOAD_SECRETS = ("ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_PRIVATE_KEY_BASE64")
 TRANSPORTER = Path("/usr/local/itms/bin/iTMSTransporter")
@@ -40,12 +40,14 @@ def credentials(env):
     return key_id, issuer, key
 
 
-def verified_export(folder, method="app-store-connect"):
+def verified_export(folder, method="app-store-connect", variant="store"):
+    bundle_id, extension_bundle_id, _ = variant_details(variant)
     if method not in ("app-store-connect", "release-testing"):
         raise ReleaseError("不支援的簽章匯出類型。")
     report = json.loads((folder / "report.json").read_text())
     if not (isinstance(report, dict) and report.get("signature_verified") is True
-            and report.get("bundle_id") == BUNDLE_ID
+            and report.get("variant") == variant and report.get("bundle_id") == bundle_id
+            and report.get("extension_bundle_id") == extension_bundle_id
             and report.get("artifact_kind") == "signed-local-export"
             and report.get("export_method") == method):
         raise ReleaseError("只接受同一次建置已驗證且匯出模式相符的簽章 IPA。")
@@ -61,7 +63,8 @@ def verified_export(folder, method="app-store-connect"):
     return ipas[0].resolve(), digest.hexdigest()
 
 
-def upload(folder):
+def upload(folder, variant="store"):
+    bundle_id, extension_bundle_id, _ = variant_details(variant)
     # A prior attempt, even one whose completion is unknown, must not be sent
     # again implicitly. A fresh CI build has its own unique build number.
     output = folder / "upload-report.json"
@@ -70,8 +73,8 @@ def upload(folder):
     if not TRANSPORTER.is_file() or not os.access(TRANSPORTER, os.X_OK):
         raise ReleaseError("尚未安裝 Apple Transporter；尚未嘗試上傳。")
     key_id, issuer, key = credentials(os.environ)
-    ipa, digest = verified_export(folder)
-    report = {"bundle_id": BUNDLE_ID, "ipa_sha256": digest,
+    ipa, digest = verified_export(folder, variant=variant)
+    report = {"variant": variant, "bundle_id": bundle_id, "extension_bundle_id": extension_bundle_id, "ipa_sha256": digest,
               "upload_attempted": False, "upload_accepted": None,
               "processing_verified": False, "testflight_available": None}
 
@@ -117,9 +120,10 @@ def upload(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release", type=Path, default=Path("build/release"))
+    parser.add_argument("--variant", choices=tuple(VARIANTS), default="store")
     args = parser.parse_args()
     try:
-        print(json.dumps(upload(args.release.resolve()), ensure_ascii=False, indent=2))
+        print(json.dumps(upload(args.release.resolve(), args.variant), ensure_ascii=False, indent=2))
     except (ReleaseError, OSError, ValueError, TypeError):
         error = sys.exc_info()[1]
         print(str(error) if isinstance(error, ReleaseError) else "上傳前置檢查失敗；未顯示私密內容。", file=sys.stderr)
