@@ -15,6 +15,8 @@ jobs:
     name: Build and verify pairing and chat test APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      source: ${{ steps.source.outputs.head }}
     steps:
       - name: Select temporary debug signing key path
         run: echo "CI_DEBUG_KEYSTORE=$RUNNER_TEMP/woowtech-ci-debug.keystore" >> "$GITHUB_ENV"
@@ -76,11 +78,11 @@ jobs:
             -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1; then
             echo 'Failed to generate runner debug keystore'; exit 1
           fi
-      - name: Build dev-install debug APK
+      - name: Build dev-install debug APK and instrumentation
         run: |
           set -euo pipefail
           unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
-          ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+          ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - name: Verify APK identity, debug signature and source
         id: verify
         env:
@@ -104,10 +106,10 @@ jobs:
             ${{ runner.temp }}/apk-diagnostics/apksigner.txt
           if-no-files-found: error
           retention-days: 7
-      - name: Upload public-source test artifact
+      - name: Upload verified candidate for emulator validation
         uses: actions/upload-artifact@v7
         with:
-          name: woowtech-TEST-debug-${{ steps.source.outputs.head }}
+          name: woowtech-TEST-candidate-${{ steps.source.outputs.head }}
           path: |
             ${{ runner.temp }}/test-apk/woowtech-TEST-debug.apk
             ${{ runner.temp }}/test-apk/SHA256SUMS.txt
@@ -115,5 +117,75 @@ jobs:
             ${{ runner.temp }}/test-apk/aapt-badging.txt
             ${{ runner.temp }}/test-apk/aapt-permissions.txt
             ${{ runner.temp }}/test-apk/apksigner.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload synthetic instrumentation inputs
+        uses: actions/upload-artifact@v7
+        with:
+          name: woowtech-TEST-instrumentation-${{ steps.source.outputs.head }}
+          path: |
+            app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk
+            app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  emulator:
+    name: Verify test APK on API ${{ matrix.api }}
+    needs: test-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.test-apk.outputs.source }}
+          persist-credentials: false
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: woowtech-TEST-instrumentation-${{ needs.test-apk.outputs.source }}
+          path: device-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          for attempt in {1..10}; do
+            if test -r /dev/kvm && test -w /dev/kvm; then break; fi
+            sleep 1
+          done
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Test native pairing cancellation and encrypted store
+        run: >-
+          python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --apks device-apks --out "$RUNNER_TEMP/dev-apk-evidence"
+          --tests 'com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest'
+      - name: Upload sanitized test summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: woowtech-TEST-emulator-api${{ matrix.api }}-${{ needs.test-apk.outputs.source }}
+          path: ${{ runner.temp }}/dev-apk-evidence/summary.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  validated-apk:
+    name: Make validated test APK available
+    needs: [test-apk, emulator]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: woowtech-TEST-candidate-${{ needs.test-apk.outputs.source }}
+          path: test-apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: woowtech-TEST-debug-${{ needs.test-apk.outputs.source }}
+          path: test-apk/
           if-no-files-found: error
           retention-days: 7
