@@ -35,7 +35,11 @@ class BotNativeUnknownDeviceTest {
         fun waitText(id: Int) = compose.waitUntil(45_000) {
             compose.onAllNodesWithText(labels.getValue(id)).fetchSemanticsNodes().isNotEmpty()
         }
-        fun click(id: Int) = compose.onNodeWithText(labels.getValue(id)).performScrollTo().performClick()
+        fun click(id: Int) {
+            val node = compose.onNodeWithText(labels.getValue(id))
+            if (id != R.string.bot_services_connect && id != R.string.bot_services_cancel) node.performScrollTo()
+            node.performClick()
+        }
         PairingExchangeAudit.reset()
         ActivityScenario.launch(BotNativeActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> ids.forEach { labels[it] = activity.getString(it) } }

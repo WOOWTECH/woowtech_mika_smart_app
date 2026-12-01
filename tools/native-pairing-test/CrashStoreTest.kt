@@ -215,7 +215,7 @@ class CrashStoreTest {
         val failure = runCatching { BotNativeStore(Context(dir), io).redeemAndAdd("https://fixture.example") {
             BotPairingSession("fixture-after", "{}")
         } }.exceptionOrNull()
-        assertTrue(failure is BotNativeStoreRecoveryRequired)
+        assertTrue(failure is BotNativeStoreOutcomeUnknown)
         val recovery = dir.listFiles()!!.single { it.name.startsWith("$name.recovery-") }
         assertEquals("fixture-after", Json.decodeFromString<List<BotNativeConnection>>(recovery.readText()).single().token)
         assertTrue(syncs >= 5)

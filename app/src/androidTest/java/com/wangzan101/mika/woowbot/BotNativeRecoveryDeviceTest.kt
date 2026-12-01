@@ -25,6 +25,8 @@ class BotNativeRecoveryDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     @Test fun screenLockCancellationRecreationAndAuthenticatedArchive() {
+        var phase = "preflight"
+        try {
         check(Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish"))
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -39,9 +41,11 @@ class BotNativeRecoveryDeviceTest {
         fun shell(command: String): String = instrumentation.uiAutomation.executeShellCommand(command).use {
             it.fileDescriptor.let { fd -> java.io.FileInputStream(fd).bufferedReader().readText() }
         }
+        phase = "set-screen-lock"
         shell("locksettings set-pin 864200")
         check(context.getSystemService(KeyguardManager::class.java).isDeviceSecure)
 
+        phase = "prepare-duplicate"
         val store = BotNativeStore(context)
         store.add("https://recovery.example", BotPairingSession("synthetic-only-recovery-token", "{}"))
         val original = base.readBytes()
@@ -66,19 +70,26 @@ class BotNativeRecoveryDeviceTest {
         }
 
         ActivityScenario.launch(BotNativeActivity::class.java).use { scenario ->
+            phase = "first-review"
             review()
+            phase = "recreate"
             scenario.recreate()
             assertTrue(stage.exists())
+            phase = "review-after-recreate"
             review()
+            phase = "cancel-authentication"
             authenticate()
             shell("input keyevent KEYCODE_BACK")
             waitText(label(R.string.bot_native_recovery_auth_failed))
             assertTrue(stage.exists())
             assertArrayEquals(original, base.readBytes())
+            phase = "review-after-cancel"
             review()
+            phase = "confirm-authentication"
             authenticate()
             shell("input text 864200")
             shell("input keyevent KEYCODE_ENTER")
+            phase = "wait-for-archive"
             try {
                 waitText(label(R.string.bot_native_recovery_done))
             } catch (failure: Throwable) {
@@ -93,12 +104,16 @@ class BotNativeRecoveryDeviceTest {
                     "reviewVisible=${visible(R.string.bot_native_recovery_review)}"
                 throw AssertionError(diagnostic, failure)
             }
+            phase = "verify-archive"
             assertFalse(stage.exists())
             assertArrayEquals(original, base.readBytes())
             val archived = directory.listFiles()!!.single { it.name.startsWith("woowbot-native-archive-") }
             assertArrayEquals(original, File(archived, "staging").readBytes())
             assertEquals(1, store.all().size)
             assertFalse(original.toString(Charsets.ISO_8859_1).contains("synthetic-only-recovery-token"))
+        }
+        } catch (failure: Throwable) {
+            throw AssertionError("synthetic-recovery-phase=$phase", failure)
         }
     }
 }

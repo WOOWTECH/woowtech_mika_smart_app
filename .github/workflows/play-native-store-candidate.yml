@@ -63,12 +63,32 @@ jobs:
         if: failure()
         run: |
           python3 - <<'PY'
-          import os, pathlib, re
-          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'play-native-store-evidence/instrument.txt'
+          import json, os, pathlib, re
+          directory = pathlib.Path(os.environ['RUNNER_TEMP']) / 'play-native-store-evidence'
+          path = directory / 'instrument.txt'
+          lines = ['### Sanitized emulator diagnostics']
+          summary = directory / 'summary.json'
+          if summary.exists():
+              data = json.loads(summary.read_text())
+              for name, result in data.get('tests', {}).items():
+                  if (re.fullmatch(r'com\.wangzan101\.mika\.woowbot\.BotNative(?:Recovery|Store|Unknown)DeviceTest#[A-Za-z0-9_]+', name)
+                          and result in ('passed', 'error', 'failed', 'ignored', 'skipped (assumption)')):
+                      lines.append(f'- {name}: {result}')
           if path.exists():
               for line in path.read_text(errors='replace').splitlines():
-                  error = re.search(r'\b(?:java\.lang\.|androidx\.compose\.ui\.test\.)[A-Za-z]+(?:Exception|Error)\b', line)
-                  location = re.search(r'BotNative(?:Recovery|Store)DeviceTest\.kt:\d+', line)
-                  if error: print('failure type:', error.group())
-                  if location: print('test location:', location.group())
+                  error = re.search(r'\b(?:java\.lang\.|androidx\.compose\.ui\.test\.|junit\.framework\.|org\.junit\.)[A-Za-z]+(?:Exception|Error)\b', line)
+                  location = re.search(r'BotNative(?:Recovery|Store|Unknown)DeviceTest\.kt:\d+', line)
+                  phase = re.search(r'synthetic-recovery-phase=(?:preflight|set-screen-lock|prepare-duplicate|first-review|recreate|review-after-recreate|cancel-authentication|review-after-cancel|confirm-authentication|wait-for-archive|verify-archive)\b', line)
+                  state = re.search(r'synthetic-recovery-diagnostic stageExists=(?:true|false) credentialInputVisible=(?:true|false) authFailed=(?:true|false) unavailable=(?:true|false) reviewVisible=(?:true|false)', line)
+                  if error: lines.append('- Failure type: ' + error.group())
+                  if location: lines.append('- Test location: ' + location.group())
+                  if phase: lines.append('- ' + phase.group())
+                  if state: lines.append('- ' + state.group())
+          else:
+              lines.append('- Instrumentation output unavailable; failure may have preceded tests.')
+          lines = list(dict.fromkeys(lines))
+          if len(lines) == 1: lines.append('- No whitelisted failure detail was available.')
+          report = '\n'.join(lines) + '\n'
+          print(report)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output: output.write(report)
           PY

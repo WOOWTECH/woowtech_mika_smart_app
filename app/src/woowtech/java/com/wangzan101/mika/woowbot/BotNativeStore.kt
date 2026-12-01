@@ -176,6 +176,22 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
 
     fun inspectDuplicateStage(): BotNativeDuplicateStage? = transaction { duplicateStage() }
 
+    /** Non-sensitive, read-only artifact categories for a user to quote to support. */
+    fun recoverySupportCode(): String = transaction {
+        val children = file.baseFile.parentFile!!.listFiles() ?: throw IOException("native recovery listing failed")
+        val names = children.map { it.name }
+        val base = file.baseFile.name
+        var bits = 0
+        if (base in names) bits = bits or 1
+        if (base + ".staging" in names) bits = bits or 2
+        if (base + ".new" in names) bits = bits or 4
+        if (base + ".bak" in names) bits = bits or 8
+        if (names.any { it.startsWith(base + ".recovery-") }) bits = bits or 16
+        if (names.any { it.startsWith(RESERVATION_PREFIX) }) bits = bits or 32
+        if (names.any { it.startsWith(ARCHIVE_PREFIX) }) bits = bits or 64
+        "NRS-%02X".format(java.util.Locale.ROOT, bits)
+    }
+
     /** Called only after explicit confirmation and a fresh device-credential challenge. */
     fun archiveDuplicateStage(reviewed: BotNativeDuplicateStage) = transaction {
         if (duplicateStage() != reviewed) throw BotNativeStoreRecoveryRequired()
@@ -202,6 +218,8 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
     }
     // Pending credentials remain available to existing push/revocation code.
     fun all(): List<BotNativeConnection> = transaction { read().filterNot { it.retired } }
+    /** Local inspection only: it never replays the exchange or checks the remote service. */
+    fun refreshAfterUnknown(): List<BotNativeConnection> = all()
     fun visible(): List<BotNativeConnection> = transaction { read().filter { !it.retired && it.verified } }
     fun pending(): List<BotNativeConnection> = transaction { read().filter { !it.retired && !it.verified } }
     fun retired(): List<BotNativeConnection> = transaction { read().filter { it.retired } }
@@ -277,10 +295,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
             try { io.syncDirectory(file.baseFile.parentFile!!) } catch (_: Exception) { }
             io.open(recovery).use { output -> output.write(bytes); io.sync(output) }
             io.syncDirectory(file.baseFile.parentFile!!)
-        } catch (failure: Exception) {
-            if (recovery.exists()) throw BotNativeStoreRecoveryRequired(failure)
-            throw BotNativeStoreOutcomeUnknown(failure)
-        }
+        } catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
         throw BotNativeStoreRecoveryRequired()
     }
 
@@ -292,6 +307,10 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         val canonical = BotOrigin.parse(origin).value
         val reservation = transaction {
             val entries = read()
+            // Android Keystore generates the alias lazily. Do this while every cooperating
+            // writer holds the same cross-process lock, before any one-shot code is used.
+            // Fallback encryption can then run without the lock without racing first creation.
+            cipher.encrypt(ByteArray(0))
             val others = activeReservations()
             ensureCapacity(entries, others.size + 1)
             io.syncDirectory(file.baseFile.parentFile!!)
@@ -313,10 +332,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
                 // A stage may be empty, partial, or absent after an ambiguous rename.
                 // Preserve the response even if the base may already contain it.
                 try { retainUnconfirmed(canonical, session, reservation) }
-                catch (copyFailure: BotNativeStoreOutcomeUnknown) {
-                    if (failure is BotNativeStoreRecoveryRequired) throw failure
-                    throw copyFailure
-                }
+                catch (copyFailure: BotNativeStoreOutcomeUnknown) { throw copyFailure }
             }
         } finally {
             // If cleanup cannot obtain the lock or the process dies, later attempts expire it.
@@ -399,6 +415,10 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         } } catch (_: IOException) { false }
         if (File(file.baseFile.path + ".new").exists() || File(file.baseFile.path + ".bak").exists())
             throw BotNativeStoreRecoveryRequired()
+        val recovery = try { file.baseFile.parentFile!!.listFiles { _, name -> name.startsWith(file.baseFile.name + ".recovery-") }
+            ?: throw IOException("native recovery listing failed") }
+        catch (failure: Exception) { throw BotNativeStoreOutcomeUnknown(failure) }
+        if (recovery.isNotEmpty()) throw BotNativeStoreRecoveryRequired()
         if (!matches) throw BotNativeStoreOutcomeUnknown()
     }
     companion object {

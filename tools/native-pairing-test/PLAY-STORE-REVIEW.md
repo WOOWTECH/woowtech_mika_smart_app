@@ -31,6 +31,28 @@ All other interrupted or conflicting copies require assistance. Directory fsync,
 and readback reduce uncertainty but cannot prove durability after hardware or power loss.
 There remain windows between code redemption and successful recovery-copy creation.
 
+The key is initialized under the cooperating store lock before an exchange, so fallback
+encryption cannot race first creation by another current cooperating exchange. This does
+not coordinate old code or external key deletion, and the JVM fixture is not a real
+Keystore concurrency test. If recovery-copy creation, writing, close, or sync fails, the
+result is unknown even if an empty or partial marker exists; no marker is discarded.
+
+For non-duplicate blocked artifacts, the UI provides a read-only assistance path and
+advises against clearing storage or sharing credentials/files. Its optional `NRS-XX` code
+is a snapshot of artifact categories only: bits 01 base, 02 staging, 04 `.new`, 08 `.bak`,
+10 recovery, 20 reservation, and 40 archive. Listing can fail or change afterward; obtaining
+the code can create the stable lock file. This is an escalation aid, not a repair/export
+tool or a promise that support can recover data. Unknown exchange results allow an explicit
+local-only refresh, then a new invitation; this neither verifies the server nor replays a
+request. A user must check the service independently before requesting a fresh invitation.
+
+Ordinary mutation now checks for recovery markers again before reporting success. A marker
+created after that final listing can still overlap the return because emergency creation
+does not acquire the store lock. The check therefore cannot guarantee that every overlapping
+out-of-lock fallback is reported as a failed mutation. Resolving that boundary requires a
+separately reviewed cross-process coordination protocol that does not prevent preserving a
+redeemed response when the main lock is unavailable.
+
 Old Play versions ignore the new staging, recovery, reservation and lock protocol and may
 change the base or remove an AtomicFile side file. Downgrade or an old concurrent process
 is unsafe while any unconfirmed artifact exists. The compatibility test intentionally
@@ -50,3 +72,11 @@ run includes capacity, interprocess concurrency and forced child-process interru
 `NATIVE_RECOVERY_CRYPTO=1` uses a fixed synthetic AES-GCM key. The dedicated GitHub workflow
 builds both Play debug flavors, runs native push/retirement unit tests, and runs synthetic
 API 35 Keystore and recovery UI tests; it does not upload emulator logs or screenshots.
+An earlier integration run, https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/46684699563,
+failed `BotNativeRecoveryDeviceTest#screenLockCancellationRecreationAndAuthenticatedArchive`
+while both store device tests passed. Its sanitized log reports `java.lang.AssertionError`
+at `BotNativeRecoveryDeviceTest.kt:94`, the wrapper around the wait for archive-complete UI;
+it did not expose the underlying state or cause. A later successful run does not explain or
+erase it. Subsequent failures emit only whitelisted test names, result categories, exception
+types, source locations, fixed phase labels and selected boolean states to job log and summary;
+the diagnostics can still be unavailable if instrumentation never produced them.

@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -116,6 +117,7 @@ class BotNativeActivity : ComponentActivity() {
         var busy by remember { mutableStateOf(false) }
         var recoveryReview by remember { mutableStateOf<BotNativeDuplicateStage?>(null) }
         var recoveryFeedback by remember { mutableStateOf<Int?>(null) }
+        var recoverySupportCode by remember { mutableStateOf<String?>(null) }
         val recoveryAuthenticator = remember { BotNativeRecoveryAuthenticator(this) }
         DisposableEffect(recoveryAuthenticator) { onDispose { recoveryAuthenticator.cancel() } }
         var scanning by remember { mutableStateOf(false) }
@@ -219,15 +221,47 @@ class BotNativeActivity : ComponentActivity() {
                 })
                 (storageNotice ?: error)?.let { Text(stringResource(it), color = c.bad) }
                 recoveryFeedback?.let { Text(stringResource(it), color = c.ink2) }
+                recoverySupportCode?.let { code ->
+                    SelectionContainer { Text(stringResource(R.string.bot_native_recovery_support_code) + " " + code, color = c.ink2) }
+                }
                 if (storageNotice == R.string.bot_native_store_recovery) {
                     BotUiPillButton(stringResource(R.string.bot_native_recovery_review), enabled = !busy, onClick = {
                         busy = true
                         recoveryFeedback = null
+                        recoverySupportCode = null
                         scope.launch {
-                            val candidate = withContext(Dispatchers.IO) { runCatching { store.inspectDuplicateStage() }.getOrNull() }
+                            val (candidate, supportCode) = withContext(Dispatchers.IO) {
+                                val reviewed = runCatching { store.inspectDuplicateStage() }.getOrNull()
+                                reviewed to if (reviewed == null) runCatching { store.recoverySupportCode() }.getOrNull() else null
+                            }
                             busy = false
-                            if (candidate == null) recoveryFeedback = R.string.bot_native_recovery_unavailable
+                            if (candidate == null) {
+                                recoveryFeedback = R.string.bot_native_recovery_support
+                                recoverySupportCode = supportCode
+                            }
                             else recoveryReview = candidate
+                        }
+                    })
+                }
+                if (storageNotice == R.string.bot_native_store_unknown) {
+                    BotUiPillButton(stringResource(R.string.bot_native_unknown_refresh), enabled = !busy, onClick = {
+                        busy = true
+                        recoveryFeedback = null
+                        recoverySupportCode = null
+                        invite = null
+                        code = ""
+                        link = ""
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { runCatching { store.refreshAfterUnknown() } }
+                            busy = false
+                            result.onSuccess {
+                                initial = Result.success(it)
+                                storageNotice = null
+                                error = null
+                                recoveryFeedback = R.string.bot_native_unknown_refreshed
+                            }.onFailure {
+                                storageNotice = nativeStoreErrorText(it, R.string.bot_native_store_unknown)
+                            }
                         }
                     })
                 }

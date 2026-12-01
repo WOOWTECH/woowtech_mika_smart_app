@@ -36,14 +36,15 @@ class RecoveryBlockersTest {
         val missingAtExchange = AtomicInteger()
         val entered = CountDownLatch(2)
         val release = CountDownLatch(1)
+        val results = java.util.Collections.synchronizedList(mutableListOf<Result<BotNativeConnection>>())
         KeystoreKeyCipher.encryptHook = { keyReady.set(true) }
         val threads = (1..2).map {
             Thread {
-                runCatching { BotNativeStore(Context(directory)).redeemAndAdd("https://fixture.example") {
+                results.add(runCatching { BotNativeStore(Context(directory)).redeemAndAdd("https://fixture.example") {
                     if (!keyReady.get()) missingAtExchange.incrementAndGet()
                     entered.countDown(); check(release.await(10, TimeUnit.SECONDS))
                     BotPairingSession("synthetic-$it", "{}")
-                } }
+                } })
             }.also { it.start() }
         }
         try {
@@ -53,6 +54,9 @@ class RecoveryBlockersTest {
             release.countDown(); threads.forEach { it.join(10_000) }
             KeystoreKeyCipher.encryptHook = null
         }
+        assertEquals(2, results.size)
+        assertTrue(results.all { it.isSuccess })
+        assertEquals(2, BotNativeStore(Context(directory)).all().size)
     }
 
     @Test fun emptyOrPartialFallbackReportsUnknownAndRetainsBothMarkers() {
@@ -107,7 +111,9 @@ class RecoveryBlockersTest {
             val side = directory.resolve(name + suffix)
             val contents = "synthetic-secret-side".toByteArray()
             side.writeBytes(contents)
-            val method = store.javaClass.declaredMethods.single { it.name.startsWith("recoverySupportCode") }
+            val method = store.javaClass.declaredMethods.single {
+                it.name.startsWith("recoverySupportCode") && it.parameterCount == 0 && it.returnType == String::class.java
+            }
             val code = method.invoke(store) as String
             assertTrue(code.matches(Regex("NRS-[0-9A-F]{2}")))
             assertFalse(code.contains("synthetic"))
