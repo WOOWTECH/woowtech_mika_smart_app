@@ -128,6 +128,42 @@ class BotNativeWorkspaceUploadsTest {
         }
     }
 
+    @Test fun cancellingOneFinishPreservesTheOtherUpload() {
+        val dir = Files.createTempDirectory("upload-single-cancel").toFile()
+        val started = CountDownLatch(1); val release = CountDownLatch(1)
+        val executor = Executors.newSingleThreadExecutor(); val calls = AtomicInteger()
+        try {
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                if (calls.getAndIncrement() == 0) {
+                    started.countDown(); check(release.await(5, TimeUnit.SECONDS))
+                    if (chain.call().isCanceled()) throw IOException("synthetic cancellation")
+                    error("first upload was not cancelled")
+                }
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(201).message("created")
+                    .header("Content-Type", "application/json").body("{}".toResponseBody()).build()
+            }.build()
+            BotNativeWorkspaceUploads("https://bot.example", "synthetic-token", dir, client).use { uploads ->
+                val first = uploads.open(policy, target, "text/csv", 1)
+                val second = uploads.open(policy, target, "text/csv", 1)
+                uploads.write(first, 0, byteArrayOf(1)); uploads.write(second, 0, byteArrayOf(2))
+                val gate = BotNativeWorkspaceGate(); val view = Any()
+                val binding = BotNativeWorkspaceGate.Binding("service", "profile", "https://bot.example", "env", "session", true)
+                val context = gate.open(view, binding)
+                gate.register(view, binding.origin, true, binding, context, "finish", cancellable = true) { uploads.cancel(first) }!!
+                val result = executor.submit<String> { failure { uploads.finish(first) } }
+                assertTrue(started.await(5, TimeUnit.SECONDS))
+                assertTrue(gate.cancel(view, binding.origin, true, binding, context, "finish"))
+                release.countDown()
+                assertEquals("CANCELLED", result.get(5, TimeUnit.SECONDS))
+                assertEquals(1, dir.listFiles()!!.size)
+                assertEquals(201, uploads.finish(second).status)
+                assertEquals(0, dir.listFiles()!!.size)
+            }
+        } finally {
+            release.countDown(); executor.shutdownNow(); dir.deleteRecursively()
+        }
+    }
+
     @Test fun idleUploadExpiresAndReleasesItsStagingAndSlot() {
         val dir = Files.createTempDirectory("upload-unit").toFile()
         try {
