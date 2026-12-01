@@ -1,6 +1,7 @@
 package com.wangzan101.mika.woowbot
 
 import android.content.Context
+import com.wangzan101.mika.settings.KeystoreKeyCipher
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -121,6 +122,127 @@ class CrashStoreTest {
         assertFalse(records.single().verified)
         assertTrue(runCatching { store.all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
     }
+
+    @Test fun redeemedResponseSurvivesAmbiguousRenameEitherWay() {
+        for (renameCompleted in listOf(false, true)) {
+            val dir = Files.createTempDirectory("store-pair-uncertain-").toFile()
+            val store = BotNativeStore(Context(dir))
+            store.add("https://fixture.example", BotPairingSession("fixture-before", "{}"))
+            val base = dir.resolve(name)
+            val before = base.readBytes()
+            val io = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
+                override fun move(source: File, target: File) {
+                    // Simulate a move that consumes the stage, with either possible base outcome.
+                    if (renameCompleted) BotNativeStoreSystemFileIo.move(source, target)
+                    else Files.move(source.toPath(), dir.resolve("synthetic-displaced-stage").toPath())
+                    throw IOException("synthetic ambiguous move failure")
+                }
+            }
+            var exchanges = 0
+            val failure = runCatching { BotNativeStore(Context(dir), io).redeemAndAdd("https://fixture.example") {
+                exchanges++; BotPairingSession("fixture-after", "{}")
+            } }.exceptionOrNull()
+            assertTrue(failure is BotNativeStoreRecoveryRequired)
+            assertEquals(1, exchanges)
+            if (!renameCompleted) assertArrayEquals(before, base.readBytes())
+            else assertEquals(2, Json.decodeFromString<List<BotNativeConnection>>(base.readText()).size)
+            val recovery = dir.listFiles()!!.single { it.name.startsWith("$name.recovery-") }
+            val entry = Json.decodeFromString<List<BotNativeConnection>>(recovery.readText()).single()
+            assertEquals("fixture-after", entry.token)
+            assertFalse(entry.verified)
+            assertTrue(runCatching { BotNativeStore(Context(dir)).all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+        }
+    }
+
+    @Test fun ambiguousRenameAndFailedRecoveryReportsUnknown() {
+        val dir = Files.createTempDirectory("store-pair-uncertain-failure-").toFile()
+        val store = BotNativeStore(Context(dir))
+        store.add("https://fixture.example", BotPairingSession("fixture-before", "{}"))
+        val base = dir.resolve(name)
+        val before = base.readBytes()
+        val io = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
+            override fun move(source: File, target: File) {
+                Files.move(source.toPath(), dir.resolve("synthetic-displaced-stage").toPath())
+                KeystoreKeyCipher.failNext = true
+                throw IOException("synthetic ambiguous move failure")
+            }
+        }
+        try {
+            val failure = runCatching { BotNativeStore(Context(dir), io).redeemAndAdd("https://fixture.example") {
+                BotPairingSession("fixture-after", "{}")
+            } }.exceptionOrNull()
+            assertTrue(failure is BotNativeStoreOutcomeUnknown)
+            assertArrayEquals(before, base.readBytes())
+            assertTrue(dir.listFiles()!!.none { it.name.startsWith("$name.recovery-") })
+        } finally { KeystoreKeyCipher.failNext = false }
+    }
+
+    @Test fun redeemedResponseSurvivesUncertainPostRenameAndCleanup() {
+        for (failAt in listOf(4, 5)) {
+            val dir = Files.createTempDirectory("store-pair-post-rename-").toFile()
+            var syncs = 0
+            val io = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
+                override fun syncDirectory(directory: File) {
+                    if (++syncs == failAt) throw IOException("synthetic directory sync failure")
+                    BotNativeStoreSystemFileIo.syncDirectory(directory)
+                }
+            }
+            val failure = runCatching { BotNativeStore(Context(dir), io).redeemAndAdd("https://fixture.example") {
+                BotPairingSession("fixture-after", "{}")
+            } }.exceptionOrNull()
+            assertTrue(failure is BotNativeStoreRecoveryRequired)
+            val base = dir.resolve(name)
+            assertEquals("fixture-after", Json.decodeFromString<List<BotNativeConnection>>(base.readText()).single().token)
+            val recovery = dir.listFiles()!!.single { it.name.startsWith("$name.recovery-") }
+            assertEquals("fixture-after", Json.decodeFromString<List<BotNativeConnection>>(recovery.readText()).single().token)
+            assertTrue(runCatching { BotNativeStore(Context(dir)).all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+        }
+    }
+
+    @Test fun recoveryDirectorySyncFailureStillAttemptsToSaveResponse() {
+        val dir = Files.createTempDirectory("store-recovery-dir-failure-").toFile()
+        var syncs = 0
+        val io = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
+            override fun syncDirectory(directory: File) {
+                if (++syncs >= 4) throw IOException("synthetic recovery directory sync failure")
+                BotNativeStoreSystemFileIo.syncDirectory(directory)
+            }
+            override fun move(source: File, target: File) {
+                Files.move(source.toPath(), dir.resolve("synthetic-displaced-stage").toPath())
+                throw IOException("synthetic ambiguous move failure")
+            }
+        }
+        val failure = runCatching { BotNativeStore(Context(dir), io).redeemAndAdd("https://fixture.example") {
+            BotPairingSession("fixture-after", "{}")
+        } }.exceptionOrNull()
+        assertTrue(failure is BotNativeStoreRecoveryRequired)
+        val recovery = dir.listFiles()!!.single { it.name.startsWith("$name.recovery-") }
+        assertEquals("fixture-after", Json.decodeFromString<List<BotNativeConnection>>(recovery.readText()).single().token)
+        assertTrue(syncs >= 5)
+        assertTrue(runCatching { BotNativeStore(Context(dir)).all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+    }
+
+    @Test fun processDeathDuringRecoveryLeavesMarkerAndPriorBase() {
+        for (point in listOf("recovery-created", "recovery-partial")) {
+            val dir = Files.createTempDirectory("store-crash-$point-").toFile()
+            val store = BotNativeStore(Context(dir))
+            store.add("https://fixture.example", BotPairingSession("fixture-before", "{}"))
+            val base = dir.resolve(name)
+            val before = base.readBytes()
+            val java = File(System.getProperty("java.home"), "bin/java").path
+            val process = ProcessBuilder(java, "-Djava.io.tmpdir=" + System.getProperty("java.io.tmpdir"),
+                "-cp", System.getProperty("java.class.path"), CrashStoreChild::class.java.name, dir.path, point)
+                .redirectErrorStream(true).start()
+            assertTrue(process.waitFor(15, TimeUnit.SECONDS))
+            assertEquals(71, process.exitValue())
+            assertArrayEquals(before, base.readBytes())
+            val recovery = dir.listFiles()!!.single { it.name.startsWith("$name.recovery-") }
+            assertEquals(if (point == "recovery-created") 0L else 8L, recovery.length())
+            val retained = recovery.readBytes()
+            assertTrue(runCatching { BotNativeStore(Context(dir)).all() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
+            assertArrayEquals(retained, recovery.readBytes())
+        }
+    }
 }
 
 object CrashStoreChild {
@@ -128,12 +250,14 @@ object CrashStoreChild {
         val dir = File(args[0])
         val point = args[1]
         fun crash(): Nothing { Runtime.getRuntime().halt(71); error("unreachable") }
+        val recoveryPoint = point.startsWith("recovery-")
         val io = object : BotNativeStoreFileIo by BotNativeStoreSystemFileIo {
             override fun syncDirectory(directory: File) {
                 BotNativeStoreSystemFileIo.syncDirectory(directory)
                 if (point == "created") crash()
+                if (point == "recovery-created" && directory.listFiles()!!.any { it.name.startsWith("woowbot-native-connections.enc.recovery-") }) crash()
             }
-            override fun open(file: File): FileOutputStream = if (point == "partial") object : FileOutputStream(file) {
+            override fun open(file: File): FileOutputStream = if (point == "partial" || point == "recovery-partial" && file.name.contains(".recovery-")) object : FileOutputStream(file) {
                 override fun write(bytes: ByteArray) { super.write(bytes, 0, minOf(8, bytes.size)); fd.sync(); crash() }
             } else BotNativeStoreSystemFileIo.open(file)
             override fun sync(output: FileOutputStream) {
@@ -141,11 +265,16 @@ object CrashStoreChild {
                 if (point == "synced") crash()
             }
             override fun move(source: File, target: File) {
+                if (recoveryPoint) {
+                    Files.move(source.toPath(), dir.resolve("synthetic-displaced-stage").toPath())
+                    throw IOException("synthetic ambiguous move failure")
+                }
                 BotNativeStoreSystemFileIo.move(source, target)
                 if (point == "renamed") crash()
             }
         }
-        BotNativeStore(Context(dir), io).add("https://fixture.example", BotPairingSession("fixture-after", "{}"))
+        if (recoveryPoint) BotNativeStore(Context(dir), io).redeemAndAdd("https://fixture.example") { BotPairingSession("fixture-after", "{}") }
+        else BotNativeStore(Context(dir), io).add("https://fixture.example", BotPairingSession("fixture-after", "{}"))
         error("crash point not reached")
     }
 }

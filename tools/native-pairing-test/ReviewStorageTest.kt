@@ -209,11 +209,16 @@ class ReviewStorageTest {
                     BotNativeStoreSystemFileIo.syncDirectory(directory)
                 }
             }
-            assertTrue(runCatching { BotNativeStore(Context(dir), failsAfterRename).redeemAndAdd("https://fixture.example") {
+            val result = runCatching { BotNativeStore(Context(dir), failsAfterRename).redeemAndAdd("https://fixture.example") {
                 calls++; BotPairingSession("fixture", "{}")
-            } }.isFailure)
+            } }
+            assertTrue(result.exceptionOrNull() is BotNativeStoreRecoveryRequired)
             assertEquals(1, calls)
-            assertEquals("fixture", BotNativeStore(Context(dir)).pending().single().token)
+            val base = dir.resolve("woowbot-native-connections.enc")
+            assertEquals("fixture", Json.decodeFromString<List<BotNativeConnection>>(base.readText()).single().token)
+            val recovery = dir.listFiles()!!.single { it.name.startsWith("woowbot-native-connections.enc.recovery-") }
+            assertEquals("fixture", Json.decodeFromString<List<BotNativeConnection>>(recovery.readText()).single().token)
+            assertTrue(runCatching { BotNativeStore(Context(dir)).pending() }.exceptionOrNull() is BotNativeStoreRecoveryRequired)
         } finally { dir.deleteRecursively() }
     }
 

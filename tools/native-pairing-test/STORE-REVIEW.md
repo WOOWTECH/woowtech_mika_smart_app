@@ -16,12 +16,20 @@ not printed or written to logs. Test files and subprocess temporary paths use `T
   therefore does not leave an indefinite reservation. Reboot or clock rollback invalidates
   timestamps in the future. Other changes must respect live reservations. A late exchange
   response cannot consume an expired slot. The one-shot HTTP call has a 20-second timeout.
-* After receiving a response that cannot be committed, including an expired reservation or
-  a staging failure, the store attempts to keep an encrypted, unconfirmed recovery copy.
-  A partial or complete
-  copy is preserved even if a later write or sync fails. A failure before such a copy can be
+* After receiving a response that cannot be confirmed, including an expired reservation,
+  a staging failure, or an ambiguous rename or post-rename failure, the store attempts to
+  keep an encrypted, unconfirmed recovery copy. This may duplicate an already-committed
+  response and is not proof that either copy is active. The recovery filename is created
+  exclusively and directory sync is attempted before writing; if that sync fails, the store
+  still attempts the write and another directory sync. A partial or complete copy is preserved
+  even if a later write or sync fails. A failure before such a copy can be
   created (e.g. encryption, lock, or disk failure) can still lose an already-consumed code.
-  No server/device transaction or automatic replay exists.
+  If no copy can be created after an ambiguous commit, the result remains unknown. A crash
+  between redemption and preservation, or during creation or writing, may still lose the
+  response. No server/device transaction or automatic replay exists. Recovery copies are
+  created without acquiring the store transaction lock so a busy lock does not itself
+  prevent preservation; a concurrent operation already past its recovery check can finish
+  while a copy is being created. Subsequent operations detect it and fail closed.
 * `.new`, `.staging`, and recovery copies are unconfirmed; reads and writes fail closed when
   they are present. A failed staging write, close, fsync, or pre-rename move retains the copy,
   including a possibly partial copy. Nothing here automatically promotes, overwrites, deletes,
@@ -38,8 +46,9 @@ not printed or written to logs. Test files and subprocess temporary paths use `T
   Older versions do not honor the new staging/recovery checks or cross-process lock, so a
   downgrade or concurrent old process can still overwrite or discard unconfirmed copies.
 * After rename, parent-directory fsync failure or readback failure means the change may
-  already be visible. The store reports an unknown outcome; UI code presents that state and
-  triggers a native-change refresh rather than claiming no change. A failure to persist a
+  already be visible. For redeemed responses, a retained recovery copy produces a recovery
+  notice; other changes, or a failure to create that copy, report an unknown outcome. UI code
+  presents these states and triggers a native-change refresh. A failure to persist a
   separate outcome marker means this notice does not necessarily survive activity/process
   restart. Readback and successful fsync are not proof against power failure or hardware loss.
   Android filesystem and UI behavior have not been tested on a device in this fixture.
@@ -55,8 +64,9 @@ not printed or written to logs. Test files and subprocess temporary paths use `T
   `NATIVE_COMPAT_SOURCE` to a copy of the `fa54` store and `NATIVE_COMPAT_NEGATIVE=1`
   demonstrates the prior compact format being rejected by the actual old reader.
 * `CrashStoreTest` uses synthetic data and child-process termination at stage creation,
-  partial write, completed file sync, and rename; it also exercises legacy backup coexistence,
-  readback side files, and a redeemed response whose staging directory sync fails. These are
-  JVM stand-ins, not a power-cut test or Android Keystore/filesystem validation.
+  partial write, completed file sync, rename, and recovery-copy creation and partial write.
+  It also exercises both ambiguous rename outcomes, failed recovery encryption, legacy backup
+  coexistence, and readback side files. These are JVM stand-ins, not a power-cut test or
+  Android Keystore/filesystem validation.
 
 Set the approved `JAVA_HOME` and an owned external-volume `TMPDIR` before running the tools.

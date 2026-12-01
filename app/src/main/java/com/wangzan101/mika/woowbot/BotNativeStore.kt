@@ -190,7 +190,7 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
         if (reservation.file.exists() && !reservation.file.delete()) throw IOException("native reservation removal failed")
     }
 
-    // If a response arrives too late to commit, keep a separate encrypted, unconfirmed copy.
+    // If a response cannot be confirmed, keep a separate encrypted, unconfirmed copy.
     // It is never promoted or interpreted as an active session by this code.
     private fun retainUnconfirmed(origin: String, session: BotPairingSession, reservation: Reservation): Nothing {
         val recovery = File(file.baseFile.parentFile, file.baseFile.name + ".recovery-" +
@@ -202,6 +202,9 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
                 environmentId = environment, verified = false, environmentFromPairing = environment != null)
             val bytes = cipher.encrypt(json.encodeToString(listOf(entry)).toByteArray(Charsets.UTF_8))
             if (bytes.size > MAX_FILE_BYTES || !recovery.createNewFile()) throw IOException("recovery copy unavailable")
+            // Try to persist the marker before writing, but still save the response if
+            // this sync fails: an empty marker alone does not preserve the credential.
+            try { io.syncDirectory(file.baseFile.parentFile!!) } catch (_: Exception) { }
             io.open(recovery).use { output -> output.write(bytes); io.sync(output) }
             io.syncDirectory(file.baseFile.parentFile!!)
         } catch (failure: Exception) {
@@ -237,9 +240,8 @@ internal class BotNativeStore(context: Context, private val io: BotNativeStoreFi
                     entry
                 }
             } catch (failure: Exception) {
-                if (failure is BotNativeStoreOutcomeUnknown) throw failure
-                // A stage may be empty or partial, even when its presence caused recovery.
-                // Preserve the redeemed response separately when possible.
+                // A stage may be empty, partial, or absent after an ambiguous rename.
+                // Preserve the response even if the base may already contain it.
                 try { retainUnconfirmed(canonical, session, reservation) }
                 catch (copyFailure: BotNativeStoreOutcomeUnknown) {
                     if (failure is BotNativeStoreRecoveryRequired) throw failure
