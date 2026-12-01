@@ -69,7 +69,7 @@ internal class BotNativeWorkspaceSseDispatcherCandidate(
     }
 
     private inner class Operation(val id: String, val op: String, val value: String, val cursor: String?, val max: Int, val wait: Long) :
-        BotNativeWorkspacePreparedOperation, BotNativeWorkspaceTicketAware, BotNativeWorkspaceDeliveryAware {
+        BotNativeWorkspacePreparedOperation, BotNativeWorkspaceTicketAware, BotNativeWorkspaceDeliveryAware, BotNativeWorkspaceUnauthorizedCleanup {
         private lateinit var ticket: BotNativeWorkspaceGate.Ticket
         private val cancellation = BotNativeWorkspaceEvents.Cancellation()
         private val cleanupLock = Any()
@@ -93,7 +93,11 @@ internal class BotNativeWorkspaceSseDispatcherCandidate(
                                     openPending = deferred.startQueued(ticket, value, cursor, cancellation) { result ->
                                         try {
                                             val failure = result.exceptionOrNull() as? BotNativeWorkspaceEvents.Failure
-                                            if (failure?.httpStatus == 401) onUpstreamUnauthorized()
+                                            if (failure?.httpStatus == 401) {
+                                                // The 401 may be stale or its terminal callback may be deferred.
+                                                // Always relinquish this operation's reservation after its work exits.
+                                                try { onUpstreamUnauthorized() } finally { cancelAsync() }
+                                            }
                                             else complete(result.fold({ opened -> success(id, buildJsonObject {
                                                 put("stream", opened.stream); put("contentType", opened.contentType)
                                             }) }, { error(id, (it as? BotNativeWorkspaceEvents.Failure)?.code ?: "NETWORK_FAILURE", failure?.httpStatus) }))
