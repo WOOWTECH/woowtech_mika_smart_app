@@ -35,10 +35,11 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
         var headerSize = 0
         for ((key, value) in headers) {
             val name = key.lowercase(Locale.ROOT)
-            if (name !in REQUEST_HEADERS || clean.containsKey(name) || value.any { it.isISOControl() }) throw Failure("INVALID_REQUEST")
-            val size = name.toByteArray(Charsets.UTF_8).size + value.toByteArray(Charsets.UTF_8).size
+            if (name !in REQUEST_HEADERS || clean.containsKey(name) || value.any { it.isISOControl() && it != '\t' }) throw Failure("INVALID_REQUEST")
+            val valueSize = value.toByteArray(Charsets.UTF_8).size
+            val size = name.toByteArray(Charsets.UTF_8).size + valueSize
             headerSize += size
-            if (size > HEADER_VALUE_LIMIT || headerSize > REQUEST_HEADER_LIMIT) throw Failure("TOO_LARGE")
+            if (valueSize > HEADER_VALUE_LIMIT || headerSize > REQUEST_HEADER_LIMIT) throw Failure("TOO_LARGE")
             clean[name] = value
         }
         if (!BotNativeWorkspaceRoutes.allows(verifiedPolicy, "request", method, target, clean["content-type"]))
@@ -69,7 +70,8 @@ internal class BotNativeWorkspaceHttp(origin: String, private val token: String,
                     networkBytes += bytes
                     if (networkBytes > NETWORK_HEADERS_LIMIT) throw Failure("TOO_LARGE")
                     if (name in RESPONSE_HEADERS) {
-                        if (exposed.containsKey(name) || value.any { it.isISOControl() } || bytes > HEADER_VALUE_LIMIT) throw Failure("INVALID_REQUEST")
+                        if (exposed.containsKey(name) || value.any { it.isISOControl() && it != '\t' } ||
+                            value.toByteArray(Charsets.UTF_8).size > HEADER_VALUE_LIMIT) throw Failure("INVALID_REQUEST")
                         exposedBytes += bytes
                         if (exposedBytes > RESPONSE_HEADERS_LIMIT) throw Failure("TOO_LARGE")
                         exposed[name] = value
