@@ -17,6 +17,48 @@ class StoreRiskRegressionTest {
     private val name = "woowbot-native-connections.enc"
     private val origin = "https://fixture.example"
 
+    @Test fun localRefreshReturnsExistingStateAndDoesNotAlterFiles() {
+        val dir = Files.createTempDirectory("risk-refresh-local-").toFile()
+        val store = BotNativeStore(Context(dir))
+        val entry = store.add(origin, BotPairingSession("synthetic", "{}"), verified = false)
+        val base = dir.resolve(name)
+        val before = base.readBytes()
+        val names = dir.listFiles()!!.map { it.name }.toSet()
+        assertEquals(listOf(entry), store.refreshLocalAfterUnknown().getOrThrow())
+        assertArrayEquals(before, base.readBytes())
+        assertEquals(names, dir.listFiles()!!.map { it.name }.toSet())
+    }
+
+    @Test fun localRefreshKeepsConflictingCopiesBlockedAndUnchanged() {
+        for (suffix in listOf(".staging", ".new", ".bak", ".recovery-synthetic")) {
+            val dir = Files.createTempDirectory("risk-refresh-conflict-").toFile()
+            val store = BotNativeStore(Context(dir))
+            store.add(origin, BotPairingSession("synthetic", "{}"))
+            val base = dir.resolve(name)
+            val before = base.readBytes()
+            val side = dir.resolve(name + suffix)
+            val partial = byteArrayOf(1, 2, 3)
+            side.writeBytes(partial)
+            assertTrue(suffix, store.refreshLocalAfterUnknown().exceptionOrNull() is BotNativeStoreRecoveryRequired)
+            assertArrayEquals(suffix, before, base.readBytes())
+            assertArrayEquals(suffix, partial, side.readBytes())
+        }
+    }
+
+    @Test fun localRefreshCannotRecreateMissingKey() {
+        val dir = Files.createTempDirectory("risk-refresh-key-").toFile()
+        val store = BotNativeStore(Context(dir))
+        store.add(origin, BotPairingSession("synthetic", "{}"))
+        val before = dir.resolve(name).readBytes()
+        KeystoreKeyCipher.keyAvailable = false
+        KeystoreKeyCipher.keyGenerations = 0
+        try {
+            assertTrue(store.refreshLocalAfterUnknown().isFailure)
+            assertEquals(0, KeystoreKeyCipher.keyGenerations)
+            assertArrayEquals(before, dir.resolve(name).readBytes())
+        } finally { KeystoreKeyCipher.keyAvailable = true }
+    }
+
     @Test fun firstKeyExistsBeforeOneShotExchange() {
         val dir = Files.createTempDirectory("risk-preflight-").toFile()
         KeystoreKeyCipher.keyAvailable = false

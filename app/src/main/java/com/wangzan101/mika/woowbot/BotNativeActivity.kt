@@ -212,6 +212,25 @@ class BotNativeActivity : ComponentActivity() {
                 })
                 (storageNotice ?: error)?.let { Text(stringResource(it), color = c.bad) }
                 recoveryFeedback?.let { Text(stringResource(it), color = c.ink2) }
+                if (storageNotice == R.string.bot_native_store_unknown) {
+                    BotUiPillButton(stringResource(R.string.bot_native_refresh_local), enabled = !busy, onClick = {
+                        busy = true
+                        recoveryFeedback = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { store.refreshLocalAfterUnknown() }
+                            busy = false
+                            result.onSuccess {
+                                initial = Result.success(it)
+                                storageNotice = null
+                                error = null
+                                recoveryFeedback = R.string.bot_native_refresh_local_done
+                            }.onFailure {
+                                initial = Result.failure(it)
+                                storageNotice = nativeStoreErrorText(it, R.string.bot_native_store_unknown)
+                            }
+                        }
+                    })
+                }
                 if (storageNotice == R.string.bot_native_store_recovery) {
                     BotUiPillButton(stringResource(R.string.bot_native_recovery_review), enabled = !busy, onClick = {
                         busy = true
