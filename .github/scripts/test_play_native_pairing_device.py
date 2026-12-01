@@ -36,6 +36,18 @@ class SignedRevision2SelectorTest(unittest.TestCase):
         self.assertTrue(play_device.parse_instrumentation(receipt.replace('CODE: 0', 'CODE: -2'), [selector])[1])
         self.assertTrue(play_device.parse_instrumentation(receipt.replace('CODE: 0', 'CODE: -4'), [selector])[1])
 
+    def test_progress_does_not_hide_missing_or_failed_results(self):
+        selector = 'com.example.RecoveryTest#recovery'
+        fields = 'INSTRUMENTATION_STATUS: class=com.example.RecoveryTest\nINSTRUMENTATION_STATUS: test=recovery\n'
+        progress = fields + 'INSTRUMENTATION_STATUS: synthetic-recovery-phase=preflight\nINSTRUMENTATION_STATUS_CODE: 2\n'
+        start = fields + 'INSTRUMENTATION_STATUS_CODE: 1\n'
+        end = 'INSTRUMENTATION_CODE: -1\n'
+        finish = fields + 'INSTRUMENTATION_STATUS_CODE: 0\n'
+        self.assertEqual([], play_device.parse_instrumentation(start + progress + finish + end, [selector])[1])
+        self.assertTrue(play_device.parse_instrumentation(start + progress + end, [selector])[1])
+        failed = fields + 'INSTRUMENTATION_STATUS_CODE: -2\n'
+        self.assertTrue(play_device.parse_instrumentation(start + failed + progress + finish + end, [selector])[1])
+
 
 if __name__ == '__main__':
     unittest.main()
