@@ -14,6 +14,7 @@ private final class BoundedRESTProtocol: URLProtocol {
         var holdAfterBody = false
         var failure: URLError.Code?
         var onStart: (() -> Void)?
+        var onHeaders: (() -> Void)?
         var onBody: (() -> Void)?
         var onStop: (() -> Void)?
     }
@@ -57,6 +58,7 @@ private final class BoundedRESTProtocol: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse)); return
         }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        plan.onHeaders?()
         if !plan.body.isEmpty { client?.urlProtocol(self, didLoad: plan.body) }
         if !plan.additionalBody.isEmpty { client?.urlProtocol(self, didLoad: plan.additionalBody) }
         plan.onBody?()
@@ -158,12 +160,15 @@ private final class BoundedRESTProtocol: URLProtocol {
     }
 
     func testOversizedDeclaredLengthStopsWithoutWaitingForBodyCompletion() async {
+        let headersSent = expectation(description: "synthetic headers sent")
         let stopped = expectation(description: "oversized declared response stopped")
         let finished = expectation(description: "oversized declared response rejected")
         var plan = BoundedRESTProtocol.Plan()
-        plan.headers = ["Content-Length": String(limit + 1)]
+        plan.headers = ["Content-Length": String(limit + 1), "Content-Type": "application/json",
+                        "X-Content-Type-Options": "nosniff"]
         // No body at all: the transport must reject from headers alone.
         plan.holdAfterBody = true
+        plan.onHeaders = { headersSent.fulfill() }
         plan.onStop = { stopped.fulfill() }
         BoundedRESTProtocol.configure(plan)
         let http = transport()
@@ -172,10 +177,37 @@ private final class BoundedRESTProtocol: URLProtocol {
             do { _ = try await http.request(origin: self.origin, path: "/api/test"); return nil }
             catch { return error as? BotNativeError }
         }
-        await fulfillment(of: [finished, stopped], timeout: 10)
+        await fulfillment(of: [headersSent, finished, stopped], timeout: 10)
         task.cancel()
         let result = await task.value
         XCTAssertEqual(result, .invalidResponse)
+    }
+
+    func testCancellationOfOversizedDeclaredResponseWithoutContentType() async {
+        let headersSent = expectation(description: "synthetic headers without MIME sent")
+        let bodySent = expectation(description: "synthetic partial body sent")
+        let stopped = expectation(description: "response without MIME stopped")
+        let finished = expectation(description: "cancelled response without MIME finished")
+        var plan = BoundedRESTProtocol.Plan()
+        plan.headers = ["Content-Length": String(limit + 1)]
+        plan.body = Data([123])
+        plan.holdAfterBody = true
+        plan.onHeaders = { headersSent.fulfill() }
+        plan.onBody = { bodySent.fulfill() }
+        plan.onStop = { stopped.fulfill() }
+        BoundedRESTProtocol.configure(plan)
+        let http = transport()
+        let task = Task { () -> BotNativeError? in
+            defer { finished.fulfill() }
+            do { _ = try await http.request(origin: self.origin, path: "/api/test"); return nil }
+            catch { return error as? BotNativeError }
+        }
+        await fulfillment(of: [headersSent, bodySent], timeout: 10)
+        task.cancel()
+        await fulfillment(of: [finished, stopped], timeout: 10)
+        let result = await task.value
+        // Header delivery may race cancellation; both mean the request ended safely.
+        XCTAssertTrue(result == .unavailable || result == .invalidResponse)
     }
 
     func testOversizedUnknownLengthStopsWithoutWaitingForEnd() async {
