@@ -15,6 +15,7 @@ import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import okio.BufferedSource
+import okio.ForwardingSource
 import okio.Pipe
 import okio.buffer
 import org.junit.Assert.*
@@ -26,6 +27,105 @@ class BotNativeWorkspaceEventsTest {
     private fun failure(block: () -> Unit): BotNativeWorkspaceEvents.Failure {
         try { block(); fail("expected failure") } catch (e: BotNativeWorkspaceEvents.Failure) { return e }
         error("unreachable")
+    }
+
+    @Test fun naturalEofWithCloseFailureReportsNetworkFailureAfterBufferedBytes() {
+        val closeError = IOException("synthetic close failure")
+        val closes = AtomicInteger()
+        val source = object : ForwardingSource(Buffer().writeUtf8("data: synthetic\n\n")) {
+            override fun close() { closes.incrementAndGet(); throw closeError }
+        }.buffer()
+        val body = object : ResponseBody() {
+            override fun contentType(): MediaType = "text/event-stream".toMediaType()
+            override fun contentLength() = -1L
+            override fun source(): BufferedSource = source
+        }
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("ok")
+                .header("Content-Type", "text/event-stream").body(body).build()
+        }.build()
+        val events = BotNativeWorkspaceEvents("https://bot.example", "synthetic-token", client)
+        try {
+            val handle = events.open(policy, path, null).stream
+            val bytes = Buffer()
+            while (true) {
+                val result = try { events.read(handle, 4, 2000) } catch (e: BotNativeWorkspaceEvents.Failure) {
+                    assertEquals("NETWORK_FAILURE", e.code); break
+                }
+                assertFalse("close failure must not be reported as EOF", result.eof)
+                assertFalse(result.timedOut)
+                bytes.write(result.bytes)
+            }
+            assertEquals("data: synthetic\n\n", bytes.readUtf8())
+        } finally {
+            try { events.close(); fail("expected cleanup failure") } catch (e: IOException) { assertSame(closeError, e) }
+            assertEquals(1, closes.get())
+        }
+    }
+
+    @Test fun cancellationAndOwnerCloseJoinInFlightEofCleanup() {
+        for (failClose in listOf(false, true)) {
+            val closeStarted = CountDownLatch(1)
+            val releaseClose = CountDownLatch(1)
+            val closes = AtomicInteger()
+            val closeError = IOException("synthetic close failure")
+            val source = object : ForwardingSource(Buffer().writeUtf8("x")) {
+                override fun close() {
+                    closes.incrementAndGet(); closeStarted.countDown()
+                    check(releaseClose.await(5, TimeUnit.SECONDS))
+                    if (failClose) throw closeError
+                    super.close()
+                }
+            }.buffer()
+            val body = object : ResponseBody() {
+                override fun contentType(): MediaType = "text/event-stream".toMediaType()
+                override fun contentLength() = -1L
+                override fun source(): BufferedSource = source
+            }
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("ok")
+                    .header("Content-Type", "text/event-stream").body(body).build()
+            }.build()
+            val events = BotNativeWorkspaceEvents("https://bot.example", "synthetic-token", client)
+            val executor = Executors.newFixedThreadPool(2)
+            try {
+                val handle = events.open(policy, path, null).stream
+                val cancellation = BotNativeWorkspaceEvents.Cancellation()
+                val read = events.read(handle, 1, 2000, cancellation)
+                assertEquals("x", String(read.bytes)); assertFalse(read.eof)
+                assertTrue(closeStarted.await(2, TimeUnit.SECONDS))
+                val cancelling = executor.submit<Throwable?> { runCatching { cancellation.cancel() }.exceptionOrNull() }
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+                while (true) {
+                    val result = runCatching { events.read(handle, 1, 0) }.exceptionOrNull()
+                    if (result is BotNativeWorkspaceEvents.Failure && result.code == "INVALID_REQUEST") break
+                    assertTrue("cancellation did not retire stream", System.nanoTime() < deadline)
+                    Thread.yield()
+                }
+                assertFalse(events.close(handle))
+                cancellation.cancel()
+                val closingOwner = executor.submit<Throwable?> { runCatching { events.close() }.exceptionOrNull() }
+                val closeDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+                while (true) {
+                    val result = runCatching { events.read(handle, 1, 0) }.exceptionOrNull()
+                    if (result is BotNativeWorkspaceEvents.Failure && result.code == "SESSION_ENDED") break
+                    assertTrue("owner did not begin closing", System.nanoTime() < closeDeadline)
+                    Thread.yield()
+                }
+                assertFalse(cancelling.isDone)
+                assertFalse(closingOwner.isDone)
+                releaseClose.countDown()
+                val cancelResult = cancelling.get(2, TimeUnit.SECONDS)
+                val ownerResult = closingOwner.get(2, TimeUnit.SECONDS)
+                if (failClose) { assertSame(closeError, cancelResult); assertSame(closeError, ownerResult) }
+                else { assertNull(cancelResult); assertNull(ownerResult) }
+                events.close()
+                assertEquals(1, closes.get())
+            } finally {
+                releaseClose.countDown()
+                executor.shutdownNow()
+            }
+        }
     }
 
     @Test fun timeoutAndEofConsumeSequenceAndCursorUsesHeader() {

@@ -271,8 +271,11 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
                 synchronized(monitor) { if (!stopped) error = "CANCELLED" }
                 Thread.currentThread().interrupt()
             } finally {
-                runCatching { closeResponse() }
-                synchronized(monitor) { ended = true; monitor.notifyAll() }
+                val closeFailed = runCatching { closeResponse() }.isFailure
+                synchronized(monitor) {
+                    if (closeFailed && !stopped && error == null) error = "NETWORK_FAILURE"
+                    ended = true; monitor.notifyAll()
+                }
             }
         }
 
