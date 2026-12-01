@@ -92,11 +92,16 @@ import XCTest
         #endif
         let host = try await BootstrapHost(denied: denied)
         do {
+            host.checkpoint = "start-navigation"
             try host.start()
+            host.checkpoint = "matching-did-commit"
             try await host.wait("matching didCommit") { host.committed || host.failed }
             guard !host.failed else { throw host.failure("navigation") }
+            host.checkpoint = "module-import"
             try await host.waitForModule()
+            host.checkpoint = "hello-pending"
             try await host.waitForGate("module hello", until: { host.gate.helloReply != nil })
+            host.checkpoint = "pre-hello-assertions"
             XCTAssertEqual(Set(host.resource.requests), Set(["bootstrap.mjs", "file-fetch.mjs", "renderer-client.mjs"]))
             XCTAssertEqual(host.resource.rejected, 0)
             XCTAssertEqual(host.gate.nativeOperations, [], "Product model must remain capability-free")
@@ -108,9 +113,13 @@ import XCTest
             XCTAssertEqual(before["fetchRequested"] as? Bool, true)
             XCTAssertEqual(before["appStarted"] as? Bool, false)
             XCTAssertEqual(before["finished"] as? Bool, false)
+            host.checkpoint = "release-hello"
             try host.gate.releaseHello()
+            host.checkpoint = "native-download"
             try await host.waitForGate("download", until: { host.gate.finishedTransfer })
+            host.checkpoint = "js-completion"
             try await host.waitForJSCompletion()
+            host.checkpoint = "result-assertions"
             let state = try await host.state()
             XCTAssertEqual(state["appStarted"] as? Bool, true)
             XCTAssertEqual(state["finished"] as? Bool, true)
@@ -138,10 +147,14 @@ import XCTest
                 XCTAssertEqual(host.gate.reads, 1)
                 XCTAssertEqual(host.gate.closes, 1)
             }
+            host.checkpoint = "shutdown"
             try await host.shutdown()
         } catch {
+            // XCTest can replace the associated Swift error during WebView
+            // teardown. Record the primary failure while the host is alive.
+            host.recordPrimaryFailure(error)
             try? await host.shutdown()
-            throw error
+            return // XCTFail above has already failed this test.
         }
     }
 }
@@ -386,6 +399,10 @@ private enum BootstrapProtectionProbe {
     let previousKeyWindow: UIWindow?
     private var navigation: WKNavigation?
     private var initialPolicyPending = true
+    var checkpoint = "setup"
+    private var recordedPrimaryFailure = false
+    private var lastModuleLoaded = false, lastFetchRequested = false, lastAppStarted = false, lastJSFinished = false
+    private var lastJSError = "none"
     private(set) var committed = false, finished = false, navigationFailed = false
     var failed: Bool { navigationFailed || gate.failed || !adapter.isRegistered }
 
@@ -498,7 +515,7 @@ private enum BootstrapProtectionProbe {
         let deadline = ProcessInfo.processInfo.systemUptime + 15
         while !condition() {
             let value = try await state()
-            if let error = value["error"] as? String, !error.isEmpty { throw failure("\(stage): JS \(error)") }
+            if let error = value["error"] as? String, !error.isEmpty { throw failure("\(stage): JS \(Self.safeJSError(error))") }
             if failed { throw failure("\(stage): navigation or receiver") }
             if ProcessInfo.processInfo.systemUptime >= deadline { throw failure("\(stage) deadline") }
             try await Task.sleep(nanoseconds: 50_000_000)
@@ -509,7 +526,7 @@ private enum BootstrapProtectionProbe {
         while true {
             let value = try await state()
             if value["moduleLoaded"] as? Bool == true { return }
-            if let error = value["error"] as? String, !error.isEmpty { throw failure("module import: \(error)") }
+            if let error = value["error"] as? String, !error.isEmpty { throw failure("module import: \(Self.safeJSError(error))") }
             if failed { throw failure("module import: navigation or adapter") }
             if ProcessInfo.processInfo.systemUptime >= deadline { throw failure("module import deadline") }
             try await Task.sleep(nanoseconds: 50_000_000)
@@ -520,24 +537,61 @@ private enum BootstrapProtectionProbe {
         while true {
             let value = try await state()
             if value["finished"] as? Bool == true { return }
-            if let error = value["error"] as? String, !error.isEmpty { throw failure("JS error \(error)") }
+            if let error = value["error"] as? String, !error.isEmpty { throw failure("JS error \(Self.safeJSError(error))") }
             if ProcessInfo.processInfo.systemUptime >= deadline { throw failure("JS completion") }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
     }
     func state() async throws -> [String: Any] {
-        let value = try await webView.evaluateJavaScript("JSON.stringify(window.fixture || {})")
+        let value: Any?
+        do { value = try await webView.evaluateJavaScript("JSON.stringify(window.fixture || {})") }
+        catch { recordPrimaryFailure(error); throw error }
         guard let text = value as? String, let data = text.data(using: .utf8),
               let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw failure("fixture state")
         }
+        lastModuleLoaded = object["moduleLoaded"] as? Bool == true
+        lastFetchRequested = object["fetchRequested"] as? Bool == true
+        lastAppStarted = object["appStarted"] as? Bool == true
+        lastJSFinished = object["finished"] as? Bool == true
+        lastJSError = Self.safeJSError(object["error"] as? String ?? "")
         return object
     }
+    private static func safeJSError(_ value: String) -> String {
+        if value.isEmpty { return "none" }
+        let allowed: Set<String> = ["TypeError", "Error", "SecurityError", "AbortError", "InvalidStateError",
+                                    "NetworkError", "UPGRADE_REQUIRED", "SESSION_ENDED", "STALE_CONTEXT",
+                                    "ENVIRONMENT_CHANGED", "FORBIDDEN_ROUTE", "UNSUPPORTED_OPERATION",
+                                    "INVALID_REQUEST", "INVALID_RESPONSE", "NETWORK_FAILURE", "UNKNOWN"]
+        return allowed.contains(value) ? value : "other"
+    }
+    private var nativeState: String {
+        "commit=\(committed), finish=\(finished), navigationFailed=\(navigationFailed), " +
+        "registered=\(adapter.isRegistered), pending=\(adapter.pendingCount), " +
+        "assetRequests=\(resource.requests), assetRejected=\(resource.rejected), " +
+        "hello=\(gate.helloReply != nil), opens=\(gate.opens), reads=\(gate.reads), gateFailed=\(gate.failed), " +
+        "moduleLoaded=\(lastModuleLoaded), fetchRequested=\(lastFetchRequested), " +
+        "appStarted=\(lastAppStarted), jsFinished=\(lastJSFinished), jsError=\(lastJSError)"
+    }
+    func recordPrimaryFailure(_ error: Error) {
+        guard !recordedPrimaryFailure else { return }
+        recordedPrimaryFailure = true
+        let detail: String
+        if let fixture = error as? BootstrapFixtureError { detail = String(describing: fixture) }
+        else if let native = error as? NativeWorkspaceError { detail = native.rawValue }
+        else {
+            let value = error as NSError
+            let bytes = value.domain.utf8
+            let domain = (1...128).contains(bytes.count) && bytes.allSatisfy {
+                (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 95].contains($0)
+            } ? value.domain : "other"
+            detail = "domain=\(domain), code=\(value.code)"
+        }
+        XCTFail("Bootstrap primary failure before cleanup: checkpoint=\(checkpoint), error=\(detail); \(nativeState)")
+        XCTContext.runActivity(named: "Bootstrap failure: checkpoint=\(checkpoint); \(nativeState)") { _ in }
+    }
     func failure(_ stage: String) -> BootstrapFixtureError {
-        .state("\(stage): commit=\(committed), finish=\(finished), navigationFailed=\(navigationFailed), " +
-               "registered=\(adapter.isRegistered), pending=\(adapter.pendingCount), " +
-               "assetRequests=\(resource.requests), assetRejected=\(resource.rejected), " +
-               "hello=\(gate.helloReply != nil), opens=\(gate.opens), reads=\(gate.reads), gateFailed=\(gate.failed)")
+        .state("\(stage): \(nativeState)")
     }
     func stagedCount() throws -> Int {
         let iterator = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]))
