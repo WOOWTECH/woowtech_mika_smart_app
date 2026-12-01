@@ -1,0 +1,264 @@
+#if canImport(Darwin)
+import Foundation
+import XCTest
+@testable import AssistantPersistence
+
+/// URLProtocol and private local files are synthetic, not TLS or HA tests.
+final class NativeWorkspaceDownloadTransportTests: XCTestCase {
+    private let token = "omb_sess_" + String(repeating: "x", count: 43)
+
+    func testBearerPostStagesAndReadsExactOpaqueBytes() async throws {
+        let f = try await DownloadFixture()
+        defer { f.clean() }
+        let data = Data(repeating: 0xab, count: 65_539)
+        f.body = data
+        f.headers = ["Content-Type": "text/csv; charset=utf-8", "Content-Length": String(data.count),
+                     "Content-Disposition": "attachment; filename*=UTF-8''%E6%B8%A5%E5%B1%8B.csv"]
+        let result = try await f.open(token: token)
+        XCTAssertEqual(result.filename, "渥屋.csv")
+        XCTAssertEqual(result.byteCount, data.count)
+        XCTAssertEqual(result.contentType, "text/csv; charset=utf-8")
+        let seen = try XCTUnwrap(f.seenRequest)
+        XCTAssertEqual(seen.url?.absoluteString, f.origin.value + "/api/threads/thread-1/messages/message_1/file")
+        XCTAssertEqual(seen.httpMethod, "POST")
+        XCTAssertTrue(seen.value(forHTTPHeaderField: "Authorization") == "Bearer " + token)
+        XCTAssertFalse(seen.httpShouldHandleCookies)
+        XCTAssertNil(seen.value(forHTTPHeaderField: "Cookie"))
+        XCTAssertNil(seen.value(forHTTPHeaderField: "X-Untrusted"))
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: XCTUnwrap(f.seenBody)) as? [String: String], ["path": "../synthetic/%2F.csv"])
+        let first = try await f.store.read(result.handle, in: f.context, sequence: 0)
+        let second = try await f.store.read(result.handle, in: f.context, sequence: 1)
+        XCTAssertFalse(first.eof)
+        XCTAssertTrue(second.eof)
+        XCTAssertEqual(first.data + second.data, data)
+        try await f.store.cancel(result.handle, in: f.context)
+        XCTAssertEqual(try f.stagedFileCount(), 0)
+    }
+
+    func testMissingLengthIsMeasuredIncludingZero() async throws {
+        for data in [Data(), Data([0, 255, 1, 2])] {
+            let f = try await DownloadFixture()
+            f.body = data
+            f.headers = ["Content-Type": "application/octet-stream"]
+            let result = try await f.open(token: token)
+            XCTAssertEqual(result.byteCount, data.count)
+            XCTAssertEqual(result.filename, "download")
+            let read = try await f.store.read(result.handle, in: f.context, sequence: 0)
+            XCTAssertEqual(read.data, data)
+            XCTAssertTrue(read.eof)
+            try await f.store.cancel(result.handle, in: f.context)
+            f.clean()
+        }
+    }
+
+    func testStatusAndUnsafeMimeNeverStageErrorBodies() async throws {
+        for (status, expected) in [(401, NativeWorkspaceDownloadError.sessionEnded(httpStatus: 401)),
+                                   (403, .downloadRefused(httpStatus: 403)), (206, .unexpectedStatus(httpStatus: 206)),
+                                   (302, .redirectRefused), (404, .unexpectedStatus(httpStatus: 404))] {
+            let f = try await DownloadFixture()
+            f.status = status
+            f.body = Data("{not-even-json".utf8)
+            do { _ = try await f.open(token: token); XCTFail("must reject status") }
+            catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, expected) }
+            XCTAssertEqual(try f.stagedFileCount(), 0)
+            f.clean()
+        }
+        for contentType in ["text/html", "image/svg+xml", "", "application/unknown"] {
+            let f = try await DownloadFixture()
+            f.headers = ["Content-Type": contentType]
+            do { _ = try await f.open(token: token); XCTFail("must reject content type") }
+            catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .unsupportedMediaType) }
+            XCTAssertEqual(try f.stagedFileCount(), 0)
+            f.clean()
+        }
+    }
+
+    func testLengthChecksRejectOverflowAndTruncationAndCleanUp() async throws {
+        for (header, body, limit, expected) in [("9", Data([1]), 8, NativeWorkspaceDownloadError.tooLarge),
+                                                ("2", Data([1, 2, 3]), 8, .lengthMismatch),
+                                                ("not-a-number", Data([1]), 8, .lengthMismatch)] {
+            let f = try await DownloadFixture(limit: limit)
+            f.headers = ["Content-Type": "application/octet-stream", "Content-Length": header]
+            f.body = body
+            do { _ = try await f.open(token: token); XCTFail("must reject invalid length") }
+            catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, expected) }
+            XCTAssertEqual(try f.stagedFileCount(), 0)
+            f.clean()
+        }
+        let f = try await DownloadFixture(limit: 8)
+        defer { f.clean() }
+        f.body = Data(repeating: 7, count: 9)
+        f.headers = ["Content-Type": "application/octet-stream"]
+        do { _ = try await f.open(token: token); XCTFail("must cap unknown-length stream") }
+        catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .tooLarge) }
+        XCTAssertEqual(try f.stagedFileCount(), 0)
+    }
+
+    func testTruncatedDeclaredBodyDoesNotReturnAHandle() async throws {
+        let f = try await DownloadFixture()
+        defer { f.clean() }
+        f.headers = ["Content-Type": "application/octet-stream", "Content-Length": "4"]
+        f.body = Data([1, 2])
+        do { _ = try await f.open(token: token); XCTFail("truncated body must not succeed") }
+        catch {
+            // URLSession may report a transport interruption before exposing EOF.
+            let actual = error as? NativeWorkspaceDownloadError
+            XCTAssertTrue(actual == .lengthMismatch || actual == .networkFailure)
+        }
+        XCTAssertEqual(try f.stagedFileCount(), 0)
+    }
+
+    func testInvalidCredentialDoesNotStartTransport() async throws {
+        let f = try await DownloadFixture()
+        defer { f.clean() }
+        do { _ = try await f.open(token: "invalid"); XCTFail("invalid credential accepted") }
+        catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .invalidRequest) }
+        XCTAssertNil(f.seenRequest)
+        XCTAssertEqual(try f.stagedFileCount(), 0)
+    }
+
+    func testRedirectDelegateRefusesNewRequest() async throws {
+        let f = try await DownloadFixture()
+        defer { f.clean() }
+        let transport = try NativeWorkspaceDownloadTransport(store: f.store)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let original = URL(string: "https://example.invalid/source")!
+        let next = URLRequest(url: URL(string: "https://example.invalid/other")!)
+        let response = HTTPURLResponse(url: original, statusCode: 302, httpVersion: nil, headerFields: nil)!
+        let called = expectation(description: "redirect decision")
+        transport.urlSession(session, task: session.dataTask(with: original), willPerformHTTPRedirection: response,
+                             newRequest: next) { request in
+            XCTAssertNil(request)
+            called.fulfill()
+        }
+        await fulfillment(of: [called], timeout: 1)
+    }
+
+    func testCancellationReleasesOwnedStageAndStopsTransport() async throws {
+        let f = try await DownloadFixture()
+        defer { f.clean() }
+        f.body = Data(repeating: 1, count: 65_536)
+        f.headers = ["Content-Type": "application/octet-stream"]
+        f.holdAfterBody = true
+        let started = expectation(description: "synthetic response delivered")
+        let stopped = expectation(description: "synthetic transport cancelled")
+        f.onBody = { started.fulfill() }
+        f.onStop = { stopped.fulfill() }
+        let task = Task { try await f.open(token: self.token) }
+        await fulfillment(of: [started], timeout: 5)
+        for _ in 0..<500 {
+            if try f.stagedFileCount() == 1 { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(try f.stagedFileCount(), 1, "exercise cancellation after staging starts")
+        task.cancel()
+        do { _ = try await task.value; XCTFail("cancelled download must not return handle") }
+        catch { XCTAssertEqual(error as? NativeWorkspaceDownloadError, .cancelled) }
+        await fulfillment(of: [stopped], timeout: 5)
+        XCTAssertEqual(try f.stagedFileCount(), 0)
+    }
+
+    func testTwoTransferSlotsAndContextIsolation() async throws {
+        let f = try await DownloadFixture()
+        defer { f.clean() }
+        let first = try await f.open(token: token)
+        let second = try await f.open(token: token)
+        do { _ = try await f.open(token: token); XCTFail("third transfer must be refused") }
+        catch { XCTAssertEqual(error as? NativeWorkspaceTransferStore.Failure, .capacity) }
+        let other = await f.store.openContext()
+        do { _ = try await f.store.read(first.handle, in: other, sequence: 0); XCTFail("cross-context read") }
+        catch { XCTAssertEqual(error as? NativeWorkspaceTransferStore.Failure, .unknownHandle) }
+        try await f.store.cancel(first.handle, in: f.context)
+        let replacement = try await f.open(token: token)
+        try await f.store.cancel(second.handle, in: f.context)
+        try await f.store.cancel(replacement.handle, in: f.context)
+        try await f.store.closeContext(other)
+    }
+}
+
+private final class DownloadFixture {
+    let root: URL
+    let origin: BotServiceOrigin
+    let store: NativeWorkspaceTransferStore
+    let context: NativeWorkspaceTransferStore.Context
+    let host: String
+    var status = 200
+    var headers: [String: String] = ["Content-Type": "application/octet-stream"]
+    var body = Data([1, 2, 3])
+    var holdAfterBody = false
+    var onBody: (() -> Void)?
+    var onStop: (() -> Void)?
+    var seenRequest: URLRequest?
+    var seenBody: Data?
+    let limit: Int
+
+    init(limit: Int = NativeWorkspaceTransferStore.defaultLimit) async throws {
+        let hostName = UUID().uuidString.lowercased() + ".example.invalid"
+        let testRoot = FileManager.default.temporaryDirectory.appendingPathComponent("download-test-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: testRoot, withIntermediateDirectories: false)
+        let testStore = try NativeWorkspaceTransferStore(root: testRoot, limit: limit)
+        self.limit = limit
+        host = hostName
+        root = testRoot
+        origin = try BotServiceOrigin("https://" + hostName)
+        store = testStore
+        context = await testStore.openContext()
+        DownloadProtocol.register(self, for: hostName)
+    }
+    func open(token: String) async throws -> NativeWorkspaceDownloadTransport.Result {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [DownloadProtocol.self]
+        configuration.httpAdditionalHeaders = ["Cookie": "synthetic=discard", "X-Untrusted": "discard"]
+        let transport = try NativeWorkspaceDownloadTransport(store: store, configuration: configuration, maximumBytes: limit)
+        let body = try JSONSerialization.data(withJSONObject: ["path": "../synthetic/%2F.csv"])
+        let request = try NativeWorkspaceDownloadRequest(threadID: "thread-1", messageID: "message_1", requestJSON: body)
+        return try await transport.open(origin: origin, token: token, request: request, context: context)
+    }
+    func stagedFileCount() throws -> Int {
+        try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            .reduce(0) { count, directory in count + ((try? FileManager.default.contentsOfDirectory(atPath: directory.path).count) ?? 0) }
+    }
+    func clean() {
+        DownloadProtocol.unregister(host)
+        try? FileManager.default.removeItem(at: root)
+    }
+}
+
+private final class DownloadProtocol: URLProtocol {
+    private static let lock = NSLock()
+    private static var fixtures: [String: DownloadFixture] = [:]
+    static func register(_ fixture: DownloadFixture, for host: String) {
+        lock.lock(); defer { lock.unlock() }; fixtures[host] = fixture
+    }
+    static func unregister(_ host: String) {
+        lock.lock(); defer { lock.unlock() }; fixtures.removeValue(forKey: host)
+    }
+    private static func fixture(_ host: String?) -> DownloadFixture? {
+        lock.lock(); defer { lock.unlock() }; return host.flatMap { fixtures[$0] }
+    }
+    override class func canInit(with request: URLRequest) -> Bool { fixture(request.url?.host) != nil }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let f = Self.fixture(request.url?.host), let url = request.url else { return }
+        f.seenRequest = request
+        if let body = request.httpBody { f.seenBody = body }
+        else if let stream = request.httpBodyStream {
+            stream.open(); defer { stream.close() }
+            var body = Data(), buffer = [UInt8](repeating: 0, count: 1024)
+            while stream.hasBytesAvailable {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                body.append(contentsOf: buffer.prefix(count))
+            }
+            f.seenBody = body
+        }
+        let response = HTTPURLResponse(url: url, statusCode: f.status, httpVersion: nil, headerFields: f.headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if !f.body.isEmpty { client?.urlProtocol(self, didLoad: f.body) }
+        f.onBody?()
+        if !f.holdAfterBody { client?.urlProtocolDidFinishLoading(self) }
+    }
+    override func stopLoading() { Self.fixture(request.url?.host)?.onStop?() }
+}
+#endif
