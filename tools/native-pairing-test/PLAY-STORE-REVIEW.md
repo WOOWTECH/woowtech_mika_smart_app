@@ -46,12 +46,21 @@ tool or a promise that support can recover data. Unknown exchange results allow 
 local-only refresh, then a new invitation; this neither verifies the server nor replays a
 request. A user must check the service independently before requesting a fresh invitation.
 
-Ordinary mutation now checks for recovery markers again before reporting success. A marker
-created after that final listing can still overlap the return because emergency creation
-does not acquire the store lock. The check therefore cannot guarantee that every overlapping
-out-of-lock fallback is reported as a failed mutation. Resolving that boundary requires a
-separately reviewed cross-process coordination protocol that does not prevent preserving a
-redeemed response when the main lock is unavailable.
+Current cooperating processes use a separate stable `woowbot-native-publication.lock` to
+order recovery-marker creation against the final success check of a write or duplicate-stage
+archive. The publication lock is never held while acquiring the store lock or while writing
+the recovery body. A marker published first prevents a later successful final check; a final
+check completed first orders that write before a later marker, even if calls overlap in time.
+Publication before fallback encryption leaves an empty blocker if encryption fails, and a
+short or unreadable recovery body is reported unknown and retained. If the publication lock
+cannot be acquired within 200 ms, a committed write is unknown and fallback may be unable to
+create even a marker; do not claim the exchanged credential was saved. The lock file must not
+be removed or replaced while current processes are running. Old or arbitrary same-UID code
+does not cooperate, and this protocol cannot guarantee physical durability after power loss.
+
+Unlike Direct f1c0c532, this scoped Play change does not port its missing-key safeguards.
+Play's existing cipher can create a new alias if the old Keystore key disappears; existing
+ciphertext can then remain unreadable, and concurrent key deletion is not coordinated.
 
 Old Play versions ignore the new staging, recovery, reservation and lock protocol and may
 change the base or remove an AtomicFile side file. Downgrade or an old concurrent process
