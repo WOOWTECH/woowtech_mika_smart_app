@@ -149,6 +149,7 @@ enum NativeWorkspaceSignedProfile {
     private static func exact(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
 
     static func canonicalHTTPSOrigin(_ origin: String) -> Bool {
+        // Local native bound; HA profile v3 does not specify an origin byte limit.
         guard !origin.isEmpty, origin.utf8.count <= 2048,
               !origin.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.union(.controlCharacters).contains($0) }),
               !origin.contains("\\"), let components = URLComponents(string: origin),

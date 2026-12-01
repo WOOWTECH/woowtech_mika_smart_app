@@ -54,4 +54,9 @@ final class NativeWorkspaceProfileJSONTests: XCTestCase {
             XCTAssertFalse(NativeWorkspaceSignedProfile.canonicalHTTPSOrigin(origin), origin)
         }
     }
+
+    func testCanonicalHTTPSOriginRejectsInvalidALabel() {
+        // A Foundation URL round-trip alone may not validate IDNA A-labels.
+        XCTAssertFalse(NativeWorkspaceSignedProfile.canonicalHTTPSOrigin("https://xn--a.invalid"))
+    }
 }
