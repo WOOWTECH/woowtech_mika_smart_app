@@ -58,4 +58,16 @@ class BotNativeWorkspaceGateTest {
         }
         assertTrue(gate.isTrusted(view, binding.origin, true, binding, ctx))
     }
+
+    @Test fun eachTicketStartsAtMostOnceAndOldTicketCannotStartAfterReuse() {
+        val gate = BotNativeWorkspaceGate(); val view = Any(); val ctx = gate.open(view, binding); var starts = 0
+        val first = gate.register(view, binding.origin, true, binding, ctx, "id") {}!!
+        assertTrue(gate.startIfActive(view, binding.origin, true, binding, ctx, first) { starts++ })
+        assertFalse(gate.startIfActive(view, binding.origin, true, binding, ctx, first) { starts++ })
+        assertTrue(gate.deliver(view, binding.origin, true, binding, ctx, first) {})
+        val second = gate.register(view, binding.origin, true, binding, ctx, "id") {}!!
+        assertFalse(gate.startIfActive(view, binding.origin, true, binding, ctx, first) { starts++ })
+        assertTrue(gate.startIfActive(view, binding.origin, true, binding, ctx, second) { starts++ })
+        assertEquals(2, starts)
+    }
 }

@@ -8,6 +8,9 @@ import androidx.webkit.WebMessageCompat
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.*
@@ -32,7 +35,13 @@ class CallbackHarnessTest {
         val id = envelope["id"]!!.jsonPrimitive.content
         dispatches += id; pending[id] = complete
         { stops.computeIfAbsent(id) { AtomicInteger() }.incrementAndGet(); Unit }
-    }) = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, dispatch)
+    }) = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, Executor { it.run() }) { envelope ->
+        object : BotNativeWorkspacePreparedOperation {
+            private var stop: (() -> Unit)? = null
+            override fun start(complete: (String) -> Unit) { stop = dispatch(envelope, complete) }
+            override fun cancel() { stop?.invoke() }
+        }
+    }
     private fun send(callback: BotNativeWorkspaceWebMessageCallback, id: String, op: String, args: String = "{}",
         main: Boolean = true, origin: String = binding.origin) {
         val ctx = if (op == "hello") "" else ",\"context\":\"$context\""
@@ -42,6 +51,139 @@ class CallbackHarnessTest {
     private fun response(id: String) = replies.single { it["id"]!!.jsonPrimitive.content == id }
     private fun cancel(callback: BotNativeWorkspaceWebMessageCallback, id: String, target: String) =
         send(callback, id, "cancel", """{"requestId":"$target"}""")
+
+    private class ManualExecutor : Executor {
+        private val tasks = LinkedBlockingQueue<Runnable>()
+        override fun execute(task: Runnable) { tasks.add(task) }
+        fun runNext() { (tasks.poll() ?: error("missing scheduled task")).run() }
+    }
+    private fun scheduledCallback(executor: Executor, start: (String, (String) -> Unit) -> Unit,
+        stop: (String) -> Unit) = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, executor) { envelope ->
+        val id = envelope["id"]!!.jsonPrimitive.content
+        object : BotNativeWorkspacePreparedOperation {
+            override fun start(complete: (String) -> Unit) = start(id, complete)
+            override fun cancel() = stop(id)
+        }
+    }
+
+    @Test fun retirementBeforeQueuedStartCancelsPreparedHandleAndPreventsInitiation() {
+        val executor = ManualExecutor(); val started = AtomicInteger(); val stopped = AtomicInteger()
+        val cb = scheduledCallback(executor, { _, _ -> started.incrementAndGet() }, { stopped.incrementAndGet() })
+        send(cb, "target", "upload.finish")
+        gate.invalidate()
+        assertEquals(1, stopped.get())
+        executor.runNext(); Handler.drain()
+        assertEquals(0, started.get()); assertEquals(1, stopped.get()); assertTrue(replies.isEmpty())
+    }
+
+    @Test fun retirementBetweenRegistrationAndEnqueueCancelsPrecreatedHandle() {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1); val queue = ManualExecutor()
+        val started = AtomicInteger(); val stopped = AtomicInteger()
+        val cb = scheduledCallback(Executor { task ->
+            entered.countDown(); check(release.await(5, TimeUnit.SECONDS)); queue.execute(task)
+        }, { _, _ -> started.incrementAndGet() }, { stopped.incrementAndGet() })
+        val sender = Thread { send(cb, "target", "request") }; sender.start()
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        try { gate.invalidate(); assertEquals(1, stopped.get()) }
+        finally { release.countDown(); sender.join(5000) }
+        assertFalse(sender.isAlive); queue.runNext(); Handler.drain()
+        assertEquals(0, started.get()); assertEquals(1, stopped.get()); assertTrue(replies.isEmpty())
+    }
+
+    @Test fun retirementWhilePreparingDoesNotAdmitOrStartTheOperation() {
+        val entered = CountDownLatch(1); val release = CountDownLatch(1); val queue = ManualExecutor()
+        val started = AtomicInteger(); val stopped = AtomicInteger()
+        val cb = BotNativeWorkspaceWebMessageCallback(view, gate, context, 1, { generation }, { binding }, queue) { _ ->
+            // Blocking is for deterministic test scheduling only; production preparation must return promptly.
+            entered.countDown(); check(release.await(5, TimeUnit.SECONDS))
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit) { started.incrementAndGet() }
+                override fun cancel() { stopped.incrementAndGet() }
+            }
+        }
+        val sender = Thread { send(cb, "target", "request") }; sender.start()
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        try { gate.invalidate() } finally { release.countDown(); sender.join(5000) }
+        assertFalse(sender.isAlive); Handler.drain()
+        assertEquals(0, started.get()); assertEquals(0, stopped.get()); assertTrue(replies.isEmpty())
+    }
+
+    @Test fun cancelBeforeQueuedStartPreventsInitiationEvenAfterIdReuse() {
+        val executor = ManualExecutor(); val started = AtomicInteger(); val stopped = AtomicInteger()
+        val cb = scheduledCallback(executor, { _, _ -> started.incrementAndGet() }, { stopped.incrementAndGet() })
+        send(cb, "target", "download.open")
+        cancel(cb, "cancel", "target"); Handler.drain()
+        assertEquals(1, stopped.get())
+        send(cb, "target", "download.open")
+        executor.runNext(); assertEquals(0, started.get())
+        executor.runNext(); assertEquals(1, started.get())
+        gate.invalidate(); Handler.drain(); assertEquals(2, stopped.get())
+    }
+
+    @Test fun startBeforeRetirementCancelsTheStartedHandleAndSuppressesLateReply() {
+        val executor = ManualExecutor(); val started = AtomicInteger(); val stopped = AtomicInteger()
+        lateinit var complete: (String) -> Unit
+        val cb = scheduledCallback(executor, { _, done -> started.incrementAndGet(); complete = done }, { stopped.incrementAndGet() })
+        send(cb, "target", "request"); executor.runNext()
+        assertEquals(1, started.get()); assertEquals(0, stopped.get())
+        gate.invalidate(); assertEquals(1, stopped.get())
+        complete("""{"v":1,"id":"target","ok":true,"result":{}}""")
+        Handler.drain(); assertTrue(replies.isEmpty())
+    }
+
+    @Test fun cancellingOneStartedOperationLeavesTheOtherRunning() {
+        val executor = ManualExecutor(); val stopped = ConcurrentHashMap<String, AtomicInteger>()
+        val completed = ConcurrentHashMap<String, (String) -> Unit>()
+        val cb = scheduledCallback(executor, { id, done -> completed[id] = done },
+            { id -> stopped.computeIfAbsent(id) { AtomicInteger() }.incrementAndGet() })
+        send(cb, "a", "request"); send(cb, "b", "request")
+        executor.runNext(); executor.runNext()
+        cancel(cb, "cancel-a", "a"); Handler.drain()
+        assertEquals(1, stopped["a"]!!.get()); assertNull(stopped["b"])
+        completed["a"]!!("""{"v":1,"id":"a","ok":true,"result":{"marker":"late"}}""")
+        completed["b"]!!("""{"v":1,"id":"b","ok":true,"result":{"marker":"unaffected"}}""")
+        Handler.drain()
+        assertEquals("CANCELLED", response("a")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        assertEquals("unaffected", response("b")["result"]!!.jsonObject["marker"]!!.jsonPrimitive.content)
+        gate.invalidate(); Handler.drain(); assertNull(stopped["b"])
+    }
+
+    @Test fun startAndRetirementAreSerializedAtTheActualInitiationPoint() {
+        val executor = ManualExecutor(); val entered = CountDownLatch(1); val release = CountDownLatch(1)
+        val retired = CountDownLatch(1); val stopped = AtomicInteger()
+        val cb = scheduledCallback(executor, { _, _ ->
+            // Deliberately block the test start to show retirement cannot pass its linearization point.
+            entered.countDown(); check(release.await(5, TimeUnit.SECONDS))
+        }, { stopped.incrementAndGet() })
+        send(cb, "target", "request")
+        val worker = Thread { executor.runNext() }; worker.start()
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val retire = Thread { gate.invalidate(); retired.countDown() }; retire.start()
+        try { assertFalse(retired.await(100, TimeUnit.MILLISECONDS)); assertEquals(0, stopped.get()) }
+        finally { release.countDown(); worker.join(5000); retire.join(5000) }
+        assertFalse(worker.isAlive); assertFalse(retire.isAlive)
+        assertEquals(1, stopped.get()); Handler.drain(); assertTrue(replies.isEmpty())
+    }
+
+    @Test fun executorRejectionCancelsPreparedHandleAndReturnsError() {
+        val stopped = AtomicInteger(); val started = AtomicInteger()
+        val cb = scheduledCallback(Executor { throw RejectedExecutionException() },
+            { _, _ -> started.incrementAndGet() }, { stopped.incrementAndGet() })
+        send(cb, "target", "request"); Handler.drain()
+        assertEquals(0, started.get()); assertEquals(1, stopped.get())
+        assertEquals("NETWORK_FAILURE", response("target")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        gate.invalidate(); assertEquals(1, stopped.get()); Handler.drain()
+    }
+
+    @Test fun startFailureCancelsHandleOnceAndReturnsError() {
+        val executor = ManualExecutor(); val stopped = AtomicInteger()
+        val cb = scheduledCallback(executor, { _, _ -> throw IllegalStateException("synthetic start failure") },
+            { stopped.incrementAndGet() })
+        send(cb, "target", "request"); executor.runNext(); Handler.drain()
+        assertEquals(1, stopped.get())
+        assertEquals("NETWORK_FAILURE", response("target")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
+        gate.invalidate(); Handler.drain(); assertEquals(1, stopped.get())
+    }
 
     @Test fun nonControlOperationsAreIndividuallyCancelledAndHelloAndControlsAreProtected() {
         val cb = callback()
@@ -67,42 +209,6 @@ class CallbackHarnessTest {
         Handler.drain(); assertEquals(1, replies.count { it["id"]!!.jsonPrimitive.content == "p0" })
         gate.invalidate(); Handler.drain()
         assertEquals(1, count("hello")); assertEquals(1, count("close"))
-    }
-
-    @Test fun cancelBeforeDispatchReturnsDeliversOneStopAndNoLateResult() {
-        val entered = CountDownLatch(1); val release = CountDownLatch(1); val calls = AtomicInteger()
-        val cb = callback { _, complete ->
-            pending["target"] = complete; entered.countDown()
-            assertTrue(release.await(5, TimeUnit.SECONDS))
-            val stop: () -> Unit = { calls.incrementAndGet(); Unit }
-            stop
-        }
-        val worker = Thread { send(cb, "target", "download.open") }
-        worker.start(); assertTrue(entered.await(5, TimeUnit.SECONDS))
-        cancel(cb, "cancel", "target"); Handler.drain()
-        release.countDown(); worker.join(5000); assertFalse(worker.isAlive)
-        assertEquals(1, calls.get())
-        pending["target"]!!("""{"v":1,"id":"target","ok":true,"result":{}}""")
-        Handler.drain()
-        assertEquals("CANCELLED", response("target")["error"]!!.jsonObject["code"]!!.jsonPrimitive.content)
-        assertTrue(response("cancel")["result"]!!.jsonObject["cancelled"]!!.jsonPrimitive.boolean)
-        gate.invalidate(); Handler.drain(); assertEquals(1, calls.get())
-    }
-
-    @Test fun invalidationDuringDispatcherStartupDoesNotPreventItFromStartingWork() {
-        val startedAfterInvalidation = AtomicInteger(); val stopped = AtomicInteger()
-        val cb = callback { _, complete ->
-            gate.invalidate()
-            // This models the existing dispatcher starting work after lifecycle retirement.
-            startedAfterInvalidation.incrementAndGet()
-            complete("""{"v":1,"id":"target","ok":true,"result":{}}""")
-            val stop: () -> Unit = { stopped.incrementAndGet(); Unit }
-            stop
-        }
-        send(cb, "target", "upload.finish"); Handler.drain()
-        assertEquals(1, startedAfterInvalidation.get())
-        assertEquals(1, stopped.get())
-        assertTrue(replies.isEmpty())
     }
 
     @Test fun completionQueuedBeforeCancelAndInvalidationBeforeDeliveryAreSafe() {
@@ -147,10 +253,11 @@ class CallbackHarnessTest {
         gate.invalidate()
         val next = gate.open(view, binding)
         lateinit var finish: (String) -> Unit
-        val nextCallback = BotNativeWorkspaceWebMessageCallback(view, gate, next, 1, { 1 }, { binding }) { _, complete ->
-            finish = complete
-            val stop: () -> Unit = {}
-            stop
+        val nextCallback = BotNativeWorkspaceWebMessageCallback(view, gate, next, 1, { 1 }, { binding }, Executor { it.run() }) { _ ->
+            object : BotNativeWorkspacePreparedOperation {
+                override fun start(complete: (String) -> Unit) { finish = complete }
+                override fun cancel() {}
+            }
         }
         nextCallback.onPostMessage(view,
             WebMessageCompat("""{"v":1,"id":"a","op":"request","context":"$next","args":{}}"""),
