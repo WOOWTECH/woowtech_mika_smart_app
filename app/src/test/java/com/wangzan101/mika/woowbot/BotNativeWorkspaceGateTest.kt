@@ -92,4 +92,30 @@ class BotNativeWorkspaceGateTest {
         assertFalse(gate.isTrusted(view, binding.origin, true, binding, ctx))
         assertFalse(gate.deliverSessionEnded(view, binding.origin, true, binding, ctx, ticket) { fail("unconfirmed retirement") })
     }
+
+    @Test fun contextResourcesRetireOnceAndCannotAttachToAReplacement() {
+        val gate = BotNativeWorkspaceGate(); val view = Any(); val old = gate.open(view, binding)
+        var oldClosed = 0; var newClosed = 0
+        assertTrue(gate.attachResource(view, binding, old, { true }) { oldClosed++ })
+        assertFalse(gate.attachResource(view, binding, old, { true }) { fail("duplicate resource") })
+        val next = gate.open(view, binding)
+        assertEquals(1, oldClosed)
+        assertFalse(gate.attachResource(view, binding, old, { true }) { fail("stale attachment") })
+        assertTrue(gate.attachResource(view, binding, next, { true }) { newClosed++ })
+        gate.invalidateIfCurrent(view, binding, old).toCompletableFuture().get()
+        assertEquals(0, newClosed)
+        gate.invalidate().toCompletableFuture().get(); gate.invalidate().toCompletableFuture().get()
+        assertEquals(1, oldClosed); assertEquals(1, newClosed)
+    }
+
+    @Test fun ticketCleanupFailureIsTrackedAndDoesNotSkipContextResource() {
+        val gate = BotNativeWorkspaceGate(); val view = Any(); val context = gate.open(view, binding)
+        var closed = 0
+        assertNotNull(gate.register(view, binding.origin, true, binding, context, "pending", cancellable = true) { error("synthetic cleanup failure") })
+        assertTrue(gate.attachResource(view, binding, context, { true }) { closed++ })
+        val stage = gate.invalidate().toCompletableFuture()
+        assertTrue(stage.isCompletedExceptionally); assertEquals(1, closed)
+        assertTrue(gate.invalidate().toCompletableFuture().isCompletedExceptionally)
+    }
+
 }

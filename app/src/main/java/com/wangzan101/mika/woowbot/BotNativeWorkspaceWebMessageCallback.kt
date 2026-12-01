@@ -67,6 +67,14 @@ private class WorkspacePreparedHolder {
         }
         if (operation != null) cancelOperation(operation) else completeIfReady()
     }
+    fun deliveryAccepted() {
+        val aware = synchronized(lock) { prepared as? BotNativeWorkspaceDeliveryAware }
+        aware?.deliveryAccepted()
+    }
+    fun deliveryLost() {
+        val aware = synchronized(lock) { prepared is BotNativeWorkspaceDeliveryAware }
+        if (aware) cancel()
+    }
     fun preparationFinished() { synchronized(lock) { preparing = false }; completeIfReady() }
     fun cleanup(): CompletionStage<Void> = completion
 
@@ -198,25 +206,34 @@ internal class BotNativeWorkspaceWebMessageCallback(
             }
         }
         fun finish(response: String) {
-            Handler(Looper.getMainLooper()).post {
-                val current = selected()
-                if (generation == currentGeneration() && current != null && !cancelled.get()) {
-                    gate.deliver(view, source, isMainFrame, current, context, ticket, guard = startGuard) {
-                        // A different context can revoke the shared native session after the
-                        // outer selection check but before this gate acquired its lock.
-                        fun replyWhileActive() {
-                            if (generation == currentGeneration() && selected() == current && settled.compareAndSet(false, true)) {
-                                val safe = if (response.toByteArray(Charsets.UTF_8).size <= MAX_OUTPUT_BYTES) response else error("TOO_LARGE")
-                                try { replyProxy.postMessage(safe) } catch (error: Exception) {
-                                    settled.set(false)
-                                    throw error
+            fun discardDelivery() {
+                runCatching { holder.deliveryLost() }.onFailure { retirement?.onCancellationFailure(it) }
+            }
+            val posted = runCatching { Handler(Looper.getMainLooper()).post {
+                var delivered = false
+                try {
+                    val current = selected()
+                    if (generation == currentGeneration() && current != null && !cancelled.get()) {
+                        gate.deliver(view, source, isMainFrame, current, context, ticket, guard = startGuard) {
+                            fun replyWhileActive() {
+                                if (generation == currentGeneration() && selected() == current && settled.compareAndSet(false, true)) {
+                                    val fits = response.toByteArray(Charsets.UTF_8).size <= MAX_OUTPUT_BYTES
+                                    val safe = if (fits) response else error("TOO_LARGE")
+                                    try {
+                                        replyProxy.postMessage(safe)
+                                        if (fits) { holder.deliveryAccepted(); delivered = true }
+                                    } catch (error: Exception) {
+                                        settled.set(false)
+                                        throw error
+                                    }
                                 }
                             }
+                            if (retirement == null) replyWhileActive() else retirement.runIfActive { replyWhileActive() }
                         }
-                        if (retirement == null) replyWhileActive() else retirement.runIfActive { replyWhileActive() }
                     }
-                }
-            }
+                } finally { if (!delivered) discardDelivery() }
+            } }.getOrDefault(false)
+            if (!posted) { retirement?.onTerminalScheduleFailure(); discardDelivery() }
         }
         if (op == "cancel") {
             val cancelledRequest = BotNativeWorkspaceCancel.apply(gate, view, source, isMainFrame, binding, context, envelope["args"] as? JsonObject)
@@ -282,6 +299,7 @@ internal class BotNativeWorkspaceWebMessageCallback(
                         if (!holder.install(prepared)) return@execute
                         prepared
                     } else preparedControl ?: return@execute
+                    (operation as? BotNativeWorkspaceTicketAware)?.bindTicket(ticket)
                     current = selected()
                     if (generation == currentGeneration() && current != null) {
                         val rejected = operation as? BotNativeWorkspacePreparedRejection

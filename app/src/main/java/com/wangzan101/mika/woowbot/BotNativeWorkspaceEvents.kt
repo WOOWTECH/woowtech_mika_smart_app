@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLException
 import okhttp3.Authenticator
 import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -32,15 +33,35 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
     data class Opened(val stream: String, val contentType: String = "text/event-stream")
     data class Read(val stream: String, val sequence: Long, val bytes: ByteArray, val eof: Boolean, val timedOut: Boolean)
 
+    /** Single-use per-request cancellation, including before the blocking call begins. */
+    class Cancellation {
+        private val lock = Any()
+        private var cancelled = false
+        private var action: (() -> Unit)? = null
+        fun cancel() { markCancelled()?.invoke() }
+        /** Mark under the owner boundary; run the possibly blocking cleanup outside it. */
+        internal fun markCancelled(): (() -> Unit)? = synchronized(lock) {
+            if (cancelled) null else { cancelled = true; action }
+        }
+        internal fun isCancelled() = synchronized(lock) { cancelled }
+        internal fun attach(block: () -> Unit) {
+            val now = synchronized(lock) { action = block; cancelled }
+            if (now) block()
+        }
+    }
+
     /** Must run off the UI thread. A failed opening never leaves a stream active. */
-    fun open(policy: String?, target: String, lastEventId: String?): Opened {
+    fun open(policy: String?, target: String, lastEventId: String?, cancellation: Cancellation = Cancellation()): Opened {
         if (!BotNativeWorkspaceRoutes.allows(policy, "events.open", "GET", target, null)) throw Failure("FORBIDDEN_ROUTE")
         if (lastEventId != null && !CURSOR.matches(lastEventId)) throw Failure("INVALID_REQUEST")
         val request = Request.Builder().url(origin + target).header("Authorization", "Bearer $token")
             .header("Accept", "text/event-stream").apply { if (lastEventId != null) header("Last-Event-ID", lastEventId) }.build()
         val call = client.newCall(request)
+        cancellation.attach { call.cancel() }
+        if (cancellation.isCancelled()) throw Failure("CANCELLED")
         synchronized(lock) {
             if (closed) throw Failure("SESSION_ENDED")
+            if (cancellation.isCancelled()) throw Failure("CANCELLED")
             if (opening != null || active != null) throw Failure("BUSY")
             opening = call
         }
@@ -64,11 +85,20 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
             val stream = Stream(UUID.randomUUID().toString(), call, received)
             synchronized(lock) {
                 if (closed || opening !== call) throw Failure("SESSION_ENDED")
+                if (cancellation.isCancelled()) throw Failure("CANCELLED")
                 opening = null
                 active = stream
                 stream.start()
             }
             response = null // Stream now owns it.
+            cancellation.attach {
+                val owned = synchronized(lock) {
+                    if (active === stream) { active = null; true } else false
+                }
+                call.cancel()
+                if (owned) stream.close()
+            }
+            if (cancellation.isCancelled()) throw Failure("CANCELLED")
             return Opened(stream.handle)
         } catch (error: Failure) { throw error }
           catch (_: SSLException) { throw Failure("TLS_FAILURE") }
@@ -76,13 +106,80 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
           finally { timeout.cancel(false); synchronized(lock) { if (opening === call) opening = null }; runCatching { response?.close() } }
     }
 
-    fun read(handle: String, maxBytes: Int, waitMs: Long): Read {
+    /** Enqueues actual network work promptly at the caller's owner boundary. */
+    fun enqueueOpen(policy: String?, target: String, lastEventId: String?, cancellation: Cancellation,
+        complete: (Result<Opened>) -> Unit): Failure? {
+        if (!BotNativeWorkspaceRoutes.allows(policy, "events.open", "GET", target, null)) return Failure("FORBIDDEN_ROUTE")
+        if (lastEventId != null && !CURSOR.matches(lastEventId)) return Failure("INVALID_REQUEST")
+        val request = Request.Builder().url(origin + target).header("Authorization", "Bearer $token")
+            .header("Accept", "text/event-stream").apply { if (lastEventId != null) header("Last-Event-ID", lastEventId) }.build()
+        val call = client.newCall(request)
+        cancellation.attach { call.cancel() }
+        synchronized(lock) {
+            if (closed) return Failure("SESSION_ENDED")
+            if (cancellation.isCancelled()) return Failure("CANCELLED")
+            if (opening != null || active != null) return Failure("BUSY")
+            opening = call
+        }
+        val timedOut = AtomicBoolean(false)
+        val timeout = OPEN_TIMEOUT.schedule({ timedOut.set(true); call.cancel() }, openTimeoutMs, TimeUnit.MILLISECONDS)
+        fun clear() { synchronized(lock) { if (opening === call) opening = null } }
+        try {
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    timeout.cancel(false); clear()
+                    complete(Result.failure(Failure(if (call.isCanceled() && !timedOut.get()) "CANCELLED" else if (e is SSLException) "TLS_FAILURE" else "NETWORK_FAILURE")))
+                }
+                override fun onResponse(call: Call, received: Response) {
+                    var owned = false
+                    val result = try {
+                        if (!timeout.cancel(false) || timedOut.get()) throw Failure("NETWORK_FAILURE")
+                        if (cancellation.isCancelled()) throw Failure("CANCELLED")
+                        if (received.code in 300..399) throw Failure("REDIRECT_REFUSED")
+                        if (received.code != 200) throw Failure("NETWORK_FAILURE", received.code)
+                        val headerBytes = (0 until received.headers.size).sumOf { i ->
+                            received.headers.name(i).toByteArray(Charsets.UTF_8).size + received.headers.value(i).toByteArray(Charsets.UTF_8).size
+                        }
+                        if (headerBytes > 16384) throw Failure("TOO_LARGE")
+                        val types = received.headers.values("Content-Type")
+                        if (types.size != 1 || types[0].toByteArray(Charsets.UTF_8).size > 2048 ||
+                            !EVENT_TYPE.matches(types[0]) || received.body == null) throw Failure("UNSUPPORTED_MEDIA_TYPE")
+                        val stream = Stream(UUID.randomUUID().toString(), call, received)
+                        synchronized(lock) {
+                            if (closed || opening !== call) throw Failure("SESSION_ENDED")
+                            if (cancellation.isCancelled()) throw Failure("CANCELLED")
+                            opening = null; active = stream; stream.start(); owned = true
+                        }
+                        cancellation.attach {
+                            val wasOwned = synchronized(lock) {
+                                if (active === stream) { active = null; true } else false
+                            }
+                            call.cancel()
+                            if (wasOwned) stream.close()
+                        }
+                        if (cancellation.isCancelled()) throw Failure("CANCELLED")
+                        Result.success(Opened(stream.handle))
+                    } catch (e: Failure) { Result.failure(e) }
+                      catch (_: Exception) { Result.failure(Failure("NETWORK_FAILURE")) }
+                    clear()
+                    if (!owned) runCatching { received.close() }
+                    complete(result)
+                }
+            })
+        } catch (_: Exception) {
+            timeout.cancel(false); clear(); call.cancel()
+            return Failure("NETWORK_FAILURE")
+        }
+        return null
+    }
+
+    fun read(handle: String, maxBytes: Int, waitMs: Long, cancellation: Cancellation = Cancellation()): Read {
         if (maxBytes !in 1..CHUNK_LIMIT || waitMs !in 0..15000) throw Failure("INVALID_REQUEST")
         val stream = synchronized(lock) {
             if (closed) throw Failure("SESSION_ENDED")
             active?.takeIf { it.handle == handle } ?: throw Failure("INVALID_REQUEST")
         }
-        return stream.read(maxBytes, waitMs)
+        return stream.read(maxBytes, waitMs, cancellation) { close(handle) }
     }
 
     fun close(handle: String): Boolean {
@@ -155,19 +252,28 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
             }
         }
 
-        fun read(maxBytes: Int, waitMs: Long): Read = synchronized(monitor) {
-            if (stopped) throw Failure("CANCELLED")
+        fun read(maxBytes: Int, waitMs: Long, cancellation: Cancellation, retireStream: () -> Unit): Read {
+            // If cancellation arrives after bytes/sequence were consumed but before delivery,
+            // retire this stream: retrying it would silently skip bytes or a sequence number.
+            var committed = false
+            cancellation.attach {
+                val retire = synchronized(monitor) { monitor.notifyAll(); committed }
+                if (retire) retireStream()
+            }
+            return synchronized(monitor) {
+            if (stopped || cancellation.isCancelled()) throw Failure("CANCELLED")
             if (reading) throw Failure("BUSY")
             reading = true
             try {
                 val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMs)
-                while (length == 0 && !ended && !stopped) {
+                while (length == 0 && !ended && !stopped && !cancellation.isCancelled()) {
                     val remaining = deadline - System.nanoTime()
                     if (remaining <= 0) break
                     TimeUnit.NANOSECONDS.timedWait(monitor, remaining)
                 }
-                if (stopped) throw Failure("CANCELLED")
+                if (stopped || cancellation.isCancelled()) throw Failure("CANCELLED")
                 if (length == 0 && error != null) throw Failure(error!!)
+                if (sequence > 9007199254740991L) throw Failure("TOO_LARGE")
                 val take = minOf(maxBytes, length)
                 val out = ByteArray(take)
                 val first = minOf(take, buffer.size - head)
@@ -175,11 +281,13 @@ internal class BotNativeWorkspaceEvents(origin: String, private val token: Strin
                 if (first < take) System.arraycopy(buffer, 0, out, first, take - first)
                 head = (head + take) % buffer.size; length -= take
                 monitor.notifyAll()
+                committed = true
                 Read(handle, sequence++, out, eof = ended && length == 0 && error == null,
                     timedOut = take == 0 && !ended)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt(); throw Failure("CANCELLED")
             } finally { reading = false }
+            }
         }
 
         override fun close() {
