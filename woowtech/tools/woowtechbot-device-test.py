@@ -27,6 +27,7 @@ TESTS = [
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceMessageInvokeDeviceTest',
     'com.wangzan101.mika.woowbot.BotNativeWorkspaceDocumentStartDeviceTest',
     'com.wangzan101.mika.woowbot.BotSignedProfileCryptoDeviceTest',
+    'com.wangzan101.mika.woowbot.BotSignedProfileVectorDeviceTest',
     'com.wangzan101.mika.woowbot.BotDownloadsDeviceTest',
     'com.wangzan101.mika.woowbot.BotDownloadsEndToEndTest',
     'com.wangzan101.mika.woowbot.BotChineseUiDeviceTest',
