@@ -1,54 +1,13 @@
-# Proposed GitHub emulator wiring for signed-profile v3
+# GitHub signed-profile emulator job
 
-This is an integration proposal, not an enabled workflow or an Android test result. The isolated candidate is based on `de033d4dfe9a046a0e93b17b59dd9ed5d5047d50`; the current verifier/receipt implementation is at `efdafdac270d1d71d5822f56a200d59e0fab98d8`. Integrate and review the candidate first. Do not use the existing general device helper for this job: it starts a download HTTP fixture and its class-level selector alone cannot establish all 76 results.
+The isolated branch wires `signed-profile` into `.github/workflows/woowtechbot-device.yml`. It has not been pushed or executed. The job waits for the existing build and downloads its exact-SHA `woowtechbot-device-apks-${{ github.sha }}` artifact. That existing build produces the woowtech debug app and its androidTest APK with `-PwoowtechbotTests`; it does not install a release signing key. The build also runs the receipt-validator and fake-SDK runner self-tests.
 
-## Job placement
+The job uses independent GitHub-hosted Linux/KVM emulators with matrix API 35 and 36 and `fail-fast: false`. `tools/signed-profile-wire-v3/run-github-emulator.sh` is restricted to GitHub Linux, installs one matching app and test APK, verifies the emulator API and test component, and invokes only `BotSignedProfileProviderDeviceTest` and `BotSignedProfileWireDeviceTest`. It does not use the general device helper, start an HTTP fixture, contact HA, install a release trust key, or register a product handler. SDK setup and existing CI dependency preparation require GitHub runner network; the selected tests make no network calls.
 
-After integration, add a separate GitHub-hosted Linux/KVM job to `.github/workflows/woowtechbot-device.yml`, dependent on the existing `build` job. Reuse its exact-SHA `woowtechbot-device-apks-${{ github.sha }}` artifact, existing verified compiler setup and `:app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests` build. Include the profile verifier, androidTest source/assets, validator, and this job in the relevant path filters. Keep the profile job separate from the tablet and general device suites.
+Each invocation generates a unique run ID, clears the disposable emulator's log buffer, captures instrumentation and the exact `ProfileWireV3:I` tag, and runs `validate-android-results.py`. The job fails on instrumentation or logcat errors, missing provider, `NOT_RUN`, skip, malformed/extra terminal receipt, mixed identities, or any of the 76 original vector expected/actual mismatches. The 77 test identities comprise the provider test and 76 individual vectors. The validator checks the original fixture SHA-256, ordered status records and matching run/test/process IDs. IDs correlate evidence but do not cryptographically authenticate it.
 
-Use `fail-fast: false` with API matrix `[30, 33, 35, 36]`: API 30 characterizes the minimum platform, 33 the first documented Signature API, and 35/36 the currently configured emulator levels. Record each API independently. An unavailable/incompatible provider is a failed diagnostic with `actual=NOT_RUN`, not a pass or skipped vector. API 30 is not a required release gate until an approved compatibility strategy exists; do not use `continue-on-error` to turn its failed result into a passing check. Passing API 33+ is not assumed before actual receipts are validated.
+The workflow uploads `profile-wire-evidence/` as an API- and SHA-specific artifact even on failure: progress, source SHA, API, run ID, instrumentation output, filtered logcat, validator output and exit codes. SDK/AVD setup logs and full device logcat are not uploaded; no app data, credentials or release signing material should be added. The process cleanup only targets this job's disposable emulator.
 
-Provision `platform-tools`, `emulator`, and `system-images;android-${API};default;x86_64` on the GitHub runner; use the existing workflow's KVM permissions and create a disposable AVD under `RUNNER_TEMP`. Boot with snapshots disabled, wait for `sys.boot_completed`, verify `ro.build.version.sdk` equals the matrix API, and install exactly one woowtech debug APK and its androidTest APK. Runner setup and dependency download require network access on GitHub; the selected instrumentation tests themselves do not make network requests or start a server. Do not access a real HA endpoint or inject a release key.
+API 30 and 33 are not in this first matrix. Add separate diagnostic jobs after review if needed; if no compatible provider exists, preserve the `NO_COMPATIBLE_ED25519_SPKI_PROVIDER`/`NOT_RUN` failure and never present it as a pass. API 30–32 stock support remains unverified and unsupported by this candidate. Existing local SDK/JVM compilation and synthetic receipt tests do not establish real provider behavior.
 
-## Exact test and evidence step
-
-With the disposable emulator already booted as `emulator-5554`, APKs installed, `PROFILE_API` set from the matrix, and the repository checked out at the artifact's exact SHA, the following is the intended Linux bash step. It uses a fresh random run ID for every invocation, including reruns and API variants. The test checks only the public fixture key packaged in the test APK.
-
-```bash
-set -euo pipefail
-serial=emulator-5554
-evidence="$RUNNER_TEMP/profile-wire-${PROFILE_API}"
-mkdir -p "$evidence"
-run_id="pw3_${PROFILE_API}_$(tr -d '-' < /proc/sys/kernel/random/uuid)"
-printf '%s\n' "$run_id" > "$evidence/run-id.txt"
-printf '%s\n' "$GITHUB_SHA" > "$evidence/source-sha.txt"
-printf '%s\n' "$PROFILE_API" > "$evidence/api.txt"
-
-actual_api=$(adb -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')
-test "$actual_api" = "$PROFILE_API"
-# The runner owns this disposable emulator and its log buffer.
-adb -s "$serial" logcat -c
-classes='com.wangzan101.mika.woowbot.BotSignedProfileProviderDeviceTest,com.wangzan101.mika.woowbot.BotSignedProfileWireDeviceTest'
-set +e
-timeout 1500s adb -s "$serial" shell am instrument -w -r \
-  -e class "$classes" -e profileWireRunId "$run_id" \
-  io.woowtech.agent.test/androidx.test.runner.AndroidJUnitRunner \
-  > "$evidence/instrumentation.txt" 2> "$evidence/adb-stderr.txt"
-instrument_rc=$?
-adb -s "$serial" logcat -d -v brief -s 'ProfileWireV3:I' '*:S' \
-  > "$evidence/logcat.txt" 2> "$evidence/logcat-stderr.txt"
-logcat_rc=$?
-python3 tools/signed-profile-wire-v3/validate-android-results.py \
-  --instrumentation "$evidence/instrumentation.txt" \
-  --logcat "$evidence/logcat.txt" --api "$PROFILE_API" --run-id "$run_id" \
-  > "$evidence/validation.txt" 2>&1
-validation_rc=$?
-set -e
-printf 'instrument=%s logcat=%s validator=%s\n' \
-  "$instrument_rc" "$logcat_rc" "$validation_rc" > "$evidence/exit-codes.txt"
-test "$instrument_rc" -eq 0 && test "$logcat_rc" -eq 0 && test "$validation_rc" -eq 0
-```
-
-Always upload `profile-wire-${API}` as a separate artifact even when the step fails; terminate the disposable emulator in an `always()` cleanup step. Preserve the raw instrumentation, filtered logcat, validator output, source SHA, API, run ID and exit codes. Do not upload full device logcat, app data, credentials or release signing material. The validator requires a single ordered 77-test run, matching run/test/PID metadata, the exact log tag, and each vector's paired provider and expected/actual record. A failure, provider absence, `NOT_RUN`, missing/mismatched identity, or any malformed/extra terminal receipt fails validation.
-
-Run `PYTHONDONTWRITEBYTECODE=1 python3 tools/signed-profile-wire-v3/test-android-result-validator.py` in the GitHub build job as a fast receipt-parser self-test. The first real run must retain raw evidence: actual AndroidJUnitRunner status-2 and logcat formatting have not yet been verified. If formats differ, keep the job failing, inspect those receipts, and update both producer and validator plus negative tests; never loosen it solely to obtain a green result.
+Before a GitHub run, integrate/push through the authorized process; the existing workflow supports `pull_request` path filters and `workflow_dispatch`. First-run raw receipts must be inspected if AndroidJUnitRunner status-2 or logcat formatting differs from the strict parser. Keep the job failing until producer, validator and negative tests are updated together; never relax a failure solely to obtain green CI. The host trusted clock, atomic effect deadline, durable store and reentrancy requirements remain unimplemented and independent of this job.
