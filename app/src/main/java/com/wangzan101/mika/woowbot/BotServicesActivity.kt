@@ -64,7 +64,7 @@ class BotServicesActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (!BuildConfig.WOOWTECHBOT_ENABLED) return
-        runCatching { BotNativeStore(this).all().map { it.id to it.origin } }
+        runCatching { BotNativeStore(this).visible().map { it.id to it.origin } }
             .onSuccess { nativeServices = it; nativeStorageError = false }
             .onFailure { nativeStorageError = true }
     }

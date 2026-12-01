@@ -1,5 +1,6 @@
 package com.wangzan101.mika.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -41,6 +42,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -79,6 +81,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -92,7 +96,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.wangzan101.mika.R
 import com.wangzan101.mika.chat.BotUiProfile
 import com.wangzan101.mika.chat.ConversationStore
+import com.wangzan101.mika.woowtech.BrandChatFont
 import com.wangzan101.mika.ui.components.contentColumn
+import com.wangzan101.mika.ui.components.floatShadow
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import kotlinx.coroutines.Dispatchers
@@ -133,6 +139,7 @@ internal fun rememberBotUiIdentity(vm: ChatViewModel, ui: ChatUi): State<Pair<St
 
 @Composable
 internal fun BotUiChatHeader(vm: ChatViewModel, ui: ChatUi, subtitle: String?, onHistory: () -> Unit) {
+    if (siteChatLookEnabled) { SiteChatHeader(vm, ui, subtitle, onHistory); return }
     val store = vm.botUiStore
     val identity by rememberBotUiIdentity(vm, ui)
     // WOOWTECH fork (owner 2026-11-29): inside the inbox host the name pill opens and closes the bot panel at the right, like
@@ -178,6 +185,141 @@ internal fun BotUiChatHeader(vm: ChatViewModel, ui: ChatUi, subtitle: String?, o
     if (finding) BotUiFind(ui.exchanges) { finding = false }
     if (files) BotUiFiles(ui.exchanges.flatMap { it.files }) { files = false }
 }
+
+@Composable
+private fun SiteHeaderRoundButton(icon: ImageVector, label: String, diameter: Dp = 40.dp, iconSize: Dp = 20.dp, onClick: () -> Unit) {
+    val c = MikaTheme.colors
+    Box(Modifier.size(maxOf(48.dp, diameter)).clickable(role = Role.Button, onClick = onClick)
+        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(diameter).clip(CircleShape).background(c.surface).border(1.dp, c.hair, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(iconSize), tint = c.ink)
+        }
+    }
+}
+
+@Composable
+private fun SiteChatHeader(vm: ChatViewModel, ui: ChatUi, subtitle: String?, onHistory: () -> Unit) {
+    val store = vm.botUiStore
+    val identity by rememberBotUiIdentity(vm, ui)
+    // WOOWTECH fork (owner 2026-11-29): inside the inbox host the name pill opens and closes the bot panel at the right, like
+    // woowtechbot's; the name and icon editor is reached from the panel. On its own the pill still opens the editor.
+    val panel = LocalBotUiPanel.current
+    var menu by remember(ui.conversationId) { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var finding by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
+    var files by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
+    var renaming by remember(ui.conversationId) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val c = MikaTheme.colors
+    // WOOWTECH fork (owner 2026-11-29, chat-settings-alignment-spec §2.1): woowtechbot's advanced-mode header, 60 tall under the
+    // status bar: 36 dp round buttons (48 dp targets) 12 from the edges, the left one with a 20 dp chevron, "more" with a 16 dp
+    // icon; the 28 dp name pill sits after the left button. Play keeps its status subtitle below the header.
+    Column(Modifier.fillMaxWidth().background(c.bg).statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // While the inbox is docked beside the chat (wide window) its button would reopen what is already shown.
+            if (LocalBotUiInboxDocked.current) Spacer(Modifier.width(6.dp))
+            else SiteHeaderRoundButton(MikaIcons.Back, stringResource(R.string.bot_ui_history), diameter = 36.dp, onClick = onHistory)
+            Spacer(Modifier.width(2.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                SiteNamePill(
+                    identity.first, identity.second, renaming,
+                    onOpen = { if (panel != null) panel.toggle() else editing = vm.botUiConversationId() },
+                    onRename = { renaming = true },
+                    onRenamed = { typed ->
+                        renaming = false
+                        val name = typed?.trim().orEmpty()
+                        if (name.isNotEmpty() && name != identity.first) {
+                            val id = vm.botUiConversationId()
+                            scope.launch(Dispatchers.IO) { store.rename(id, name) }
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Box {
+                SiteHeaderRoundButton(MikaIcons.More, stringResource(R.string.bot_ui_more), diameter = 36.dp, iconSize = 16.dp) { menu = true }
+                BotUiPopover(menu, { menu = false }, PopoverPlacement.BelowEnd) {
+                    BotUiPopoverItem(MikaIcons.Edit, stringResource(R.string.bot_ui_profile), { menu = false; editing = vm.botUiConversationId() })
+                    BotUiPopoverItem(MikaIcons.New, stringResource(R.string.chat_new), { menu = false; vm.newConversation() }, enabled = vm.canSwitch())
+                    BotUiPopoverItem(MikaIcons.Search, stringResource(R.string.bot_ui_find), { menu = false; finding = true })
+                    BotUiPopoverItem(MikaIcons.Doc, stringResource(R.string.bot_ui_files), { menu = false; files = true })
+                }
+            }
+        }
+        subtitle?.let { Text(it, Modifier.padding(start = 60.dp, end = 16.dp, bottom = 6.dp), color = c.ink3, fontSize = 12.sp, lineHeight = 17.sp) }
+    }
+    editing?.let { id -> BotUiProfileEditor(store, id, identity.first) { editing = null } }
+    if (finding) BotUiFind(ui.exchanges) { finding = false }
+    if (files) BotUiFiles(ui.exchanges.flatMap { it.files }) { files = false }
+}
+
+/**
+ * woowtechbot's name pill (advanced mode): 28 tall, the composer colour with a 0.5 dp ring of 10 % ink (and the float shadow on
+ * Daylight), 6 in at the start and 4 at the end; the 24 dp avatar and the name (14/600, cut when long) open the bot panel, and a
+ * 24 dp pencil (12 dp, secondary ink at 70 %) renames the conversation in place: 14/600 on the inset colour, fully round, 8 in at
+ * the sides, at most 220 wide. Done or leaving the field keeps the name; Back gives up.
+ */
+@Composable
+internal fun SiteNamePill(name: String, profile: BotUiProfile, renaming: Boolean, onOpen: () -> Unit, onRename: () -> Unit, onRenamed: (String?) -> Unit) {
+    val c = MikaTheme.colors
+    val renameLabel = stringResource(R.string.bot_ui_rename)
+    Row(
+        Modifier.height(28.dp).floatShadow(c, CircleShape).clip(CircleShape).background(c.glass).border(0.5.dp, c.ink.copy(alpha = .1f), CircleShape)
+            .padding(start = 6.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (renaming) {
+            BotUiAvatar(profile, Modifier.size(24.dp))
+            Spacer(Modifier.width(8.dp))
+            SiteRenameField(name, renameLabel, onRenamed)
+        } else {
+            Row(
+                Modifier.weight(1f, fill = false).clip(CircleShape).clickable(role = Role.Button, onClick = onOpen).testTag("bot_ui_name_capsule"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BotUiAvatar(profile, Modifier.size(24.dp))
+                Text(
+                    name, Modifier.weight(1f, fill = false), color = c.ink, fontSize = 14.sp, lineHeight = 20.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(2.dp))
+            Box(
+                Modifier.size(24.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = renameLabel, onClick = onRename)
+                    .semantics { contentDescription = renameLabel }.testTag("bot_ui_rename"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(MikaIcons.Edit, null, Modifier.size(12.dp), tint = c.ink2.copy(alpha = .7f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SiteRenameField(name: String, label: String, onDone: (String?) -> Unit) {
+    val c = MikaTheme.colors
+    var value by remember { mutableStateOf(TextFieldValue(name, TextRange(0, name.length))) }
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    val finish: (String?) -> Unit = { typed -> if (!done) { done = true; onDone(typed) } }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    // Back gives up; the field losing its focus afterwards changes nothing.
+    BackHandler { finish(null) }
+    BasicTextField(
+        value, { value = it.copy(text = it.text.take(60)) }, singleLine = true,
+        textStyle = TextStyle(color = c.ink, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = BrandChatFont.sans),
+        cursorBrush = SolidColor(c.accent),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { finish(value.text) }),
+        modifier = Modifier.widthIn(min = 80.dp, max = 220.dp).clip(CircleShape).background(c.inset).padding(horizontal = 8.dp, vertical = 2.dp)
+            .focusRequester(focus)
+            .onFocusChanged { if (focused && !it.isFocused) finish(value.text); focused = it.isFocused }
+            .semantics { contentDescription = label }.testTag("bot_ui_rename_field"),
+    )
+}
+
 
 /**
  * Conversation name and icon, laid out like the design's `avatarPage`: no title, save and close as round buttons at the top

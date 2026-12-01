@@ -124,6 +124,228 @@ class ChatViewModelTest {
         assertEquals(listOf("start:查天气"), calls)
     }
 
+    @Test fun retryDoesNotConsumePendingQuoteOrAttachment() = runTest {
+        val store = ConversationStore(tmp.newFolder())
+        store.append("retry", Turn("original request", "failed", "failed"))
+        val vm = ChatViewModel(backgroundScope, state, stage, actions, store, sandboxReady = MutableStateFlow(true))
+        runCurrent()
+        vm.openConversation("retry")
+        runCurrent()
+        calls.clear()
+        vm.quote(QuoteMessage.From.Mika, "pending quote")
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi("retry", "original request", ok))
+        assertEquals("pending quote", vm.ui.value.quote?.text)
+        assertTrue(calls.isEmpty())
+        vm.clearQuote()
+        val attachment = PendingAttachment("content://m/1", "pending.pdf", 1L)
+        assertTrue(vm.toggleAttachment(attachment))
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi("retry", "original request", ok))
+        assertEquals(listOf(attachment), vm.ui.value.attachments)
+        assertTrue(calls.isEmpty())
+        vm.removeAttachment(attachment.uri)
+        assertFalse(vm.retryBotUi("another-conversation", "original request", ok))
+        assertFalse(vm.retryBotUi("retry", "another request", ok))
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi("retry", "original request", ok))
+        // The user can still deliberately compose and send a new request.
+        assertTrue(vm.send("new request", ok))
+        assertEquals(listOf("start:new request"), calls)
+    }
+
+    @Test fun retryRejectsCorrectionsInLiveAndSavedTurns() = runTest {
+        val store = ConversationStore(tmp.newFolder())
+        val vm = vm(store)
+        assertTrue(vm.send("original request", ok))
+        emit(TaskState.Running(1, "", "phone_launch_app"))
+        assertTrue(vm.send("corrected request", ok))
+        emit(TaskState.Failed("failed", FailKind.GaveUp))
+        val id = vm.ui.value.conversationId
+        assertEquals(listOf("corrected request"), vm.ui.value.exchanges.single().steers.map { it.text })
+        calls.clear()
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+        assertTrue(calls.isEmpty())
+
+        for (status in listOf("failed", "cancelled")) {
+            val saved = store.newConversation()
+            store.append(saved, Turn("original request", "failed", status, steers = listOf("corrected request")))
+            vm.openConversation(saved)
+            assertFalse(canRetryBotUi(vm.ui.value))
+            assertFalse(vm.retryBotUi(saved, "original request", ok))
+            assertEquals(listOf("corrected request"), vm.ui.value.exchanges.single().steers.map { it.text })
+            assertTrue(calls.isEmpty())
+        }
+    }
+
+    @Test fun retryStaysDisabledDuringAndAfterSummaryUntilSteerProvenanceIsKnown() = runTest {
+        val summarizing = MutableStateFlow<Set<String>>(emptySet())
+        val store = ConversationStore(tmp.newFolder())
+        val id = store.newConversation()
+        store.append(id, Turn("original request", "已取消", "cancelled", runId = "r1"))
+        val vm = ChatViewModel(backgroundScope, state, stage, actions, store, summarizing = summarizing)
+        runCurrent()
+        vm.openConversation(id)
+        assertFalse(canRetryBotUi(vm.ui.value))
+        // Simulate a click from the old composition after the service starts a summary but before collection.
+        summarizing.value = setOf("r1")
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+        assertTrue(calls.isEmpty())
+        runCurrent()
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+
+        // A summary can be saved before the service removes the run from its in-progress set.
+        store.updateTurn(id, "r1") { it.copy(outcome = "completed actions") }
+        runCurrent()
+        assertEquals(ExchangeStatus.Cancelled("completed actions", summarizing = true), vm.ui.value.exchanges.single().status)
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+        assertTrue(calls.isEmpty())
+
+        summarizing.value = emptySet()
+        runCurrent()
+        assertEquals(ExchangeStatus.Cancelled("completed actions"), vm.ui.value.exchanges.single().status)
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+        assertTrue(calls.isEmpty())
+        assertTrue(vm.send("new request", ok))
+        assertEquals(listOf("start:new request"), calls)
+    }
+
+    @Test fun retryRejectsMissingSummaryAfterSummaryFailure() = runTest {
+        val summarizing = MutableStateFlow(setOf("r1"))
+        val store = ConversationStore(tmp.newFolder())
+        val id = store.newConversation()
+        store.append(id, Turn("original request", "已取消", "cancelled", runId = "r1"))
+        val vm = ChatViewModel(backgroundScope, state, stage, actions, store, summarizing = summarizing)
+        runCurrent()
+        vm.openConversation(id)
+        assertEquals(ExchangeStatus.Cancelled(summarizing = true), vm.ui.value.exchanges.single().status)
+        summarizing.value = emptySet() // generation or persistence failed: no summary was stored
+        runCurrent()
+        assertEquals(ExchangeStatus.Cancelled(), vm.ui.value.exchanges.single().status)
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun terminalBeforeSteerCollectorStillMergesSavedCorrectionAndCannotRetry() = runTest {
+        val store = ConversationStore(tmp.newFolder())
+        val ended = MutableStateFlow<String?>(null)
+        val vm = ChatViewModel(backgroundScope, state, stage, actions, store, endedRunId = ended, steers = steerFlow, reconcileSavedSteers = true)
+        runCurrent()
+        assertTrue(vm.send("original request", ok))
+        val id = requireNotNull(vm.ui.value.conversationId)
+        emit(TaskState.Running(1, "", "phone_launch_app"))
+        ended.value = "r1"
+        emit(TaskState.Failed("failed", FailKind.GaveUp))
+        calls.clear()
+        // The external flow arrives after liveIndex has been cleared.
+        steerFlow.value = listOf(SteerNote("remote-id", "corrected request", SteerState.Joined, remote = true))
+        runCurrent()
+        assertTrue(vm.ui.value.exchanges.single().steers.isEmpty())
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+        assertTrue(calls.isEmpty())
+
+        store.append(id, Turn("original request", "failed", "failed", runId = "r1",
+            steers = listOf("corrected request"), steerIds = listOf("remote-id")))
+        runCurrent()
+        assertEquals(listOf("corrected request"), vm.ui.value.exchanges.single().steers.map { it.text })
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original request", ok))
+        store.updateTurn(id, "r1") { it.copy(outcome = "updated") }
+        runCurrent()
+        assertEquals(listOf("corrected request"), vm.ui.value.exchanges.single().steers.map { it.text })
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun savedLegacyTextNeverConvertsAWithdrawnDuplicateIntoAJoinedMessage() {
+        val withdrawn = SteerNote("live-x", "X", SteerState.Withdrawn)
+        val saved = listOf(SteerNote("turn-0", "X", SteerState.Joined, savedIndex = 0, savedIdKnown = false))
+        val merged = mergeSavedSteers(listOf(withdrawn), saved)
+        assertEquals(listOf("turn-0", "live-x"), merged.map { it.id })
+        assertEquals(SteerState.Joined, merged[0].state)
+        assertEquals(SteerState.Withdrawn, merged[1].state)
+        assertTrue(merged[1].relativeOrderUnknown)
+        assertEquals(merged, mergeSavedSteers(merged, saved))
+    }
+
+    @Test fun legacySyntheticIdCollisionDoesNotMergeDifferentMessages() {
+        val live = listOf(SteerNote("turn-0", "live message", SteerState.Next))
+        val saved = listOf(SteerNote("turn-0", "saved message", SteerState.Joined, savedIndex = 0, savedIdKnown = false))
+        val merged = mergeSavedSteers(live, saved)
+        assertEquals(listOf("saved message", "live message"), merged.map { it.text })
+        assertEquals(2, merged.map { it.id }.toSet().size)
+        assertTrue(merged.last().relativeOrderUnknown)
+        assertEquals(merged, mergeSavedSteers(merged, saved))
+    }
+
+    @Test fun savedRunReconciliationUsesPersistedOrderWhenLiveMissesFirstSteer() = runTest {
+        val store = ConversationStore(tmp.newFolder())
+        val ended = MutableStateFlow<String?>(null)
+        val vm = ChatViewModel(backgroundScope, state, stage, actions, store, endedRunId = ended, reconcileSavedSteers = true)
+        runCurrent()
+        assertTrue(vm.send("original", ok))
+        val id = requireNotNull(vm.ui.value.conversationId)
+        emit(TaskState.Running(1, "", "phone_launch_app"))
+        assertTrue(vm.send("B", ok))
+        val b = steerIds.single()
+        ended.value = "r1"
+        emit(TaskState.Failed("failed", FailKind.GaveUp))
+        store.append(id, Turn("original", "failed", "failed", runId = "r1",
+            steers = listOf("A", "B"), steerIds = listOf("a", b)))
+        runCurrent()
+        val merged = vm.ui.value.exchanges.single().steers
+        assertEquals(listOf("A", "B"), merged.map { it.text })
+        assertTrue(merged.none { it.relativeOrderUnknown })
+        assertFalse(canRetryBotUi(vm.ui.value))
+        assertFalse(vm.retryBotUi(id, "original", ok))
+    }
+
+    @Test fun savedOrderWinsWhenLiveSnapshotMissesAnEarlierSteer() {
+        val saved = listOf(
+            SteerNote("a", "A", SteerState.Joined, savedIndex = 0, savedIdKnown = true),
+            SteerNote("b", "B", SteerState.Joined, savedIndex = 1, savedIdKnown = true),
+        )
+        for (withIds in listOf(true, false)) {
+            val records = if (withIds) saved else saved.mapIndexed { i, note -> note.copy(id = "turn-$i", savedIdKnown = false) }
+            val merged = mergeSavedSteers(listOf(SteerNote("b", "B", SteerState.Joined)), records)
+            assertEquals(listOf("A", "B"), merged.take(2).map { it.text })
+            if (withIds) {
+                assertEquals(listOf("a", "b"), merged.map { it.id })
+                assertTrue(merged.none { it.relativeOrderUnknown })
+            } else {
+                // Without IDs the additional live B cannot safely be identified with the saved B.
+                assertEquals(listOf("A", "B", "B"), merged.map { it.text })
+                assertTrue(merged.last().relativeOrderUnknown)
+            }
+            assertEquals(merged, mergeSavedSteers(merged, records))
+        }
+    }
+
+    @Test fun stableIdsReconcileDetailsAndMarkOnlyUnmatchedLiveOrderUnknown() {
+        val live = listOf(
+            SteerNote("b", "B", SteerState.Received, interrupted = "earlier reply"),
+            SteerNote("c", "C", SteerState.Next),
+        )
+        val saved = listOf(
+            SteerNote("a", "A", SteerState.Joined, savedIndex = 0, savedIdKnown = true),
+            SteerNote("b", "B", SteerState.Joined, finished = "saved reply", savedIndex = 1, savedIdKnown = true),
+        )
+        val merged = mergeSavedSteers(live, saved)
+        assertEquals(listOf("A", "B", "C"), merged.map { it.text })
+        assertEquals("earlier reply", merged[1].interrupted)
+        assertEquals("saved reply", merged[1].finished)
+        assertEquals(SteerState.Joined, merged[1].state)
+        assertFalse(merged[1].relativeOrderUnknown)
+        assertTrue(merged[2].relativeOrderUnknown)
+        assertEquals(merged, mergeSavedSteers(merged, saved))
+    }
+
     @Test fun showsStepsFromState() = runTest {
         val vm = vm()
         vm.send("打开设置看电量", ok)

@@ -14,6 +14,9 @@
     .woow-workspace-controls a{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:40px;height:40px;border-radius:50%;border:1px solid var(--color-hairline);background:var(--color-card);color:var(--color-ink);text-decoration:none}
     .woow-workspace-controls a:focus-visible{outline:2px solid var(--color-accent,#7fc0ff);outline-offset:3px}
     .woow-workspace-controls svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+    /* On phones the site's flexible spacer otherwise shares the slot with our controls,
+       leaving the notifications button near the middle of the screen. */
+    @media(max-width:767px){[data-sidebar-top-slot]:has(>.woow-workspace-controls)>[data-sidebar-top-spacer]{display:none}}
     /* Desktop sidebar (768px+): the site's own round buttons right of the slot are 36px, 8px apart, on the composer colour
        with a 1px inset ring of the inset colour and 90 % ink; ours look the same and keep 8px from the first of them
        (seen on POCO in landscape, 2026-11-29). */

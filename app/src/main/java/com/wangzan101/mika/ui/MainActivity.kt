@@ -163,6 +163,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (BuildConfig.FLAVOR == "woowtech") com.wangzan101.mika.woowbot.push.BotPushTapEntry.handle(this, null)
         monitor.refresh()
     }
 

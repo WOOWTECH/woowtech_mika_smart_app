@@ -27,6 +27,10 @@ data class SteerNote(
     val id: String, val text: String, val state: SteerState, val interrupted: String? = null, val finished: String? = null,
     val remote: Boolean = false,
     val savedIndex: Int? = null,
+    /** null for live, false for a legacy saved record, true for a saved stable ID. */
+    val savedIdKnown: Boolean? = null,
+    /** This live-only message cannot be ordered relative to the saved messages. */
+    val relativeOrderUnknown: Boolean = false,
 )
 
 /** 电脑只看到自己追加的消息去向,不带手机上插的话或正文;远程插话撤不回(`RunInbox.withdrawSteer`),[SteerState.Withdrawn] 只为穷举,按没用上报。 */

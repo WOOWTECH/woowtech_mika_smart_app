@@ -30,4 +30,7 @@
     <string name="woow_lic_mlkit">辨識畫面上文字（含中文）的模型隨安裝檔提供，不經過 Google Play 服務下載。https://developers.google.com/ml-kit/terms</string>
     <!-- 執行環境裡的一個套件：版本，接著是首頁網址（可能沒有）。 -->
     <string name="woow_lic_runtime_package">版本 %1$s。%2$s</string>
+    <string name="woow_lic_geist_name">Geist 字型</string>
+    <string name="woow_lic_geist_license">SIL Open Font License 1.1</string>
+    <string name="woow_lic_geist">版本 1.9.2（Regular、Medium、SemiBold），介面上的英文字母與數字，和 woowtechbot 網站一樣。Copyright 2026 The Geist Project Authors. https://github.com/vercel/geist-font</string>
 </resources>

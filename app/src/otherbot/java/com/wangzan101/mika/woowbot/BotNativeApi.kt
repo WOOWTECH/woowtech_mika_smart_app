@@ -3,6 +3,7 @@ package com.wangzan101.mika.woowbot
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -22,7 +23,9 @@ internal class BotNativeApi(private val connection: BotNativeConnection, private
         return Request.Builder().url(connection.origin + path).header("Authorization", "Bearer ${connection.token}")
     }
 
-    fun bots(): JsonObject = execute(request("/api/bots").get().build())
+    fun bots(): JsonObject = execute(request("/api/bots?messages=50").get().build()).also {
+        if (it["bots"] !is JsonArray) throw IOException("invalid bots response")
+    }
 
     fun send(botId: String, threadId: String, text: String): JsonObject {
         require(botId.matches(ID) && threadId.matches(ID) && text.isNotBlank())

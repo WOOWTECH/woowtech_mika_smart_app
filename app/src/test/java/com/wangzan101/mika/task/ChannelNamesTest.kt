@@ -17,7 +17,12 @@ import java.io.File
 class ChannelNamesTest {
     @get:Rule val texts = EnglishTexts()
 
-    private val sources: List<File> by lazy { File("src/main/java").walk().filter { it.extension == "kt" }.toList() }
+    // Include every production source set: bot channel implementations live in flavor-specific directories.
+    private val sources: List<File> by lazy {
+        File("src").listFiles().orEmpty()
+            .filter { it.isDirectory && !it.name.startsWith("test") && !it.name.startsWith("androidTest") }
+            .flatMap { it.resolve("java").walk().filter { f -> f.isFile && f.extension == "kt" }.toList() }
+    }
 
     /** 注释不算,只看代码行。 */
     private fun code(f: File) = f.readLines()
@@ -115,14 +120,22 @@ class ChannelNamesTest {
     }
 
     /**
-     * 改名只改名字:建频道(`NotificationChannel(`)的只有原来的三处与独立 bot 通知,各自的重要程度见 TaskChannelsTest 和 PairingNoticeTest;
+     * 改名只改名字:建频道(`NotificationChannel(`)的只有原来的三处与两份 flavor 隔离的 bot 通知,
+     * 各自的重要程度见 TaskChannelsTest 和 PairingNoticeTest;
      * 改名的文件里没有建频道,也不碰重要程度、声音、振动、角标、分组这类设置。
      */
     @Test fun renamingNeverCreatesChannelsOrTouchesTheirSettings() {
         val constructs = Regex("""\bNotificationChannel\(""")
         assertEquals(
-            setOf("PairingNotifier.kt", "SandboxForeground.kt", "TaskService.kt", "BotPushNotifications.kt"),
-            sources.filter { constructs.containsMatchIn(code(it)) }.map { it.name }.toSet(),
+            setOf(
+                "main/java/com/wangzan101/mika/cap/phone/setup/PairingNotifier.kt",
+                "main/java/com/wangzan101/mika/cap/sandbox/SandboxForeground.kt",
+                "main/java/com/wangzan101/mika/task/TaskService.kt",
+                "otherbot/java/com/wangzan101/mika/woowbot/push/BotPushNotifications.kt",
+                "woowtech/java/com/wangzan101/mika/woowbot/push/BotPushNotifications.kt",
+            ),
+            sources.filter { constructs.containsMatchIn(code(it)) }
+                .map { it.relativeTo(File("src")).invariantSeparatorsPath }.toSet(),
         )
         val own = code(sources.single { it.name == "ChannelNames.kt" })
         assertFalse(own, Regex("""(?i)importance|vibration|setSound|setShowBadge|enableLights|setBypassDnd|setGroup|setLockscreen""").containsMatchIn(own))
