@@ -9,8 +9,6 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      GRADLE_USER_HOME: ${{ runner.temp }}/isolated-media-gradle
     steps:
       - uses: actions/checkout@v7
         with:
@@ -22,6 +20,8 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - name: Configure isolated Gradle home
+        run: echo "GRADLE_USER_HOME=$RUNNER_TEMP/isolated-media-gradle" >> "$GITHUB_ENV"
       # Read only the default branch dependency cache. Do not reuse compiled transforms or task outputs.
       - uses: actions/cache/restore@v4
         id: default-dependencies
