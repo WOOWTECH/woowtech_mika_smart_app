@@ -20,11 +20,17 @@ final class BotMobileCapabilityUITests: XCTestCase {
         app.terminate(); XCUIDevice.shared.orientation = .portrait
     }
     func testIncompleteFixtureCannotFallBackToApplication() {
-        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestBotMobileCapabilities", "-UITestMode"]
-        app.launchEnvironment = [:]; app.launch()
-        XCTAssertTrue(app.staticTexts["MOBILE_FIXTURE_DISABLED"].waitForExistence(timeout: 15))
-        XCTAssertFalse(app.webViews.firstMatch.exists)
-        XCTAssertFalse(app.buttons["bot.serviceSwitcher"].exists)
+        let base = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestBotMobileCapabilities", "-UITestMode"]
+        for suffix in [[], ["-UITestNamespace", "invalid"],
+                       ["-UITestNamespace", UUID().uuidString, "-UITestBotMobileCapabilities"],
+                       ["-UITestNamespace", UUID().uuidString, "-LiveModelUITest"]] {
+            app.launchArguments = base + suffix
+            app.launchEnvironment = [:]; app.launch()
+            XCTAssertTrue(app.staticTexts["MOBILE_FIXTURE_DISABLED"].waitForExistence(timeout: 15))
+            XCTAssertFalse(app.webViews.firstMatch.exists)
+            XCTAssertFalse(app.buttons["bot.serviceSwitcher"].exists)
+            app.terminate()
+        }
     }
     func testWebsiteFilePickerCancellationPreservesDraftAndDocument() {
         launch(); compose()
@@ -218,7 +224,7 @@ final class BotMobileCapabilityUITests: XCTestCase {
             }
             let destinations: [(String, [String])] = [
                 ("app", ["woowtech agent", "woowtechagent", "渥屋助理", "WOOW Assistant"]),
-                ("local", ["On My iPad", "On My iPhone", "我的 iPad", "我的 iPhone"]),
+                ("local", ["On My iPad", "On My iPhone", "我的 iPad", "我的 iPhone", "我的iPad", "我的iPhone"]),
                 ("locations", ["Locations", "位置"]), ("browse", ["Browse", "瀏覽"])]
             var chosen: XCUIElement?
             for (key, labels) in destinations where !used.contains(key) {
@@ -227,6 +233,18 @@ final class BotMobileCapabilityUITests: XCTestCase {
             }
             guard let chosen else { XCTFail("The local app's synthetic file is not reachable in Files"); return }
             chosen.tap()
+            // A real Files location transition is asynchronous. Wait for the
+            // next concrete route element rather than toggling the sidebar
+            // header while its destination is still appearing.
+            let next = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let labels = ["BotMobileFixture", "BotMobileFixture.txt"] + destinations
+                    .filter { !used.contains($0.0) && $0.0 != "locations" && $0.0 != "browse" }
+                    .flatMap { $0.1 }
+                return self.app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", labels))
+                    .allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [next], timeout: 15), .completed,
+                           "Files must expose the next local destination before navigation continues")
         }
         XCTFail("Files navigation exceeded its bounded local route")
     }

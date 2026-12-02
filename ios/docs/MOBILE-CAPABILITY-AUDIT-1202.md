@@ -70,11 +70,26 @@ Each location test resets only this isolated app's location authorization.
 No actual user's coordinate is requested or logged.
 
 The twelve-method slice is fixed at `13aa878698867a4a5ae296897fcec158cf4170ed`,
-run `46904291964`. A separate four-method `BotMobileSystemUITests` slice follows
+run `46904291964`: full xcresult independently decoded, 10 passed and 2 failed.
+The incomplete-fixture launch failed because `TaskNotificationAppDelegate`
+resolved the missing UI namespace before the closed disabled screen could
+appear; the symbolicated crash identifies `TaskNotificationStore.swift:21`.
+The Files selection test never selected a file: its local-destination labels
+omitted the actual iPad 26.2 label `我的iPad`; recording shows the expanded
+Locations section was then collapsed by the test. Neither is a server-upload
+failure or a physical-device result. The follow-up bypasses notification/push
+setup only for this DEBUG Simulator harness (including rejected opt-in), tests
+four malformed launch configurations, and uses the observed Files label plus
+a bounded wait for the next concrete destination. All twelve are selected
+again because the app-delegate harness gate affects their startup. This is a
+pending revalidation, not a replacement of the first failed receipt.
+
+A separate four-method `BotMobileSystemUITests` slice follows
 without cancelling that run: real asynchronous clipboard write/read of a test
 string, actual website link sharing with system-sheet cancellation, video native
 fullscreen entry/exit, and actual Photos selection verified by decoded pixel
-dimensions/color. The workflow now selects only this new class. Its disposable
+dimensions/color, fixed at `89bb576b4b4d79733502ecd3d8894f78769c39b6`, run
+`46909190636`. It continues independently of the twelve-method correction. Its disposable
 Simulator receives a generated 37x19 PNG; the page embeds a generated purple H.264
 video (no user media). No capture permission or product fullscreen preference is
 changed to make these checks pass. Missing APIs or missing system UI are failures.

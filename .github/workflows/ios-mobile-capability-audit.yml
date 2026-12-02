@@ -30,11 +30,11 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import json, re
-          source = Path('Tests/WoowAssistantUITests/BotMobileSystemUITests.swift').read_text()
+          source = Path('Tests/WoowAssistantUITests/BotMobileCapabilityUITests.swift').read_text()
           methods = re.findall(r'^    func (test\w+)\(', source, re.M)
-          assert len(methods) == len(set(methods)) == 4
+          assert len(methods) == len(set(methods)) == 12
           Path('build/mobile-capabilities/expected.json').write_text(json.dumps([
-              'WoowAssistantUITests/BotMobileSystemUITests/' + m for m in methods], indent=2))
+              'WoowAssistantUITests/BotMobileCapabilityUITests/' + m for m in methods], indent=2))
           PY
       - name: Install pinned XcodeGen
         run: bash scripts/release_install_xcodegen.sh
@@ -74,7 +74,7 @@ jobs:
             -resultBundlePath build/mobile-capabilities/mobile.xcresult \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 180 \
-            -only-testing:WoowAssistantUITests/BotMobileSystemUITests \
+            -only-testing:WoowAssistantUITests/BotMobileCapabilityUITests \
             test-without-building CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
             2>&1 | tee build/mobile-capabilities/tests.log
       - name: Decode results and verify every selected method
