@@ -9,6 +9,8 @@ import android.webkit.WebView
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -204,10 +206,26 @@ class BotWebEntryUiSyntheticDeviceTest {
         compose.onAllNodesWithText(origin).onFirst().performScrollTo().performClick()
         waitText(R.string.bot_web_native_notice)
     }
+    private fun waitForEntryWindowFocus() {
+        // Compose idleness does not wait for Android to return focus after a dialog window closes.
+        compose.waitUntil(15_000) {
+            var focused = false
+            instrumentation.runOnMainSync {
+                focused = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .any { it.javaClass.name == "com.wangzan101.mika.woowbot.BotWebEntryActivity" && it.hasWindowFocus() }
+            }
+            focused
+        }
+    }
     private fun pastePairLink() {
         val link = "openmausbot://pair?address=" + URLEncoder.encode(origin, "UTF-8") + "&code=" + code
-        compose.onNodeWithContentDescription(label(R.string.bot_pair_link_placeholder)).performScrollTo().performTextInput(link)
-        compose.onNodeWithText(label(R.string.bot_pair_link_continue)).performScrollTo().performClick()
+        waitForEntryWindowFocus()
+        val field = compose.onNodeWithContentDescription(label(R.string.bot_pair_link_placeholder))
+        field.performScrollTo().performClick().assertIsFocused().performTextInput(link)
+        // Inspect only length; never emit the synthetic value into the test logs on failure.
+        val length = field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.length
+        assertTrue("Synthetic pairing input length was not accepted", length == link.length)
+        compose.onNodeWithText(label(R.string.bot_pair_link_continue)).performScrollTo().assertIsEnabled().performClick()
         waitText(R.string.bot_services_pair_confirm)
     }
     private fun manualPair() {
@@ -298,11 +316,18 @@ class BotWebEntryUiSyntheticDeviceTest {
         compose.onNodeWithContentDescription(label(R.string.bot_services_address)).assert(!password)
         compose.onNodeWithContentDescription(label(R.string.bot_pair_link_placeholder)).performScrollTo().assert(password)
         compose.onNodeWithContentDescription(label(R.string.bot_native_code)).performScrollTo().assert(password)
-        pastePairLink()
-        compose.onAllNodesWithText(label(R.string.bot_services_cancel)).onLast().performClick()
-        compose.waitForIdle()
-        assertEquals(0, pairGets.get()); assertEquals(0, pairPosts.get())
-        assertEquals(baseline, registry.state.value.services.map { it.id }.toSet())
+        // Repeated cancellation exercises the actual dialog/window focus transition without sending a code.
+        repeat(5) {
+            pastePairLink()
+            compose.onAllNodesWithText(label(R.string.bot_services_cancel)).onLast().performClick()
+            compose.waitUntil(15_000) { compose.onAllNodesWithText(label(R.string.bot_services_pair_confirm)).fetchSemanticsNodes().isEmpty() }
+            waitForEntryWindowFocus()
+            val field = compose.onNodeWithContentDescription(label(R.string.bot_pair_link_placeholder))
+            val length = field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.length
+            assertTrue("Cancelled pairing input was not cleared", length == 0)
+            assertEquals(0, pairGets.get()); assertEquals(0, pairPosts.get())
+            assertEquals(baseline, registry.state.value.services.map { it.id }.toSet())
+        }
         pastePairLink()
         compose.onNodeWithText(label(R.string.bot_web_pair_separate)).performClick()
         val view = page("Synthetic pair")
