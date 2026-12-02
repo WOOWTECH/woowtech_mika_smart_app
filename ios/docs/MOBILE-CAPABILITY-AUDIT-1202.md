@@ -760,6 +760,19 @@ lists this standard runner, and its
 [macOS 15 image inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md)
 lists the selected Xcode and iOS Simulator runtime.
 
+Run `46978745642` on exact `4bb9109cbe56f0b2222096854fffadd993372a90`
+did acquire an Intel runner (recorded x86_64/X64, Xcode 26.2 build 17C52).
+It failed during test compilation: five local bindings copied the fixture's
+implicitly unwrapped workspace into an inferred optional, producing 54 member
+access errors in `BrowserLibraryRecoveryTests.swift`. Simulator preparation and
+execution were skipped; there is no xcresult and zero selected methods ran.
+The original seven-entry artifact is 214,247 bytes, SHA256
+`3e9b2ab4648da14485fb6662a326408689883163934c982d76ea2cd51368c168`;
+its digest, CRC, source, toolchain and 17-method plan were independently checked.
+The follow-up changes only those five test bindings to throwing `XCTUnwrap`.
+All existing behavior assertions, product source, selectors and timeouts remain
+unchanged. This compile fix is not a passing runtime receipt.
+
 A separate automatic full-regression plan on that head rejected the newly added
 `BotMobileCaptureLifecycleUITests` class because it lacked a shard owner. The
 class is now registered in the existing `ui-browser` shard. The exact-coverage

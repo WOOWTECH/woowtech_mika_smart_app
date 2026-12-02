@@ -11,7 +11,7 @@ import XCTest
 @MainActor final class BrowserLibraryRecoveryTests: XCTestCase {
     func testFailedSaveAndFailedReloadPreserveSnapshotKeysAndCiphertext() throws {
         let fixture = try Fixture(); defer { fixture.close() }
-        let workspace = fixture.workspace
+        let workspace = try XCTUnwrap(fixture.workspace)
         let before = workspace.library, session = workspace.selected
         let bytes = try Data(contentsOf: fixture.file), keys = fixture.keys.values
         workspace.pageLoans.offer("old-offer")
@@ -39,7 +39,7 @@ import XCTest
 
     func testPublishedWriteWithFailedKeyReadbackIsOnlyRevealedByExplicitReload() throws {
         let fixture = try Fixture(); defer { fixture.close() }
-        let workspace = fixture.workspace
+        let workspace = try XCTUnwrap(fixture.workspace)
         let before = workspace.library, bytes = try Data(contentsOf: fixture.file)
         let keys = fixture.keys.values
         fixture.keys.reads = 0; fixture.keys.failRead = 2 // key read after ciphertext publication
@@ -104,7 +104,7 @@ import XCTest
 
     func testBookkeepingFailureAndLateSignInCannotPublishAcrossRecovery() async throws {
         let fixture = try Fixture(); defer { fixture.close() }
-        let workspace = fixture.workspace, session = workspace.selected
+        let workspace = try XCTUnwrap(fixture.workspace), session = workspace.selected
         session.signInFor = "research.example.invalid"
         workspace.confirmSignIn() // Enqueued before the synchronous failure/reload.
         fixture.keys.unavailable = true
@@ -123,7 +123,7 @@ import XCTest
 
     func testReloadWaitsForAnExistingBorrowerWithoutEndingItsLoan() throws {
         let fixture = try Fixture(); defer { fixture.close() }
-        let workspace = fixture.workspace, run = UUID()
+        let workspace = try XCTUnwrap(fixture.workspace), run = UUID()
         workspace.pageLoans.offer("synthetic")
         let loan = try XCTUnwrap(workspace.pageLoans.claim("synthetic", runID: run, tab: workspace.selected))
         fixture.keys.unavailable = true
@@ -141,7 +141,7 @@ import XCTest
 
     func testReloadPreservesTheRetainedWebDocumentDraftAndCookies() async throws {
         let fixture = try Fixture(); defer { fixture.close() }
-        let workspace = fixture.workspace, browser = workspace.selected
+        let workspace = try XCTUnwrap(fixture.workspace), browser = workspace.selected
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene), controller = UIViewController()
