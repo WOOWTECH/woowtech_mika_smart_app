@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining]
+        options: [bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, keyboard-csv]
 permissions:
   contents: read
 concurrency:
@@ -21,7 +21,9 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 65
     env:
-      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      DEVELOPER_DIR: ${{ inputs.scope == 'keyboard-csv' && '/Applications/Xcode_16.4.app/Contents/Developer' || '/Applications/Xcode_26.2.app/Contents/Developer' }}
+      AUDIT_RUNTIME: ${{ inputs.scope == 'keyboard-csv' && 'iOS-18-5' || 'iOS-26-2' }}
+      AUDIT_DEVICE: ${{ inputs.scope == 'keyboard-csv' && 'iPhone 16 Pro Max' || 'iPad (A16)' }}
       MOBILE_AUDIT_SCOPE: ${{ inputs.scope }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -41,6 +43,8 @@ jobs:
               'system-recovery': [('BotMobileSystemUITests', [
                   'testWebsiteShareOpensRealActivitySheetAndCancelKeepsDraft',
                   'testWebsiteVideoEntersAndExitsNativeFullscreen'], 2)],
+              'keyboard-csv': [('ChatReturnToLatestUITests', ['testTerminalErrorRemainsReadableWithReturnControlAndCompactKeyboard'], 1),
+                  ('NativeCSVFixtureUITests', ['testSeededCSVIsSelectedInFilesAndActuallyPreviewed'], 1)],
               'capture-permission': [('BotMobilePermissionUITests', None, 2)],
               'voice-and-composer': [('ChatVoiceUITests', None, 6),
                   ('ChatStreamingUITests', [
@@ -82,7 +86,7 @@ jobs:
       - name: Prepare this job's disposable iPad
         timeout-minutes: 10
         run: |
-          device_id="$(python3 scripts/prepare_test_simulator.py prepare --runtime iOS-26-2 --device 'iPad (A16)' --fresh --state build/mobile-capabilities/simulator.json)"
+          device_id="$(python3 scripts/prepare_test_simulator.py prepare --runtime "$AUDIT_RUNTIME" --device "$AUDIT_DEVICE" --fresh --state build/mobile-capabilities/simulator.json)"
           printf '%s\n' "$device_id" > build/mobile-capabilities/simulator-id.txt
           xcrun simctl bootstatus "$device_id" -b
           xcrun simctl location "$device_id" set 12.345,-98.765
@@ -97,7 +101,7 @@ jobs:
           PY
           xcrun simctl addmedia "$device_id" build/mobile-capabilities/SyntheticPurple37x19.png
           xcrun simctl list runtimes -j | python3 scripts/prepare_simulator_webkit.py \
-            --runtime iOS-26-2 --products build/DerivedData/Build/Products/Debug-iphonesimulator
+            --runtime "$AUDIT_RUNTIME" --products build/DerivedData/Build/Products/Debug-iphonesimulator
       - name: Test real WK inputs and OS UI with synthetic local data
         timeout-minutes: 37
         run: |

@@ -17,7 +17,16 @@ final class NativeCSVFixtureUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bot.native.csv.fixture.seed"].waitForExistence(timeout: 15),
                       "DEBUG WOOWTECHBOT simulator fixture did not open")
     }
-    override func tearDownWithError() throws { app.terminate() }
+    override func tearDownWithError() throws {
+        if (testRun?.failureCount ?? 0) > 0 { capturePicker("failure") }
+        app.terminate()
+    }
+    private func capturePicker(_ phase: String) {
+        let tree = XCTAttachment(string: "state=\(app.state.rawValue)\n" + app.debugDescription)
+        tree.name = "csv-picker-" + phase + "-hierarchy"; tree.lifetime = .keepAlways; add(tree)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "csv-picker-" + phase; screenshot.lifetime = .keepAlways; add(screenshot)
+    }
 
     private func row(_ index: Int) -> XCUIElement {
         app.descendants(matching: .any)["bot.native.csv.fixture.\(index)"].firstMatch
@@ -175,6 +184,7 @@ final class NativeCSVFixtureUITests: XCTestCase {
                 return
             }
             visited.insert(step)
+            if step == "folder" { capturePicker("before-folder-tap") }
             element.tap()
             if step == "folder" { enteredFolder = true }
             if step == "file" {

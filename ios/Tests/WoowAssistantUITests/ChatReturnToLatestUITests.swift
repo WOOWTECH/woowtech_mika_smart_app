@@ -90,7 +90,7 @@ final class ChatReturnToLatestUITests: XCTestCase {
                     }, on: transcript)
                 }
                 // No corrective Return/Done tap before this observation.
-                assertErrorLayout(mode + "-keyboard-on", fullError: true, requiresReturn: false)
+                assertErrorLayout(mode + "-keyboard-on", hasDraft: compact, fullError: true, requiresReturn: false)
                 if !compact {
                     portraitViewportHeight = transcript.frame.height
                     portraitDraftHeight = chatDraftControl(in: app).frame.height
@@ -116,7 +116,7 @@ final class ChatReturnToLatestUITests: XCTestCase {
                 }, on: app)
                 // Reading earlier intentionally allows the tail to leave view.
                 // Still require real error/control/composer frames and no overlay.
-                assertErrorLayout(mode + "-held-keyboard-on", fullError: false, requiresReturn: true)
+                assertErrorLayout(mode + "-held-keyboard-on", hasDraft: compact, fullError: false, requiresReturn: true)
                 if compact { assertCompactDraftIsUnsent() }
             }
             phase(mode + "_keyboard_off_while_held") {
@@ -124,15 +124,15 @@ final class ChatReturnToLatestUITests: XCTestCase {
                 expect(NSPredicate(format: "exists == false"), on: app.keyboards.firstMatch)
                 // The enlarged viewport must show the entire short failed turn
                 // while follow remains held: this is the overlap regression.
-                assertErrorLayout(mode + "-held-keyboard-off", fullError: true, requiresReturn: true)
+                assertErrorLayout(mode + "-held-keyboard-off", hasDraft: compact, fullError: true, requiresReturn: true)
                 if compact { assertCompactDraftIsUnsent() }
             }
             phase(mode + "_explicit_return_then_keyboard") {
                 tap("chat.returnToLatest")
                 expect(NSPredicate(format: "exists == false"), on: returnButton, seconds: 5)
-                assertErrorLayout(mode + "-returned", fullError: true, requiresReturn: false)
+                assertErrorLayout(mode + "-returned", hasDraft: compact, fullError: true, requiresReturn: false)
                 focusDraft()
-                assertErrorLayout(mode + "-returned-keyboard-on", fullError: true, requiresReturn: false)
+                assertErrorLayout(mode + "-returned-keyboard-on", hasDraft: compact, fullError: true, requiresReturn: false)
                 tap("chat.dismissKeyboard")
                 expect(NSPredicate(format: "exists == false"), on: app.keyboards.firstMatch)
                 if compact { assertCompactDraftIsUnsent() }
@@ -252,12 +252,13 @@ final class ChatReturnToLatestUITests: XCTestCase {
             NSPredicate(format: "identifier MATCHES %@", #"^chat\.message\.[0-9]+\.(user|assistant)$"#))
     }
 
-    private func assertErrorLayout(_ name: String, fullError: Bool, requiresReturn: Bool) {
+    private func assertErrorLayout(_ name: String, hasDraft: Bool, fullError: Bool, requiresReturn: Bool) {
         let draft = chatDraftControl(in: app)
         let attach = app.buttons["chat.attach.toggle"].firstMatch
         var verified: [String: Any]?
         var verifiedReturn = false
         var verifiedDone: CGRect?
+        var verifiedActionIDs: [String] = []
         // native283: separate AX queries consumed the 10s waiter during hit
         // testing and then returned an empty application tree. Bind geometry
         // to ONE public snapshot, as the native browser tests do. Keep the
@@ -274,13 +275,17 @@ final class ChatReturnToLatestUITests: XCTestCase {
                 }
                 pending.append(contentsOf: node.children)
             }
-            let ids = ["chat.transcript", "chat.message.3.assistant", "chat.draft", "chat.attach.toggle", "chat.send"]
+            // Empty Bot drafts show the microphone; sending is offered only
+            // with text. Check all present actions, including both while typing.
+            var controlIDs = ["chat.draft", "chat.attach.toggle", hasDraft ? "chat.send" : "chat.voice"]
+            controlIDs += ["chat.voice", "chat.send"].filter { !controlIDs.contains($0) && nodes[$0] != nil }
+            let ids = ["chat.transcript", "chat.message.3.assistant"] + controlIDs
             guard ids.allSatisfy({ nodes[$0] != nil }) else {
-                self.observations.append(["phase": name + "-layout-poll", "presence": ids.map { nodes[$0] != nil }])
+                self.observations.append(["phase": name + "-layout-poll", "ids": ids, "presence": ids.map { nodes[$0] != nil }])
                 return false
             }
             let viewport = nodes[ids[0]]!.frame, error = nodes[ids[1]]!.frame
-            let controls = ids.suffix(3).map { nodes[$0]!.frame }
+            let controls = controlIDs.map { nodes[$0]!.frame }
             let appFrame = snapshot.frame
             let bottom = min(appFrame.maxY, keyboard?.minY ?? appFrame.maxY)
             let hasReturn = nodes["chat.returnToLatest"] != nil
@@ -301,13 +306,15 @@ final class ChatReturnToLatestUITests: XCTestCase {
                       button.maxY <= controls.map(\.minY).min()!,
                       button.maxY <= bottom else { return false }
             }
+            verifiedActionIDs = Array(controlIDs.dropFirst(2))
             verifiedReturn = hasReturn
             verifiedDone = nodes["chat.dismissKeyboard"]?.frame
             verified = ["phase": name, "epoch": Date().timeIntervalSince1970,
                 "fullErrorRequired": fullError, "returnRequired": requiresReturn,
                 "viewport": self.rect(viewport), "error": self.rect(error),
                 "errorLabel": nodes[ids[1]]!.label, "draft": self.rect(controls[0]),
-                "attach": self.rect(controls[1]), "send": self.rect(controls[2]),
+                "attach": self.rect(controls[1]), "actionIDs": verifiedActionIDs,
+                "actionFrames": controls.dropFirst(2).map { self.rect($0) },
                 "keyboardVisible": keyboard != nil, "unobscuredBottom": Double(bottom),
                 "singleSnapshot": true]
             if hasReturn { verified?["returnControl"] = self.rect(button) }
@@ -319,6 +326,7 @@ final class ChatReturnToLatestUITests: XCTestCase {
         // wait, retry, coordinate tap, or corrective scrolling is introduced.
         XCTAssertTrue(draft.isHittable)
         XCTAssertTrue(attach.isHittable)
+        for id in verifiedActionIDs { XCTAssertTrue(app.buttons[id].firstMatch.isHittable) }
         if verifiedReturn {
             XCTAssertTrue(returnButton.isEnabled)
             XCTAssertTrue(returnButton.isHittable)

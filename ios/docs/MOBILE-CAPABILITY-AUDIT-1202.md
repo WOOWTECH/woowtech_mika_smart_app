@@ -175,3 +175,23 @@ The follow-up uses a real Prepare button to play then pause before the second
 fullscreen gesture; product playback policy stays unchanged. Actual playback
 and WebKit fullscreen exit remain required. `system-recovery` selects only
 these two failed cases. Source parse is not runtime evidence.
+
+### Keyboard and CSV diagnosis
+
+The b907 ui-chat job hit its total job limit; its xcresult has no Info.plist.
+The official decoder cannot read it as a complete result. Separate read-only
+zstd recovery of its original Data objects found the terminal-error diagnostic
+JSON: ten polls had transcript/error/draft/attachment but no chat.send. The
+matching failure AX contains an empty chat.draft and chat.voice. Product Bot
+composer intentionally only offers send for a sendable draft. The test now
+requires microphone for the empty draft and send for its four-line draft,
+checks every additional present action, and retains the original viewport,
+keyboard, return-control, timeout and error-visibility assertions. This is a
+corrected stale expectation, not evidence that the geometry checks now pass.
+
+`keyboard-csv` uses the original iPhone 16 Pro Max / iOS18.5 / Xcode16.4 cohort,
+selecting only this failed keyboard case and the failed native CSV selection.
+CSV behavior is unchanged; add real AX, application state and screenshots
+before the UUID-folder tap and on failure to diagnose why the expected file
+was not reached. Do not call that failure a storage or picker product defect
+without the resulting evidence.
