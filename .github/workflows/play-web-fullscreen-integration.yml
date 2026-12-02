@@ -1,0 +1,98 @@
+name: Play website fullscreen integration
+on:
+  push:
+    branches: ["codex/play-web-fullscreen-integration-1202"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare verified public compiler
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Generate ephemeral test-only HTTPS fixture identity
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bash .github/scripts/generate-play-web-fixture-tls.sh
+      - name: Build Play app variants and woowtech instrumentation
+        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleApporoplayDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -PsyntheticWebLoginTests --max-workers=1 -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+      - uses: actions/upload-artifact@v7
+        with:
+          name: play-fullscreen-apks-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/woowtech/debug/*-debug.apk
+            app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk
+          retention-days: 3
+          if-no-files-found: error
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 35
+            suite: fullscreen
+            camera: none
+          - api: 36
+            suite: fullscreen
+            camera: none
+          - api: 35
+            suite: regression
+            camera: emulated
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: actions/download-artifact@v8
+        with:
+          name: play-fullscreen-apks-${{ github.sha }}
+          path: device-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          for attempt in {1..10}; do
+            if test -r /dev/kvm && test -w /dev/kvm; then break; fi
+            sleep 1
+          done
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Run Play instrumentation
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back ${{ matrix.camera }} -camera-front ${{ matrix.camera }}
+          script: python3 .github/scripts/play-fullscreen-instrument.py device-apks ${{ matrix.suite }}
+      - name: Preserve instrumentation output
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: play-fullscreen-${{ matrix.suite }}-api${{ matrix.api }}-${{ github.sha }}
+          path: play-fullscreen-instrument.txt
+          retention-days: 3
+          if-no-files-found: ignore

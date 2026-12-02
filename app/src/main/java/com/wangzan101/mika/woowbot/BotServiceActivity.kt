@@ -65,6 +65,7 @@ import kotlin.coroutines.resume
 class BotServiceActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var webView: WebView? = null
+    private val fullscreen by lazy { BotWebFullscreen(window.decorView as android.view.ViewGroup) }
     private var pairingPage = false
     private var webLoginPrompt by mutableStateOf(false)
     private val destroyed = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
@@ -179,7 +180,12 @@ class BotServiceActivity : ComponentActivity() {
             }
             return
         }
-        BackHandler { val view = webView; if (!pairingPage && revealed && view?.canGoBack() == true) view.goBack() else finish() }
+        BackHandler {
+            if (!fullscreen.back()) {
+                val view = webView
+                if (!pairingPage && revealed && view?.canGoBack() == true) view.goBack() else finish()
+            }
+        }
         // While the transition page is up the page is asked every 0.2 s what it shows (structure only). It goes when the bot list
         // is open, or the page is a sign-in page or not a woowtechbot workspace, or after 20 s. For 2.5 s after that the list is
         // opened again if the website closes it by itself (until the first touch). After a sign-in page, or a workspace still
@@ -278,6 +284,7 @@ class BotServiceActivity : ComponentActivity() {
                         if (view != null) {
                             AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
                             DisposableEffect(view) { onDispose {
+                                fullscreen.invalidate(view)
                                 mediaPermissions.invalidate(view)
                                 cancelFileSelection(view)
                                 if (current(service) && !pairingPage && !isFinishing && !isDestroyed && !destroyed.contains(view) &&
@@ -302,6 +309,7 @@ class BotServiceActivity : ComponentActivity() {
             BotServicesScreen(registry, onLocal = { choosing = false; finish() }, onOpen = { id ->
                 choosing = false
                 if (id != selectedService) {
+                    webView?.let { fullscreen.invalidate(it) }
                     if (pairingPage) {
                         destroyWebView(); pairingPage = false
                         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -312,6 +320,7 @@ class BotServiceActivity : ComponentActivity() {
             }, onClose = { choosing = false }, selectedId = service.id, onManage = { id ->
                 choosing = false
                 if (id != selectedService) {
+                    webView?.let { fullscreen.invalidate(it) }
                     if (pairingPage) {
                         destroyWebView(); pairingPage = false
                         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -643,6 +652,7 @@ class BotServiceActivity : ComponentActivity() {
                     return if (allowed) null else WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(byteArrayOf()))
                 }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                    fullscreen.invalidate(view)
                     if (webView === view) {
                         fileMediaWarning?.dismiss(); fileMediaWarning = null
                         mediaPermissions.invalidate(view)
@@ -700,6 +710,15 @@ class BotServiceActivity : ComponentActivity() {
                 }
             }
             view.webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(customView: android.view.View, callback: CustomViewCallback) {
+                    val eligible = !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        revealed && !choosing && !managing && !confirmLogout && !confirmRemove &&
+                        foreignDownload == null && externalUrl == null && fileMediaWarning?.isShowing != true && !filePickerInFlight && webView === view &&
+                        view !in destroyed && selectedService == service.id && activeService?.profileName == service.profileName &&
+                        current(service) && service.policy.allows(view.url.orEmpty())
+                    fullscreen.show(view, customView, callback, eligible)
+                }
+                override fun onHideCustomView() { fullscreen.hide(view) }
                 override fun onPermissionRequest(request: PermissionRequest) {
                     mediaPermissions.request(view, service, pageStarts, request)
                 }
@@ -825,6 +844,7 @@ class BotServiceActivity : ComponentActivity() {
     }
     private fun destroy(view: WebView) {
         if (!destroyed.add(view)) return
+        fullscreen.invalidate(view)
         if (webView === view) { fileMediaWarning?.dismiss(); fileMediaWarning = null }
         mediaPermissions.destroyed(view)
         cancelFileSelection(view)
@@ -853,6 +873,7 @@ class BotServiceActivity : ComponentActivity() {
         sessionHints?.cancel()
         fileMediaWarning?.dismiss(); fileMediaWarning = null
         webView?.let { view ->
+            fullscreen.invalidate(view)
             mediaPermissions.activityPaused(view)
             if (mediaPermissions.hasGrantedMedia(view)) {
                 // A parked/background WebView may otherwise keep a media stream alive.
@@ -882,6 +903,7 @@ class BotServiceActivity : ComponentActivity() {
     override fun finish() { BotResumeEntry.returned(this); super.finish() }
     override fun onDestroy() {
         if (BuildConfig.BOT_VIEWPORT_DIAGNOSTICS) android.util.Log.i("BotRouteQA", "activityDestroy configChange=$isChangingConfigurations")
+        fullscreen.close()
         parked.values.toList().forEach(::destroy); destroyWebView(); scope.cancel(); super.onDestroy()
     }
 
