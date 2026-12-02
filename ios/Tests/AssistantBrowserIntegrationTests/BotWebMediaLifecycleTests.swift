@@ -264,7 +264,11 @@ import XCTest
             let posted = try await js("(() => { webkit.messageHandlers.mediaFixture.postMessage('main'); return true; })()", stage: "main-frame-post")
             XCTAssertEqual(posted as? Bool, true)
             try await wait(stage: "native-main-frame-metadata") { self.mainFrame != nil }
-            XCTAssertEqual(session.webView.url, session.service.policy.url)
+            // WebKit canonicalizes an origin-only base URL to its root path.
+            // Keep an exact document URL assertion, including the trailing slash.
+            let root = try XCTUnwrap(URL(string: "/", relativeTo: session.service.policy.url)?.absoluteURL)
+            XCTAssertEqual(session.webView.url, root)
+            XCTAssertTrue(session.service.policy.allows(root))
             loaded = true
         }
         func loadChildFrameMetadata() async throws -> WKFrameInfo {
