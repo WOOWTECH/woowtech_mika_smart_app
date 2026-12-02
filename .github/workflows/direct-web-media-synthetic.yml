@@ -20,20 +20,6 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
-      - name: Configure isolated Gradle home
-        run: echo "GRADLE_USER_HOME=$RUNNER_TEMP/isolated-media-gradle" >> "$GITHUB_ENV"
-      # Read only the default branch dependency cache. Do not reuse compiled transforms or task outputs.
-      - uses: actions/cache/restore@v4
-        id: default-dependencies
-        with:
-          path: ~/.gradle/caches
-          key: setup-java-Linux-x64-gradle-5dd656b06eea68309204dfb3749b2ca2d43a0f6851822ffdd3605c3323d056ea
-      - name: Seed isolated dependency modules
-        run: |
-          if [ '${{ steps.default-dependencies.outputs.cache-hit }}' = 'true' ] && [ -d "$HOME/.gradle/caches/modules-2" ]; then
-            mkdir -p "$GRADLE_USER_HOME/caches"
-            cp -a "$HOME/.gradle/caches/modules-2" "$GRADLE_USER_HOME/caches/"
-          fi
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-disabled: true

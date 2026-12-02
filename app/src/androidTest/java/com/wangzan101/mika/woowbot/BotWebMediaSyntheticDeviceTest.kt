@@ -458,8 +458,20 @@ class BotWebMediaSyntheticDeviceTest {
                 permissions.hasGrantedMedia(web))
         }
         returnToSameActivity()
-        confirmAfterSystemResult(false)
-        resultStarts("error:")
+        waitFor("old request denied or fresh website confirmation") {
+            js("window.result")?.startsWith("\"error:") == true ||
+                nodeByText(activityString(R.string.bot_web_media_reconfirm_title)) != null
+        }
+        if (js("window.result")?.startsWith("\"error:") != true) {
+            confirmAfterSystemResult(false)
+            resultStarts("error:")
+        }
+        instrumentation.runOnMainSync {
+            val field = BotServiceActivity::class.java.getDeclaredField("mediaPermissions\$delegate")
+            field.isAccessible = true
+            val permissions = (field.get(owner) as Lazy<*>).value as BotWebMediaPermissions
+            assertFalse("return must not grant the old request", permissions.hasGrantedMedia(web))
+        }
     }
 
     @Test fun j_navigationAfterOsResultCancelsFreshConfirmation() {
