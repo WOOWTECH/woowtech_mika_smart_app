@@ -431,11 +431,12 @@ jobs:
         continue-on-error: true
         timeout-minutes: 15
         run: bash scripts/ci_ipad_candidate.sh wk
-      - name: Run pairing and synthetic chat UI
+      - name: Run pairing, synthetic chat and delayed model setup UI
         id: ui
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         continue-on-error: true
-        timeout-minutes: 20
+        # Includes four additional delayed setup lifecycle cases (300s each).
+        timeout-minutes: 30
         run: bash scripts/ci_ipad_candidate.sh ui
       - name: Verify exact method completion and preserve failures
         if: ${{ always() }}

@@ -929,6 +929,18 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertFalse(app.buttons["consent.agree"].exists, "A cancelled test must not ask to save")
         openModelProvider("model.example.invalid", in: app)
         XCTAssertTrue(app.staticTexts["provider.untested"].exists)
+        // An unused provider has no models to retest. Assign this untested
+        // saved model through the real Use As consent flow first.
+        XCTAssertFalse(app.buttons["provider.retest"].exists)
+        let model = app.buttons["provider.model.ui-test-model"]
+        revealSettings(model, in: app)
+        model.tap()
+        let useAsMain = app.buttons["useAs.main"]
+        XCTAssertTrue(useAsMain.waitForExistence(timeout: 10))
+        useAsMain.tap()
+        agreeToModelConsent(in: app)
+        XCTAssertTrue(app.staticTexts["provider.untested"].exists)
+        waitConnectionFixture(in: app, started: 2, cancelled: 2, released: 2, settled: 2)
         // 重新測試 on the provider's page uses its saved address, model and key.
         let retest = app.buttons["provider.retest"]
         revealSettings(retest, in: app)
@@ -940,14 +952,6 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertTrue(retest.waitForNonExistence(timeout: 10))
         XCTAssertFalse(app.staticTexts["provider.retestStatus"].exists)
         XCTAssertFalse(app.staticTexts["provider.untested"].exists)
-        // The tested model becomes the main model from its 用作 sheet, after the consent.
-        let model = app.buttons["provider.model.ui-test-model"]
-        revealSettings(model, in: app)
-        model.tap()
-        let useAsMain = app.buttons["useAs.main"]
-        XCTAssertTrue(useAsMain.waitForExistence(timeout: 10))
-        useAsMain.tap()
-        agreeToModelConsent(in: app)
         returnFromModelProvider("model.example.invalid", in: app)
         XCTAssertTrue(app.buttons["models.role.main"].label.contains("ui-test-model"))
         returnFromModelSettings(in: app); openSection("chat", in: app)

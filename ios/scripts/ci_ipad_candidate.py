@@ -61,6 +61,13 @@ def plan():
                                       'testLegacyWebProfileRequiresExplicitRestoreAndSurvivesRelaunch'))):
         ui += [f'WoowAssistantUITests/{name}/{method}' for method in methods]
     ui += ['WoowAssistantUITests/ChatConversationTitleUITests/testTheFirstReplyNamesTheChatInTheCapsuleAndTheInbox']
+    # Keep the real setup lifecycle UI checks bounded with the candidate;
+    # the full startup class can exceed its job budget before publishing results.
+    ui += [f'WoowAssistantUITests/WoowAssistantUITests/{method}' for method in (
+        'testDelayedConnectionAddressAndModelEditsCannotPublishOldResult',
+        'testDelayedConnectionBackgroundCannotPublishOldResult',
+        'testDelayedConnectionCancelSaveAndLeaveCannotPublishOldResult',
+        'testDelayedConnectionKeyEditCannotPublishOldResultAndLaterPassSaves')]
     for selector in wk + ui:
         target, name, method = selector.split('/')
         source = (ROOT / 'scripts/CheckChatStreamingApp.swift' if name == 'ChatStreamingAppTests'
