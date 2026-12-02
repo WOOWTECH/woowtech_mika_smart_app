@@ -1,0 +1,72 @@
+name: Android web geolocation helper (synthetic only)
+on:
+  push:
+    branches: ["codex/android-web-geolocation-helper-1202"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned compiler
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Prepare pinned test dependencies
+        run: python3 tools/native-workspace-test/prepare-ci.py
+      - name: Synthetic helper tests
+        run: python3 tools/web-geolocation-test/run.py
+  android-compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [direct, play]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: candidate
+      - uses: actions/checkout@v7
+        if: matrix.edition == 'play'
+        with:
+          ref: 816c85ae9de282ccf4028d57910328491d618a6c
+          path: play
+      - name: Overlay the isolated helper onto the pinned Play source in this runner only
+        if: matrix.edition == 'play'
+        run: |
+          set -eu
+          for source in app/src/main/java/com/wangzan101/mika/woowbot/BotWebGeolocationPermissions.kt app/src/main/java/com/wangzan101/mika/woowbot/BotWebGeolocationAndroid.kt app/src/main/res/values/bot_web_location.xml app/src/main/res/values-b+zh+Hant/bot_web_location.xml; do
+            test ! -e "play/$source"
+            cp "candidate/$source" "play/$source"
+          done
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - name: Select source tree
+        run: echo "SOURCE_TREE=${{ matrix.edition == 'play' && 'play' || 'candidate' }}" >> "$GITHUB_ENV"
+      - name: Bootstrap Gradle
+        run: cd "$SOURCE_TREE" && python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare pinned compiler
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: cd "$SOURCE_TREE" && python3 .github/scripts/prepare-compiler-repository.py
+      - name: Compile Android helper, without device or application run
+        run: cd "$SOURCE_TREE" && ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:compileWoowtechDebugKotlin -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
