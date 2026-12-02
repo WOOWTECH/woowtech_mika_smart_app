@@ -130,7 +130,7 @@ class BotServiceActivity : ComponentActivity() {
         fileCallback = null
         val valid = result.resultCode == RESULT_OK && webView != null && webView === fileView &&
             pageStarts == fileGeneration && selectedService == activeService?.id && activeService?.profileName == fileOwner &&
-            activeService?.policy?.allows(webView?.url.orEmpty()) == true
+            activeService?.let { current(it) } == true && activeService?.policy?.allows(webView?.url.orEmpty()) == true
         val uris = if (valid) WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
             ?.filter { it.scheme == "content" }?.take(16)?.toTypedArray() else null
         callback?.onReceiveValue(uris)
