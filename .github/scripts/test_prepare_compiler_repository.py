@@ -35,6 +35,9 @@ class RepositoryTest(unittest.TestCase):
         self.stack.enter_context(patch.dict(os.environ, CI='true', GITHUB_ACTIONS='true',
                                           RUNNER_TEMP=str(self.runner_temp), GITHUB_ENV=str(self.env_file)))
         self.data = {s.NAME: b'fixture compiler', s.POM_NAME: b'<project>unchanged fixture dependencies</project>'}
+        pom = self.repo / '.github/scripts' / s.POM_NAME
+        pom.parent.mkdir(parents=True)
+        pom.write_bytes(self.data[s.POM_NAME])
         for key, value in [('SIZE', len(self.data[s.NAME])), ('SHA256', hashlib.sha256(self.data[s.NAME]).hexdigest()),
                            ('SHA1', hashlib.sha1(self.data[s.NAME]).hexdigest()), ('POM_SIZE', len(self.data[s.POM_NAME])),
                            ('POM_SHA256', hashlib.sha256(self.data[s.POM_NAME]).hexdigest())]:
@@ -43,7 +46,8 @@ class RepositoryTest(unittest.TestCase):
     def fetch(self, target, url, api=False):
         self.assertEqual(self.env_file.read_text(), '')
         self.assertFalse(list(self.runner_temp.glob('*/repository')))
-        self.assertEqual(url, s.API_URL if api else s.POM_URL)
+        self.assertTrue(api)
+        self.assertEqual(url, s.API_URL)
         target.write_bytes(self.data[target.name])
 
     def run_prepare(self):
@@ -53,7 +57,7 @@ class RepositoryTest(unittest.TestCase):
     def test_only_verified_pair_published_and_each_invocation_private(self):
         with patch.object(s, 'download', side_effect=self.fetch) as fetch:
             first = self.run_prepare()
-            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(fetch.call_count, 1)
         self.assertEqual(self.env_file.read_text(), 'CI_VERIFIED_COMPILER_REPO='+str(first)+'\n')
         self.assertEqual((first.parent.stat().st_mode & 0o777), 0o700)
         for name, data in self.data.items():self.assertEqual((first / s.MODULE_PATH / name).read_bytes(), data)
@@ -64,18 +68,18 @@ class RepositoryTest(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertEqual(len([p for p in first.rglob('*') if p.is_file()]), 2)
 
-    def test_failed_pom_or_checksum_never_enables_repo(self):
-        for failure in ['network', 'digest']:
-            def fetch(target, url, api=False):
-                if not api:
-                    if failure == 'network':raise RuntimeError('offline')
-                    target.write_bytes(b'x' * s.POM_SIZE)
-                else:self.fetch(target,url,api)
-            with patch.object(s, 'download', side_effect=fetch), self.assertRaises(RuntimeError):self.run_prepare()
+    def test_missing_or_corrupt_pom_never_downloads_or_enables_repo(self):
+        pom = self.repo / '.github/scripts' / s.POM_NAME
+        for failure in ['missing', 'digest']:
+            if failure == 'missing': pom.unlink()
+            else: pom.write_bytes(b'x' * s.POM_SIZE)
+            with patch.object(s, 'download') as fetch, self.assertRaises((OSError, RuntimeError)):
+                self.run_prepare()
+            fetch.assert_not_called()
             self.assertEqual(self.env_file.read_text(), '')
             self.assertEqual(list(self.runner_temp.iterdir()), [])
 
-    def test_bad_jar_stops_before_pom(self):
+    def test_bad_jar_never_enables_repo(self):
         with patch.object(s, 'download', side_effect=lambda p,u,api=False:p.write_bytes(b'x'*s.SIZE)) as fetch:
             with self.assertRaisesRegex(RuntimeError, 'JAR'):self.run_prepare()
             fetch.assert_called_once()
@@ -119,8 +123,14 @@ class RepositoryTest(unittest.TestCase):
         result=subprocess.CompletedProcess([],22,b'https://signed.invalid/SECRET',b'')
         out=io.StringIO()
         with patch.object(s.subprocess,'run',return_value=result),contextlib.redirect_stdout(out):
-            with self.assertRaises(RuntimeError):s.download(self.root/'unused',s.POM_URL)
+            with self.assertRaises(RuntimeError):s.download(self.root/'unused',s.API_URL,api=True)
         self.assertIn('unknown',out.getvalue());self.assertNotIn('SECRET',out.getvalue())
+
+
+class CheckedInPomTest(unittest.TestCase):
+    def test_official_pom_matches_pins(self):
+        pom = Path(__file__).with_name(s.POM_NAME)
+        self.assertTrue(s.verified(pom, s.POM_SIZE, s.POM_SHA256))
 
 
 if __name__ == '__main__':unittest.main()
