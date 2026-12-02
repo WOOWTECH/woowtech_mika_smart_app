@@ -1,0 +1,52 @@
+name: POCO isolated web media test APK
+on:
+  push:
+    branches: ["codex/poco-media-isolated-1202"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - name: Bootstrap verified Gradle distribution
+        timeout-minutes: 7
+        run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare verified compiler repository
+        timeout-minutes: 6
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Build isolated test application and instrumentation
+        run: |
+          set -euo pipefail
+          export CI_DEBUG_KEYSTORE="$RUNNER_TEMP/poco-media-ci.keystore"
+          umask 077
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$CI_DEBUG_KEYSTORE" \
+            -storepass android -keypass android -alias androiddebugkey \
+            -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1
+          unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
+          bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.agent.pocomediaqa'"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: poco-isolated-media-apks-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk
+            app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk
+          if-no-files-found: error
+          retention-days: 3

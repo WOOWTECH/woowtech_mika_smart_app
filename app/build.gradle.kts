@@ -93,7 +93,8 @@ android {
         // The build-type suffix is applied after the flavor applicationId. CI checks the APK itself.
         // Separate test installation; CI debug certificates may differ between runs.
         if (providers.gradleProperty("devInstall").isPresent) getByName("debug") {
-            applicationIdSuffix = ".dev"
+            // This branch only builds an isolated POCO media test package.
+            applicationIdSuffix = ".pocomediaqa"
             manifestPlaceholders["launcherLabel"] = "WOOWTECH TEST"
             signingConfig = signingConfigs.getByName("debug")
         }
