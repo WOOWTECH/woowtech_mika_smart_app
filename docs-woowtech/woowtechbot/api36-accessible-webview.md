@@ -81,3 +81,81 @@ Initial validation: standalone Kotlin 2.1.20 compilation against Android SDK 36
 (no Gradle build, emulator, phone, push, dispatch, or provider modification).
 Device efficacy, keyboard reopening on an already focused field, actual TalkBack,
 and other providers remain unverified. No runtime success is claimed.
+
+## Independent serviceInfo experiment and regression selectors
+
+`api36-accessible-webview-selectors.json` lists five independently reportable groups
+(27 methods total). Run each class in a **separate instrumentation invocation**, on
+both APIs, and retain all outputs even if an earlier group fails. Do not merge
+the upstream vanilla controls into the product repair's pass count. No workflow
+or runner change is included; the original runners still see their original 9
+and 4 test IDs. The owner's combined CI should consume the new JSON groups.
+
+* `original_ime_focus`: the original nine IDs and focus/composition assertions.
+  The existing message-send test additionally checks one submission and one DOM
+  button click. Counters are synthetic fixture data, not live messages.
+* `product_regression`: four new tests require an actual `BotAccessibleWebView`
+  in the product host. Both editor types receive ACTION_CLICK, begin composition,
+  receive a second ACTION_CLICK, and must retain focus/composing text without
+  focusout or premature compositionend, then commit exactly one `你好` with no
+  submission. Independent button tests require one real DOM click/counter change
+  for ACTION_CLICK and injected touch respectively. The button starts enabled,
+  so its result does not depend on editable focus having succeeded first.
+* `provider_contract`: eight tests exercise the exact version gate; one internal
+  focus call and no replay; focused-node no-op; failure propagation; noneditable
+  button forwarding; disabled/hidden/missing-node and background/host guards;
+  independent focus, selection, text and accessibility-focus actions; and every
+  public provider query/extra-data method. These are contract tests, not proof
+  of renderer focus or composition.
+* `default_host_control`: the four historical controls remain strict; vanilla
+  failure on API 36 remains a failure. The shared HTML asset is unchanged.
+* `screen_reader_like_control`: two **additional** vanilla tests use the same
+  asset, set serviceInfo before launching it, and keep ACTION_CLICK + DOM target
+  focus + focusin assertions. They request `TYPES_ALL_MASK`, `FEEDBACK_SPOKEN`,
+  `FLAG_INCLUDE_NOT_IMPORTANT_VIEWS`, and `FLAG_RETRIEVE_INTERACTIVE_WINDOWS`.
+  Configuration readback is asserted. The prior serviceInfo is copied with Parcel
+  and restored in finally, including after failure. There is no test-side focus,
+  click handler mutation, or assumption that requesting spoken feedback runs a
+  speech engine or makes UiAutomation TalkBack.
+
+The two repeated-composition tests are deliberately strict on **both** APIs.
+Chromium's existing Android refocus path can also blur an already focused field
+on API 35. Since the repair is version-gated, a new API 35 failure here would be a
+newly exposed baseline limitation, not evidence that the API 36 gate ran. Retain
+it and its event trace; do not silently skip it or count it as a pass.
+
+Relevant official configuration sources:
+
+* [UiAutomation.setServiceInfo](https://developer.android.com/reference/android/app/UiAutomation#setServiceInfo(android.accessibilityservice.AccessibilityServiceInfo))
+  permits changing the automation service's event/feedback/flag configuration.
+  [AccessibilityServiceInfo](https://developer.android.com/reference/android/accessibilityservice/AccessibilityServiceInfo)
+  documents spoken feedback, node inclusion and window retrieval. Touch exploration
+  is a different capability and changes input semantics; this experiment does not
+  enable it or set the obsolete enhanced-web-accessibility flag.
+* [Chromium AccessibilityState, lines 189, 499, 547 and 701](https://chromium.googlesource.com/chromium/src/+/refs/tags/133.0.6943.137/ui/accessibility/android/java/src/org/chromium/ui/accessibility/AccessibilityState.java#189)
+  derives screen-reader mode from selected/scrolled/announcement events in the
+  **enabled services visible to the App**, not spoken feedback alone. The new
+  observations include both UiAutomation serviceInfo and that separate list.
+* [Android 16 AccessibilityManagerService, lines 1493–1533](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r1/services/accessibility/java/com/android/server/accessibility/AccessibilityManagerService.java#1493)
+  returns an empty enabled-service list while automation suppresses services.
+  [UiAutomationManager, line 171](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r1/services/accessibility/java/com/android/server/accessibility/UiAutomationManager.java#171)
+  shows that this is the default unless the connection uses
+  `FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES`. Even without suppression, the list
+  is built from bound real services, not the separate automation service.
+
+Consequently, **changing UiAutomation serviceInfo alone may not change Chromium's
+AX mode**. A failed screen-reader-like case with an empty App-visible service list
+does not disprove the AX-mode explanation. A passing case would show that this
+configuration is sufficient in that environment, and calls the need for the
+product workaround into question. Confirming real-service mode would require an
+additional explicitly enabled synthetic accessibility service with non-suppressing
+UiAutomation, or actual TalkBack; neither is silently substituted in this patch.
+No claim of an upstream defect affecting TalkBack or a necessary production fix
+is made without that evidence.
+
+Local verification for the additional tests: compile the six changed/new Kotlin
+sources (product class plus five test classes) against SDK 36, cached AndroidX/JUnit
+dependencies and the previously compiled product classes. This checks Kotlin/SDK
+signatures only; it is not a fresh whole-app build, DEX/manifest verification or a
+device test. Compilation logs and command are under
+`woow-android-build/evidence/api36-focus-source-1203/compile/` on the external disk.
