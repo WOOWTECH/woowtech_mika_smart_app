@@ -35,21 +35,22 @@ class WoowtechManifestTest {
 
     /** WOOWTECH alone needs the framework device-credential prompt for store recovery. */
     @Test
-    fun woowtechFlavorManifestAddsNoOtherPermission() {
+    fun woowtechFlavorManifestDeclaresOnlyExpectedPermissions() {
         assertOnlyRemovesDataSync("woowtech/AndroidManifest.xml", biometric = true)
     }
 
     /** Same for apporoplay: src/apporo's exact-alarm permissions must not come along. */
     @Test
-    fun apporoplayFlavorManifestAddsNoOtherPermission() {
+    fun apporoplayFlavorManifestDeclaresOnlyExpectedPermissions() {
         assertOnlyRemovesDataSync("apporoplay/AndroidManifest.xml")
     }
 
     private fun assertOnlyRemovesDataSync(path: String, biometric: Boolean = false) {
-        val expected = mutableSetOf("android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.CAMERA", "android.permission.MODIFY_AUDIO_SETTINGS")
+        val expected = mutableSetOf("android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.CAMERA", "android.permission.MODIFY_AUDIO_SETTINGS", "android.permission.ACCESS_COARSE_LOCATION")
         if (biometric) expected.add("android.permission.USE_BIOMETRIC")
         assertEquals(expected, permissions(path).keys)
         assertEquals("", permissions(path).getValue("android.permission.MODIFY_AUDIO_SETTINGS"))
+        assertEquals("", permissions(path).getValue("android.permission.ACCESS_COARSE_LOCATION"))
         assertFalse("audio settings belong to browser flavors", "android.permission.MODIFY_AUDIO_SETTINGS" in permissions("main/AndroidManifest.xml"))
         if (biometric) assertEquals("", permissions(path).getValue("android.permission.USE_BIOMETRIC"))
         val nodes = manifest(path).getElementsByTagName("uses-permission")

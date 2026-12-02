@@ -272,6 +272,15 @@ android {
             res.srcDir("src/syntheticWebLogin/res")
         }
     }
+    // Apporo's synthetic geolocation fixture is only used by the isolated GitHub test build.
+    if (providers.gradleProperty("syntheticGeolocationTests").isPresent) {
+        require(System.getenv("CI") == "true" && System.getenv("GITHUB_ACTIONS") == "true")
+        require(providers.gradleProperty("syntheticWebLoginTests").isPresent)
+        sourceSets.maybeCreate("apporoplayDebug").apply {
+            manifest.srcFile("src/syntheticWebLogin/AndroidManifest.xml")
+            res.srcDir("src/syntheticWebLogin/res")
+        }
+    }
     sourceSets.getByName("upstream").java.srcDir("src/nonplay/java")
     sourceSets.getByName("apporo").java.srcDir("src/nonplay/java")
     for (name in listOf("upstream", "apporo")) {

@@ -3,6 +3,8 @@
     <string name="bot_web_location_explain">Allow %1$s to use your approximate location while this page is open?</string>
     <string name="bot_web_location_allow">Allow</string>
     <string name="bot_web_location_deny">Deny</string>
+    <string name="bot_web_location_reconfirm_title">Confirm website location</string>
+    <string name="bot_web_location_reconfirm_message">Android location permission is enabled. Allow %1$s to use your approximate location on this page?</string>
     <string name="bot_web_file_after_location_message">This page was granted location access. Opening the system file picker would reload the page and could discard unsaved work. Save your draft on the website first, then reload this page and choose the file again. Reloading will stop location access for this page.</string>
     <string name="bot_web_file_after_media_and_location_message">This page was granted camera or microphone and location access. Opening the system file picker would reload the page and could discard unsaved work. Save your draft on the website first, then reload this page and choose the file again. Reloading stops these permissions for this page.</string>
 </resources>

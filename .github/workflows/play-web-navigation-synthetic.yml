@@ -1,7 +1,7 @@
 name: Play synthetic navigation OAuth boundary
 on:
   push:
-    branches: ["codex/play-external-confirm-guard-d565"]
+    branches: ["codex/play-external-confirm-guard-d565", "codex/play-web-geolocation-integrated-1202"]
   workflow_dispatch:
 permissions:
   contents: read

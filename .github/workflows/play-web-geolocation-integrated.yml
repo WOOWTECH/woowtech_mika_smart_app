@@ -1,0 +1,163 @@
+name: Play WebView geolocation integrated synthetic
+on:
+  push:
+    branches: ["codex/play-web-geolocation-integrated-1202"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  helper:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned compiler
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - run: python3 tools/native-workspace-test/prepare-ci.py
+      - run: python3 tools/web-geolocation-test/run.py
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare pinned compiler
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Generate disposable test fixture identities
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          bash .github/scripts/generate-play-web-fixture-tls.sh
+          bash tools/joint-release-v1/generate-test-tls.sh app/src/androidTest/assets/woowbot/joint-tls
+          mkdir -p app/src/androidTest/assets/woowbot/geolocation-tls
+          cp app/src/androidTest/assets/woowbot/web-login-tls/server.p12 app/src/androidTest/assets/woowbot/geolocation-tls/server.p12
+      - name: Build both synthetic-only Play variants and test APKs
+        run: >-
+          bash .github/scripts/retry-maven-429.sh ./gradlew
+          --init-script .github/scripts/verified-compiler.init.gradle
+          :app:assembleWoowtechDebug :app:assembleApporoplayDebug
+          :app:assembleWoowtechDebugAndroidTest :app:assembleApporoplayDebugAndroidTest
+          -PdocumentAcceptanceTests -PsyntheticWebLoginTests -PsyntheticGeolocationTests
+          --max-workers=1 -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+      - name: Verify merged location permissions in both APKs
+        run: |
+          for flavor in woowtech apporoplay; do
+            apk=$(find "app/build/outputs/apk/$flavor/debug" -maxdepth 1 -name '*-debug.apk' -print -quit)
+            test -n "$apk"
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk" > "$RUNNER_TEMP/$flavor-permissions.txt"
+            cat "$RUNNER_TEMP/$flavor-permissions.txt"
+            grep -F "uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'" "$RUNNER_TEMP/$flavor-permissions.txt"
+            if grep -E "uses-permission: name='android.permission.ACCESS_(FINE|BACKGROUND)_LOCATION'" "$RUNNER_TEMP/$flavor-permissions.txt"; then exit 1; fi
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: synthetic-play-geo-woowtech-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/woowtech/debug/*-debug.apk
+            app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: synthetic-play-geo-apporoplay-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/apporoplay/debug/*-debug.apk
+            app/build/outputs/apk/androidTest/apporoplay/debug/*-androidTest.apk
+          retention-days: 1
+          if-no-files-found: error
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [woowtech, apporoplay]
+        api: [35, 36]
+        suite: [consent, switch, stale, paused, reconfirm, fullscreen]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: actions/download-artifact@v8
+        with:
+          name: synthetic-play-geo-${{ matrix.flavor }}-${{ github.sha }}
+          path: device-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          for attempt in {1..10}; do
+            if test -r /dev/kvm && test -w /dev/kvm; then break; fi
+            sleep 1
+          done
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Run disposable HTTPS and artificial location
+        env:
+          TEST_SUITE: ${{ matrix.suite }}
+        run: |
+          python3 - <<'PY'
+          import os, textwrap
+          from pathlib import Path
+          source = Path('.github/scripts/play-native-pairing-device.py').read_text()
+          marker = "        device('shell', 'wm', 'dismiss-keyguard')"
+          assert source.count(marker) == 1
+          feed = '''
+          import threading
+          def synthetic_geo():
+              for i in range(900):
+                  try:
+                      subprocess.run([adb, '-s', SERIAL, 'emu', 'geo', 'fix', str(20.0 + (i % 30) * .001), '10.0'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                  except Exception:
+                      pass
+                  time.sleep(2)
+          threading.Thread(target=synthetic_geo, daemon=True).start()
+          '''
+          source = source.replace(marker, marker + '\n' + textwrap.indent(textwrap.dedent(feed), '        '))
+          Path(os.environ['RUNNER_TEMP'], 'synthetic-geo-runner.py').write_text(source)
+          PY
+          geo=com.wangzan101.mika.woowbot.BotWebGeolocationSyntheticDeviceTest
+          case "$TEST_SUITE" in
+            consent) tests="$geo#siteDenialAndNavigationCancelConsent,$geo#systemDenialThenAllowAndBackgroundStopsWatch" ;;
+            switch) tests="$geo#serviceSwitchStopsWatchAndRequiresNewSiteConsent" ;;
+            stale) tests="$geo#leavingDuringSystemPromptRejectsLateSystemGrant" ;;
+            paused) tests="$geo#systemGrantWhilePausedNeedsFreshConfirmation" ;;
+            reconfirm) tests="$geo#systemAllowedButSiteReconfirmationDenied" ;;
+            fullscreen) tests="$geo#grantedWatchAndFullscreenStopOnBackground" ;;
+            *) exit 1 ;;
+          esac
+          python3 "$RUNNER_TEMP/synthetic-geo-runner.py" --api ${{ matrix.api }} --apks device-apks --out device-evidence --tests "$tests"
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: play-geo-${{ matrix.flavor }}-api${{ matrix.api }}-${{ matrix.suite }}-${{ github.sha }}
+          path: device-evidence/
+          retention-days: 3
+          if-no-files-found: ignore

@@ -59,6 +59,9 @@ internal class BotWebGeolocationPermissions(private val host: Host) {
     }
 
     /** Call once for the outstanding Activity Result, including after a cancel or timeout. */
+    fun canConfirmSystemResult(requestId: Long): Boolean =
+        systemInFlight == requestId && pending?.let { it.id == requestId && it.stage == Stage.SYSTEM && valid(it) } == true
+
     fun systemResult(requestId: Long, granted: Boolean) {
         val id = systemInFlight?.takeIf { it == requestId } ?: return
         systemInFlight = null

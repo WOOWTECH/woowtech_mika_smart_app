@@ -28,7 +28,6 @@ import org.json.JSONTokener
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.net.InetAddress
@@ -40,7 +39,6 @@ import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 
 /** Real product WebView and emulator permission UI, with disposable TLS and synthetic emulator fixes. */
-@Ignore("Prepared from Direct; enable only after Play BotServiceActivity is wired and fixture overlay is configured")
 @RunWith(AndroidJUnit4::class)
 class BotWebGeolocationSyntheticDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -79,7 +77,14 @@ class BotWebGeolocationSyntheticDeviceTest {
                     <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
                     <title>Synthetic HTTPS geolocation</title><input placeholder="test"><input id="file" type="file" style="display:block;width:220px;height:60px">
                     <button id="start" style="display:block;width:220px;height:100px;margin:30px">Start</button>
+                    <button id="fullscreen" style="display:block;width:220px;height:80px">Fullscreen</button>
+                    <video id="video" muted playsinline style="width:160px;height:90px"></video><canvas id="canvas" width="32" height="32"></canvas>
                     <script>window.result='idle'; window.count=0; window.trusted=false;
+                    let canvas=document.querySelector('#canvas'), ctx=canvas.getContext('2d');
+                    ctx.fillStyle='green';ctx.fillRect(0,0,32,32);let video=document.querySelector('#video');
+                    video.srcObject=canvas.captureStream(5);window.fullscreenResult='idle';
+                    document.querySelector('#fullscreen').onclick=()=>{video.play().catch(()=>{});
+                      video.requestFullscreen().then(()=>window.fullscreenResult='fullscreen').catch(e=>window.fullscreenResult=e.name);};
                     document.getElementById('start').onclick=(e)=>{
                       window.trusted=e.isTrusted; window.result='pending';
                       navigator.geolocation.watchPosition(()=>{ window.result='position'; window.count++;
@@ -103,6 +108,8 @@ class BotWebGeolocationSyntheticDeviceTest {
         instrumentation.runOnMainSync {
             val product = requireNotNull(web.webChromeClient)
             web.webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(customView: View, callback: CustomViewCallback) = product.onShowCustomView(customView, callback)
+                override fun onHideCustomView() = product.onHideCustomView()
                 override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
                     prompts.incrementAndGet()
                     product.onGeolocationPermissionsShowPrompt(origin) { returned, allow, retain ->
@@ -235,6 +242,11 @@ class BotWebGeolocationSyntheticDeviceTest {
         waitFor("OS location permission") { ids.any { nodeId(it) != null } }
         click(requireNotNull(ids.firstNotNullOfOrNull { nodeId(it) }))
     }
+    private fun confirmAfterSystem(allow: Boolean) {
+        waitFor("foreground site reconfirmation") { node(string(R.string.bot_web_location_reconfirm_title)) != null }
+        assertNotNull("reconfirmation must identify the origin", node(origin))
+        click(requireNotNull(nodeId(if (allow) "android:id/button1" else "android:id/button2")))
+    }
     private fun granted() = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     private fun load(path: String) {
         instrumentation.runOnMainSync { web.loadUrl("$origin/$path") }
@@ -244,7 +256,7 @@ class BotWebGeolocationSyntheticDeviceTest {
     private fun startAndGrant() {
         val previous = events.get()
         startWatch(); siteDialog(); siteChoice(true)
-        if (!granted()) osChoice(true)
+        if (!granted()) { osChoice(true); confirmAfterSystem(true) }
         waitFor("coarse permission") { granted() }
         waitFor("synthetic watch position", 45_000) { events.get() > previous }
     }
@@ -324,6 +336,44 @@ class BotWebGeolocationSyntheticDeviceTest {
         assertEquals(0, events.get())
     }
 
+    @Test fun systemAllowedButSiteReconfirmationDenied() {
+        assertFalse(granted())
+        startWatch(); siteDialog(); siteChoice(true); osChoice(true); confirmAfterSystem(false)
+        waitFor("reconfirmation denial reaches the page") { js("window.result")?.startsWith("\"error:") == true }
+        assertTrue("Android permission remains granted independently", granted())
+        assertEquals(0, events.get())
+    }
+
+    @Test fun systemGrantWhilePausedNeedsFreshConfirmation() {
+        assertFalse(granted())
+        startWatch(); siteDialog(); siteChoice(true)
+        waitFor("system prompt and paused Activity") {
+            (nodeId("com.android.permissioncontroller:id/permission_allow_foreground_only_button") != null ||
+                nodeId("com.android.permissioncontroller:id/permission_allow_button") != null) &&
+                runCatching { scenario!!.state == Lifecycle.State.STARTED }.getOrDefault(false)
+        }
+        var id = 0L
+        var helper: BotWebGeolocationAndroid? = null
+        scenario!!.onActivity { activity ->
+            val field = BotServiceActivity::class.java.getDeclaredField("locationSystemRequestId")
+            field.isAccessible = true
+            id = field.get(activity) as Long
+            val lazyField = BotServiceActivity::class.java.getDeclaredField("locationPermissions\$delegate")
+            lazyField.isAccessible = true
+            helper = (lazyField.get(activity) as Lazy<*>).value as BotWebGeolocationAndroid
+        }
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.ACCESS_COARSE_LOCATION)
+        instrumentation.runOnMainSync {
+            assertEquals("controlled result must be delivered while paused", Lifecycle.State.STARTED, scenario!!.state)
+            requireNotNull(helper).systemResult(id, true)
+            assertFalse("paused OS result must not grant the WebView", requireNotNull(helper).hasGrantedLocation(web))
+        }
+        assertFalse(replies.any { it == "allow=true retain=false" })
+        home()
+        waitFor("background rejects pending request") { replies.contains("allow=false retain=false") }
+        assertEquals(0, events.get())
+    }
+
     @Test fun serviceSwitchStopsWatchAndRequiresNewSiteConsent() {
         startAndGrant()
         val old = web
@@ -348,5 +398,28 @@ class BotWebGeolocationSyntheticDeviceTest {
         SystemClock.sleep(5_000)
         startWatch(); siteDialog(); siteChoice(false)
         waitFor("new profile denial") { js("window.result")?.startsWith("\"error:") == true }
+    }
+
+    @Test fun grantedWatchAndFullscreenStopOnBackground() {
+        startAndGrant()
+        val old = web
+        tap("#fullscreen")
+        waitFor("fullscreen overlay with granted watch") {
+            var overlay: View? = null
+            scenario!!.onActivity { overlay = it.window.decorView.findViewWithTag(BotWebFullscreen.OVERLAY_TAG) }
+            overlay != null
+        }
+        home()
+        noFurtherEvents()
+        returnToActivity()
+        waitFor("fullscreen removed and granted WebView replaced") {
+            var found: WebView? = null
+            var overlay: View? = null
+            scenario!!.onActivity {
+                found = findWeb(it.window.decorView)
+                overlay = it.window.decorView.findViewWithTag(BotWebFullscreen.OVERLAY_TAG)
+            }
+            found != null && found !== old && overlay == null
+        }
     }
 }

@@ -46,6 +46,10 @@ Turned off in a Play flavor, the inbox is ⚙ and ＋ only, as in play.7. The Pl
 
 ## Permission and manifest diff against play.7
 
+The following section records the historical 2026-11-29 release. The later geolocation integration candidate adds
+`ACCESS_COARSE_LOCATION` to both Play flavor manifests; see `PLAY_WEB_GEOLOCATION_CANDIDATE.md` for its current scope
+and validation. These historical release claims do not validate the candidate.
+
 These are the merged manifests of the release APKs that CI built from this branch (the woowtech job's "Permissions and components (APK)" step), compared with play.7's (PR #81, artifact `woowtech-apk-307ff442…`). com.apporo.assistant.play play.4 has exactly the same additions; only its browser entry's class differs (`.apporo.BrowserOpenActivity`).
 
 **Flavor manifests (source).** `src/woowtech` and `src/apporoplay` add no `uses-permission`. They add:

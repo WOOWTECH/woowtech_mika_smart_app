@@ -1,7 +1,7 @@
 name: Play website fullscreen integration
 on:
   push:
-    branches: ["codex/play-web-fullscreen-integration-1202"]
+    branches: ["codex/play-web-fullscreen-integration-1202", "codex/play-web-geolocation-integrated-1202"]
   workflow_dispatch:
 permissions:
   contents: read
