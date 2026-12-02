@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-Hant"><head>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Focus control fixture</title></head><body>
+<label for="composer">訊息輸入</label><textarea id="composer" rows="3"></textarea>
+<div id="editor" role="textbox" contenteditable="true" aria-label="富文字輸入" style="min-height:48px;border:1px solid black"></div>
+<div id="probe" role="status" aria-live="polite"></div>
+<script>
+const trace = [];
+function report() {
+  const next = 'FOCUS_PROBE:' + JSON.stringify({
+    active: document.activeElement && (document.activeElement.id || document.activeElement.tagName),
+    hasFocus: document.hasFocus(), visibility: document.visibilityState, trace: trace
+  });
+  const probe = document.getElementById('probe');
+  if (probe.textContent !== next) probe.textContent = next;
+}
+for (const type of ['pointerdown', 'click', 'focusin', 'focusout']) {
+  document.addEventListener(type, e => {
+    trace.push({type: type, id: e.target.id || e.target.tagName}); report();
+  }, true);
+}
+report(); setInterval(report, 150);
+</script></body></html>
