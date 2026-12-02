@@ -81,4 +81,16 @@
     <string name="bot_native_refresh_local">Recheck local connections</string>
     <string name="bot_native_refresh_local_done">Local connections were rechecked. This cannot confirm whether the server used the pairing code. Check the server, and create a new code if you need to pair again.</string>
     <string name="bot_native_store_capacity">Local connection data is full. This change was not completed; existing data was kept.</string>
+    <string name="bot_web_setup_title">Connect on the website</string>
+    <string name="bot_web_native_explain">This creates a separate website profile for this native connection. Its existing native data is kept. Sign in on the website; a native connection does not sign you in there. Existing website accounts remain separate and can be selected from the services list.</string>
+    <string name="bot_web_pair_help">Pairing code: paste a fresh pairing link containing the service address and code, or scan its QR. The website handles pairing.</string>
+    <string name="bot_web_pair_link">Pairing link</string>
+    <string name="bot_web_pair_continue">Continue with pairing code</string>
+    <string name="bot_web_email_help">Email sign-in: open the service website and choose email there if the service offers it. The website handles the email address and verification.</string>
+    <string name="bot_web_email_open">Open website for email sign-in</string>
+    <string name="bot_web_setup_invalid">Check the service address or fresh HTTPS pairing link. For an existing connection the link must belong to that service.</string>
+    <string name="bot_web_native_unconfigured">Native connection · set up a separate website profile</string>
+    <string name="bot_web_email_confirm">The website handles email sign-in if available.</string>
+    <string name="bot_web_pair_confirm">The website handles this fresh pairing code. If it fails, obtain a new code before trying again.</string>
+    <string name="bot_web_pair_lost">The pairing link is no longer available. Open the website or create a fresh pairing code before trying again.</string>
 </resources>

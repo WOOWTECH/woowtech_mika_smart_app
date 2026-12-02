@@ -178,11 +178,11 @@ class BotTabletLayoutDeviceTest {
         compose.onNodeWithContentDescription(context.getString(R.string.bot_ui_services)).performClick()
         awaitText(context.getString(R.string.bot_services_add))
         shot("2-landscape-services-window")
-        // Native pairing offers scanning and manual entry without opening a web pairing page.
+        // The web setup offers a pairing link and a website email sign-in entry.
         compose.onNodeWithText(context.getString(R.string.bot_services_add)).performClick()
-        awaitText(context.getString(R.string.bot_pair_title))
+        awaitText(context.getString(R.string.bot_web_setup_title))
         compose.onNodeWithText(context.getString(R.string.bot_services_scan_qr)).assertHasClickAction()
-        compose.onNodeWithText(context.getString(R.string.bot_native_code)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.bot_web_email_open)).assertExists()
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         awaitText(context.getString(R.string.bot_services_add))
         // Closing the sheet finishes its activity after the exit motion; the docked inbox is in front again.

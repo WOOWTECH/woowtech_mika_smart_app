@@ -81,4 +81,16 @@
     <string name="bot_native_refresh_local">重新檢查本機連線</string>
     <string name="bot_native_refresh_local_done">已重新檢查本機連線，但無法確認伺服器是否已使用配對碼。請先檢查伺服器；若需重新配對，請產生新碼。</string>
     <string name="bot_native_store_capacity">本機連線資料已達上限，本次變更未完成；原資料已保留。</string>
+    <string name="bot_web_setup_title">在網頁連接服務</string>
+    <string name="bot_web_native_explain">將為這筆 native 連線建立獨立網頁設定檔，原有 native 資料會保留。請自行在網站登入；native 連線不代表已登入網頁。已有的網頁帳號保持分開，可在服務清單中選擇。</string>
+    <string name="bot_web_pair_help">配對碼：貼上包含服務網址及配對碼的新配對連結，或掃描 QR。配對由服務網頁處理。</string>
+    <string name="bot_web_pair_link">配對連結</string>
+    <string name="bot_web_pair_continue">使用配對碼繼續</string>
+    <string name="bot_web_email_help">電子信箱登入：開啟服務網站，若網站提供此選項，請在網頁選擇並輸入信箱與驗證資料。</string>
+    <string name="bot_web_email_open">開啟網站使用電子信箱登入</string>
+    <string name="bot_web_setup_invalid">請檢查服務網址或新的 HTTPS 配對連結。現有連線的配對連結必須屬於同一服務。</string>
+    <string name="bot_web_native_unconfigured">Native 連線 · 設定獨立網頁登入</string>
+    <string name="bot_web_email_confirm">電子信箱登入由網站提供並處理，實際選項以網站為準。</string>
+    <string name="bot_web_pair_confirm">新配對碼將交由網站處理。若失敗，請重新取得配對碼後再試。</string>
+    <string name="bot_web_pair_lost">配對連結已無法使用。請開啟網站，或重新產生配對碼後再試。</string>
 </resources>

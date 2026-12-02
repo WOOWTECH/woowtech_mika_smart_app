@@ -15,6 +15,7 @@ data class BotService(
     val allowHttpLan: Boolean = false,
     val enabled: Boolean = true,
     val profileId: String = UUID.randomUUID().toString(),
+    val nativeConnectionId: String? = null,
 ) {
     val profileName: String get() = "woowbot_$profileId"
     val policy: BotOrigin get() = BotOrigin.parse(origin, allowHttpLan)
@@ -36,6 +37,22 @@ class BotServiceRegistry(private val storage: Storage) {
         require(cleanName.length in 1..80 && cleanName.none { it.isISOControl() })
         val origin = BotOrigin.parse(address, allowHttpLan)
         val service = BotService(UUID.randomUUID().toString(), cleanName, origin.value, origin.insecureLan)
+        save(mutable.value.copy(services = mutable.value.services + service))
+        return service
+    }
+
+    /** A native entry identifies only a separate web profile, never a web login. */
+    @Synchronized fun webForNative(id: String, origin: String, name: String = origin.take(80)): BotService {
+        require(UUID.fromString(id).toString() == id)
+        val policy = BotOrigin.parse(origin)
+        mutable.value.services.find { it.nativeConnectionId == id }?.let {
+            require(it.origin == policy.value)
+            return it
+        }
+        require(mutable.value.services.size < MAX_SERVICES)
+        val cleanName = name.trim()
+        require(cleanName.length in 1..80 && cleanName.none { it.isISOControl() })
+        val service = BotService(UUID.randomUUID().toString(), cleanName, policy.value, nativeConnectionId = id)
         save(mutable.value.copy(services = mutable.value.services + service))
         return service
     }
@@ -72,6 +89,9 @@ class BotServiceRegistry(private val storage: Storage) {
             require(state.services.size <= MAX_SERVICES && state.retiredProfiles.size <= MAX_RETIRED)
             require(state.services.map { it.id }.distinct().size == state.services.size)
             require(state.services.map { it.profileId }.distinct().size == state.services.size)
+            val nativeIds = state.services.mapNotNull { it.nativeConnectionId }
+            require(nativeIds.distinct().size == nativeIds.size)
+            nativeIds.forEach { require(UUID.fromString(it).toString() == it) }
             state.services.forEach {
                 require(UUID.fromString(it.id).toString() == it.id && UUID.fromString(it.profileId).toString() == it.profileId)
                 require(it.name.length in 1..80 && it.name.none(Char::isISOControl))

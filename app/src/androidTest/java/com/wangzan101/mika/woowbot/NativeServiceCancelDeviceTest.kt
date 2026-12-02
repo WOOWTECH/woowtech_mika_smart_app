@@ -52,9 +52,7 @@ class NativeServiceCancelDeviceTest {
         val store = BotNativeStore(context)
         val before = store.all().map { it.id }.toSet()
         PairingExchangeAudit.reset()
-        ActivityScenario.launch(BotServicesActivity::class.java).use {
-            compose.waitUntil(10_000) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("bot_services_add")).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("bot_services_add").performClick()
+        ActivityScenario.launch(BotNativeActivity::class.java).use {
             compose.waitUntil(10_000) {
                 compose.onAllNodes(androidx.compose.ui.test.hasText(context.getString(R.string.bot_native_continue)))
                     .fetchSemanticsNodes().isNotEmpty()

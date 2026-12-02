@@ -9,7 +9,19 @@ internal object BotWebSessions {
     private const val MAX_BYTES_PER_PROFILE = 256 * 1024
     private val histories = LinkedHashMap<String, Bundle>()
 
+    /** Pairing URLs must never enter remembered history or be replayed by app back/reload. */
+    fun hasPairingHistory(view: WebView): Boolean {
+        val history = view.copyBackForwardList()
+        return (0 until history.size).any { index ->
+            val item = history.getItemAtIndex(index)
+            listOfNotNull(item.url, item.originalUrl).any { url ->
+                BotWebPairing.isPairingRoute(url)
+            }
+        } || BotWebPairing.isPairingRoute(view.url.orEmpty())
+    }
+
     fun save(service: BotService, view: WebView) {
+        if (hasPairingHistory(view)) { clear(service.profileName); return }
         val history = view.copyBackForwardList()
         if ((0 until history.size).any { !service.policy.allows(history.getItemAtIndex(it).url) }) return
         val state = Bundle()

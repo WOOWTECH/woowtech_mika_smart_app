@@ -75,6 +75,8 @@ class BotServiceActivity : ComponentActivity() {
     private var foreignDownload by mutableStateOf<ForeignDownload?>(null)
     private var sessionHints: Job? = null
     private var status by mutableStateOf<Int?>(null)
+    private var initialPairing: Pair<String, String>? = null
+    private val pairedViews = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
     private var loading by mutableStateOf(false)
     private var reload by mutableIntStateOf(0)
     private var confirmLogout by mutableStateOf(false)
@@ -99,6 +101,7 @@ class BotServiceActivity : ComponentActivity() {
     private var darkAppearance = false
     private var choosing by mutableStateOf(false)
     private var managing by mutableStateOf(false)
+    private var pairingSetup by mutableStateOf(false)
     private var selectedService by mutableStateOf<String?>(null)
     private val parked = LinkedHashMap<String, WebView>()
     private class DownloadState(val name: String, val written: Long = 0, val total: Long? = null, val saved: Uri? = null,
@@ -119,6 +122,11 @@ class BotServiceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedService = intent.getStringExtra(EXTRA_SERVICE)
+        val hadPairingTicket = intent.hasExtra(EXTRA_PAIR_TICKET)
+        val pairingUrl = BotWebPairingHandoff.take(intent.getStringExtra(EXTRA_PAIR_TICKET), selectedService)
+        if (hadPairingTicket && pairingUrl == null) status = R.string.bot_web_pair_lost
+        initialPairing = pairingUrl?.let { url -> selectedService?.let { id -> id to url } }
+        intent.removeExtra(EXTRA_PAIR_TICKET)
         // Reopening the app returns to the page the user left (BotResumeEntry): the website shows its last bot, and in the
         // same process the saved page itself.
         val resuming = intent.getBooleanExtra(EXTRA_RESUME, false)
@@ -153,7 +161,7 @@ class BotServiceActivity : ComponentActivity() {
             }
             return
         }
-        BackHandler { val view = webView; if (revealed && view?.canGoBack() == true) view.goBack() else finish() }
+        BackHandler { val view = webView; if (revealed && view != null && view !in pairedViews && !BotWebSessions.hasPairingHistory(view) && view.canGoBack()) view.goBack() else finish() }
         // While the transition page is up the page is asked every 0.2 s what it shows (structure only). It goes when the bot list
         // is open, or the page is a sign-in page or not a woowtechbot workspace, or after 20 s. For 2.5 s after that the list is
         // opened again if the website closes it by itself (until the first touch). After a sign-in page, or a workspace still
@@ -282,7 +290,8 @@ class BotServiceActivity : ComponentActivity() {
                 managing = true
             }, onNative = { choosing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity)) },
                 nativeServices = nativeServices.getOrDefault(emptyList()), nativeStorageError = nativeServices.isFailure,
-                onNativeOpen = { id -> choosing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity, id)) })
+                onPair = { id, url -> choosing = false; openPairing(this@BotServiceActivity, id, url); finish() },
+                onScan = { result -> scanPairing(result) })
         }
         if (managing) Dialog(onDismissRequest = { managing = false }, properties = sheetWindow) {
             NoDialogDim()
@@ -291,7 +300,7 @@ class BotServiceActivity : ComponentActivity() {
                 Text(service.origin, Modifier.padding(horizontal = 8.dp), color = c.ink2, fontSize = 13.sp, lineHeight = 18.sp)
                 BotUiCard {
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_scan_qr), icon = MikaIcons.Camera,
-                        enabled = service.enabled, onClick = { managing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity)) })
+                        enabled = service.enabled, onClick = { managing = false; pairingSetup = true })
                     BotUiCardDivider()
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_reload), icon = MikaIcons.Refresh, onClick = { managing = false; retry() })
                     BotUiCardDivider()
@@ -310,6 +319,9 @@ class BotServiceActivity : ComponentActivity() {
                 }
             }
         }
+        if (pairingSetup) WebSetupDialog(registry, null, onScan = { result -> scanPairing(result) },
+            onDone = { pairingSetup = false }, onOpen = { pairingSetup = false; retry() },
+            onPair = { id, url -> pairingSetup = false; openPairing(this, id, url); finish() }, existing = service)
         // Same dialog family as the rest of the app: popover surface, ink pill buttons, removal in red.
         if (confirmLogout || confirmRemove) MikaDialog(
             onDismissRequest = { confirmLogout = false; confirmRemove = false },
@@ -531,6 +543,10 @@ class BotServiceActivity : ComponentActivity() {
         }
     }
 
+    private fun scanPairing(result: (String?) -> Unit) {
+        runCatching { BotQrScanner.create().scan(this, result) { result(null) } }.onFailure { result(null) }
+    }
+
     @Suppress("SetJavaScriptEnabled")
     private fun createWebView(service: BotService): WebView {
         check(BotServices.supportsIsolation())
@@ -673,10 +689,18 @@ class BotServiceActivity : ComponentActivity() {
                 .getOrElse { status = R.string.bot_services_navigation_blocked; BotWebTarget.url(service) }
             val explicitTarget = intent.hasExtra(EXTRA_BOT) || intent.hasExtra(EXTRA_THREAD)
             transitionFrom = pageStarts
-            val restored = !explicitTarget && !landOnList && BotWebSessions.restore(service, view)
+            val pairing = initialPairing.also { initialPairing = null }
+            val validPairingUrl = pairing?.takeIf { it.first == service.id }
+                ?.let { runCatching { BotPairingQr.validate(it.second, service.policy) }.getOrNull() }
+            if (pairing != null) {
+                BotWebSessions.clear(service.profileName)
+                pairedViews.add(view)
+                if (validPairingUrl == null) status = R.string.bot_services_qr_invalid
+            }
+            val restored = pairing == null && !explicitTarget && !landOnList && BotWebSessions.restore(service, view)
             if (BuildConfig.BOT_VIEWPORT_DIAGNOSTICS) android.util.Log.i("BotRouteQA",
                 "initial explicitTarget=$explicitTarget restored=$restored threadPresent=" + (requestedThread != null))
-            if (!restored) view.loadUrl(url)
+            if (!restored) view.loadUrl(validPairingUrl ?: url)
             // Consume only after choosing the initial page so later recreation restores the current route.
             intent.removeExtra(EXTRA_BOT); intent.removeExtra(EXTRA_THREAD)
             return view
@@ -714,13 +738,16 @@ class BotServiceActivity : ComponentActivity() {
     private fun destroyWebView() { webView?.let(::destroy) }
     private fun retry() {
         startTransition(list = false, R.string.bot_services_reloading)
-        webView?.reload() ?: run { reload++ }
+        webView?.let { view ->
+            if (view in pairedViews || BotWebSessions.hasPairingHistory(view)) { pairedViews.add(view); view.loadUrl(activeService?.let { BotWebTarget.url(it) } ?: return); view.clearHistory() }
+            else view.reload()
+        } ?: run { reload++ }
     }
     private fun destroy(view: WebView) {
         if (!destroyed.add(view)) return
         parked.entries.removeAll { it.value === view }
         owners.remove(view)?.let { service ->
-            if (current(service)) runCatching { BotWebSessions.save(service, view) }
+            if (current(service) && view !in pairedViews) runCatching { BotWebSessions.save(service, view) }
             else BotWebSessions.clear(service.profileName)
         }
         if (webView === view) {
@@ -759,10 +786,16 @@ class BotServiceActivity : ComponentActivity() {
     companion object {
         private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         const val EXTRA_MANAGE = "woowbot.manage"
+        private const val EXTRA_PAIR_TICKET = "woowbot.pairTicket"
         private const val EXTRA_SERVICE = "woowbot.serviceId"
         private const val EXTRA_BOT = "woowbot.botId"
         private const val EXTRA_THREAD = "woowbot.threadId"
         private const val EXTRA_RESUME = "woowbot.resume"
+        fun openPairing(context: Context, serviceId: String, url: String) {
+            val ticket = BotWebPairingHandoff.put(serviceId, url)
+            try { context.startActivity(intent(context, serviceId).putExtra(EXTRA_PAIR_TICKET, ticket)) }
+            catch (error: Exception) { BotWebPairingHandoff.discard(ticket); throw error }
+        }
         fun resumeIntent(context: Context, serviceId: String): Intent = intent(context, serviceId).putExtra(EXTRA_RESUME, true)
         fun intent(context: Context, serviceId: String, botId: String? = null, threadId: String? = null): Intent =
             Intent(context, BotServiceActivity::class.java).putExtra(EXTRA_SERVICE, serviceId)

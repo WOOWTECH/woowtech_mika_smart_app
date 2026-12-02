@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +41,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wangzan101.mika.BuildConfig
@@ -72,7 +76,6 @@ class BotServicesActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (!BuildConfig.WOOWTECHBOT_ENABLED) { finish(); return }
         val startAdding = intent.getBooleanExtra(EXTRA_ADD, false)
-        if (startAdding) { startActivity(BotNativeActivity.intent(this)); finish(); return }
         setContent {
             val dark = appearanceDark()
             SideEffect { systemBarsFor(dark) }
@@ -84,11 +87,16 @@ class BotServicesActivity : ComponentActivity() {
                     finish()
                 }, onClose = { finish() }, onManage = {
                     startActivity(BotServiceActivity.intent(this, it).putExtra(BotServiceActivity.EXTRA_MANAGE, true)); finish()
-                }, onNative = { startActivity(BotNativeActivity.intent(this)) },
+                }, startAdding = startAdding, onNative = { startActivity(BotNativeActivity.intent(this)) },
                     nativeServices = nativeServices, nativeStorageError = nativeStorageError,
-                    onNativeOpen = { startActivity(BotNativeActivity.intent(this, it)) })
+                    onPair = { service, url ->
+                        BotServiceActivity.openPairing(this, service, url); finish()
+                    }, onScan = { result -> scanPairing(result) })
             }
         }
+    }
+    private fun scanPairing(result: (String?) -> Unit) {
+        runCatching { BotQrScanner.create().scan(this, result) { result(null) } }.onFailure { result(null) }
     }
     companion object {
         const val EXTRA_ADD = "add"
@@ -104,11 +112,13 @@ class BotServicesActivity : ComponentActivity() {
 fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen: (String) -> Unit,
     onClose: () -> Unit = onLocal, selectedId: String? = null, onManage: (String) -> Unit = onOpen, startAdding: Boolean = false,
     onNative: (() -> Unit)? = null, nativeServices: List<Pair<String, String>> = emptyList(),
-    nativeStorageError: Boolean = false, onNativeOpen: ((String) -> Unit)? = null) {
+    nativeStorageError: Boolean = false,
+    onPair: (String, String) -> Unit = { _, _ -> }, onScan: (((String?) -> Unit) -> Unit)? = null) {
     val state by registry.state.collectAsState()
     val supported = remember { BotServices.supportsIsolation() }
     var adding by remember { mutableStateOf(startAdding) }
     var error by remember { mutableStateOf(false) }
+    var nativeSetup by remember { mutableStateOf<Pair<String, String>?>(null) }
     LaunchedEffect(registry) { runCatching { BotServices.cleanRetired(registry) }.onFailure { error = true } }
     BotUiSheet(stringResource(R.string.bot_ui_services), onDismissRequest = onClose, settingsHome = true) {
         val c = MikaTheme.colors
@@ -129,15 +139,17 @@ fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen:
             Text(stringResource(R.string.bot_services_storage_error), Modifier.padding(horizontal = 8.dp), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
             if (onNative != null) BotUiPillButton(stringResource(R.string.bot_native_recovery_review), onClick = onNative)
         }
-        if (onNativeOpen != null) nativeServices.forEach { (id, origin) ->
-            BotUiHomeRow(title = origin, icon = MikaIcons.Link, onClick = { onNativeOpen(id) },
+        nativeServices.filter { native -> state.services.none { it.nativeConnectionId == native.first } }.forEach { native ->
+            BotUiHomeRow(title = native.second + " · " + native.first.takeLast(6), subtitle = stringResource(R.string.bot_web_native_unconfigured),
+                icon = MikaIcons.Link, enabled = supported && state.services.size < BotServiceRegistry.MAX_SERVICES,
+                onClick = { nativeSetup = native },
                 trailing = { Icon(MikaIcons.Chevron, null, Modifier.size(18.dp), tint = c.ink3) })
         }
         if (state.services.isNotEmpty()) {
             state.services.forEach { service ->
                 BotUiHomeRow(
                     title = service.name,
-                    subtitle = if (service.enabled) service.origin else service.origin + "\n" + stringResource(R.string.bot_services_disconnected),
+                    subtitle = service.origin + "\n" + stringResource(if (service.enabled) R.string.bot_services_ready else R.string.bot_services_disconnected),
                     icon = MikaIcons.Link, enabled = supported,
                     onClick = { runCatching { registry.setEnabled(service.id, true); onOpen(service.id) }.onFailure { error = true } },
                     trailing = {
@@ -151,47 +163,93 @@ fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen:
                 )
             }
         }
-        BotUiPillButton(stringResource(R.string.bot_services_add), onClick = { if (onNative != null) onNative() else adding = true }, icon = MikaIcons.Plus,
+        BotUiPillButton(stringResource(R.string.bot_services_add), onClick = { adding = true }, icon = MikaIcons.Plus,
             modifier = Modifier.testTag("bot_services_add"),
-            enabled = state.services.size < BotServiceRegistry.MAX_SERVICES)
+            enabled = supported && state.services.size < BotServiceRegistry.MAX_SERVICES)
     }
-    if (adding) AddServiceDialog(registry) { adding = false }
+    if (adding || nativeSetup != null) WebSetupDialog(registry, nativeSetup, onScan,
+        onDone = { adding = false; nativeSetup = null }, onOpen = onOpen, onPair = onPair)
 }
 
-/** A dialog on the website's popover surface (the theme gives it the menu colour and radius). */
+/** A fresh invitation is held in memory only; the confirmation shows its origin, never its code. */
 @Composable
-private fun AddServiceDialog(registry: BotServiceRegistry, onDone: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
-    var lan by remember { mutableStateOf(false) }
+internal fun WebSetupDialog(registry: BotServiceRegistry, native: Pair<String, String>?,
+    onScan: (((String?) -> Unit) -> Unit)?, onDone: () -> Unit, onOpen: (String) -> Unit,
+    onPair: (String, String) -> Unit, existing: BotService? = null) {
+    var address by remember { mutableStateOf(existing?.origin ?: native?.second.orEmpty()) }
+    var link by remember { mutableStateOf("") }
     var invalid by remember { mutableStateOf(false) }
+    var lan by remember { mutableStateOf(false) }
+    var confirmation by remember { mutableStateOf<Pair<String, String?>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var created by remember { mutableStateOf<BotService?>(null) }
     val c = MikaTheme.colors
-    AlertDialog(
-        onDismissRequest = onDone,
-        // At most 420 dp wide on a tablet, like every dialog (iOS parity k8); it sat almost as wide as the 580 dp sheet behind it.
-        modifier = Modifier.widthIn(max = Adaptive.DialogMax),
-        title = { Text(stringResource(R.string.bot_services_add), fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold) },
+    fun preparePairing() {
+        runCatching {
+            val raw = link.trim()
+            val origin = BotWebPairing.origin(raw)
+            require((existing?.origin ?: native?.second ?: origin.value) == origin.value)
+            origin.value to BotPairingQr.validate(raw, origin)
+        }.onSuccess { confirmation = it; link = "" }.onFailure { invalid = true }
+    }
+    if (confirmation == null) AlertDialog(
+        onDismissRequest = { link = ""; onDone() }, modifier = Modifier.widthIn(max = Adaptive.DialogMax),
+        title = { Text(stringResource(R.string.bot_web_setup_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                BotUiTextField(stringResource(R.string.bot_services_name), name, { name = it.take(80) })
-                BotUiTextField(stringResource(R.string.bot_services_address), address, { address = it.take(BotOrigin.MAX_URL) }, keyboardType = KeyboardType.Uri)
-                Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { lan = !lan }, verticalAlignment = Alignment.Top) {
-                    Checkbox(lan, { lan = it })
-                    Text(stringResource(R.string.bot_services_lan_opt_in), Modifier.padding(top = 12.dp, end = 4.dp), color = c.ink2, fontSize = 13.sp, lineHeight = 18.sp)
-                }
-                if (invalid) Text(stringResource(R.string.bot_services_invalid), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
-            }
-        },
-        confirmButton = {
-            // The pill keeps its own size and look inside the dialog's capsule (MikaDialog gives the slot the capsule's size).
-            Box(contentAlignment = Alignment.Center) {
-                BotUiPillButton(stringResource(R.string.bot_services_add), primary = true, fill = false, onClick = {
-                    runCatching { registry.add(name, address, lan) }.onSuccess { onDone() }.onFailure { invalid = true }
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (native != null) Text(stringResource(R.string.bot_web_native_explain), color = c.ink2)
+                if (existing == null) BotUiTextField(stringResource(R.string.bot_services_name), name, { name = it.take(80) })
+                Text(stringResource(R.string.bot_web_pair_help), color = c.ink2)
+                OutlinedTextField(value = link, onValueChange = { link = it.take(BotOrigin.MAX_URL); invalid = false },
+                    label = { Text(stringResource(R.string.bot_web_pair_link)) }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
+                if (onScan != null) BotUiPillButton(stringResource(R.string.bot_services_scan_qr), enabled = !busy, onClick = {
+                    busy = true
+                    onScan { raw -> busy = false; if (raw != null) { link = raw.take(BotOrigin.MAX_URL); invalid = false } }
                 })
+                BotUiPillButton(stringResource(R.string.bot_web_pair_continue), enabled = link.isNotBlank() && !busy, onClick = { preparePairing() })
+                Text(stringResource(R.string.bot_web_email_help), color = c.ink2)
+                if (native == null && existing == null) BotUiTextField(stringResource(R.string.bot_services_address), address, { address = it.take(BotOrigin.MAX_URL); invalid = false }, keyboardType = KeyboardType.Uri)
+                else Text(address, color = c.ink2)
+                if (native == null && existing == null) Row(verticalAlignment = Alignment.Top) {
+                    Checkbox(lan, { lan = it })
+                    Text(stringResource(R.string.bot_services_lan_opt_in), Modifier.padding(top = 12.dp), color = c.ink2)
+                }
+                BotUiPillButton(stringResource(R.string.bot_web_email_open), enabled = !busy, onClick = {
+                    runCatching { BotOrigin.parse(address, lan || existing?.allowHttpLan == true).value }.onSuccess { confirmation = it to null }.onFailure { invalid = true }
+                })
+                if (invalid) Text(stringResource(R.string.bot_web_setup_invalid), color = c.bad)
             }
-        },
-        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.bot_services_cancel), color = c.ink2) } },
+        }, confirmButton = {},
+        dismissButton = { TextButton(onClick = { link = ""; onDone() }) { Text(stringResource(R.string.bot_services_cancel)) } },
     )
+    confirmation?.let { (origin, url) ->
+        AlertDialog(onDismissRequest = { confirmation = null },
+            title = { Text(stringResource(R.string.bot_services_pair_confirm)) },
+            text = { Text(origin + "\n\n" + stringResource(if (url == null) R.string.bot_web_email_confirm else R.string.bot_web_pair_confirm)) },
+            confirmButton = { TextButton(enabled = !busy, onClick = {
+                busy = true
+                // Drop the invitation before launching; neither registry nor intent stores it.
+                confirmation = null
+                runCatching {
+                    val service = (existing ?: created)?.also { require(it.origin == origin && registry.find(it.id) != null) }
+                        ?: run {
+                            val defaultName = generateSequence(1) { it + 1 }.map { number ->
+                                val suffix = " #$number"
+                                origin.take(80 - suffix.length) + suffix
+                            }.first { candidate -> registry.state.value.services.none { it.name == candidate } }
+                            val chosenName = name.ifBlank { defaultName }
+                            (if (native == null) registry.add(chosenName, origin, allowHttpLan = lan)
+                                else registry.webForNative(native.first, origin, chosenName)).also { created = it }
+                        }
+                    if (!service.enabled) registry.setEnabled(service.id, true)
+                    if (url == null) onOpen(service.id) else onPair(service.id, url)
+                    onDone()
+                }.onFailure { busy = false; invalid = true }
+            }) { Text(stringResource(R.string.bot_services_open)) } },
+            dismissButton = { TextButton(onClick = { confirmation = null }) { Text(stringResource(R.string.bot_services_cancel)) } })
+    }
 }
 
 /** A message and the way back to the local assistant, on the page colour with the app's pill button. */
