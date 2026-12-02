@@ -158,3 +158,20 @@ The small audit workflow is now dispatch-only with a fixed selection list and
 exact-once receipt checking. Bot/core, Bot/system, capture permission, native
 voice/composer, and remaining chat scopes stay separate. The existing 69b9
 Bot/core run remains fixed and is not cancelled by these additions.
+
+### System presentation follow-up
+
+89bb run46909190636: full independently decoded xcresult is 2/4. Actual
+Photos selection decoded the seeded 37x19 RGB image in the DOM; clipboard
+write/readback matched. Share did present the real ActivityListView and a
+hittable Copy activity, but the test expected an iPhone close button. Its
+retained iPad AX tree and screenshot show PopoverDismissRegion instead.
+The corrected test dismisses only outside the measured actual popover and
+still requires AbortError and the unchanged DOM/draft. It never sends to an app.
+
+The video case stopped at VIDEO_LOADING before any playback gesture. It did
+not reach fullscreen, and this is not evidence of a fullscreen product bug.
+The follow-up uses a real Prepare button to play then pause before the second
+fullscreen gesture; product playback policy stays unchanged. Actual playback
+and WebKit fullscreen exit remain required. `system-recovery` selects only
+these two failed cases. Source parse is not runtime evidence.

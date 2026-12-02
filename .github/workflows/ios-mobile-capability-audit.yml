@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [bot-core, bot-system, capture-permission, voice-and-composer, chat-remaining]
+        options: [bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining]
 permissions:
   contents: read
 concurrency:
@@ -38,6 +38,9 @@ jobs:
           scopes = {
               'bot-core': [('BotMobileCapabilityUITests', None, 12)],
               'bot-system': [('BotMobileSystemUITests', None, 4)],
+              'system-recovery': [('BotMobileSystemUITests', [
+                  'testWebsiteShareOpensRealActivitySheetAndCancelKeepsDraft',
+                  'testWebsiteVideoEntersAndExitsNativeFullscreen'], 2)],
               'capture-permission': [('BotMobilePermissionUITests', None, 2)],
               'voice-and-composer': [('ChatVoiceUITests', None, 6),
                   ('ChatStreamingUITests', [

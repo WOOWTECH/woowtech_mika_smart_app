@@ -40,7 +40,21 @@ final class BotMobileSystemUITests: XCTestCase {
         let known = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Copy", "拷貝", "複製", "AirDrop"]))
         XCTAssertTrue(known.allElementsBoundByIndex.contains { $0.isEnabled && $0.isHittable })
         let close = app.buttons["header.closeButton"].firstMatch
-        XCTAssertTrue(close.exists && close.isHittable); close.tap()
+        if close.exists && close.isHittable { close.tap() }
+        else {
+            // The observed iPad presentation is a real popover, with a system
+            // dismiss region instead of the iPhone sheet's header.closeButton.
+            let popover = app.popovers.firstMatch
+            let dismiss = app.otherElements["PopoverDismissRegion"].firstMatch
+            XCTAssertTrue(popover.exists && dismiss.exists && dismiss.isHittable)
+            let frame = dismiss.frame.insetBy(dx: 24, dy: 80)
+            let candidates = [CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.maxX, y: frame.minY),
+                              CGPoint(x: frame.minX, y: frame.maxY), CGPoint(x: frame.maxX, y: frame.maxY)]
+            guard let point = candidates.first(where: { app.frame.contains($0) && !popover.frame.insetBy(dx: -8, dy: -8).contains($0) }) else {
+                XCTFail("No verified system dismiss area outside the share popover"); return
+            }
+            dismiss.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x - dismiss.frame.minX, dy: point.y - dismiss.frame.minY)).tap()
+        }
         XCTAssertTrue(text("SHARE_ERROR_AbortError").waitForExistence(timeout: 15),
                       "Cancelling must settle the actual share promise without claiming delivery")
         XCTAssertFalse(activity.exists)
@@ -48,7 +62,10 @@ final class BotMobileSystemUITests: XCTestCase {
     }
     func testWebsiteVideoEntersAndExitsNativeFullscreen() {
         compose(); let identity = documentIdentity
-        XCTAssertTrue(text("VIDEO_READY").waitForExistence(timeout: 15))
+        // Product WebKit requires a playback gesture. A metadata preload can
+        // remain deferred; use a real button gesture and await actual playback.
+        tap("Prepare fixture video")
+        XCTAssertTrue(text("VIDEO_PLAYED_AND_PAUSED").waitForExistence(timeout: 15))
         tap("Open fixture video fullscreen")
         let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "完成", "Close", "關閉"])).firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 20) && done.isHittable,
