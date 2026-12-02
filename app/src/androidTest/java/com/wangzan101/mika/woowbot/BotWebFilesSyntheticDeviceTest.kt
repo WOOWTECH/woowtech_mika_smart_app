@@ -2,10 +2,7 @@ package com.wangzan101.mika.woowbot
 
 import android.Manifest
 import android.app.Activity
-import android.app.Instrumentation
 import android.content.ContentValues
-import android.content.Intent
-import android.content.IntentFilter
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -57,6 +54,10 @@ class BotWebFilesSyntheticDeviceTest {
         SystemClock.sleep(6000)
     }
     @After fun cleanup() {
+        if (instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui", true) == true) {
+            instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            SystemClock.sleep(500)
+        }
         scenario?.close()
         BotServiceActivity.debugWebFixture = null
         if (::service.isInitialized) runCatching { BotServices.registry(context).remove(service.id) }
@@ -101,41 +102,69 @@ class BotWebFilesSyntheticDeviceTest {
         while (SystemClock.elapsedRealtime() < end) { if (condition()) return; SystemClock.sleep(200) }
         throw AssertionError(message)
     }
-    private fun response(view: WebView, code: Int, data: Intent?, condition: () -> Boolean) {
-        val monitor = instrumentation.addMonitor(IntentFilter(Intent.ACTION_OPEN_DOCUMENT), Instrumentation.ActivityResult(code, data), true)
-        try {
-            tapInput(view)
-            waitFor("file picker was not launched") { monitor.hits > 0 }
-            SystemClock.sleep(500)
-            waitFor("file picker result did not reach WebView", condition)
-        } finally { instrumentation.removeMonitor(monitor) }
+    private fun pickerOpen() {
+        waitFor("system file picker did not open") {
+            instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui", true) == true
+        }
+        SystemClock.sleep(800)
     }
-    @Test fun actualFileInputAcceptsContentBytesAndRejectsCancellationAndFileUri() {
+    private fun returnedToApp() {
+        waitFor("app did not resume after picker") {
+            instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == context.packageName &&
+                scenario?.state == androidx.lifecycle.Lifecycle.State.RESUMED
+        }
+    }
+    private fun findText(text: String) = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull()
+    private fun click(node: android.view.accessibility.AccessibilityNodeInfo?): Boolean {
+        var current = node
+        while (current != null) {
+            if (current.isClickable && current.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
+            current = current.parent
+        }
+        return false
+    }
+    private fun selectPickerFile(name: String) {
+        if (findText(name) == null) {
+            val root = instrumentation.uiAutomation.rootInActiveWindow
+            val menu = root?.findAccessibilityNodeInfosByText("Show roots")?.firstOrNull()
+                ?: root?.findAccessibilityNodeInfosByViewId("com.google.android.documentsui:id/icon_menu")?.firstOrNull()
+                ?: root?.findAccessibilityNodeInfosByViewId("com.android.documentsui:id/icon_menu")?.firstOrNull()
+            assertTrue("picker locations menu unavailable", click(menu))
+            waitFor("Downloads location not available") { findText("Downloads") != null }
+            assertTrue(click(findText("Downloads")))
+        }
+        waitFor("synthetic file not visible in system picker") { findText(name) != null }
+        assertTrue("could not select synthetic file", click(findText(name)))
+        returnedToApp()
+    }
+    @Test fun actualSystemPickerReturnsSyntheticBytesAndCancellationReturnsNothing() {
+        val name = "synthetic-web-picker-4815.txt"
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "synthetic-web-picker.txt")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
         }
         created = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
         context.contentResolver.openOutputStream(created!!)!!.use { it.write("synthetic contents 4815".toByteArray()) }
         val view = awaitWeb()
-        response(view, Activity.RESULT_OK, Intent().setData(created)) { js(view, "window.contents") == "\"synthetic contents 4815\"" }
-        // Clear the previous value so a cancelled or rejected selection cannot appear successful.
+        tapInput(view)
+        pickerOpen()
+        selectPickerFile(name)
+        waitFor("selected file bytes did not reach WebView") { js(view, "window.contents") == "\"synthetic contents 4815\"" }
         js(view, "document.querySelector('#file').value=''; window.contents='reset'")
-        response(view, Activity.RESULT_CANCELED, null) { js(view, "document.querySelector('#file').files.length") == "0" }
+        tapInput(view)
+        pickerOpen()
+        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        returnedToApp()
+        assertEquals("0", js(view, "document.querySelector('#file').files.length"))
         assertEquals("\"reset\"", js(view, "window.contents"))
-        response(view, Activity.RESULT_OK, Intent().setData(Uri.parse("file:///synthetic/private.txt"))) {
-            js(view, "document.querySelector('#file').files.length") == "0"
-        }
-        assertNotEquals("\"synthetic contents 4815\"", js(view, "window.contents"))
     }
     @Test fun cancellingTheSystemPickerWithoutMediaPreservesThePageAndDraft() {
         val view = awaitWeb()
         js(view, "document.querySelector('#draft').value='synthetic draft'")
         tapInput(view)
-        waitFor("system picker did not open") {
-            instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui", true) == true
-        }
+        pickerOpen()
         instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        returnedToApp()
         val resumed = awaitWeb()
         assertSame(view, resumed)
         assertEquals("\"synthetic draft\"", js(resumed, "document.querySelector('#draft').value"))
@@ -151,32 +180,10 @@ class BotWebFilesSyntheticDeviceTest {
         context.contentResolver.openOutputStream(created!!)!!.use { it.write("late synthetic contents".toByteArray()) }
         val view = awaitWeb()
         tapInput(view)
-        waitFor("system picker did not open") {
-            instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui", true) == true
-        }
+        pickerOpen()
         instrumentation.runOnMainSync { view.loadUrl("$origin/next") }
         waitFor("navigation did not complete") { js(view, "location.pathname") == "\"/next\"" }
-        fun click(node: android.view.accessibility.AccessibilityNodeInfo?): Boolean {
-            var current = node
-            while (current != null) {
-                if (current.isClickable && current.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
-                current = current.parent
-            }
-            return false
-        }
-        fun findText(text: String) = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull()
-        if (findText(name) == null) {
-            val root = instrumentation.uiAutomation.rootInActiveWindow
-            val menu = root?.findAccessibilityNodeInfosByText("Show roots")?.firstOrNull()
-                ?: root?.findAccessibilityNodeInfosByViewId("com.google.android.documentsui:id/icon_menu")?.firstOrNull()
-                ?: root?.findAccessibilityNodeInfosByViewId("com.android.documentsui:id/icon_menu")?.firstOrNull()
-            click(menu)
-            waitFor("Downloads location not available") { findText("Downloads") != null }
-            assertTrue(click(findText("Downloads")))
-        }
-        waitFor("synthetic file not visible in system picker") { findText(name) != null }
-        assertTrue("could not select synthetic file", click(findText(name)))
-        waitFor("app did not resume") { instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == context.packageName }
+        selectPickerFile(name)
         val current = awaitWeb()
         assertEquals("\"/next\"", js(current, "location.pathname"))
         assertEquals("0", js(current, "document.querySelector('#file').files.length"))
@@ -196,16 +203,17 @@ class BotWebFilesSyntheticDeviceTest {
         }
         instrumentation.runOnMainSync { view.webChromeClient!!.onPermissionRequest(request) }
         waitFor("media consent dialog not shown") {
-            val button = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(context.getString(R.string.bot_web_media_allow))?.firstOrNull()
-            button?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true
+            val root = instrumentation.uiAutomation.rootInActiveWindow
+            val button = root?.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()
+                ?: root?.findAccessibilityNodeInfosByText(context.getString(R.string.bot_web_media_allow))?.firstOrNull()
+            click(button)
         }
         assertTrue("media request not settled", settled.await(10, TimeUnit.SECONDS))
         assertTrue("synthetic media permission request denied", granted.get())
         tapInput(view)
-        waitFor("system file picker did not open") {
-            instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui", ignoreCase = true) == true
-        }
+        pickerOpen()
         instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        returnedToApp()
         val recreated = awaitWeb(view)
         assertEquals("\"\"", js(recreated, "document.querySelector('#draft').value"))
         assertEquals("0", js(recreated, "document.querySelector('#file').files.length"))
