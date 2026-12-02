@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -177,6 +179,7 @@ internal fun WebSetupDialog(registry: BotServiceRegistry, native: Pair<String, S
     onScan: (((String?) -> Unit) -> Unit)?, onDone: () -> Unit, onOpen: (String) -> Unit,
     onPair: (String, String) -> Unit, existing: BotService? = null) {
     var address by remember { mutableStateOf(existing?.origin ?: native?.second.orEmpty()) }
+    var name by remember { mutableStateOf("") }
     var link by remember { mutableStateOf("") }
     var invalid by remember { mutableStateOf(false) }
     var lan by remember { mutableStateOf(false) }
@@ -200,8 +203,10 @@ internal fun WebSetupDialog(registry: BotServiceRegistry, native: Pair<String, S
                 if (native != null) Text(stringResource(R.string.bot_web_native_explain), color = c.ink2)
                 if (existing == null) BotUiTextField(stringResource(R.string.bot_services_name), name, { name = it.take(80) })
                 Text(stringResource(R.string.bot_web_pair_help), color = c.ink2)
+                val linkLabel = stringResource(R.string.bot_web_pair_link)
                 OutlinedTextField(value = link, onValueChange = { link = it.take(BotOrigin.MAX_URL); invalid = false },
-                    label = { Text(stringResource(R.string.bot_web_pair_link)) }, singleLine = true,
+                    modifier = Modifier.semantics { contentDescription = linkLabel },
+                    label = { Text(linkLabel) }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
                 if (onScan != null) BotUiPillButton(stringResource(R.string.bot_services_scan_qr), enabled = !busy, onClick = {
