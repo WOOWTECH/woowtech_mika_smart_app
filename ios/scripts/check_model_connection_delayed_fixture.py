@@ -39,6 +39,8 @@ with tempfile.TemporaryDirectory(prefix="woow-connection-delayed-") as tmp:
     subprocess.run(["swiftc", "-swift-version", "5", "-parse-as-library", "-emit-object",
                     str(root / "Sources/App/ModelConnectionUITestFixture.swift"), "-o", str(obj)],
                    check=True, timeout=30, cwd=root)
-    if b"-UITestModelConnectionDelay" in obj.read_bytes() or b"DelayedModelConnectionUITestClient" in obj.read_bytes():
+    forbidden = (b"-UITestModelConnectionDelay", b"DelayedModelConnectionUITestClient",
+                 b"DelayedModelSetupUITestClient")
+    if any(symbol in obj.read_bytes() for symbol in forbidden):
         raise SystemExit("Release unexpectedly contains the delayed fixture")
-    print("PASS release fixture exclusion: observer, flag and client absent")
+    print("PASS release fixture exclusion: observer, flag and both clients absent")
