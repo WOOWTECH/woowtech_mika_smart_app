@@ -382,7 +382,7 @@ class BotServiceActivity : ComponentActivity() {
             title = { Text(stringResource(R.string.bot_services_external)) },
             text = {
                 Column {
-                    Text(runCatching { java.net.URI(url).let { uri -> uri.host + if (uri.port == -1) "" else ":${uri.port}" } }.getOrNull().orEmpty())
+                    Text(runCatching { java.net.URI(url).let { uri -> uri.host + if (!BuildConfig.PLAY_EDITION || uri.port == -1) "" else ":${uri.port}" } }.getOrNull().orEmpty())
                     if (BuildConfig.PLAY_EDITION) Text(stringResource(R.string.bot_web_external_session_notice))
                 }
             },

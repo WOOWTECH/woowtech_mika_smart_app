@@ -164,6 +164,22 @@ class BotWebNavigationSyntheticDeviceTest {
         compose.onNodeWithText(label(R.string.bot_services_cancel)).performClick()
         assertNoForeignTraffic()
     }
+    @Test fun gestureWindowOpenDoesNotReachForeignWithoutConfirmation() {
+        tap("popup")
+        SystemClock.sleep(2_000)
+        val dialog = compose.onAllNodesWithText(label(R.string.bot_services_external)).fetchSemanticsNodes().isNotEmpty()
+        android.util.Log.i("SyntheticNavigation", "window.open external confirmation=$dialog")
+        assertNoForeignTraffic()
+        if (dialog) compose.onNodeWithText(label(R.string.bot_services_cancel)).performClick()
+        page("Synthetic navigation")
+    }
+    @Test fun ungesturedCrossOriginNavigationIsBlockedWithoutExternalPrompt() {
+        val app = page("Synthetic navigation")
+        js(app, "location.href = '$foreign/auth'")
+        compose.waitUntil(15_000) { compose.onAllNodesWithText(label(R.string.bot_services_navigation_blocked)).fetchSemanticsNodes().isNotEmpty() }
+        assertNoForeignTraffic()
+        assertTrue(compose.onAllNodesWithText(label(R.string.bot_services_external)).fetchSemanticsNodes().isEmpty())
+    }
     @Test fun externalConfirmationDispatchesBrowserIntentButNoWebViewCallback() {
         val filter = IntentFilter(Intent.ACTION_VIEW).apply { addCategory(Intent.CATEGORY_BROWSABLE); addDataScheme("https") }
         val monitor = Instrumentation.ActivityMonitor(filter, null, true)
