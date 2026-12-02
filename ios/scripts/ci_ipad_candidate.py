@@ -32,7 +32,8 @@ def plan():
                          ('AssistantSkillsTests', 'UserProfilePersistenceTests'),
                          ('AssistantPersistenceTests', 'BotServiceTests'),
                          ('AssistantBrowserIntegrationTests', 'BotWebProfileIsolationTests'),
-                         ('AssistantBrowserIntegrationTests', 'BotWebMediaLifecycleTests')):
+                         ('AssistantBrowserIntegrationTests', 'BotWebMediaLifecycleTests'),
+                         ('AssistantBrowserIntegrationTests', 'ModelSetupDelayedFixtureTests')):
         source = ROOT / 'Tests' / target / (name + '.swift')
         wk += [f'{target}/{name}/{method}' for method in
                re.findall(r'^    (?:@MainActor )?func (test\w+)\(', source.read_text(), re.M)]
@@ -71,6 +72,7 @@ def plan():
             'scope_notes': ['WK uses synthetic native profile and HTTP fixtures.',
                             'Website profile isolation uses actual WK local HTML with HTTPS identity, synthetic keys and object reconstruction; no TLS/server login proof.',
                             'Media lifecycle uses actual WK local HTML and native frame metadata with injected system authorization; no OS prompt, real picker, TLS or hardware capture proof.',
+                            'Delayed model setup tests use the real setup/probe with a closed manually released client; no network, saved provider or live model proof.',
                             'Website entry cancellation and explicit profile selection use isolated UI fixtures; no real pairing code.',
                             'Native pairing/chat UI uses URLProtocol and the real native model with synthetic service responses.',
                             'Known ChatGPT capability errors are tested with synthetic responses, not the owner account.',

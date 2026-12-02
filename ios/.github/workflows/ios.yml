@@ -340,6 +340,10 @@ jobs:
           persist-credentials: false
       - name: Check website media admission state
         run: bash scripts/check_bot_web_media.sh
+      - name: Check isolated delayed connection fixture and Release exclusion
+        run: |
+          mkdir -p build/ipad-candidate
+          python3 scripts/check_model_connection_delayed_fixture.py 2>&1 | tee build/ipad-candidate/model-connection-delayed.log
       - name: Check source and run native Swift candidate tests
         run: |
           mkdir -p build/ipad-candidate
