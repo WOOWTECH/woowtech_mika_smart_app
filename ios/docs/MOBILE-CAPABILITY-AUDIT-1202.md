@@ -551,3 +551,22 @@ It retains the actual fullscreen-began event, on-screen frame checks, real
 native exit button, actual WebKit fullscreen-ended event, same DOM identity and
 exact draft. No JS exit, product policy, timeout or unsupported-to-pass change
 is introduced. This interaction still needs a new GitHub runtime receipt.
+
+## Live capture during background and Files presentation
+
+The next `capture-lifecycle` slice adds two methods with real Simulator OS approval
+followed by a retained getUserMedia stream. It requires actual WebKit active
+capture and nonempty live tracks before pressing Home (camera) or presenting and
+cancelling the actual Files picker (microphone). After return it requires all
+retained tracks ended, WebKit capture state none, the same DOM identity and exact
+unsent draft. The page does not call stop() for this retained stream, nor does the
+test directly call any native lifecycle or capture method. Native state readback
+is read-only. The existing immediate-stop approval and refusal methods remain
+separate and unchanged. The two existing actual-approval methods are also selected
+as controls because this change extends their shared local HTML and state readback.
+
+These are pending capability attempts. They test the combined Simulator OS,
+WebKit and product lifecycle; they cannot attribute hardware shutdown to a
+single callback, prove physical camera/microphone samples or stand in for
+multi-profile switching. The closed fixture remains DEBUG Simulator only,
+with no network, user account, stored media, private API or production gate change.

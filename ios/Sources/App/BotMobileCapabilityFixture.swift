@@ -37,8 +37,18 @@ import WebKit
             @unknown default: return "unknown"
             }
         }
+        func captureName(_ state: WKMediaCaptureState) -> String {
+            switch state {
+            case .none: return "none"
+            case .active: return "active"
+            case .muted: return "muted"
+            @unknown default: return "unknown"
+            }
+        }
         // Read-only actual OS state: no injected permission response or request.
         captureAudit = "CAPTURE_NATIVE_camera=" + name(.video) + ";microphone=" + name(.audio)
+            + ";cameraCapture=" + captureName(session.webView.cameraCaptureState)
+            + ";microphoneCapture=" + captureName(session.webView.microphoneCaptureState)
             + ";events=" + session.mediaTraceForTesting.joined(separator: "|")
     }
     init(namespace: UUID) throws {
@@ -71,6 +81,8 @@ import WebKit
     <button id="shareFixture">Share fixture link</button><p id="shareResult">SHARE_IDLE</p>
     <video id="fixtureVideo" controls muted loop playsinline preload="metadata" style="width:160px;height:96px"></video>
     <button id="videoPrepare">Prepare fixture video</button><button id="videoFullscreen">Open fixture video fullscreen</button><p id="videoResult">VIDEO_LOADING</p>
+    <button id="holdCamera">Hold fixture camera</button><button id="holdMicrophone">Hold fixture microphone</button>
+    <button id="readHeldCapture">Read held capture tracks</button><p id="heldCaptureResult">HELD_CAPTURE_IDLE</p>
     <script>
     const payload='WOOW_BOT_MOBILE_FILE_V1\n';
     const captureEvents=[];let captureStart=0;
@@ -89,6 +101,13 @@ import WebKit
     document.getElementById('location').onclick=()=>{locationResult.textContent='LOCATION_PENDING';navigator.geolocation.getCurrentPosition(p=>locationResult.textContent=Math.abs(p.coords.latitude-12.345)<0.0001&&Math.abs(p.coords.longitude+98.765)<0.0001?'LOCATION_FIXTURE_MATCH':'LOCATION_COORDINATES',e=>locationResult.textContent='LOCATION_ERROR_'+e.code,{timeout:30000,maximumAge:0});};
     async function capture(kind){captureStart=performance.now();captureEvents.length=0;traceCapture('request_'+kind);captureResult.textContent='CAPTURE_PENDING';captureDetail.textContent='';try{const stream=await navigator.mediaDevices.getUserMedia(kind==='camera'?{video:true}:{audio:true});const tracks=stream.getTracks(),expected=kind==='camera'?'video':'audio';const valid=tracks.length>0&&tracks.every(t=>t.kind===expected&&t.readyState==='live');tracks.forEach(t=>t.stop());captureDetail.textContent=valid&&tracks.every(t=>t.readyState==='ended')?'CAPTURE_TRACKS_'+expected+'_LIVE_THEN_ENDED':'CAPTURE_TRACKS_INVALID';captureResult.textContent='CAPTURE_ACQUIRED_AND_STOP_REQUESTED';}catch(e){traceCapture('reject_'+e.name);captureResult.textContent='CAPTURE_ERROR_'+e.name;}}
     camera.onclick=()=>capture('camera');microphone.onclick=()=>capture('microphone');
+    // Unlike capture(), this retains the actual stream without stopping it in
+    // JavaScript. A system transition must end every track; readback is passive.
+    let heldCapture=null,heldKind='';
+    function readHeldCapture(){const tracks=heldCapture?.getTracks()??[];heldCaptureResult.textContent=tracks.length>0&&tracks.every(t=>t.kind===heldKind)?'HELD_'+heldKind+'_'+(tracks.every(t=>t.readyState==='live')?'LIVE':tracks.every(t=>t.readyState==='ended')?'ENDED':'MIXED'):'HELD_INVALID';}
+    async function holdCapture(kind){if(heldCapture){heldCaptureResult.textContent='HELD_DUPLICATE';return;}heldKind=kind==='camera'?'video':'audio';heldCaptureResult.textContent='HELD_PENDING';try{heldCapture=await navigator.mediaDevices.getUserMedia(kind==='camera'?{video:true}:{audio:true});heldCapture.getTracks().forEach(t=>t.addEventListener('ended',readHeldCapture));readHeldCapture();}catch(e){heldCaptureResult.textContent='HELD_ERROR_'+e.name;}}
+    holdCamera.onclick=()=>holdCapture('camera');holdMicrophone.onclick=()=>holdCapture('microphone');
+    document.getElementById('readHeldCapture').onclick=readHeldCapture;
     copyFixture.onclick=async()=>{try{await navigator.clipboard.writeText('WOOW_LOCAL_CLIPBOARD_V1');clipboardResult.textContent='CLIPBOARD_WRITTEN';}catch(e){clipboardResult.textContent='CLIPBOARD_ERROR_'+e.name;}};
     readFixture.onclick=async()=>{try{clipboardResult.textContent=await navigator.clipboard.readText()==='WOOW_LOCAL_CLIPBOARD_V1'?'CLIPBOARD_EXACT_MATCH':'CLIPBOARD_MISMATCH';}catch(e){clipboardResult.textContent='CLIPBOARD_ERROR_'+e.name;}};
     shareFixture.onclick=async()=>{shareResult.textContent='SHARE_PENDING';try{await navigator.share({title:'Local simulator fixture',text:'WOOW_LOCAL_SHARE_V1',url:'https://mobile-fixture.example.invalid/shared-fixture'});shareResult.textContent='SHARE_COMPLETED';}catch(e){shareResult.textContent='SHARE_ERROR_'+e.name;}};
