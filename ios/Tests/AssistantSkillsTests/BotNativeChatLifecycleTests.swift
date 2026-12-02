@@ -98,6 +98,60 @@ import XCTest
         guard case .refresh? = f.model.error else { return XCTFail("old startup cleared the newer error") }
     }
 
+    func testAlreadyCancelledRunCannotInvalidateStartedRunAndSubsequentSend() async throws {
+        let f = try fixture()
+        f.start()
+        try await finishStartup(f)
+        f.model.draft = "send from the surviving run"
+        let gate = MainActorGate()
+        var sendingTransitions: [Bool] = []
+        let observation = f.model.$sending.dropFirst().sink { sendingTransitions.append($0) }
+        defer { observation.cancel() }
+        let cancelledInvocation = Task { @MainActor in
+            await gate.wait()
+            XCTAssertTrue(Task.isCancelled, "run must be invoked after cancellation, not race cancellation")
+            await f.model.run()
+        }
+        defer { cancelledInvocation.cancel(); gate.release() }
+        await fulfillment(of: [gate.entered], timeout: 5)
+        // The cancellation-insensitive gate keeps run() from being entered until
+        // the task's cancellation bit is set. No executor timing or sleep is used.
+        cancelledInvocation.cancel()
+        gate.release()
+        await cancelledInvocation.value
+
+        XCTAssertTrue(sendingTransitions.isEmpty, "a rejected run must not call stop() on the current run")
+        XCTAssertEqual(f.model.selected, "bot-a")
+        XCTAssertEqual(f.model.messages.map(\.id), ["ready-0"])
+        XCTAssertEqual(f.model.draft, "send from the surviving run")
+        XCTAssertNil(f.model.error)
+        XCTAssertEqual(f.wire.count(path: Self.session), 1)
+        XCTAssertEqual(f.wire.count(path: Self.events), 1)
+
+        // Selection/messages alone survive stop(); a real successful POST and
+        // refresh additionally prove that active state and credentials survived.
+        f.model.beginSend()
+        let send = try await request(f, Self.send, method: "POST")
+        XCTAssertEqual(try send.jsonBody()["text"] as? String, "send from the surviving run")
+        XCTAssertTrue(f.model.sending)
+        let finished = expectation(description: "surviving run completed its send")
+        var completed = false
+        let completion = f.model.$sending.dropFirst().sink { sending in
+            if !sending, !completed { completed = true; finished.fulfill() }
+        }
+        defer { completion.cancel() }
+        try send.respond(["ok": true])
+        try await request(f, BotNativeVerification.botListPath, index: 1).respond(Self.bots)
+        try await request(f, Self.messages("a"), index: 1).respond(Self.page("surviving-run-send"))
+        await fulfillment(of: [finished], timeout: 5)
+        XCTAssertEqual(sendingTransitions, [true, false])
+        XCTAssertEqual(f.model.messages.map(\.id), ["surviving-run-send"])
+        XCTAssertEqual(f.model.draft, "")
+        XCTAssertFalse(f.model.sending)
+        XCTAssertNil(f.model.error)
+        XCTAssertEqual(f.wire.count(path: Self.send, method: "POST"), 1)
+    }
+
     func testRetryCancelsPendingSendAndLeavesFreshSendAndCleanupUsable() async throws {
         let f = try fixture()
         let firstRun = f.start()
@@ -116,6 +170,7 @@ import XCTest
         f.start()
         let verification = try await request(f, Self.session, index: 1)
         await fulfillment(of: [oldSend.stopped], timeout: 5)
+        await firstRun.value // Its terminal generation-specific stop must spare the replacement.
         XCTAssertFalse(f.model.sending)
         XCTAssertEqual(f.model.draft, "old unconfirmed send")
         XCTAssertNil(f.model.error)
@@ -127,6 +182,10 @@ import XCTest
         XCTAssertEqual(f.model.draft, "new send after Retry")
         XCTAssertNil(f.model.error)
 
+        // Cancellation of the old run and startup of its replacement may each
+        // reset sending before this point. Count only the new send's lifetime;
+        // a late old-generation stop/defer must not publish into this interval.
+        sendingTransitions.removeAll()
         f.model.beginSend()
         let freshSend = try await request(f, Self.send, method: "POST", index: 1)
         XCTAssertTrue(f.model.sending)
@@ -150,9 +209,7 @@ import XCTest
         XCTAssertEqual(f.model.draft, "")
         XCTAssertEqual(f.model.messages.map(\.id), ["after-fresh-send"])
         XCTAssertNil(f.model.error)
-        // In particular, the old send's defer must not publish an extra false
-        // after run() already reset sending for the new lifetime.
-        XCTAssertEqual(sendingTransitions, [true, false, true, false])
+        XCTAssertEqual(sendingTransitions, [true, false])
         XCTAssertEqual(f.wire.count(path: Self.send, method: "POST"), 2)
         f.model.draft = "send slot released"
         f.model.beginSend()
@@ -160,6 +217,26 @@ import XCTest
         XCTAssertTrue(f.model.sending, "fresh completion must release the private send task slot")
         f.model.stop()
         await fulfillment(of: [finalSend.stopped], timeout: 5)
+    }
+
+    @MainActor private final class MainActorGate {
+        let entered = XCTestExpectation(description: "cancelled invocation reached the gate before run")
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var released = false
+
+        func wait() async {
+            guard !released else { return }
+            await withCheckedContinuation { continuation in
+                self.continuation = continuation
+                entered.fulfill()
+            }
+        }
+        func release() {
+            released = true
+            let waiting = continuation
+            continuation = nil
+            waiting?.resume()
+        }
     }
 
     @MainActor private final class Fixture {
