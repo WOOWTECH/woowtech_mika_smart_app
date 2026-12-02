@@ -1,7 +1,12 @@
 package com.wangzan101.mika.woowbot
 
 import android.Manifest
-import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.hardware.camera2.CameraManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.content.ContentValues
 import android.net.Uri
 import android.os.SystemClock
@@ -37,7 +42,12 @@ class BotWebFilesSyntheticDeviceTest {
     private var created: Uri? = null
     private val page = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>File fixture</title><input id="file" type="file" accept="text/plain" style="width:280px;height:80px">
-        <textarea id="draft"></textarea><script>
+        <textarea id="draft"></textarea><button id="camera" style="display:block;width:220px;height:80px">Start camera</button><script>
+        document.querySelector('#draft').value=localStorage.getItem('fixture-saved-draft')||'';
+        window.capture='idle'; document.querySelector('#camera').onclick=async function() {
+          try { window.cameraStream=await navigator.mediaDevices.getUserMedia({video:true}); window.capture='live'; }
+          catch(e) { window.capture='error:'+e.name; }
+        };
         window.contents='none'; document.querySelector('#file').onchange=async function() {
           window.contents=this.files.length ? await this.files[0].text() : 'empty';
         };</script>""".trimIndent()
@@ -189,7 +199,7 @@ class BotWebFilesSyntheticDeviceTest {
         assertEquals("0", js(current, "document.querySelector('#file').files.length"))
         assertEquals("\"none\"", js(current, "window.contents"))
     }
-    @Test fun systemPickerAfterMediaGrantDestroysThePageAndItsDomDraft() {
+    @Test fun afterMediaUserCanSaveDraftReloadAndActuallyChooseAFile() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         val view = awaitWeb()
         assertEquals("\"unsaved synthetic draft\"", js(view, "document.querySelector('#draft').value='unsaved synthetic draft'"))
@@ -202,20 +212,78 @@ class BotWebFilesSyntheticDeviceTest {
             override fun deny() { settled.countDown() }
         }
         instrumentation.runOnMainSync { view.webChromeClient!!.onPermissionRequest(request) }
-        waitFor("media consent dialog not shown") {
-            val root = instrumentation.uiAutomation.rootInActiveWindow
-            val button = root?.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()
-                ?: root?.findAccessibilityNodeInfosByText(context.getString(R.string.bot_web_media_allow))?.firstOrNull()
-            click(button)
-        }
+        waitFor("media consent dialog not shown") { click(instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()) }
         assertTrue("media request not settled", settled.await(10, TimeUnit.SECONDS))
         assertTrue("synthetic media permission request denied", granted.get())
         tapInput(view)
+        waitFor("save-before-reload warning not shown") {
+            instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(context.getString(R.string.bot_web_file_after_media_title))?.isNotEmpty() == true
+        }
+        assertSame(view, web())
+        assertEquals("\"unsaved synthetic draft\"", js(view, "document.querySelector('#draft').value"))
+        assertTrue(click(instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId("android:id/button2")?.firstOrNull()))
+        assertSame(view, web())
+        assertEquals("\"unsaved synthetic draft\"", js(view, "document.querySelector('#draft').value"))
+        // This fixture explicitly saves its own draft; arbitrary websites may not offer this.
+        js(view, "localStorage.setItem('fixture-saved-draft', document.querySelector('#draft').value)")
+        tapInput(view)
+        waitFor("save-before-reload warning not shown again") {
+            instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(context.getString(R.string.bot_web_file_after_media_title))?.isNotEmpty() == true
+        }
+        assertTrue(click(instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()))
+        val reloaded = awaitWeb(view)
+        assertEquals("\"unsaved synthetic draft\"", js(reloaded, "document.querySelector('#draft').value"))
+        SystemClock.sleep(6000)
+        val name = "synthetic-after-media-4815.txt"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+        }
+        created = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+        context.contentResolver.openOutputStream(created!!)!!.use { it.write("synthetic after media".toByteArray()) }
+        tapInput(reloaded)
         pickerOpen()
-        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-        returnedToApp()
-        val recreated = awaitWeb(view)
-        assertEquals("\"\"", js(recreated, "document.querySelector('#draft').value"))
-        assertEquals("0", js(recreated, "document.querySelector('#file').files.length"))
+        selectPickerFile(name)
+        waitFor("selected bytes did not reach reloaded page") { js(reloaded, "window.contents") == "\"synthetic after media\"" }
+        assertEquals("\"unsaved synthetic draft\"", js(reloaded, "document.querySelector('#draft').value"))
+    }
+    private fun tapCamera(view: WebView) {
+        val raw = js(view, "JSON.stringify((()=>{let r=document.querySelector('#camera').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,d:devicePixelRatio}})())")
+        val rect = org.json.JSONObject(org.json.JSONTokener(raw).nextValue() as String)
+        val xy = IntArray(2)
+        instrumentation.runOnMainSync { view.getLocationOnScreen(xy) }
+        val x = xy[0] + (rect.getDouble("x") * rect.getDouble("d")).toFloat()
+        val y = xy[1] + (rect.getDouble("y") * rect.getDouble("d")).toFloat()
+        val now = SystemClock.uptimeMillis()
+        assertTrue(instrumentation.uiAutomation.injectInputEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0), true))
+        assertTrue(instrumentation.uiAutomation.injectInputEvent(MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP, x, y, 0), true))
+    }
+    private fun liveCameraStopsWhenLeaving(leave: () -> Unit) {
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val ids = manager.cameraIdList.toSet()
+        assertTrue("emulator must expose a camera", ids.isNotEmpty())
+        val inUse = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val released = CountDownLatch(1)
+        val listener = object : CameraManager.AvailabilityCallback() {
+            override fun onCameraUnavailable(cameraId: String) { if (cameraId in ids) inUse.add(cameraId) }
+            override fun onCameraAvailable(cameraId: String) { if (inUse.contains(cameraId)) released.countDown() }
+        }
+        manager.registerAvailabilityCallback(listener, Handler(Looper.getMainLooper()))
+        try {
+            val view = awaitWeb()
+            tapCamera(view)
+            waitFor("camera site consent not shown") { click(instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()) }
+            waitFor("camera stream did not start") { js(view, "window.capture") == "\"live\"" }
+            waitFor("camera was not observed in use") { inUse.isNotEmpty() }
+            leave()
+            assertTrue("camera remained in use after leaving the app", released.await(20, TimeUnit.SECONDS))
+        } finally { manager.unregisterAvailabilityCallback(listener) }
+    }
+    @Test fun liveCameraStopsWhenUserGoesHome() = liveCameraStopsWhenLeaving {
+        assertTrue(instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME))
+    }
+    @Test fun liveCameraStopsWhenUserSwitchesToSettings() = liveCameraStopsWhenLeaving {
+        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

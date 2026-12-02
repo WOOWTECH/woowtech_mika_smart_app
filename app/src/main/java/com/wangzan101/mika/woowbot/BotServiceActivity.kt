@@ -1,5 +1,6 @@
 package com.wangzan101.mika.woowbot
 
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -84,6 +85,7 @@ class BotServiceActivity : ComponentActivity() {
     private var fileView: WebView? = null
     private var fileGeneration = -1
     private var filePickerInFlight = false
+    private var fileMediaWarning: AlertDialog? = null
     /** The download shown above the page: running, saved or failed (owner 2026-11-28: every file type downloads). */
     private var download by mutableStateOf<DownloadState?>(null)
     private var downloadJob: Job? = null
@@ -645,6 +647,7 @@ class BotServiceActivity : ComponentActivity() {
                 }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                     if (webView === view) {
+                        fileMediaWarning?.dismiss(); fileMediaWarning = null
                         mediaPermissions.invalidate(view)
                         cancelFileSelection(view)
                         pageStarts++; loading = true; integrated = false; finishedAt = 0L
@@ -704,6 +707,29 @@ class BotServiceActivity : ComponentActivity() {
                     if (!current(service) || !service.policy.allows(view.url.orEmpty())) return false
                     if (filePickerInFlight || webView !== view || selectedService != service.id) {
                         callback.onReceiveValue(null)
+                        return true
+                    }
+                    if (mediaPermissions.hasGrantedMedia(view)) {
+                        // An external picker pauses the Activity. A granted media view must be destroyed
+                        // on pause to stop capture, which would silently discard the page and callback.
+                        // Keep the page visible and let the user save before choosing to reload it.
+                        callback.onReceiveValue(null)
+                        if (fileMediaWarning?.isShowing != true) {
+                            val generation = pageStarts
+                            val warning = AlertDialog.Builder(this@BotServiceActivity)
+                                .setTitle(R.string.bot_web_file_after_media_title)
+                                .setMessage(R.string.bot_web_file_after_media_message)
+                                .setNegativeButton(R.string.bot_web_file_after_media_back, null)
+                                .setPositiveButton(R.string.bot_web_file_after_media_reload) { _, _ ->
+                                    if (webView === view && pageStarts == generation && current(service)) {
+                                        destroy(view)
+                                        reload++
+                                    }
+                                }.create()
+                            fileMediaWarning = warning
+                            warning.setOnDismissListener { if (fileMediaWarning === warning) fileMediaWarning = null }
+                            warning.show()
+                        }
                         return true
                     }
                     fileCallback?.onReceiveValue(null)
@@ -794,6 +820,7 @@ class BotServiceActivity : ComponentActivity() {
     }
     private fun destroy(view: WebView) {
         if (!destroyed.add(view)) return
+        if (webView === view) { fileMediaWarning?.dismiss(); fileMediaWarning = null }
         mediaPermissions.destroyed(view)
         cancelFileSelection(view)
         parked.entries.removeAll { it.value === view }
@@ -815,6 +842,7 @@ class BotServiceActivity : ComponentActivity() {
         // pause, not stop: the emulator test opened the app 0.17 s after Home, before onStop.
         if (!isFinishing && !isChangingConfigurations) selectedService?.let { BotResumeEntry.left(this, it) }
         sessionHints?.cancel()
+        fileMediaWarning?.dismiss(); fileMediaWarning = null
         webView?.let { view ->
             if (mediaPermissions.hasGrantedMedia(view)) {
                 // A parked/background WebView may otherwise keep a media stream alive.
