@@ -1,10 +1,14 @@
 # Native workspace transport candidate
 
-Status: implementation foundations, not a released capability or a complete workspace.
-The native QR/manual confirmation and Keychain credential flow remains in place. The
-new target is the selected HTTPS service's existing complete web workspace, using a
+Status: historical native transport foundations from 2026-12-01, not a released
+capability or a complete workspace. The current product website entry is documented
+in [the iOS website workspace handoff](../ios/docs/WEB-WORKSPACE-ENTRY-1202.md).
+It uses an explicitly chosen website profile and preserves existing native records;
+it does not enable this candidate bridge or convert native credentials to cookies.
+
+This candidate's target is the selected HTTPS service's existing complete web workspace, using a
 native transport rather than exposing the Bearer to JavaScript or converting it to a
-browser cookie. The current simplified native chat has not yet been replaced.
+browser cookie. The sections below describe that separate foundation's scope.
 
 ## Version binding and scope
 
@@ -17,7 +21,7 @@ bridge or its limits. A supported authenticated renderer/capability binding is s
 required before enabling it. Missing or mismatched support must show an upgrade
 requirement without cookie, browser pairing, or ticket fallback.
 
-`NativeWorkspaceRoutePolicy` validates operation, method, path, decoded query,
+[NativeWorkspaceRoutePolicy.swift](../ios/Sources/AssistantPersistence/NativeWorkspaceRoutePolicy.swift) validates operation, method, path, decoded query,
 request headers and JSON MIME. `/api/auth/session` is marked for native projection;
 its raw response must never reach the page. Unknown methods/routes/queries are
 rejected, including implicit HEAD/OPTIONS. The generic wire's `/api/attachments`
@@ -28,14 +32,14 @@ verified profile; it is not inferred from renderer arguments. The committed shar
 80-vector corpus is pinned to 15,689 UTF-8 bytes and SHA256
 `af91d62b6edfecc73a33d80bc0bed72568908da34abdab7e923718d54331f705`.
 
-`NativeWorkspaceContext` accepts only a native snapshot of WebView, main frame,
+[NativeWorkspaceContext.swift](../ios/Sources/AssistantPersistence/NativeWorkspaceContext.swift) accepts only a native snapshot of WebView, main frame,
 HTTPS origin, document generation, enabled selected service and profile. It mints a
 new opaque document context, tracks at most eight pending identifiers, and rejects
 stale completions. The runtime owner still has to invalidate before navigation,
 switching, removal, logout or WebContent termination and cancel every returned task.
 Neither a token nor a server session identifier belongs in these models.
 
-`NativeWorkspaceTransferStore` stages private bounded files and gives the renderer
+[NativeWorkspaceTransferStore.swift](../ios/Sources/AssistantPersistence/NativeWorkspaceTransferStore.swift) stages private bounded files and gives the renderer
 only opaque handles. Initial file limit is locally fixed at 64 MiB with a configured
 ceiling of 100 MiB, not a negotiated server limit. The owner must keep at most one
 live context per view and close the old context on generation changes. Each context
@@ -81,7 +85,8 @@ handler for WebKit's built-in HTTPS scheme. We do not use an HTTPS scheme handle
 - https://developer.apple.com/documentation/webkit/wkwebviewconfiguration/seturlschemehandler(_:forurlscheme:)
 
 Validation results are recorded by exact commit in the local team evidence ledger.
-Run Swift tests through the shared team queue, filtering `NativeWorkspace` and
-`BotNativeRESTBoundsTests`; run both app variants when integrating runtime code.
+Run Swift tests through the shared team queue, using `swift test --filter NativeWorkspace`
+and the [REST bounds tests](../ios/Tests/AssistantPersistenceTests/BotNativeRESTBoundsTests.swift);
+run both app variants when integrating runtime code.
 Simulator fixtures and policy unit tests are not physical-camera, HA pairing, APNs,
 actual full-workspace or release evidence.
