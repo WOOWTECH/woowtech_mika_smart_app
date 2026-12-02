@@ -8,6 +8,8 @@ struct WoowAssistantApp: App {
     init() {
         #if DEBUG && targetEnvironment(simulator) && WOOWTECHBOT
         if BotMobileCapabilityFixture.requested(ProcessInfo.processInfo.arguments) { return }
+        if BotWebReadingFixture.requested(ProcessInfo.processInfo.arguments) { return }
+        if BotWebProfileRestartFixture.requested(ProcessInfo.processInfo.arguments) { return }
         if NativeCSVFixtureHarness.namespace(arguments: ProcessInfo.processInfo.arguments) != nil { return }
         #endif
         // Before anything opens the Keychain: ContentView's state objects (chat,
@@ -35,7 +37,15 @@ struct WoowAssistantApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG && targetEnvironment(simulator) && WOOWTECHBOT
-            if BotMobileCapabilityFixture.requested(ProcessInfo.processInfo.arguments) {
+            if BotWebReadingFixture.requested(ProcessInfo.processInfo.arguments) {
+                if let namespace = BotWebReadingFixture.namespace(ProcessInfo.processInfo.arguments) {
+                    BotWebReadingHarness(namespace: namespace)
+                } else { Text("WEB_READING_FIXTURE_DISABLED") }
+            } else if BotWebProfileRestartFixture.requested(ProcessInfo.processInfo.arguments) {
+                if let namespace = BotWebProfileRestartFixture.namespace(ProcessInfo.processInfo.arguments) {
+                    BotWebProfileRestartHarness(namespace: namespace)
+                } else { Text("WEB_PROFILE_FIXTURE_DISABLED") }
+            } else if BotMobileCapabilityFixture.requested(ProcessInfo.processInfo.arguments) {
                 if let namespace = BotMobileCapabilityFixture.namespace(ProcessInfo.processInfo.arguments) {
                     BotMobileCapabilityHarness(namespace: namespace)
                 } else { Text("MOBILE_FIXTURE_DISABLED") }

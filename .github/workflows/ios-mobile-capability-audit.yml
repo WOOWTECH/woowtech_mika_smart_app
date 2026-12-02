@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [browser-library-recovery, capture-presentation, microphone-files, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
+        options: [team-thirty, browser-library-recovery, capture-presentation, microphone-files, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
 permissions:
   contents: read
 concurrency:
@@ -20,7 +20,7 @@ jobs:
   bot-mobile:
     # The isolated metadata recovery slice can use the standard Intel pool when
     # arm64 capacity prevents acquisition. Keep its Xcode/runtime/assertions.
-    runs-on: ${{ inputs.scope == 'browser-library-recovery' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ (inputs.scope == 'browser-library-recovery' || inputs.scope == 'team-thirty') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 65
     env:
       DEVELOPER_DIR: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history' || inputs.scope == 'archive-diagnosis' || inputs.scope == 'archive-input') && '/Applications/Xcode_16.4.app/Contents/Developer' || '/Applications/Xcode_26.2.app/Contents/Developer' }}
@@ -50,6 +50,14 @@ jobs:
               'device': os.environ['AUDIT_DEVICE'],
           }, indent=2))
           scopes = {
+              'team-thirty': [('BotWebExternalActionsTests', None, 12),
+                  ('BotWebExternalLifecycleTests', None, 13),
+                  ('BotWebProfileIsolationTests', None, 1),
+                  ('BotWebMediaLifecycleTests', None, 17),
+                  ('BotWebReadingFixtureContractTests', None, 2),
+                  ('BotWebProfileRestartFixtureContractTests', None, 2),
+                  ('BotWebReadingUITests', None, 3),
+                  ('BotWebProfileRestartUITests', None, 2)],
               'browser-library-recovery': [('BrowserLibraryRecoveryTests', None, 8),
                   ('BrowserSearchIntegrationTests', None, 2),
                   ('BrowserSiteModesIntegrationTests', None, 2),
@@ -127,7 +135,7 @@ jobs:
           for cls, selected, count in scopes[os.environ['MOBILE_AUDIT_SCOPE']]:
               bundle = ('AssistantPersistenceTests' if cls in ['NativeWorkspaceTransferStoreTests', 'NativeWorkspaceDownloadTransportTests'] else
                   'AssistantSkillsTests' if cls == 'BotNativePairingStoreTests' else
-                  'AssistantBrowserIntegrationTests' if cls in ['BotWebMediaLifecycleTests', 'LearningRunAppIntegrationTests', 'BrowserLibraryRecoveryTests', 'BrowserSearchIntegrationTests', 'BrowserSiteModesIntegrationTests', 'BrowserSitesIntegrationTests'] else 'WoowAssistantUITests')
+                  'AssistantBrowserIntegrationTests' if cls in ['BotWebReadingFixtureContractTests', 'BotWebProfileRestartFixtureContractTests', 'BotWebExternalActionsTests', 'BotWebExternalLifecycleTests', 'BotWebProfileIsolationTests', 'BotWebMediaLifecycleTests', 'LearningRunAppIntegrationTests', 'BrowserLibraryRecoveryTests', 'BrowserSearchIntegrationTests', 'BrowserSiteModesIntegrationTests', 'BrowserSitesIntegrationTests'] else 'WoowAssistantUITests')
               source_path = ('scripts/CheckLearningRunContextApp.swift' if cls == 'LearningRunAppIntegrationTests'
                   else 'Tests/' + bundle + '/' + cls + '.swift')
               source = Path(source_path).read_text()

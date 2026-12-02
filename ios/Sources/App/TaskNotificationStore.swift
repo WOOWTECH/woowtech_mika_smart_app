@@ -108,6 +108,8 @@ import UIKit
         // fixture arguments must reach its disabled screen, without touching
         // a production notification suite or resolving an invalid namespace.
         if BotMobileCapabilityFixture.requested(ProcessInfo.processInfo.arguments) { return true }
+        if BotWebReadingFixture.requested(ProcessInfo.processInfo.arguments) { return true }
+        if BotWebProfileRestartFixture.requested(ProcessInfo.processInfo.arguments) { return true }
         #endif
         TaskNotificationStore.shared.installDelegate()
         Task { await TaskNotificationStore.shared.service.refresh() }

@@ -498,6 +498,10 @@ enum BotTransitionText { case list, chat, reload, resume }
 
     nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
         Task { @MainActor [weak self] in
+            #if DEBUG && targetEnvironment(simulator) && WOOWTECHBOT
+            let args = ProcessInfo.processInfo.arguments
+            if BotWebReadingFixture.requested(args) || BotWebProfileRestartFixture.requested(args) { return }
+            #endif
             guard self?.valid == true, BotPushController.shared.optedIn else { return }
             BotPushController.shared.schedule()
         }
@@ -706,6 +710,10 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false; finishedAt = Date()
+        #if DEBUG && targetEnvironment(simulator) && WOOWTECHBOT
+        let args = ProcessInfo.processInfo.arguments
+        if BotWebReadingFixture.requested(args) || BotWebProfileRestartFixture.requested(args) { return }
+        #endif
         if BotPushController.shared.optedIn { BotPushController.shared.schedule() }
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail(error) }

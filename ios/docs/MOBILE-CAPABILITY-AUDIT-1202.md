@@ -779,3 +779,45 @@ class is now registered in the existing `ui-browser` shard. The exact-coverage
 guard remains in place, and class selectors include both capture methods without
 adding a shard, excluding a test or changing the product. This inventory fix is
 not evidence that the full regression or the pending browser recovery tests ran.
+
+## Team bounded completion slice, 2026-12-03
+
+The owner requested a team to finish the easiest roughly 30% of the remaining
+nonphysical work. This is three selected work packages, not a measured percentage
+of the complete product. Two agents work on separate fixture/test files; the
+main line owns BotWebSession, application routing for the closed fixtures, and
+the single combined GitHub validation scope. No new local runner, device,
+service invitation, production login or release is involved.
+
+1. External confirmations and download handoffs are bound to native service,
+   profile, WebView, document epoch, visibility, selection and a monotonic
+   deadline. Navigation/leave/background invalidate tickets before any OS
+   handoff; stale results cannot borrow a newer confirmation. A fragment or an
+   aborted navigation may not produce a public new-document commit. The app
+   therefore offers explicit reload recovery after first warning to copy an
+   unsent draft. Cancellation, URL equality and didFinish never restore trust.
+   Only a new load's matched WKNavigation commit permits new actions; old tickets
+   stay invalid. Query/fragment pairing data is not replayed. This deliberately
+   requires reload, and does not promise transparent SPA navigation recovery.
+2. A strictly opted-in local website fixture exercises long DOM content and real
+   keyboard/scroll visibility through BotWebSession/BotWebSurface. It is not the
+   HA/PaaS/Podman frontend, a real reply, or a server history assertion.
+3. A separate namespaced fixture exercises same-origin web profiles through
+   BotWorkspaceStore and persistent WebKit data stores, including actual process
+   termination/relaunch. It must not seed or restore website state on relaunch,
+   merge profiles by origin, or transfer the retained native credential.
+
+The external download source policy is intentionally narrower: response-only
+external downloads (including iframe attachments and own-origin redirects to
+external files) have no public WK action/frame provenance and are refused.
+Trusted main-frame HTTPS download actions retain explicit confirmation. This is
+a compatibility limitation; full OAuth, multiwindow and all website download
+formats are not complete in this slice. External callback tests count native
+side effects without opening a real browser or downloading a remote file.
+
+The earlier BrowserWorkspace recovery receipt is independently verified at
+`b9011086af38fcb1a1922d88115054e3b2f1fe16`, run `46986928043`, 17/17 with no skips.
+That is generic BrowserWorkspace encrypted metadata/local WK recovery and is not
+substituted for any of the new Bot tests. All new team work requires a fixed-head
+complete receipt before acceptance; syntax checks and source reviews are not
+runtime results.
