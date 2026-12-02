@@ -135,7 +135,7 @@ class BotWebFilesSyntheticDeviceTest {
         waitFor("system picker did not open") {
             instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui", true) == true
         }
-        instrumentation.uiAutomation.performGlobalAction(android.app.UiAutomation.GLOBAL_ACTION_BACK)
+        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         val resumed = awaitWeb()
         assertSame(view, resumed)
         assertEquals("\"synthetic draft\"", js(resumed, "document.querySelector('#draft').value"))
@@ -189,7 +189,7 @@ class BotWebFilesSyntheticDeviceTest {
         val settled = CountDownLatch(1)
         val granted = AtomicBoolean(false)
         val request = object : PermissionRequest() {
-            override fun getOrigin(): Uri = Uri.parse(origin)
+            override fun getOrigin(): Uri = Uri.parse(this@BotWebFilesSyntheticDeviceTest.origin)
             override fun getResources(): Array<String> = arrayOf(RESOURCE_AUDIO_CAPTURE)
             override fun grant(resources: Array<out String>) { granted.set(true); settled.countDown() }
             override fun deny() { settled.countDown() }
@@ -205,7 +205,7 @@ class BotWebFilesSyntheticDeviceTest {
         waitFor("system file picker did not open") {
             instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui", ignoreCase = true) == true
         }
-        instrumentation.uiAutomation.performGlobalAction(android.app.UiAutomation.GLOBAL_ACTION_BACK)
+        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         val recreated = awaitWeb(view)
         assertEquals("\"\"", js(recreated, "document.querySelector('#draft').value"))
         assertEquals("0", js(recreated, "document.querySelector('#file').files.length"))
