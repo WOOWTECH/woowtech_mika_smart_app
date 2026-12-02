@@ -58,6 +58,11 @@ android {
 
     // 评测任务集(仓库根目录 eval/tasks)打进测试包的 assets,真机评测跑器从那里读题
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("eval/tasks"))
+    // A disposable CA is injected only in the dedicated GitHub emulator debug build.
+    if (providers.gradleProperty("syntheticGeolocationTests").isPresent) {
+        require(System.getenv("CI") == "true" && System.getenv("GITHUB_ACTIONS") == "true")
+        sourceSets.maybeCreate("woowtechDebug").res.srcDir("src/syntheticGeolocation/res")
+    }
     // The dev-install test APK omits the Firebase messaging entry point.
     if (providers.gradleProperty("devInstall").isPresent) {
         sourceSets.getByName("debug").manifest.srcFile("src/devInstall/AndroidManifest.xml")

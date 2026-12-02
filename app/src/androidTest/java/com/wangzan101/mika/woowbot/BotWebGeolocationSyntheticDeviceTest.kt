@@ -1,0 +1,284 @@
+package com.wangzan101.mika.woowbot
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.content.Intent
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.webkit.WebView
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.wangzan101.mika.R
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.json.JSONObject
+import org.json.JSONTokener
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.net.InetAddress
+import java.security.KeyStore
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+
+/** Real product WebView and emulator permission UI, with disposable TLS and synthetic emulator fixes. */
+@RunWith(AndroidJUnit4::class)
+class BotWebGeolocationSyntheticDeviceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val site = MockWebServer()
+    private val events = AtomicInteger()
+    private val services = mutableListOf<BotService>()
+    private var scenario: ActivityScenario<BotServiceActivity>? = null
+    private lateinit var origin: String
+    private lateinit var web: WebView
+
+    @Before fun setUp() {
+        var supported = false
+        instrumentation.runOnMainSync { supported = BotServices.supportsIsolation() }
+        assertTrue("MULTI_PROFILE required", supported)
+        instrumentation.uiAutomation.serviceInfo = instrumentation.uiAutomation.serviceInfo.apply {
+            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
+        val store = KeyStore.getInstance("PKCS12").apply {
+            instrumentation.context.assets.open("woowbot/geolocation-tls/server.p12").use { load(it, "synthetic-only".toCharArray()) }
+        }
+        val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+            init(store, "synthetic-only".toCharArray())
+        }
+        site.useHttps(SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) }.socketFactory, false)
+        site.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path?.startsWith("/event") == true) {
+                    events.incrementAndGet()
+                    return MockResponse().setResponseCode(204)
+                }
+                return MockResponse().setHeader("Content-Type", "text/html; charset=utf-8").setBody("""
+                    <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+                    <title>Synthetic HTTPS geolocation</title><input placeholder="test"><input id="file" type="file" style="display:block;width:220px;height:60px">
+                    <button id="start" style="display:block;width:220px;height:100px;margin:30px">Start</button>
+                    <script>window.result='idle'; window.count=0; window.trusted=false;
+                    document.getElementById('start').onclick=(e)=>{
+                      window.trusted=e.isTrusted; window.result='pending';
+                      navigator.geolocation.watchPosition(()=>{ window.result='position'; window.count++;
+                        fetch('/event',{cache:'no-store'}).catch(()=>{}); },
+                        error=>{window.result='error:'+error.code;}, {maximumAge:0,timeout:30000});
+                    };</script>
+                """.trimIndent())
+            }
+        }
+        site.start(InetAddress.getByName("0.0.0.0"), 0)
+        origin = "https://10.0.2.15:${site.port}"
+        services += BotServices.registry(context).add("Synthetic geo one", origin)
+        services += BotServices.registry(context).add("Synthetic geo two", origin)
+        scenario = ActivityScenario.launch(BotServiceActivity.intent(context, services.first().id))
+        waitFor("product WebView") {
+            var found: WebView? = null
+            scenario!!.onActivity { found = findWeb(it.window.decorView) }
+            if (found != null) web = found!!
+            found != null
+        }
+        waitFor("real HTTPS page") { js("document.title") == "\"Synthetic HTTPS geolocation\"" }
+        assertEquals("true", js("window.isSecureContext"))
+        // Allow the activity transition overlay to settle before injecting a real touch.
+        SystemClock.sleep(5_000)
+    }
+
+    @After fun tearDown() {
+        scenario?.close()
+        services.forEach { runCatching { BotServices.registry(context).remove(it.id) } }
+        site.shutdown()
+    }
+
+    private fun findWeb(view: View): WebView? = when (view) {
+        is WebView -> view
+        is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { findWeb(view.getChildAt(it)) }
+        else -> null
+    }
+    private fun js(script: String): String? {
+        val done = CountDownLatch(1)
+        var result: String? = null
+        instrumentation.runOnMainSync { web.evaluateJavascript(script) { result = it; done.countDown() } }
+        assertTrue("JavaScript callback timed out", done.await(15, TimeUnit.SECONDS))
+        return result
+    }
+    private fun waitFor(label: String, timeout: Long = 30_000, condition: () -> Boolean) {
+        val end = SystemClock.elapsedRealtime() + timeout
+        while (SystemClock.elapsedRealtime() < end) {
+            if (condition()) return
+            SystemClock.sleep(200)
+        }
+        val windows = instrumentation.uiAutomation.windows.joinToString(" | ") { "type=${it.type},title=${it.title},root=${it.root?.className}" }
+        throw AssertionError("timed out: $label; windows=$windows; geo events=${events.get()}")
+    }
+    private fun node(text: String): AccessibilityNodeInfo? {
+        val roots = listOfNotNull(instrumentation.uiAutomation.rootInActiveWindow) + instrumentation.uiAutomation.windows.mapNotNull { it.root }
+        return roots.firstNotNullOfOrNull { root -> root.findAccessibilityNodeInfosByText(text).firstOrNull() }
+    }
+    private fun nodeId(id: String): AccessibilityNodeInfo? {
+        val roots = listOfNotNull(instrumentation.uiAutomation.rootInActiveWindow) + instrumentation.uiAutomation.windows.mapNotNull { it.root }
+        return roots.firstNotNullOfOrNull { it.findAccessibilityNodeInfosByViewId(id).firstOrNull() }
+    }
+    private fun click(node: AccessibilityNodeInfo) {
+        var value: AccessibilityNodeInfo? = node
+        while (value != null) {
+            if (value.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            value = value.parent
+        }
+        fail("node not clickable")
+    }
+    private fun string(id: Int) = context.getString(id)
+    private fun tap(selector: String) {
+        val raw = js("JSON.stringify((()=>{let r=document.querySelector('$selector').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,d:devicePixelRatio}})())")
+        val pos = JSONObject(JSONTokener(raw).nextValue() as String)
+        val at = IntArray(2)
+        instrumentation.runOnMainSync { web.getLocationOnScreen(at) }
+        val x = at[0] + (pos.getDouble("x") * pos.getDouble("d")).toFloat()
+        val y = at[1] + (pos.getDouble("y") * pos.getDouble("d")).toFloat()
+        val now = SystemClock.uptimeMillis()
+        assertTrue(instrumentation.uiAutomation.injectInputEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0), true))
+        assertTrue(instrumentation.uiAutomation.injectInputEvent(MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP, x, y, 0), true))
+    }
+    private fun startWatch() {
+        tap("#start")
+        waitFor("trusted click") { js("window.trusted") == "true" }
+    }
+    private fun siteDialog() {
+        waitFor("site location consent") { node(string(R.string.bot_web_location_title)) != null }
+        assertNotNull("site dialog must identify the HTTPS origin", node(origin))
+    }
+    private fun siteChoice(allow: Boolean) {
+        val id = if (allow) "android:id/button1" else "android:id/button2"
+        waitFor("site consent button") { nodeId(id) != null }
+        click(requireNotNull(nodeId(id)))
+    }
+    private fun osChoice(allow: Boolean) {
+        val names = if (allow) listOf("permission_allow_foreground_only_button", "permission_allow_button") else listOf("permission_deny_button")
+        val ids = names.map { "com.android.permissioncontroller:id/$it" }
+        waitFor("OS location permission") { ids.any { nodeId(it) != null } }
+        click(requireNotNull(ids.firstNotNullOfOrNull { nodeId(it) }))
+    }
+    private fun granted() = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    private fun load(path: String) {
+        instrumentation.runOnMainSync { web.loadUrl("$origin/$path") }
+        waitFor("fresh HTTPS document") { js("location.pathname") == "\"/$path\"" }
+        SystemClock.sleep(1_000)
+    }
+    private fun startAndGrant() {
+        val previous = events.get()
+        startWatch(); siteDialog(); siteChoice(true)
+        if (!granted()) osChoice(true)
+        waitFor("coarse permission") { granted() }
+        waitFor("synthetic watch position", 45_000) { events.get() > previous }
+    }
+    private fun home() {
+        assertTrue(instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME))
+        waitFor("activity stopped after Home") { scenario!!.state == Lifecycle.State.CREATED }
+    }
+    private fun returnToActivity() {
+        context.startActivity(Intent(context, BotServiceActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        waitFor("activity returned") { scenario!!.state.isAtLeast(Lifecycle.State.STARTED) }
+    }
+    private fun noFurtherEvents() {
+        SystemClock.sleep(2_000) // allow any request already in flight to settle
+        val previous = events.get()
+        SystemClock.sleep(8_000)
+        assertEquals("old watch continued reporting after leaving", previous, events.get())
+    }
+
+    @Test fun siteDenialAndNavigationCancelConsent() {
+        assertFalse(granted())
+        startWatch(); siteDialog(); siteChoice(false)
+        waitFor("website denied") { js("window.result")?.startsWith("\"error:") == true }
+        assertFalse("site denial must not request OS location", granted())
+        load("second"); startWatch(); siteDialog(); load("third")
+        waitFor("old consent dismissed") { node(string(R.string.bot_web_location_title)) == null }
+        assertFalse(granted())
+        assertEquals("\"idle\"", js("window.result"))
+        startWatch(); siteDialog(); home(); returnToActivity()
+        waitFor("backgrounded site consent dismissed") { node(string(R.string.bot_web_location_title)) == null }
+        waitFor("backgrounded request denied") { js("window.result")?.startsWith("\"error:") == true }
+        assertFalse(granted())
+    }
+
+    @Test fun systemDenialThenAllowAndBackgroundStopsWatch() {
+        assertFalse(granted())
+        startWatch(); siteDialog(); siteChoice(true); osChoice(false)
+        waitFor("OS denial reaches page") { js("window.result")?.startsWith("\"error:") == true }
+        assertFalse(granted())
+        load("allow"); startAndGrant()
+        load("after-navigation"); noFurtherEvents()
+        startAndGrant()
+        val old = web
+        home()
+        noFurtherEvents()
+        returnToActivity()
+        waitFor("new WebView after background") {
+            var found: WebView? = null
+            scenario!!.onActivity { found = findWeb(it.window.decorView) }
+            found != null && found !== old
+        }
+    }
+
+    @Test fun leavingDuringSystemPromptRejectsLateSystemGrant() {
+        assertFalse(granted())
+        startWatch(); siteDialog(); siteChoice(true)
+        waitFor("system permission prompt") { nodeId("com.android.permissioncontroller:id/permission_allow_foreground_only_button") != null ||
+            nodeId("com.android.permissioncontroller:id/permission_allow_button") != null }
+        var id = 0L
+        var helper: BotWebGeolocationAndroid? = null
+        scenario!!.onActivity { activity ->
+            val field = BotServiceActivity::class.java.getDeclaredField("locationSystemRequestId")
+            field.isAccessible = true
+            id = field.get(activity) as Long
+            val lazyField = BotServiceActivity::class.java.getDeclaredField("locationPermissions\$delegate")
+            lazyField.isAccessible = true
+            helper = (lazyField.get(activity) as Lazy<*>).value as BotWebGeolocationAndroid
+        }
+        home(); returnToActivity()
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.ACCESS_COARSE_LOCATION)
+        instrumentation.runOnMainSync { requireNotNull(helper).systemResult(id, true) }
+        waitFor("late OS result denied") { js("window.result")?.startsWith("\"error:") == true }
+        assertEquals(0, events.get())
+    }
+
+    @Test fun serviceSwitchStopsWatchAndRequiresNewSiteConsent() {
+        startAndGrant()
+        val old = web
+        tap("#file")
+        waitFor("location picker warning") { node(string(R.string.bot_web_file_after_location_message)) != null }
+        assertSame(old, web)
+        click(requireNotNull(nodeId("android:id/button2")))
+        assertEquals("\"position\"", js("window.result"))
+        val switch = string(R.string.bot_services_switch)
+        waitFor("service switch button") { node(switch) != null }
+        click(requireNotNull(node(switch)))
+        waitFor("second service") { node("Synthetic geo two") != null }
+        click(requireNotNull(node("Synthetic geo two")))
+        waitFor("new service WebView") {
+            var found: WebView? = null
+            scenario!!.onActivity { found = findWeb(it.window.decorView) }
+            if (found != null && found !== old) web = found!!
+            found != null && found !== old
+        }
+        noFurtherEvents()
+        waitFor("second HTTPS page") { js("document.title") == "\"Synthetic HTTPS geolocation\"" }
+        SystemClock.sleep(5_000)
+        startWatch(); siteDialog(); siteChoice(false)
+        waitFor("new profile denial") { js("window.result")?.startsWith("\"error:") == true }
+    }
+}
