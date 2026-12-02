@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
+        options: [capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
 permissions:
   contents: read
 concurrency:
@@ -39,6 +39,9 @@ jobs:
           from pathlib import Path
           import json, os, re
           scopes = {
+              'capture-approval': [('BotMobilePermissionUITests', [
+                  'testWebsiteCameraSystemApprovalAcquiresAndStopsTracks',
+                  'testWebsiteMicrophoneSystemApprovalAcquiresAndStopsTracks'], 2)],
               'learning-recovery': [('LearningRunAppIntegrationTests', None, 11)],
               'archive-input': [('ChatLongHistoryUITests', ['testThousandthTurnPersistsFrom999TurnArchive'], 1)],
               'transfer-contracts': [('NativeWorkspaceTransferStoreTests', None, 14),
@@ -65,7 +68,9 @@ jobs:
                   'testIncomingNativeReplyDoesNotMoveOlderHistoryAndLatestButtonReachesIt',
                   'testLongNativeHistoryKeepsReplyAboveKeyboardAndRestoresLatestAfterRelaunch'], 2),
                   ('BotNativePairingStoreTests', ['testSyntheticTransportRequiresIsolatedArgumentsAndRejectsUnknownRequests'], 1)],
-              'capture-permission': [('BotMobilePermissionUITests', None, 2),
+              'capture-permission': [('BotMobilePermissionUITests', [
+                  'testWebsiteCameraSiteConsentThenActualSystemDenial',
+                  'testWebsiteMicrophoneSiteConsentThenActualSystemDenial'], 2),
                   ('BotWebMediaLifecycleTests', None, 14)],
               'voice-and-composer': [('ChatVoiceUITests', None, 6),
                   ('ChatStreamingUITests', [

@@ -121,10 +121,10 @@ the exact source, logs, full xcresult, decoded summary and test tree.
 | Clipboard/pair link | 89bb: actual same-page clipboard write/readback matches | Cross-app paste privacy and one-time website pairing |
 | OAuth/windows | b907: generic browser login and external handoff cases | Bot OAuth/multiwindow; unintegrated external-action lifecycle patch remains blocked |
 | Background/lock | 13aa: actual Home/activate and rotation preserve same DOM/draft; media lifecycle cases separate | Hardware stop, physical lock and process-death draft persistence |
-| Network | b907: 30 transfer/download methods stop at strict Simulator Data Protection init; explicit per-instance model 32-case follow-up pending | Actual Wi-Fi/cellular loss/reconnect and no duplicate mutation |
+| Network | 4512: explicit per-instance Simulator model 32/32 transfer/download contracts; real file modes/cleanup and synthetic URLProtocol HTTP, not OS encryption or TLS | Actual Wi-Fi/cellular loss/reconnect and no duplicate mutation |
 | Keyboard/tablet | 5669: native synthetic history position/Latest/keyboard/reopen; 4fa6: three-language composer and two streaming UI methods pass | Terminal-error/Return follow-up; website history, split view, physical keyboard |
 | Multiple services | b907: real WK same-origin cookie/localStorage isolation; selector unit cases separate | Real website logins and process restart |
-| Encrypted save/recovery | b907: AES14, pairing13, pairing-store5 and storage-recovery13 pass with fault injection; 86e8: archive rename, pin/unpin and blocked-send history retention pass | Native LearningRun/Browser failures retained; 1000th-turn input follow-up, physical faults and complete recovery UI |
+| Encrypted save/recovery | b907: AES14, pairing13, pairing-store5 and storage-recovery13 fault injection; 86e8: rename/pin/blocked send; 2a22: 1000th turn/relaunch; c750: LearningRun11/11 explicit reload | BrowserWorkspace recovery flow, physical faults and complete recovery UI |
 
 The external-action patch `d7d5c34b` is intentionally not integrated here: its
 same-document fragment/cancel recovery gap is unresolved. No result in this
@@ -495,3 +495,36 @@ keyboard on/off while held, exact draft/no-send assertions and full error visibi
 before scrolling and after explicit Return. It no longer requires the tail to
 remain visible while the user is reading older text. Production scroll policy and
 all deadlines are unchanged. Both slices need new full runtime results.
+
+
+## Independently decoded completed follow-ups
+
+- `4512d119` / `46934390946`: 32/32 transfer contracts; explicit Simulator
+  protection model and synthetic URLProtocol HTTP as bounded above.
+- `2a224916` / `46934701102`: 1/1 999-to-1000-turn send, durable archive,
+  process relaunch and earliest/latest traversal; 2,000 messages are preserved
+  with at most 80 rendered AX message nodes. Synthetic model, no live website.
+- `c7504831` / `46934874592`: 11/11 LearningRun integration methods, including
+  failed-save disable/revoke, failed reload, blocked rewriting after key access
+  returns, successful explicit reload and a new operation. Real encrypted file
+  and fake key-read failures, not physical Keychain faults.
+
+All three original xcresults, selected-method completion and full attachments
+were independently decoded. Each selected method ran once with no skip or
+expected failure. They are different fixed heads/scopes, not a combined product
+pass. BrowserSearch/SiteModes recovery and old module imports remain failed.
+
+## Actual capture approval extension
+
+Two separate Simulator UI methods now attempt real OS approval after the
+product website consent. They require actual AVFoundation authorized status,
+nonempty live DOM tracks of the requested kind, and ended state after stopping
+every acquired track. No fake permission response, WebKit capture override,
+server upload, frame extraction or audio storage is added. Existing denial
+selectors remain exactly the original two and retain their refusal assertions.
+
+This slice is pending. Missing Simulator capture or a rejected promise is a
+failed capability attempt, not converted into an approval pass. Even a successful
+track lifecycle here is Simulator behavior, not physical pixels, microphone
+content, audible output or hardware shutdown evidence. The fixture remains
+DEBUG+Simulator only with closed opt-in and CSP/network limits unchanged.
