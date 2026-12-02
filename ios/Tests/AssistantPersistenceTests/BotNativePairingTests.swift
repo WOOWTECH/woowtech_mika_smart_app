@@ -128,6 +128,48 @@ final class BotNativePairingTests: XCTestCase {
         }
     }
 
+    @MainActor func testNonStringTokenSuccessConsumesAttemptWithoutRetry() async throws {
+        let invitation = try BotNativeInvitation.manual(origin: "https://bot.example.com", code: code)
+        try await assertNonStringTokensConsumeAttempt(invitation, identityField: "session", endpoint: "/api/auth/pair")
+    }
+
+    @MainActor func testLegacyNonStringTokenSuccessConsumesAttemptWithoutRetry() async throws {
+        let legacy = "omb_pair_" + String(repeating: "y", count: 43)
+        let invitation = try BotNativeInvitation.parse("openmausbot://pair?address=https%3A%2F%2Fbot.example.com&token=\(legacy)")
+        try await assertNonStringTokensConsumeAttempt(invitation, identityField: "device", endpoint: "/api/pair")
+    }
+
+    @MainActor private func assertNonStringTokensConsumeAttempt(
+        _ invitation: BotNativeInvitation, identityField: String, endpoint: String
+    ) async throws {
+        // Keep the identity valid so rejection is caused by the token's JSON type.
+        // An object/array containing a valid-looking token must not be unwrapped.
+        let values: [(name: String, value: Any)] = [
+            ("integer", 42), ("fraction", 1.5), ("object", ["value": token]),
+            ("true", true), ("false", false), ("null", NSNull()), ("array", [token])
+        ]
+        for fixture in values {
+            PairingProtocol.requests = []; PairingProtocol.bodies = []
+            PairingProtocol.response = try JSONSerialization.data(withJSONObject: [
+                "token": fixture.value, identityField: ["id": sessionID]
+            ])
+            let attempt = BotNativePairingAttempt(invitation)
+            for submission in 1...2 {
+                do {
+                    _ = try await attempt.redeem(label: "Synthetic device", http: transport())
+                    XCTFail("Expected unknown outcome for \(fixture.name), submission \(submission)")
+                } catch {
+                    XCTAssertEqual(error as? BotNativeError, .pairingOutcomeUnknown, fixture.name)
+                }
+                // Even explicit reuse of the same attempt must not send a second POST.
+                XCTAssertEqual(PairingProtocol.requests.count, 1, fixture.name)
+            }
+            let request = try XCTUnwrap(PairingProtocol.requests.first)
+            XCTAssertEqual(request.url?.path, endpoint, fixture.name)
+            XCTAssertEqual(request.httpMethod, "POST", fixture.name)
+        }
+    }
+
     @MainActor func testLostResponseAndServerFailureCannotResendAttempt() async throws {
         for failure in [URLError(.networkConnectionLost), URLError(.timedOut), URLError(.cancelled)] {
             PairingProtocol.requests = []; PairingProtocol.failure = failure
