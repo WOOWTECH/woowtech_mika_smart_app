@@ -77,13 +77,13 @@ class ComputerAccessScreenTest {
         compose.onNodeWithText("没能开启:test-start-denied").assertDoesNotExist()
     }
 
-    @Test fun remoteConnectionWaitsForActualRequestAndShowsRevocation() {
+    @Test fun remoteConnectionWaitsForActualRequestAndShowsRejection() {
         page(example.copy(networkEnabled = false, server = McpServerState.Off, relayEnabled = true, relayState = RelayState.Online))
         compose.onNodeWithText("等待电脑连接").assertIsDisplayed()
         compose.runOnIdle { state.value = state.value.copy(activity = RemoteActivity(1, 1_700_000_000_000)) }
         compose.onNodeWithText("已收到电脑请求").assertIsDisplayed()
         compose.runOnIdle { state.value = state.value.copy(relayState = RelayState.Unauthorized) }
-        compose.onNodeWithText("配对已失效或被撤销，请重新配对网关").assertIsDisplayed()
+        compose.onNodeWithText("远程连接被拒绝。请检查网络、网关设置及配对状态，再决定是否重新配对。").assertIsDisplayed()
     }
 
     @Test fun cliIsDefaultAndSelectionDoesNotChangeAccessPermissions() {

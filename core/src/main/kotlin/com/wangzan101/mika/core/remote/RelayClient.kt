@@ -56,7 +56,9 @@ class RelayClient(private val scope: CoroutineScope, private val handle: (HttpRe
 
     @Synchronized fun start(pairing: RelayPairing) {
         val key = pairing.gateway + "\n" + pairing.deviceToken
-        if (running?.isActive == true && identity == key) return
+        // A service resync must not silently retry a rejected credential. An explicit stop,
+        // followed by start, or a different pairing is required to try again.
+        if (identity == key && (running?.isActive == true || mutable.value == RelayState.Unauthorized)) return
         stop()
         val url = RelayGateway.parse(pairing.gateway, allowLoopbackHttp).newBuilder().encodedPath("/device").build()
         identity = key

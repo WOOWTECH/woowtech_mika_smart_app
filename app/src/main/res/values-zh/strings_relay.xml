@@ -13,7 +13,7 @@
     <string name="relay_online">网关已连接，等待 CLI / MCP 请求</string>
     <string name="relay_connecting">正在连接远程网关…</string>
     <string name="relay_offline">连接已断开，正在自动重连</string>
-    <string name="relay_unauthorized">配对已失效或被撤销，请重新配对网关</string>
+    <string name="relay_unauthorized">远程连接被拒绝。请检查网络、网关设置及配对状态，再决定是否重新配对。</string>
     <string name="relay_copy_address">复制 MCP 地址</string>
     <string name="relay_client_help">将配置复制到电脑上的 MCP 客户端即可连接。</string>
     <string name="relay_unpair">解除网关配对</string>
