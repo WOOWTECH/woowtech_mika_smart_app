@@ -312,6 +312,9 @@ class BotWebMediaSyntheticDeviceTest {
     @Test fun d_microphoneLiveStreamIsRecordedSeparately() {
         document(media = "audio"); request(); siteDialog(); siteChoice(true)
         if (!hasPermission(Manifest.permission.RECORD_AUDIO)) osChoice(true)
+        waitFor("Android RECORD_AUDIO grant") { hasPermission(Manifest.permission.RECORD_AUDIO) }
+        assertTrue("merged app must have MODIFY_AUDIO_SETTINGS for WebView microphone capture",
+            hasPermission(Manifest.permission.MODIFY_AUDIO_SETTINGS))
         resultStarts("live:audio:live")
         assertTrue(hasPermission(Manifest.permission.RECORD_AUDIO))
         js("window.stream.getTracks().forEach(t => t.stop())")

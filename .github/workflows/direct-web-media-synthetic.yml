@@ -46,6 +46,9 @@ jobs:
             echo "Dependency resolution failed; retry $attempt of 2."
             sleep $((attempt * 20))
           done
+      - name: Report merged media permissions
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/woowtech/debug/*-debug.apk | grep -E 'RECORD_AUDIO|MODIFY_AUDIO_SETTINGS|CAMERA' || true
       - uses: actions/upload-artifact@v7
         with:
           name: synthetic-web-media-apks-${{ github.sha }}
