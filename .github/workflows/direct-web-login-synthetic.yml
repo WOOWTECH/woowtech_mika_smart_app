@@ -71,7 +71,7 @@ jobs:
       - name: Run real WebView synthetic login and profile tests
         run: >-
           python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --apks device-apks --out device-evidence
-          --tests 'com.wangzan101.mika.woowbot.BotWebLoginSyntheticDeviceTest#websitePairAndEmailSessionsStayInTheirOwnProfile,com.wangzan101.mika.woowbot.BotProfileIsolationTest#sameOriginCookiesAndLocalStorageNeverCrossProfiles,com.wangzan101.mika.woowbot.BotProfileIsolationTest#explicitLanOriginAcceptsOnlyItsOwnRequestsOnAndroid'
+          --tests 'com.wangzan101.mika.woowbot.BotWebLoginSyntheticDeviceTest#websitePairAndEmailSessionsStayInTheirOwnProfile,com.wangzan101.mika.woowbot.BotProfileIsolationTest#sameOriginCookiesAndLocalStorageNeverCrossProfiles,com.wangzan101.mika.woowbot.BotProfileIsolationTest#explicitLanOriginAcceptsOnlyItsOwnRequestsOnAndroid,com.wangzan101.mika.woowbot.BotWebPairingActivityDeviceTest#oneShotPairOpensTheChosenProfileAndRecreationDoesNotReplay,com.wangzan101.mika.woowbot.BotNativeWebTapDeviceTest#missingNativeConnectionFailsClosedWithoutExposingTargetInIntent,com.wangzan101.mika.woowbot.BotChatSettingsDeviceTest#serviceAndNotificationSheetsKeepTheirActions'
       - name: Upload emulator evidence
         if: always()
         uses: actions/upload-artifact@v7
