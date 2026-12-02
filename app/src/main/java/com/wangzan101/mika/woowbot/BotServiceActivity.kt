@@ -620,7 +620,7 @@ class BotServiceActivity : ComponentActivity() {
         check(BotServices.supportsIsolation())
         val requestedBot = intent.getStringExtra(EXTRA_BOT)
         val requestedThread = intent.getStringExtra(EXTRA_THREAD)
-        val view = WebView(this)
+        val view = BotAccessibleWebView(this)
         try {
             // Must be the first call on this WebView. Never fall back to the default cookie profile.
             WebViewCompat.setProfile(view, service.profileName)

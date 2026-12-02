@@ -1,5 +1,7 @@
 name: Direct website IME and accessibility
 on:
+  push:
+    branches: ["codex/android-focus-repair-1203"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -83,12 +85,14 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: python3 .github/scripts/direct-web-ime-accessibility-instrument.py device-apks
+          script: python3 .github/scripts/web-share-focus-instrument.py device-apks
       - name: Preserve instrumentation results
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: web-ime-accessibility-api${{ matrix.api }}-${{ github.sha }}
-          path: web-ime-accessibility-instrument.txt
+          path: |
+            web-share-focus-*.txt
+            web-share-focus-receipt.json
           retention-days: 3
           if-no-files-found: ignore
