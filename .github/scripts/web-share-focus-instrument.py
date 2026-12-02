@@ -56,6 +56,7 @@ def main():
         code = None
         try:
             result = subprocess.run([*adb, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selector,
+                                     '-e', 'enableReaderLikeService', 'true', '-e', 'expectedProductWebView', 'platform',
                                      f'{package}/{runner}'], text=True, capture_output=True, timeout=900)
             output = result.stdout + result.stderr
             code = result.returncode

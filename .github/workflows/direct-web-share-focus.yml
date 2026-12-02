@@ -1,4 +1,4 @@
-name: Android website sharing integration
+name: Android website share and focus integration
 on:
   push:
     branches: ["codex/android-share-focus-integration-1203"]
@@ -90,7 +90,7 @@ jobs:
             sleep 1
           done
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Run website sharing and URI expiry tests on emulator
+      - name: Run website sharing, URI expiry and OS service focus tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
