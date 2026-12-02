@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraManager
+import android.graphics.Bitmap
+import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -12,6 +14,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebResourceError
+import android.webkit.SslErrorHandler
+import android.webkit.RenderProcessGoneDetail
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -27,8 +35,9 @@ import org.junit.runners.MethodSorters
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.io.ByteArrayInputStream
 
-/** Real Activity, WebView and media request; loadDataWithBaseURL is a synthetic document, NOT an HTTPS server or TLS test. */
+/** Real Activity, WebView and media request; a test-only interceptor serves synthetic documents, NOT HTTPS or a TLS test. */
 @RunWith(AndroidJUnit4::class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class BotWebMediaSyntheticDeviceTest {
@@ -39,6 +48,9 @@ class BotWebMediaSyntheticDeviceTest {
     private lateinit var service: BotService
     private var scenario: ActivityScenario<BotServiceActivity>? = null
     private lateinit var web: WebView
+    @Volatile private var fixture = ""
+    @Volatile private var foreignFixture = ""
+    private var generation = 0
 
     @Before fun setUp() {
         var supported = false
@@ -53,6 +65,37 @@ class BotWebMediaSyntheticDeviceTest {
             if (found == null) SystemClock.sleep(200)
         }
         web = requireNotNull(found) { "Activity did not create a WebView" }
+        instrumentation.runOnMainSync {
+            web.stopLoading()
+            val productClient = web.webViewClient
+            web.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                    productClient.shouldOverrideUrlLoading(view, request)
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    val blocked = productClient.shouldInterceptRequest(view, request)
+                    if (blocked != null) return blocked
+                    val url = request.url
+                    val body = when {
+                        url.scheme == "https" && url.host == "synthetic-media.invalid" && url.port == -1 &&
+                            url.path?.startsWith("/fixture-") == true -> fixture
+                        url.scheme == "https" && url.host == "synthetic-other.invalid" && url.port == -1 &&
+                            url.path == "/foreign" && !request.isForMainFrame -> foreignFixture
+                        else -> return null
+                    }
+                    return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(body.toByteArray(Charsets.UTF_8)))
+                }
+                override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = productClient.onPageStarted(view, url, favicon)
+                override fun onPageFinished(view: WebView, url: String?) = productClient.onPageFinished(view, url)
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) =
+                    productClient.onReceivedError(view, request, error)
+                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) =
+                    productClient.onReceivedHttpError(view, request, response)
+                override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) =
+                    productClient.onReceivedSslError(view, handler, error)
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail) =
+                    productClient.onRenderProcessGone(view, detail)
+            }
+        }
     }
 
     @After fun tearDown() {
@@ -101,9 +144,22 @@ class BotWebMediaSyntheticDeviceTest {
             };
             </script>
         """.trimIndent()
+        fixture = if (base == origin) html else """
+            <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <title>Synthetic media fixture</title><input placeholder="test">
+            <iframe id="foreign" src="$foreign/foreign" allow="camera; microphone" style="display:block;width:250px;height:180px;margin:30px"></iframe>
+            <script>window.result='idle'; addEventListener('message', e => { if(e.origin === '$foreign') window.result=e.data; });</script>
+        """.trimIndent()
+        foreignFixture = """
+            <!doctype html><button id="capture" style="width:200px;height:100px">Request foreign camera</button>
+            <script>document.getElementById('capture').onclick=async()=>{try {
+              const stream=await navigator.mediaDevices.getUserMedia({video:true}); stream.getTracks().forEach(t=>t.stop());
+              parent.postMessage('live:foreign', '$origin');
+            } catch(e) { parent.postMessage('error:'+e.name, '$origin'); }};</script>
+        """.trimIndent()
         instrumentation.runOnMainSync {
             web.stopLoading()
-            web.loadDataWithBaseURL("$base/", html, "text/html", "UTF-8", null)
+            web.loadUrl("$origin/fixture-${++generation}")
         }
         waitFor("synthetic document") { js("document.title") == "\"Synthetic media fixture\"" }
         // The activity's transition waits for a recognizable sign-in form or a short page settling period.
@@ -111,8 +167,9 @@ class BotWebMediaSyntheticDeviceTest {
     }
 
     /** Inject an actual touch into the visible WebView button, not a JavaScript .click(). */
-    private fun request() {
-        val raw = js("JSON.stringify((()=>{let r=document.querySelector('#capture').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2,d:devicePixelRatio}})())")
+    private fun request(foreignFrame: Boolean = false) {
+        val selector = if (foreignFrame) "#foreign" else "#capture"
+        val raw = js("JSON.stringify((()=>{let r=document.querySelector('$selector').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+50,d:devicePixelRatio}})())")
         val json = JSONObject(org.json.JSONTokener(raw).nextValue() as String)
         val at = IntArray(2)
         instrumentation.runOnMainSync { web.getLocationOnScreen(at) }
@@ -168,7 +225,7 @@ class BotWebMediaSyntheticDeviceTest {
     @Test fun a_siteDenyAndUnrelatedOriginAreRejected() {
         document(); request(); siteDialog(); siteChoice(false); resultStarts("error:")
         assertFalse("site denial must not grant OS permission", hasPermission(Manifest.permission.CAMERA))
-        document(foreign); request(); resultStarts("error:")
+        document(foreign); request(foreignFrame = true); resultStarts("error:")
         assertNull("foreign origin must not get a site consent prompt", nodeByText(context.getString(R.string.bot_web_media_title)))
         assertFalse(hasPermission(Manifest.permission.CAMERA))
     }
