@@ -30,8 +30,11 @@ with tempfile.TemporaryDirectory(dir=out_root, prefix='jvm-') as out:
                     '-no-stdlib', '-no-reflect', '-jvm-target', '17', '-classpath', os.pathsep.join(libs), '-d', out,
                     str(main / 'BotOrigin.kt'), str(main / 'BotWebShareCandidate.kt'),
                     str(main / 'BotWebTextShareController.kt'), str(main / 'BotWebTextShareWire.kt'), str(test),
+                    *[str(main / (name + '.kt')) for name in ['BotWebSharePolicy', 'BotWebShareSession', 'BotWebShareStore', 'BotWebShareWire', 'BotWebShareOwnership']],
+                    str(test.with_name('BotWebShareCoreTest.kt')),
                     str(test.with_name('BotWebTextShareControllerTest.kt'))], check=True)
     classes = ['com.wangzan101.mika.woowbot.BotWebShareCandidateTest']
     if not sys.argv[1:]:
         classes.append('com.wangzan101.mika.woowbot.BotWebTextShareControllerTest')
+        classes.append('com.wangzan101.mika.woowbot.BotWebShareCoreTest')
     subprocess.run([java, tmp, '-cp', os.pathsep.join([out] + libs), 'org.junit.runner.JUnitCore', *classes], check=True)

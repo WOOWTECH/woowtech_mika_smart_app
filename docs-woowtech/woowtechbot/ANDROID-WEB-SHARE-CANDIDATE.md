@@ -1,3 +1,5 @@
+> Historical staging experiment from 9e88cd32. The implemented integration core, bounded transport, provider and chooser-result contract now live in [ANDROID-WEB-TEXT-SHARE-WIRING.md](ANDROID-WEB-TEXT-SHARE-WIRING.md). This original candidate remains unwired; its old missing-URI/deadline limitations do not describe the new core.
+
 # Unwired website share candidate
 
 Base: `4b4909b4`, which is based on `6f8db048`. This experiment does not register a bridge or provider, change the service WebView, expose `navigator.share`, issue a URI, show a chooser or send anything. No Android/device result is claimed.

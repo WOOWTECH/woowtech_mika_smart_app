@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(dir=out_root, prefix='android-compile-') as out
         (out / 'webkit.jar').write_bytes(aar.read('classes.jar'))
     # Android resource generation is outside this focused compile.
     stub = out / 'R.kt'
-    stub.write_text('package com.wangzan101.mika\nobject R { object string { const val bot_web_text_share_title=1; const val bot_web_text_share_confirm=2; const val bot_web_text_share_cancel=3 } }\n')
+    stub.write_text('package com.wangzan101.mika\nobject R { object string { const val bot_web_text_share_title=1; const val bot_web_text_share_confirm=2; const val bot_web_text_share_cancel=3; const val bot_web_share_title=4; const val bot_web_share_confirm=5; const val bot_web_share_cancel=6 } }\n')
     compiler = [jars[name] for name in names[:8]]
     libs = [jars[name] for name in ['kotlin-stdlib', 'annotations', 'kotlinx-serialization-json-jvm', 'kotlinx-serialization-core-jvm']]
     libs += [str(android), str(out / 'webkit.jar'), jars['junit'], jars['hamcrest-core']]
@@ -63,6 +63,8 @@ fun intent(context:Context, id:String):Intent = TODO()
 } }
 ''')
     sources = ['BotOrigin.kt', 'BotWebTextShareController.kt', 'BotWebTextShareWire.kt', 'BotWebTextShareAndroid.kt']
+    sources += [name + '.kt' for name in ['BotWebSharePolicy', 'BotWebShareSession', 'BotWebShareStore', 'BotWebShareWire',
+                                          'BotWebShareOwnership', 'BotWebShareProvider', 'BotWebShareBridge', 'BotWebShareChooserActivity']]
     subprocess.run([java, f'-Djava.io.tmpdir={out}', '-Xmx512m', '-cp', os.pathsep.join(compiler),
                     'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-no-stdlib', '-no-reflect', '-jvm-target', '17',
                     '-classpath', os.pathsep.join(libs), '-d', str(out / 'classes'),

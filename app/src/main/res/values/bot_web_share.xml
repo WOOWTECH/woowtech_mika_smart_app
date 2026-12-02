@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bot_web_share_title">Share from %1$s?</string>
+    <string name="bot_web_share_confirm">Choose app</string>
+    <string name="bot_web_share_cancel">Cancel</string>
+</resources>
