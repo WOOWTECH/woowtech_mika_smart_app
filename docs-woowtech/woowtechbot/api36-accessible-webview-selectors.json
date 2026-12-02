@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "base_commit": "92e4c080c3040ee52efe638662dc7ab036c0221c",
   "product_patch_commit": "2701961e",
   "device_apis": [
@@ -68,6 +68,63 @@
         "vanillaEditorScreenReaderLikeActionClick"
       ],
       "note": "Independent UiAutomation serviceInfo experiment; strict ACTION_CLICK DOM focus/focusin. Does not claim TalkBack or actual Chromium AX-mode change."
+    },
+    {
+      "id": "default_ime_reopen",
+      "selector": "com.wangzan101.mika.woowbot.BotWebImeReopenDeviceTest",
+      "expected_methods": [
+        "focusedTextareaActionClickReopensIme",
+        "focusedEditorActionClickReopensIme"
+      ],
+      "instrumentation_args": {},
+      "note": "Additional default-automation keyboard regressions; requires the candidate subclass. Not part of the next platform-WebView acceptance run."
+    },
+    {
+      "id": "real_service_product",
+      "selector": "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest",
+      "expected_methods": [
+        "contrastTextareaTouch",
+        "contrastTextareaActionFocus",
+        "contrastTextareaActionClick",
+        "contrastEditorTouch",
+        "contrastEditorActionFocus",
+        "contrastEditorActionClick",
+        "chineseCompositionAndReplacementReachTextarea",
+        "chineseCompositionReachesContentEditable",
+        "accessibleControlsExposeStateAndCanSubmitChineseText",
+        "repeatedTextareaActionClickPreservesComposition",
+        "repeatedEditorActionClickPreservesComposition",
+        "nonEditableButtonActionClickActivatesExactlyOnce",
+        "nonEditableButtonTouchActivatesExactlyOnce",
+        "focusedTextareaActionClickReopensIme",
+        "focusedEditorActionClickReopensIme"
+      ],
+      "instrumentation_args": {
+        "enableReaderLikeService": "true",
+        "expectedProductWebView": "platform"
+      },
+      "note": "15 cases: original 9 + existing 4 regression assertions + 2 IME reopen cases. Requires exact platform WebView by default; use expectedProductWebView=candidate only for a separately labelled candidate run."
+    },
+    {
+      "id": "real_service_vanilla",
+      "selector": "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest",
+      "expected_methods": [
+        "vanillaTextareaActionClick",
+        "vanillaEditorActionClick",
+        "vanillaTextareaChineseComposition",
+        "vanillaEditorChineseComposition",
+        "vanillaNonEditableButtonActionClick",
+        "vanillaChineseSubmitActionClickExactlyOnce"
+      ],
+      "instrumentation_args": {
+        "enableReaderLikeService": "true"
+      },
+      "note": "6 cases: textarea/editor AX_CLICK, native Chinese composition for both, independent noneditable button, Chinese send exactly once. Plain framework WebView and same HTML bytes as product fixture. Both app and vanilla process must see the OS-bound test service."
     }
-  ]
+  ],
+  "next_ci_group_ids": [
+    "real_service_product",
+    "real_service_vanilla"
+  ],
+  "next_ci_note": "Run each selected class in a separate instrumentation invocation with its instrumentation_args. Both use an OS-bound synthetic reader-like service, not TalkBack. Keep all failures; default-automation groups remain separate historical controls."
 }

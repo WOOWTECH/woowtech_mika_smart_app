@@ -1,0 +1,130 @@
+package com.wangzan101.mika.woowbot
+
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.UiAutomation
+import android.content.ComponentName
+import android.os.Build
+import android.os.Bundle
+import android.os.Parcel
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+
+/** Only the opted-in, disposable CI emulator may change its secure service settings. */
+internal class ReaderLikeServiceFixture {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val context = inst.targetContext
+    val component = ComponentName(inst.context.packageName, ReaderLikeAccessibilityService::class.java.name)
+    // Never call the zero-flag getter anywhere along this fixture's call path: it reconnects
+    // UiAutomation with suppression and removes the real service from Chromium's view.
+    val automation: UiAutomation get() = inst.getUiAutomation(AUTOMATION_FLAGS)
+    private val saved = linkedMapOf<String, String?>()
+    private var serviceInfo: AccessibilityServiceInfo? = null
+    private var enabled = false
+
+    fun setUp() {
+        assertEquals("requires explicit disposable-emulator opt-in", "true",
+            InstrumentationRegistry.getArguments().getString("enableReaderLikeService"))
+        assertTrue("real-service fixture is restricted to emulator hardware: ${Build.HARDWARE}",
+            Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish")
+        serviceInfo = copyInfo(automation.serviceInfo)
+        val info = copyInfo(automation.serviceInfo)
+        info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+            AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        automation.serviceInfo = info
+        for (key in listOf(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, Settings.Secure.ACCESSIBILITY_ENABLED)) {
+            saved[key] = Settings.Secure.getString(context.contentResolver, key)
+        }
+        report("before")
+        val previous = saved[Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES].orEmpty()
+            .split(':').filter { it.isNotEmpty() }
+        val services = if (previous.any { ComponentName.unflattenFromString(it) == component }) previous
+            else previous + component.flattenToString()
+        writeSetting(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, services.joinToString(":"))
+        writeSetting(Settings.Secure.ACCESSIBILITY_ENABLED, "1")
+        enabled = true
+        assertVisible("before-WebView")
+    }
+
+    fun assertVisible(phase: String) {
+        val deadline = SystemClock.elapsedRealtime() + 15_000
+        while (SystemClock.elapsedRealtime() < deadline && !isVisible()) SystemClock.sleep(100)
+        val observation = report(phase)
+        assertTrue("real reader-like service must be visible to the app: $observation", isVisible())
+    }
+
+    private fun isVisible(): Boolean {
+        val manager = context.getSystemService(AccessibilityManager::class.java)
+        val mask = AccessibilityEvent.TYPE_VIEW_SELECTED or AccessibilityEvent.TYPE_VIEW_SCROLLED or
+            AccessibilityEvent.TYPE_ANNOUNCEMENT
+        return manager.isEnabled && manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
+            ComponentName.unflattenFromString(it.id) == component &&
+                it.eventTypes and mask == mask && it.feedbackType and AccessibilityServiceInfo.FEEDBACK_SPOKEN != 0 &&
+                it.capabilities and AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT != 0
+        }
+    }
+
+    private fun report(phase: String): JSONObject {
+        val manager = context.getSystemService(AccessibilityManager::class.java)
+        val services = JSONArray()
+        manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).forEach {
+            services.put(JSONObject().put("id", it.id).put("eventTypes", it.eventTypes)
+                .put("feedbackType", it.feedbackType).put("flags", it.flags).put("capabilities", it.capabilities))
+        }
+        val result = JSONObject().put("phase", phase).put("requiredComponent", component.flattenToString())
+            .put("automationFlags", AUTOMATION_FLAGS).put("managerEnabled", manager.isEnabled)
+            .put("enabledServicesVisibleToApp", services)
+        inst.sendStatus(2, Bundle().apply { putString("real_service_configuration", result.toString()) })
+        return result
+    }
+
+    fun tearDown() {
+        try {
+            if (enabled) assertVisible("after-test-before-restore")
+        } finally {
+            try {
+                // Restore even when setup, activity startup, or an assertion failed.
+                for ((key, value) in saved) writeSetting(key, value)
+                for ((key, value) in saved) assertEquals("secure setting not restored: $key", value,
+                    Settings.Secure.getString(context.contentResolver, key))
+                if (enabled && saved[Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES].orEmpty()
+                        .split(':').none { ComponentName.unflattenFromString(it) == component }) {
+                    val deadline = SystemClock.elapsedRealtime() + 10_000
+                    while (isVisible() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
+                    assertFalse("test service still bound after restore", isVisible())
+                }
+                if (saved.isNotEmpty()) report("restored")
+            } finally {
+                serviceInfo?.let { automation.serviceInfo = it }
+            }
+        }
+    }
+
+    fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
+        automation.executeShellCommand(command)).bufferedReader().use { it.readText() }
+
+    private fun writeSetting(key: String, value: String?) {
+        fun quote(s: String) = "'" + s.replace("'", "'\"'\"'") + "'"
+        val command = if (value == null) "settings --user current delete secure ${quote(key)}"
+            else "settings --user current put secure ${quote(key)} ${quote(value)}"
+        shell(command)
+        assertEquals("secure setting write failed: $key", value, Settings.Secure.getString(context.contentResolver, key))
+    }
+
+    private fun copyInfo(info: AccessibilityServiceInfo): AccessibilityServiceInfo {
+        val parcel = Parcel.obtain()
+        return try {
+            info.writeToParcel(parcel, 0)
+            parcel.setDataPosition(0)
+            AccessibilityServiceInfo.CREATOR.createFromParcel(parcel)
+        } finally { parcel.recycle() }
+    }
+
+    companion object { const val AUTOMATION_FLAGS = UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES }
+}

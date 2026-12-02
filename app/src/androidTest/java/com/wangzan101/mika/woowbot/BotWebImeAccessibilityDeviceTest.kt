@@ -7,9 +7,11 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
@@ -31,6 +33,9 @@ import java.util.concurrent.TimeUnit
 @RunWith(AndroidJUnit4::class)
 class BotWebImeAccessibilityDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    internal var automationFlags: Int = 0 // Historical tests retain default suppression.
+    internal var expectedWebViewClass: Class<out WebView> = BotAccessibleWebView::class.java
+    private val automation get() = instrumentation.getUiAutomation(automationFlags)
     private val context = instrumentation.targetContext
     private val services = mutableListOf<BotService>()
     private var scenario: ActivityScenario<BotServiceActivity>? = null
@@ -59,7 +64,7 @@ class BotWebImeAccessibilityDeviceTest {
 
     @Before fun setUp() {
         // Connect UiAutomation before WebView creation so Chromium enables its accessibility tree.
-        instrumentation.uiAutomation
+        automation
         var supported = false
         instrumentation.runOnMainSync { supported = BotServices.supportsIsolation() }
         assertTrue("MULTI_PROFILE is required", supported)
@@ -124,7 +129,7 @@ class BotWebImeAccessibilityDeviceTest {
         for (i in 0 until root.childCount) findNode(root.getChild(i), label, editable)?.let { return it }
         return null
     }
-    private fun node(label: String, editable: Boolean = false) = findNode(instrumentation.uiAutomation.rootInActiveWindow, label, editable)
+    private fun node(label: String, editable: Boolean = false) = findNode(automation.rootInActiveWindow, label, editable)
 
     private fun focusDiagnostics(view: WebView, label: String): String {
         var nativeState = "unavailable"
@@ -214,8 +219,8 @@ class BotWebImeAccessibilityDeviceTest {
         down.source = InputDevice.SOURCE_TOUCHSCREEN
         up.source = InputDevice.SOURCE_TOUCHSCREEN
         return try {
-            val downAccepted = instrumentation.uiAutomation.injectInputEvent(down, true)
-            val upAccepted = instrumentation.uiAutomation.injectInputEvent(up, true)
+            val downAccepted = automation.injectInputEvent(down, true)
+            val upAccepted = automation.injectInputEvent(up, true)
             downAccepted && upAccepted
         } finally { down.recycle(); up.recycle() }
     }
@@ -299,14 +304,16 @@ class BotWebImeAccessibilityDeviceTest {
             js(view, "window.focusTrace.filter(e=>e.id==='send'&&e.type==='click').length"))
     }
 
-    private fun requireCandidate(view: WebView) {
-        assertTrue("owner must integrate BotAccessibleWebView before running candidate regressions", view is BotAccessibleWebView)
+    internal fun requireExpectedHost() = requireExpectedHost(web()!!)
+
+    private fun requireExpectedHost(view: WebView) {
+        assertEquals("unexpected product WebView implementation", expectedWebViewClass, view.javaClass)
     }
 
     /** Still sends ACTION_CLICK from UiAutomation; no focus fallback or JS activation. */
     internal fun repeatedActivationDuringComposition(label: String, id: String) {
         val (view, connection) = focusAndConnect(label, id)
-        requireCandidate(view)
+        requireExpectedHost(view)
         val value = if (id == "composer") "document.getElementById('$id').value" else "document.getElementById('$id').textContent"
         ime { connection.setComposingText("ㄋ", 1) }
         waitFor("initial composition missing") {
@@ -345,7 +352,7 @@ class BotWebImeAccessibilityDeviceTest {
 
     internal fun independentButtonActivation(touch: Boolean) {
         val view = web()!!
-        requireCandidate(view)
+        requireExpectedHost(view)
         waitFor("visible enabled plain button missing") { node("控制按鈕")?.let { it.isVisibleToUser && it.isEnabled && it.isClickable } == true }
         val button = node("控制按鈕")!!
         assertFalse("button must not match the editable workaround", button.isEditable)
@@ -365,4 +372,51 @@ class BotWebImeAccessibilityDeviceTest {
         assertEquals("plain button must not submit a message", "0", js(view, "window.submitCount"))
     }
 
+    /** Reopen by the SAME AX click, without blur, focus fallback, or test-side showSoftInput. */
+    internal fun focusedActionClickReopensIme(label: String, id: String) {
+        val (view, connection) = focusAndConnect(label, id)
+        requireExpectedHost(view)
+        fun visible(): Boolean {
+            var result = false
+            instrumentation.runOnMainSync { result = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
+            return result
+        }
+        fun awaitVisibility(expected: Boolean, phase: String) {
+            val until = SystemClock.elapsedRealtime() + 10_000
+            while (SystemClock.elapsedRealtime() < until && visible() != expected) SystemClock.sleep(100)
+            val observation = focusSnapshot(view, label).put("phase", phase).put("imeVisible", visible())
+                .put("imeEvents", jsString(view, "JSON.stringify(window.events)"))
+            instrumentation.sendStatus(2, Bundle().apply { putString("ime_reopen_observation", observation.toString()) })
+            assertEquals("IME visibility mismatch: $observation", expected, visible())
+            assertEquals("lost DOM focus: $observation", id, jsString(view, "document.activeElement.id"))
+        }
+        awaitVisibility(true, "initial-action-click")
+        instrumentation.runOnMainSync {
+            context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+        }
+        awaitVisibility(false, "hidden-without-blur")
+        // Begin composition while hidden so the repeat click, not keyboard dismissal, is
+        // what must preserve it. Existing regressions separately cover repeat clicks while shown.
+        val value = if (id == "composer") "document.getElementById('$id').value" else "document.getElementById('$id').textContent"
+        ime { connection.setComposingText("ㄋ", 1) }
+        waitFor("hidden field composition missing") { jsString(view, value) == "ㄋ" }
+        assertFalse("composition unexpectedly reopened the IME before ACTION_CLICK", visible())
+        waitFor("focused editable not reflected by provider") { node(label, editable = true)?.isFocused == true }
+        val compositionBoundaries = "JSON.stringify(window.events.filter(e=>e.id==='$id'&&['compositionstart','compositionend'].includes(e.type)))"
+        val focusBoundaries = "JSON.stringify(window.focusTrace.filter(e=>e.id==='$id'&&['focusin','focusout'].includes(e.type)))"
+        val eventsBefore = jsString(view, compositionBoundaries)
+        val traceBefore = jsString(view, focusBoundaries)
+        assertTrue("repeat ACTION_CLICK rejected", node(label, editable = true)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        awaitVisibility(true, "same-field-action-click")
+        SystemClock.sleep(750)
+        assertEquals("repeat click restarted/ended composition", eventsBefore, jsString(view, compositionBoundaries))
+        assertEquals("repeat click blurred/refocused the field", traceBefore, jsString(view, focusBoundaries))
+        assertEquals("repeat click lost composing text", "ㄋ", jsString(view, value))
+        ime { connection.setComposingText("你好", 1) }
+        ime { connection.commitText("你好", 1) }
+        ime { connection.finishComposingText() }
+        waitFor("reopened IME did not commit exactly once") { jsString(view, value) == "你好" }
+        assertComposition(view, id)
+        assertEquals("reopening submitted a message", "0", js(view, "window.submitCount"))
+    }
 }

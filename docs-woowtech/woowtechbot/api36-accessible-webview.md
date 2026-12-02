@@ -159,3 +159,88 @@ dependencies and the previously compiled product classes. This checks Kotlin/SDK
 signatures only; it is not a fresh whole-app build, DEX/manifest verification or a
 device test. Compilation logs and command are under
 `woow-android-build/evidence/api36-focus-source-1203/compile/` on the external disk.
+
+
+## OS-bound reader-like service: next CI handoff
+
+Run 46996224435, exact built head `d4a04e09bb58728887e543361512e3e44df0a34f`:
+API 35 passed 23/23. API 36 passed 19/23: original suite 8/9 (send button not
+exposed enabled), product regression 3/4 (noneditable ACTION_CLICK count 0),
+provider contract 8/8, UiAutomation-only reader-like vanilla 0/2. The last two
+are separate diagnostics, not product failures. All four failures remain recorded;
+editable focus success does not repair or excuse either button failure.
+Owner receipts: `/Volumes/RustDeskBuild/woow-android-build/evidence/share-focus-1203/d4a04e09/`.
+Own sanitized evidence: `/Volumes/RustDeskBuild/woow-android-build/evidence/focus-repair-run-46996224435/`.
+
+This commit changes **tests only**. It does not expand, remove, or assert the need
+for the product shim. The next experiment deliberately supports the original
+platform WebView constructor. If plain WebView passes with the real service,
+reassess the shim as a test-environment workaround, not a required product fix.
+The actual Chromium AX mode is still an inference; neither the service's name
+nor FEEDBACK_SPOKEN alone proves it, and this service is not TalkBack.
+
+Use `next_ci_group_ids` in `api36-accessible-webview-selectors.json`, in order,
+on API 35 and 36, with **one instrumentation invocation per class**. Pass each
+group's `instrumentation_args` as `-e key value`; the runner must not silently
+ignore those fields. The two groups are:
+
+* `real_service_product`: `BotWebRealServiceProductDeviceTest`, 15 methods.
+  Required arguments: `-e enableReaderLikeService true -e expectedProductWebView platform`.
+  These directly call the original 9 strict tests, existing 4 regression helpers,
+  and 2 new keyboard helpers. The class asserts the exact product WebView class;
+  `platform` requires `android.webkit.WebView`. A separately labelled candidate
+  experiment can pass `-e expectedProductWebView candidate` instead. No constructor
+  or production permission changes are included here.
+* `real_service_vanilla`: `BotWebRealServiceVanillaDeviceTest`, 6 methods.
+  Required argument: `-e enableReaderLikeService true`. Covers independent
+  textarea/editor ACTION_CLICK, Chinese composition in both, a noneditable button,
+  and Chinese send with enabled-state and exact-one-click/submission assertions.
+
+The product/vanilla HTML bytes match (SHA-256
+`af5256332d4ee294cdaf901020329abc3be3b14db9e180192902ff714af5c9c1`).
+The plain Java vanilla Activity runs in the test APK process. Its nonce-scoped
+broadcast bridge only invokes native InputConnection composition/commit/finish
+operations, after ACTION_CLICK has independently focused the field. JavaScript
+only reads DOM observations. A native diagnostic label includes actual provider,
+DOM events/counters, and the service list seen **inside that vanilla process**.
+There is no test-side focus fallback, synthetic DOM click, or text assignment.
+
+The Java service and XML metadata live only in androidTest. A BIND_ACCESSIBILITY_SERVICE
+protected service declares all events, spoken feedback, include-not-important and
+retrieve-windows flags, and content retrieval capability. It performs no actions,
+logs no accessibility content, and claims no speech/TalkBack implementation.
+ReaderLikeServiceFixture requires explicit opt-in and ranchu/goldfish hardware,
+saves both secure accessibility settings, appends only the test component through
+UiAutomation shell, and restores the original values (including absent keys) in
+finally. It checks the OS-bound component, reader event mask, feedback, and retrieval
+capability via the app's AccessibilityManager before WebView creation and again
+after each test; vanilla also checks its own process list. An absent service is a
+fixture failure, never an ACTION_CLICK pass or a skipped assertion.
+
+Every helper on the real-service path calls `getUiAutomation(FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)`.
+The shared original fixture accepts that explicit flag; its historical default
+remains zero. Per the official
+[Instrumentation contract](https://developer.android.com/reference/android/app/Instrumentation#getUiAutomation(int)),
+the zero-argument getter is equivalent to zero flags and changes the existing
+instance's flags. The
+[UiAutomation flag](https://developer.android.com/reference/android/app/UiAutomation#FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+allows real services to stay/start running. Do not interleave historical classes
+in the real-service invocation. No workflow, runner, device setting outside the
+opted-in fixture, or main manifest has been changed.
+
+The two new IME tests require initial ACTION_CLICK to show the IME, dismiss it
+using InputMethodManager without blurring, begin composition while hidden, then
+send the same field another ACTION_CLICK. They assert actual WindowInsets IME
+visibility, unchanged focus/composition boundaries and composing text, successful
+Chinese commit, and no submission. They never call showSoftInput or ACTION_FOCUS
+to make the click pass. Additional `default_ime_reopen` selectors preserve an
+independent default-automation candidate experiment; those are not selected for
+the next plain-WebView acceptance run. The original 9/4/8/4/2 IDs remain intact.
+
+Local verification: SDK 36 javac for the two new Java components and Kotlin 2.1.20
+compilation of ten product/test sources against cached dependencies/product classes;
+selector/method equality, identical HTML bytes, manifest/XML checks and diff check.
+Logs: `evidence/api36-focus-source-1203/compile/real-service/` on the external disk.
+This is not a full Gradle APK/manifest-merge/DEX build or runtime proof. No local
+emulator, phone, push, dispatch, or CI rerun was used. Forced process termination
+cannot run finally; only use these opt-in classes on disposable CI emulators.
