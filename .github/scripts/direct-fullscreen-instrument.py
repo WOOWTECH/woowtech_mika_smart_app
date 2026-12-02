@@ -36,6 +36,7 @@ expected = {
     'realWebViewVideoEntersFullscreenAndBackReturnsToThePage',
     'oldOwnerHideCannotCloseTheNewServiceAndBackIsConsumed',
     'navigationAndActivityRecreationCleanUpFullscreen',
+    'backgroundPauseCompletesFullscreenAndDoesNotKeepTheOverlay',
 }
 actual = {name.split('#', 1)[1] for name in observed}
 if actual != expected:
@@ -44,4 +45,4 @@ if result.returncode:
     problems.append(f'adb instrumentation exit {result.returncode}')
 if problems:
     raise SystemExit('; '.join(problems))
-print('All three product fullscreen integration tests passed')
+print('All four product fullscreen integration tests passed')

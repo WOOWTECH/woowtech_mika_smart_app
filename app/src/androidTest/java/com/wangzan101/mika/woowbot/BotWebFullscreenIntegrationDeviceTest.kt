@@ -116,9 +116,14 @@ class BotWebFullscreenIntegrationDeviceTest {
     private fun back() {
         assertTrue(instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
     }
+    private fun findNode(node: AccessibilityNodeInfo?, label: String): AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.text?.toString()?.contains(label) == true || node.contentDescription?.toString()?.contains(label) == true) return node
+        for (index in 0 until node.childCount) findNode(node.getChild(index), label)?.let { return it }
+        return null
+    }
     private fun clickText(text: String): Boolean {
-        var node: AccessibilityNodeInfo? = instrumentation.uiAutomation.rootInActiveWindow
-            ?.findAccessibilityNodeInfosByText(text)?.firstOrNull()
+        var node = findNode(instrumentation.uiAutomation.rootInActiveWindow, text)
         while (node != null) {
             if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
             node = node.parent
@@ -126,7 +131,9 @@ class BotWebFullscreenIntegrationDeviceTest {
         return false
     }
     private fun switchToSecond(old: WebView): WebView {
-        waitFor("service switch button missing") { clickText(context.getString(R.string.bot_services_switch)) }
+        var label = ""
+        scenario!!.onActivity { label = it.getString(R.string.bot_services_switch) }
+        waitFor("service switch button missing") { clickText(label) }
         waitFor("second service missing") { clickText("Fullscreen second") }
         val next = awaitWeb(old)
         SystemClock.sleep(6000)
@@ -154,6 +161,10 @@ class BotWebFullscreenIntegrationDeviceTest {
         assertSame(view, web())
         waitFor("page stayed in fullscreen after Back") { js(view, "document.fullscreenElement === null") == "true" }
         assertEquals("\"Fullscreen fixture\"", js(view, "document.title"))
+        tapStart(view)
+        waitFor("video could not reenter fullscreen after Back") { overlay() != null }
+        back()
+        waitFor("second Back did not close fullscreen") { overlay() == null }
     }
 
     @Test fun oldOwnerHideCannotCloseTheNewServiceAndBackIsConsumed() {
@@ -194,5 +205,18 @@ class BotWebFullscreenIntegrationDeviceTest {
         waitFor("recreated activity still contains the custom view") { overlay() == null }
         assertEquals(1, active.count)
         assertEquals(Lifecycle.State.RESUMED, scenario!!.state)
+    }
+
+    @Test fun backgroundPauseCompletesFullscreenAndDoesNotKeepTheOverlay() {
+        val view = awaitWeb()
+        val (_, callback) = show(view)
+        assertNotNull(overlay())
+        scenario!!.moveToState(Lifecycle.State.STARTED)
+        assertNull(overlay())
+        assertEquals(1, callback.count)
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        assertSame(view, web())
+        assertNull(overlay())
+        assertEquals(1, callback.count)
     }
 }

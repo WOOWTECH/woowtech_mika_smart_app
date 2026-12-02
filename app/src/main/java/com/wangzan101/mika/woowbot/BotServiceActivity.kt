@@ -708,7 +708,8 @@ class BotServiceActivity : ComponentActivity() {
             view.webChromeClient = object : WebChromeClient() {
                 override fun onShowCustomView(customView: android.view.View, callback: CustomViewCallback) {
                     val eligible = !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                        revealed && !choosing && !managing && !pairingSetup && webView === view &&
+                        revealed && !choosing && !managing && !pairingSetup && !confirmLogout && !confirmRemove &&
+                        foreignDownload == null && externalUrl == null && fileMediaWarning?.isShowing != true && !filePickerInFlight && webView === view &&
                         view !in destroyed && selectedService == service.id && activeService?.profileName == service.profileName &&
                         current(service) && service.policy.allows(view.url.orEmpty())
                     fullscreen.show(view, customView, callback, eligible)
