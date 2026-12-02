@@ -1,7 +1,7 @@
-name: Play synthetic navigation OAuth boundary
+name: Play synthetic stale external confirmation review
 on:
   push:
-    branches: ["codex/play-web-navigation-oauth-3a"]
+    branches: ["codex/play-web-external-staleness-4d"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -75,7 +75,7 @@ jobs:
       - name: Run real WebView synthetic login and profile tests
         run: >-
           python3 .github/scripts/play-native-pairing-device.py --api ${{ matrix.api }} --apks device-apks --out device-evidence
-          --tests 'com.wangzan101.mika.woowbot.BotWebNavigationSyntheticDeviceTest'
+          --tests 'com.wangzan101.mika.woowbot.BotWebNavigationSyntheticDeviceTest#staleExternalConfirmationAfterPageChanges,com.wangzan101.mika.woowbot.BotWebNavigationSyntheticDeviceTest#staleExternalConfirmationAfterHomeAndReturn,com.wangzan101.mika.woowbot.BotWebNavigationSyntheticDeviceTest#staleExternalConfirmationAfterServiceDisabled'
       - name: Upload emulator evidence
         if: always()
         uses: actions/upload-artifact@v7

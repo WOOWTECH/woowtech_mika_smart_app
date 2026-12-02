@@ -246,4 +246,47 @@ class BotWebNavigationSyntheticDeviceTest {
             BotServices.registry(ctx).remove(separate.id)
         }
     }
+
+    // These tests intentionally document the pre-fix behavior on 4d67 using synthetic URLs only.
+    // They intercept ACTION_VIEW, so no browser or real identity provider is launched.
+    private fun confirmOldExternalIntent() {
+        val filter = IntentFilter(Intent.ACTION_VIEW).apply { addCategory(Intent.CATEGORY_BROWSABLE); addDataScheme("https") }
+        val monitor = Instrumentation.ActivityMonitor(filter, null, true)
+        inst.addMonitor(monitor)
+        try {
+            compose.onNodeWithText(label(R.string.bot_services_open)).performClick()
+            inst.waitForIdleSync()
+            assertEquals("The old external intent was not dispatched", 1, monitor.hits)
+            assertNoForeignTraffic()
+        } finally { inst.removeMonitor(monitor) }
+    }
+    @Test fun staleExternalConfirmationAfterPageChanges() {
+        tap("foreign"); awaitDialog()
+        val oldView = checkNotNull(web())
+        // Model a same-origin navigation triggered by the page while the modal is shown.
+        js(oldView, "location.href='/same'")
+        page("Same origin blank result")
+        awaitDialog()
+        confirmOldExternalIntent()
+    }
+    @Test fun staleExternalConfirmationAfterHomeAndReturn() {
+        tap("foreign"); awaitDialog()
+        assertTrue(inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME))
+        val stopped = SystemClock.elapsedRealtime() + 15_000
+        while (SystemClock.elapsedRealtime() < stopped && scenario!!.state != androidx.lifecycle.Lifecycle.State.CREATED) SystemClock.sleep(100)
+        assertEquals(androidx.lifecycle.Lifecycle.State.CREATED, scenario!!.state)
+        ctx.startActivity(Intent(ctx, BotServiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        val returned = SystemClock.elapsedRealtime() + 15_000
+        while (SystemClock.elapsedRealtime() < returned && !scenario!!.state.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) SystemClock.sleep(100)
+        assertTrue(scenario!!.state.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+        awaitDialog()
+        confirmOldExternalIntent()
+    }
+    @Test fun staleExternalConfirmationAfterServiceDisabled() {
+        tap("foreign"); awaitDialog()
+        BotServices.registry(ctx).setEnabled(service!!.id, false)
+        compose.waitUntil(15_000) { compose.onAllNodesWithText(label(R.string.bot_services_disconnected)).fetchSemanticsNodes().isNotEmpty() }
+        awaitDialog()
+        confirmOldExternalIntent()
+    }
 }
