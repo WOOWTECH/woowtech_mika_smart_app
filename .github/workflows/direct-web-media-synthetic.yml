@@ -74,15 +74,20 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
       - name: Prepare disposable synthetic audio source
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq pulseaudio
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=synthetic_media
-          pactl list short sources
+          if ! command -v pulseaudio >/dev/null; then
+            sudo timeout 90 apt-get update -qq && sudo timeout 90 apt-get install -y -qq pulseaudio || true
+          fi
+          if command -v pulseaudio >/dev/null && timeout 20 pulseaudio --start --exit-idle-time=-1 && timeout 20 pactl load-module module-null-sink sink_name=synthetic_media; then
+            echo 'MEDIA_AUDIO_DRV=pa' >> "$GITHUB_ENV"
+            pactl list short sources
+          else
+            echo 'Synthetic PulseAudio source unavailable; camera tests will still run, and microphone results require separate interpretation.'
+            echo 'MEDIA_AUDIO_DRV=none' >> "$GITHUB_ENV"
+          fi
       - name: Run media tests on real WebView with emulated camera
         env:
           PULSE_SOURCE: synthetic_media.monitor
-          QEMU_AUDIO_DRV: pa
+          QEMU_AUDIO_DRV: ${{ env.MEDIA_AUDIO_DRV }}
         run: |
           python3 - <<'PY'
           import os
