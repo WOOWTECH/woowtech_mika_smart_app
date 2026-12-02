@@ -665,7 +665,7 @@ private final class BotTouchRecorder: UIGestureRecognizer {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { touched(); state = .failed }
 }
 
-private struct BotWebSurface: UIViewRepresentable {
+struct BotWebSurface: UIViewRepresentable {
     let session: BotWebSession
     func makeUIView(context: Context) -> UIView {
         let container = UIView()

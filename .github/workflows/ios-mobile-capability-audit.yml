@@ -1,0 +1,98 @@
+name: iOS Bot website mobile capability audit
+on:
+  push:
+    branches: [ios/mobile-capability-audit-1202]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-mobile-capability-audit-${{ github.sha }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+    working-directory: ios
+jobs:
+  bot-mobile:
+    runs-on: macos-15
+    timeout-minutes: 65
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Record exact non-release fixture scope
+        run: |
+          mkdir -p build/mobile-capabilities
+          git rev-parse HEAD > build/mobile-capabilities/source-sha.txt
+          xcodebuild -version > build/mobile-capabilities/toolchain.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import json, re
+          source = Path('Tests/WoowAssistantUITests/BotMobileCapabilityUITests.swift').read_text()
+          methods = re.findall(r'^    func (test\w+)\(', source, re.M)
+          assert len(methods) == len(set(methods)) == 8
+          Path('build/mobile-capabilities/expected.json').write_text(json.dumps([
+              'WoowAssistantUITests/BotMobileCapabilityUITests/' + m for m in methods], indent=2))
+          PY
+      - name: Install pinned XcodeGen
+        run: bash scripts/release_install_xcodegen.sh
+      - name: Build actual app and new mobile UI tests
+        timeout-minutes: 35
+        run: |
+          xcodegen generate --spec project.yml
+          xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData \
+            build-for-testing CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
+            2>&1 | tee build/mobile-capabilities/build.log
+      - name: Prepare this job's disposable iPad
+        timeout-minutes: 10
+        run: |
+          device_id="$(python3 scripts/prepare_test_simulator.py prepare --runtime iOS-26-2 --device 'iPad (A16)' --fresh --state build/mobile-capabilities/simulator.json)"
+          printf '%s\n' "$device_id" > build/mobile-capabilities/simulator-id.txt
+          xcrun simctl bootstatus "$device_id" -b
+          xcrun simctl list runtimes -j | python3 scripts/prepare_simulator_webkit.py \
+            --runtime iOS-26-2 --products build/DerivedData/Build/Products/Debug-iphonesimulator
+      - name: Test real WK inputs and OS UI with synthetic local data
+        timeout-minutes: 27
+        run: |
+          device_id="$(cat build/mobile-capabilities/simulator-id.txt)"
+          xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant \
+            -destination "platform=iOS Simulator,id=$device_id" -derivedDataPath build/DerivedData \
+            -resultBundlePath build/mobile-capabilities/mobile.xcresult \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 180 \
+            -only-testing:WoowAssistantUITests/BotMobileCapabilityUITests \
+            test-without-building CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
+            2>&1 | tee build/mobile-capabilities/tests.log
+      - name: Decode results and verify every selected method
+        if: always()
+        run: |
+          xcrun xcresulttool get test-results summary --path build/mobile-capabilities/mobile.xcresult > build/mobile-capabilities/summary.json
+          xcrun xcresulttool get test-results tests --path build/mobile-capabilities/mobile.xcresult > build/mobile-capabilities/tests.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, 'scripts')
+          from ci_ipad_candidate import completion
+          root = Path('build/mobile-capabilities')
+          report = completion(json.loads((root/'expected.json').read_text()), json.loads((root/'summary.json').read_text()), (root/'tests.log').read_text())
+          report['source_sha'] = (root/'source-sha.txt').read_text().strip()
+          report['scope'] = 'BotWebSession/local HTML/real simulator OS UI; no TLS, server upload, actual service or physical capture'
+          (root/'receipt.json').write_text(json.dumps(report, indent=2))
+          assert report['verified'], 'Missing, failed, skipped or repeated method; preserve result'
+          PY
+      - name: Delete only the owned simulator
+        if: always()
+        timeout-minutes: 4
+        run: python3 scripts/prepare_test_simulator.py cleanup --state build/mobile-capabilities/simulator.json
+      - name: Preserve complete evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-bot-mobile-${{ github.run_id }}
+          path: ios/build/mobile-capabilities/
+          retention-days: 14
+          if-no-files-found: error

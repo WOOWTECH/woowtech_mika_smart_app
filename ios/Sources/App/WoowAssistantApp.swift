@@ -7,6 +7,7 @@ struct WoowAssistantApp: App {
 
     init() {
         #if DEBUG && targetEnvironment(simulator) && WOOWTECHBOT
+        if BotMobileCapabilityFixture.requested(ProcessInfo.processInfo.arguments) { return }
         if NativeCSVFixtureHarness.namespace(arguments: ProcessInfo.processInfo.arguments) != nil { return }
         #endif
         // Before anything opens the Keychain: ContentView's state objects (chat,
@@ -34,7 +35,11 @@ struct WoowAssistantApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG && targetEnvironment(simulator) && WOOWTECHBOT
-            if let namespace = NativeCSVFixtureHarness.namespace(arguments: ProcessInfo.processInfo.arguments) {
+            if BotMobileCapabilityFixture.requested(ProcessInfo.processInfo.arguments) {
+                if let namespace = BotMobileCapabilityFixture.namespace(ProcessInfo.processInfo.arguments) {
+                    BotMobileCapabilityHarness(namespace: namespace)
+                } else { Text("MOBILE_FIXTURE_DISABLED") }
+            } else if let namespace = NativeCSVFixtureHarness.namespace(arguments: ProcessInfo.processInfo.arguments) {
                 NativeCSVFixtureHarness(namespace: namespace)
             } else if Self.accessibilitySizeFixtureEnabled {
                 ContentView().dynamicTypeSize(.accessibility5)

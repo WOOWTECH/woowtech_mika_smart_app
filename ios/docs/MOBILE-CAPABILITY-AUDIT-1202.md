@@ -1,0 +1,89 @@
+# Mobile capability simulator audit, 2026-12-02
+
+Owner requested exercising all listed mobile features before further iPad acceptance.
+GitHub was selected: the shared Mac had about 2.5 GiB free internally, even though
+the external APFS volume had about 102 GiB. No local Simulator or second device
+runner was started. No live account, service invitation, credential, deployment,
+or release is part of this audit.
+
+## Fixed baseline
+
+Product baseline: `b907dbf081020658a795d868b3b7da86f983e762`, 0.3.0 (305).
+The physical iPad still has 304. The 305 iPad candidate's first attempt has a
+retained failed synthetic-pairing UI case; its same-head second attempt is separate.
+Neither a simulator run nor these test-only changes qualify a physical installation.
+
+Seven baseline GitHub jobs were requested with `large_only=true`,
+`fresh_simulator=true`: iPhone 16 Pro Max / iOS 18.5 / Xcode 16.4.
+
+| Scope | Run | Coverage boundary |
+|---|---|---|
+| ui-documents | 46898283691 | 12 native attachment/export UI methods |
+| ui-browser | 46898290306 | 18 browser/WK/Files/CSV interaction methods |
+| ui-notifications | 46898296662 | 6 notification/provider-speech/sign-in methods |
+| ui-chat | 46898304242 | 24 native chat/voice/cancellation/follow-up methods |
+| ui-workspace | 46898310782 | 23 browser login/profile/entry methods |
+| ui-archive | 46898316929 | 20 history/archive/title methods |
+| native | 46898324486 | Non-UI XCTest targets; source-specific failures/skips retained |
+
+These are selected methods, not passes. The generic `BrowserSession`, native
+chat, and synthetic model fixtures are not evidence for `BotWebSession` website
+login, website uploads, OS speech recognition or hardware capture.
+
+## New Bot website slice
+
+`BotMobileCapabilityUITests` uses the actual `BotWebSession`, `BotWebSurface`,
+touch recorder, download delegate and download manager. A strictly opted-in
+DEBUG Simulator harness supplies local HTML with an HTTPS identity URL and a
+nonpersistent WK data store. It does not provide TLS or an HTTP server. CSP
+disallows connections, frames and form submission. It does not use a saved
+service, vault, native token, invitation, or private WK API. Invalid fixture
+arguments show a disabled screen rather than the normal application.
+
+Eight UI cases require:
+
+- incomplete opt-in cannot reach the normal app;
+- actual native Files cancellation twice, same DOM identity and draft;
+- actual Files selection, filename and all synthetic bytes read by the DOM;
+- actual Photos source menu/picker cancellation, unchanged draft and DOM;
+- actual WK blob download, exact bytes independently read from the saved file;
+- actual tap starts generated WAV playback and reaches the HTML `ended` event;
+- actual Home/activate and rotation preserve the same DOM and unsent draft;
+- actual location permission denial returns PERMISSION_DENIED, not a timeout.
+
+The harness directly hosts the production WK surface and forwards scene changes.
+It does not exercise the normal service sheet or `BotServiceScreen` presentation,
+and its selected-session closure is fixed for this single-session fixture.
+File selection is not server upload; silent generated audio playback is not
+audible output, speech recognition, microphone recording or a Bluetooth test.
+All eight must run exactly once without skip for this slice to pass. CI records
+the exact source, logs, full xcresult, decoded summary and test tree.
+
+## Feature acceptance map
+
+| Feature | Simulator evidence to inspect | Remaining acceptance |
+|---|---|---|
+| Camera photo/video | 14 existing Bot WK media lifecycle cases use injected OS answers | Actual OS permission, camera frames, website receipt on iPad |
+| QR pairing | Entry UI and parsed synthetic links | Real camera barcode detection and service exchange |
+| Microphone | Existing Bot WK permission/cancellation checks | Actual recording and website audio receipt |
+| Speech input | ChatVoice/ProviderSpeech UI fixtures | Real microphone-to-recognition/provider result |
+| Playback/TTS/fullscreen | New real WK WAV ended event; native audio tests | Audible TTS, video fullscreen, native audio coexistence |
+| Headphones/interruption | Audio coordination unit cases | Real wired/Bluetooth route and competing-app interruption |
+| Location | New real WK denial case, prior API/purpose-string check | Allowed synthetic coordinate route and physical coordinate delivery |
+| Photos | New Bot WK cancellation; native picker cancellation | Actual photo selection into each service |
+| Files | New Bot WK selection/cancellation with exact DOM bytes | Service-specific selection, large files and provider access |
+| Upload | Generic BrowserSession actual multipart fixture | Bot website HTTP/server receipt across all three services |
+| Download/export/preview | New Bot WK blob exact bytes; native export/CSV UI | Server downloads, preview and actual user save destination |
+| Share | Native sharing/data-lifetime tests | Actual website share sheet, cancellation and receiving app |
+| Notifications | Native permission/local banner test plus push contracts | APNs entitlement, real remote push and correct service/chat return |
+| Clipboard/pair link | Synthetic confirmation/validation UI | Actual paste privacy prompt and one-time website pairing |
+| OAuth/windows | Generic browser login/external handoff | Bot website OAuth callback/multiwindow and pending-action lifecycle fix |
+| Background/lock | New actual Home-return DOM preservation; media gate tests | Hardware capture stop, physical lock and process-death persistence |
+| Network | Transport/cancellation tests | Real Wi-Fi/cellular changes, reconnect/no duplicated mutation |
+| Keyboard/tablet | Native keyboard/history UI; new WK rotation/draft case | Website long history, split view, physical keyboard/obscuration |
+| Multiple services | Bot WK cookie/localStorage isolation fixture | Real independent website logins and process restart |
+| Encrypted save/recovery | Fault-injected encrypted-vault/Keychain tests | Physical OS faults and complete user-facing recovery |
+
+The external-action patch `d7d5c34b` is intentionally not integrated here: its
+same-document fragment/cancel recovery gap is unresolved. No result in this
+audit erases that gap or the real 304 pairing presentation stall.

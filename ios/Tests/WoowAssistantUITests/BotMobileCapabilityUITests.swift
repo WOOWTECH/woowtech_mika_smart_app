@@ -1,0 +1,168 @@
+import XCTest
+
+/// Product BotWebSession + BotWebSurface with closed local HTML, actual taps,
+/// native OS pickers and WK download/playback. Not service login/TLS/upload.
+final class BotMobileCapabilityUITests: XCTestCase {
+    private let app = XCUIApplication()
+    override func setUpWithError() throws {
+        continueAfterFailure = false; executionTimeAllowance = 180
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("Closed mobile capability fixtures are simulator only")
+        #endif
+    }
+    override func tearDownWithError() throws {
+        app.terminate(); XCUIDevice.shared.orientation = .portrait
+    }
+    func testIncompleteFixtureCannotFallBackToApplication() {
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestBotMobileCapabilities", "-UITestMode"]
+        app.launchEnvironment = [:]; app.launch()
+        XCTAssertTrue(app.staticTexts["MOBILE_FIXTURE_DISABLED"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        XCTAssertFalse(app.buttons["bot.serviceSwitcher"].exists)
+    }
+    func testWebsiteFilePickerCancellationPreservesDraftAndDocument() {
+        launch(); compose()
+        let identity = documentIdentity
+        openFilePicker()
+        nativeCancel.tap()
+        XCTAssertTrue(text("FILE_NONE").waitForExistence(timeout: 15))
+        assertDraftAndIdentity(identity)
+        // A second real presentation detects a stuck picker owner after cancel.
+        openFilePicker(); nativeCancel.tap()
+        assertDraftAndIdentity(identity)
+    }
+    func testWebsiteFileSelectionDeliversExactBytesWithoutSubmitting() {
+        launch(); compose()
+        let identity = documentIdentity
+        openFilePicker()
+        selectSeed()
+        XCTAssertTrue(text("FILE_EXACT_BYTES").waitForExistence(timeout: 20),
+                      "The actual DOM File must contain the entire exact synthetic file")
+        assertDraftAndIdentity(identity)
+        XCTAssertEqual(app.staticTexts["mobile.download.receipt"].label, "DOWNLOAD_NONE")
+    }
+    func testWebsitePhotoPickerCancellationPreservesDraftAndDocument() {
+        launch(); compose()
+        let identity = documentIdentity
+        tapInput("Choose fixture photo")
+        let library = app.buttons.matching(NSPredicate(format: "label IN %@", ["Photo Library", "照片圖庫", "照片图库"])).firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 15), "WebKit must show the image source menu")
+        library.tap()
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 30), "The actual system photo picker must open")
+        cancel.tap()
+        XCTAssertTrue(text("PHOTO_NONE").waitForExistence(timeout: 15))
+        assertDraftAndIdentity(identity)
+    }
+    func testWebsiteBlobDownloadPreservesExactBytesAndDraft() {
+        launch(); compose()
+        let identity = documentIdentity
+        tapWebButton("Download fixture bytes")
+        let receipt = app.staticTexts["mobile.download.receipt"]
+        expect(receipt, predicate: "label == 'DOWNLOAD_EXACT_BYTES'", timeout: 25)
+        assertDraftAndIdentity(identity)
+    }
+    func testWebsiteGeneratedAudioReachesEndedAfterRealTap() {
+        launch()
+        tapWebButton("Play generated audio")
+        XCTAssertTrue(text("AUDIO_ENDED").waitForExistence(timeout: 15),
+                      "Requires a real HTMLAudioElement ended event, not presence of the media API; audibility is not claimed")
+    }
+    func testWebsiteBackgroundAndRotationKeepUnsentDraftAndDocument() {
+        launch(); compose()
+        let identity = documentIdentity
+        XCUIDevice.shared.press(.home); app.activate()
+        assertDraftAndIdentity(identity)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        assertDraftAndIdentity(identity)
+        XCUIDevice.shared.orientation = .portrait
+        assertDraftAndIdentity(identity)
+    }
+    func testWebsiteLocationDenialReturnsPermissionError() {
+        launch(); tapWebButton("Request location")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for _ in 0..<2 {
+            if text("LOCATION_ERROR_1").exists { break }
+            let alert = springboard.alerts.firstMatch.exists ? springboard.alerts.firstMatch : app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 15), "Location request must reach a real permission decision")
+            XCTAssertTrue(alert.label.localizedCaseInsensitiveContains("location") || alert.staticTexts.allElementsBoundByIndex.contains {
+                $0.label.localizedCaseInsensitiveContains("location") || $0.label.contains("位置")
+            }, "Never answer an unrelated system prompt")
+            let deny = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Don't Allow", "Don’t Allow", "不允許", "不允许"])).firstMatch
+            XCTAssertTrue(deny.exists && deny.isHittable); deny.tap()
+        }
+        XCTAssertTrue(text("LOCATION_ERROR_1").waitForExistence(timeout: 15),
+                      "Timeout/unavailable is not permission-denied proof; no coordinates are logged")
+    }
+    private func launch() {
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
+            "-UITestNamespace", UUID().uuidString, "-UITestBotMobileCapabilities"]
+        app.launchEnvironment = [:]; app.launch()
+        XCTAssertTrue(text("BOT_MOBILE_READY").waitForExistence(timeout: 75))
+    }
+    private var draft: XCUIElement { app.webViews.textViews["Website draft"].firstMatch }
+    private var documentIdentity: String {
+        let marker = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'DOCUMENT_' ")).firstMatch
+        XCTAssertTrue(marker.exists); return marker.label
+    }
+    private func compose() {
+        XCTAssertTrue(draft.exists); draft.tap(); draft.typeText("Unsent website mobile draft")
+        app.buttons["mobile.keyboardDone"].tap()
+    }
+    private func assertDraftAndIdentity(_ identity: String) {
+        XCTAssertTrue(draft.waitForExistence(timeout: 15))
+        XCTAssertEqual(draft.value as? String, "Unsent website mobile draft")
+        XCTAssertEqual(documentIdentity, identity, "Returning must keep the same actual document")
+    }
+    private func text(_ value: String) -> XCUIElement { app.webViews.staticTexts[value].firstMatch }
+    private var nativeCancel: XCUIElement {
+        app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
+    }
+    private func expect(_ element: XCUIElement, predicate: String, timeout: TimeInterval = 15) {
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: predicate), object: element)], timeout: timeout), .completed)
+    }
+    private func tapWebButton(_ label: String) {
+        let button = app.webViews.buttons[label].firstMatch
+        for _ in 0..<3 { if button.isHittable { break }; app.webViews.firstMatch.swipeUp() }
+        XCTAssertTrue(button.exists && button.isHittable); button.tap()
+    }
+    private func tapInput(_ label: String) {
+        let input = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 15)); XCTAssertTrue(input.isHittable)
+        let frame = input.frame
+        let offset = CGVector(dx: min(44, frame.width * 0.2), dy: frame.height / 2)
+        let point = CGPoint(x: frame.minX + offset.dx, y: frame.minY + offset.dy)
+        XCTAssertTrue(app.webViews.firstMatch.frame.intersection(app.frame).contains(point))
+        input.coordinate(withNormalizedOffset: .zero).withOffset(offset).tap()
+    }
+    private func openFilePicker() {
+        tapInput("Choose fixture file")
+        expect(nativeCancel, predicate: "exists == true AND hittable == true", timeout: 45)
+    }
+    private func selectSeed() {
+        // Known local Files destinations only. Each is attempted at most once.
+        var used = Set<String>()
+        for _ in 0..<7 {
+            let file = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["BotMobileFixture", "BotMobileFixture.txt"])).firstMatch
+            if file.exists && file.isHittable {
+                file.tap()
+                if text("FILE_EXACT_BYTES").waitForExistence(timeout: 5) { return }
+                let open = app.buttons.matching(NSPredicate(format: "label IN %@", ["Open", "Done", "開啟", "完成"])).firstMatch
+                if open.exists && open.isHittable { open.tap() }
+                return
+            }
+            let destinations: [(String, [String])] = [
+                ("app", ["woowtech agent", "woowtechagent", "渥屋助理", "WOOW Assistant"]),
+                ("local", ["On My iPad", "On My iPhone", "我的 iPad", "我的 iPhone"]),
+                ("locations", ["Locations", "位置"]), ("browse", ["Browse", "瀏覽"])]
+            var chosen: XCUIElement?
+            for (key, labels) in destinations where !used.contains(key) {
+                let e = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", labels)).allElementsBoundByIndex.first { $0.isHittable }
+                if let e { used.insert(key); chosen = e; break }
+            }
+            guard let chosen else { XCTFail("The local app's synthetic file is not reachable in Files"); return }
+            chosen.tap()
+        }
+        XCTFail("Files navigation exceeded its bounded local route")
+    }
+}
