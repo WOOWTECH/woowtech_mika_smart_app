@@ -1,9 +1,6 @@
-name: WOOWTECH pairing and chat test APK
+name: WOOWTECH website preview APK
 
 on:
-  pull_request:
-  push:
-    branches: ["codex/android-safe-test-apk-1201"]
   workflow_dispatch:
 
 permissions:
@@ -24,7 +21,7 @@ jobs:
         run: |
           {
             echo '### Test APK scope'
-            echo 'Intended for native pairing and existing chat testing with the selected service.'
+            echo 'Website interface preview only. Do not enter real credentials or pairing codes.'
             echo 'Full workspace integration is not yet connected; workspace availability is not established.'
             echo 'Product server settings are unchanged; Firebase configuration is absent.'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -90,6 +87,18 @@ jobs:
           LC_ALL: C
         run: |
           .github/scripts/verify-woowtech-dev-apk.sh app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk "$RUNNER_TEMP/test-apk" "$EXPECTED_HEAD"
+      - name: Mark preview limitations in artifact
+        run: |
+          python3 - <<'PYREADME'
+          import os
+          from pathlib import Path
+          readme = Path(os.environ['RUNNER_TEMP']) / 'test-apk' / 'README.txt'
+          text = readme.read_text()
+          old = 'Intended for native pairing and existing chat tests with the selected service.'
+          assert text.count(old) == 1
+          text = text.replace(old, 'Website interface preview only. Do not enter real credentials or pairing codes.')
+          readme.write_text(text)
+          PYREADME
       - name: Collect sanitized APK diagnostics
         if: ${{ failure() && steps.verify.outcome == 'failure' }}
         run: |
@@ -139,35 +148,11 @@ jobs:
       matrix:
         include:
           - api: 35
-            suite: pairing-store
-            tests: com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest
+            suite: website-preview
+            tests: com.wangzan101.mika.woowbot.BotWebLoginSyntheticDeviceTest#websitePairAndEmailSessionsStayInTheirOwnProfile,com.wangzan101.mika.woowbot.BotProfileIsolationTest#sameOriginCookiesAndLocalStorageNeverCrossProfiles,com.wangzan101.mika.woowbot.BotProfileIsolationTest#explicitLanOriginAcceptsOnlyItsOwnRequestsOnAndroid,com.wangzan101.mika.woowbot.BotWebPairingActivityDeviceTest#oneShotPairOpensTheChosenProfileAndRecreationDoesNotReplay,com.wangzan101.mika.woowbot.BotNativeWebTapDeviceTest#missingNativeConnectionFailsClosedWithoutExposingTargetInIntent,com.wangzan101.mika.woowbot.BotChatSettingsDeviceTest#serviceAndNotificationSheetsKeepTheirActions
           - api: 36
-            suite: pairing-store
-            tests: com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest
-          - api: 35
-            suite: recovery
-            tests: com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest
-          - api: 36
-            suite: recovery
-            tests: com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest
-          - api: 35
-            suite: keystore-risk
-            tests: com.wangzan101.mika.woowbot.BotNativeStoreRiskDeviceTest
-          - api: 36
-            suite: keystore-risk
-            tests: com.wangzan101.mika.woowbot.BotNativeStoreRiskDeviceTest
-          - api: 35
-            suite: recovery-support
-            tests: com.wangzan101.mika.woowbot.BotNativeSupportDeviceTest
-          - api: 36
-            suite: recovery-support
-            tests: com.wangzan101.mika.woowbot.BotNativeSupportDeviceTest
-          - api: 35
-            suite: backup-support
-            tests: com.wangzan101.mika.woowbot.BotNativeBackupSupportDeviceTest
-          - api: 36
-            suite: backup-support
-            tests: com.wangzan101.mika.woowbot.BotNativeBackupSupportDeviceTest
+            suite: website-preview
+            tests: com.wangzan101.mika.woowbot.BotWebLoginSyntheticDeviceTest#websitePairAndEmailSessionsStayInTheirOwnProfile,com.wangzan101.mika.woowbot.BotProfileIsolationTest#sameOriginCookiesAndLocalStorageNeverCrossProfiles,com.wangzan101.mika.woowbot.BotProfileIsolationTest#explicitLanOriginAcceptsOnlyItsOwnRequestsOnAndroid,com.wangzan101.mika.woowbot.BotWebPairingActivityDeviceTest#oneShotPairOpensTheChosenProfileAndRecreationDoesNotReplay,com.wangzan101.mika.woowbot.BotNativeWebTapDeviceTest#missingNativeConnectionFailsClosedWithoutExposingTargetInIntent,com.wangzan101.mika.woowbot.BotChatSettingsDeviceTest#serviceAndNotificationSheetsKeepTheirActions
     steps:
       - uses: actions/checkout@v7
         with:
@@ -191,7 +176,7 @@ jobs:
             sleep 1
           done
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Test synthetic pairing, encrypted store, recovery or key setup
+      - name: Test synthetic website entry and profile isolation
         env:
           DEVICE_TESTS: ${{ matrix.tests }}
         run: >-
