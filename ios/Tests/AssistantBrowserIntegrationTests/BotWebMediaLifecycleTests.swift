@@ -164,6 +164,20 @@ import XCTest
         XCTAssertEqual(answer.values, [.deny])
     }
 
+    func testSelectionChangedBeforeTaskStartNeverAsksSystem() async throws {
+        let host = try Host(); defer { host.close() }
+        try await host.load()
+        var calls = 0
+        host.session.mediaAuthorizationForTesting = { _ in calls += 1; return true }
+        let answer = host.request(.cameraAndMicrophone)
+        host.session.decideMediaConsent(try XCTUnwrap(host.session.mediaConsent).id, allow: true)
+        // No suspension between consent and selection change: the Task has not
+        // started, and cannot rely on the preceding synchronous admission.
+        host.selection.selected = false
+        try await host.wait { !answer.values.isEmpty }
+        XCTAssertEqual(answer.values, [.deny]); XCTAssertEqual(calls, 0)
+    }
+
     func testSubframeAndUnselectedServiceNeverOfferConsent() async throws {
         let host = try Host(); defer { host.close() }
         try await host.load()

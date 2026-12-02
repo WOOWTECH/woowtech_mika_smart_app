@@ -580,6 +580,9 @@ enum BotTransitionText { case list, chat, reload, resume }
             guard let self else { return }
             for device in consent.devices {
                 guard mediaRequests.contains(id), !Task.isCancelled else { return }
+                // Task execution can begin after the synchronous consent action.
+                // Recheck before asking the OS, not only after its answer.
+                guard mediaAdmission?() == true else { cancelMediaPermission(); return }
                 let authorized = await authorizeMedia(device)
                 guard mediaRequests.contains(id), !Task.isCancelled else { return }
                 guard authorized else { cancelMediaPermission(); return }
