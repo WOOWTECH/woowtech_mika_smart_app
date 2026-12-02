@@ -1,0 +1,98 @@
+name: Android website share and focus integration
+on:
+  push:
+    branches: ["codex/android-share-focus-integration-1203"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare verified compiler
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Build isolated test APKs
+        run: |
+          set -euo pipefail
+          export CI_DEBUG_KEYSTORE="$RUNNER_TEMP/woowtech-ci-debug.keystore"
+          umask 077
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$CI_DEBUG_KEYSTORE" \
+            -storepass android -keypass android -alias androiddebugkey \
+            -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1
+          unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
+          bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.agent.pocomediaqa'"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-share-focus-apks-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk
+            app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk
+          if-no-files-found: error
+          retention-days: 7
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-share-focus-apks-${{ github.sha }}
+          path: device-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          for attempt in {1..10}; do
+            if test -r /dev/kvm && test -w /dev/kvm; then break; fi
+            sleep 1
+          done
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Run website tests on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: python3 .github/scripts/web-share-focus-instrument.py device-apks
+      - name: Preserve instrumentation results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-share-focus-api${{ matrix.api }}-${{ github.sha }}
+          path: |
+            web-share-focus-*.txt
+            web-share-focus-receipt.json
+          retention-days: 7
+          if-no-files-found: ignore

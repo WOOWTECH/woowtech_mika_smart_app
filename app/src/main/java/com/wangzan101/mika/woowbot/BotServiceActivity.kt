@@ -61,7 +61,7 @@ import kotlinx.coroutines.*
 import java.io.ByteArrayInputStream
 import kotlin.coroutines.resume
 
-/** Hosts the complete mobile website with two bounded, presentation-only host actions. No native JS interface. */
+/** Hosts an isolated website profile; optional native actions are scoped to its selected visible page. */
 class BotServiceActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var webView: WebView? = null
@@ -892,6 +892,15 @@ class BotServiceActivity : ComponentActivity() {
         val latest = BotServices.registry(this).find(service.id)
         latest?.enabled == true && latest.profileName == service.profileName
     }.getOrDefault(false)
+
+    /** Rechecked at native confirmation and immediately before launching Android's chooser. */
+    private fun shareEligible(view: WebView, service: BotService): Boolean =
+        !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            webView === view && view !in destroyed && view.isAttachedToWindow && view.isShown && revealed &&
+            selectedService == service.id && activeService?.profileName == service.profileName && current(service) &&
+            service.policy.allows(view.url.orEmpty()) && !choosing && !managing && !pairingSetup &&
+            !confirmLogout && !confirmRemove && pendingExternal == null && foreignDownload == null &&
+            !filePickerInFlight && fileMediaWarning?.isShowing != true
     private fun destroyWebView() { webView?.let(::destroy) }
     private fun retry() {
         startTransition(list = false, R.string.bot_services_reloading)

@@ -1,0 +1,13 @@
+{
+  "BotWebImeAccessibilityDeviceTest": [
+    "contrastTextareaTouch",
+    "contrastTextareaActionFocus",
+    "contrastTextareaActionClick",
+    "contrastEditorTouch",
+    "contrastEditorActionFocus",
+    "contrastEditorActionClick",
+    "chineseCompositionAndReplacementReachTextarea",
+    "chineseCompositionReachesContentEditable",
+    "accessibleControlsExposeStateAndCanSubmitChineseText"
+  ]
+}
