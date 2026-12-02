@@ -14,7 +14,6 @@ import android.provider.MediaStore
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.PermissionRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
@@ -29,7 +28,6 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** Synthetic page and files only; the WebView, OS picker and media consent coordinator are real. */
 @RunWith(AndroidJUnit4::class)
@@ -200,27 +198,19 @@ class BotWebFilesSyntheticDeviceTest {
         assertEquals("\"none\"", js(current, "window.contents"))
     }
     @Test fun afterMediaUserCanSaveDraftReloadAndActuallyChooseAFile() {
-        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
         val view = awaitWeb()
         assertEquals("\"unsaved synthetic draft\"", js(view, "document.querySelector('#draft').value='unsaved synthetic draft'"))
-        val settled = CountDownLatch(1)
-        val granted = AtomicBoolean(false)
-        val request = object : PermissionRequest() {
-            override fun getOrigin(): Uri = Uri.parse(this@BotWebFilesSyntheticDeviceTest.origin)
-            override fun getResources(): Array<String> = arrayOf(RESOURCE_AUDIO_CAPTURE)
-            override fun grant(resources: Array<out String>) { granted.set(true); settled.countDown() }
-            override fun deny() { settled.countDown() }
-        }
-        instrumentation.runOnMainSync { view.webChromeClient!!.onPermissionRequest(request) }
-        waitFor("media consent dialog not shown") { click(instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()) }
-        assertTrue("media request not settled", settled.await(10, TimeUnit.SECONDS))
-        assertTrue("synthetic media permission request denied", granted.get())
+        tapCamera(view)
+        waitFor("camera consent dialog not shown") { click(instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull()) }
+        waitFor("real camera stream did not start") { js(view, "window.capture") == "\"live\"" }
         tapInput(view)
         waitFor("save-before-reload warning not shown") {
             instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(context.getString(R.string.bot_web_file_after_media_title))?.isNotEmpty() == true
         }
         assertSame(view, web())
         assertEquals("\"unsaved synthetic draft\"", js(view, "document.querySelector('#draft').value"))
+        assertEquals("\"live\"", js(view, "window.capture"))
         assertTrue(click(instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByViewId("android:id/button2")?.firstOrNull()))
         assertSame(view, web())
         assertEquals("\"unsaved synthetic draft\"", js(view, "document.querySelector('#draft').value"))
