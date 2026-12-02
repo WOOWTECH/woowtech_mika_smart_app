@@ -280,7 +280,7 @@
 "browser.login.fixture.error" = "測試登入頁面未能啟動。";
 "browser.save.unavailable" = "瀏覽資料目前無法儲存。";
 "browser.tab.limit" = "最多開啟 20 個分頁，請先關閉不用的分頁。";
-"browser.save.error" = "瀏覽資料未變更，請解鎖裝置後重試。";
+"browser.save.error" = "無法確認瀏覽資料的儲存結果。請重新讀取並檢視後，再決定下一步。";
 "browser.clear.not.stopped" = "網頁尚未完全停止，網站資料未清除；請重試。";
 "browser.clear.remaining" = "部分網站資料仍保留，請重新確認。";
 "browser.mode.reloading" = "網站偏好已儲存，正在重新整理此頁以套用。";

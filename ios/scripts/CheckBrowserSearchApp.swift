@@ -269,6 +269,8 @@ private final class BrowserSearchKeys: LearningKeyStore {
         try check(!workspace.selectSearchEngine("google") && workspace.library == beforeFailure, "failed encrypted write does not publish")
         try check(try Data(contentsOf: file) == ciphertext, "failed write preserves ciphertext")
         keys.unavailable = false
+        try check(!workspace.available && workspace.canReloadLibrary, "failed save requires explicit local reload")
+        try check(workspace.reloadLibrary() && workspace.available, "same workspace reload restores encrypted metadata without retrying failed edit")
         try check(!workspace.addSearchEngine(name: "Unsafe", template: "https://127.0.0.1/?q=%s") && workspace.library == beforeFailure,
                   "invalid template leaves workspace intact")
         workspace.newTab()

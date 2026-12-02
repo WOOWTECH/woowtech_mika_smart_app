@@ -3328,7 +3328,7 @@ enum AppText: Equatable {
         case .browserLoginFixtureError: return "測試登入頁面未能啟動。"
         case .browserSaveUnavailable: return "瀏覽資料目前無法儲存。"
         case .browserTabLimit: return "最多開啟 20 個分頁，請先關閉不用的分頁。"
-        case .browserSaveError: return "瀏覽資料未變更，請解鎖裝置後重試。"
+        case .browserSaveError: return "無法確認瀏覽資料的儲存結果。請重新讀取並檢視後，再決定下一步。"
         case .browserClearNotStopped: return "網頁尚未完全停止，網站資料未清除；請重試。"
         case .browserClearRemaining: return "部分網站資料仍保留，請重新確認。"
         case .browserModeReloading: return "網站偏好已儲存，正在重新整理此頁以套用。"

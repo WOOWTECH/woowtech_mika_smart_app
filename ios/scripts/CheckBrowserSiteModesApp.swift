@@ -231,6 +231,8 @@ private final class SiteModeKeys: LearningKeyStore {
         try check(!workspace.setManualSiteMode(.mobile) && workspace.library == originalLibrary, "failed write preserves visible choice")
         try check(try Data(contentsOf: file) == ciphertext, "failed write preserves ciphertext")
         keys.unavailable = false
+        try check(!workspace.available && workspace.canReloadLibrary, "failed save requires explicit local reload")
+        try check(workspace.reloadLibrary() && workspace.available, "same workspace reload restores encrypted metadata without retrying failed edit")
         try await load(URL(string: "https://child.research.example.invalid/inherited")!)
         try check(probe.actions.last?.mode == .desktop, "real navigation applies inherited desktop")
         #if os(iOS)

@@ -664,3 +664,60 @@ covered, a later fresh consent after dismissal, and a web view inside a presente
 host versus another child sheet. These are pending tests, not receipts; iPad 304,
 physical pairing, production services and the unintegrated external-action patch
 are unchanged.
+
+## Native presentation receipt and remaining Files control
+
+Run `46959621743`, exact source `c33ddf23d1ebc27d663046e2271ae1b97bbbf054`,
+completed 19/20 with no skips or expected failures on iPad A16 / iOS 26.2
+Simulator (Xcode 26.2). The complete original artifact is 86,982,871 bytes,
+SHA256 `38f74600ef0e335d521e722fb871abfac66358678f2f4409691265fa8cc9a8ba`.
+The original xcresult, every selected method exactly once, logs and all attachments
+were independently decoded and checked. The 17 WK/UIKit tests use injected OS
+answers; their passes remain separate from the two real OS microphone UI passes.
+
+The microphone/Files method now passes: OS Allow, nonempty live audio tracks and
+WK active capture, actual Files picker and Cancel, ended retained tracks and a
+fresh native WK capture read of none, unchanged document identity and exact
+`Unsent capture lifecycle draft`. The post-return trace records presentation cover
+and capture stop. The page does not stop its own tracks. This demonstrates the
+combined Simulator/product path on this head, not physical microphone output,
+an atomic presentation hook or a hard shutdown deadline.
+
+The exact-file selection control failed before selecting a file. Its local-iPad
+sidebar tap was inside the reported cell bounds, but the subsequent native Files
+tree still showed Recents. Resolving the next destination query failed with a
+remote AX element / Interrupted by waiter error. This is not evidence of missing
+seed bytes, a wrong coordinate, corrupt storage or a successful upload. The same
+unchanged head, assertions and timeouts are selected in isolated `bot-recovery`
+run `46967524504` (two methods); that result is pending. No older pass replaces
+this failure.
+
+## Explicit browser-library recovery candidate
+
+The generic `BrowserWorkspace` previously retained a save error but offered no
+reload action after the vault required a successful load. Unlocking storage alone
+cannot safely retry an uncertain save. The candidate keeps that vault protection,
+marks metadata unavailable and offers an explicit read of the same vault. Failed
+reads preserve the visible snapshot and keys; successful reads publish the saved
+snapshot without replaying an edit, navigating a retained document or logging in.
+The save-error text now describes an unknown outcome instead of claiming no write.
+
+Reads and writes use the existing nonblocking exclusive lease. Before saving,
+the disk revision must still match the loaded revision. Recovery waits for an
+active borrower or task to finish, withdraws unclaimed page offers and rejects
+sign-in confirmation work from before the failure/reload. Retained tab sessions
+keep their DOM and cookies; sessions absent from the loaded metadata are detached
+and cancelled. Initial load failures retain the same vault for recovery. This is
+generic browser metadata, not BotWebSession/profile storage, credential repair,
+Android encrypted-artifact recovery or a website login result.
+
+New `browser-library-recovery` scope selects 17 methods: eight new fault-injected
+workspace/encrypted-file cases, two existing search checks, two site-mode checks
+and five site bookkeeping/sign-out checks. New cases include a write published
+before key readback failure, failed initial load, a competing writer, invalid
+input, a late sign-in task, an outstanding borrower and a real local WK document
+with draft/cookie preservation. The two existing failure/recovery checks now
+explicitly reload after unlocking; their original preservation assertions remain.
+Key stores are isolated fakes and WK HTML uses a local HTTPS identity, not network
+TLS. Syntax/resource/selector checks do not establish build or runtime success;
+the new scope must be verified from its own exact-head CI receipt.

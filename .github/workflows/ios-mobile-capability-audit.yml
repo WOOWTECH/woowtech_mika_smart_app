@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [capture-presentation, microphone-files, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
+        options: [browser-library-recovery, capture-presentation, microphone-files, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
 permissions:
   contents: read
 concurrency:
@@ -39,6 +39,10 @@ jobs:
           from pathlib import Path
           import json, os, re
           scopes = {
+              'browser-library-recovery': [('BrowserLibraryRecoveryTests', None, 8),
+                  ('BrowserSearchIntegrationTests', None, 2),
+                  ('BrowserSiteModesIntegrationTests', None, 2),
+                  ('BrowserSitesIntegrationTests', None, 5)],
               'capture-presentation': [('BotWebMediaLifecycleTests', None, 17),
                   ('BotMobileCaptureLifecycleUITests', [
                       'testLiveMicrophoneEndsAcrossActualFilesCancelAndPreservesWebsiteDraft'], 1),
@@ -112,7 +116,7 @@ jobs:
           for cls, selected, count in scopes[os.environ['MOBILE_AUDIT_SCOPE']]:
               bundle = ('AssistantPersistenceTests' if cls in ['NativeWorkspaceTransferStoreTests', 'NativeWorkspaceDownloadTransportTests'] else
                   'AssistantSkillsTests' if cls == 'BotNativePairingStoreTests' else
-                  'AssistantBrowserIntegrationTests' if cls in ['BotWebMediaLifecycleTests', 'LearningRunAppIntegrationTests'] else 'WoowAssistantUITests')
+                  'AssistantBrowserIntegrationTests' if cls in ['BotWebMediaLifecycleTests', 'LearningRunAppIntegrationTests', 'BrowserLibraryRecoveryTests', 'BrowserSearchIntegrationTests', 'BrowserSiteModesIntegrationTests', 'BrowserSitesIntegrationTests'] else 'WoowAssistantUITests')
               source_path = ('scripts/CheckLearningRunContextApp.swift' if cls == 'LearningRunAppIntegrationTests'
                   else 'Tests/' + bundle + '/' + cls + '.swift')
               source = Path(source_path).read_text()

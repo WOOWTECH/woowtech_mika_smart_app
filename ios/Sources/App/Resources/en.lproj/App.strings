@@ -280,7 +280,7 @@
 "browser.login.fixture.error" = "The test login page could not start.";
 "browser.save.unavailable" = "Browsing data cannot currently be saved.";
 "browser.tab.limit" = "At most 20 tabs can be open. Close an unused tab first.";
-"browser.save.error" = "Browsing data was not changed. Unlock the device and try again.";
+"browser.save.error" = "The browsing data save result could not be confirmed. Reload and review the saved data before deciding what to do next.";
 "browser.clear.not.stopped" = "Pages have not fully stopped. Site data was not cleared; please try again.";
 "browser.clear.remaining" = "Some site data remains. Please check again.";
 "browser.mode.reloading" = "Site preference saved; reloading this page to apply it.";
