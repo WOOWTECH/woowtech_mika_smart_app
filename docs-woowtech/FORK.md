@@ -220,3 +220,7 @@ Apporo 實測後的共用介面補強（apporo.3；裝置結果見 `docs-apporo/
 依使用者需求，移除 DeviceAccessSection 編輯鎖屏憑據時對整個視窗加上的 FLAG_SECURE，允許該頁截圖與錄影；密碼遮罩、加密保存與不回顯既有憑據維持原樣。未變更其他 App 或 Android 系統的擷取限制。修正前 POCO 首頁的 ADB 截圖、錄影已能正常顯示，因此不能把所有擷取問題都歸因於這個旗標。
 
 首頁側欄在「記憶與技能」下方、「瀏覽器」上方新增「MCP 伺服器」及「連接電腦」，直接開啟現有設定頁；原設定入口保留，返回後重新顯示側欄。新增裝置測試檢查排列、回呼與憑據編輯期間的視窗擷取狀態，導航單元測試檢查返回側欄。
+
+## 網站麥克風相容性候選（2026-12-02）
+
+網站模式的 woowtech 與 apporoplay Play flavors 宣告 Android 一般權限 MODIFY_AUDIO_SETTINGS，供 WebView 音訊擷取使用；網站詢問與系統 RECORD_AUDIO 執行期授權仍需使用者同意，上游 shared manifest 不新增。API 35／36 合成頁測試取得 live 音訊軌；模擬器音源限制使音訊訊號及實機品質仍待驗證。
