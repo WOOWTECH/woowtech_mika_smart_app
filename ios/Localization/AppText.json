@@ -499,8 +499,8 @@
       "key": "learning.saveFailed",
       "parameters": [],
       "translations": {
-        "zh-Hant": "無法儲存記憶資料，變更未套用。請解鎖裝置後重試。",
-        "en": "Couldn’t save memory data, so the change wasn’t applied. Unlock the device and try again."
+        "zh-Hant": "無法確認儲存結果。請重新讀取並檢視資料，再決定是否重試。",
+        "en": "Couldn’t confirm whether the data was saved. Reload and review it before deciding whether to retry."
       }
     },
     {
@@ -715,8 +715,8 @@
       "key": "skillAuthoring.error.persistenceFailed",
       "parameters": [],
       "translations": {
-        "zh-Hant": "技能未能儲存；既有資料保留，請重新檢視後再試。",
-        "en": "The skill couldn’t be saved. Existing data is kept; review it and try again."
+        "zh-Hant": "無法確認技能儲存結果。請重新讀取並檢視技能，再決定是否重試。",
+        "en": "Couldn’t confirm whether the skill was saved. Reload and review it before deciding whether to retry."
       }
     },
     {

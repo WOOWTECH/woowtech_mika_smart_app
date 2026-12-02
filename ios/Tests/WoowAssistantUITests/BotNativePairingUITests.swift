@@ -26,6 +26,11 @@ final class BotNativePairingUITests: XCTestCase {
                                "-UITestNativePairDiagnostics"]
         app.launchEnvironment = [:]
         app.launch()
+        // Invalid fixture intent raises the storage notice before the switcher.
+        // Dismiss it explicitly: tapping the dimmed switcher only dismisses
+        // the notice backdrop and does not present the services sheet.
+        tap("bot.notice.ok")
+        XCTAssertTrue(app.buttons["bot.notice.ok"].waitForNonExistence(timeout: 5))
         openInbox(in: app)
         tap("bot.serviceSwitcher")
         XCTAssertTrue(app.staticTexts["bot.services.error"].waitForExistence(timeout: 15))
