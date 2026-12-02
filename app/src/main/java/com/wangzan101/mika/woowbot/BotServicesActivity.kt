@@ -72,7 +72,7 @@ class BotServicesActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (!BuildConfig.WOOWTECHBOT_ENABLED) { finish(); return }
         val startAdding = intent.getBooleanExtra(EXTRA_ADD, false)
-        if (startAdding) { startActivity(BotNativeActivity.intent(this)); finish(); return }
+        if (startAdding) { startActivity(if (BuildConfig.PLAY_EDITION) webEntryIntent(this) else BotNativeActivity.intent(this)); finish(); return }
         setContent {
             val dark = appearanceDark()
             SideEffect { systemBarsFor(dark) }
@@ -84,15 +84,21 @@ class BotServicesActivity : ComponentActivity() {
                     finish()
                 }, onClose = { finish() }, onManage = {
                     startActivity(BotServiceActivity.intent(this, it).putExtra(BotServiceActivity.EXTRA_MANAGE, true)); finish()
-                }, onNative = { startActivity(BotNativeActivity.intent(this)) },
+                }, onNative = { startActivity(if (BuildConfig.PLAY_EDITION) webEntryIntent(this) else BotNativeActivity.intent(this)) },
                     nativeServices = nativeServices, nativeStorageError = nativeStorageError,
-                    onNativeOpen = { startActivity(BotNativeActivity.intent(this, it)) })
+                    onNativeOpen = { startActivity(if (BuildConfig.PLAY_EDITION) webEntryIntent(this, nativeId = it) else BotNativeActivity.intent(this, it)) },
+                    onNativeRecovery = { startActivity(BotNativeActivity.intent(this)) })
             }
         }
     }
     companion object {
         const val EXTRA_ADD = "add"
         fun intent(context: Context) = Intent(context, BotServicesActivity::class.java)
+        internal fun webEntryIntent(context: Context, nativeId: String? = null, serviceId: String? = null): Intent =
+            Intent().setClassName(context, "com.wangzan101.mika.woowbot.BotWebEntryActivity").apply {
+                if (nativeId != null) putExtra("web.native", nativeId)
+                if (serviceId != null) putExtra("web.service", serviceId)
+            }
     }
 }
 
@@ -104,7 +110,8 @@ class BotServicesActivity : ComponentActivity() {
 fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen: (String) -> Unit,
     onClose: () -> Unit = onLocal, selectedId: String? = null, onManage: (String) -> Unit = onOpen, startAdding: Boolean = false,
     onNative: (() -> Unit)? = null, nativeServices: List<Pair<String, String>> = emptyList(),
-    nativeStorageError: Boolean = false, onNativeOpen: ((String) -> Unit)? = null) {
+    nativeStorageError: Boolean = false, onNativeOpen: ((String) -> Unit)? = null,
+    onNativeRecovery: (() -> Unit)? = null) {
     val state by registry.state.collectAsState()
     val supported = remember { BotServices.supportsIsolation() }
     var adding by remember { mutableStateOf(startAdding) }
@@ -127,8 +134,8 @@ fun BotServicesScreen(registry: BotServiceRegistry, onLocal: () -> Unit, onOpen:
         if (error) Text(stringResource(R.string.bot_services_action_error), Modifier.padding(horizontal = 8.dp), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
         if (nativeStorageError) {
             Text(stringResource(R.string.bot_services_storage_error), Modifier.padding(horizontal = 8.dp), color = c.bad, fontSize = 13.sp, lineHeight = 18.sp)
-            if (BuildConfig.FLAVOR == "woowtech" && onNative != null)
-                BotUiPillButton(stringResource(R.string.bot_native_recovery_review), onClick = onNative)
+            if (BuildConfig.FLAVOR == "woowtech" && (onNativeRecovery ?: onNative) != null)
+                BotUiPillButton(stringResource(R.string.bot_native_recovery_review), onClick = (onNativeRecovery ?: onNative)!!)
         }
         if (onNativeOpen != null) nativeServices.forEach { (id, origin) ->
             BotUiHomeRow(title = origin, icon = MikaIcons.Link, onClick = { onNativeOpen(id) },

@@ -63,6 +63,8 @@ import kotlin.coroutines.resume
 class BotServiceActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var webView: WebView? = null
+    private var pairingPage = false
+    private var webLoginPrompt by mutableStateOf(false)
     private val destroyed = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
     private val owners = java.util.WeakHashMap<WebView, BotService>()
     private var activeService: BotService? = null
@@ -119,6 +121,8 @@ class BotServiceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedService = intent.getStringExtra(EXTRA_SERVICE)
+        if (BuildConfig.PLAY_EDITION && savedInstanceState?.getBoolean(STATE_PAIRING_IN_PROGRESS) == true)
+            status = R.string.bot_web_pair_interrupted
         // Reopening the app returns to the page the user left (BotResumeEntry): the website shows its last bot, and in the
         // same process the saved page itself.
         val resuming = intent.getBooleanExtra(EXTRA_RESUME, false)
@@ -153,7 +157,7 @@ class BotServiceActivity : ComponentActivity() {
             }
             return
         }
-        BackHandler { val view = webView; if (revealed && view?.canGoBack() == true) view.goBack() else finish() }
+        BackHandler { val view = webView; if (!pairingPage && revealed && view?.canGoBack() == true) view.goBack() else finish() }
         // While the transition page is up the page is asked every 0.2 s what it shows (structure only). It goes when the bot list
         // is open, or the page is a sign-in page or not a woowtechbot workspace, or after 20 s. For 2.5 s after that the list is
         // opened again if the website closes it by itself (until the first touch). After a sign-in page, or a workspace still
@@ -183,6 +187,7 @@ class BotServiceActivity : ComponentActivity() {
                 if (shown != "app") emptySince = 0L
                 if (BuildConfig.BOT_VIEWPORT_DIAGNOSTICS) android.util.Log.i("BotRouteQA", "transition shown=$shown ms=" + (now - started) +
                     " list=$landOnList revealed=$revealed integrated=$integrated")
+                if (BuildConfig.PLAY_EDITION && shown != null) webLoginPrompt = shown == "form"
                 when (shown) {
                     "form" -> revealed = true
                     "none" -> if (finishedAt != 0L && now - finishedAt > 4_000L) { landOnList = false; revealed = true }
@@ -218,6 +223,8 @@ class BotServiceActivity : ComponentActivity() {
                         TextButton(onClick = { status = null; retry() }) { Text(stringResource(R.string.bot_services_retry)) }
                     }
                 }
+                if (BuildConfig.PLAY_EDITION && webLoginPrompt) Text(stringResource(R.string.bot_web_login_prompt),
+                    Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
                 download?.let { DownloadRow(it) }
                 if (!isolated) Text(stringResource(R.string.bot_services_unsupported), Modifier.padding(16.dp))
                 else if (!service.enabled) {
@@ -249,7 +256,7 @@ class BotServiceActivity : ComponentActivity() {
                         if (view != null) {
                             AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
                             DisposableEffect(view) { onDispose {
-                                if (current(service) && !isFinishing && !isDestroyed && !destroyed.contains(view)) {
+                                if (current(service) && !pairingPage && !isFinishing && !isDestroyed && !destroyed.contains(view)) {
                                     (view.parent as? android.view.ViewGroup)?.removeView(view)
                                     view.onPause()
                                     parked[service.profileName] = view
@@ -270,19 +277,28 @@ class BotServiceActivity : ComponentActivity() {
             BotServicesScreen(registry, onLocal = { choosing = false; finish() }, onOpen = { id ->
                 choosing = false
                 if (id != selectedService) {
+                    if (pairingPage) {
+                        destroyWebView(); pairingPage = false
+                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    }
                     selectedService = id; intent = intent(this, id); integrated = false; status = null
                     startTransition(list = true, R.string.bot_services_opening_list)
                 }
             }, onClose = { choosing = false }, selectedId = service.id, onManage = { id ->
                 choosing = false
                 if (id != selectedService) {
+                    if (pairingPage) {
+                        destroyWebView(); pairingPage = false
+                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    }
                     selectedService = id; intent = intent(this, id); integrated = false; status = null
                     startTransition(list = true, R.string.bot_services_opening_list)
                 }
                 managing = true
-            }, onNative = { choosing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity)) },
+            }, onNative = { choosing = false; startActivity(if (BuildConfig.PLAY_EDITION) BotServicesActivity.webEntryIntent(this@BotServiceActivity) else BotNativeActivity.intent(this@BotServiceActivity)) },
                 nativeServices = nativeServices.getOrDefault(emptyList()), nativeStorageError = nativeServices.isFailure,
-                onNativeOpen = { id -> choosing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity, id)) })
+                onNativeOpen = { id -> choosing = false; startActivity(if (BuildConfig.PLAY_EDITION) BotServicesActivity.webEntryIntent(this@BotServiceActivity, nativeId = id) else BotNativeActivity.intent(this@BotServiceActivity, id)) },
+                onNativeRecovery = { choosing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity)) })
         }
         if (managing) Dialog(onDismissRequest = { managing = false }, properties = sheetWindow) {
             NoDialogDim()
@@ -291,7 +307,7 @@ class BotServiceActivity : ComponentActivity() {
                 Text(service.origin, Modifier.padding(horizontal = 8.dp), color = c.ink2, fontSize = 13.sp, lineHeight = 18.sp)
                 BotUiCard {
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_scan_qr), icon = MikaIcons.Camera,
-                        enabled = service.enabled, onClick = { managing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity)) })
+                        enabled = service.enabled, onClick = { managing = false; startActivity(if (BuildConfig.PLAY_EDITION) BotServicesActivity.webEntryIntent(this@BotServiceActivity, serviceId = service.id) else BotNativeActivity.intent(this@BotServiceActivity)) })
                     BotUiCardDivider()
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_reload), icon = MikaIcons.Refresh, onClick = { managing = false; retry() })
                     BotUiCardDivider()
@@ -603,7 +619,7 @@ class BotServiceActivity : ComponentActivity() {
                 }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                     if (webView === view) {
-                        pageStarts++; loading = true; integrated = false; finishedAt = 0L
+                        pageStarts++; loading = true; integrated = false; finishedAt = 0L; webLoginPrompt = false
                         // A sign-in page was shown; the next page is the workspace, whose list opens behind the transition page.
                         if (revealed && landOnList) {
                             transitionFrom = pageStarts - 1; transitionText = R.string.bot_services_opening_list; revealed = false; transition++
@@ -617,7 +633,14 @@ class BotServiceActivity : ComponentActivity() {
                     }
                 }
                 override fun onPageFinished(view: WebView, url: String?) {
-                    if (webView === view) { loading = false; finishedAt = System.currentTimeMillis() }
+                    if (webView === view) {
+                        loading = false; finishedAt = System.currentTimeMillis()
+                        if (pairingPage && url == view.url && service.policy.allows(url.orEmpty()) &&
+                            runCatching { java.net.URI(url).let { it.rawPath != "/pair" && it.rawFragment == null && it.rawQuery?.contains("code=", ignoreCase = true) != true } }.getOrDefault(false)) {
+                            view.clearHistory(); pairingPage = false
+                            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                        }
+                    }
                     applyAppearance(view)
                     for (delay in listOf(250L, 1000L, 3000L)) view.postDelayed({
                         if (webView === view && !isDestroyed) applyAppearance(view)
@@ -673,10 +696,20 @@ class BotServiceActivity : ComponentActivity() {
                 .getOrElse { status = R.string.bot_services_navigation_blocked; BotWebTarget.url(service) }
             val explicitTarget = intent.hasExtra(EXTRA_BOT) || intent.hasExtra(EXTRA_THREAD)
             transitionFrom = pageStarts
-            val restored = !explicitTarget && !landOnList && BotWebSessions.restore(service, view)
+            val pairingRequested = BuildConfig.PLAY_EDITION && intent.getBooleanExtra(EXTRA_WEB_PAIR, false)
+            intent.removeExtra(EXTRA_WEB_PAIR)
+            val pairing = if (pairingRequested) BotWebPairingHandoff.take(service.id) else null
+            val pairTarget = pairing?.let { runCatching { it.targetFor(service.policy) }.getOrNull() }
+            pairingPage = pairTarget != null
+            if (pairingRequested && pairTarget == null) status = R.string.bot_web_pair_interrupted
+            if (pairingPage) {
+                BotWebSessions.clear(service.profileName)
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+            val restored = !pairingRequested && !explicitTarget && !landOnList && BotWebSessions.restore(service, view)
             if (BuildConfig.BOT_VIEWPORT_DIAGNOSTICS) android.util.Log.i("BotRouteQA",
                 "initial explicitTarget=$explicitTarget restored=$restored threadPresent=" + (requestedThread != null))
-            if (!restored) view.loadUrl(url)
+            if (!restored) view.loadUrl(pairTarget ?: url)
             // Consume only after choosing the initial page so later recreation restores the current route.
             intent.removeExtra(EXTRA_BOT); intent.removeExtra(EXTRA_THREAD)
             return view
@@ -714,13 +747,17 @@ class BotServiceActivity : ComponentActivity() {
     private fun destroyWebView() { webView?.let(::destroy) }
     private fun retry() {
         startTransition(list = false, R.string.bot_services_reloading)
-        webView?.reload() ?: run { reload++ }
+        val view = webView
+        if (pairingPage && view != null) {
+            // Keep Back and history disabled until the root page finishes and clears the pair entry.
+            activeService?.let { view.loadUrl(BotWebTarget.url(it)) }
+        } else view?.reload() ?: run { reload++ }
     }
     private fun destroy(view: WebView) {
         if (!destroyed.add(view)) return
         parked.entries.removeAll { it.value === view }
         owners.remove(view)?.let { service ->
-            if (current(service)) runCatching { BotWebSessions.save(service, view) }
+            if (current(service) && !pairingPage) runCatching { BotWebSessions.save(service, view) }
             else BotWebSessions.clear(service.profileName)
         }
         if (webView === view) {
@@ -731,6 +768,10 @@ class BotServiceActivity : ComponentActivity() {
         view.stopLoading()
         view.webChromeClient = null
         view.destroy()
+    }
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (BuildConfig.PLAY_EDITION && pairingPage) outState.putBoolean(STATE_PAIRING_IN_PROGRESS, true)
+        super.onSaveInstanceState(outState)
     }
     override fun onPause() {
         // Out of sight without being closed (Home, another app, a sheet on top): opening the app again comes back here. On
@@ -759,6 +800,8 @@ class BotServiceActivity : ComponentActivity() {
     companion object {
         private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         const val EXTRA_MANAGE = "woowbot.manage"
+        internal const val EXTRA_WEB_PAIR = "woowbot.webPair"
+        private const val STATE_PAIRING_IN_PROGRESS = "woowbot.pairingInProgress"
         private const val EXTRA_SERVICE = "woowbot.serviceId"
         private const val EXTRA_BOT = "woowbot.botId"
         private const val EXTRA_THREAD = "woowbot.threadId"

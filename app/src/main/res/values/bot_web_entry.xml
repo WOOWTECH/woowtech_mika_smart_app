@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bot_web_entry_title">Open service website</string>
+    <string name="bot_web_entry_notice">The website has its own sign-in. If you are not signed in there, you must sign in or pair on the website to use the workspace.</string>
+    <string name="bot_web_native_notice">Existing native connection: %1$s. Its data stays on this phone; the website uses a separate session. Choose an existing website profile below or create a separate one.</string>
+    <string name="bot_web_email_title">Email sign-in</string>
+    <string name="bot_web_email_help">Open the service website and choose email sign-in there if it is available. The service handles your email and verification; some services may not offer it.</string>
+    <string name="bot_web_email_open">Open website for sign-in</string>
+    <string name="bot_web_existing_profiles">Or open an existing website profile for this address:</string>
+    <string name="bot_web_pair_title">Pairing code</string>
+    <string name="bot_web_pair_help">Paste or scan a pairing link, or enter the service address and code. The app opens the pairing page once; the website shows the result. If it fails or was used, request a new code.</string>
+    <string name="bot_web_pair_continue">Continue to website</string>
+    <string name="bot_web_pair_confirm">Open the pairing page on %1$s? The code will be sent to this website once; its result is shown by the website.</string>
+    <string name="bot_web_login_prompt">If the website asks you to sign in or pair, complete it there to use the workspace.</string>
+    <string name="bot_web_pair_existing">Or pair in an existing website profile:</string>
+    <string name="bot_web_pair_separate">Use separate website profile</string>
+    <string name="bot_web_pair_interrupted">The pairing handoff was interrupted. The app did not resend the code; request a new code or sign in on the website.</string>
+</resources>

@@ -11,7 +11,7 @@ import com.wangzan101.mika.core.woowbot.push.BotPushTarget
 import com.wangzan101.mika.woowbot.BotServiceActivity
 import com.wangzan101.mika.woowbot.BotServices
 import com.wangzan101.mika.woowbot.BotWebTarget
-import com.wangzan101.mika.woowbot.BotNativeActivity
+import com.wangzan101.mika.woowbot.BotServicesActivity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -107,11 +107,13 @@ object BotPushTapEntry {
                             val key = target.deliveryKey to identity
                             if (!opening.add(key)) return@drain false
                             val opened = runCatching {
-                                activity.startActivity(BotNativeActivity.intent(activity, target.serviceId, target.botId, target.threadId,
-                                    identity, target.deliveryKey))
+                                // Native and web identities are independent. Do not claim the push's bot/thread
+                                // belongs to the web account; let the user choose a web profile and sign in.
+                                activity.startActivity(BotServicesActivity.webEntryIntent(activity, nativeId = target.serviceId))
                             }.isSuccess
-                            if (!opened) opening.remove(key)
-                            // The activity acknowledges only after its own identity and bot/thread checks.
+                            if (opened) {
+                                if (!finishNative(context, target.deliveryKey, identity, true)) opening.remove(key)
+                            } else opening.remove(key)
                             return@drain false
                         }
                         if (profile == null || !BotServices.supportsIsolation()) return@drain false

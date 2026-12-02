@@ -15,6 +15,7 @@ data class BotService(
     val allowHttpLan: Boolean = false,
     val enabled: Boolean = true,
     val profileId: String = UUID.randomUUID().toString(),
+    val nativeSourceId: String? = null,
 ) {
     val profileName: String get() = "woowbot_$profileId"
     val policy: BotOrigin get() = BotOrigin.parse(origin, allowHttpLan)
@@ -43,6 +44,21 @@ class BotServiceRegistry(private val storage: Storage) {
     }
 
     @Synchronized fun setEnabled(id: String, enabled: Boolean) = update(id) { it.copy(enabled = enabled) }
+
+    /** An explicit web counterpart; no native session or credential is read or migrated. */
+    @Synchronized fun webForNative(id: String, address: String): BotService {
+        require(UUID.fromString(id).toString() == id)
+        val origin = BotOrigin.parse(address).value
+        mutable.value.services.singleOrNull { it.nativeSourceId == id }?.let {
+            require(it.origin == origin)
+            if (!it.enabled) setEnabled(it.id, true)
+            return find(it.id)!!
+        }
+        require(mutable.value.services.size < MAX_SERVICES)
+        val service = BotService(UUID.randomUUID().toString(), java.net.URI(origin).host.take(80), origin, nativeSourceId = id)
+        save(mutable.value.copy(services = mutable.value.services + service))
+        return service
+    }
 
     /** Rotate before any further opening, even when remote revocation is unavailable/offline. */
     @Synchronized fun logout(id: String) {
@@ -74,7 +90,9 @@ class BotServiceRegistry(private val storage: Storage) {
             require(state.services.size <= MAX_SERVICES && state.retiredProfiles.size <= MAX_RETIRED)
             require(state.services.map { it.id }.distinct().size == state.services.size)
             require(state.services.map { it.profileId }.distinct().size == state.services.size)
+            require(state.services.mapNotNull { it.nativeSourceId }.distinct().size == state.services.mapNotNull { it.nativeSourceId }.size)
             state.services.forEach {
+                it.nativeSourceId?.let { id -> require(UUID.fromString(id).toString() == id) }
                 require(UUID.fromString(it.id).toString() == it.id && UUID.fromString(it.profileId).toString() == it.profileId)
                 require(it.name.length in 1..80 && it.name.none(Char::isISOControl))
                 require(it.policy.value == it.origin)

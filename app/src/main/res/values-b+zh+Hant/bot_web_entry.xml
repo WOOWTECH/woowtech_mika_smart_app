@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bot_web_entry_title">開啟服務網站</string>
+    <string name="bot_web_entry_notice">網站有獨立的登入狀態。尚未登入時，必須在網站登入或配對才能使用工作區。</string>
+    <string name="bot_web_native_notice">既有原生連線：%1$s。原生資料會保留在手機上；網站使用獨立登入狀態。請選擇下方既有網站設定檔，或建立獨立設定檔。</string>
+    <string name="bot_web_email_title">電子信箱登入</string>
+    <string name="bot_web_email_help">開啟服務網站後，若網站提供電子信箱登入，請在網站選擇。信箱與驗證由服務處理；部分服務可能不提供此功能。</string>
+    <string name="bot_web_email_open">開啟網站登入</string>
+    <string name="bot_web_existing_profiles">或開啟此網址的既有網站設定檔：</string>
+    <string name="bot_web_pair_title">配對碼</string>
+    <string name="bot_web_pair_help">貼上或掃描配對連結，或輸入服務網址與配對碼。App 只開啟配對頁一次，結果以網站顯示為準；若失敗或已使用，請重新取得配對碼。</string>
+    <string name="bot_web_pair_continue">繼續至網站</string>
+    <string name="bot_web_pair_confirm">要開啟 %1$s 的配對頁面嗎？配對碼會交由此網站處理一次，結果以網站顯示為準。</string>
+    <string name="bot_web_login_prompt">若網站要求登入或配對，請在網站完成後使用工作區。</string>
+    <string name="bot_web_pair_existing">或在既有網站設定檔配對：</string>
+    <string name="bot_web_pair_separate">使用獨立網站設定檔</string>
+    <string name="bot_web_pair_interrupted">配對交接已中斷，App 未重新送出配對碼；請取得新碼或在網站登入。</string>
+</resources>

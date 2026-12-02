@@ -11,7 +11,12 @@ internal object BotWebSessions {
 
     fun save(service: BotService, view: WebView) {
         val history = view.copyBackForwardList()
-        if ((0 until history.size).any { !service.policy.allows(history.getItemAtIndex(it).url) }) return
+        // Pair URLs may carry single-use secrets. Never preserve or replay that history.
+        if ((0 until history.size).any {
+            val url = history.getItemAtIndex(it).url
+            !service.policy.allows(url) || (com.wangzan101.mika.BuildConfig.PLAY_EDITION &&
+                runCatching { java.net.URI(url).let { it.rawPath == "/pair" || it.rawFragment != null || it.rawQuery?.contains("code=", ignoreCase = true) == true } }.getOrDefault(true))
+        }) { clear(service.profileName); return }
         val state = Bundle()
         if (view.saveState(state) == null) return
         val parcel = Parcel.obtain()
