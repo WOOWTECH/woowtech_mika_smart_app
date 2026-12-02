@@ -1,12 +1,16 @@
 name: iOS Bot website mobile capability audit
 on:
-  push:
-    branches: [ios/mobile-capability-audit-1202]
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Fixed local-data simulator slice
+        type: choice
+        default: bot-core
+        options: [bot-core, bot-system, capture-permission, voice-and-composer, chat-remaining]
 permissions:
   contents: read
 concurrency:
-  group: ios-mobile-capability-audit-${{ github.sha }}
+  group: ios-mobile-capability-audit-${{ github.sha }}-${{ inputs.scope }}
   cancel-in-progress: false
 defaults:
   run:
@@ -18,6 +22,7 @@ jobs:
     timeout-minutes: 65
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      MOBILE_AUDIT_SCOPE: ${{ inputs.scope }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
@@ -29,12 +34,37 @@ jobs:
           xcodebuild -version > build/mobile-capabilities/toolchain.txt
           python3 - <<'PY'
           from pathlib import Path
-          import json, re
-          source = Path('Tests/WoowAssistantUITests/BotMobileCapabilityUITests.swift').read_text()
-          methods = re.findall(r'^    func (test\w+)\(', source, re.M)
-          assert len(methods) == len(set(methods)) == 12
-          Path('build/mobile-capabilities/expected.json').write_text(json.dumps([
-              'WoowAssistantUITests/BotMobileCapabilityUITests/' + m for m in methods], indent=2))
+          import json, os, re
+          scopes = {
+              'bot-core': [('BotMobileCapabilityUITests', None, 12)],
+              'bot-system': [('BotMobileSystemUITests', None, 4)],
+              'capture-permission': [('BotMobilePermissionUITests', None, 2)],
+              'voice-and-composer': [('ChatVoiceUITests', None, 6),
+                  ('ChatStreamingUITests', [
+                      'testComposerIdleAndBusyControlsForEnglishSystem',
+                      'testComposerIdleAndBusyControlsForSimplifiedChineseSystem',
+                      'testComposerIdleAndBusyControlsForTraditionalChineseSystem'], 3)],
+              # These seven did not complete in the timed-out b907 ui-chat run.
+              # Retain its four failures separately; this is not a green rerun.
+              'chat-remaining': [('ChatStreamingUITests', [
+                  'testPartialBecomesCompletedReplyAndDurableArchive',
+                  'testReadingEarlierStreamingTextDoesNotJumpToNewChunk',
+                  'testReturningToBottomByDragOrButtonResumesLaterFragments',
+                  'testSendAfterReadingEarlierTextFollowsTheNewAnswer',
+                  'testSmallScrollAndLongPressDoNotJumpWhenLaterChunkArrives'], 5),
+                  ('SelfConfigurationUITests', None, 2)],
+          }
+          expected = []
+          for cls, selected, count in scopes[os.environ['MOBILE_AUDIT_SCOPE']]:
+              source = Path('Tests/WoowAssistantUITests/' + cls + '.swift').read_text()
+              methods = re.findall(r'^    func (test\w+)\(', source, re.M)
+              if selected is not None:
+                  assert all(m in methods for m in selected)
+                  methods = selected
+              assert len(methods) == len(set(methods)) == count
+              expected.extend('WoowAssistantUITests/' + cls + '/' + m for m in methods)
+          Path('build/mobile-capabilities/expected.json').write_text(json.dumps(expected, indent=2))
+          Path('build/mobile-capabilities/scope.txt').write_text(os.environ['MOBILE_AUDIT_SCOPE'])
           PY
       - name: Install pinned XcodeGen
         run: bash scripts/release_install_xcodegen.sh
@@ -69,12 +99,16 @@ jobs:
         timeout-minutes: 37
         run: |
           device_id="$(cat build/mobile-capabilities/simulator-id.txt)"
+          test_filters=()
+          while IFS= read -r selector; do test_filters+=("-only-testing:$selector"); done < <(
+            python3 -c 'import json; print("\n".join(json.load(open("build/mobile-capabilities/expected.json"))))'
+          )
           xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant \
             -destination "platform=iOS Simulator,id=$device_id" -derivedDataPath build/DerivedData \
             -resultBundlePath build/mobile-capabilities/mobile.xcresult \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 180 \
-            -only-testing:WoowAssistantUITests/BotMobileCapabilityUITests \
+            -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300 \
+            "${test_filters[@]}" \
             test-without-building CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
             2>&1 | tee build/mobile-capabilities/tests.log
       - name: Decode results and verify every selected method
@@ -91,7 +125,8 @@ jobs:
           root = Path('build/mobile-capabilities')
           report = completion(json.loads((root/'expected.json').read_text()), json.loads((root/'summary.json').read_text()), (root/'tests.log').read_text())
           report['source_sha'] = (root/'source-sha.txt').read_text().strip()
-          report['scope'] = 'BotWebSession/local HTML/real simulator OS UI; no TLS, server upload, actual service or physical capture'
+          report['selected_slice'] = (root/'scope.txt').read_text()
+          report['scope'] = 'Closed local-data simulator slice; Bot local HTML and native model/voice fixtures are separate. No TLS, live service, physical capture or real speech recognition.'
           (root/'receipt.json').write_text(json.dumps(report, indent=2))
           assert report['verified'], 'Missing, failed, skipped or repeated method; preserve result'
           PY

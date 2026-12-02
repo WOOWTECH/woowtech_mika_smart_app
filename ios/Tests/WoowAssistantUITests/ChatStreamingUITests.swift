@@ -12,8 +12,10 @@ final class ChatStreamingUITests: XCTestCase {
     override func tearDownWithError() throws { app.terminate() }
 
     /// Exercises the actual composer state with a cancellable fake transport.
-    /// The field and microphone are disabled during generation: no steer/answer
-    /// placeholder can truthfully imply that an interrupt would be accepted.
+    /// The woowtechbot field accepts an unsent draft during generation; sending
+    /// it explicitly queues a later turn (covered by ChatFollowUpUITests).
+    /// Typing alone must not submit or interrupt the running reply. The Stop
+    /// control replaces the microphone until that reply ends.
     /// One case per system language: the three together took up to 290 s on
     /// iPhone SE and ran past the 300 s ui-chat maximum on iPhone 16 Pro Max.
     func testComposerIdleAndBusyControlsForTraditionalChineseSystem() {
@@ -49,16 +51,21 @@ final class ChatStreamingUITests: XCTestCase {
         // Like the Play build the question shows at once and the input bar empties.
         assertLabel(identifiedText("chat.message.0.user"), "[fixture:stream-cancel]")
         assertLabel(app.staticTexts["chat.partialReply"].firstMatch, "串流測試：第一段")
-        XCTAssertFalse(draft.isEnabled, "Generating does not accept typed interrupts")
+        XCTAssertTrue(draft.isEnabled, "The busy composer must still accept a draft for the next turn")
+        let busyPlaceholder = systemLanguages == "(en)" ? "Add or change details…" : "補充或改要求…"
+        wait(NSPredicate(format: "placeholderValue == %@", busyPlaceholder), on: draft)
         // The woowtechbot composer shows Stop instead of the microphone while a reply runs.
         XCTAssertFalse(mic.exists && mic.isEnabled, "Generating does not accept voice interrupts")
         XCTAssertTrue(app.buttons["chat.cancel"].isEnabled)
+        compose("Unsent while reply is running")
+        XCTAssertFalse(identifiedText("chat.message.2.user").exists, "Typing alone must never send a second turn")
+        XCTAssertTrue(app.staticTexts["chat.partialReply"].firstMatch.exists, "Typing must not stop the running reply")
         tap("chat.cancel")
         assertLabel(identifiedText("chat.message.1.assistant"), stopped)
         XCTAssertFalse(app.staticTexts["chat.partialReply"].firstMatch.exists)
         wait(NSPredicate(format: "enabled == true"), on: draft)
         wait(NSPredicate(format: "enabled == true"), on: mic)
-        XCTAssertNotEqual(draft.value as? String, "[fixture:stream-cancel]")
+        XCTAssertEqual(draft.value as? String, "Unsent while reply is running", "Stopping a reply must preserve the unsent draft")
     }
 
     func testMemoryEnabledStructuredStreamPreviewsThenArchivesCompletedAnswer() {

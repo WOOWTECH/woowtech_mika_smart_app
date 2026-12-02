@@ -127,3 +127,34 @@ the exact source, logs, full xcresult, decoded summary and test tree.
 The external-action patch `d7d5c34b` is intentionally not integrated here: its
 same-document fragment/cancel recovery gap is unresolved. No result in this
 audit erases that gap or the real 304 pairing presentation stall.
+
+
+## Follow-up scopes after the first simulator results
+
+The b907 ui-chat job 46898304242 reached its whole-job deadline after seven
+logged passes, four logged failures and one additional started method. Its
+interrupted xcresult cannot decode (exit 64); those are log observations, not
+complete receipts or a 24-case pass. Six ChatVoice and two SelfConfiguration
+methods had not started, alongside four other streaming methods. Follow-up
+scopes explicitly select the unfinished cases, with a fresh full result bundle,
+without repeating the already completed streaming/follow-up positives.
+
+Three failures asserted that the busy Bot composer disabled typing. That
+expectation predates ContentView's explicit busy follow-up field and
+ChatSession.canQueueDraft: the product accepts drafts and only an explicit Send
+queues the next turn. The updated three-language tests require the correct busy
+placeholder, actual typing without submission or cancellation, Stop remaining
+usable, no microphone while running, and preservation of that unsent draft after
+Stop. Product behavior is unchanged. The separate terminal-error/keyboard layout
+failure is still unresolved and is not included in that correction.
+
+BotMobilePermissionUITests separately attempts actual OS camera and microphone
+refusal after explicit product site consent. It supplies no authorization
+answers. Missing permission UI or unsupported capture is a failed/blocked
+capability, never a pass. These methods do not capture hardware or use personal
+media. Only the disposable simulator app's permissions are reset.
+
+The small audit workflow is now dispatch-only with a fixed selection list and
+exact-once receipt checking. Bot/core, Bot/system, capture permission, native
+voice/composer, and remaining chat scopes stay separate. The existing 69b9
+Bot/core run remains fixed and is not cancelled by these additions.

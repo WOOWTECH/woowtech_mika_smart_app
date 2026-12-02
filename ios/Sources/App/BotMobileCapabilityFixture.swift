@@ -106,6 +106,8 @@ import WebKit
             BotMobileDownloadReceipt(downloads: session.downloads)
             BotWebSurface(session: session)
             if let consent = session.mediaConsent {
+                Button("Allow website capture") { session.decideMediaConsent(consent.id, allow: true) }
+                    .accessibilityIdentifier("mobile.capture.allow")
                 Button("Deny website capture") { session.decideMediaConsent(consent.id, allow: false) }
                     .accessibilityIdentifier("mobile.capture.deny")
             }
