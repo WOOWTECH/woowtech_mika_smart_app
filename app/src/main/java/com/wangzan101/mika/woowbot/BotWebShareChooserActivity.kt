@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import java.util.UUID
@@ -63,8 +64,13 @@ class BotWebShareChosenReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.data?.scheme != "poco-web-share-choice") return
         val id = intent.data?.host ?: return
-        @Suppress("DEPRECATION") val chosen = intent.getParcelableExtra<ComponentName>(Intent.EXTRA_CHOSEN_COMPONENT)
-        if (chosen != null) BotWebShareChooser.entries[id]?.owner?.finishChoice(true)
+        val completed = runCatching {
+            val type = if (Build.VERSION.SDK_INT >= 35)
+                intent.getParcelableExtra(Intent.EXTRA_CHOOSER_RESULT, android.service.chooser.ChooserResult::class.java)?.type else null
+            @Suppress("DEPRECATION") val chosen = intent.getParcelableExtra<ComponentName>(Intent.EXTRA_CHOSEN_COMPONENT)
+            BotWebShareChoice.completedCallback(type, chosen != null)
+        }.getOrDefault(false)
+        if (completed) BotWebShareChooser.entries[id]?.owner?.finishChoice(true)
     }
 }
 

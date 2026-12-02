@@ -11,10 +11,11 @@ import java.util.UUID
  * Synchronized: expiry/read/upload/cancel have one ordering. Published leases outlive their WebView.
  */
 internal class BotWebShareStore(private val root: Path, private val now: () -> Long,
-                               private val retired: (String) -> Unit = {}) {
+                               private val retired: (String) -> Unit = {},
+                               private val deletePath: (Path) -> Unit = { Files.deleteIfExists(it); Unit }) {
     private data class Entry(val payload: BotWebSharePolicy.Payload, val dir: Path, val started: Long,
                              var deadline: Long, val counts: IntArray, var sealed: Boolean = false,
-                             var published: Boolean = false)
+                             var published: Boolean = false, var retired: Boolean = false)
     data class Metadata(val name: String, val type: String, val size: Int)
     private val entries = linkedMapOf<String, Entry>()
     init {
@@ -83,18 +84,29 @@ internal class BotWebShareStore(private val root: Path, private val now: () -> L
     @Synchronized fun discard(id: String) { entries[id]?.let { remove(id, it) } }
     @Synchronized fun sweep() {
         val time = now()
-        entries.toMap().forEach { (id, e) -> if (time < e.started || time >= e.deadline) remove(id, e) }
+        // Retry every retired entry independently; one filesystem error must not stop other expiry.
+        var failure: Exception? = null
+        entries.toMap().forEach { (id, e) ->
+            if (e.retired || time < e.started || time >= e.deadline) {
+                try { remove(id, e) } catch (error: Exception) { failure = error }
+            }
+        }
+        failure?.let { throw it }
     }
     @Synchronized fun reservedBytes(): Long = entries.values.sumOf { it.payload.files.sumOf { f -> f.size.toLong() } }
     @Synchronized fun count(): Int = entries.size
     private fun live(id: String): Entry {
         val e = entries[id] ?: throw FileNotFoundException()
+        if (e.retired) throw FileNotFoundException()
         val time = now()
         if (time < e.started || time >= e.deadline) { remove(id, e); throw FileNotFoundException() }
         return e
     }
     private fun published(id: String) = live(id).also { if (!it.published) throw FileNotFoundException() }
     private fun remove(id: String, e: Entry) {
+        // Retire capability BEFORE any fallible revoke/deletion. It cannot be republished/reopened.
+        e.retired = true
+        e.published = false
         retired(id) // reader permits/grants retire even if physical deletion must be retried
         // Keep accounting until deletion succeeds, so cleanup failure cannot release quota falsely.
         deleteTree(e.dir)
@@ -102,7 +114,7 @@ internal class BotWebShareStore(private val root: Path, private val now: () -> L
     }
     private fun deleteTree(path: Path) {
         if (Files.isDirectory(path, NOFOLLOW_LINKS)) Files.newDirectoryStream(path).use { it.forEach(::deleteTree) }
-        Files.deleteIfExists(path)
+        deletePath(path)
     }
     companion object {
         const val MAX_RESERVED = 8L * 1024 * 1024

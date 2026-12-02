@@ -28,4 +28,11 @@ internal class BotWebShareChoice(private val settled: (Boolean) -> Unit) {
     fun selected() { finish(true) }
     fun cancelledOrFailed() { finish(false) }
     private fun finish(selected: Boolean) { if (!done) { done = true; settled(selected) } }
+    companion object {
+        /** Android 35 constants: UNKNOWN=-1 (including redacted cross-profile action),
+         * SELECTED_COMPONENT=0, COPY=1, EDIT=2. Must be an actual OS callback; no callback is null/false.
+         */
+        fun completedCallback(resultType: Int?, legacyComponent: Boolean): Boolean =
+            if (resultType != null) resultType in -1..2 else legacyComponent
+    }
 }

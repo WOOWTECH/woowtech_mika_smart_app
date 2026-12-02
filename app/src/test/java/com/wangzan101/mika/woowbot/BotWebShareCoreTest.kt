@@ -184,4 +184,33 @@ class BotWebShareCoreTest {
         selection.selected(); selection.cancelledOrFailed(); selection.selected()
         assertEquals(listOf(false,true),results)
     }
+    @Test fun actualChooserResultIncludesCopyEditAndRedactedCrossProfileButMissingCallbackFails() {
+        for (type in listOf(-1,0,1,2)) assertTrue(BotWebShareChoice.completedCallback(type,false))
+        assertTrue(BotWebShareChoice.completedCallback(null,true))
+        assertFalse(BotWebShareChoice.completedCallback(null,false))
+        assertFalse(BotWebShareChoice.completedCallback(99,false))
+    }
+    @Test fun deletionFailureRetiresCapabilityAndReadersBeforeDiskRetryWithoutReleasingQuota() {
+        val root = Files.createTempDirectory("share-delete-failure")
+        var deny = false
+        val readers = BotWebShareReaders()
+        val store = BotWebShareStore(root,{1000},retired={readers.retire(it)},deletePath={
+            if (deny) throw java.io.IOException("injected deletion failure")
+            Files.deleteIfExists(it); Unit
+        })
+        try {
+            val id = store.begin(Payload(files=listOf(ShareFile("a.csv","text/csv",5))))
+            store.append(id,0,0,"hello".toByteArray()); store.seal(id); store.publish(id)
+            val permit = requireNotNull(readers.acquire(id))
+            deny = true
+            try { store.discard(id); fail("deletion must fail") } catch (_: java.io.IOException) {}
+            assertFalse(readers.valid(permit)); assertEquals(0,readers.count())
+            assertEquals(5L,store.reservedBytes()); assertTrue(Files.exists(root.resolve(id)))
+            unavailable { store.metadata(id,0) }; unavailable { store.read(id,0,0,5,ByteArray(5)) }
+            unavailable { store.publish(id) }; unavailable { store.append(id,0,0,byteArrayOf(1)) }
+            // Provider acquires permits only after successful metadata lookup under store monitor.
+            deny = false; store.sweep()
+            assertEquals(0L,store.reservedBytes()); assertFalse(Files.exists(root.resolve(id)))
+        } finally { Files.walk(root).use { it.sorted(Comparator.reverseOrder()).forEach(Files::deleteIfExists) } }
+    }
 }

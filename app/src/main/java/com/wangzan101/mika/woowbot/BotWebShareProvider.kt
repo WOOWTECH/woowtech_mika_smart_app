@@ -86,12 +86,12 @@ internal object BotWebShareFiles {
     @Synchronized fun store(context: Context): BotWebShareStore {
         instance?.let { return it }
         val app = context.applicationContext
-        val created = BotWebShareStore(app.cacheDir.toPath().resolve("web-share-leases"), SystemClock::elapsedRealtime) { id ->
+        val created = BotWebShareStore(app.cacheDir.toPath().resolve("web-share-leases"), SystemClock::elapsedRealtime, retired = { id ->
             readers.retire(id)
             repeat(BotWebSharePolicy.MAX_FILES) { i ->
                 runCatching { app.revokeUriPermission(uri(app, id, i), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             }
-        }
+        })
         instance = created
         return created
     }
