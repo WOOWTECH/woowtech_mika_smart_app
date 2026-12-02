@@ -39,6 +39,7 @@ import WebKit
         }
         // Read-only actual OS state: no injected permission response or request.
         captureAudit = "CAPTURE_NATIVE_camera=" + name(.video) + ";microphone=" + name(.audio)
+            + ";events=" + session.mediaTraceForTesting.joined(separator: "|")
     }
     init(namespace: UUID) throws {
         var record = try BotServiceRecord(name: "Local mobile fixture", address: "https://mobile-fixture.example.invalid")

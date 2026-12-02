@@ -57,7 +57,8 @@ jobs:
                   'testIncomingNativeReplyDoesNotMoveOlderHistoryAndLatestButtonReachesIt',
                   'testLongNativeHistoryKeepsReplyAboveKeyboardAndRestoresLatestAfterRelaunch'], 2),
                   ('BotNativePairingStoreTests', ['testSyntheticTransportRequiresIsolatedArgumentsAndRejectsUnknownRequests'], 1)],
-              'capture-permission': [('BotMobilePermissionUITests', None, 2)],
+              'capture-permission': [('BotMobilePermissionUITests', None, 2),
+                  ('BotWebMediaLifecycleTests', None, 14)],
               'voice-and-composer': [('ChatVoiceUITests', None, 6),
                   ('ChatStreamingUITests', [
                       'testComposerIdleAndBusyControlsForEnglishSystem',
@@ -75,7 +76,8 @@ jobs:
           }
           expected = []
           for cls, selected, count in scopes[os.environ['MOBILE_AUDIT_SCOPE']]:
-              bundle = 'AssistantSkillsTests' if cls == 'BotNativePairingStoreTests' else 'WoowAssistantUITests'
+              bundle = ('AssistantSkillsTests' if cls == 'BotNativePairingStoreTests' else
+                  'AssistantBrowserIntegrationTests' if cls == 'BotWebMediaLifecycleTests' else 'WoowAssistantUITests')
               source = Path('Tests/' + bundle + '/' + cls + '.swift').read_text()
               methods = re.findall(r'^    func (test\w+)\(', source, re.M)
               if selected is not None:
