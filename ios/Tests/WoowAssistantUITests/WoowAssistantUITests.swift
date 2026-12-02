@@ -502,6 +502,9 @@ final class WoowAssistantUITests: XCTestCase {
                                "-UITestResetStorage", "-UITestChatAccessibilitySize", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
+        // A fresh unified app opens the inbox. The old SE failure screenshot
+        // still showed it over the chat after this direct relaunch.
+        enterChat(in: app)
         let transcript = app.scrollViews["chat.transcript"].firstMatch
         XCTAssertTrue(transcript.waitForExistence(timeout: 15))
         let draft = chatDraftControl(in: app)
@@ -767,7 +770,11 @@ final class WoowAssistantUITests: XCTestCase {
         send("[fixture:wait]", in: app)
         let cancel = app.buttons["chat.cancel"]
         waitUntilHittable(cancel)
-        XCTAssertFalse(app.buttons["chat.send"].isEnabled)
+        // The unified composer omits Send for an empty draft while Stop is
+        // shown. The older composer keeps a disabled Send; neither may send
+        // another empty turn. Do not query isEnabled on an absent element.
+        let sendButton = app.buttons["chat.send"]
+        XCTAssertFalse(sendButton.exists && sendButton.isEnabled)
         XCTAssertTrue(app.descendants(matching: .any)["chat.message.0.user"].waitForExistence(timeout: 5))
         cancel.tap()
         let stopped = app.descendants(matching: .any)["chat.message.1.assistant"]
@@ -922,17 +929,10 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertFalse(app.buttons["consent.agree"].exists, "A cancelled test must not ask to save")
         openModelProvider("model.example.invalid", in: app)
         XCTAssertTrue(app.staticTexts["provider.untested"].exists)
-        // 重新測試 on the provider's page uses its saved address, model and key.
-        let retest = app.buttons["provider.retest"]
-        revealSettings(retest, in: app)
-        retest.tap()
-        waitConnectionFixture(in: app, started: 3, cancelled: 2, released: 2, settled: 2)
-        releaseDelayedConnection(in: app, started: 3, cancelled: 2, released: 3, settled: 3)
-        let status = app.staticTexts["provider.retestStatus"]
-        XCTAssertTrue(status.waitForExistence(timeout: 10))
-        XCTAssertTrue(status.label.contains("測試通過"))
-        XCTAssertFalse(app.staticTexts["provider.untested"].exists)
-        // The tested model becomes the main model from its 用作 sheet, after the consent.
+        // The closed catalog supplies the no-list result. An unused provider
+        // still has no models to retest. Assign this untested saved model
+        // through the real Use As consent flow first.
+        XCTAssertFalse(app.buttons["provider.retest"].exists)
         let model = app.buttons["provider.model.ui-test-model"]
         revealSettings(model, in: app)
         model.tap()
@@ -940,6 +940,19 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertTrue(useAsMain.waitForExistence(timeout: 10))
         useAsMain.tap()
         agreeToModelConsent(in: app)
+        XCTAssertTrue(app.staticTexts["provider.untested"].exists)
+        waitConnectionFixture(in: app, started: 2, cancelled: 2, released: 2, settled: 2)
+        // 重新測試 on the provider's page uses its saved address, model and key.
+        let retest = app.buttons["provider.retest"]
+        revealSettings(retest, in: app)
+        retest.tap()
+        waitConnectionFixture(in: app, started: 3, cancelled: 2, released: 2, settled: 2)
+        releaseDelayedConnection(in: app, started: 3, cancelled: 2, released: 3, settled: 3)
+        // As on Play, a successful retest removes the warning and retest
+        // action without a success notice. The status is reserved for errors.
+        XCTAssertTrue(retest.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["provider.retestStatus"].exists)
+        XCTAssertFalse(app.staticTexts["provider.untested"].exists)
         returnFromModelProvider("model.example.invalid", in: app)
         XCTAssertTrue(app.buttons["models.role.main"].label.contains("ui-test-model"))
         returnFromModelSettings(in: app); openSection("chat", in: app)

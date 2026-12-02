@@ -5,6 +5,7 @@ import Foundation
 /// A closed, opt-in pairing transport. It cannot be enabled on devices or in Release.
 enum BotNativePairingUITestFixture {
     static let flag = "-UITestNativePairSynthetic"
+    static let diagnosticsFlag = "-UITestNativePairDiagnostics"
     static let chatFlag = "-UITestNativeChatSynthetic"
     static let historyFlag = "-UITestNativeLongHistory"
     static let origin = "https://pairing.example.invalid"
@@ -22,15 +23,16 @@ enum BotNativePairingUITestFixture {
     private static func namespace(arguments: [String]) throws -> UUID? {
         let wantsChat = arguments.contains(where: { $0.hasPrefix(chatFlag) })
         let wantsHistory = arguments.contains(where: { $0.hasPrefix(historyFlag) })
-        guard wantsChat || wantsHistory || arguments.contains(where: { $0.hasPrefix(flag) }) else { return nil }
-        let required = [flag, "-UITestMode", "-UITestNamespace", "-UITestNativePairDiagnostics"]
+        // Incomplete diagnostic intent is invalid, not ordinary product mode:
+        // storage and transport must never silently choose their live defaults.
+        guard wantsChat || wantsHistory || arguments.contains(where: { $0.hasPrefix(flag) || $0.hasPrefix(diagnosticsFlag) }) else { return nil }
+        let required = [flag, "-UITestMode", "-UITestNamespace", diagnosticsFlag]
         guard required.allSatisfy({ item in arguments.filter { $0 == item }.count == 1 }),
-              arguments.filter({ $0.hasPrefix(flag) }).count == 1,
+              required.allSatisfy({ item in arguments.filter { $0.hasPrefix(item) }.count == 1 }),
               (!wantsHistory || (wantsChat && arguments.filter { $0 == historyFlag }.count == 1 &&
                                   arguments.filter { $0.hasPrefix(historyFlag) }.count == 1)),
               (!wantsChat || (arguments.filter { $0 == chatFlag }.count == 1 &&
-                              arguments.filter { $0.hasPrefix(chatFlag) }.count == 1 &&
-                              required.allSatisfy { item in arguments.filter { $0.hasPrefix(item) }.count == 1 })),
+                              arguments.filter { $0.hasPrefix(chatFlag) }.count == 1)),
               !arguments.contains(where: { $0.hasPrefix("-Live") || $0.hasPrefix("-UITestLegacyServices") }),
               let index = arguments.firstIndex(of: "-UITestNamespace"), arguments.indices.contains(index + 1),
               let id = UUID(uuidString: arguments[index + 1]),

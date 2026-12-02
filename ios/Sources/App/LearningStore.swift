@@ -686,7 +686,16 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
         guard let vault, hasLoadedRevision else { throw LearningFileError.notLoaded }
         return try vault.withExclusiveAccess(nonBlocking: true) {
             guard try vault.diskRevision() == loadedRevision else { throw LearningFileError.conflict }
-            let result = try vault.save(snapshot, rotateKey: rotateKey)
+            let result: Bool
+            do { result = try vault.save(snapshot, rotateKey: rotateKey) }
+            catch {
+                // The vault now requires an explicit successful reload. Expose
+                // that recovery action, keep the published snapshot untouched,
+                // and invalidate old save/clear-all approvals and run references.
+                available = false; hasLoadedRevision = false; loadedRevision = nil
+                revokeRunReferences()
+                throw error
+            }
             loadedRevision = vault.loadedRevision
             return result
         }
@@ -733,7 +742,7 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
             default: return "這份技能的格式不對，沒有收下"
             }
         }
-        return "無法儲存記憶資料，變更未套用。請解鎖裝置後重試。"
+        return "無法確認儲存結果。請重新讀取並檢視資料，再決定是否重試。"
     }
 
     private static func location() throws -> (url: URL, service: String, reset: Bool) {

@@ -119,7 +119,7 @@ public enum SkillAuthoringError: String, Error, Equatable, Sendable, LocalizedEr
         case .expiredApproval: return "本次核准已逾時，請重新檢視草稿。"
         case .storageChanged: return "技能資料已更新，請重新檢視本次修改。"
         case .capabilitiesChanged: return "可用工具已變更，請重新檢視草稿後再核准。"
-        case .persistenceFailed: return "技能未能儲存；既有資料保留，請重新檢視後再試。"
+        case .persistenceFailed: return "無法確認技能儲存結果。請重新讀取並檢視技能，再決定是否重試。"
         case .resourceLimit: return "本次查閱已達上限，請重新開始技能寫作。"
         }
     }

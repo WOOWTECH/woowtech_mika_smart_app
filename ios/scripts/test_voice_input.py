@@ -36,6 +36,7 @@ class VoiceInputStandaloneTests(unittest.TestCase):
             with self.subTest(language=language):
                 self.assertIn('"NSMicrophoneUsageDescription"', source)
                 self.assertIn('"NSSpeechRecognitionUsageDescription"', source)
+                self.assertIn('"NSLocationWhenInUseUsageDescription"', source)
         # No Simplified Chinese interface (2026-11-13): iOS still picks zh-Hans.lproj
         # for a Simplified Chinese system, and it must hold the Traditional prompts and
         # nothing else. Without it iOS would show English prompts and run the app, and
@@ -83,9 +84,11 @@ class VoiceInputStandaloneTests(unittest.TestCase):
             if re.search(r"\bWKWebView\s*\(", path.read_text()):
                 constructors.add(path.relative_to(ROOT).as_posix())
         self.assertEqual(constructors, {
-            # woowtechbot service pages: never granted the camera or the microphone (Q2, always .deny) and
-            # media needs a user gesture (mediaTypesRequiringUserActionForPlayback = .all), as in ChatWebTaskTab;
-            # they cannot capture audio, and play only what the person starts on the page.
+            # Selected service pages require explicit site consent and system
+            # permission, with origin/frame/document/visibility rechecked.
+            # Leaving stops capture without navigating; actual system capture
+            # and native/audio coexistence still need device acceptance.
+            # Playback requires a gesture. This inventory is not media evidence.
             "Sources/App/BotWebSession.swift",
             "Sources/App/BrowserSession.swift",
             "Sources/App/ChatWebTaskTab.swift",

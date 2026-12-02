@@ -342,6 +342,12 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
+      - name: Check website media admission state
+        run: bash scripts/check_bot_web_media.sh
+      - name: Check isolated delayed connection fixture and Release exclusion
+        run: |
+          mkdir -p build/ipad-candidate
+          python3 scripts/check_model_connection_delayed_fixture.py 2>&1 | tee build/ipad-candidate/model-connection-delayed.log
       - name: Check source and run native Swift candidate tests
         run: |
           mkdir -p build/ipad-candidate
@@ -349,7 +355,7 @@ jobs:
           python3 scripts/sync_monorepo_workflows.py --check
           xcodebuild -version | tee build/ipad-candidate/toolchain.log
           export WOOW_NODE_BINARY="$(command -v node)"
-          swift test --filter '(NativeWorkspace|BotNative|EncryptedLearningFileTests|ResponsesModelClientTests)' 2>&1 | tee build/ipad-candidate/swift-tests.log
+          swift test --filter '(NativeWorkspace|BotNative|EncryptedLearningFileTests|ResponsesModelClientTests|SkillAuthoringBridgeTests)' 2>&1 | tee build/ipad-candidate/swift-tests.log
       - name: Verify required Swift methods completed without skips
         if: always()
         run: python3 scripts/ci_ipad_candidate.py core-verify --output build/ipad-candidate/core-receipt.json
@@ -429,11 +435,13 @@ jobs:
         continue-on-error: true
         timeout-minutes: 15
         run: bash scripts/ci_ipad_candidate.sh wk
-      - name: Run pairing and synthetic chat UI
+      - name: Run pairing, synthetic chat and delayed model setup UI
         id: ui
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         continue-on-error: true
-        timeout-minutes: 20
+        # Includes four delayed setup cases and two repeated dialog-entry cases.
+        # The added dialog cases each retain their 180-second case allowance.
+        timeout-minutes: 36
         run: bash scripts/ci_ipad_candidate.sh ui
       - name: Verify exact method completion and preserve failures
         if: ${{ always() }}

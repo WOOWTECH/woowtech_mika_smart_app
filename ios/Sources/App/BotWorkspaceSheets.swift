@@ -19,9 +19,12 @@ struct BotServicesSheet: View {
     let onLocal: () -> Void
     let onOpen: (UUID) -> Void
     let onManage: (UUID) -> Void
+    let onWebOpen: (UUID, URL?) -> Void
     let onClose: () -> Void
     @State private var adding: Bool
     @State private var managingSaved = false
+    @State private var webPairing = false
+    @State private var webPairingStartsWithCamera = false
     @State private var nativePairing = false
     @State private var nativePairingStartsWithCamera = false
     @State private var failed = false
@@ -29,9 +32,9 @@ struct BotServicesSheet: View {
     private func t(_ zh: String, _ en: String) -> String { botText(localizer, zh, en) }
 
     init(workspace: BotWorkspaceStore, localizer: AppLocalizer, selectedID: UUID?, startAdding: Bool = false,
-         onLocal: @escaping () -> Void, onOpen: @escaping (UUID) -> Void, onManage: @escaping (UUID) -> Void, onClose: @escaping () -> Void) {
+         onLocal: @escaping () -> Void, onOpen: @escaping (UUID) -> Void, onManage: @escaping (UUID) -> Void, onWebOpen: @escaping (UUID, URL?) -> Void, onClose: @escaping () -> Void) {
         self.workspace = workspace; self.localizer = localizer; self.selectedID = selectedID
-        self.startAdding = startAdding; self.onLocal = onLocal; self.onOpen = onOpen; self.onManage = onManage; self.onClose = onClose
+        self.startAdding = startAdding; self.onLocal = onLocal; self.onOpen = onOpen; self.onManage = onManage; self.onWebOpen = onWebOpen; self.onClose = onClose
         _adding = State(initialValue: startAdding)
     }
 
@@ -55,7 +58,7 @@ struct BotServicesSheet: View {
     private var switcher: some View {
         let palette = MikaVisualPalette(scheme, look: .sheet)
         return BotSheetScaffold(title: t("切換助理／服務", "Switch assistant or service"), closeLabel: t("關閉", "Close"),
-                         closeIdentifier: "bot.services.done", home: true, close: onClose) {
+                         closeIdentifier: "bot.services.done", home: true, usesSystemPresentationBackground: true, close: onClose) {
             Text(t("切換服務後會打開它的機器人列表。各服務的對話與登入分開保留。",
                    "Switching opens the service's bot list. Each service keeps its own conversations and sign-in."))
                 .scaledFont(size: 14).foregroundStyle(palette.secondaryInk).lineSpacing(3)
@@ -113,14 +116,29 @@ struct BotServicesSheet: View {
         }
         .botDialog(isPresented: adding, dismiss: { adding = false }) {
             BotAddServiceDialog(localizer: localizer, pair: { scan in
-                adding = false; nativePairingStartsWithCamera = scan; nativePairing = true
-            }) { adding = false }
+                adding = false
+                #if DEBUG && targetEnvironment(simulator)
+                let args = ProcessInfo.processInfo.arguments
+                if (try? BotNativePairingUITestFixture.keychainService(arguments: args)) != nil {
+                    nativePairingStartsWithCamera = scan; nativePairing = true
+                    return
+                }
+                #endif
+                webPairingStartsWithCamera = scan; webPairing = true
+            }, web: { adding = false; webPairingStartsWithCamera = false; webPairing = true }) { adding = false }
         }
+        .sheet(isPresented: $webPairing) {
+            BotWebConnectView(workspace: workspace, localizer: localizer, startWithCamera: webPairingStartsWithCamera) { id, url in
+                webPairing = false; onWebOpen(id, url)
+            }
+        }
+        #if DEBUG && targetEnvironment(simulator)
         .sheet(isPresented: $nativePairing) {
             BotNativePairingView(workspace: workspace, localizer: localizer, startWithCamera: nativePairingStartsWithCamera) { id in
                 nativePairing = false; onOpen(id)
             }
         }
+        #endif
     }
 
     /// Opening a service does not claim it has authenticated; a disconnected one is connected again first.
@@ -133,8 +151,8 @@ struct BotServicesSheet: View {
     }
 }
 
-/// Explicit management of preserved records. Showing this sheet never opens,
-/// reconnects or verifies a service; only a confirmed removal calls retire.
+/// Explicit management of preserved records. Restoration does not open or
+/// authenticate a website; only a confirmed removal calls retire.
 private struct BotSavedServicesSheet: View {
     @ObservedObject var workspace: BotWorkspaceStore
     let localizer: AppLocalizer
@@ -161,13 +179,22 @@ private struct BotSavedServicesSheet: View {
             ForEach(workspace.services) { service in
                 BotSettingsRow(title: service.name, subtitle: service.origin, symbol: "link", home: true,
                                identifier: "bot.savedService.\(service.id)") { EmptyView() } accessory: {
-                    Button { pending = service } label: {
-                        Image(systemName: "trash").font(.system(size: 17)).foregroundStyle(palette.destructive)
-                            .frame(width: 48, height: 48).contentShape(Rectangle())
+                    HStack(spacing: 0) {
+                        if service.nativePairing != true && service.nativeVerified != true && !service.isSelectable {
+                            Button(botText(localizer, "恢復", "Restore")) {
+                                do { try workspace.restoreWebProfile(service.id) } catch { failed = true }
+                            }.disabled(removing || !workspace.available)
+                                .accessibilityLabel(botText(localizer, "恢復網站設定檔", "Restore website profile") + " " + service.name)
+                                .accessibilityIdentifier("bot.savedService.\(service.id).restore")
+                        }
+                        Button { pending = service } label: {
+                            Image(systemName: "trash").font(.system(size: 17)).foregroundStyle(palette.destructive)
+                                .frame(width: 48, height: 48).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).disabled(removing || !workspace.available)
+                        .accessibilityLabel(localizer.text(.commonDeleteName(name: service.name)))
+                        .accessibilityIdentifier("bot.savedService.\(service.id).remove")
                     }
-                    .buttonStyle(.plain).disabled(removing || !workspace.available)
-                    .accessibilityLabel(localizer.text(.commonDeleteName(name: service.name)))
-                    .accessibilityIdentifier("bot.savedService.\(service.id).remove")
                 }
             }
         }
@@ -192,10 +219,11 @@ private struct BotSavedServicesSheet: View {
     }
 }
 
-/// Choose a native pairing method without creating a service record.
+/// All product choices lead to website authentication; no record is created here.
 private struct BotAddServiceDialog: View {
     let localizer: AppLocalizer
     let pair: (Bool) -> Void
+    let web: () -> Void
     let done: () -> Void
     @Environment(\.colorScheme) private var scheme
     private func t(_ zh: String, _ en: String) -> String { botText(localizer, zh, en) }
@@ -205,9 +233,11 @@ private struct BotAddServiceDialog: View {
         BotDialogSurface {
             BotDialogTitle(text: t("新增 woowtechbot 服務", "Add woowtechbot service"), size: 19)
             VStack(alignment: .leading, spacing: 12) {
-                BotPillButton(title: t("掃描 QR 配對", "Scan pairing QR"), symbol: "camera",
+                BotPillButton(title: t("網站登入與工作區", "Website sign-in and workspace"), symbol: "globe",
+                              identifier: "bot.add.web", action: web)
+                BotPillButton(title: t("掃描網站配對 QR", "Scan website pairing QR"), symbol: "camera",
                               identifier: "bot.add.scanPair") { pair(true) }
-                BotPillButton(title: t("輸入伺服器網址與配對碼", "Enter server and pairing code"),
+                BotPillButton(title: t("輸入網址與配對碼", "Enter website address and code"),
                               identifier: "bot.add.manualPair") { pair(false) }
             }.padding(.top, 16)
             HStack(spacing: 8) {

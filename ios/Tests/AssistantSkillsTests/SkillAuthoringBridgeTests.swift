@@ -60,6 +60,10 @@ private final class SkillAuthoringTestKeys: LearningKeyStore {
     func reopened() throws -> SkillsState {
         try EncryptedLearningFile(url: url, keys: keys).load(SkillsState.self) ?? SkillsState()
     }
+    func reload() throws {
+        generation = UUID()
+        state = try vault.load(SkillsState.self) ?? SkillsState()
+    }
 }
 
 @MainActor enum SkillAuthoringChecks {
@@ -257,9 +261,17 @@ private final class SkillAuthoringTestKeys: LearningKeyStore {
         let blockedSession = try bridge(blocked, catalog)
         let blockedReview = try blockedSession.prepareSave(markdown: text(), quote: quote)
         try rejects(SkillAuthoringError.persistenceFailed) { _ = try commit(blockedSession, blockedReview) }
-        try expect(try Data(contentsOf: blocked.root) == blocker && blocked.keys.values.isEmpty
+        // The parent has changed from absence to an ordinary file. The vault's
+        // readback is now ENOTDIR, not confirmed absence: retain the new AES key
+        // until publication can be resolved, and do not publish in-memory state.
+        try expect(try Data(contentsOf: blocked.root) == blocker && blocked.keys.values.count == 1
             && blocked.state.installed.isEmpty && blocked.writes == 0,
-            "real filesystem failure preserves blocker, removes uncommitted key and never publishes")
+            "unreadable publication preserves blocker and key without publishing")
+        let retainedKeys = blocked.keys.values
+        try rejects(LearningFileError.notLoaded) { _ = try blocked.vault.save(blocked.state) }
+        try rejects(LearningFileError.notLoaded) { _ = try blocked.vault.save(blocked.state, rotateKey: true) }
+        try expect(blocked.keys.values == retainedKeys && Data(contentsOf: blocked.root) == blocker,
+                   "neither retry nor rotation bypasses the required successful reload")
         let store = try SkillAuthoringTestStore(); defer { store.cleanup() }
         let session = try bridge(store, catalog)
         let review = try session.prepareSave(markdown: text(), quote: quote)
@@ -268,6 +280,7 @@ private final class SkillAuthoringTestKeys: LearningKeyStore {
         try expect(store.state.installed.isEmpty && store.writes == 0 && !FileManager.default.fileExists(atPath: store.url.path),
                    "real encryption key insertion failure cannot publish a saved skill")
         store.keys.failInsert = false
+        try store.reload()
         let fresh = try session.prepareSave(markdown: text(), quote: quote)
         _ = try commit(session, fresh)
         let before = try Data(contentsOf: store.url)
@@ -278,6 +291,7 @@ private final class SkillAuthoringTestKeys: LearningKeyStore {
         store.keys.failReads = true
         try rejects(SkillAuthoringError.persistenceFailed) { _ = try commit(update, changed) }
         store.keys.failReads = false
+        try store.reload()
         try expect(store.state == original && Data(contentsOf: store.url) == before && store.reopened() == original,
                    "existing ciphertext and published state survive a real vault failure")
         let dataOnly = try bridge(store, catalog)

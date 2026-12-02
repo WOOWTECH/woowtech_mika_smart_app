@@ -295,6 +295,7 @@ struct BotNativeServiceScreen: View {
     @StateObject private var model: NativeChatModel
     @StateObject private var attachments = NativeAttachmentCoordinator()
     @State private var retryGeneration = 0
+    @State private var showWebProfiles = false
     @State private var showManagement = false
     @State private var confirmRemoval = false
     @State private var expandedMessages: Set<String> = []
@@ -331,6 +332,13 @@ struct BotNativeServiceScreen: View {
                 if let error = model.error {
                     Text(error.text(english: localizer.language == .english)).foregroundStyle(.red).font(.caption).accessibilityIdentifier("bot.native.error")
                     Button(t("重試", "Retry")) { retryGeneration += 1 }
+                }
+                Button(t("開啟網站工作區", "Open website workspace")) { showWebProfiles = true }
+                    .disabled(model.sending || !model.draft.isEmpty)
+                    .accessibilityIdentifier("bot.native.openWeb")
+                if model.sending || !model.draft.isEmpty {
+                    Text(t("請先完成傳送或處理未送出的草稿，再開啟網站。", "Finish sending or handle your unsent draft before opening the website."))
+                        .font(.caption).foregroundStyle(palette.secondaryInk)
                 }
                 HStack {
                     Button(t("選擇本機 CSV 預覽", "Choose local CSV to preview")) {
@@ -406,6 +414,12 @@ struct BotNativeServiceScreen: View {
                 }
         }
         .task(id: retryGeneration) { await model.run() }
+        .sheet(isPresented: $showWebProfiles) {
+            BotWebProfileChoice(workspace: workspace, localizer: localizer, origin: service.origin, open: { id, url in
+                showWebProfiles = false
+                workspace.openWebService(id, pairingURL: url)
+            })
+        }
         .sheet(item: $attachments.shared, onDismiss: { attachments.shareDismissed() }) { item in
             NativeAttachmentActivity(payload: item.payload)
                 .onAppear { attachments.sharePresented(item.id) }

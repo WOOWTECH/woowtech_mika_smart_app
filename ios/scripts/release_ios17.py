@@ -47,7 +47,7 @@ UI_SHARDS = {
     "ui-language": ["AppLanguageUITests", "AppLanguagePhase2UITests", "ModelProviderPresetsUITests", "ModelSetupProbeUITests", "PlayVisualAlignmentUITests"],
     "ui-notifications": ["NotificationUITests", "OpenRouterSignInUITests", "ProviderSpeechUITests"],
     "ui-archive": ["ConversationArchiveUITests", "ChatLongHistoryUITests", "ChatConversationTitleUITests"],
-    "ui-workspace": ["BrowserWorkspaceUITests", "BrowserLoginUITests", "BrowserSiteModesUITests", "BrowserSearchUITests", "BrowserExternalOpenUITests", "BrowserSitesUITests", "BotNativePairingUITests"],
+    "ui-workspace": ["BrowserWorkspaceUITests", "BrowserLoginUITests", "BrowserSiteModesUITests", "BrowserSearchUITests", "BrowserExternalOpenUITests", "BrowserSitesUITests", "BotNativePairingUITests", "BotWebEntryUITests"],
     "ui-browser": ["BrowserInteractionUITests", "BrowserUploadUITests", "ChatWebTaskUITests", "BrowserPageAskUITests", "NativeCSVFixtureUITests"],
     "ui-learning": ["BrowserLearningUITests", "ModelRoleOptionsUITests"],
     "ui-memory": ["MemoryUITests", "MemoryRaceUITests"],

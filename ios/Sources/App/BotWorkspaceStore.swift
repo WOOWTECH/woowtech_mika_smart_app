@@ -62,6 +62,11 @@ struct BotWorkspaceSnapshot: Codable {
     }
 }
 
+struct BotWebChoice: Equatable {
+    let sourceID: UUID
+    let target: BotNotificationTarget?
+}
+
 /// Separate encrypted sidecar: neither the existing archive nor any website's
 /// credentials are migrated into this file. Failed reads disable writes.
 @MainActor final class BotWorkspaceStore: ObservableObject {
@@ -69,7 +74,13 @@ struct BotWorkspaceSnapshot: Codable {
     @Published private(set) var state = BotWorkspaceSnapshot()
     @Published private(set) var available = false
     @Published var notice: BotWorkspaceNotice?
-    @Published var selectedService: UUID?
+    @Published var selectedService: UUID? {
+        willSet {
+            if selectedService != newValue, let old = selectedService { sessions[old]?.leaveMediaScreen() }
+        }
+    }
+    /// A selection is transient, contains no credentials, and never implies a website login.
+    @Published private(set) var webChoice: BotWebChoice?
     /// Set with `selectedService` when the service's own "…" asked to open its management sheet (not persisted).
     @Published var manageOnOpen = false
     private let vault: EncryptedLearningFile?
@@ -79,6 +90,10 @@ struct BotWorkspaceSnapshot: Codable {
     var services: [BotServiceRecord] { state.registry.services }
     var selectableServices: [BotServiceRecord] { services.filter(\.isSelectable) }
     private let nativeKeys: any BotNativeKeyStore
+    #if DEBUG
+    /// Isolated tests can inspect routing without issuing a network request or receiving an invitation.
+    var webNavigationForTesting: ((UUID, Bool, Bool) -> Void)?
+    #endif
 
     init(vault: EncryptedLearningFile? = nil, nativeKeys: (any BotNativeKeyStore)? = nil) {
         let defaultKeys = LearningKeychainStore(service: "io.woowtech.assistant.woowtechbot.native-session.v1")
@@ -144,7 +159,8 @@ struct BotWorkspaceSnapshot: Codable {
     }
 
     @discardableResult func add(name: String, address: String, allowLAN: Bool) throws -> UUID {
-        let record = try BotServiceRecord(name: name, address: address, allowHTTPLAN: allowLAN)
+        var record = try BotServiceRecord(name: name, address: address, allowHTTPLAN: allowLAN)
+        record.webProfileSelected = true
         try change { try $0.registry.add(record) }; return record.id
     }
 
@@ -259,12 +275,66 @@ struct BotWorkspaceSnapshot: Codable {
         }
     }
 
-    /// Opening or switching to a service lands on its bot list, behind the transition page (owner 2026-11-27).
+    /// Native records select a website profile explicitly; no native credential is read.
     func openService(_ id: UUID, manage: Bool = false) {
-        guard selectableServices.contains(where: { $0.id == id }) else { return }
-        manageOnOpen = manage
-        if services.first(where: { $0.id == id })?.nativePairing != true { session(id)?.openList() }
+        guard let record = selectableServices.first(where: { $0.id == id && $0.enabled }) else { return }
+        if record.nativePairing == true {
+            showWebChoice(record.id)
+        } else {
+            manageOnOpen = manage
+            guard let web = session(id) else { return }
+            webChoice = nil; selectedService = id
+            web.openList()
+        }
+    }
+
+    func showWebChoice(_ id: UUID, target: BotNotificationTarget? = nil) {
+        guard services.contains(where: { $0.id == id && $0.enabled && $0.isSelectable }) else { return }
+        manageOnOpen = false
+        webChoice = BotWebChoice(sourceID: id, target: target)
         selectedService = id
+    }
+
+    /// Explicit restoration keeps the same isolated website profile, without a login claim.
+    func restoreWebProfile(_ id: UUID) throws {
+        try change { try $0.registry.selectWebProfile(id) }
+    }
+
+    func cancelWebChoice() { webChoice = nil; forgetResume(); selectedService = nil }
+
+    /// Selection is published before any WebKit load so the media gate's
+    /// isSelected closure sees the right profile throughout navigation.
+    func openWebService(_ id: UUID, pairingURL: URL?) {
+        guard let record = selectableServices.first(where: { $0.id == id && $0.enabled && $0.nativePairing != true }),
+              let web = session(id) else { return }
+        if let pairingURL, (try? BotPairingLink.validate(pairingURL.absoluteString, for: record.policy)) == nil { return }
+        let choice = webChoice
+        if let choice {
+            guard let source = services.first(where: { $0.id == choice.sourceID && $0.enabled && $0.isSelectable }),
+                  source.origin == record.origin else { return }
+        }
+        var notificationURL: URL?
+        if let target = choice?.target {
+            guard !state.openedEvents.contains(target.deduplicationKey) else { return }
+            // Only the exact website profile that received a notification may
+            // open its target. Never infer account identity from origin.
+            if target.serviceID == id { notificationURL = try? target.url(for: record) }
+            do {
+                try change {
+                    $0.openedEvents.append(target.deduplicationKey)
+                    $0.openedEvents = Array($0.openedEvents.suffix(256))
+                }
+            } catch { notice = .notificationUnsaved; return }
+        }
+        webChoice = nil; manageOnOpen = false; selectedService = id
+        #if DEBUG
+        if let observe = webNavigationForTesting {
+            observe(id, pairingURL != nil, notificationURL != nil); return
+        }
+        #endif
+        if let pairingURL { web.openPairingOnce(pairingURL) }
+        else if let notificationURL { web.openTarget(notificationURL) }
+        else { web.openList() }
     }
 
     /// The service screen went out of sight without the user closing it; it stays recorded while it is open.
@@ -289,18 +359,17 @@ struct BotWorkspaceSnapshot: Codable {
     func resumeIfNeeded() {
         guard !resumeSuppressed, let id = state.resume else { return }
         forgetResume()
-        guard selectedService == nil, let service = selectableServices.first(where: { $0.id == id && $0.enabled }) else { return }
-        if service.nativePairing != true {
-            guard let web = session(id) else { return }
-            web.openResume()
-        }
-        selectedService = id
+        guard selectedService == nil, selectableServices.contains(where: { $0.id == id && $0.enabled }) else { return }
+        showWebChoice(id)
     }
 
     func session(_ id: UUID) -> BotWebSession? {
         guard available, let record = selectableServices.first(where: { $0.id == id && $0.enabled && $0.nativePairing != true }) else { return nil }
         if let current = sessions[id], current.service.profileID == record.profileID { return current }
-        let session = BotWebSession(service: record, dataStore: websiteDataStore(record.profileID))
+        let session = BotWebSession(service: record, dataStore: websiteDataStore(record.profileID), isSelected: { [weak self] candidate in
+            guard let self, self.available, self.selectedService == record.id, self.sessions[record.id] === candidate else { return false }
+            return self.services.contains { $0.id == record.id && $0.profileID == record.profileID && $0.enabled && $0.policy == record.policy }
+        })
         sessions[id] = session
         return session
     }
@@ -411,19 +480,14 @@ struct BotWorkspaceSnapshot: Codable {
         }
     }
 
-    /// A notification tap calls this at once (Q1); the website asks for a sign-in itself.
-    /// Payloads contain IDs, never URLs, commands, model text or credentials.
+    /// A notification tap requests an explicit profile choice. Payloads contain
+    /// IDs, never URLs, commands, model text or credentials.
     @discardableResult func openNotificationTarget(_ target: BotNotificationTarget) -> Bool {
         guard !state.openedEvents.contains(target.deduplicationKey),
-              let record = selectableServices.first(where: { $0.id == target.serviceID }),
-              let url = try? target.url(for: record), let web = session(record.id) else { return false }
-        do {
-            try change {
-                $0.openedEvents.append(target.deduplicationKey)
-                $0.openedEvents = Array($0.openedEvents.suffix(256))
-            }
-        } catch { notice = .notificationUnsaved; return false }
-        web.openTarget(url); selectedService = record.id; return true
+              let record = selectableServices.first(where: { $0.id == target.serviceID && $0.enabled }),
+              (try? target.url(for: record)) != nil else { return false }
+        showWebChoice(record.id, target: target)
+        return true
     }
 }
 

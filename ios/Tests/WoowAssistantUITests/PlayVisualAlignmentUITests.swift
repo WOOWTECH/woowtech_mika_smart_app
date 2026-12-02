@@ -31,11 +31,11 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bot.services.done"].waitForNonExistence(timeout: 10))
     }
 
-    func testAddServiceOffersOnlyNativePairingAndCancelKeepsListEmpty() {
+    func testAddServiceOffersWebsitePairingAndCancelKeepsListEmpty() {
         launch()
         openSwitcher()
         tap("bot.services.add")
-        for id in ["bot.add.scanPair", "bot.add.manualPair", "bot.add.cancel"] {
+        for id in ["bot.add.web", "bot.add.scanPair", "bot.add.manualPair", "bot.add.cancel"] {
             let button = app.buttons[id]
             XCTAssertTrue(button.waitForExistence(timeout: 10))
             XCTAssertTrue(button.isHittable)
@@ -44,7 +44,7 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         for id in ["bot.add.name", "bot.add.address", "bot.add.lan", "bot.add.save"] {
             XCTAssertFalse(app.descendants(matching: .any)[id].firstMatch.exists, "Legacy creation is not offered")
         }
-        capture("native-pairing-methods")
+        capture("website-pairing-methods")
         tap("bot.add.cancel")
         XCTAssertTrue(app.buttons["bot.add.manualPair"].waitForNonExistence(timeout: 10))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.open'")).count, 0)
@@ -88,7 +88,7 @@ final class PlayVisualAlignmentUITests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    func testLegacySavedServicesRemainHiddenAfterCancelledRemovalAndRelaunch() {
+    func testLegacyRecordsStayHiddenAfterCancelledRemovalAndRelaunch() {
         let namespace = UUID().uuidString
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-WoowSkipOnboarding",
                                "-UITestMode", "-UITestNamespace", namespace, "-UITestResetStorage",
@@ -99,18 +99,22 @@ final class PlayVisualAlignmentUITests: XCTestCase {
             (id: "C8C2FC44-215B-42CD-93A1-3AA5F88850E1", name: "Legacy web fixture", origin: "https://legacy-web.invalid"),
             (id: "C8C2FC44-215B-42CD-93A1-3AA5F88850E2", name: "Legacy native fixture", origin: "https://legacy-native.invalid")
         ]
-        func assertHidden() {
-            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.open'")).count, 0)
-            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.menu'")).count, 0)
+        func assertVisibility() {
+            XCTAssertFalse(app.buttons["bot.service.\(records[0].id).open"].exists)
+            XCTAssertFalse(app.buttons["bot.service.\(records[0].id).menu"].exists)
+            XCTAssertFalse(app.buttons["bot.service.\(records[1].id).open"].exists)
+            XCTAssertFalse(app.buttons["bot.service.\(records[1].id).menu"].exists)
             XCTAssertTrue(app.buttons["bot.serviceTools.local"].isSelected)
             XCTAssertTrue(app.buttons["bot.services.saved"].exists)
         }
         func assertSaved() {
             XCTAssertTrue(app.buttons["bot.savedServices.close"].waitForExistence(timeout: 10))
             let rows = app.descendants(matching: .any).matching(NSPredicate(
-                format: "identifier BEGINSWITH 'bot.savedService.' AND NOT (identifier ENDSWITH '.remove')"))
+                format: "identifier BEGINSWITH 'bot.savedService.' AND NOT (identifier ENDSWITH '.remove') AND NOT (identifier ENDSWITH '.restore')"))
             XCTAssertEqual(Set(rows.allElementsBoundByIndex.map(\.identifier)), Set(records.map { "bot.savedService.\($0.id)" }))
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.savedService.' AND identifier ENDSWITH '.remove'")).count, records.count)
+            XCTAssertTrue(app.buttons["bot.savedService.\(records[0].id).restore"].exists)
+            XCTAssertFalse(app.buttons["bot.savedService.\(records[1].id).restore"].exists)
             XCTAssertFalse(app.staticTexts["bot.savedServices.error"].exists)
             XCTAssertFalse(app.staticTexts["bot.savedServices.empty"].exists)
             for record in records {
@@ -123,7 +127,7 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         }
 
         openSwitcher()
-        assertHidden()
+        assertVisibility()
         tap("bot.services.saved")
         assertSaved()
         for record in records {
@@ -138,18 +142,40 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         }
         tap("bot.savedServices.close")
         XCTAssertTrue(app.buttons["bot.savedServices.close"].waitForNonExistence(timeout: 10))
-        assertHidden()
+        assertVisibility()
 
         app.terminate()
         // Same namespace, with neither seed nor reset: missing persisted data must fail the test.
         app.launchArguments.removeAll { $0 == "-UITestLegacyServicesSeed" || $0 == "-UITestResetStorage" }
         app.launch()
         openSwitcher()
-        assertHidden()
+        assertVisibility()
         tap("bot.services.saved")
         assertSaved()
         capture("legacy-saved-services-after-relaunch")
         // This case proves UI visibility and persistence, not absence of network verification.
+    }
+    func testLegacyWebProfileRequiresExplicitRestoreAndSurvivesRelaunch() {
+        let namespace = UUID().uuidString
+        let webID = "C8C2FC44-215B-42CD-93A1-3AA5F88850E1"
+        let nativeID = "C8C2FC44-215B-42CD-93A1-3AA5F88850E2"
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-WoowSkipOnboarding",
+                               "-UITestMode", "-UITestNamespace", namespace, "-UITestResetStorage",
+                               "-UITestLegacyServicesFixture", "-UITestLegacyServicesSeed"]
+        app.launchEnvironment = [:]; app.launch(); openSwitcher()
+        XCTAssertFalse(app.buttons["bot.service.\(webID).open"].exists)
+        tap("bot.services.saved")
+        tap("bot.savedService.\(webID).restore")
+        XCTAssertFalse(app.buttons["bot.savedService.\(webID).restore"].exists)
+        tap("bot.savedServices.close")
+        XCTAssertTrue(app.buttons["bot.service.\(webID).open"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["bot.service.\(nativeID).open"].exists)
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-UITestLegacyServicesSeed" || $0 == "-UITestResetStorage" }
+        app.launch(); openSwitcher()
+        XCTAssertTrue(app.buttons["bot.service.\(webID).open"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["bot.service.\(nativeID).open"].exists)
+        XCTAssertFalse(app.webViews["bot.webview"].exists)
     }
     #endif
 
@@ -226,7 +252,7 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", english ? "(en)" : "(zh-Hant)", "-AppleLocale", english ? "en_US" : "zh_TW",
                                "-UITestMode", "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
         if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
-        if pairingDiagnostics { app.launchArguments += ["-UITestNativePairDiagnostics"] }
+        if pairingDiagnostics { app.launchArguments += ["-UITestNativePairDiagnostics", "-UITestNativePairSynthetic"] }
         app.launchEnvironment = [:]
         app.launch()
     }

@@ -20,10 +20,31 @@ final class BotNativePairingUITests: XCTestCase {
         app.terminate()
     }
 
-    func testManualConfirmationCancelDoesNotAddService() {
+    func testDiagnosticsWithoutSyntheticDisablesNativePairingAndStorage() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
                                "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
                                "-UITestNativePairDiagnostics"]
+        app.launchEnvironment = [:]
+        app.launch()
+        // Invalid fixture intent raises the storage notice before the switcher.
+        // Dismiss it explicitly: tapping the dimmed switcher only dismisses
+        // the notice backdrop and does not present the services sheet.
+        tap("bot.notice.ok")
+        XCTAssertTrue(app.buttons["bot.notice.ok"].waitForNonExistence(timeout: 5))
+        openInbox(in: app)
+        tap("bot.serviceSwitcher")
+        XCTAssertTrue(app.staticTexts["bot.services.error"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["bot.services.add"].exists)
+        XCTAssertFalse(app.scrollViews["bot.nativePair.scroll"].exists)
+        XCTAssertFalse(app.textFields["bot.nativePair.origin"].exists)
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        tap("bot.services.local")
+    }
+
+    func testManualConfirmationCancelDoesNotAddService() {
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
+                               "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
+                               "-UITestNativePairDiagnostics", "-UITestNativePairSynthetic"]
         app.launchEnvironment = [:]
         app.launch()
         openInbox(in: app)
@@ -116,6 +137,25 @@ final class BotNativePairingUITests: XCTestCase {
         openInbox(in: app)
         tap("bot.serviceSwitcher")
         assertSingleSyntheticService()
+    }
+
+    func testNativePairingContinuesToWebsiteProfileSelector() {
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
+                               "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
+                               "-UITestNativePairDiagnostics", "-UITestNativePairSynthetic"]
+        app.launchEnvironment = [:]
+        app.launch()
+        openInbox(in: app); tap("bot.serviceSwitcher"); openManualPairing()
+        enterSyntheticInvitation(origin: "https://pairing.example.invalid")
+        tap("bot.nativePair.manual"); tap("bot.nativePair.confirm")
+        XCTAssertTrue(app.descendants(matching: .any)["bot.nativePair.success"].firstMatch.waitForExistence(timeout: 30))
+        tap("bot.nativePair.continue")
+        XCTAssertTrue(app.buttons["bot.webProfile.new"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["bot.webProfile.close"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["bot.native.draft"].exists)
+        XCTAssertFalse(app.webViews["bot.webview"].exists)
+        app.buttons["bot.webProfile.close"].tap()
+        tap("bot.serviceSwitcher"); assertSingleSyntheticService()
     }
 
     func testSyntheticPairingContinuesToNativeChatAndReceivesReply() {
@@ -259,7 +299,7 @@ final class BotNativePairingUITests: XCTestCase {
     func testLinkRequiresConfirmationAndRejectsUnsupportedInvitation() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
                                "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
-                               "-UITestNativePairDiagnostics"]
+                               "-UITestNativePairDiagnostics", "-UITestNativePairSynthetic"]
         app.launchEnvironment = [:]
         app.launch()
         openInbox(in: app)

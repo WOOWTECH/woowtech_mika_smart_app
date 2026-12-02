@@ -137,8 +137,10 @@ final class DocumentExportUITests: XCTestCase {
     }
 
     private func cancelSavePicker() {
-        // Recent Files pickers can open inside a folder without a Cancel button
-        // (native-5 screenshot/AX). Exercise their actual sheet dismissal, too.
+        // Files can open inside an app folder, where Back replaces Cancel.
+        // Follow its actual navigation to Cancel. Dragging the bar's title
+        // opens the folder menu (d84 large-device screenshot/AX), which hides
+        // Save from accessibility without dismissing the picker.
         let bar = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].firstMatch
         ready(bar)
         // iOS 26.2 exposes the visible Save label without an identifier;
@@ -146,15 +148,22 @@ final class DocumentExportUITests: XCTestCase {
         let save = bar.buttons.matching(NSPredicate(
             format: "identifier == %@ OR label IN %@", "DOCPicker.actionButton", ["儲存", "Save"])).firstMatch
         ready(save)
-        let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel"])).firstMatch
-        if cancel.exists {
-            ready(cancel); cancel.tap()
-        } else {
-            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
-                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+        let cancel = bar.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel"])).firstMatch
+        for _ in 0..<3 where !cancel.exists {
+            let back = bar.buttons.matching(NSPredicate(format: "label IN %@", [
+                "我的iPhone", "我的 iPhone", "On My iPhone",
+                "我的iPad", "我的 iPad", "On My iPad", "瀏覽", "Browse", "位置", "Locations"
+            ])).firstMatch
+            guard back.exists else {
+                XCTFail("Files must expose a supported Back or Cancel action")
+                return
+            }
+            ready(back); back.tap()
         }
+        ready(cancel); cancel.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"), object: save)], timeout: 10), .completed)
+            predicate: NSPredicate(format: "exists == false"), object: bar)], timeout: 10), .completed)
+        ready(app.buttons["document.done"].firstMatch)
     }
 
     private func reveal(_ id: String) {

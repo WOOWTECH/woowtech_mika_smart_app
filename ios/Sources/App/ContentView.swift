@@ -74,6 +74,18 @@ struct ContentView: View {
     }
     private var localizer: AppLocalizer { AppLocalizer(language: languages.resolved) }
     #if WOOWTECHBOT
+    /// Preserve the isolated native transcript regression fixture; real entries always choose a website profile.
+    private func isSyntheticNativeChat(_ record: BotServiceRecord) -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        let args = ProcessInfo.processInfo.arguments
+        return args.contains(BotNativePairingUITestFixture.chatFlag) && record.origin == BotNativePairingUITestFixture.origin
+            && (try? BotNativePairingUITestFixture.keychainService(arguments: args)) != nil
+        #else
+        return false
+        #endif
+    }
+    #endif
+    #if WOOWTECHBOT
     /// The history kept beside the chat: a wide window with the chat in front.
     private var historyPinned: Bool { windowWidth >= Self.pinnedHistoryWidth && selection == .chat }
     /// The history over the whole window (a narrow window): what the drawer flag means when not pinned.
@@ -89,13 +101,24 @@ struct ContentView: View {
     var body: some View {
         shell
         #if WOOWTECHBOT
-        .fullScreenCover(isPresented: Binding(get: { botWorkspace.selectedService != nil }, set: { if !$0 { botWorkspace.selectedService = nil } })) {
+        .fullScreenCover(isPresented: Binding(get: { botWorkspace.selectedService != nil }, set: { if !$0 { botWorkspace.cancelWebChoice() } })) {
             if let id = botWorkspace.selectedService,
-               let record = botWorkspace.services.first(where: { $0.id == id && $0.enabled }),
-               record.nativePairing == true {
+               let record = botWorkspace.services.first(where: { $0.id == id && $0.enabled && $0.nativePairing == true }),
+               isSyntheticNativeChat(record) {
                 BotNativeServiceScreen(service: record, workspace: botWorkspace, localizer: localizer,
-                    close: { botWorkspace.forgetResume(); botWorkspace.selectedService = nil })
-                    .id(record.profileID)
+                    close: { botWorkspace.cancelWebChoice() }).id(record.profileID)
+            } else if let choice = botWorkspace.webChoice,
+               let record = botWorkspace.services.first(where: { $0.id == choice.sourceID && $0.enabled }) {
+                BotWebProfileChoice(workspace: botWorkspace, localizer: localizer, origin: record.origin,
+                    open: { id, url in botWorkspace.openWebService(id, pairingURL: url) },
+                    close: { botWorkspace.cancelWebChoice() })
+                    .id(record.id)
+            } else if let id = botWorkspace.selectedService, let record = botWorkspace.services.first(where: { $0.id == id && $0.enabled }),
+                      record.nativePairing == true {
+                // Defensive fallback for a restored or externally assigned native selection.
+                BotWebProfileChoice(workspace: botWorkspace, localizer: localizer, origin: record.origin,
+                    open: { id, url in botWorkspace.openWebService(id, pairingURL: url) },
+                    close: { botWorkspace.cancelWebChoice() }).id(record.id)
             } else if let id = botWorkspace.selectedService, let web = botWorkspace.session(id) {
                 BotServiceScreen(web: web, chat: session, notifications: notifications, localizer: localizer,
                     close: { botWorkspace.forgetResume(); botWorkspace.selectedService = nil }, attach: { url in
