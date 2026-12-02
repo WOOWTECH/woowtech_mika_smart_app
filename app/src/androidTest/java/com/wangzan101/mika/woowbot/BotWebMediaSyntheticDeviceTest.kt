@@ -80,7 +80,10 @@ class BotWebMediaSyntheticDeviceTest {
             if (condition()) return
             SystemClock.sleep(200)
         }
-        throw AssertionError("timed out: $label")
+        val diagnostic = if (::web.isInitialized) runCatching {
+            js("JSON.stringify({title:document.title,url:location.href,body:document.body&&document.body.innerText.slice(0,120),secure:window.isSecureContext,media:typeof navigator.mediaDevices})")
+        }.getOrNull() else null
+        throw AssertionError("timed out: $label; document=$diagnostic")
     }
 
     private fun document(base: String = origin, media: String = "video") {
