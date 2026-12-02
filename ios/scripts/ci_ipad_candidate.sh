@@ -9,9 +9,12 @@ test_filters=()
 while IFS= read -r selector; do test_filters+=("$selector"); done < "$evidence/$scope-filters.txt"
 test "${#test_filters[@]}" -gt 0
 set +e
+# Keep XCTest logs, attachments and xcresult; avoid the optional OS diagnostic
+# collector that stalled for ten minutes after the local positive control passed.
 xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant \
   -destination "platform=iOS Simulator,id=$device_id" -derivedDataPath build/DerivedData \
   -resultBundlePath "$evidence/$scope.xcresult" -parallel-testing-enabled NO \
+  -collect-test-diagnostics never \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
   -maximum-test-execution-time-allowance 240 "${test_filters[@]}" test-without-building \
   CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES 2>&1 | tee "$evidence/$scope.log"
