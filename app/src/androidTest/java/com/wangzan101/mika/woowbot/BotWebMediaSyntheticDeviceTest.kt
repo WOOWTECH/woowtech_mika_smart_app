@@ -1,6 +1,7 @@
 package com.wangzan101.mika.woowbot
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraManager
@@ -58,6 +59,11 @@ class BotWebMediaSyntheticDeviceTest {
     @Volatile private var permissionDetails = "none"
 
     @Before fun setUp() {
+        // UiAutomation.windows is empty unless interactive-window retrieval is enabled.
+        val automation = instrumentation.uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
         var supported = false
         instrumentation.runOnMainSync { supported = BotServices.supportsIsolation() }
         assertTrue("MULTI_PROFILE required", supported)
@@ -206,8 +212,9 @@ class BotWebMediaSyntheticDeviceTest {
     }
 
     private fun nodeByText(text: String): AccessibilityNodeInfo? {
-        for (window in instrumentation.uiAutomation.windows) {
-            val root = window.root ?: continue
+        val roots = listOfNotNull(instrumentation.uiAutomation.rootInActiveWindow) +
+            instrumentation.uiAutomation.windows.mapNotNull { it.root }
+        for (root in roots) {
             val matches = root.findAccessibilityNodeInfosByText(text)
             matches.firstOrNull { it.text?.toString() == text }?.let { return it }
         }
@@ -215,8 +222,9 @@ class BotWebMediaSyntheticDeviceTest {
     }
 
     private fun nodeById(id: String): AccessibilityNodeInfo? {
-        for (window in instrumentation.uiAutomation.windows) {
-            val root = window.root ?: continue
+        val roots = listOfNotNull(instrumentation.uiAutomation.rootInActiveWindow) +
+            instrumentation.uiAutomation.windows.mapNotNull { it.root }
+        for (root in roots) {
             root.findAccessibilityNodeInfosByViewId("com.android.permissioncontroller:id/$id").firstOrNull()?.let { return it }
         }
         return null
