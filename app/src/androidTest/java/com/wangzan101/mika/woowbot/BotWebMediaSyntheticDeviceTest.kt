@@ -277,11 +277,23 @@ class BotWebMediaSyntheticDeviceTest {
         press(requireNotNull(nodeByResourceId(id) ?: nodeByText(text)))
     }
     private fun confirmAfterSystemResult(allow: Boolean) {
-        waitFor("fresh website confirmation after OS result") {
-            nodeByText(activityString(R.string.bot_web_media_reconfirm_title)) != null
-        }
+        val title = activityString(R.string.bot_web_media_reconfirm_title)
+        waitFor("fresh website confirmation after OS result") { nodeByText(title) != null }
         assertEquals("the OS result must not grant before fresh website consent", "\"pending\"", js("window.result"))
-        siteChoice(allow)
+        val id = if (allow) "android:id/button1" else "android:id/button2"
+        val label = activityString(if (allow) R.string.bot_web_media_allow else R.string.bot_web_media_deny)
+        waitFor("focused fresh website confirmation and button") {
+            val root = instrumentation.uiAutomation.windows.firstOrNull { window ->
+                window.isFocused && window.root?.findAccessibilityNodeInfosByText(title)?.any {
+                    it.text?.toString()?.equals(title, ignoreCase = true) == true
+                } == true
+            }?.root
+            val button = root?.findAccessibilityNodeInfosByViewId(id)?.firstOrNull()
+                ?: root?.findAccessibilityNodeInfosByText(label)?.firstOrNull {
+                    it.text?.toString()?.equals(label, ignoreCase = true) == true
+                }
+            if (button == null) false else { press(button); true }
+        }
     }
     private fun osChoice(allow: Boolean) {
         val ids = if (allow) listOf("permission_allow_foreground_only_button", "permission_allow_button") else listOf("permission_deny_button")

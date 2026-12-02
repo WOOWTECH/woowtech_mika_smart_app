@@ -79,6 +79,14 @@ class BotServiceActivity : ComponentActivity() {
                 pageStarts == generation && service.policy.allows(view.url.orEmpty())
         },
         launch = { permissions -> mediaPermissionLauncher.launch(permissions) },
+        diagnostics = { view, service, generation ->
+            "notFinishing=${!isFinishing} notDestroyed=${!isDestroyed} " +
+                "resumed=${lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)} " +
+                "sameView=${webView === view} selectedMatches=${selectedService == service.id} " +
+                "profileMatches=${activeService?.profileName == service.profileName} " +
+                "serviceCurrent=${current(service)} sameGeneration=${pageStarts == generation} " +
+                "originAllowed=${service.policy.allows(view.url.orEmpty())}"
+        },
     ) }
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var fileOwner: String? = null

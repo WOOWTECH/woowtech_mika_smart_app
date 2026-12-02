@@ -9,12 +9,14 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.core.content.ContextCompat
 import com.wangzan101.mika.R
+import com.wangzan101.mika.BuildConfig
 
 /** Site consent and OS consent are distinct; no permission carries across documents. */
 internal class BotWebMediaPermissions(
     private val activity: ComponentActivity,
     private val current: (WebView, BotService, Int) -> Boolean,
     private val launch: (Array<String>) -> Unit,
+    private val diagnostics: (WebView, BotService, Int) -> String = { _, _, _ -> "" },
 ) {
     private data class Pending(
         val view: WebView, val service: BotService, val generation: Int,
@@ -108,6 +110,12 @@ internal class BotWebMediaPermissions(
                 val focused = prompt?.window?.decorView?.hasWindowFocus() == true
                 val stillGranted = item.permissions.all {
                     ContextCompat.checkSelfPermission(activity, it) == PackageManager.PERMISSION_GRANTED
+                }
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.i("BotMediaConsentQA", "pendingMatch=${pending === item} " +
+                        "awaiting=$awaitingSystemConfirmation dialogFocused=$focused osGranted=$stillGranted " +
+                        "current=${current(item.view, item.service, item.generation)} " +
+                        diagnostics(item.view, item.service, item.generation))
                 }
                 settle(item, focused && stillGranted)
             }
