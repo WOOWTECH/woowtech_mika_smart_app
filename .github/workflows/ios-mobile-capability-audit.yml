@@ -32,7 +32,7 @@ jobs:
           import json, re
           source = Path('Tests/WoowAssistantUITests/BotMobileCapabilityUITests.swift').read_text()
           methods = re.findall(r'^    func (test\w+)\(', source, re.M)
-          assert len(methods) == len(set(methods)) == 11
+          assert len(methods) == len(set(methods)) == 12
           Path('build/mobile-capabilities/expected.json').write_text(json.dumps([
               'WoowAssistantUITests/BotMobileCapabilityUITests/' + m for m in methods], indent=2))
           PY
@@ -52,10 +52,11 @@ jobs:
           device_id="$(python3 scripts/prepare_test_simulator.py prepare --runtime iOS-26-2 --device 'iPad (A16)' --fresh --state build/mobile-capabilities/simulator.json)"
           printf '%s\n' "$device_id" > build/mobile-capabilities/simulator-id.txt
           xcrun simctl bootstatus "$device_id" -b
+          xcrun simctl location "$device_id" set 12.345,-98.765
           xcrun simctl list runtimes -j | python3 scripts/prepare_simulator_webkit.py \
             --runtime iOS-26-2 --products build/DerivedData/Build/Products/Debug-iphonesimulator
       - name: Test real WK inputs and OS UI with synthetic local data
-        timeout-minutes: 27
+        timeout-minutes: 37
         run: |
           device_id="$(cat build/mobile-capabilities/simulator-id.txt)"
           xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant \

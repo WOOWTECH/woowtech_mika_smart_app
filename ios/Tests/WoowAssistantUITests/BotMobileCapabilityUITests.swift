@@ -85,20 +85,40 @@ final class BotMobileCapabilityUITests: XCTestCase {
         assertDraftAndIdentity(identity)
     }
     func testWebsiteLocationDenialReturnsPermissionError() {
+        app.resetAuthorizationStatus(for: .location)
         launch(); tapWebButton("Request location")
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for _ in 0..<2 {
-            if text("LOCATION_ERROR_1").exists { break }
-            let alert = springboard.alerts.firstMatch.exists ? springboard.alerts.firstMatch : app.alerts.firstMatch
-            XCTAssertTrue(alert.waitForExistence(timeout: 15), "Location request must reach a real permission decision")
-            XCTAssertTrue(alert.label.localizedCaseInsensitiveContains("location") || alert.staticTexts.allElementsBoundByIndex.contains {
-                $0.label.localizedCaseInsensitiveContains("location") || $0.label.contains("位置")
-            }, "Never answer an unrelated system prompt")
+            if text("LOCATION_ERROR_1").waitForExistence(timeout: 3) { break }
+            let alert = locationPermissionAlert()
             let deny = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Don't Allow", "Don’t Allow", "不允許", "不允许"])).firstMatch
             XCTAssertTrue(deny.exists && deny.isHittable); deny.tap()
         }
         XCTAssertTrue(text("LOCATION_ERROR_1").waitForExistence(timeout: 15),
                       "Timeout/unavailable is not permission-denied proof; no coordinates are logged")
+    }
+    func testWebsiteLocationApprovalDeliversSimulatedCoordinateThroughOS() {
+        app.resetAuthorizationStatus(for: .location)
+        launch(); tapWebButton("Request location")
+        for _ in 0..<2 {
+            if text("LOCATION_FIXTURE_MATCH").waitForExistence(timeout: 3) { break }
+            let alert = locationPermissionAlert()
+            let allow = alert.buttons.matching(NSPredicate(format: "label IN %@", [
+                "Allow Once", "Allow While Using App", "Allow While Using the App", "Allow",
+                "允許一次", "使用 App 期間允許", "使用App期間允許", "允許"])).firstMatch
+            XCTAssertTrue(allow.exists && allow.isHittable); allow.tap()
+        }
+        XCTAssertTrue(text("LOCATION_FIXTURE_MATCH").waitForExistence(timeout: 20),
+                      "Must receive the exact synthetic simctl coordinate through the OS and real WebKit callback; no real user location")
+    }
+    private func locationPermissionAlert() -> XCUIElement {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let system = springboard.alerts.firstMatch
+        let alert = system.waitForExistence(timeout: 10) ? system : app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "Location request must reach a real permission decision")
+        XCTAssertTrue(alert.label.localizedCaseInsensitiveContains("location") || alert.staticTexts.allElementsBoundByIndex.contains {
+            $0.label.localizedCaseInsensitiveContains("location") || $0.label.contains("位置")
+        }, "Never answer an unrelated system prompt")
+        return alert
     }
     func testWebsiteCameraRequestReachesNativeConsentAndDenial() {
         checkCaptureConsentDenial(button: "Request camera")

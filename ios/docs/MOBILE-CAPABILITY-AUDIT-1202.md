@@ -64,6 +64,11 @@ consent to appear and its denial to reach the JavaScript promise. They do not
 grant OS capture or prove physical frames. The QR case cancels without a code,
 service creation or website navigation.
 
+A twelfth case requests real OS and WebKit location approval and compares the
+callback to a synthetic coordinate set only on this job's owned Simulator.
+Each location test resets only this isolated app's location authorization.
+No actual user's coordinate is requested or logged.
+
 All selected methods must run exactly once without skip for their fixed slice to pass. CI records
 the exact source, logs, full xcresult, decoded summary and test tree.
 
@@ -77,7 +82,7 @@ the exact source, logs, full xcresult, decoded summary and test tree.
 | Speech input | ChatVoice/ProviderSpeech UI fixtures | Real microphone-to-recognition/provider result |
 | Playback/TTS/fullscreen | New real WK WAV ended event; native audio tests | Audible TTS, video fullscreen, native audio coexistence |
 | Headphones/interruption | Audio coordination unit cases | Real wired/Bluetooth route and competing-app interruption |
-| Location | New real WK denial case, prior API/purpose-string check | Allowed synthetic coordinate route and physical coordinate delivery |
+| Location | New real WK denial and approved synthetic-coordinate cases, prior API/purpose-string check | Physical coordinate delivery |
 | Photos | New Bot WK cancellation; native picker cancellation | Actual photo selection into each service |
 | Files | New Bot WK selection/cancellation with exact DOM bytes | Service-specific selection, large files and provider access |
 | Upload | Generic BrowserSession actual multipart fixture | Bot website HTTP/server receipt across all three services |
