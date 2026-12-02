@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline Kotlin smoke compilation of the unregistered Android adapter; not an APK build."""
+"""Offline SDK/WebKit compilation of share core + device-test sources; not an APK build."""
 import os
 from pathlib import Path
 import subprocess
@@ -69,5 +69,8 @@ fun intent(context:Context, id:String):Intent = TODO()
                     'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-no-stdlib', '-no-reflect', '-jvm-target', '17',
                     '-classpath', os.pathsep.join(libs), '-d', str(out / 'classes'),
                     *map(str, [main / name for name in sources]), str(stub), str(fixture),
-                    str(root / 'app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebTextShareSyntheticDeviceTest.kt')], check=True)
-print('Android adapter and synthetic device-test source compiled with host/resource stubs; no APK or device execution')
+                    *[str(root / 'app/src/androidTest/java/com/wangzan101/mika/woowbot' / (name + '.kt'))
+                      for name in ['BotWebTextShareSyntheticDeviceTest', 'BotWebShareHostDeviceTest', 'BotWebShareProviderDeviceTest']]], check=True)
+    subprocess.run([str(Path(java).with_name('javac')), '-classpath', str(android), '-d', str(out / 'java-classes'),
+                    str(root / 'app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebShareReceiverActivity.java')], check=True)
+print('Share product + device-test Kotlin/Java compiled with host/resource stubs; no APK or device execution')

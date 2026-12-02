@@ -80,10 +80,16 @@
   bridge.onmessage = event => {
     let message;
     try { message = JSON.parse(event.data); } catch (_) { return; }
+    // Host resume may rebind before the chooser result's WebView IPC is delivered. The result still
+    // belongs to this closure's outstanding chooser request, not the newly bound request epoch.
+    if (message.op === 'result' && pending && pending.choosing &&
+        message.epoch === pending.epoch && message.id === pending.id) { settle(pending,message.error); return; }
     if (message.epoch !== epoch) return;
     if (message.op === 'bound') { ready = true; return; }
     if (message.op === 'suspend') { ready = false; return; }
-    if (message.op === 'retire') { ready = false; cancel(); epoch = null; return; }
+    if (message.op === 'retire') {
+      ready = false; if (!pending || !pending.choosing) cancel(); epoch = null; return;
+    }
     const p = pending;
     if (!p || message.id !== p.id) return;
     if (message.op === 'choosing') {
@@ -95,7 +101,8 @@
   };
   Object.defineProperty(window, '__pocoWebShareBind', {value: value => {
     if (typeof value !== 'string' || value.length > 64) return;
-    cancel(); ready = false; epoch = value;
+    if (!pending || !pending.choosing) cancel();
+    ready = false; epoch = value;
     bridge.postMessage(JSON.stringify({v:1, op:'bind', epoch}));
   }});
   Object.defineProperties(navigator, {

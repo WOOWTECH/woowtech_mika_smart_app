@@ -1,0 +1,231 @@
+package com.wangzan101.mika.woowbot
+
+import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.WebViewFeature
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayInputStream
+import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/** Requires the PRODUCT host lifecycle wiring; never installs a test bridge or replaces WebViewClient.
+ * Fixture is local, but native consent, system chooser, proxy and cross-test-APK URI grants are real.
+ */
+@RunWith(AndroidJUnit4::class)
+class BotWebShareHostDeviceTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val ctx = inst.targetContext
+    private val origin = "https://web-entry-fixture.invalid"
+    private var service: BotService? = null
+    private var scenario: ActivityScenario<BotServiceActivity>? = null
+    private lateinit var view: WebView
+    private val receipts = LinkedBlockingQueue<Intent>()
+    private var registered = false
+    private val leases = mutableSetOf<String>()
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) { receipts.offer(intent) }
+    }
+    private val csv = "name,value\r\n台灣,42\r\n".repeat(4000).toByteArray() // > 64KiB: at least 3 ACKed chunks
+    private val png = Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0p8AAAAASUVORK5CYII=")
+    private val page = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Website share fixture</title>
+        <button id="share" style="margin:24px;width:220px;height:80px">Share fixture</button>
+        <script>
+        window.shareResult='idle'; window.shareInput={text:'Synthetic text',url:'https://example.invalid/shared'};
+        const native = window.__pocoWebShareNative;
+        if (native) {
+          native.addEventListener('message',e=>{try {const m=JSON.parse(e.data);if(m.op==='bound')window.epoch=m.epoch;}catch(_){}});
+        }
+        document.querySelector('#share').onclick=()=>{
+          window.shareResult='pending'; navigator.share(window.shareInput).then(()=>window.shareResult='resolved',e=>window.shareResult=e.name);
+        };
+        addEventListener('message',e=>{if(e.data && e.data.fixture) window.frameResult=e.data.fixture;});
+        </script>""".trimIndent()
+
+    @Before fun setup() {
+        assertEquals("io.woowtech.agent.pocomediaqa",ctx.packageName)
+        assertEquals(ctx.packageName + ".test",inst.context.packageName)
+        assertNotEquals("receiver APK must have a separate UID",ctx.applicationInfo.uid,inst.context.applicationInfo.uid)
+        var supported = false
+        inst.runOnMainSync { supported = BotServices.supportsIsolation() &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) }
+        assertTrue("Required WebView features unavailable",supported)
+        ctx.registerReceiver(receiver,IntentFilter("webshare.test.RECEIVED"),Context.RECEIVER_EXPORTED)
+        registered = true
+        BotServiceActivity.debugWebFixture = { WebResourceResponse("text/html","UTF-8",ByteArrayInputStream(page.toByteArray())) }
+        val created = BotServices.registry(ctx).add("Website share regression",origin); service = created
+        scenario = ActivityScenario.launch(BotServiceActivity.intent(ctx,created.id))
+        waitFor("real product WebView") {
+            var found: WebView? = null
+            scenario!!.onActivity { found = find(it.window.decorView) }
+            found?.also { view = it } != null
+        }
+        ready() // waits for host revealed/eligible + actual document-start handshake
+    }
+    @After fun cleanup() {
+        inst.runOnMainSync { BotWebShareChooser.entries.values.mapNotNull { it.owner }.toList().forEach { it.finishChoice(false) } }
+        scenario?.close()
+        BotServiceActivity.debugWebFixture = null
+        service?.let { runCatching { BotServices.registry(ctx).remove(it.id) } }
+        if (registered) ctx.unregisterReceiver(receiver)
+        val done = CountDownLatch(1)
+        BotWebShareFiles.worker.execute {
+            leases.forEach { runCatching { BotWebShareFiles.store(ctx).discard(it) } }; done.countDown()
+        }
+        assertTrue("cleanup worker",done.await(15,TimeUnit.SECONDS))
+    }
+    private fun find(v: View): WebView? = when (v) {
+        is WebView -> v
+        is ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) }
+        else -> null
+    }
+    private fun js(code: String): String? {
+        val done = CountDownLatch(1); var result: String? = null
+        inst.runOnMainSync { view.evaluateJavascript(code) { result=it; done.countDown() } }
+        assertTrue("JS response",done.await(15,TimeUnit.SECONDS)); return result
+    }
+    private fun waitFor(reason: String, timeout: Long = 35_000, condition: () -> Boolean) {
+        val until=SystemClock.elapsedRealtime()+timeout
+        while (SystemClock.elapsedRealtime()<until) { if(condition()) return; SystemClock.sleep(100) }
+        throw AssertionError("Timed out: $reason")
+    }
+    private fun ready() = waitFor("product share bridge visible and bound") {
+        js("document.title==='Website share fixture' && typeof __pocoWebShareBind==='function' && navigator.canShare({text:'ready'}) && !!window.epoch") == "true"
+    }
+    private fun tapShare() {
+        ready()
+        val rect=JSONArray(js("JSON.stringify((()=>{const r=document.querySelector('#share').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})())")?.let {
+            org.json.JSONTokener(it).nextValue() as String
+        })
+        val xy=IntArray(2); var scale=1f
+        inst.runOnMainSync { view.getLocationOnScreen(xy); scale=view.resources.displayMetrics.density }
+        val x=xy[0]+rect.getDouble(0).toFloat()*scale; val y=xy[1]+rect.getDouble(1).toFloat()*scale
+        val at=SystemClock.uptimeMillis()
+        val down=MotionEvent.obtain(at,at,MotionEvent.ACTION_DOWN,x,y,0)
+        val up=MotionEvent.obtain(at,at+80,MotionEvent.ACTION_UP,x,y,0)
+        try { assertTrue(inst.uiAutomation.injectInputEvent(down,true)); assertTrue(inst.uiAutomation.injectInputEvent(up,true)) }
+        finally { down.recycle(); up.recycle() }
+    }
+    private fun nodes(): List<AccessibilityNodeInfo> {
+        val all=mutableListOf<AccessibilityNodeInfo>()
+        fun visit(n: AccessibilityNodeInfo?) { if(n==null)return; all.add(n); for(i in 0 until n.childCount) visit(n.getChild(i)) }
+        visit(inst.uiAutomation.rootInActiveWindow); return all
+    }
+    private fun clickNode(reason:String, predicate:(AccessibilityNodeInfo)->Boolean) {
+        var node: AccessibilityNodeInfo?=null
+        waitFor(reason) { node=nodes().firstOrNull(predicate); node!=null }
+        var cursor=node
+        while(cursor!=null) {
+            if(cursor.isClickable && cursor.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            cursor=cursor.parent
+        }
+        throw AssertionError("Cannot click $reason")
+    }
+    private fun confirm(yes:Boolean) {
+        clickNode("native consent") { it.viewIdResourceName == "android:id/button${if(yes)1 else 2}" }
+    }
+    private fun chooser() = waitFor("real system chooser") {
+        nodes().any { it.text?.toString()=="Website share test receiver" ||
+            (it.packageName?.toString()?.contains("intentresolver")==true) || it.viewIdResourceName=="android:id/chooser_header" }
+    }
+    private fun result(value:String) = waitFor("Promise $value") { js("window.shareResult")==JSONObject.quote(value) }
+    private fun files(both:Boolean=true) {
+        val csv64=Base64.getEncoder().encodeToString(csv); val png64=Base64.getEncoder().encodeToString(png)
+        js("""window.shareInput={title:'Synthetic files',files:[
+            new File([Uint8Array.from(atob('$csv64'),c=>c.charCodeAt(0))],'數據.csv',{type:'text/csv'})
+            ${if(both) ",new File([Uint8Array.from(atob('$png64'),c=>c.charCodeAt(0))],'pixel.png',{type:'image/png'})" else ""}]};""")
+    }
+    private fun selectReceiver(): Intent {
+        chooser()
+        clickNode("cross UID test receiver") { it.text?.toString()=="Website share test receiver" }
+        val receipt=receipts.poll(20,TimeUnit.SECONDS) ?: throw AssertionError("No cross UID receipt")
+        assertNull(receipt.getStringExtra("error"))
+        assertEquals(inst.context.applicationInfo.uid,receipt.getIntExtra("receiverUid",-1))
+        assertNotEquals(ctx.applicationInfo.uid,receipt.getIntExtra("receiverUid",-1))
+        assertEquals(inst.context.packageName,receipt.getStringExtra("receiverPackage"))
+        repeat(receipt.getIntExtra("count",0)) { i -> leases.add(Uri.parse(receipt.getStringExtra("uri$i")).pathSegments[0]) }
+        return receipt
+    }
+
+    @Test fun nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain() {
+        tapShare(); confirm(false); result("AbortError")
+        tapShare(); confirm(true); chooser()
+        assertEquals("\"pending\"",js("window.shareResult"))
+        assertTrue(inst.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+        result("AbortError"); ready()
+        assertTrue(inst.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME))
+        waitFor("host paused") { scenario!!.state==androidx.lifecycle.Lifecycle.State.CREATED || scenario!!.state==androidx.lifecycle.Lifecycle.State.STARTED }
+        ctx.startActivity(BotServiceActivity.intent(ctx,service!!.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        ready(); tapShare(); confirm(true)
+        val received=selectReceiver()
+        assertEquals(0,received.getIntExtra("count",-1))
+        assertEquals("Synthetic text\nhttps://example.invalid/shared",received.getStringExtra("text"))
+        result("resolved")
+    }
+
+    @Test fun multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause() {
+        files(); tapShare(); confirm(true)
+        val receipt=selectReceiver()
+        assertEquals(Intent.ACTION_SEND_MULTIPLE,receipt.getStringExtra("action"))
+        assertEquals(2,receipt.getIntExtra("count",-1))
+        assertArrayEquals(csv,receipt.getByteArrayExtra("bytes0")); assertArrayEquals(png,receipt.getByteArrayExtra("bytes1"))
+        assertEquals("數據.csv",receipt.getStringExtra("name0")); assertEquals("text/csv",receipt.getStringExtra("type0"))
+        assertEquals("pixel.png",receipt.getStringExtra("name1")); assertEquals("image/png",receipt.getStringExtra("type1"))
+        assertTrue(receipt.getBooleanExtra("writeDenied0",false)); assertTrue(receipt.getBooleanExtra("writeDenied1",false))
+        assertEquals(0,receipt.getIntExtra("flags",0) and (Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION))
+        result("resolved"); ready()
+        // Still live after chooser-induced pause and receiver finish; only test cleanup/expiry retires it.
+        ctx.contentResolver.openInputStream(Uri.parse(receipt.getStringExtra("uri0")))!!.use { assertArrayEquals(csv,it.readBytes()) }
+    }
+
+    @Test fun iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch() {
+        js("""(()=>{const f=document.createElement('iframe');f.srcdoc='<script>__pocoWebShareNative.postMessage('+JSON.stringify(JSON.stringify({v:1,op:'begin',epoch:window.epoch,id:'frame',active:true,payload:{text:'frame'}}))+');parent.postMessage({fixture:"same-origin-sent"},"*");<\/script>';document.body.appendChild(f)})()""")
+        waitFor("iframe raw request") { js("window.frameResult")=="\"same-origin-sent\"" }
+        assertTrue(nodes().none { it.viewIdResourceName=="android:id/button1" })
+        js("""(()=>{const f=document.createElement('iframe');f.sandbox='allow-scripts';f.srcdoc='<script>parent.postMessage({fixture:typeof __pocoWebShareNative},"*");<\/script>';document.body.appendChild(f)})()""")
+        waitFor("opaque/wrong origin has no bridge") { js("window.frameResult")=="\"undefined\"" }
+        js("window.shareInput={files:[new File([new Uint8Array(2097153)],'big.csv',{type:'text/csv'})]}")
+        assertEquals("false",js("navigator.canShare(window.shareInput)"))
+        tapShare(); result("TypeError")
+        js("window.shareInput={files:[new File([new Uint8Array([255,254])],'bad.csv',{type:'text/csv'})]}")
+        tapShare(); result("DataError")
+        files(false); tapShare()
+        waitFor("native file preview") { nodes().any { it.viewIdResourceName=="android:id/button1" } }
+        inst.runOnMainSync { view.loadUrl("$origin/next") } // product onPageStarted must retire pending
+        ready()
+        assertTrue(nodes().none { it.viewIdResourceName=="android:id/button1" })
+        waitFor("unpublished quota cleared") { BotWebShareFiles.store(ctx).reservedBytes()==0L }
+        js("window.shareInput={text:'after navigation'}"); tapShare(); confirm(false); result("AbortError")
+    }
+
+    @Test fun nativeChooserCopyActionResolvesOnApi35And36() {
+        tapShare(); confirm(true); chooser()
+        clickNode("system Copy action") {
+            it.text?.toString()?.equals("Copy",true)==true || it.contentDescription?.toString()?.contains("Copy",true)==true
+        }
+        result("resolved")
+    }
+}

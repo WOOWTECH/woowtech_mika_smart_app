@@ -95,3 +95,12 @@ test('timeout and native error settle once and do not retry',async()=>{
   await flush();const start=f.sent.filter(x=>x.op==='begin').at(-1);
   f.send({op:'result',epoch:start.epoch,id:start.id,error:'DataError'});await failed;
 });
+test('chooser result survives resume rebind delivered ahead of its old-proxy reply',async()=>{
+  const f=fixture(); await f.bind('before');
+  let settled=false; const p=f.ctx.navigator.share({text:'x'}).then(()=>{settled=true;});
+  await flush();const start=f.sent.find(x=>x.op==='begin');
+  f.send({op:'choosing',epoch:'before',id:start.id});
+  f.send({op:'suspend',epoch:'before'}); f.send({op:'retire',epoch:'before'});
+  await f.bind('after'); assert.equal(settled,false);
+  f.send({op:'result',epoch:'before',id:start.id}); await p; assert.equal(settled,true);
+});

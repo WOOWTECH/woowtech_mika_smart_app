@@ -50,6 +50,32 @@ Published files live independently from WebView lifecycle for two minutes from p
 
 ## Local evidence and CI boundary
 
-`tools/web-share-candidate/run-jvm.py`: 38 tests passed (9 original staging + 11 text-controller/wire + 18 new core tests). `--staging-only`: original 9-test selector retained. `compile-android-adapter.py`: Android SDK 36 + cached WebKit 1.12.1 focused Kotlin compile, resource/host stubs; not Gradle resource merge, APK build, renderer execution or device validation. No local emulator/phone/full rebuild. Device tests and JS adapter tests are a follow-up commit; the product owner owns unified API35/36 build/dispatch and host integration.
+`tools/web-share-candidate/run-jvm.py`: 38 tests passed (9 original staging + 11 text-controller/wire + 18 new core tests). `--staging-only`: original 9-test selector retained. `compile-android-adapter.py`: Android SDK 36 + cached WebKit 1.12.1 focused Kotlin compile, resource/host stubs; not Gradle resource merge, APK build, renderer execution or device validation. No local emulator/phone/full rebuild. The actual injected JS adapter passes 9 Node transport-double tests (`node --test tools/web-share-candidate/test-js.cjs`), including chooser result delivery after resume/rebinding. The product owner owns unified API35/36 build/dispatch and host integration. These local tests do not substitute for WebView/OS execution.
 
 ChooserResult review reference: [Android 16 ShareResultSender](https://android.googlesource.com/platform/packages/modules/IntentResolver/+/android-16.0.0_r1/java/src/com/android/intentresolver/ui/ShareResultSender.kt), [ChooserResult API35 constants](https://developer.android.com/reference/android/service/chooser/ChooserResult). Local delete-failure injection verifies read/metadata/publication refusal, permit retirement, retained accounting and successful later sweep.
+
+
+## Device regression selectors (written and SDK-compiled, NOT executed locally)
+
+Class selectors for the owner's single unified API35/36 CI dispatch:
+
+```
+com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest
+com.wangzan101.mika.woowbot.BotWebShareProviderDeviceTest
+```
+
+Method selectors (append with `#` to the corresponding class):
+
+| Class | Method | Assertions |
+|---|---|---|
+| BotWebShareHostDeviceTest | nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain | Real page tap, native denial, actual chooser Back -> AbortError, Home/resume then text+HTTPS URL selected receiver and resolved result |
+| BotWebShareHostDeviceTest | multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause | Real WebView >64KiB CSV across at least 3 sequential ACKs, PNG, native confirmation, chooser selection, separate test APK UID reads exact bytes and safe names/types, rw denied, lease survives chooser pause |
+| BotWebShareHostDeviceTest | iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch | Same-origin iframe raw request rejected; opaque-origin frame has no bridge; >2MiB canShare=false/TypeError; invalid UTF-8 DataError; actual navigation cancels consent and clears unpublished quota; new page can request again |
+| BotWebShareHostDeviceTest | nativeChooserCopyActionResolvesOnApi35And36 | Actual system Copy action resolves through ChooserResult, without a fabricated component callback |
+| BotWebShareProviderDeviceTest | expiredOpenDescriptorsRejectReadsAndReleaseQuotaBeforeReceiverCloses | Real ~121.5-second lease, 16 unclosed unread proxy FDs, write modes denied, expired FD/new open rejected, disk/quota cleanup, fresh lease opens and reads while retired FDs remain, late closes do not consume new permits |
+
+The host class asserts exact target package `io.woowtech.agent.pocomediaqa`, test package `<target>.test`, and distinct installed UIDs. It starts the real BotServiceActivity with debugWebFixture and waits for the product bridge's bound/readiness state. It does not install an alternative adapter, fake a verifier, replace WebViewClient, intercept the chooser, or launch the receiver explicitly. A message event listener observes bound without replacing or reading the product onmessage callback. `BotWebShareReceiverActivity.java` is in androidTest only, runs in the separate test APK process and reports actual UID/bytes/URI/MIME/name/write-denial via a package-targeted test broadcast. The instrumentation does not grant URI access itself.
+
+The provider class stages its lease directly and uses target UID provider access: it is real FD/expiry behavior, **not cross-UID grant evidence**. Its 120-second wait is intentional; class runner budget 900 seconds is sufficient. All five device cases still require the owner's product host integration, APK build and emulator CI run. Local compilation uses stub host/resources and cannot prove merged manifests, UI timing, WebView reply-proxy identity, accessibility chooser labels, callback ordering or OS URI grants. SDK compilation also includes the Java test receiver; XML parse/source placement checks passed. No phone, local emulator, full rebuild, push or dispatch was performed here.
+
+Text-only chooser results now release their empty staging directory immediately; file results retain their lease. JS preserves an outstanding chooser result across a resume handshake that arrives ahead of its old-proxy result, and settles that old request only by its matching reply/timeout; this is covered by the ninth Node test.

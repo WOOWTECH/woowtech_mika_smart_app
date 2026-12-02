@@ -218,7 +218,7 @@ class BotWebShareBridge private constructor(
             try {
                 BotWebShareChooser.launch(activity, sendIntent(p.payload, lease)) { selected ->
                     if (handoff === p) handoff = null
-                    if (!selected) discard(lease)
+                    if (!selected || p.payload.files.isEmpty()) discard(lease)
                     result(p, if (selected) null else "AbortError")
                     if (active()) rebind()
                 }
