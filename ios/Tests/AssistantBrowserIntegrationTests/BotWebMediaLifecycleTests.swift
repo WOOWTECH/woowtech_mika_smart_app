@@ -14,7 +14,7 @@ import XCTest
         let purpose = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSLocationWhenInUseUsageDescription") as? String)
         XCTAssertFalse(purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         XCTAssertNil(Bundle.main.object(forInfoDictionaryKey: "NSLocationAlwaysAndWhenInUseUsageDescription"))
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         let available = try await host.session.webView.evaluateJavaScript("typeof navigator.geolocation.getCurrentPosition === 'function'")
         XCTAssertEqual(available as? Bool, true)
@@ -22,7 +22,7 @@ import XCTest
     }
 
     func testBackgroundAndScreenLeavePreserveUnsentDocumentAfterConsent() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         host.session.mediaAuthorizationForTesting = { _ in true }
         let answer = host.request(.microphone)
@@ -40,7 +40,7 @@ import XCTest
     }
 
     func testConsentDeclineDoesNotAskSystemAndPreservesDraft() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         var calls = 0
         host.session.mediaAuthorizationForTesting = { _ in calls += 1; return true }
@@ -53,7 +53,7 @@ import XCTest
     }
 
     func testConcurrentRequestCannotReplacePendingConsent() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         let first = host.request(.camera)
         let id = try XCTUnwrap(host.session.mediaConsent).id
@@ -65,7 +65,7 @@ import XCTest
     }
 
     func testSystemDenialStopsBeforeRequestingSecondDevice() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         var devices: [AVMediaType] = []
         host.session.mediaAuthorizationForTesting = { device in devices.append(device); return false }
@@ -76,7 +76,7 @@ import XCTest
     }
 
     func testBothDevicesRequireExplicitConsentAndBothSystemPermissions() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         var devices: [AVMediaType] = []
         host.session.mediaAuthorizationForTesting = { device in devices.append(device); return true }
@@ -88,7 +88,7 @@ import XCTest
     }
 
     func testLateSystemApprovalAfterLeaveCannotGrantOrAskSecondDevice() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         let system = SuspendedAuthorization(); defer { system.resolve(true) }
         host.session.mediaAuthorizationForTesting = { await system.authorize($0) }
@@ -103,7 +103,7 @@ import XCTest
     }
 
     func testInactiveWaitsForForegroundAndCaptureStopBeforeGrant() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         let system = SuspendedAuthorization(); defer { system.resolve(true) }
         host.session.mediaAuthorizationForTesting = { await system.authorize($0) }
@@ -121,7 +121,7 @@ import XCTest
     }
 
     func testBackgroundCancelsPendingAuthorizationEvenAfterReturn() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         let system = SuspendedAuthorization(); defer { system.resolve(true) }
         host.session.mediaAuthorizationForTesting = { await system.authorize($0) }
@@ -136,7 +136,7 @@ import XCTest
     }
 
     func testSameURLNavigationCancelsPreviousDocumentAuthorization() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         let system = SuspendedAuthorization(); defer { system.resolve(true) }
         host.session.mediaAuthorizationForTesting = { await system.authorize($0) }
@@ -151,7 +151,7 @@ import XCTest
     }
 
     func testSelectionRecheckedAfterSystemAuthorization() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         let system = SuspendedAuthorization(); defer { system.resolve(true) }
         host.session.mediaAuthorizationForTesting = { await system.authorize($0) }
@@ -165,7 +165,7 @@ import XCTest
     }
 
     func testSelectionChangedBeforeTaskStartNeverAsksSystem() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         var calls = 0
         host.session.mediaAuthorizationForTesting = { _ in calls += 1; return true }
@@ -179,7 +179,7 @@ import XCTest
     }
 
     func testSubframeAndUnselectedServiceNeverOfferConsent() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         let child = try XCTUnwrap(host.childFrame)
         XCTAssertFalse(child.isMainFrame)
@@ -190,7 +190,7 @@ import XCTest
     }
 
     func testInvalidationDeniesPendingConsentExactlyOnce() async throws {
-        let host = try Host(); defer { host.close() }
+        let host = try Host.make(); defer { host.close() }
         try await host.load()
         let answer = host.request(.camera)
         let id = try XCTUnwrap(host.session.mediaConsent).id
@@ -226,8 +226,11 @@ import XCTest
         var mainFrame: WKFrameInfo?, childFrame: WKFrameInfo?
         var documentID = UUID().uuidString
         var loaded = false, closed = false
-        init() throws {
+        static func make() throws -> Host {
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            return try Host(scene: scene)
+        }
+        private init(scene: UIWindowScene) throws {
             previous = scene.windows.first(where: \.isKeyWindow)
             window = UIWindow(windowScene: scene)
             let selected = Selection(); selection = selected
