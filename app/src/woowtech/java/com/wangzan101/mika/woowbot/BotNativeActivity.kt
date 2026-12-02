@@ -75,6 +75,8 @@ class BotNativeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!BuildConfig.WOOWTECHBOT_ENABLED) { finish(); return }
+        // Stale native targets survive upgrades: Play exposes only explicit, target-free recovery.
+        if (BuildConfig.PLAY_EDITION && !recoveryEntryAllowed(intent)) { finish(); return }
         val tapIdentity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
         val deliveryKey = intent.getStringExtra(EXTRA_DELIVERY_KEY)
         if (invalidTapIntent(intent)) {
@@ -579,6 +581,11 @@ class BotNativeActivity : ComponentActivity() {
         private const val EXTRA_THREAD_ID = "native_thread_id"
         private const val EXTRA_TAP_IDENTITY = "native_tap_identity"
         private const val EXTRA_DELIVERY_KEY = "native_tap_delivery_key"
+        internal fun recoveryEntryAllowed(intent: Intent): Boolean =
+            intent.getBooleanExtra(BotServicesActivity.EXTRA_NATIVE_RECOVERY_ONLY, false) &&
+                listOf(EXTRA_CONNECTION_ID, EXTRA_BOT_ID, EXTRA_THREAD_ID, EXTRA_TAP_IDENTITY, EXTRA_DELIVERY_KEY)
+                    .all { intent.getStringExtra(it) == null }
+
         internal fun invalidTapIntent(intent: Intent): Boolean {
             val identity = intent.getStringExtra(EXTRA_TAP_IDENTITY)
             val hasTarget = intent.getStringExtra(EXTRA_BOT_ID) != null || intent.getStringExtra(EXTRA_THREAD_ID) != null
