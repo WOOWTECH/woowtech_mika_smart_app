@@ -6,6 +6,7 @@ import Foundation
 enum BotNativePairingUITestFixture {
     static let flag = "-UITestNativePairSynthetic"
     static let chatFlag = "-UITestNativeChatSynthetic"
+    static let historyFlag = "-UITestNativeLongHistory"
     static let origin = "https://pairing.example.invalid"
     static let code = "23456789ABCD"
     static let token = "omb_sess_" + String(repeating: "x", count: 43)
@@ -20,10 +21,13 @@ enum BotNativePairingUITestFixture {
 
     private static func namespace(arguments: [String]) throws -> UUID? {
         let wantsChat = arguments.contains(where: { $0.hasPrefix(chatFlag) })
-        guard wantsChat || arguments.contains(where: { $0.hasPrefix(flag) }) else { return nil }
+        let wantsHistory = arguments.contains(where: { $0.hasPrefix(historyFlag) })
+        guard wantsChat || wantsHistory || arguments.contains(where: { $0.hasPrefix(flag) }) else { return nil }
         let required = [flag, "-UITestMode", "-UITestNamespace", "-UITestNativePairDiagnostics"]
         guard required.allSatisfy({ item in arguments.filter { $0 == item }.count == 1 }),
               arguments.filter({ $0.hasPrefix(flag) }).count == 1,
+              (!wantsHistory || (wantsChat && arguments.filter { $0 == historyFlag }.count == 1 &&
+                                  arguments.filter { $0.hasPrefix(historyFlag) }.count == 1)),
               (!wantsChat || (arguments.filter { $0 == chatFlag }.count == 1 &&
                               arguments.filter { $0.hasPrefix(chatFlag) }.count == 1 &&
                               required.allSatisfy { item in arguments.filter { $0.hasPrefix(item) }.count == 1 })),
@@ -36,7 +40,7 @@ enum BotNativePairingUITestFixture {
 
     fileprivate static func chatEnabled(arguments: [String]) throws -> Bool {
         let wantsChat = arguments.contains(where: { $0.hasPrefix(chatFlag) })
-        guard wantsChat || arguments.contains(where: { $0.hasPrefix(flag) }) else { return false }
+        guard wantsChat || arguments.contains(where: { $0.hasPrefix(flag) || $0.hasPrefix(historyFlag) }) else { return false }
         guard try namespace(arguments: arguments) != nil else { throw Invalid.arguments }
         return wantsChat
     }
@@ -65,7 +69,8 @@ enum BotNativePairingUITestFixture {
     static func chatBinding(arguments: [String], origin: BotServiceOrigin) throws -> BotNativeChatFixtureBinding? {
         guard try chatEnabled(arguments: arguments) else { return nil }
         guard origin.value == Self.origin else { throw Invalid.origin }
-        return try BotNativeChatFixtureBinding(token: fixtureToken(arguments: arguments))
+        return try BotNativeChatFixtureBinding(token: fixtureToken(arguments: arguments),
+            historyNamespace: arguments.contains(historyFlag) ? namespace(arguments: arguments) : nil)
     }
 
     /// Even an invalid fixture configuration must never fall back to the network.
@@ -88,8 +93,8 @@ final class BotNativeChatFixtureBinding {
     private let token: String
     private let state: BotNativeChatFixtureState
 
-    fileprivate init(token: String) throws {
-        let state = BotNativeChatFixtureState()
+    fileprivate init(token: String, historyNamespace: UUID?) throws {
+        let state = BotNativeChatFixtureState(historyNamespace: historyNamespace)
         guard BotNativeChatFixtureRegistry.bind(token, state: state) else { throw BotNativePairingUITestFixture.Invalid.arguments }
         self.token = token; self.state = state
         let configuration = URLSessionConfiguration.ephemeral
@@ -102,17 +107,32 @@ final class BotNativeChatFixtureBinding {
 
 private final class BotNativeChatFixtureState {
     private let lock = NSLock()
-    private var sent = false
+    private let history: Bool
+    private let defaults: UserDefaults?
+    private var sentAt: Date?
+    init(historyNamespace: UUID?) {
+        history = historyNamespace != nil
+        defaults = historyNamespace.flatMap { UserDefaults(suiteName: "io.woowtech.native-chat-fixture." + $0.uuidString) }
+        sentAt = defaults?.object(forKey: "sentAt") as? Date
+    }
     func sendOnce() -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard !sent else { return false }
-        sent = true; return true
+        guard sentAt == nil else { return false }
+        sentAt = Date(); defaults?.set(sentAt, forKey: "sentAt"); return true
     }
     func messages() -> [[String: String]] {
         lock.lock(); defer { lock.unlock() }
-        guard sent else { return [] }
-        return [["id": "synthetic_user_1", "role": "user", "kind": "text", "text": BotNativePairingUITestFixture.chatPrompt],
-                ["id": "synthetic_bot_1", "role": "bot", "kind": "text", "text": BotNativePairingUITestFixture.chatReply]]
+        var rows: [[String: String]] = history ? (1...50).map { index in
+            let text = index == 12 ? "```\n" + (1...200).map { "history code line \($0)" }.joined(separator: "\n") + "\n```"
+                : "History message \(index)"
+            return ["id": "history_\(index)", "role": "bot", "kind": "text", "text": text]
+        } : []
+        guard let sentAt else { return rows }
+        rows.append(["id": "synthetic_user_1", "role": "user", "kind": "text", "text": BotNativePairingUITestFixture.chatPrompt])
+        if !history || Date().timeIntervalSince(sentAt) >= 15 {
+            rows.append(["id": "synthetic_bot_1", "role": "bot", "kind": "text", "text": BotNativePairingUITestFixture.chatReply])
+        }
+        return Array(rows.suffix(50))
     }
 }
 
@@ -150,6 +170,16 @@ private final class BotNativePairingFixtureProtocol: URLProtocol {
         let payload: [String: Any]
         let status: Int
         switch (request.httpMethod, components.path, components.query) {
+        case ("GET", "/api/events", "screens=off&frames=thread"):
+            guard chatEnabled, request.value(forHTTPHeaderField: "Authorization") == "Bearer " + token,
+                  let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                                 headerFields: ["Content-Type": "text/event-stream"]) else { return fail() }
+            // Finite fixture streams exercise the model's ordinary reconnect and
+            // refresh path. No network, timer or extra test-only UI command.
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("data: {\"kind\":\"hello\"}\n\n".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
         case ("POST", "/api/auth/pair", nil):
             guard request.value(forHTTPHeaderField: "Authorization") == nil,
                   let body = body(), let object = try? JSONSerialization.jsonObject(with: body) as? [String: String],

@@ -28,9 +28,20 @@ public struct NativeWorkspaceEventChunk: Equatable, Sendable {
 public final class NativeWorkspaceEvents: @unchecked Sendable {
     // All mutable state, including URLSession task suspend/resume balancing, is locked by Connection.
     private let connection: Connection
+    private let beforeDelivery: (@Sendable (Delivery) async -> Void)?
+
+    enum Delivery: Equatable, Sendable { case open, read }
 
     public init(configuration: URLSessionConfiguration = .ephemeral) {
         connection = Connection(configuration: configuration)
+        beforeDelivery = nil
+    }
+
+    // Suspend after transport completion but before the caller accepts ownership.
+    // Tests exercise this race without blocking a delegate or cooperative executor.
+    init(configuration: URLSessionConfiguration, beforeDelivery: @escaping @Sendable (Delivery) async -> Void) {
+        connection = Connection(configuration: configuration)
+        self.beforeDelivery = beforeDelivery
     }
 
     /// Accepts only the two canonical events paths approved by the caller's route policy.
@@ -56,8 +67,9 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
             try await withCheckedThrowingContinuation { continuation in
                 connection.open(request, operation: operation, continuation: continuation)
             }
+            await beforeDelivery?(.open)
+            try connection.acceptDelivery(operation)
         } onCancel: {
-            operation.cancel()
             self.connection.cancel(operation)
         }
     }
@@ -68,12 +80,14 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
         else { throw NativeWorkspaceEventsError.invalidArgument }
         let operation = Operation()
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
+            let chunk = try await withCheckedThrowingContinuation { continuation in
                 connection.read(maxBytes: maxBytes, waitMilliseconds: waitMilliseconds,
                                 operation: operation, continuation: continuation)
             }
+            await beforeDelivery?(.read)
+            try connection.acceptDelivery(operation)
+            return chunk
         } onCancel: {
-            operation.cancel()
             self.connection.cancel(operation)
         }
     }
@@ -82,13 +96,13 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
     deinit { connection.close() }
 
     // Read-only, non-sensitive state for deterministic backpressure/concurrency tests.
-    var snapshot: (bufferedBytes: Int, pendingRead: Bool, suspended: Bool) { connection.snapshot }
+    var snapshot: (bufferedBytes: Int, pendingRead: Bool, suspended: Bool, pendingDelivery: Bool, hasTransport: Bool) {
+        connection.snapshot
+    }
 
     private final class Operation: @unchecked Sendable {
-        private let lock = NSLock()
-        private var cancelled = false
-        func cancel() { lock.lock(); cancelled = true; lock.unlock() }
-        var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+        // Access only under Connection.lock, including cancellation before admission.
+        var isCancelled = false
     }
 
     private final class Connection: NSObject, URLSessionDataDelegate, @unchecked Sendable {
@@ -105,6 +119,8 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
         private var expectedURL: URL?
         private var opening: (Operation, CheckedContinuation<Void, Error>)?
         private var reading: Read?
+        private var deliveringOpen: Operation?
+        private var deliveringRead: Operation?
         private var timer: DispatchSourceTimer?
         private var started = false
         private var ready = false
@@ -128,12 +144,13 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
             super.init()
         }
 
-        private func locked<T>(_ body: () -> T) -> T {
-            lock.lock(); defer { lock.unlock() }; return body()
+        private func locked<T>(_ body: () throws -> T) rethrows -> T {
+            lock.lock(); defer { lock.unlock() }; return try body()
         }
 
-        var snapshot: (bufferedBytes: Int, pendingRead: Bool, suspended: Bool) {
-            locked { (buffer.count, reading != nil, suspended) }
+        var snapshot: (bufferedBytes: Int, pendingRead: Bool, suspended: Bool, pendingDelivery: Bool, hasTransport: Bool) {
+            locked { (buffer.count, reading != nil, suspended,
+                      deliveringOpen != nil || deliveringRead != nil, session != nil || task != nil) }
         }
 
         func open(_ request: URLRequest, operation: Operation, continuation: CheckedContinuation<Void, Error>) {
@@ -163,7 +180,7 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
                 if operation.isCancelled { return { continuation.resume(throwing: NativeWorkspaceEventsError.cancelled) } }
                 if let failure { return { continuation.resume(throwing: failure) } }
                 guard ready else { return { continuation.resume(throwing: NativeWorkspaceEventsError.notOpen) } }
-                guard reading == nil else { return { continuation.resume(throwing: NativeWorkspaceEventsError.busy) } }
+                guard reading == nil, deliveringRead == nil else { return { continuation.resume(throwing: NativeWorkspaceEventsError.busy) } }
                 reading = Read(operation: operation, maximum: maxBytes, continuation: continuation)
                 if !buffer.isEmpty || eof { return deliver() }
                 if waitMilliseconds == 0 { return deliver(timedOut: true) }
@@ -176,10 +193,26 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
 
         func cancel(_ operation: Operation) {
             let complete: Completion = locked {
-                guard opening?.0 === operation || reading?.operation === operation else { return {} }
+                operation.isCancelled = true
+                guard opening?.0 === operation || reading?.operation === operation ||
+                      deliveringOpen === operation || deliveringRead === operation else { return {} }
                 return end(.cancelled)
             }
             complete()
+        }
+
+        /// Consuming bytes is not delivery: keep the read reservation and cancellation
+        /// identity until the awaiting caller accepts them. A cancellation that wins
+        /// here retires the stream rather than allowing a retry to skip consumed bytes.
+        func acceptDelivery(_ operation: Operation) throws {
+            try locked {
+                if let failure { throw failure }
+                guard deliveringOpen === operation || deliveringRead === operation else {
+                    throw NativeWorkspaceEventsError.cancelled
+                }
+                if deliveringOpen === operation { deliveringOpen = nil }
+                if deliveringRead === operation { deliveringRead = nil }
+            }
         }
 
         func close() {
@@ -219,6 +252,7 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
             stopTimer()
             setRunning(false)
             self.reading = nil
+            deliveringRead = reading.operation
             let count = min(reading.maximum, buffer.count)
             let data = Data(buffer.prefix(count))
             buffer.removeFirst(count)
@@ -234,6 +268,7 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
             stopTimer()
             let session = self.session, task = self.task, opening = self.opening, reading = self.reading
             self.session = nil; self.task = nil; self.opening = nil; self.reading = nil
+            deliveringOpen = nil; deliveringRead = nil
             expectedURL = nil; buffer = Data(); suspended = false
             return {
                 // Complete our waiters without waiting for URLSession's eventual cancellation callbacks.
@@ -262,6 +297,7 @@ public final class NativeWorkspaceEvents: @unchecked Sendable {
                 guard Self.validHeaders(response), Self.validEventStreamType(response) else { return end(.invalidResponse) }
                 ready = true
                 self.opening = nil
+                deliveringOpen = opening.0
                 stopTimer()
                 setRunning(false)
                 disposition = .allow

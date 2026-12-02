@@ -4,13 +4,13 @@ import AssistantPersistence
 import SwiftUI
 import UniformTypeIdentifiers
 
-private struct NativeBot: Identifiable {
+struct NativeBot: Identifiable {
     let id: String
     let name: String
     let threadID: String
 }
 
-private enum NativeChatError {
+enum NativeChatError {
     case connection, refresh, sentRefresh, sendUnconfirmed
     func text(english: Bool) -> String {
         switch (self, english) {
@@ -27,7 +27,7 @@ private enum NativeChatError {
 }
 
 /// A native text client with read-only activity details.
-@MainActor private final class NativeChatModel: ObservableObject {
+@MainActor final class NativeChatModel: ObservableObject {
     @Published var bots: [NativeBot] = []
     @Published var selected: String?
     @Published var messages: [BotNativeMessage] = []
@@ -35,17 +35,79 @@ private enum NativeChatError {
     @Published var error: NativeChatError?
     @Published var connected = false
     @Published var sending = false
+    @Published var latestRequest = UUID()
     private let service: BotServiceRecord
     private let workspace: BotWorkspaceStore
     private let http: BotNativeHTTP
     #if DEBUG && targetEnvironment(simulator)
     private let fixtureBinding: BotNativeChatFixtureBinding?
     private let fixtureConfigurationInvalid: Bool
+    @Published private(set) var fixtureStage = "created"
+    var fixtureDiagnostic: String {
+        guard fixtureBinding != nil || fixtureConfigurationInvalid else { return "" }
+        return "stage=\(fixtureStage) active=\(active) verified=\(credential != nil) bots=\(bots.count) selected=\(selected != nil) messages=\(messages.count)"
+    }
     #endif
     private var credential: BotNativeCredential?
     private var cursor: String?
     private var refreshTask: Task<Void, Never>?
     private var refreshPending = false
+    private var sendTask: Task<Void, Never>?
+    private var sendIdentity: UUID?
+    private var lifetime = UUID()
+    private var conversationGeneration = UUID()
+    private var active = false
+
+    func run() async {
+        guard !Task.isCancelled else { fixtureTrace("run-already-cancelled"); return }
+        fixtureTrace("run")
+        stop()
+        active = true
+        let generation = lifetime
+        await withTaskCancellationHandler(operation: {
+            await start(generation: generation)
+            guard active, lifetime == generation, !Task.isCancelled else { return }
+            await stream(generation: generation)
+        }, onCancel: {
+            Task { @MainActor [weak self] in self?.stop(generation: generation) }
+        })
+        stop(generation: generation)
+    }
+
+    private func stop(generation: UUID) {
+        guard lifetime == generation else { return }
+        stop()
+    }
+
+    func stop() {
+        fixtureTrace("stop")
+        active = false; lifetime = UUID(); conversationGeneration = UUID()
+        refreshPending = false; refreshTask?.cancel(); refreshTask = nil
+        sendTask?.cancel(); sendTask = nil; sendIdentity = nil
+        if sending { sending = false }
+        credential = nil; connected = false
+    }
+
+    func select(_ id: String?) {
+        guard id != selected else { return }
+        conversationGeneration = UUID()
+        refreshPending = false; refreshTask?.cancel(); refreshTask = nil
+        sendTask?.cancel(); sendTask = nil; sendIdentity = nil; sending = false
+        messages = []; draft = ""; error = nil; selected = id
+    }
+
+    func beginSend() {
+        guard sendTask == nil, active else { return }
+        let generation = lifetime, conversation = conversationGeneration, identity = UUID()
+        sendIdentity = identity
+        latestRequest = UUID()
+        sendTask = Task {
+            await send()
+            if lifetime == generation, conversationGeneration == conversation, sendIdentity == identity {
+                sendTask = nil; sendIdentity = nil
+            }
+        }
+    }
 
     init(service: BotServiceRecord, workspace: BotWorkspaceStore) {
         self.service = service; self.workspace = workspace
@@ -65,6 +127,14 @@ private enum NativeChatError {
         #endif
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    /// Explicit, instance-scoped transport for deterministic lifecycle regression tests.
+    init(service: BotServiceRecord, workspace: BotWorkspaceStore, httpForTesting: BotNativeHTTP) {
+        self.service = service; self.workspace = workspace; http = httpForTesting
+        fixtureBinding = nil; fixtureConfigurationInvalid = false
+    }
+    #endif
+
     private func safeID(_ value: String) -> Bool {
         !value.isEmpty && value.utf8.count <= 128 && value.utf8.allSatisfy {
             (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
@@ -76,23 +146,47 @@ private enum NativeChatError {
         return value
     }
 
-    func start() async {
+    private func start(generation: UUID) async {
+        fixtureTrace("start")
+        let conversation = conversationGeneration
         #if DEBUG && targetEnvironment(simulator)
         guard !fixtureConfigurationInvalid else { error = .connection; return }
         #endif
         do {
             let saved = try workspace.nativeCredential(service)
+            fixtureTrace("session")
             let checked = try await BotNativeVerification.session(origin: service.policy, credential: saved, http: http)
+            try Task.checkCancellation()
+            guard active, lifetime == generation else { return }
             guard let environmentID = checked.environmentID else { throw BotNativeError.rejected }
             credential = try workspace.bindNativeEnvironment(service, credential: checked, environmentID: environmentID)
+            fixtureTrace("verified")
             try await refresh()
-            error = nil
-        } catch { self.error = .connection }
+            fixtureTrace("ready")
+            if active, lifetime == generation, conversationGeneration == conversation { error = nil }
+        } catch is CancellationError {
+            fixtureTrace("start-cancelled")
+            return
+        } catch {
+            fixtureTrace(Task.isCancelled ? "start-error-cancelled" : "start-error")
+            if active, lifetime == generation, conversationGeneration == conversation, !Task.isCancelled { self.error = .connection }
+        }
+    }
+
+    private func fixtureTrace(_ stage: String) {
+        #if DEBUG && targetEnvironment(simulator)
+        guard fixtureBinding != nil || fixtureConfigurationInvalid else { return }
+        fixtureStage = stage
+        print("NativeChatFixture \(fixtureDiagnostic)")
+        #endif
     }
 
     func refresh() async throws {
-        guard let credential else { throw BotNativeError.storage }
+        guard active, let credential else { throw BotNativeError.storage }
+        let generation = lifetime, conversation = conversationGeneration
         let result = try object(await http.request(origin: service.policy, path: BotNativeVerification.botListPath, token: credential.token))
+        try Task.checkCancellation()
+        guard active, lifetime == generation, conversationGeneration == conversation else { throw CancellationError() }
         guard let rows = result["bots"] as? [[String: Any]] else { throw BotNativeError.invalidResponse }
         let next = rows.compactMap { row -> NativeBot? in
             guard let id = row["id"] as? String, let thread = row["threadId"] as? String,
@@ -104,26 +198,32 @@ private enum NativeChatError {
         guard let bot = next.first(where: { $0.id == selected }) else { messages = []; return }
         let page = try object(await http.request(origin: service.policy, path: "/api/threads/\(bot.threadID)/messages?limit=50", token: credential.token))
         guard let rows = page["messages"] as? [[String: Any]] else { throw BotNativeError.invalidResponse }
-        guard selected == bot.id else { return }
+        try Task.checkCancellation()
+        guard active, lifetime == generation, conversationGeneration == conversation, selected == bot.id else { throw CancellationError() }
         messages = rows.compactMap(BotNativeMessage.parse)
     }
 
     func scheduleRefresh() {
+        guard active else { return }
         refreshPending = true
         guard refreshTask == nil else { return }
+        let generation = lifetime, conversation = conversationGeneration
         refreshTask = Task {
-            while refreshPending && !Task.isCancelled {
+            while refreshPending && !Task.isCancelled && active && lifetime == generation && conversationGeneration == conversation {
                 refreshPending = false
                 try? await Task.sleep(for: .milliseconds(200))
                 guard !Task.isCancelled else { break }
-                do { try await refresh() } catch { self.error = .refresh }
+                do { try await refresh() } catch {
+                    if active, lifetime == generation, conversationGeneration == conversation, !Task.isCancelled { self.error = .refresh }
+                }
             }
-            refreshTask = nil
+            if lifetime == generation, conversationGeneration == conversation { refreshTask = nil }
         }
     }
 
     func attachment(_ attachment: BotNativeMessage.Attachment, messageID: String) async throws -> BotNativeAttachmentData {
-        guard let credential, let bot = bots.first(where: { $0.id == selected }),
+        let generation = lifetime, conversation = conversationGeneration
+        guard active, let credential, let bot = bots.first(where: { $0.id == selected }),
               messages.contains(where: { $0.id == messageID && $0.permitsAttachmentRequest && $0.attachments.contains(attachment) })
         else { throw BotNativeAttachmentError.invalid }
         let result = try await http.attachment(origin: service.policy, threadID: bot.threadID, messageID: messageID,
@@ -131,20 +231,22 @@ private enum NativeChatError {
                                                limit: attachment.isAudioCandidate ? 64 * 1024 * 1024 : 8 * 1024 * 1024,
                                                streamAudioToFile: attachment.isAudioCandidate)
         try Task.checkCancellation()
-        guard selected == bot.id, bots.contains(where: { $0.id == bot.id && $0.threadID == bot.threadID }),
+        guard active, lifetime == generation, conversationGeneration == conversation,
+              selected == bot.id, bots.contains(where: { $0.id == bot.id && $0.threadID == bot.threadID }),
               self.credential?.sessionID == credential.sessionID, self.credential?.environmentID == credential.environmentID,
               messages.contains(where: { $0.id == messageID && $0.permitsAttachmentRequest && $0.attachments.contains(attachment) })
         else { throw BotNativeAttachmentError.unavailable }
         return result
     }
 
-    func stream() async {
-        while !Task.isCancelled {
+    private func stream(generation: UUID) async {
+        while !Task.isCancelled && active && lifetime == generation {
             guard let credential else { return }
             do {
                 try await http.events(origin: service.policy, token: credential.token, cursor: cursor) { [weak self] id, data in
                     await MainActor.run {
-                        guard let self, let frame = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                        guard let self, self.active, self.lifetime == generation,
+                              let frame = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                               let kind = frame["kind"] as? String else { return }
                         self.cursor = BotNativeHTTP.eventCursor(current: self.cursor, id: id, kind: kind,
                                                                helloCursor: frame["cursor"] as? String,
@@ -156,23 +258,32 @@ private enum NativeChatError {
                     }
                 }
             } catch { }
+            guard active, lifetime == generation else { return }
             connected = false
             if !Task.isCancelled { try? await Task.sleep(for: .seconds(3)) }
         }
     }
 
-    func send() async {
-        guard !sending, let credential, let bot = bots.first(where: { $0.id == selected }) else { return }
+    private func send() async {
+        guard active, !sending, let credential, let bot = bots.first(where: { $0.id == selected }) else { return }
+        let generation = lifetime, conversation = conversationGeneration
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.utf8.count <= 128_000 else { return }
-        sending = true; defer { sending = false }
+        sending = true
+        defer { if lifetime == generation, conversationGeneration == conversation { sending = false } }
         do {
             let body = try JSONSerialization.data(withJSONObject: ["text": text, "threadId": bot.threadID, "sendId": UUID().uuidString])
             _ = try await http.request(origin: service.policy, path: "/api/bots/\(bot.id)/messages", method: "POST", body: body, token: credential.token)
+            try Task.checkCancellation()
+            guard active, lifetime == generation, conversationGeneration == conversation, selected == bot.id else { return }
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
             error = nil
-            do { try await refresh() } catch { self.error = .sentRefresh }
-        } catch { self.error = .sendUnconfirmed }
+            do { try await refresh() } catch {
+                if active, lifetime == generation, conversationGeneration == conversation, !Task.isCancelled { self.error = .sentRefresh }
+            }
+        } catch {
+            if active, lifetime == generation, conversationGeneration == conversation, !Task.isCancelled { self.error = .sendUnconfirmed }
+        }
     }
 }
 
@@ -192,6 +303,7 @@ struct BotNativeServiceScreen: View {
     @State private var localPickerRequest: UUID?
     @State private var localPickerBot: String?
     @State private var screenActive = false
+    @FocusState private var draftFocused: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
 
@@ -212,7 +324,7 @@ struct BotNativeServiceScreen: View {
                         .accessibilityIdentifier("bot.native.streamStatus")
                 }.font(.caption).foregroundStyle(palette.secondaryInk).padding(.horizontal, 16)
                 if !model.bots.isEmpty {
-                    Picker(t("助理", "Assistant"), selection: $model.selected) {
+                    Picker(t("助理", "Assistant"), selection: Binding(get: { model.selected }, set: { model.select($0) })) {
                         ForEach(model.bots) { bot in Text(bot.name).tag(Optional(bot.id)) }
                     }
                 }
@@ -235,20 +347,22 @@ struct BotNativeServiceScreen: View {
                     Text(nativeAttachmentErrorText(failure, localizer: localizer)).font(.caption)
                         .accessibilityIdentifier("bot.native.csv.localError")
                 }
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(model.messages) { message in
-                            nativeBubble(message, palette: palette)
-                        }
-                    }.padding(.horizontal, 16).padding(.vertical, 12)
-                }.accessibilityIdentifier("bot.native.messages")
+                NativeChatTranscript(messages: model.messages, conversation: model.selected, latestRequest: model.latestRequest,
+                                     latestLabel: t("回到最新訊息", "Latest messages"),
+                                     newMessagesLabel: t("有新訊息", "New messages")) { message in
+                    nativeBubble(message, palette: palette)
+                }
+                #if DEBUG && targetEnvironment(simulator)
+                .accessibilityValue(model.fixtureDiagnostic)
+                #endif
             }.background(palette.background)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     HStack(alignment: .bottom, spacing: 10) {
                         TextField(t("輸入訊息", "Message"), text: $model.draft, axis: .vertical)
+                            .focused($draftFocused)
                             .lineLimit(1...5).padding(.horizontal, 16).padding(.vertical, 12)
                             .accessibilityIdentifier("bot.native.draft")
-                        Button { Task { await model.send() } } label: {
+                        Button { model.beginSend() } label: {
                             Image(systemName: "arrow.up").font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(palette.background).frame(width: 40, height: 40)
                                 .background(palette.ink, in: Circle())
@@ -263,6 +377,11 @@ struct BotNativeServiceScreen: View {
                 }
                 .navigationTitle(service.name).navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button(t("完成", "Done")) { draftFocused = false }
+                            .accessibilityIdentifier("bot.native.keyboardDone")
+                    }
                     ToolbarItem(placement: .cancellationAction) { Button(t("關閉", "Close"), action: close) }
                     ToolbarItem(placement: .primaryAction) {
                         Button(t("管理", "Manage")) { showManagement = true }
@@ -285,8 +404,8 @@ struct BotNativeServiceScreen: View {
                     screenActive = true
                     if workspace.manageOnOpen { workspace.manageOnOpen = false; showManagement = true }
                 }
-                .task(id: retryGeneration) { await model.start(); await model.stream() }
         }
+        .task(id: retryGeneration) { await model.run() }
         .sheet(item: $attachments.shared, onDismiss: { attachments.shareDismissed() }) { item in
             NativeAttachmentActivity(payload: item.payload)
                 .onAppear { attachments.sharePresented(item.id) }

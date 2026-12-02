@@ -303,10 +303,16 @@ class FullRegressionPlanTests(unittest.TestCase):
 
     def test_workflow_two_prebuilds_and_bounded_test_only_jobs(self):
         source = (ROOT / '.github/workflows/ios.yml').read_text()
-        full = source.split('  full-regression-plan:\n', 1)[1].split('  build-and-test:\n', 1)[0]
+        # Independent manual candidate jobs can appear between the full suite
+        # and build-and-test. Check only the full-regression jobs themselves.
+        jobs = dict(re.findall(r'(?ms)^  (full-regression-[\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)', source))
+        self.assertEqual(set(jobs), {'full-regression-plan', 'full-regression-preflight',
+                                    'full-regression-build', 'full-regression-test', 'full-regression-gate'})
+        full = '\n'.join(name + ':\n' + body for name, body in jobs.items())
         self.assertIn('build_matrix: ${{ steps.plan.outputs.build_matrix }}', full)
         self.assertIn('matrix: ${{ fromJSON(needs.full-regression-plan.outputs.build_matrix) }}', full)
         self.assertEqual(full.count('build-for-testing CODE_SIGN_IDENTITY'), 1)
+        self.assertNotIn('build-for-testing', jobs['full-regression-test'])
         self.assertIn('ci_full_regression.py execute', full)
         self.assertIn('max-parallel: 9', full)
         self.assertIn('ios-full-receipt-', full)

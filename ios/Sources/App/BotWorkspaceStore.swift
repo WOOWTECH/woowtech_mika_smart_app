@@ -78,12 +78,12 @@ struct BotWorkspaceSnapshot: Codable {
     private var cleaning = Set<UUID>()
     var services: [BotServiceRecord] { state.registry.services }
     var selectableServices: [BotServiceRecord] { services.filter(\.isSelectable) }
-    private let nativeKeys: LearningKeychainStore
+    private let nativeKeys: any BotNativeKeyStore
 
-    init(vault: EncryptedLearningFile? = nil, nativeKeys: LearningKeychainStore? = nil) {
+    init(vault: EncryptedLearningFile? = nil, nativeKeys: (any BotNativeKeyStore)? = nil) {
         let defaultKeys = LearningKeychainStore(service: "io.woowtech.assistant.woowtechbot.native-session.v1")
         #if DEBUG && targetEnvironment(simulator)
-        let chosenKeys: LearningKeychainStore
+        let chosenKeys: any BotNativeKeyStore
         var invalidFixture = false
         do {
             if let service = try BotNativePairingUITestFixture.keychainService(arguments: ProcessInfo.processInfo.arguments) {
@@ -152,34 +152,111 @@ struct BotWorkspaceSnapshot: Codable {
     /// Never put the server token in workspace metadata.
     @discardableResult func installNative(_ record: BotServiceRecord, verified: BotVerifiedNativeConnection) throws -> UUID {
         guard record.policy == verified.origin, let environment = verified.credential.environmentID else { throw BotNativeError.rejected }
+        guard available, let vault else { throw BotNativeError.storage }
         let credential = verified.credential
         var native = record
         native.nativePairing = true; native.nativeVerified = true
         let data = try JSONSerialization.data(withJSONObject: ["token": credential.token, "sessionID": credential.sessionID, "environmentID": environment])
-        try nativeKeys.insert(data, id: native.profileID.uuidString)
-        do { try change { try $0.registry.add(native) } }
-        catch { try? nativeKeys.remove(id: native.profileID.uuidString); throw error }
+        do {
+            let next = try vault.withExclusiveAccess {
+                var next = try vault.load(BotWorkspaceSnapshot.self) ?? BotWorkspaceSnapshot()
+                try next.validate()
+                // Check the actual registry and target before adding any key.
+                try next.registry.add(native); try next.validate()
+                guard try nativeKeys.read(id: native.profileID.uuidString) == nil else { throw BotNativeError.storage }
+                do { try nativeKeys.insert(data, id: native.profileID.uuidString) }
+                catch {
+                    // A failed insert/readback must never erase a pre-existing
+                    // item or imply that no credential reached secure storage.
+                    throw BotNativeError.storageRecoveryRequired
+                }
+                do {
+                    guard try nativeKeys.read(id: native.profileID.uuidString) == data else {
+                        throw BotNativeError.storageRecoveryRequired
+                    }
+                    try vault.save(next)
+                } catch {
+                    // A thrown write is not proof that publication never happened.
+                    // Remove only this new key after both stores prove no reference.
+                    let original = error
+                    do {
+                        let observed = try vault.load(BotWorkspaceSnapshot.self) ?? BotWorkspaceSnapshot()
+                        try observed.validate()
+                        guard !observed.registry.services.contains(where: { $0.id == native.id || $0.profileID == native.profileID }),
+                              !observed.registry.retiredProfiles.contains(native.profileID),
+                              try nativeKeys.read(id: native.profileID.uuidString) == data else {
+                            throw BotNativeError.storageRecoveryRequired
+                        }
+                        try nativeKeys.remove(id: native.profileID.uuidString)
+                    } catch { throw BotNativeError.storageRecoveryRequired }
+                    throw original
+                }
+                return next
+            }
+            state = next
+        } catch {
+            available = false; notice = .unreadable
+            throw error
+        }
         return native.id
     }
 
+    /// Explicit local-only refresh before spending a one-use invitation. A failed
+    /// Keychain read is not an empty store and never authorizes deletion/re-pairing.
+    func prepareNativePairing() throws {
+        do {
+            guard let vault else { throw BotNativeError.storage }
+            let next = try vault.withExclusiveAccess {
+                let next = try vault.load(BotWorkspaceSnapshot.self) ?? BotWorkspaceSnapshot()
+                try next.validate()
+                for service in next.registry.services where service.nativePairing == true {
+                    _ = try managementCredential(service)
+                }
+                return next
+            }
+            state = next; available = true
+        } catch {
+            available = false; notice = .unreadable
+            throw BotNativeError.storage
+        }
+    }
+
     func nativeCredential(_ record: BotServiceRecord) throws -> BotNativeCredential {
-        guard record.nativePairing == true, let data = try nativeKeys.read(id: record.profileID.uuidString),
-              let object = try JSONSerialization.jsonObject(with: data) as? [String: String],
-              let token = object["token"], BotNativeHTTP.validToken(token), let id = object["sessionID"],
-              UUID(uuidString: id) != nil else { throw BotNativeError.storage }
-        return BotNativeCredential(token: token, sessionID: id, environmentID: object["environmentID"])
+        guard record.nativePairing == true else { throw BotNativeError.storage }
+        do { return try BotNativeCredentialStorage.decode(nativeKeys.read(id: record.profileID.uuidString)) }
+        catch { throw BotNativeError.storage }
+    }
+
+    private func managementCredential(_ record: BotServiceRecord) throws -> BotNativeCredential? {
+        do {
+            let data = try nativeKeys.read(id: record.profileID.uuidString)
+            // Logout deliberately rotates to an empty profile and disables it.
+            // Confirmed absence there is valid; a thrown read is never absence.
+            if data == nil, !record.enabled, record.nativeVerified != true { return nil }
+            return try BotNativeCredentialStorage.decode(data)
+        } catch { throw BotNativeError.storage }
     }
 
     func bindNativeEnvironment(_ record: BotServiceRecord, credential: BotNativeCredential, environmentID: String) throws -> BotNativeCredential {
-        guard (1...200).contains(environmentID.utf8.count), environmentID.utf8.allSatisfy({
-            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [45, 46, 58, 95].contains($0)
-        }), credential.environmentID == nil || credential.environmentID == environmentID,
-              services.contains(where: { $0.id == record.id && $0.profileID == record.profileID && $0.enabled }) else { throw BotNativeError.rejected }
-        if credential.environmentID == nil {
-            let data = try JSONSerialization.data(withJSONObject: ["token": credential.token, "sessionID": credential.sessionID, "environmentID": environmentID])
-            try nativeKeys.replace(data, id: record.profileID.uuidString)
+        guard BotNativeCredentialStorage.validEnvironment(environmentID),
+              credential.environmentID == nil || credential.environmentID == environmentID else { throw BotNativeError.rejected }
+        guard available, let vault else { throw BotNativeError.storage }
+        return try vault.withExclusiveAccess {
+            let latest = try vault.load(BotWorkspaceSnapshot.self) ?? BotWorkspaceSnapshot()
+            try latest.validate()
+            guard latest.registry.services.contains(where: {
+                $0.id == record.id && $0.profileID == record.profileID && $0.enabled && $0.nativePairing == true && $0.policy == record.policy
+            }) else { throw BotNativeError.rejected }
+            let saved = try nativeCredential(record)
+            guard BotNativeCredentialStorage.sameIdentity(saved, credential),
+                  saved.environmentID == nil || saved.environmentID == environmentID else { throw BotNativeError.storageRecoveryRequired }
+            if saved.environmentID == nil {
+                let data = try JSONSerialization.data(withJSONObject: ["token": saved.token, "sessionID": saved.sessionID, "environmentID": environmentID])
+                try nativeKeys.replace(data, id: record.profileID.uuidString)
+                guard try nativeKeys.read(id: record.profileID.uuidString) == data else { throw BotNativeError.storageRecoveryRequired }
+            }
+            return BotNativeCredential(token: saved.token, sessionID: saved.sessionID, environmentID: environmentID)
         }
-        return BotNativeCredential(token: credential.token, sessionID: credential.sessionID, environmentID: environmentID)
     }
 
     /// Opening or switching to a service lands on its bot list, behind the transition page (owner 2026-11-27).
@@ -252,16 +329,23 @@ struct BotWorkspaceSnapshot: Codable {
     func retire(_ id: UUID, remove: Bool) async throws {
         guard let record = services.first(where: { $0.id == id }) else { throw BotServiceError.stale }
         if record.nativePairing == true {
-            let credential = try? nativeCredential(record)
-            try change { _ = try $0.registry.retire(id, remove: remove); if $0.resume == id { $0.resume = nil } }
+            // Locked/corrupt/missing storage must not become a destructive logout.
+            var credential: BotNativeCredential?
+            try change {
+                guard let current = $0.registry.services.first(where: { $0.id == id }),
+                      current.profileID == record.profileID, current.policy == record.policy,
+                      current.nativePairing == true else { throw BotServiceError.stale }
+                credential = try managementCredential(current)
+                _ = try $0.registry.retire(id, remove: remove)
+                if $0.resume == id { $0.resume = nil }
+            }
             if selectedService == id { selectedService = nil }
             var revoked = false
-            if let credential {
-                if let result = try? await BotNativeHTTP().request(origin: record.policy, path: "/api/auth/logout", method: "POST",
-                                                                 body: Data("{}".utf8), token: credential.token),
-                   let body = try? JSONSerialization.jsonObject(with: result) as? [String: Any] {
-                    revoked = body["ok"] as? Bool == true
-                }
+            if let credential,
+               let result = try? await BotNativeHTTP().request(origin: record.policy, path: "/api/auth/logout", method: "POST",
+                                                                body: Data("{}".utf8), token: credential.token),
+               let body = try? JSONSerialization.jsonObject(with: result) as? [String: Any] {
+                revoked = body["ok"] as? Bool == true
             }
             await cleanRetiredProfiles()
             notice = state.registry.retiredProfiles.contains(record.profileID) ? .changesUnsaved : (revoked ? .signedOut : .remoteLogoutUnconfirmed)

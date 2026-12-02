@@ -4,7 +4,7 @@ import Foundation
 /// The native transcript accepts only the wire fields it can present safely.
 /// HA rc.28 pins OpenMausBot b832de78c43c8d76e92d6f50fb1a8d33be364480.
 /// WireMessage/WireTool and server/host/message-pages.ts define these activity fields.
-struct BotNativeMessage: Identifiable {
+struct BotNativeMessage: Identifiable, Equatable {
     /// The server reference is used only in the message-scoped POST, never as a URL or log value.
     enum Attachment: Equatable {
         case file(name: String, reference: String)
@@ -37,7 +37,7 @@ struct BotNativeMessage: Identifiable {
             return nil
         }
     }
-    struct Activity {
+    struct Activity: Equatable {
         let name: String
         let summary: String?
         let output: String?

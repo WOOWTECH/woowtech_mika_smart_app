@@ -349,7 +349,7 @@ jobs:
           python3 scripts/sync_monorepo_workflows.py --check
           xcodebuild -version | tee build/ipad-candidate/toolchain.log
           export WOOW_NODE_BINARY="$(command -v node)"
-          swift test --filter '(NativeWorkspace|BotNative|ResponsesModelClientTests)' 2>&1 | tee build/ipad-candidate/swift-tests.log
+          swift test --filter '(NativeWorkspace|BotNative|EncryptedLearningFileTests|ResponsesModelClientTests)' 2>&1 | tee build/ipad-candidate/swift-tests.log
       - name: Verify required Swift methods completed without skips
         if: always()
         run: python3 scripts/ci_ipad_candidate.py core-verify --output build/ipad-candidate/core-receipt.json
@@ -424,7 +424,7 @@ jobs:
           xcrun simctl bootstatus "$device_id" -b 2>&1 | tee build/ipad-candidate/boot.log
           xcrun simctl list runtimes -j | python3 scripts/prepare_simulator_webkit.py \
             --runtime "$WOOW_SIM_RUNTIME" --products build/DerivedData/Build/Products/Debug-iphonesimulator
-      - name: Run WK21, classic bootstrap and chat failure wording
+      - name: Run WK candidate, classic bootstrap, pairing and storage checks
         id: wk
         continue-on-error: true
         timeout-minutes: 15
