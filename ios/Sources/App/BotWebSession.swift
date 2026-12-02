@@ -1,6 +1,7 @@
 #if WOOWTECHBOT
 import AssistantBrowser
 import AssistantPersistence
+import AVFoundation
 import Combine
 import CryptoKit
 import SwiftUI
@@ -54,6 +55,10 @@ enum BotTransitionText { case list, chat, reload, resume }
     private var valid = true
     private let mediaGate = BotWebMediaGate()
     private let mediaRequests = BotWebMediaRequests<WKPermissionDecision>(denied: .deny)
+    @Published private(set) var mediaConsent: BotWebMediaConsent?
+    private var mediaAdmission: (() -> Bool)?
+    private var mediaAuthorization: Task<Void, Never>?
+    private var mediaDeadline: Task<Void, Never>?
     private let isSelected: (BotWebSession) -> Bool
     private var mediaNavigation: WKNavigation?
     private var mediaNavigationGeneration: UUID?
@@ -130,9 +135,9 @@ enum BotTransitionText { case list, chat, reload, resume }
 
     func open(_ url: URL) {
         guard valid, service.policy.allows(url) else { return }
-        // Explicit user navigation supersedes a root reload queued when a
-        // permission-capable document was discarded on leaving the screen.
-        mediaGate.explicitNavigation()
+        mediaGate.navigationStarted()
+        cancelMediaPermission()
+        stopMediaCapture()
         started = true; lastRequested = Self.retrySafeURL(url) ? url : nil
         failed = false; certificateFailed = false; loading = true; workspaceControlsReady = false; downloadUntil = .distantPast
         webView.load(URLRequest(url: url))
@@ -161,14 +166,14 @@ enum BotTransitionText { case list, chat, reload, resume }
     func openTarget(_ url: URL) { begin(.chat, list: false); open(url) }
     func retry() {
         begin(.reload, list: false)
-        if !failed, let shown = webView.url, service.policy.allows(shown), Self.retrySafeURL(shown) { mediaGate.explicitNavigation(); failed = false; loading = true; webView.reload(); return }
+        if !failed, let shown = webView.url, service.policy.allows(shown), Self.retrySafeURL(shown) { failed = false; loading = true; webView.reload(); return }
         open(lastRequested ?? service.policy.url)
     }
     /// Reopening the app after it was closed while this service was shown: the website shows its last bot (no list).
     func openResume() { begin(.resume, list: false); open(service.policy.url) }
     private func begin(_ text: BotTransitionText, list: Bool) {
         landOnList = list; cover = text; transitionFrom = pageCommits; transitionID += 1
-        mediaRequests.cancel(); stopMediaCapture()
+        cancelMediaPermission(); stopMediaCapture()
     }
 
     /// While the transition page is up the page is asked every 0.2 s what it shows (structure only). It goes when the bot
@@ -229,7 +234,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         return result as? String
     }
     func invalidate() {
-        mediaGate.end(); mediaRequests.cancel(); stopMediaCapture()
+        mediaGate.end(); cancelMediaPermission(); stopMediaCapture()
         webView.configuration.websiteDataStore.httpCookieStore.remove(self)
         valid = false; workspaceControlsReady = false; presentationAction = nil
         webView.stopLoading(); downloads.cancelAll()
@@ -244,42 +249,35 @@ enum BotTransitionText { case list, chat, reload, resume }
     func mediaSceneChanged(_ phase: ScenePhase) {
         sceneActive = phase == .active
         switch phase {
-        case .active: mediaGate.setScene(.active); reloadAfterMediaLeaveIfNeeded()
-        case .inactive: mediaGate.setScene(.inactive); mediaRequests.cancel(); mediaCaptureChanged()
+        case .active: mediaGate.setScene(.active); mediaCaptureChanged()
+        // Our system authorization alert may temporarily inactivate the scene.
+        // No decision is granted until active again. A real leave cancels it.
+        case .inactive: mediaGate.setScene(.inactive); stopMediaCapture()
         case .background:
-            mediaGate.setScene(.background); mediaRequests.cancel(); discardMediaDocumentIfNeeded(); stopMediaCapture()
+            mediaGate.setScene(.background); cancelMediaPermission(); stopMediaCapture()
         @unknown default:
-            mediaGate.setScene(.unknown); mediaRequests.cancel(); discardMediaDocumentIfNeeded(); stopMediaCapture()
+            mediaGate.setScene(.unknown); cancelMediaPermission(); stopMediaCapture()
         }
     }
 
     func enterMediaScreen() {
         mediaGate.setVisible(true)
-        reloadAfterMediaLeaveIfNeeded()
+        mediaCaptureChanged()
     }
 
     func leaveMediaScreen() {
         mediaGate.setVisible(false)
-        mediaRequests.cancel()
-        discardMediaDocumentIfNeeded()
+        cancelMediaPermission()
         stopMediaCapture()
     }
 
-    /// WebKit owns its prompt after `.prompt` and supplies no completion for it.
-    /// Replace the prompted document on a real leave; the next visit loads the
-    /// service root. Prompt/teardown races still need native WebKit validation.
-    private func discardMediaDocumentIfNeeded() {
-        guard valid, mediaGate.prompted else { return }
-        mediaGate.discardedDocument()
-        mediaNavigation = nil; mediaNavigationGeneration = nil
-        webView.stopLoading()
-        webView.loadHTMLString("", baseURL: nil)
-    }
-
-    private func reloadAfterMediaLeaveIfNeeded() {
-        guard valid, mediaGate.needsReload, mediaGate.visible, mediaGate.scene == .active, isSelected(self) else { return }
-        mediaGate.explicitNavigation()
-        openResume()
+    /// Stop capture without navigating: OS file pickers, native sheets and
+    /// background transitions must not erase unsent text or selected DOM state.
+    private func cancelMediaPermission() {
+        mediaConsent = nil; mediaAdmission = nil
+        mediaAuthorization?.cancel(); mediaAuthorization = nil
+        mediaDeadline?.cancel(); mediaDeadline = nil
+        mediaRequests.cancel()
     }
 
     private func mediaOriginMatches(_ origin: WKSecurityOrigin) -> Bool {
@@ -495,7 +493,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         mediaGate.navigationStarted(); mediaNavigation = navigation; mediaNavigationGeneration = mediaGate.document
-        mediaRequests.cancel()
+        cancelMediaPermission()
         stopMediaCapture()
         loading = true; failed = false; certificateFailed = false; serverError = false; workspaceControlsReady = false
     }
@@ -531,7 +529,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         loading = false; failed = true; workspaceControlsReady = false
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        mediaGate.navigationStarted(); mediaRequests.cancel(); stopMediaCapture()
+        mediaGate.navigationStarted(); cancelMediaPermission(); stopMediaCapture()
         loading = false; failed = true; workspaceControlsReady = false
     }
 
@@ -539,43 +537,99 @@ enum BotTransitionText { case list, chat, reload, resume }
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
         let generation = mediaGate.document
-        let knownType: Bool
-        switch type {
-        case .camera, .microphone, .cameraAndMicrophone: knownType = true
-        @unknown default: knownType = false
-        }
         let originsMatch = service.policy.url.scheme == "https"
             && webView.url.map(service.policy.allows) == true
             && frame.request.url.map(service.policy.allows) == true
             && mediaOriginMatches(origin) && mediaOriginMatches(frame.securityOrigin)
-        guard let id = mediaRequests.begin(generation: generation, callback: decisionHandler) else { return }
-        // Give already-enqueued navigation and selection changes a chance to
-        // invalidate this request before handing it to WebKit's system UI.
-        Task { @MainActor in
-            await Task.yield()
-            guard mediaRequests.contains(id) else { return }
-            let permitted = valid && cover == nil && mediaGate.permits(generation: generation, selected: isSelected(self),
+        requestMediaPermission(type, generation: generation, admission: { [weak self] in
+            guard let self else { return false }
+            return valid && cover == nil && mediaGate.permits(generation: generation, selected: isSelected(self),
                 correctView: webView === self.webView, mainFrame: frame.isMainFrame,
-                validOrigins: originsMatch && webView.url.map(service.policy.allows) == true, knownType: knownType)
-            if permitted { mediaGate.issuedPrompt() }
-            mediaRequests.finish(id, generation: mediaGate.document, allowed: permitted, prompt: .prompt)
+                validOrigins: originsMatch && webView.url.map(service.policy.allows) == true, knownType: true)
+        }, decisionHandler: decisionHandler)
+    }
+
+    /// The delegate above supplies native provenance. Tests replace only the
+    /// system authorization answer and still enter through that delegate.
+    private func requestMediaPermission(_ type: WKMediaCaptureType, generation: UUID,
+                                admission: @escaping () -> Bool,
+                                decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        let devices: [AVMediaType]
+        switch type {
+        case .camera: devices = [.video]
+        case .microphone: devices = [.audio]
+        case .cameraAndMicrophone: devices = [.video, .audio]
+        @unknown default: decisionHandler(.deny); return
+        }
+        guard admission(), dialog == nil, externalURL == nil, externalDownload == nil else { decisionHandler(.deny); return }
+        guard let id = mediaRequests.begin(generation: generation, callback: decisionHandler) else { return }
+        mediaAdmission = admission
+        mediaConsent = .init(id: id, generation: generation, devices: devices)
+        mediaDeadline = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(120)) } catch { return }
+            guard let self, mediaRequests.contains(id) else { return }
+            cancelMediaPermission()
+        }
+    }
+
+    func decideMediaConsent(_ id: UUID, allow: Bool) {
+        guard let consent = mediaConsent, consent.id == id, mediaRequests.contains(id) else { return }
+        mediaConsent = nil
+        guard allow, mediaAdmission?() == true else { cancelMediaPermission(); return }
+        mediaAuthorization = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for device in consent.devices {
+                guard mediaRequests.contains(id), !Task.isCancelled else { return }
+                let authorized = await authorizeMedia(device)
+                guard mediaRequests.contains(id), !Task.isCancelled else { return }
+                guard authorized else { cancelMediaPermission(); return }
+                // The OS alert can finish just before the scene becomes active.
+                // Background, selection, navigation and timeout cancel the ticket.
+                while (mediaGate.scene == .inactive || (mediaGate.scene == .active && mediaGate.stopping)),
+                      mediaRequests.contains(id), !Task.isCancelled {
+                    do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                }
+                guard mediaRequests.contains(id), !Task.isCancelled else { return }
+                guard mediaAdmission?() == true else { cancelMediaPermission(); return }
+            }
+            let permitted = mediaAdmission?() == true
+            mediaAdmission = nil; mediaAuthorization = nil
+            mediaDeadline?.cancel(); mediaDeadline = nil
+            // Only explicit website consent plus every required system permission
+            // can grant. Never hand an untracked `.prompt` to WebKit.
+            mediaRequests.finish(id, generation: consent.generation, allowed: permitted, prompt: .grant)
+        }
+    }
+
+#if DEBUG && targetEnvironment(simulator)
+    var mediaAuthorizationForTesting: ((AVMediaType) async -> Bool)?
+    var mediaReadyForTesting: Bool { mediaGate.ready }
+#endif
+    private func authorizeMedia(_ device: AVMediaType) async -> Bool {
+#if DEBUG && targetEnvironment(simulator)
+        if let mediaAuthorizationForTesting { return await mediaAuthorizationForTesting(device) }
+#endif
+        switch AVCaptureDevice.authorizationStatus(for: device) {
+        case .authorized: return true
+        case .notDetermined: return await AVCaptureDevice.requestAccess(for: device)
+        default: return false
         }
     }
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-        guard valid, frame.request.url.map(service.policy.allows) == true else { completionHandler(); return }
+        guard valid, mediaConsent == nil, mediaAuthorization == nil, frame.request.url.map(service.policy.allows) == true else { completionHandler(); return }
         dialog?.finish(nil)
         dialog = .init(title: Self.pageTitle(frame), message: message, kind: .alert, finish: { _ in completionHandler() })
     }
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
-        guard valid, frame.request.url.map(service.policy.allows) == true else { completionHandler(false); return }
+        guard valid, mediaConsent == nil, mediaAuthorization == nil, frame.request.url.map(service.policy.allows) == true else { completionHandler(false); return }
         dialog?.finish(nil)
         dialog = .init(title: Self.pageTitle(frame), message: message, kind: .confirm, finish: { completionHandler($0 != nil) })
     }
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
-        guard valid, frame.request.url.map(service.policy.allows) == true else { completionHandler(nil); return }
+        guard valid, mediaConsent == nil, mediaAuthorization == nil, frame.request.url.map(service.policy.allows) == true else { completionHandler(nil); return }
         dialog?.finish(nil)
         dialog = .init(title: Self.pageTitle(frame), message: prompt, kind: .input(defaultText ?? ""), finish: completionHandler)
     }
@@ -584,6 +638,12 @@ enum BotTransitionText { case list, chat, reload, resume }
         guard !origin.host.isEmpty else { return nil }
         return origin.protocol + "://" + origin.host + (origin.port == 0 ? "" : ":\(origin.port)")
     }
+}
+
+struct BotWebMediaConsent: Identifiable {
+    let id: UUID
+    let generation: UUID
+    let devices: [AVMediaType]
 }
 
 struct BotWebDialog: Identifiable {
@@ -783,9 +843,28 @@ struct BotServiceScreen: View {
                 workspace.openWebService(id, pairingURL: url)
             }
         }
-        .botDialog(isPresented: retiring != nil || web.externalURL != nil || web.externalDownload != nil,
-                   dismiss: { retiring = nil; web.externalURL = nil; web.externalDownload = nil }) {
-            if let retiring {
+        .botDialog(isPresented: retiring != nil || web.externalURL != nil || web.externalDownload != nil || web.mediaConsent != nil,
+                   dismiss: {
+                       if let consent = web.mediaConsent { web.decideMediaConsent(consent.id, allow: false) }
+                       retiring = nil; web.externalURL = nil; web.externalDownload = nil
+                   }) {
+            if let consent = web.mediaConsent {
+                BotDialogSurface {
+                    BotDialogTitle(text: t("允許網站使用相機或麥克風？", "Allow website camera or microphone access?"))
+                    BotDialogBody(text: web.service.origin)
+                    BotDialogBody(text: consent.devices.count == 2
+                        ? t("相機與麥克風", "Camera and microphone")
+                        : consent.devices.first == .video ? t("相機", "Camera") : t("麥克風", "Microphone"))
+                    HStack(spacing: 10) {
+                        BotDialogButton(title: t("不允許", "Don't Allow"), kind: .dismiss, identifier: "bot.media.deny") {
+                            web.decideMediaConsent(consent.id, allow: false)
+                        }
+                        BotDialogButton(title: t("允許", "Allow"), kind: .confirm, identifier: "bot.media.allow") {
+                            web.decideMediaConsent(consent.id, allow: true)
+                        }
+                    }.padding(.top, 24)
+                }
+            } else if let retiring {
                 BotRetireDialog(remove: retiring.remove, localizer: localizer, confirm: { retire(retiring) }, cancel: { self.retiring = nil })
             } else if let url = web.externalURL {
                 BotDialogSurface {

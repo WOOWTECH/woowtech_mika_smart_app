@@ -24,7 +24,8 @@ CERT = b"synthetic-public-certificate"
 DIGEST = hashlib.sha1(CERT).hexdigest().upper()
 PROFILE_ID = "12345678-1234-1234-1234-123456789ABC"
 EXTENSION_PROFILE_ID = "12345678-1234-1234-1234-123456789ABD"
-MEDIA_PURPOSES = {"NSCameraUsageDescription": "User approved website camera access.",
+MEDIA_PURPOSES = {"NSLocationWhenInUseUsageDescription": "User approved website location access.",
+                  "NSCameraUsageDescription": "User approved website camera access.",
                   "NSMicrophoneUsageDescription": "User approved website and chat microphone access.",
                   "NSSpeechRecognitionUsageDescription": "On-device chat speech recognition.",
                   "NSPhotoLibraryAddUsageDescription": "Save Image from an attachment preview.",

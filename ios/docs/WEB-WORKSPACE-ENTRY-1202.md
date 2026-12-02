@@ -30,3 +30,7 @@ The main line integrates entry d8d4594d + 485fda47 and media 68494dc2 on cfcae25
 An explicit new navigation supersedes the root reload queued when a prompted media document was discarded. This keeps return-to-screen recovery from replacing a freshly confirmed pairing URL or notification destination; it does not weaken capture admission. After a permission prompt, leaving/backgrounding discards the page and reopening loads the root, so unsent website drafts, recordings, file selections and scroll position can be lost. Actual device UX remains to be checked.
 
 The new GitHub focused selection includes real WK cookie/localStorage isolation for two same-origin profiles, object reconstruction and preservation of a separate synthetic native credential, alongside selector/registry/entry cancellation tests. Local HTML has an HTTPS identity but this is not TLS, server login or process restart evidence. UI input is synthetic and cancellation happens before website loading. Existing 301 results are retained separately; no 301 pass is reused as a 302 result. Website login on PaaS/HA/Podman, OS camera/microphone permission, upload/download/share and physical iPad reopening remain pending.
+
+## 303 草稿保留修補範圍
+
+303 改為明確站點 consent 加系統影音授權，pending 決策可在背景／離開／導航時失效；停止 capture 不再清空網頁或自動返回 root。原 302 destructive blank 行為及既有結果仍保留歷史。這不是已驗 OS picker、持久化草稿或硬體影音；精確範圍見 `BOT_WEB_MEDIA_CANDIDATE.md`，新 head 需獨立 CI。

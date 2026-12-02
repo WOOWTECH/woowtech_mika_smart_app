@@ -1,23 +1,25 @@
-# 服務網頁影音權限候選
+# 服務網頁影音與草稿保留候選（303）
 
-基底 `cfcae252`；這是待整合及原生驗證的候選，不是功能驗收或發行證據。只處理 `BotWebSession` 服務網頁的相機與麥克風，不改一般瀏覽器、模型網頁任務、檔案選擇器、下載或分享。
+基底 d24515b9（產品來源與 47503357／302 相同）。本切片沒有安裝裝置、連正式服務或更改已簽章 302；編譯與動態結果以各 exact head 的 CI receipt 為準。
 
-## 整合
+## 決策與生命週期
 
-- `Sources/App/BotWebMediaGate.swift` 是獨立的 admission、停止追蹤及一次性回覆；只有可見、active、目前已提交文件、所有停止操作已完成才能進入下一步。它不保存任何網站許可。
-- `BotWebSession.swift` 驗證選中的 session／WebView、HTTPS 服務、主 frame、目前網址、frame 的 URL 和兩個 security origin，限定已知的相機／麥克風類型，交給 WebKit `.prompt`，絕不自行 `.grant`。待交給 WebKit 前的決策可被切換、導航、inactive、失效或終止取消；文件 generation 和一次性回覆抑制遲到回呼。
-- 主 frame provisional navigation 先阻擋新請求並停止兩種擷取，只有同一個 `WKNavigation` 的 commit 才可重新接受。capture-state KVO 在不允許擷取的情況下要求停止。stop 的兩個 callback 全部返回之前 admission 保持關閉；缺少 callback 時不自行恢復。
-- `BotWorkspaceStore.swift` 在選擇變更前通知舊 session 停止，並提供弱參考驗證當前選擇、profile、service policy 與 session 物件。畫面還會處理出現、消失和 scene phase；WebKit 系統提示可暫時造成 `.inactive`，此時拒絕新請求、停止已觀察到的擷取，但不因 inactive 單獨替換文件。實際背景、切換或離開會停止擷取；若該文件曾交出 `.prompt`，以空白文件取代並在下次進入時重新載入服務根網址。這可能丟失未保存的網頁狀態。
-- 已有 Debug／Release plist 與本地化用途描述涵蓋網站；實際 target 及封裝內容仍需驗證。舊 `Info-WoowtechBot.plist` 若重新使用，必須更新各語言的用途描述。
+服務仍須為 native 選中的 session、相符 WebView、HTTPS 同源主 frame、目前已 commit 文件、可見 active 畫面且所有 stop callbacks 完成。native UI 顯示服務 origin 和所需相機／麥克風，由使用者明確允許後，逐一要求 AVFoundation 的系統權限。每次 await 後複查一次性 ticket、取消、scene、generation 及選擇；只有全部符合才回 WebKit `.grant`。不會自動授權，不交出無法追蹤最後決定的 `.prompt`，不記住站點許可。JS dialog 不能覆蓋尚未完成的 native consent。
 
-入口代理同時修改 `BotWebSession.swift`、`BotWorkspaceStore.swift`：人工整合時保留其入口、重試及配對邏輯，移植本 commit 的上述幾處生命週期、建構參數、delegate 和 state observation；不要整檔覆蓋。特別檢查所有 `selectedService` 賦值都經過同步撤銷舊 session，服務頁在 SwiftUI 重用 view 或由背景返回時重新標記可見，並且新增的 web 入口仍能取得同一個 session。`BotWebMediaGate.swift` 與測試／腳本為新增檔。
+系統授權 alert 可能造成 inactive：不接受新的請求，不 grant，停止既有擷取，待 active 與兩種停止完成後再次核對。background、畫面離開、切 profile、導航、失效、程序終止或 120 秒期限，都使 pending callback 一次性 deny。舊系統回答不能 grant 或繼續要求第二種裝置權限；既有 OS alert 不能由 App 強制關閉。
 
-## 不確定性與未驗收項目
+離開或背景切換不再 load 空白頁，也不自動 reload 根網址，保留原 DOM／未送文字／檔案 input 元素；同時請 WebKit 停止相機及麥克風。真正 logout／session invalidate 繼續銷毀文件。OS 終止網頁程序、使用者重載或網站自己的行為仍可能遺失未存資料，本修補不是草稿持久化。停止為非同步 API；KVO 與 stop callback 不是零時間差、硬體或跨 native audio 完全釋放證明。
 
-WebKit 在 delegate 回 `.prompt` 後沒有向 app 回報使用者最後決定的 callback。空白導航、capture state 監看與 `.none` 是停止及失效措施，尚未證明在系統提示、跨文件導航及返回前景競態下可以零時間差撤銷，也不能從單一 capture state 推論跨 WebKit／原生錄音的音訊資源已完全釋放。generation 約束的是 app **收到請求後**到交給 WebKit 前的等待，以及 app 觀察到的 navigation；WebKit 不提供可供此實作比對的文件身分憑證，不能聲稱可辨認所有同 URL 舊 frame 遲到事件。缺少實際 WebKit／裝置證據前不可宣稱完全安全或完成。
+來源仍使用 native frame/origin，WebKit 未提供本實作可比對的完整文件身分憑證，不能宣稱識別所有同 URL 舊 frame 遲到事件。`.grant` 後 WebKit 的許可重用、真實 capture 停止與競態仍需 OS 驗收。
 
-`.prompt` 把決定交給 WebKit／系統，並不保證每次都會顯示新提示；既有網站或系統權限如何被重用，必須在實際 OS 上驗證。
+## 定位
 
-最低 iOS 17；使用的影音 delegate 和停止 API 自 iOS 15 提供。普通 HTTP LAN 不是一般安全上下文，本候選明確拒絕；網站必須使用有效 HTTPS。iframe、不可見頁、非所選服務及未知類型拒絕。這不保證網站的 WebRTC、錄音編碼、系統權限設定或音訊混用能正常運作。
+三種 App plist 與 en／zh-Hant（含 zh-Hans fallback）補上 `NSLocationWhenInUseUsageDescription`，封裝驗證將缺少用途說明視為失敗。保留 iOS WebKit 的原生網站定位授權路徑；不使用私有 API、不注入座標 bridge、不啟動全域 CLLocationManager、不要求 Always／背景定位。只補用途說明不代表已實測 GPS、網站請求或定位拒絕；最低 iOS 17 至 26 不假稱有 iOS 27 才提供的新 geolocation delegate。
 
-`bash ios/scripts/check_bot_web_media.sh` 是純 Swift 假狀態測試，不會啟動 WebKit 或權限 UI。後續在獨立環境以受控 HTTPS 網頁及獨立模擬器檢查實際 app：允許／拒絕／取消、相機／麥克風／同時請求、系統提示 inactive、切服務／背景／返回、提示未答時導航或結束、同 URL 重載、cross-origin iframe、HTTP、程序終止、連續請求和 stop callback 遲到。真機另驗兩種硬體擷取及與原生語音的中斷與音訊路由；本次均未執行。
+參考：Apple [media delegate](https://developer.apple.com/documentation/webkit/wkuidelegate/webview(_:requestmediacapturepermissionfor:initiatedbyframe:type:decisionhandler:))、[AVCaptureDevice requestAccess](https://developer.apple.com/documentation/avfoundation/avcapturedevice/requestaccess(for:completionhandler:))；[WebKit 的 iOS geolocation provider](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/ios/WKGeolocationProviderIOS.mm)。最新 upstream 來源不是所有已發布 iOS 版本的 runtime 證據。
+
+## 測試範圍
+
+`check_bot_web_media.sh` 是純 Swift gate／callback 狀態斷言。新增 `BotWebMediaLifecycleTests` 使用真 WK local HTML、真 WKFrameInfo、安全 HTTPS identity 與假系統授權回答，透過實際 delegate 驗證 consent、單次 callback、雙裝置順序、inactive、background、leave、same-URL 導航、selection、iframe 和 invalidate，以及同 DOM 草稿／input 元素保留。沒有真的呼叫 getUserMedia、系統 picker、相機或麥克風，不能當 OS prompt／檔案選擇或 TLS 證據。授權注入只編入 DEBUG Simulator。
+
+真機仍需：相機／麥克風允許／拒絕與設定撤銷、提示未回答就切服務或背景、返回畫面與 stop callback 時序、錄音中開系統選檔／取消後草稿、選取檔案實際上傳、定位允許／拒絕／關閉定位、原生語音互斥與音訊路由。未用 Android 的結果替代。

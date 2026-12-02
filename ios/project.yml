@@ -12,7 +12,7 @@ settings:
     SWIFT_VERSION: "5"
     # The app and its notification extension carry the same numbers; the upload's build number is set at release time.
     MARKETING_VERSION: "0.3.0"
-    CURRENT_PROJECT_VERSION: "302"
+    CURRENT_PROJECT_VERSION: "303"
     CODE_SIGN_STYLE: Automatic
     GENERATE_INFOPLIST_FILE: YES
     # One identity for local assistant, paired bot services, TestFlight and App Store (owner 12/01).
