@@ -34,7 +34,7 @@ jobs:
       - name: Build isolated test application and instrumentation
         run: |
           set -euo pipefail
-          export CI_DEBUG_KEYSTORE="$RUNNER_TEMP/poco-media-ci.keystore"
+          export CI_DEBUG_KEYSTORE="$RUNNER_TEMP/woowtech-ci-debug.keystore"
           umask 077
           keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$CI_DEBUG_KEYSTORE" \
             -storepass android -keypass android -alias androiddebugkey \
