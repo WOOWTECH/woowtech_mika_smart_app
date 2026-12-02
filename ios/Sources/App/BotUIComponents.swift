@@ -642,12 +642,14 @@ struct BotSheetScaffold<Content: View>: View {
     var closeIdentifier = "bot.sheet.close"
     /// Android BotUiSheet(settingsHome = true), used by the service switcher.
     var home = false
+    /// Keep the enclosing sheet's system background during nested service-entry presentation.
+    var usesSystemPresentationBackground = false
     let close: () -> Void
     @ViewBuilder let content: Content
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let palette = MikaVisualPalette(scheme, look: .sheet)
-        VStack(spacing: 0) {
+        let scaffold = VStack(spacing: 0) {
             Capsule().fill(palette.ink.opacity(0.15)).frame(width: 32, height: 4).padding(.top, 8)
                 .accessibilityHidden(true)
             HStack(spacing: 0) {
@@ -676,8 +678,14 @@ struct BotSheetScaffold<Content: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(palette.background.ignoresSafeArea())
         .presentationDetents([.large]).presentationDragIndicator(.hidden)
-        .presentationCornerRadius(16).presentationBackground(palette.background)
-        .accessibilityAction(.escape, close)
+        .presentationCornerRadius(16)
+
+        if usesSystemPresentationBackground {
+            scaffold.accessibilityAction(.escape, close)
+        } else {
+            scaffold.presentationBackground(palette.background)
+                .accessibilityAction(.escape, close)
+        }
     }
 }
 

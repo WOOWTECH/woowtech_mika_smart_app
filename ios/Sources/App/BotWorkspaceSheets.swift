@@ -58,7 +58,7 @@ struct BotServicesSheet: View {
     private var switcher: some View {
         let palette = MikaVisualPalette(scheme, look: .sheet)
         return BotSheetScaffold(title: t("切換助理／服務", "Switch assistant or service"), closeLabel: t("關閉", "Close"),
-                         closeIdentifier: "bot.services.done", home: true, close: onClose) {
+                         closeIdentifier: "bot.services.done", home: true, usesSystemPresentationBackground: true, close: onClose) {
             Text(t("切換服務後會打開它的機器人列表。各服務的對話與登入分開保留。",
                    "Switching opens the service's bot list. Each service keeps its own conversations and sign-in."))
                 .scaledFont(size: 14).foregroundStyle(palette.secondaryInk).lineSpacing(3)
