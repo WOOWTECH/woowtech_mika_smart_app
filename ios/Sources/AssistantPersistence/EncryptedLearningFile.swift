@@ -29,7 +29,40 @@ public final class EncryptedLearningFile {
     }
     private let url: URL
     private let keys: any LearningKeyStore
+    /// Internal fault-injection boundary; callers outside this module use live IO.
+    struct SaveIO {
+        let write: (Data, URL) throws -> Void
+        /// Nil means confirmed absence, never a failed read.
+        let read: (URL) throws -> Data?
+
+        static let live = SaveIO(write: { bytes, url in
+            #if os(iOS)
+            try bytes.write(to: url, options: [.atomic, .completeFileProtection])
+            #else
+            try bytes.write(to: url, options: .atomic)
+            #endif
+        }, read: { url in
+            let attributes: [FileAttributeKey: Any]
+            do { attributes = try FileManager.default.attributesOfItem(atPath: url.path) }
+            catch {
+                let failure = error as NSError
+                if failure.domain == NSCocoaErrorDomain &&
+                    (failure.code == NSFileNoSuchFileError || failure.code == NSFileReadNoSuchFileError) { return nil }
+                throw LearningFileError.unavailable
+            }
+            guard attributes[.type] as? FileAttributeType == .typeRegular else { throw LearningFileError.invalidData }
+            guard let size = attributes[.size] as? NSNumber, size.intValue <= EncryptedLearningFile.maximumBytes else {
+                throw LearningFileError.tooLarge
+            }
+            let bytes = try Data(contentsOf: url)
+            guard bytes.count <= EncryptedLearningFile.maximumBytes else { throw LearningFileError.tooLarge }
+            return bytes
+        })
+    }
+    private let saveIO: SaveIO
     private var loaded = false
+    /// A failed save cannot be retried from stale memory, even via key rotation.
+    private var reloadRequired = false
     private var currentKeyID: String?
     /// Fingerprint of the exact ciphertext last successfully loaded or saved.
     /// Nil also follows a failed load; callers must separately track success.
@@ -38,6 +71,13 @@ public final class EncryptedLearningFile {
     public init(url: URL, keys: any LearningKeyStore) {
         self.url = url
         self.keys = keys
+        self.saveIO = .live
+    }
+
+    init(url: URL, keys: any LearningKeyStore, saveIO: SaveIO) {
+        self.url = url
+        self.keys = keys
+        self.saveIO = saveIO
     }
 
     /// The lease remains owned by the actual producer, including cancellation.
@@ -87,7 +127,7 @@ public final class EncryptedLearningFile {
             // permits a fresh vault; locked/unreadable data must stay write-blocked.
             if failure.domain == NSCocoaErrorDomain &&
                 (failure.code == NSFileNoSuchFileError || failure.code == NSFileReadNoSuchFileError) {
-                currentKeyID = nil; loaded = true
+                currentKeyID = nil; loaded = true; reloadRequired = false
                 return nil
             }
             throw LearningFileError.unavailable
@@ -107,6 +147,7 @@ public final class EncryptedLearningFile {
             let result = try JSONDecoder().decode(type, from: plaintext)
             currentKeyID = envelope.keyID
             loaded = true
+            reloadRequired = false
             loadedRevision = Data(SHA256.hash(data: bytes))
             return result
         } catch let error as LearningFileError { throw error }
@@ -137,22 +178,29 @@ public final class EncryptedLearningFile {
 
     /// Returns false only when saving succeeded but removal of retired keys failed.
     /// rotateKey is reserved for the user's twice-confirmed clear-all action.
+    /// Hold the existing exclusive lease across load/save and failure inspection.
+    /// Failed saves require a successful load before either kind of save is allowed.
     @discardableResult
     public func save<T: Encodable>(_ value: T, rotateKey: Bool = false) throws -> Bool {
-        guard loaded || rotateKey else { throw LearningFileError.notLoaded }
+        guard !reloadRequired, loaded || rotateKey else { throw LearningFileError.notLoaded }
         let plaintext = try JSONEncoder().encode(value)
         guard plaintext.count <= Self.maximumBytes / 2 else { throw LearningFileError.tooLarge }
+        let previouslyLoaded = loaded
+        let previousRevision = loadedRevision
         let isNewKey = rotateKey || currentKeyID == nil
         let id = isNewKey ? UUID().uuidString : currentKeyID!
-        let key: Data
-        if isNewKey {
-            key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-            try keys.insert(key, id: id)
-        } else {
-            guard let existing = try keys.read(id: id), existing.count == 32 else { throw LearningFileError.missingKey }
-            key = existing
-        }
+        var insertedKey: Data?
+        var observation: Result<Data?, Error>?
         do {
+            let key: Data
+            if isNewKey {
+                key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+                try keys.insert(key, id: id)
+                insertedKey = key
+            } else {
+                guard let existing = try keys.read(id: id), existing.count == 32 else { throw LearningFileError.missingKey }
+                key = existing
+            }
             let sealed = try AES.GCM.seal(plaintext, using: SymmetricKey(data: key), authenticating: Self.aad(id))
             guard let combined = sealed.combined else { throw LearningFileError.invalidData }
             let encoded = try JSONEncoder().encode(Envelope(version: 1, keyID: id, sealed: combined))
@@ -166,13 +214,29 @@ public final class EncryptedLearningFile {
             try directory.setResourceValues(resources)
             #if os(iOS)
             try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: directory.path)
-            try encoded.write(to: url, options: [.atomic, .completeFileProtection])
-            #else
-            try encoded.write(to: url, options: .atomic)
             #endif
+            try saveIO.write(encoded, url)
+            let readback = Result { try saveIO.read(url) }
+            observation = readback
+            // Publication and the referenced key must both be readable before
+            // reporting success or removing any old key during rotation.
+            guard try readback.get() == encoded, try keys.read(id: id) == key else {
+                throw LearningFileError.unavailable
+            }
             loadedRevision = Data(SHA256.hash(data: encoded))
         } catch {
-            if isNewKey { try? keys.remove(id: id) }
+            loaded = false; currentKeyID = nil; loadedRevision = nil; reloadRequired = true
+            if let insertedKey, previouslyLoaded {
+                // An exception is not proof that the atomic replacement did not
+                // happen. Only unchanged known ciphertext (or known absence)
+                // permits retiring this save's own, still-matching new key.
+                let observed = observation ?? Result { try saveIO.read(url) }
+                if case .success(let bytes) = observed,
+                   bytes.map({ Data(SHA256.hash(data: $0)) }) == previousRevision,
+                   let stored = try? keys.read(id: id), stored == insertedKey {
+                    try? keys.remove(id: id)
+                }
+            }
             throw LearningFileError.unavailable
         }
         currentKeyID = id
