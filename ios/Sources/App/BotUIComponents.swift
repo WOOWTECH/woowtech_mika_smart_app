@@ -538,31 +538,36 @@ struct BotDialogHost<Dialog: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content.overlay {
-            if isPresented {
-                ZStack {
-                    // Android's platform dialog dim, 60 % black in both themes (measured on its evidence screenshots:
-                    // #FCFCFC behind the delete dialog shows as #656565, #141414 as #080808).
-                    Color.black.opacity(0.6).ignoresSafeArea()
-                        .onTapGesture(perform: dismiss).accessibilityHidden(true)
-                    // Centred; a dialog that does not fit (keyboard up, large text) scrolls instead of truncating
-                    // its text. One copy of the dialog only: ViewThatFits kept a second, and a text field in it
-                    // never took the keyboard.
-                    GeometryReader { proxy in
-                        ScrollView {
-                            dialog().frame(maxWidth: 420)
-                                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            // Keep the presenter (including system sheet layout/background) out
+            // of the dialog's animation transaction. The overlay remains stable
+            // while only its modal content enters and leaves.
+            ZStack {
+                if isPresented {
+                    ZStack {
+                        // Android's platform dialog dim, 60 % black in both themes (measured on its evidence screenshots:
+                        // #FCFCFC behind the delete dialog shows as #656565, #141414 as #080808).
+                        Color.black.opacity(0.6).ignoresSafeArea()
+                            .onTapGesture(perform: dismiss).accessibilityHidden(true)
+                        // Centred; a dialog that does not fit (keyboard up, large text) scrolls instead of truncating
+                        // its text. One copy of the dialog only: ViewThatFits kept a second, and a text field in it
+                        // never took the keyboard.
+                        GeometryReader { proxy in
+                            ScrollView {
+                                dialog().frame(maxWidth: 420)
+                                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                            }
+                            .scrollBounceBehavior(.basedOnSize)
+                            .scrollDismissesKeyboard(.interactively)
                         }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .scrollDismissesKeyboard(.interactively)
+                        .padding(.horizontal, 20).padding(.vertical, 12)
+                        .accessibilityAddTraits(.isModal)
+                        .accessibilityAction(.escape, dismiss)
                     }
-                    .padding(.horizontal, 20).padding(.vertical, 12)
-                    .accessibilityAddTraits(.isModal)
-                    .accessibilityAction(.escape, dismiss)
+                    .transition(.opacity)
                 }
-                .transition(.opacity)
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isPresented)
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isPresented)
     }
 }
 

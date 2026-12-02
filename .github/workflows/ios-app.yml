@@ -439,8 +439,9 @@ jobs:
         id: ui
         if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
         continue-on-error: true
-        # Includes four additional delayed setup lifecycle cases (300s each).
-        timeout-minutes: 30
+        # Includes four delayed setup cases and two repeated dialog-entry cases.
+        # The added dialog cases each retain their 180-second case allowance.
+        timeout-minutes: 36
         run: bash scripts/ci_ipad_candidate.sh ui
       - name: Verify exact method completion and preserve failures
         if: ${{ always() }}

@@ -56,7 +56,9 @@ def plan():
     ui += ['WoowAssistantUITests/BotNativePairingUITests/testNativePairingContinuesToWebsiteProfileSelector']
     for name, methods in (
         ('BotWebEntryUITests', ('testPairingAndEmailChoicesShowDestinationBeforeOpening',
-                              'testManualWebsitePairingCancellationKeepsRegistryEmptyWithKeyboard')),
+                              'testManualWebsitePairingCancellationKeepsRegistryEmptyWithKeyboard',
+                              'testServiceSheetDialogCanCancelReopenAndEnterWebsiteWithKeyboard',
+                              'testNewPopoverDialogCanCancelReopenAndEnterWebsiteWithKeyboard')),
         ('PlayVisualAlignmentUITests', ('testAddServiceOffersWebsitePairingAndCancelKeepsListEmpty',
                                       'testLegacyWebProfileRequiresExplicitRestoreAndSurvivesRelaunch'))):
         ui += [f'WoowAssistantUITests/{name}/{method}' for method in methods]

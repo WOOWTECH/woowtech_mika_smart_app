@@ -4,6 +4,52 @@ import XCTest
 final class BotWebEntryUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false; executionTimeAllowance = 180 }
 
+    func testServiceSheetDialogCanCancelReopenAndEnterWebsiteWithKeyboard() {
+        checkRepeatedDialogEntry(fromNewPopover: false)
+    }
+
+    func testNewPopoverDialogCanCancelReopenAndEnterWebsiteWithKeyboard() {
+        checkRepeatedDialogEntry(fromNewPopover: true)
+    }
+
+    private func checkRepeatedDialogEntry(fromNewPopover: Bool) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-UITestMode",
+                               "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
+        app.launchEnvironment = [:]
+        app.launch()
+        defer { app.terminate() }
+        openInbox(in: app)
+        for _ in 0..<2 {
+            if fromNewPopover {
+                app.buttons["bot.history.new"].tap()
+                XCTAssertTrue(app.buttons["bot.popover.addService"].waitForExistence(timeout: 10))
+                app.buttons["bot.popover.addService"].tap()
+            } else {
+                app.buttons["bot.serviceSwitcher"].tap()
+                XCTAssertTrue(app.buttons["bot.services.add"].waitForExistence(timeout: 10))
+                app.buttons["bot.services.add"].tap()
+            }
+            XCTAssertTrue(app.buttons["bot.add.cancel"].waitForExistence(timeout: 10))
+            app.buttons["bot.add.cancel"].tap()
+            XCTAssertTrue(app.buttons["bot.add.manualPair"].waitForNonExistence(timeout: 10))
+            app.buttons["bot.services.add"].tap()
+            XCTAssertTrue(app.buttons["bot.add.manualPair"].waitForExistence(timeout: 10))
+            app.buttons["bot.add.manualPair"].tap()
+            let address = app.textFields["bot.webPair.address"]
+            XCTAssertTrue(address.waitForExistence(timeout: 15))
+            address.tap(); address.typeText("https://synthetic.example.invalid")
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+            app.buttons["bot.webPair.keyboardDone"].tap()
+            app.buttons["bot.webPair.close"].tap()
+            XCTAssertTrue(app.buttons["bot.services.add"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["bot.services.saved"].exists)
+            XCTAssertFalse(app.webViews["bot.webview"].exists)
+            app.buttons["bot.services.done"].tap()
+            XCTAssertTrue(app.buttons["bot.serviceSwitcher"].waitForExistence(timeout: 10))
+        }
+    }
+
     func testManualWebsitePairingCancellationKeepsRegistryEmptyWithKeyboard() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-UITestMode",
