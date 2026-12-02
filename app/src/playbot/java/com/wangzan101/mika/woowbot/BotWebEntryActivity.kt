@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.R
@@ -61,7 +62,7 @@ class BotWebEntryActivity : ComponentActivity() {
                 check(BotServices.supportsIsolation())
                 val canonical = BotOrigin.parse(origin).value
                 require(lockedOrigin == null || canonical == lockedOrigin)
-                val service = existing ?: fixed ?: native?.let { registry.webForNative(it.id, canonical) }
+                val service = existing ?: fixed
                     ?: stagedServiceId?.let { registry.find(it)?.takeIf { saved -> saved.origin == canonical } }
                     ?: registry.add(java.net.URI(canonical).host.take(80), canonical).also { stagedServiceId = it.id }
                 require(service.origin == canonical)
@@ -97,7 +98,7 @@ class BotWebEntryActivity : ComponentActivity() {
             }
             Text(stringResource(R.string.bot_web_email_title), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.bot_web_email_help))
-            BotUiPillButton(stringResource(R.string.bot_web_email_open), enabled = !busy, onClick = {
+            BotUiPillButton(stringResource(if (native != null) R.string.bot_web_email_new_profile else R.string.bot_web_email_open), enabled = !busy, onClick = {
                 val origin = runCatching { BotOrigin.parse(address.trim()).value }.getOrNull()
                 if (origin == null) error = R.string.bot_services_invalid_https else open(origin, null)
             })
@@ -111,7 +112,7 @@ class BotWebEntryActivity : ComponentActivity() {
             }
             Text(stringResource(R.string.bot_web_pair_title), style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.bot_web_pair_help))
-            BotUiTextField(stringResource(R.string.bot_pair_link_placeholder), link, { link = it.take(BotOrigin.MAX_URL) }, keyboardType = KeyboardType.Password)
+            BotUiTextField(stringResource(R.string.bot_pair_link_placeholder), link, { link = it.take(BotOrigin.MAX_URL) }, keyboardType = KeyboardType.Password, visualTransformation = PasswordVisualTransformation())
             BotUiPillButton(stringResource(R.string.bot_pair_link_continue), enabled = !busy && link.isNotBlank(), onClick = {
                 accept(runCatching { BotWebPairing.link(link.trim()) }.getOrNull())
             })
@@ -120,7 +121,7 @@ class BotWebEntryActivity : ComponentActivity() {
                     if (raw != null) accept(runCatching { BotWebPairing.link(raw) }.getOrNull())
                 }, { error = R.string.bot_services_qr_failed }) }.onFailure { error = R.string.bot_services_qr_failed }
             })
-            BotUiTextField(stringResource(R.string.bot_native_code), code, { code = it.take(256) }, keyboardType = KeyboardType.Password)
+            BotUiTextField(stringResource(R.string.bot_native_code), code, { code = it.take(256) }, keyboardType = KeyboardType.Password, visualTransformation = PasswordVisualTransformation())
             BotUiPillButton(stringResource(R.string.bot_web_pair_continue), enabled = !busy && code.isNotBlank(), onClick = {
                 accept(runCatching { BotWebPairing.manual(address, code) }.getOrNull())
             })
