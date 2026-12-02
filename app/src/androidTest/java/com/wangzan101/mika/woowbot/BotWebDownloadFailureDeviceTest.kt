@@ -23,6 +23,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.net.InetAddress
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -50,6 +52,19 @@ class BotWebDownloadFailureDeviceTest {
             }
         }
         server.start(InetAddress.getByName("0.0.0.0"), 0)
+        // Verify the disposable emulator-local fixture is actually reachable before WebView loads it.
+        // This GET only reads the synthetic landing page; it never retries the failing download.
+        val readyBy = SystemClock.elapsedRealtime() + 30000
+        var ready = false
+        while (!ready && SystemClock.elapsedRealtime() < readyBy) {
+            ready = runCatching {
+                val connection = URL("http://10.0.2.15:${server.port}/").openConnection() as HttpURLConnection
+                connection.connectTimeout = 1000; connection.readTimeout = 1000
+                try { connection.responseCode == 200 } finally { connection.disconnect() }
+            }.getOrDefault(false)
+            if (!ready) SystemClock.sleep(250)
+        }
+        assertTrue("synthetic download fixture is not reachable from the emulator", ready)
         service = BotServices.registry(context).add("Synthetic download failure", "http://10.0.2.15:${server.port}", allowHttpLan = true)
         scenario = ActivityScenario.launch(BotServiceActivity.intent(context, service.id))
     }
@@ -77,6 +92,8 @@ class BotWebDownloadFailureDeviceTest {
             SystemClock.sleep(250)
         }
         val page = requireNotNull(view)
+        assertEquals("synthetic fixture page did not load", "\"Failure fixture\"", js(page, "document.title"))
+        assertEquals("fixture download link is missing", "true", js(page, "!!document.querySelector('#download')"))
         SystemClock.sleep(6000)
         val xy = IntArray(2)
         instrumentation.runOnMainSync { page.getLocationOnScreen(xy) }
