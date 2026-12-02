@@ -22,6 +22,7 @@ internal class BotWebMediaPermissions(
 
     private var pending: Pending? = null
     private var prompt: AlertDialog? = null
+    private val grantedViews = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
     // A result belongs to the launch that produced it, even if navigation has invalidated the request.
     private var systemPromptInFlight = false
 
@@ -96,11 +97,20 @@ internal class BotWebMediaPermissions(
         settle(item, false)
     }
 
+    fun hasGrantedMedia(view: WebView): Boolean = view in grantedViews
+
+    fun destroyed(view: WebView) {
+        invalidate(view)
+        grantedViews.remove(view)
+    }
+
     private fun settle(item: Pending, grant: Boolean) {
         if (pending !== item) return
         pending = null
         prompt?.dismiss(); prompt = null
-        if (grant && current(item.view, item.service, item.generation)) item.request.grant(item.resources)
-        else item.request.deny()
+        if (grant && current(item.view, item.service, item.generation)) {
+            grantedViews.add(item.view)
+            item.request.grant(item.resources)
+        } else item.request.deny()
     }
 }
