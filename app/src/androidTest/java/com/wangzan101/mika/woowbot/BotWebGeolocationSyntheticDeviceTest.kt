@@ -182,6 +182,18 @@ class BotWebGeolocationSyntheticDeviceTest {
         val roots = listOfNotNull(instrumentation.uiAutomation.rootInActiveWindow) + instrumentation.uiAutomation.windows.mapNotNull { it.root }
         return roots.firstNotNullOfOrNull(::visit)
     }
+    private fun nodeWithLabel(label: String): AccessibilityNodeInfo? {
+        fun visit(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            if (node.text?.toString()?.contains(label) == true || node.contentDescription?.toString()?.contains(label) == true) return node
+            for (i in 0 until node.childCount) {
+                val found = node.getChild(i)?.let(::visit)
+                if (found != null) return found
+            }
+            return null
+        }
+        val roots = listOfNotNull(instrumentation.uiAutomation.rootInActiveWindow) + instrumentation.uiAutomation.windows.mapNotNull { it.root }
+        return roots.firstNotNullOfOrNull(::visit)
+    }
     private fun click(node: AccessibilityNodeInfo) {
         var value: AccessibilityNodeInfo? = node
         while (value != null) {
@@ -321,8 +333,8 @@ class BotWebGeolocationSyntheticDeviceTest {
         val switch = string(R.string.bot_services_switch)
         waitFor("service switch button") { nodeDescription(switch) != null }
         click(requireNotNull(nodeDescription(switch)))
-        waitFor("second service") { node("Synthetic geo two") != null }
-        click(requireNotNull(node("Synthetic geo two")))
+        waitFor("second service") { nodeWithLabel("Synthetic geo two") != null }
+        click(requireNotNull(nodeWithLabel("Synthetic geo two")))
         waitFor("new service WebView") {
             var found: WebView? = null
             scenario!!.onActivity { found = findWeb(it.window.decorView) }
