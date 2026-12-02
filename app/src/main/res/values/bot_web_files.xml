@@ -1,0 +1,6 @@
+<resources>
+    <string name="bot_web_file_after_media_title">Save your work before choosing a file</string>
+    <string name="bot_web_file_after_media_message">This page was granted access to the camera or microphone. Opening the system file picker would reload the page and could discard unsaved work. Save your draft on the website first, then reload this page and choose the file again. Reloading will stop camera and microphone access for this page.</string>
+    <string name="bot_web_file_after_media_back">Back to page</string>
+    <string name="bot_web_file_after_media_reload">Reload page</string>
+</resources>
