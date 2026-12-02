@@ -468,10 +468,8 @@ struct ChatAttachPresentations: ViewModifier {
             ChatPhotoLibraryPicker(selectionLimit: photoLimit,
                                    onPicked: { files in picker = nil; add(files) },
                                    onLoadingStarted: { loadingStarted(); picker = nil })
-                .ignoresSafeArea()
         case .files:
             ChatDocumentPicker { files in picker = nil; add(files) }
-                .ignoresSafeArea()
         }
     }
 }
