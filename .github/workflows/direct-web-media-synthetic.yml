@@ -1,7 +1,7 @@
 name: Direct synthetic WebView media permissions
 on:
   push:
-    branches: ["codex/android-web-media-diagnosis-1202"]
+    branches: ["codex/android-web-media-permission-candidate-1202"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -48,7 +48,10 @@ jobs:
           done
       - name: Report merged media permissions
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/woowtech/debug/*-debug.apk | grep -E 'RECORD_AUDIO|MODIFY_AUDIO_SETTINGS|CAMERA' || true
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/woowtech/debug/*-debug.apk > "$RUNNER_TEMP/media-permissions.txt"
+          for permission in CAMERA RECORD_AUDIO MODIFY_AUDIO_SETTINGS; do
+            grep -F "uses-permission: name='android.permission.$permission'" "$RUNNER_TEMP/media-permissions.txt"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: synthetic-web-media-apks-${{ github.sha }}
