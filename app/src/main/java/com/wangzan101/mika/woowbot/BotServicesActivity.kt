@@ -89,7 +89,7 @@ class BotServicesActivity : ComponentActivity() {
                     finish()
                 }, onClose = { finish() }, onManage = {
                     startActivity(BotServiceActivity.intent(this, it).putExtra(BotServiceActivity.EXTRA_MANAGE, true)); finish()
-                }, startAdding = startAdding, onNative = { startActivity(BotNativeActivity.intent(this)) },
+                }, startAdding = startAdding, onNative = { startActivity(BotNativeActivity.recoveryIntent(this)) },
                     nativeServices = nativeServices, nativeStorageError = nativeStorageError,
                     onPair = { service, url ->
                         BotServiceActivity.openPairing(this, service, url); finish()

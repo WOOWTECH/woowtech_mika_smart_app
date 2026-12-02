@@ -24,6 +24,9 @@ import androidx.compose.ui.test.printToLog
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.MikaApp
 import com.wangzan101.mika.R
@@ -45,6 +48,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Owner 2026-11-29: the chat and settings pages look like woowtechbot's site (chat-settings-alignment-spec). On the workflow's
@@ -272,12 +276,45 @@ class BotChatSettingsDeviceTest {
                 compose.onNodeWithText("新增 woowtechbot 服務").assertIsDisplayed().assertHasClickAction()
                 compose.onNodeWithContentDescription("管理登入／移除服務").assertHasClickAction()
                 shot("service-settings-$suffix")
-                compose.onNodeWithText("新增 woowtechbot 服務").performClick()
-                awaitText(context.getString(R.string.bot_web_setup_title), substring = false)
-                compose.onNodeWithText(context.getString(R.string.bot_services_scan_qr)).assertHasClickAction()
-                compose.onNodeWithText(context.getString(R.string.bot_web_pair_link)).assertExists()
-                compose.onNodeWithText(context.getString(R.string.bot_web_email_open)).performScrollTo().assertExists()
-                compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
+                val registry = BotServices.registry(context)
+                val before = registry.state.value
+                val launches = AtomicInteger()
+                val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+                val callback = ActivityLifecycleCallback { activity, stage ->
+                    if (activity is BotServiceActivity && stage == Stage.CREATED) launches.incrementAndGet()
+                }
+                instrumentation.runOnMainSync { monitor.addLifecycleCallback(callback) }
+                PairingExchangeAudit.reset()
+                try {
+                    compose.onNodeWithText("新增 woowtechbot 服務").performClick()
+                    awaitText(context.getString(R.string.bot_web_setup_title), substring = false)
+                    compose.onNodeWithText(context.getString(R.string.bot_services_scan_qr)).assertHasClickAction()
+                    val secret = "7KQ2M9XDH4TP" // Synthetic, never sent.
+                    val link = "https://pairing.example/pair#code=$secret"
+                    compose.onNodeWithContentDescription(context.getString(R.string.bot_web_pair_link)).performScrollTo().performTextReplacement(link)
+                    compose.onNodeWithText(context.getString(R.string.bot_web_pair_continue)).performScrollTo().performClick()
+                    awaitText(context.getString(R.string.bot_services_pair_confirm), substring = false)
+                    compose.onNodeWithText("https://pairing.example", substring = true).assertIsDisplayed()
+                    org.junit.Assert.assertTrue(compose.onAllNodesWithText(secret, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+                    compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
+                    awaitText(context.getString(R.string.bot_web_setup_title), substring = false)
+                    org.junit.Assert.assertEquals(before, registry.state.value)
+                    org.junit.Assert.assertEquals(0, launches.get())
+                    org.junit.Assert.assertEquals(0 to 0, PairingExchangeAudit.counts())
+                    val email = compose.onNodeWithText(context.getString(R.string.bot_web_email_open))
+                    email.performScrollTo().assertHasClickAction()
+                    compose.onNodeWithContentDescription(context.getString(R.string.bot_services_address)).performScrollTo()
+                        .performTextReplacement("https://pairing.example")
+                    email.performScrollTo().performClick()
+                    awaitText(context.getString(R.string.bot_services_pair_confirm), substring = false)
+                    compose.onNodeWithText("https://pairing.example", substring = true).assertIsDisplayed()
+                    compose.onNodeWithText(context.getString(R.string.bot_web_email_confirm), substring = true).assertIsDisplayed()
+                    compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
+                    org.junit.Assert.assertEquals(before, registry.state.value)
+                    org.junit.Assert.assertEquals(0, launches.get())
+                    org.junit.Assert.assertEquals(0 to 0, PairingExchangeAudit.counts())
+                    compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
+                } finally { instrumentation.runOnMainSync { monitor.removeLifecycleCallback(callback) } }
             }
             ActivityScenario.launch(BotPushSettingsActivity::class.java).use {
                 awaitText("機器人通知", substring = false)

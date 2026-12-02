@@ -93,4 +93,8 @@
     <string name="bot_web_email_confirm">電子信箱登入由網站提供並處理，實際選項以網站為準。</string>
     <string name="bot_web_pair_confirm">新配對碼將交由網站處理。若失敗，請重新取得配對碼後再試。</string>
     <string name="bot_web_pair_lost">配對連結已無法使用。請開啟網站，或重新產生配對碼後再試。</string>
+    <string name="bot_web_tap_title">在網站開啟通知</string>
+    <string name="bot_web_tap_explain">請選擇此服務的網頁設定檔，並在網站確認登入的是同一帳號；如有需要，請先在網站登入。此通知不會自動開啟對話，請在網站中尋找；通知會保留。</string>
+    <string name="bot_web_tap_unavailable">目前無法開啟此通知或服務，已儲存資料不受影響。</string>
+    <string name="bot_web_tap_new">設定獨立網頁登入</string>
 </resources>

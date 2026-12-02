@@ -311,7 +311,7 @@ class BotServiceActivity : ComponentActivity() {
                     startTransition(list = true, R.string.bot_services_opening_list)
                 }
                 managing = true
-            }, onNative = { choosing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity)) },
+            }, onNative = { choosing = false; startActivity(BotNativeActivity.recoveryIntent(this@BotServiceActivity)) },
                 nativeServices = nativeServices.getOrDefault(emptyList()), nativeStorageError = nativeServices.isFailure,
                 onPair = { id, url -> choosing = false; openPairing(this@BotServiceActivity, id, url); finish() },
                 onScan = { result -> scanPairing(result) })
@@ -638,6 +638,9 @@ class BotServiceActivity : ComponentActivity() {
                     val scheme = request.url.scheme
                     val allowed = if (request.isForMainFrame) service.policy.allows(request.url.toString())
                         else scheme == "https" || service.policy.allows(request.url.toString())
+                    if (allowed && BuildConfig.DEBUG && service.origin == "https://web-entry-fixture.invalid" && service.policy.allows(request.url.toString())) {
+                        debugWebFixture?.invoke(request.url.toString())?.let { return it }
+                    }
                     return if (allowed) null else WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(byteArrayOf()))
                 }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
@@ -840,6 +843,8 @@ class BotServiceActivity : ComponentActivity() {
     }
 
     companion object {
+        // Instrumentation may serve an in-memory page only for this reserved invalid test origin in debug builds.
+        @Volatile internal var debugWebFixture: ((String) -> WebResourceResponse?)? = null
         private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         const val EXTRA_MANAGE = "woowbot.manage"
         private const val EXTRA_PAIR_TICKET = "woowbot.pairTicket"

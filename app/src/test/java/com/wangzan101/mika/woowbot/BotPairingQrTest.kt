@@ -15,6 +15,22 @@ class BotPairingQrTest {
         assertEquals("https://bot.example.com/pair#code=ABCD-EFGH-IJKL",
             BotPairingQr.validate("openmausbot://pair?code=ABCD-EFGH-IJKL&address=https%3A%2F%2Fbot.example.com%2F", origin))
     }
+    @Test fun displayOnlyNameMayAccompanyTheSameWebCode() {
+        val link = "openmausbot://pair?name=Kitchen+server&address=https%3A%2F%2Fbot.example.com&code=ABCD-EFGH-IJKL"
+        assertEquals("https://bot.example.com/pair#code=ABCD-EFGH-IJKL", BotPairingQr.validate(link, origin))
+        assertEquals(origin.value, BotWebPairing.origin(link).value)
+    }
+    @Test fun rejectsNativeOnlyTokenAndInvalidDisplayNames() {
+        val token = "omb_pair_" + "a".repeat(43)
+        listOf(
+            "openmausbot://pair?address=https%3A%2F%2Fbot.example.com&token=$token&name=Test",
+            "openmausbot://pair?address=https%3A%2F%2Fbot.example.com&code=$token",
+            "https://bot.example.com/pair#code=$token",
+            "openmausbot://pair?address=https%3A%2F%2Fbot.example.com&code=ABCDEF&name=%0A",
+            "openmausbot://pair?address=https%3A%2F%2Fbot.example.com&code=ABCDEF&name=x&name=y",
+            "openmausbot://pair?address=https%3A%2F%2Fbot.example.com&code=ABCDEF&name=",
+        ).forEach { assertTrue("unsafe link accepted", runCatching { BotPairingQr.validate(it, origin) }.isFailure) }
+    }
     @Test fun rejectsAPhoneQrForAnotherServerOrWithAmbiguousParts() {
         listOf(
             "openmausbot://pair?address=https%3A%2F%2Fevil.example&code=ABCD-EFGH-IJKL",

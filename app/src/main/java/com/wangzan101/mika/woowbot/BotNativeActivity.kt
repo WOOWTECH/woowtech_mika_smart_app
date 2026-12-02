@@ -167,6 +167,7 @@ class BotNativeActivity : ComponentActivity() {
             Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 PairingHeader { finish() }
+                if (!intent.getBooleanExtra(EXTRA_RECOVERY_ONLY, false)) {
                 Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(24.dp)).background(c.surface)) {
                     if (scanning && invite == null) {
                         val scanner = remember {
@@ -211,6 +212,7 @@ class BotNativeActivity : ComponentActivity() {
                     invite = runCatching { BotPairingInvite.manual(address, code) }.getOrNull()
                     error = if (invite == null) R.string.bot_native_invalid else null
                 })
+                }
                 (storageNotice ?: error)?.let { Text(stringResource(it), color = c.bad) }
                 recoveryFeedback?.let { Text(stringResource(it), color = c.ink2) }
                 supportCode?.let { Text(stringResource(R.string.bot_native_support_code, it), color = c.ink2) }
@@ -568,6 +570,8 @@ class BotNativeActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val EXTRA_RECOVERY_ONLY = "native_recovery_only"
+        fun recoveryIntent(context: Context): Intent = intent(context).putExtra(EXTRA_RECOVERY_ONLY, true)
         private const val EXTRA_CONNECTION_ID = "native_connection_id"
         private const val EXTRA_BOT_ID = "native_bot_id"
         private const val EXTRA_THREAD_ID = "native_thread_id"

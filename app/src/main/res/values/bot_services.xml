@@ -93,4 +93,8 @@
     <string name="bot_web_email_confirm">The website handles email sign-in if available.</string>
     <string name="bot_web_pair_confirm">The website handles this fresh pairing code. If it fails, obtain a new code before trying again.</string>
     <string name="bot_web_pair_lost">The pairing link is no longer available. Open the website or create a fresh pairing code before trying again.</string>
+    <string name="bot_web_tap_title">Open notification on the website</string>
+    <string name="bot_web_tap_explain">Choose a website profile for this service and check that you are signed in to the same account. If needed, sign in on the website. The notification does not open a conversation automatically; find it on the website. The notification remains available.</string>
+    <string name="bot_web_tap_unavailable">This notification or service cannot be opened right now. Your saved data is unchanged.</string>
+    <string name="bot_web_tap_new">Set up a separate website profile</string>
 </resources>
