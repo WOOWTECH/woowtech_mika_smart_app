@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, keyboard-csv, native-history]
+        options: [archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
 permissions:
   contents: read
 concurrency:
@@ -64,6 +64,12 @@ jobs:
                       'testComposerIdleAndBusyControlsForEnglishSystem',
                       'testComposerIdleAndBusyControlsForSimplifiedChineseSystem',
                       'testComposerIdleAndBusyControlsForTraditionalChineseSystem'], 3)],
+              'chat-controls-recovery': [('ChatStreamingUITests', [
+                  'testComposerIdleAndBusyControlsForEnglishSystem',
+                  'testComposerIdleAndBusyControlsForSimplifiedChineseSystem',
+                  'testComposerIdleAndBusyControlsForTraditionalChineseSystem',
+                  'testPartialBecomesCompletedReplyAndDurableArchive',
+                  'testSendAfterReadingEarlierTextFollowsTheNewAnswer'], 5)],
               # These seven did not complete in the timed-out b907 ui-chat run.
               # Retain its four failures separately; this is not a green rerun.
               'chat-remaining': [('ChatStreamingUITests', [

@@ -253,3 +253,32 @@ The candidate changes only inactive handling from unconditional WK stop to the e
 0e74963e / run46924158910 failed compiling the same nested invalid-argument expression already fixed in a2e7eb33; neither recovery UI method ran. A new execution must use the compile-fixed source.
 
 a2e7eb33 / run46924630632: complete xcresult is 0/2. The keyboard failure screenshot shows the Done control visibly above the keyboard, although XCTest's combined readiness predicate timed out. The CSV failure screenshot shows a blank system picker sheet; it never exposed a Files route or selected data. These observations do not establish a missing app label or data loss. Keep failures pending further driver/system diagnosis.
+
+## Chat controls and setup timing follow-up
+
+The exact f79868c5 voice/composer run 46915219253 attempt 2 ran all nine
+methods: the six voice cases passed with the existing synthetic recognition
+driver; the three language/composer cases failed after Stop while waiting for
+`chat.voice` with a nonempty draft and the keyboard already dismissed. The
+production Bot composer deliberately shows Send in that state and exposes the
+microphone again during editing. The focused follow-up checks Send and absence
+of the microphone first, focuses the unchanged draft, then requires the enabled,
+hittable, localized microphone and verifies that no extra turn was sent. It does
+not clear the draft or change product controls.
+
+In f79868c5 run 46915290659, the completion/archive and send-after-reading cases
+reached their 300-second limit. The former observed the completed reply but had
+not verified durable reopening; the latter had not sent its second prompt.
+For only these two cases the existing UUID-isolated transcript fixture prepares
+synthetic model settings in one launch, followed by a separate cold launch with
+the existing strict streaming fixture. The flags are never combined. All reply,
+scroll, notification, archive and reopening assertions and the 300-second limit
+remain; this slice no longer counts as provider-form setup acceptance.
+
+The a2e7eb33 keyboard/CSV run 46924630632 remains 0/2. CSV failed before its first
+Files routing action: the exported screen was blank and the system log shows
+DocumentManager's extension stayed in xpcproxy before exec until host teardown.
+That supports a service-startup blocker for this run, not a CSV parsing or data
+loss conclusion. The keyboard Done control is present in the captured screen;
+the combined AX readiness query timed out, so the failing property still needs
+an independent observation. Neither failure is converted to a pass.
