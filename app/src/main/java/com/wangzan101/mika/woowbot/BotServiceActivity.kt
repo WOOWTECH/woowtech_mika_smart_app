@@ -660,6 +660,11 @@ class BotServiceActivity : ComponentActivity() {
                     }
                     return if (allowed) null else WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(byteArrayOf()))
                 }
+                // Same-document history/fragment navigation need not call onPageStarted.
+                override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    if (webView === view && pendingExternal?.view === view) pendingExternal = null
+                }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                     fullscreen.invalidate(view)
                     if (webView === view) {

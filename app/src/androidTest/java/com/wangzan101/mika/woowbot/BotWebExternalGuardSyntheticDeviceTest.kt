@@ -123,6 +123,20 @@ class BotWebExternalGuardSyntheticDeviceTest {
             inst.waitForIdleSync(); assertEquals(1, m.hits)
         } finally { inst.removeMonitor(m) }
     }
+    @Test fun sameDocumentHistoryChangeRevokesConfirmation() {
+        val m = monitor()
+        try {
+            tapForeign(); dialog(); js(checkNotNull(web()), "history.pushState({}, '', '/other')")
+            noDialog(); inst.waitForIdleSync(); assertEquals(0, m.hits)
+        } finally { inst.removeMonitor(m) }
+    }
+    @Test fun fragmentChangeRevokesConfirmation() {
+        val m = monitor()
+        try {
+            tapForeign(); dialog(); js(checkNotNull(web()), "location.hash='other'")
+            noDialog(); inst.waitForIdleSync(); assertEquals(0, m.hits)
+        } finally { inst.removeMonitor(m) }
+    }
     @Test fun sameOriginNavigationRevokesConfirmation() {
         val m = monitor()
         try {
