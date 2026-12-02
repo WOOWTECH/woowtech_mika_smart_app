@@ -150,6 +150,14 @@ final class ChatLongHistoryUITests: XCTestCase {
             visitEarliest(total: 2000)
             let draft = chatDraftControl(in: app)
             ready(draft); draft.tap(); prepareKeyboard()
+            // The earlier phase deliberately parks this draft, including across
+            // relaunch. Replace it through the real edit menu, not by appending
+            // at whatever insertion point UIKit restored.
+            XCTAssertEqual(draft.value as? String, "Still responsive")
+            draft.press(forDuration: 1)
+            let selectAll = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@",
+                ["Select All", "全選", "全选"])).firstMatch
+            ready(selectAll); selectAll.tap()
             typeDraft(blockedDraft)
             tap("chat.dismissKeyboard")
             wait(NSPredicate(format: "exists == false"), on: app.keyboards.firstMatch, seconds: 10)
