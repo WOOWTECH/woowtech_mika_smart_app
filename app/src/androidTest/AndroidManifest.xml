@@ -29,7 +29,8 @@
         <activity android:name="com.wangzan101.mika.a11y.WebEditorTestActivity" android:exported="true" />
         <!-- A plain WebView in the test APK process, not an app component. -->
         <activity android:name="com.wangzan101.mika.woowbot.VanillaWebFocusControlActivity"
-            android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar" />
+            android:exported="true" android:taskAffinity="io.woowtech.testing.focuscontrol"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity android:name="com.wangzan101.mika.cap.phone.a11y.FieldsTestActivity" android:exported="true" />
         <!-- 滚轮测试页:两个原版数字滚轮 -->
         <activity android:name="com.wangzan101.mika.cap.phone.a11y.WheelPickerTestActivity" android:exported="true" />

@@ -35,8 +35,17 @@ if len(matches) != 1:
     raise SystemExit(f'Expected isolated test instrumentation: {listed}')
 package, runner = matches[0]
 selector = 'com.wangzan101.mika.woowbot.BotWebFocusHostControlDeviceTest'
-result = subprocess.run([*adb, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selector,
-                         f'{package}/{runner}'], text=True, capture_output=True, timeout=600)
+try:
+    result = subprocess.run([*adb, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selector,
+                             f'{package}/{runner}'], text=True, capture_output=True, timeout=600)
+finally:
+    try:
+        log = subprocess.run([*adb, 'logcat', '-d', '-v', 'threadtime', '-s',
+                              'VanillaFocusControl:I', 'AndroidRuntime:E', 'ActivityTaskManager:I', '*:S'],
+                             text=True, capture_output=True, timeout=30)
+        Path('web-focus-host-logcat.txt').write_text(log.stdout + log.stderr)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        Path('web-focus-host-logcat.txt').write_text(f'Unable to collect logcat: {error}\n')
 output = result.stdout + result.stderr
 Path('web-focus-host-instrument.txt').write_text(output)
 print(output)

@@ -1,6 +1,7 @@
 package com.wangzan101.mika.woowbot
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
@@ -13,6 +14,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.R
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -36,7 +38,10 @@ class BotWebFocusHostControlDeviceTest {
     private lateinit var fixture: ByteArray
 
     @Before fun setUp() {
-        instrumentation.uiAutomation
+        val automation = instrumentation.uiAutomation
+        val serviceInfo = automation.serviceInfo
+        serviceInfo.flags = serviceInfo.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo = serviceInfo
         fixture = testContext.assets.open("web-focus-control/fixture.html").use { it.readBytes() }
     }
 
@@ -70,14 +75,14 @@ class BotWebFocusHostControlDeviceTest {
         return null
     }
     private fun root() = instrumentation.uiAutomation.rootInActiveWindow
-    private fun editable(label: String) = findNode(root()) {
+    private fun editable(label: String, tree: AccessibilityNodeInfo? = root()) = findNode(tree) {
         it.isEditable && (it.text?.toString() == label || it.contentDescription?.toString() == label || it.hintText?.toString() == label)
     }
     private fun named(label: String) = findNode(root()) {
         it.text?.toString() == label || it.contentDescription?.toString() == label
     }
-    private fun probe(): JSONObject? {
-        val n = findNode(root()) {
+    private fun probe(tree: AccessibilityNodeInfo? = root()): JSONObject? {
+        val n = findNode(tree) {
             it.text?.toString()?.startsWith(prefix) == true || it.contentDescription?.toString()?.startsWith(prefix) == true
         } ?: return null
         val value = listOfNotNull(n.text?.toString(), n.contentDescription?.toString()).first { it.startsWith(prefix) }
@@ -109,16 +114,75 @@ class BotWebFocusHostControlDeviceTest {
     }
     private fun launchVanilla() {
         val intent = Intent().setClassName(testContext.packageName, VanillaWebFocusControlActivity::class.java.name)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Clear only this test activity's dedicated task so each control starts fresh.
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         testContext.startActivity(intent)
         controlStarted = true
     }
+
+    private fun diagnosticTree(tree: AccessibilityNodeInfo?): JSONArray {
+        val nodes = JSONArray()
+        fun marker(value: CharSequence?): String? {
+            val text = value?.toString() ?: return null
+            return when {
+                text == "訊息輸入" || text == "富文字輸入" -> text
+                text.startsWith(prefix) -> text.take(1000) // Synthetic fixture data only.
+                else -> "<redacted:${text.length}>"
+            }
+        }
+        fun visit(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 10 || nodes.length() >= 120) return
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            nodes.put(JSONObject().put("depth", depth).put("class", node.className?.toString())
+                .put("package", node.packageName?.toString()).put("visible", node.isVisibleToUser)
+                .put("editable", node.isEditable).put("focused", node.isFocused).put("bounds", bounds.toShortString())
+                .put("text", marker(node.text)).put("description", marker(node.contentDescription))
+                .put("hint", marker(node.hintText)).put("children", node.childCount))
+            for (i in 0 until node.childCount) visit(node.getChild(i), depth + 1)
+        }
+        visit(tree, 0)
+        return nodes
+    }
+
+    private fun waitForFixture(host: String, label: String, expectedPackage: String) {
+        val started = SystemClock.elapsedRealtime()
+        val history = JSONArray()
+        var previous = ""
+        while (SystemClock.elapsedRealtime() - started < 35_000) {
+            // All three readiness predicates must describe the same accessibility snapshot.
+            val tree = root()
+            val field = editable(label, tree)
+            val dom = probe(tree)
+            val current = JSONObject().put("rootPackage", tree?.packageName?.toString() ?: "<none>")
+                .put("rootClass", tree?.className?.toString() ?: "<none>")
+                .put("fieldPresent", field != null).put("fieldVisible", field?.isVisibleToUser ?: false)
+                .put("probePresent", dom != null)
+            val signature = current.toString()
+            if (signature != previous && history.length() < 30) {
+                history.put(current.put("elapsedMs", SystemClock.elapsedRealtime() - started))
+                previous = signature
+            }
+            if (tree?.packageName?.toString() == expectedPackage && field?.isVisibleToUser == true && dom != null) return
+            SystemClock.sleep(200)
+        }
+        val windows = JSONArray()
+        runCatching {
+            instrumentation.uiAutomation.windows.forEach { window ->
+                windows.put(JSONObject().put("id", window.id).put("type", window.type).put("active", window.isActive)
+                    .put("focused", window.isFocused).put("package", window.root?.packageName?.toString()))
+            }
+        }.onFailure { windows.put("unavailable: ${it.javaClass.simpleName}") }
+        val diagnostic = JSONObject().put("host", host).put("label", label).put("expectedPackage", expectedPackage)
+            .put("history", history).put("windows", windows).put("tree", diagnosticTree(root()))
+        instrumentation.sendStatus(2, Bundle().apply { putString("host_control_readiness_timeout", diagnostic.toString()) })
+        throw AssertionError("$host fixture or visible editable node did not appear: $diagnostic")
+    }
+
     private fun compare(host: String, label: String, id: String) {
         if (host == "product") launchProduct() else launchVanilla()
         val expectedPackage = if (host == "product") context.packageName else testContext.packageName
-        waitFor("$host fixture or visible editable node did not appear") {
-            root()?.packageName?.toString() == expectedPackage && editable(label)?.isVisibleToUser == true && probe() != null
-        }
+        waitForFixture(host, label, expectedPackage)
         val before = state(label)
         val beforeDom = before.getJSONObject("dom")
         assertNotEquals("target was already active: $before", id, beforeDom.optString("active"))
