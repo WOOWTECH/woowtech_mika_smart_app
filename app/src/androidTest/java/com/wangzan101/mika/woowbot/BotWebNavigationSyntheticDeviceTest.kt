@@ -13,6 +13,7 @@ import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -97,6 +98,8 @@ class BotWebNavigationSyntheticDeviceTest {
         service = BotServices.registry(ctx).add("Synthetic navigation", origin)
         scenario = ActivityScenario.launch(BotServiceActivity.intent(ctx, service!!.id))
         page("Synthetic navigation")
+        // The title may load while the app transition overlay still covers the WebView.
+        compose.waitUntil(35_000) { compose.onAllNodesWithContentDescription(label(R.string.bot_services_switch)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @After fun cleanup() {
@@ -127,6 +130,7 @@ class BotWebNavigationSyntheticDeviceTest {
     @Suppress("DEPRECATION")
     private fun tap(id: String) {
         val v = page("Synthetic navigation")
+        js(v, "document.getElementById('$id').addEventListener('pointerdown',()=>sessionStorage.setItem('syntheticTouch','$id'))")
         val bounds = JSONArray(js(v, "(()=>{const r=document.getElementById('$id').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()"))
         val location = IntArray(2); var scale = 1f
         inst.runOnMainSync { v.getLocationOnScreen(location); scale = v.scale }
@@ -135,7 +139,10 @@ class BotWebNavigationSyntheticDeviceTest {
         val now = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
         val up = MotionEvent.obtain(now, now + 80, MotionEvent.ACTION_UP, x, y, 0)
-        inst.sendPointerSync(down); inst.sendPointerSync(up); down.recycle(); up.recycle()
+        inst.sendPointerSync(down); SystemClock.sleep(80); inst.sendPointerSync(up); down.recycle(); up.recycle()
+        val until = SystemClock.elapsedRealtime() + 5_000
+        while (SystemClock.elapsedRealtime() < until && js(v, "sessionStorage.getItem('syntheticTouch')") != "\"$id\"") SystemClock.sleep(100)
+        assertEquals("Actual pointer did not reach the intended website element", "\"$id\"", js(v, "sessionStorage.getItem('syntheticTouch')"))
     }
     private fun label(id: Int) = ctx.getString(id)
     private fun awaitDialog() = compose.waitUntil(15_000) { compose.onAllNodesWithText(label(R.string.bot_services_external)).fetchSemanticsNodes().isNotEmpty() }
