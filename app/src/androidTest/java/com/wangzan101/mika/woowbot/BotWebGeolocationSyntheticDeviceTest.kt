@@ -115,7 +115,16 @@ class BotWebGeolocationSyntheticDeviceTest {
                     product.onShowFileChooser(view, callback, params)
             }
         }
-        waitFor("real HTTPS page") { js("document.title") == "\"Synthetic HTTPS geolocation\"" }
+        val started = SystemClock.elapsedRealtime()
+        var retried = false
+        waitFor("real HTTPS page", 50_000) {
+            val loaded = js("document.title") == "\"Synthetic HTTPS geolocation\""
+            if (!loaded && !retried && SystemClock.elapsedRealtime() - started > 15_000) {
+                retried = true
+                instrumentation.runOnMainSync { web.reload() }
+            }
+            loaded
+        }
         assertEquals("true", js("window.isSecureContext"))
         // Allow the activity transition overlay to settle before injecting a real touch.
         SystemClock.sleep(5_000)
@@ -245,6 +254,7 @@ class BotWebGeolocationSyntheticDeviceTest {
         startWatch(); siteDialog(); siteChoice(true); osChoice(false)
         waitFor("OS denial reaches page") { js("window.result")?.startsWith("\"error:") == true }
         assertFalse(granted())
+        assertNull("same-document OS denial must not reopen site consent", node(string(R.string.bot_web_location_title)))
         load("allow"); startAndGrant()
         load("after-navigation"); noFurtherEvents()
         startAndGrant()

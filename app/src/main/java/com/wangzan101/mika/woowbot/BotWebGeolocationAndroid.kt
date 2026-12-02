@@ -21,13 +21,16 @@ internal class BotWebGeolocationAndroid(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val grantedViews = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
+    private data class Decision(val profile: String, val generation: Int, val origin: String, val allowed: Boolean)
+    private val decisions = java.util.WeakHashMap<WebView, Decision>()
+    private fun hasCoarseOnly() =
+        ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
     private val controller = BotWebGeolocationPermissions(object : BotWebGeolocationPermissions.Host {
         override fun nowMillis() = SystemClock.elapsedRealtime()
         // WebView uses the app's existing permission. Do not promise approximate location if
         // another app feature has already obtained precise location for the same package.
-        override fun hasCoarseLocation() =
-            ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
-                ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+        override fun hasCoarseLocation() = hasCoarseOnly()
         override fun requestCoarseLocation(requestId: Long) = launchCoarsePermission(requestId)
         override fun schedule(delayMillis: Long, action: () -> Unit): () -> Unit {
             val task = Runnable(action)
@@ -48,10 +51,21 @@ internal class BotWebGeolocationAndroid(
     })
 
     fun request(view: WebView, service: BotService, generation: Int, origin: String, callback: GeolocationPermissions.Callback) {
-        controller.request(origin, service.origin, current = {
+        fun isCurrent(): Boolean = runCatching {
             !activity.isFinishing && !activity.isDestroyed && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
                 current(view, service, generation) && service.policy.allows(view.url.orEmpty())
-        }) { allowed ->
+        }.getOrDefault(false)
+        val canonical = runCatching { BotOrigin.parse(origin) }.getOrNull()
+        val sameOrigin = canonical != null && !canonical.insecureLan && canonical.value == service.origin
+        val prior = decisions[view]?.takeIf {
+            sameOrigin && isCurrent() && it.profile == service.profileName && it.generation == generation && it.origin == canonical?.value
+        }
+        if (prior != null) {
+            callback.invoke(origin, prior.allowed && hasCoarseOnly(), false)
+            return
+        }
+        controller.request(origin, service.origin, current = ::isCurrent) { allowed ->
+            if (sameOrigin && isCurrent()) decisions[view] = Decision(service.profileName, generation, canonical!!.value, allowed)
             if (allowed) grantedViews.add(view)
             // Never persist a site decision in WebView's geolocation permission store.
             callback.invoke(origin, allowed, false)
@@ -62,5 +76,5 @@ internal class BotWebGeolocationAndroid(
     fun cancelPending() = controller.cancel()
     fun activityPaused() = controller.activityPaused()
     fun hasGrantedLocation(view: WebView): Boolean = view in grantedViews
-    fun destroyed(view: WebView) { grantedViews.remove(view) }
+    fun destroyed(view: WebView) { decisions.remove(view); grantedViews.remove(view) }
 }
