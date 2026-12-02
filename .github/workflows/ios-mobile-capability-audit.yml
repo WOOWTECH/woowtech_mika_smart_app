@@ -30,11 +30,11 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import json, re
-          source = Path('Tests/WoowAssistantUITests/BotMobileCapabilityUITests.swift').read_text()
+          source = Path('Tests/WoowAssistantUITests/BotMobileSystemUITests.swift').read_text()
           methods = re.findall(r'^    func (test\w+)\(', source, re.M)
-          assert len(methods) == len(set(methods)) == 12
+          assert len(methods) == len(set(methods)) == 4
           Path('build/mobile-capabilities/expected.json').write_text(json.dumps([
-              'WoowAssistantUITests/BotMobileCapabilityUITests/' + m for m in methods], indent=2))
+              'WoowAssistantUITests/BotMobileSystemUITests/' + m for m in methods], indent=2))
           PY
       - name: Install pinned XcodeGen
         run: bash scripts/release_install_xcodegen.sh
@@ -53,6 +53,16 @@ jobs:
           printf '%s\n' "$device_id" > build/mobile-capabilities/simulator-id.txt
           xcrun simctl bootstatus "$device_id" -b
           xcrun simctl location "$device_id" set 12.345,-98.765
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct, zlib
+          def chunk(kind, data):
+              return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+          image = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>2I5B', 37, 19, 8, 2, 0, 0, 0))
+          image += chunk(b'IDAT', zlib.compress((b'\x00' + bytes([170, 34, 204]) * 37) * 19)) + chunk(b'IEND', b'')
+          Path('build/mobile-capabilities/SyntheticPurple37x19.png').write_bytes(image)
+          PY
+          xcrun simctl addmedia "$device_id" build/mobile-capabilities/SyntheticPurple37x19.png
           xcrun simctl list runtimes -j | python3 scripts/prepare_simulator_webkit.py \
             --runtime iOS-26-2 --products build/DerivedData/Build/Products/Debug-iphonesimulator
       - name: Test real WK inputs and OS UI with synthetic local data
@@ -64,7 +74,7 @@ jobs:
             -resultBundlePath build/mobile-capabilities/mobile.xcresult \
             -parallel-testing-enabled NO -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 180 \
-            -only-testing:WoowAssistantUITests/BotMobileCapabilityUITests \
+            -only-testing:WoowAssistantUITests/BotMobileSystemUITests \
             test-without-building CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
             2>&1 | tee build/mobile-capabilities/tests.log
       - name: Decode results and verify every selected method

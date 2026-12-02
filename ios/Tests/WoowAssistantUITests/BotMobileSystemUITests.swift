@@ -1,0 +1,96 @@
+import XCTest
+
+/// Real system UI reached from the product WK surface and a closed test page.
+/// No receiving app, real service, personal clipboard, or actual camera data.
+final class BotMobileSystemUITests: XCTestCase {
+    private let app = XCUIApplication()
+    override func setUpWithError() throws {
+        continueAfterFailure = false; executionTimeAllowance = 180
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("Closed mobile fixtures require a disposable simulator")
+        #endif
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
+            "-UITestNamespace", UUID().uuidString, "-UITestBotMobileCapabilities"]
+        app.launchEnvironment = [:]; app.launch()
+        XCTAssertTrue(text("BOT_MOBILE_READY").waitForExistence(timeout: 75))
+    }
+    override func tearDownWithError() throws {
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "bot-mobile-system-final-hierarchy"; tree.lifetime = .keepAlways; add(tree)
+        if testRun?.hasSucceeded == false {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "bot-mobile-system-failure"; shot.lifetime = .keepAlways; add(shot)
+        }
+        app.terminate()
+    }
+    func testWebsiteClipboardWritesAndReadsExactSyntheticText() {
+        compose(); let identity = documentIdentity
+        tap("Copy fixture text")
+        XCTAssertTrue(text("CLIPBOARD_WRITTEN").waitForExistence(timeout: 15))
+        tap("Read fixture text")
+        XCTAssertTrue(text("CLIPBOARD_EXACT_MATCH").waitForExistence(timeout: 15),
+                      "Actual async clipboard readback, not a mocked pasteboard; cross-app privacy is separate")
+        assertDocument(identity)
+    }
+    func testWebsiteShareOpensRealActivitySheetAndCancelKeepsDraft() {
+        compose(); let identity = documentIdentity
+        tap("Share fixture link")
+        let activity = app.otherElements["ActivityListView"].firstMatch
+        XCTAssertTrue(activity.waitForExistence(timeout: 20), "navigator.share must open the real system sheet")
+        let known = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["Copy", "拷貝", "複製", "AirDrop"]))
+        XCTAssertTrue(known.allElementsBoundByIndex.contains { $0.isEnabled && $0.isHittable })
+        let close = app.buttons["header.closeButton"].firstMatch
+        XCTAssertTrue(close.exists && close.isHittable); close.tap()
+        XCTAssertTrue(text("SHARE_ERROR_AbortError").waitForExistence(timeout: 15),
+                      "Cancelling must settle the actual share promise without claiming delivery")
+        XCTAssertFalse(activity.exists)
+        assertDocument(identity)
+    }
+    func testWebsiteVideoEntersAndExitsNativeFullscreen() {
+        compose(); let identity = documentIdentity
+        XCTAssertTrue(text("VIDEO_READY").waitForExistence(timeout: 15))
+        tap("Open fixture video fullscreen")
+        let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "完成", "Close", "關閉"])).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 20) && done.isHittable,
+                      "Requires the native fullscreen player, not the presence of a JS API")
+        done.tap()
+        XCTAssertTrue(text("VIDEO_FULLSCREEN_ENDED").waitForExistence(timeout: 15),
+                      "Requires WebKit's actual fullscreen exit event")
+        assertDocument(identity)
+    }
+    func testWebsitePhotoSelectionDecodesExactSyntheticPixels() {
+        compose(); let identity = documentIdentity
+        let input = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == 'Choose fixture photo'")).firstMatch
+        XCTAssertTrue(input.exists && input.isHittable)
+        input.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: input.frame.height / 2)).tap()
+        let library = app.buttons.matching(NSPredicate(format: "label IN %@", ["Photo Library", "照片圖庫", "照片图库"])).firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 15)); library.tap()
+        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label BEGINSWITH '照片'")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 20), "The job seeds one known synthetic PNG into its owned Photos library")
+        photo.tap()
+        let add = app.buttons.matching(NSPredicate(format: "label IN %@", ["Add", "加入", "新增", "Done", "完成"])).firstMatch
+        if !text("PHOTO_FIXTURE_PIXELS_MATCH").waitForExistence(timeout: 3), add.exists && add.isHittable { add.tap() }
+        XCTAssertTrue(text("PHOTO_FIXTURE_PIXELS_MATCH").waitForExistence(timeout: 20),
+                      "Requires the DOM File to decode to 37x19 and exact RGB; a wrong or missing image fails")
+        assertDocument(identity)
+    }
+    private func text(_ value: String) -> XCUIElement { app.webViews.staticTexts[value].firstMatch }
+    private var draft: XCUIElement { app.webViews.textViews["Website draft"].firstMatch }
+    private var documentIdentity: String {
+        let marker = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'DOCUMENT_' ")).firstMatch
+        XCTAssertTrue(marker.exists); return marker.label
+    }
+    private func compose() {
+        XCTAssertTrue(draft.exists); draft.tap(); draft.typeText("Unsent system feature draft")
+        app.buttons["mobile.keyboardDone"].tap()
+    }
+    private func assertDocument(_ identity: String) {
+        XCTAssertEqual(draft.value as? String, "Unsent system feature draft")
+        XCTAssertEqual(documentIdentity, identity)
+    }
+    private func tap(_ label: String) {
+        let button = app.webViews.buttons[label].firstMatch
+        for _ in 0..<6 { if button.isHittable { break }; app.webViews.firstMatch.swipeUp() }
+        XCTAssertTrue(button.exists && button.isHittable); button.tap()
+    }
+}

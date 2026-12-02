@@ -69,6 +69,18 @@ callback to a synthetic coordinate set only on this job's owned Simulator.
 Each location test resets only this isolated app's location authorization.
 No actual user's coordinate is requested or logged.
 
+The twelve-method slice is fixed at `13aa878698867a4a5ae296897fcec158cf4170ed`,
+run `46904291964`. A separate four-method `BotMobileSystemUITests` slice follows
+without cancelling that run: real asynchronous clipboard write/read of a test
+string, actual website link sharing with system-sheet cancellation, video native
+fullscreen entry/exit, and actual Photos selection verified by decoded pixel
+dimensions/color. The workflow now selects only this new class. Its disposable
+Simulator receives a generated 37x19 PNG; the page embeds a generated purple H.264
+video (no user media). No capture permission or product fullscreen preference is
+changed to make these checks pass. Missing APIs or missing system UI are failures.
+Clipboard readback is same-origin, not cross-app paste privacy acceptance. Share
+cancellation is not delivery to another app. Photos decoding is not server upload.
+
 All selected methods must run exactly once without skip for their fixed slice to pass. CI records
 the exact source, logs, full xcresult, decoded summary and test tree.
 
