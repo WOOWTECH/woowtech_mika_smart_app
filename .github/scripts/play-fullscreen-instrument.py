@@ -23,6 +23,7 @@ if suite == 'fullscreen':
 elif suite == 'regression':
     expected = {prefix + selector for selector in (
         'BotWebLoginSyntheticDeviceTest#websitePairAndEmailSessionsStayInTheirOwnProfile',
+        'BotWebEntryUiSyntheticDeviceTest#manualCodeInProgressIsNotReplayedOnRecreation',
         'BotWebFilesSyntheticDeviceTest#cancellingTheSystemPickerWithoutMediaPreservesThePageAndDraft',
         'BotWebMediaSyntheticDeviceTest#b_navigationCancelsPendingConsent',
     )}
