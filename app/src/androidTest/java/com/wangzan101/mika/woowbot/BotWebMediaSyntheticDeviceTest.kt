@@ -216,19 +216,20 @@ class BotWebMediaSyntheticDeviceTest {
             instrumentation.uiAutomation.windows.mapNotNull { it.root }
         for (root in roots) {
             val matches = root.findAccessibilityNodeInfosByText(text)
-            matches.firstOrNull { it.text?.toString() == text }?.let { return it }
+            matches.firstOrNull { it.text?.toString()?.equals(text, ignoreCase = true) == true }?.let { return it }
         }
         return null
     }
 
-    private fun nodeById(id: String): AccessibilityNodeInfo? {
+    private fun nodeByResourceId(id: String): AccessibilityNodeInfo? {
         val roots = listOfNotNull(instrumentation.uiAutomation.rootInActiveWindow) +
             instrumentation.uiAutomation.windows.mapNotNull { it.root }
         for (root in roots) {
-            root.findAccessibilityNodeInfosByViewId("com.android.permissioncontroller:id/$id").firstOrNull()?.let { return it }
+            root.findAccessibilityNodeInfosByViewId(id).firstOrNull()?.let { return it }
         }
         return null
     }
+    private fun nodeById(id: String) = nodeByResourceId("com.android.permissioncontroller:id/$id")
 
     private fun press(node: AccessibilityNodeInfo) {
         var item: AccessibilityNodeInfo? = node
@@ -247,8 +248,9 @@ class BotWebMediaSyntheticDeviceTest {
     private fun siteDialog() = waitFor("website consent dialog") { nodeByText(activityString(R.string.bot_web_media_title)) != null }
     private fun siteChoice(allow: Boolean) {
         val text = activityString(if (allow) R.string.bot_web_media_allow else R.string.bot_web_media_deny)
-        waitFor("site consent button") { nodeByText(text) != null }
-        press(requireNotNull(nodeByText(text)))
+        val id = if (allow) "android:id/button1" else "android:id/button2"
+        waitFor("site consent button $id") { nodeByResourceId(id) != null || nodeByText(text) != null }
+        press(requireNotNull(nodeByResourceId(id) ?: nodeByText(text)))
     }
     private fun osChoice(allow: Boolean) {
         val ids = if (allow) listOf("permission_allow_foreground_only_button", "permission_allow_button") else listOf("permission_deny_button")
