@@ -82,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
-          ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+          bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - name: Verify APK identity, debug signature and source
         id: verify
         env:
