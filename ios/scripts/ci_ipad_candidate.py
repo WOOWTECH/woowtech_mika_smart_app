@@ -22,7 +22,8 @@ def plan():
     wk += [f'{target}/NativeWorkspaceBootstrapDownloadTests/{method}' for method in (
         'testClassicIIFEWaitsForHelloThenDownloadsCSV',
         'testClassicIIFEWaitsForHelloThenPreserves403WithoutHandle')]
-    for target, name in (('AssistantPersistenceTests', 'BotNativePairingTests'),
+    for target, name in (('AssistantPersistenceTests', 'EncryptedLearningFileTests'),
+                         ('AssistantPersistenceTests', 'BotNativePairingTests'),
                          ('AssistantSkillsTests', 'BotNativePairingStoreTests'),
                          ('AssistantSkillsTests', 'BotNativeStorageRecoveryTests'),
                          ('AssistantSkillsTests', 'BotNativeChatLifecycleTests')):
@@ -91,6 +92,7 @@ def main():
                      'NativeWorkspaceProfileCommitGateTests', 'NativeWorkspaceRequestTransportTests',
                      'NativeWorkspaceEventsTests', 'NativeWorkspaceDownloadTransportTests',
                      'NativeWorkspaceTransferStoreTests', 'NativeWorkspaceContextTests', 'BotNativePairingTests',
+                     'EncryptedLearningFileTests',
                      'NativeWorkspaceFiles3TLSInteropTests', 'NativeWorkspaceDownloadLoopbackTLSTests',
                      'NativeWorkspaceRequestLoopbackTLSTests'):
             source = ROOT / 'Tests/AssistantPersistenceTests' / (name + '.swift')

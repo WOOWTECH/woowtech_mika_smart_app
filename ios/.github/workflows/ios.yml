@@ -345,7 +345,7 @@ jobs:
           python3 scripts/sync_monorepo_workflows.py --check
           xcodebuild -version | tee build/ipad-candidate/toolchain.log
           export WOOW_NODE_BINARY="$(command -v node)"
-          swift test --filter '(NativeWorkspace|BotNative|ResponsesModelClientTests)' 2>&1 | tee build/ipad-candidate/swift-tests.log
+          swift test --filter '(NativeWorkspace|BotNative|EncryptedLearningFileTests|ResponsesModelClientTests)' 2>&1 | tee build/ipad-candidate/swift-tests.log
       - name: Verify required Swift methods completed without skips
         if: always()
         run: python3 scripts/ci_ipad_candidate.py core-verify --output build/ipad-candidate/core-receipt.json
