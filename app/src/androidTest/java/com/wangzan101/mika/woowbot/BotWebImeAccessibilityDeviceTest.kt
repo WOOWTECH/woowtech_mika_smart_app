@@ -238,8 +238,10 @@ class BotWebImeAccessibilityDeviceTest {
             val events = snapshot.getJSONObject("dom").getJSONArray("trace")
             return (0 until events.length()).any { events.getJSONObject(it).optString("type") == event && events.getJSONObject(it).optString("id") == id }
         }
+        // Android accessibility activation of an editable node can focus without a DOM click.
+        // Keep the click in the observation, but require focus for both accessibility actions.
         val expectedEvents = if (method == FocusMethod.TOUCH) listOf("pointerdown", "click", "focusin")
-            else if (method == FocusMethod.ACTION_CLICK) listOf("click", "focusin") else listOf("focusin")
+            else listOf("focusin")
         while (SystemClock.elapsedRealtime() < deadline &&
             (after.getJSONObject("dom").optString("active") != id || expectedEvents.any { !hasEvent(after, it) })) {
             SystemClock.sleep(200)
