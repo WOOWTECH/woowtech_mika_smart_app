@@ -276,6 +276,13 @@ class BotWebMediaSyntheticDeviceTest {
         waitFor("site consent button $id") { nodeByResourceId(id) != null || nodeByText(text) != null }
         press(requireNotNull(nodeByResourceId(id) ?: nodeByText(text)))
     }
+    private fun confirmAfterSystemResult(allow: Boolean) {
+        waitFor("fresh website confirmation after OS result") {
+            nodeByText(activityString(R.string.bot_web_media_reconfirm_title)) != null
+        }
+        assertEquals("the OS result must not grant before fresh website consent", "\"pending\"", js("window.result"))
+        siteChoice(allow)
+    }
     private fun osChoice(allow: Boolean) {
         val ids = if (allow) listOf("permission_allow_foreground_only_button", "permission_allow_button") else listOf("permission_deny_button")
         waitFor("Android OS permission dialog") { ids.any { nodeById(it) != null } }
@@ -334,6 +341,7 @@ class BotWebMediaSyntheticDeviceTest {
         siteChoice(true)
         waitFor("OS allow prompt pauses Activity") { activityPauses.get() > beforeAllow }
         osChoice(true)
+        confirmAfterSystemResult(true)
         resultStarts("live:video:live")
         assertTrue(hasPermission(Manifest.permission.CAMERA))
         cameraReleasedAfter { document() }
@@ -343,7 +351,10 @@ class BotWebMediaSyntheticDeviceTest {
 
     @Test fun d_microphoneLiveStreamIsRecordedSeparately() {
         document(media = "audio"); request(); siteDialog(); siteChoice(true)
-        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) osChoice(true)
+        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
+            osChoice(true)
+            confirmAfterSystemResult(true)
+        }
         waitFor("Android RECORD_AUDIO grant") { hasPermission(Manifest.permission.RECORD_AUDIO) }
         assertTrue("merged app must have MODIFY_AUDIO_SETTINGS for WebView microphone capture",
             hasPermission(Manifest.permission.MODIFY_AUDIO_SETTINGS))
@@ -446,5 +457,22 @@ class BotWebMediaSyntheticDeviceTest {
             assertFalse("controlled late OS result granted a paused WebView before onStop",
                 permissions.hasGrantedMedia(web))
         }
+        returnToSameActivity()
+        confirmAfterSystemResult(false)
+        resultStarts("error:")
+    }
+
+    @Test fun j_navigationAfterOsResultCancelsFreshConfirmation() {
+        assertFalse(hasPermission(Manifest.permission.RECORD_AUDIO))
+        document(media = "audio"); request(); siteDialog(); siteChoice(true); osChoice(true)
+        waitFor("fresh website confirmation before navigation") {
+            nodeByText(activityString(R.string.bot_web_media_reconfirm_title)) != null
+        }
+        assertEquals("\"pending\"", js("window.result"))
+        document()
+        waitFor("navigation dismisses fresh confirmation") {
+            nodeByText(activityString(R.string.bot_web_media_reconfirm_title)) == null
+        }
+        assertEquals("\"idle\"", js("window.result"))
     }
 }

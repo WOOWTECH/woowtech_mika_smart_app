@@ -73,7 +73,7 @@ class BotServiceActivity : ComponentActivity() {
     }
     private val mediaPermissions: BotWebMediaPermissions by lazy { BotWebMediaPermissions(this,
         current = { view, service, generation ->
-            !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+            !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                 webView === view && selectedService == service.id &&
                 activeService?.profileName == service.profileName && current(service) &&
                 pageStarts == generation && service.policy.allows(view.url.orEmpty())
@@ -858,8 +858,13 @@ class BotServiceActivity : ComponentActivity() {
         webView?.let { mediaPermissions.invalidate(it) }
         super.onStop()
     }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) webView?.post { mediaPermissions.hostActive() }
+    }
     override fun onResume() {
         super.onResume(); webView?.onResume(); webView?.let(::applyAppearance)
+        webView?.post { mediaPermissions.hostActive() }
         // Pairing can complete inside the SPA without navigation. Parent may re-check /api/auth/session.
         sessionHints?.cancel()
         sessionHints = scope.launch {

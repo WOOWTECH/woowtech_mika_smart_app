@@ -136,7 +136,7 @@ jobs:
             system) selectors="${prefix}g_systemConsentHomeRejectsLateAllow,${prefix}h_systemConsentOtherAppRejectsLateAllow" ;;
             control) selectors="${prefix}c_osDenyThenAllowAndCameraStopsAfterNavigationAndBackground" ;;
             regression) selectors="${prefix}a_siteDenyAndUnrelatedOriginAreRejected,${prefix}b_navigationCancelsPendingConsent,${prefix}d_microphoneLiveStreamIsRecordedSeparately" ;;
-            fast) selectors="${prefix}i_noOsResultGrantWhilePausedBeforeStop" ;;
+            fast) selectors="${prefix}i_noOsResultGrantWhilePausedBeforeStop,${prefix}j_navigationAfterOsResultCancelsFreshConfirmation" ;;
           esac
           python3 "$RUNNER_TEMP/synthetic-media-runner.py" --api ${{ matrix.api }} --apks device-apks --out device-evidence --tests "$selectors"
       - name: Upload emulator evidence
