@@ -1,6 +1,8 @@
 name: Direct website share capability probe
 
 on:
+  push:
+    branches: ["codex/android-qr-bitmap-1202"]
   workflow_dispatch:
 
 permissions:
