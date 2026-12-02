@@ -1,29 +1,11 @@
 {
-  "BotWebImeAccessibilityDeviceTest": [
-    "contrastTextareaTouch",
-    "contrastTextareaActionFocus",
-    "contrastTextareaActionClick",
-    "contrastEditorTouch",
-    "contrastEditorActionFocus",
-    "contrastEditorActionClick",
-    "chineseCompositionAndReplacementReachTextarea",
-    "chineseCompositionReachesContentEditable",
-    "accessibleControlsExposeStateAndCanSubmitChineseText"
+  "BotWebShareHostDeviceTest": [
+    "nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain",
+    "multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause",
+    "iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch",
+    "nativeChooserCopyActionResolvesOnApi35And36"
   ],
-  "BotAccessibleWebViewRegressionDeviceTest": [
-    "repeatedTextareaActionClickPreservesComposition",
-    "repeatedEditorActionClickPreservesComposition",
-    "nonEditableButtonActionClickActivatesExactlyOnce",
-    "nonEditableButtonTouchActivatesExactlyOnce"
-  ],
-  "BotAccessibleWebViewProviderDeviceTest": [
-    "affectedProviderGateIsExact",
-    "editableClickUsesOneFocusWithoutClickReplay",
-    "focusedEditableClickDoesNotRestartInput",
-    "rejectedFocusIsNotConvertedToSuccessOrRetried",
-    "nonEditableButtonClickIsForwardedExactlyOnceIncludingFailure",
-    "ineligibleNodesAndBackgroundHostKeepOriginalActions",
-    "focusSelectionTextAndAccessibilityFocusAreForwardedUnchanged",
-    "nodeQueriesFocusSearchAndExtraDataAreDelegated"
+  "BotWebShareProviderDeviceTest": [
+    "expiredOpenDescriptorsRejectReadsAndReleaseQuotaBeforeReceiverCloses"
   ]
 }

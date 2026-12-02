@@ -1,4 +1,4 @@
-name: Android website share and focus integration
+name: Android website sharing integration
 on:
   push:
     branches: ["codex/android-share-focus-integration-1203"]
@@ -39,6 +39,8 @@ jobs:
           unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
           bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.agent.pocomediaqa'"
+      - name: Run website share JavaScript boundary tests
+        run: node tools/web-share-candidate/test-js.cjs
       - name: Run sharing policy, transfer and lifetime unit tests
         run: |
           bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:testWoowtechDebugUnitTest --tests 'com.wangzan101.mika.woowbot.BotWebShare*' -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$RUNNER_TEMP/woowtech-ci-debug.keystore" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
@@ -88,7 +90,7 @@ jobs:
             sleep 1
           done
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Run website tests on emulator
+      - name: Run website sharing and URI expiry tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
