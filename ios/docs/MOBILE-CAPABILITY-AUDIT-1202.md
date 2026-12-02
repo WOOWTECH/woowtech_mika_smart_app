@@ -109,14 +109,14 @@ the exact source, logs, full xcresult, decoded summary and test tree.
 | QR pairing | 13aa: real product QR entry shows unsupported-scanner fallback; cancel creates no service | Physical barcode detection and website exchange; 304 presentation stall remains |
 | Microphone | d367: actual OS denial reaches JS NotAllowedError; 7e4a: real OS approval, authorized status and nonempty live audio tracks all ended on stop | Physical audio content, hardware stop and website audio receipt |
 | Speech input | f798: six native voice UI cases use synthetic recognition; b907 provider speech also synthetic | Real microphone-to-recognition/provider result |
-| Playback/TTS/fullscreen | 13aa: generated WAV reaches ended; 593b: real video play/pause and fullscreen entry; window query stops test before reveal tap | Measured-media gesture follow-up pending; native exit, audible TTS and native audio coexistence |
+| Playback/TTS/fullscreen | 13aa: generated WAV reaches ended; f8a6: actual video play/pause, fullscreen entry, measured native media tap, native Close Button and actual WebKit exit, same DOM/exact draft | Physical audible output, AirPlay/PiP and native audio coexistence |
 | Headphones/interruption | b907: five injected notification/route cases and six fake-engine playback cases | Wired/Bluetooth routes, competing-app interruption and hardware output |
 | Location | 13aa: actual OS/WebKit denial and approval; approved callback matches simctl synthetic coordinates | Physical location accuracy and system location-service changes |
 | Photos | 13aa: actual picker cancellation preserves DOM/draft; 89bb: selected image decodes to exact 37x19 RGB | Server receipt across three services |
 | Files | d367: actual Files selection delivers all expected DOM bytes without submitting; 13aa cancellation separate | Cloud file providers, large files and service-specific handling |
 | Upload | b907: generic BrowserSession real HTTP multipart fixture, 31 exact bytes | Bot website server receipt across three services; not interchangeable with generic browser |
 | Download/export/preview | 13aa: Bot blob exact bytes; b907 native document UI 12/12; 5669: real Files exact CSV selection, preview/share/cleanup passes | Real service download and physical save |
-| Share | 4fa6: real navigator.share ActivityListView with usable Copy; popover cancellation returns AbortError and preserves DOM/draft | Receiving app delivery and service-specific sharing |
+| Share | f8a6: real navigator.share ActivityListView with usable Copy; popover cancellation returns AbortError and preserves DOM/exact draft | Receiving app delivery and service-specific sharing |
 | Notifications | b907: actual OS permission/local banner and tap return/reopen/Settings roundtrip | APNs, remote push and exact service/chat routing |
 | Clipboard/pair link | 89bb: actual same-page clipboard write/readback matches | Cross-app paste privacy and one-time website pairing |
 | OAuth/windows | b907: generic browser login and external handoff cases | Bot OAuth/multiwindow; unintegrated external-action lifecycle patch remains blocked |
@@ -570,3 +570,27 @@ WebKit and product lifecycle; they cannot attribute hardware shutdown to a
 single callback, prove physical camera/microphone samples or stand in for
 multi-profile switching. The closed fixture remains DEBUG Simulator only,
 with no network, user account, stored media, private API or production gate change.
+
+## Verified native fullscreen exit and share cancellation
+
+Run `46941646783`, exact source `f8a621dbf9dd27377b587898c699e5cc1337445e`,
+passes both selected methods once, with zero skips or expected failures, on
+iPad A16 / iOS 26.2 Simulator. The original artifact is 1,147,684 bytes,
+SHA256 `89faeab4464bd1a3bdb1004aa61bbcc0832d50b8628cf222fba824bbeda08fcc`.
+Its complete original xcresult, method tree, logs and all attachments were
+independently decoded and checked against the exact source and selected methods.
+
+The real video interaction reaches WebKit fullscreen-began, taps the measured
+media center at (410,590), exposes and taps the native Close Button, then reaches
+WebKit fullscreen-ended. The final screenshot shows the embedded player again;
+the assertions retain the same document identity and exact unsent draft.
+The other method opens the actual activity sheet and cancels it, receiving
+JavaScript AbortError while preserving the document and draft. No JS fullscreen
+exit or injected OS response is used. Prior window-query/gesture failures remain
+separate; this successful test interaction does not establish a fixed product
+fullscreen bug. This is not physical audiovisual output or receiving-app delivery.
+
+The new live-capture lifecycle run `46942469682` at `6d96af306e3fe818405e4baea3bfc9faecf5be22`
+is still building at the time of this receipt. It has four required methods,
+including the two actual-approval controls. Neither it nor the physical iPad
+pairing flow is marked passed by the fullscreen result.
