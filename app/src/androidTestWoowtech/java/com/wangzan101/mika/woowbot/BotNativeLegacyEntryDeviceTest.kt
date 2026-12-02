@@ -25,7 +25,9 @@ class BotNativeLegacyEntryDeviceTest {
         assertTrue(BotNativeActivity.recoveryEntryAllowed(recovery))
         for (key in listOf("native_connection_id", "native_bot_id", "native_thread_id", "native_tap_identity", "native_tap_delivery_key")) {
             assertFalse(key, BotNativeActivity.recoveryEntryAllowed(Intent(recovery).putExtra(key, "synthetic")))
+            assertFalse("non-string $key", BotNativeActivity.recoveryEntryAllowed(Intent(recovery).putExtra(key, 17)))
         }
+        assertFalse(BotNativeActivity.recoveryEntryAllowed(BotNativeActivity.intent(context)))
         assertFalse(BotNativeActivity.recoveryEntryAllowed(BotNativeActivity.intent(context, connectionId = "synthetic")))
         assertFalse(BotNativeActivity.recoveryEntryAllowed(BotNativeActivity.intent(context, connectionId = "synthetic", botId = "bot", threadId = "thread", tapIdentity = "identity", deliveryKey = "delivery")))
         ActivityScenario.launch<BotNativeActivity>(recovery).use { assertEquals(Lifecycle.State.RESUMED, it.state) }

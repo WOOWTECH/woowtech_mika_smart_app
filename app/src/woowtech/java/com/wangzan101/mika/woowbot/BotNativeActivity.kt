@@ -584,7 +584,7 @@ class BotNativeActivity : ComponentActivity() {
         internal fun recoveryEntryAllowed(intent: Intent): Boolean =
             intent.getBooleanExtra(BotServicesActivity.EXTRA_NATIVE_RECOVERY_ONLY, false) &&
                 listOf(EXTRA_CONNECTION_ID, EXTRA_BOT_ID, EXTRA_THREAD_ID, EXTRA_TAP_IDENTITY, EXTRA_DELIVERY_KEY)
-                    .all { intent.getStringExtra(it) == null }
+                    .all { intent.extras?.get(it) == null }
 
         internal fun invalidTapIntent(intent: Intent): Boolean {
             val identity = intent.getStringExtra(EXTRA_TAP_IDENTITY)

@@ -92,7 +92,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [35, 36]
-        suite: [files, legacy, recovery, site, system, control]
+        suite: [files, legacy, legacy-ui, recovery, unknown, site, system, control]
     steps:
       - uses: actions/checkout@v7
       - uses: android-actions/setup-android@v4
@@ -128,7 +128,9 @@ jobs:
           case '${{ matrix.suite }}' in
             files) selectors='com.wangzan101.mika.woowbot.BotWebFilesSyntheticDeviceTest' ;;
             legacy) selectors='com.wangzan101.mika.woowbot.BotNativeLegacyEntryDeviceTest' ;;
+            legacy-ui) selectors='com.wangzan101.mika.woowbot.PlayNativePairingDeviceTest,com.wangzan101.mika.woowbot.BotNativeTapRecreationTest' ;;
             recovery) selectors='com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest' ;;
+            unknown) selectors='com.wangzan101.mika.woowbot.BotNativeUnknownDeviceTest' ;;
             site) selectors="${prefix}e_siteConsentHomeRejectsStaleRequest,${prefix}f_siteConsentOtherAppRejectsStaleRequest" ;;
             system) selectors="${prefix}g_systemConsentHomeRejectsLateAllow,${prefix}h_systemConsentOtherAppRejectsLateAllow" ;;
             control) selectors="${prefix}c_osDenyThenAllowAndCameraStopsAfterNavigationAndBackground" ;;
