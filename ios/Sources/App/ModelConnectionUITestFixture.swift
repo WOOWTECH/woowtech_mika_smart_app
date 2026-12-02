@@ -13,7 +13,11 @@ final class ModelConnectionUITestFixture: ObservableObject {
     @Published private(set) var cancelled = 0
     @Published private(set) var released = 0
     @Published private(set) var settled = 0
-    private var waiting: [CheckedContinuation<String, Never>] = []
+    private struct Waiting {
+        let continuation: CheckedContinuation<String, Never>
+        let reply: String
+    }
+    private var waiting: [Waiting] = []
 
     static func valid(arguments: [String], simulator: Bool) -> Bool {
         let allowed = [flag, "-UITestMode", "-UITestNamespace", "-UITestResetStorage"]
@@ -40,15 +44,48 @@ final class ModelConnectionUITestFixture: ObservableObject {
         return shared
     }
 
-    func waitForRelease() async -> String {
+    func waitForRelease(reply: String = "fixture reply") async -> String {
         started += 1
-        return await withCheckedContinuation { waiting.append($0) }
+        return await withCheckedContinuation { waiting.append(Waiting(continuation: $0, reply: reply)) }
     }
 
     func releaseNext() {
         guard !waiting.isEmpty else { return }
         released += 1
-        waiting.removeFirst().resume(returning: "fixture reply")
+        let next = waiting.removeFirst()
+        next.continuation.resume(returning: next.reply)
+    }
+
+    /// ModelProbeDeadline ends its outer wait immediately on cancellation, but
+    /// this worker deliberately waits for release. Count settlement here, not
+    /// in ModelSetupTester: a cancelled, unreleased worker is not settled yet.
+    func waitForProbeRelease() async throws -> String {
+        try Task.checkCancellation()
+        let attempt = ProbeAttempt()
+        return await withTaskCancellationHandler {
+            defer {
+                // The cancellation callback hops to MainActor. If release wins
+                // that scheduling race, account for cancellation before closing
+                // the attempt, then ignore the callback when it eventually runs.
+                if Task.isCancelled { cancelProbe(attempt) }
+                attempt.finished = true
+                settled += 1
+            }
+            return await waitForRelease(reply: ModelSetupProbe.command)
+        } onCancel: {
+            Task { @MainActor in self.cancelProbe(attempt) }
+        }
+    }
+
+    @MainActor private final class ProbeAttempt {
+        var finished = false
+        var cancellationCounted = false
+    }
+
+    private func cancelProbe(_ attempt: ProbeAttempt) {
+        guard !attempt.finished, !attempt.cancellationCounted else { return }
+        attempt.cancellationCounted = true
+        cancelled += 1
     }
 
     func attemptSettled() { settled += 1 }
@@ -69,6 +106,22 @@ struct DelayedModelConnectionUITestClient: ChatModelClient {
         } onCancel: {
             Task { @MainActor in fixture.attemptCancelled() }
         }
+    }
+}
+
+/// A different wire request from provider.retest's one-message connection
+/// check. Never delegates to a base client, including malformed requests.
+struct DelayedModelSetupUITestClient: ChatModelClient {
+    let fixture: ModelConnectionUITestFixture
+
+    func complete(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String) async throws -> String {
+        guard messages == ModelSetupProbe.messages,
+              configuration.api == .chatCompletions,
+              configuration.baseURL.absoluteString == "https://model.example.invalid/v1",
+              configuration.model == "ui-test-model", configuration.maxOutputTokens == nil,
+              configuration.requiresKey, configuration.sessionHeader == nil, configuration.account == nil,
+              apiKey == "fixture-only-not-a-real-key" else { throw HTTPChatModelError.invalidConfiguration }
+        return try await fixture.waitForProbeRelease()
     }
 }
 #endif
