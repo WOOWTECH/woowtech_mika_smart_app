@@ -245,6 +245,12 @@ class BotServiceActivity : ComponentActivity() {
                         TextButton(onClick = { status = null; retry() }) { Text(stringResource(R.string.bot_services_retry)) }
                     }
                 }
+                if (BuildConfig.PLAY_EDITION && (webLoginPrompt || status == R.string.bot_services_navigation_blocked) && safeExternal(service.origin)) {
+                    Text(stringResource(R.string.bot_web_browser_option_help), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { if (current(service)) externalUrl = service.origin }) {
+                        Text(stringResource(R.string.bot_web_open_service_in_browser))
+                    }
+                }
                 if (BuildConfig.PLAY_EDITION && webLoginPrompt) Text(stringResource(R.string.bot_web_login_prompt),
                     Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
                 download?.let { DownloadRow(it) }
@@ -374,7 +380,12 @@ class BotServiceActivity : ComponentActivity() {
         ) }
         externalUrl?.let { url -> MikaDialog(onDismissRequest = { externalUrl = null },
             title = { Text(stringResource(R.string.bot_services_external)) },
-            text = { Text(runCatching { java.net.URI(url).host }.getOrNull().orEmpty()) },
+            text = {
+                Column {
+                    Text(runCatching { java.net.URI(url).let { uri -> uri.host + if (uri.port == -1) "" else ":${uri.port}" } }.getOrNull().orEmpty())
+                    if (BuildConfig.PLAY_EDITION) Text(stringResource(R.string.bot_web_external_session_notice))
+                }
+            },
             confirmButton = { TextButton(onClick = {
                 externalUrl = null
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }

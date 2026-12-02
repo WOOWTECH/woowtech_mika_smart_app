@@ -9,6 +9,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -82,11 +84,11 @@ class BotWebNavigationSyntheticDeviceTest {
                     <p><a id="foreign" href="$foreign/auth">Foreign</a></p>
                     <p><a id="foreignblank" href="$foreign/auth" target="_blank">Foreign blank</a></p>
                     <p><a id="redirect" href="/start">Redirect</a></p>
-                    <p><button id="popup" onclick="window.open('$foreign/auth','_blank')">Popup</button></p>
+                    <p><button type="button" id="popup" onclick="window.open('$foreign/auth','_blank')">Popup</button></p>
                 """.trimIndent())
                 "/same" -> MockResponse().setHeader("Content-Type", "text/html").setBody("<title>Same origin blank result</title>")
                 "/start" -> MockResponse().setResponseCode(302).setHeader("Location", "$foreign/auth")
-                "/callback" -> { callbackHits.incrementAndGet(); MockResponse().setBody("callback") }
+                "/callback" -> { callbackHits.incrementAndGet(); MockResponse().setHeader("Content-Type", "text/html").addHeader("Set-Cookie", "site_session=browser; Path=/; Secure; SameSite=Lax").setBody("<title>External callback</title>") }
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -156,6 +158,11 @@ class BotWebNavigationSyntheticDeviceTest {
         tap("redirect")
         compose.waitUntil(15_000) { compose.onAllNodesWithText(label(R.string.bot_services_navigation_blocked)).fetchSemanticsNodes().isNotEmpty() }
         assertNoForeignTraffic()
+        compose.onNodeWithText(label(R.string.bot_web_open_service_in_browser)).performClick()
+        awaitDialog()
+        compose.onNodeWithText(label(R.string.bot_web_external_session_notice)).assertExists()
+        compose.onNodeWithText(label(R.string.bot_services_cancel)).performClick()
+        assertNoForeignTraffic()
     }
     @Test fun externalConfirmationDispatchesBrowserIntentButNoWebViewCallback() {
         val filter = IntentFilter(Intent.ACTION_VIEW).apply { addCategory(Intent.CATEGORY_BROWSABLE); addDataScheme("https") }
@@ -163,11 +170,41 @@ class BotWebNavigationSyntheticDeviceTest {
         inst.addMonitor(monitor)
         try {
             tap("foreign"); awaitDialog()
+            compose.onNodeWithText(label(R.string.bot_web_external_session_notice)).assertExists()
             compose.onNodeWithText(label(R.string.bot_services_open)).performClick()
             inst.waitForIdleSync()
             assertEquals(1, monitor.hits)
             assertNoForeignTraffic()
             page("Synthetic navigation")
         } finally { inst.removeMonitor(monitor) }
+    }
+
+    @Test fun syntheticExternalSessionCallbackDoesNotSignInAppProfile() {
+        // The second profile models an independent browser cookie jar, not a real browser app.
+        // The actual platform intent boundary is separately exercised above.
+        val separate = BotServices.registry(ctx).add("Synthetic separate browser-like profile", origin)
+        var other: WebView? = null
+        try {
+            scenario!!.onActivity { activity ->
+                other = WebView(activity).also { v ->
+                    WebViewCompat.setProfile(v, separate.profileName)
+                    v.settings.javaScriptEnabled = true
+                    v.webViewClient = WebViewClient()
+                    activity.addContentView(v, ViewGroup.LayoutParams(1, 1))
+                    v.loadUrl("$foreign/auth")
+                }
+            }
+            val browser = checkNotNull(other)
+            val until = SystemClock.elapsedRealtime() + 30_000
+            while (SystemClock.elapsedRealtime() < until && js(browser, "document.title") != "\"External callback\"") SystemClock.sleep(200)
+            assertEquals("\"External callback\"", js(browser, "document.title"))
+            assertEquals(1, idpHits.get()); assertEquals(1, callbackHits.get())
+            assertTrue(js(browser, "document.cookie")!!.contains("site_session=browser"))
+            val app = page("Synthetic navigation")
+            assertFalse(js(app, "document.cookie")!!.contains("site_session=browser"))
+        } finally {
+            inst.runOnMainSync { other?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() } }
+            BotServices.registry(ctx).remove(separate.id)
+        }
     }
 }

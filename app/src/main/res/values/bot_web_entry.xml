@@ -17,4 +17,7 @@
     <string name="bot_web_pair_separate">Create new website profile</string>
     <string name="bot_web_pair_interrupted">The pairing handoff was interrupted. The app did not resend the code; request a new code or sign in on the website.</string>
     <string name="bot_native_recovery_no_action">No local recovery is currently required.</string>
+    <string name="bot_web_browser_option_help">If this website requires another sign-in provider, you can start again on the service website in your browser.</string>
+    <string name="bot_web_open_service_in_browser">Open service website in browser</string>
+    <string name="bot_web_external_session_notice">Your browser and this app use separate website sessions. Signing in in your browser does not automatically sign you in here.</string>
 </resources>
