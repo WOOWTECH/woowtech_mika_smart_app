@@ -502,6 +502,9 @@ final class WoowAssistantUITests: XCTestCase {
                                "-UITestResetStorage", "-UITestChatAccessibilitySize", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
+        // A fresh unified app opens the inbox. The old SE failure screenshot
+        // still showed it over the chat after this direct relaunch.
+        enterChat(in: app)
         let transcript = app.scrollViews["chat.transcript"].firstMatch
         XCTAssertTrue(transcript.waitForExistence(timeout: 15))
         let draft = chatDraftControl(in: app)
