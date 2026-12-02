@@ -58,12 +58,14 @@ class BotWebMediaSyntheticDeviceTest {
     private lateinit var service: BotService
     private var scenario: ActivityScenario<BotServiceActivity>? = null
     private lateinit var web: WebView
+    private lateinit var owner: BotServiceActivity
     @Volatile private var fixture = ""
     @Volatile private var foreignFixture = ""
     private var generation = 0
     private val permissionCallbacks = AtomicInteger()
     @Volatile private var permissionDetails = "none"
     private val activityPauses = AtomicInteger()
+    private val activityStops = AtomicInteger()
     private val lifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
         override fun onActivityStarted(activity: Activity) = Unit
@@ -71,7 +73,9 @@ class BotWebMediaSyntheticDeviceTest {
         override fun onActivityPaused(activity: Activity) {
             if (activity is BotServiceActivity) activityPauses.incrementAndGet()
         }
-        override fun onActivityStopped(activity: Activity) = Unit
+        override fun onActivityStopped(activity: Activity) {
+            if (activity is BotServiceActivity) activityStops.incrementAndGet()
+        }
         override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
         override fun onActivityDestroyed(activity: Activity) = Unit
     }
@@ -91,7 +95,7 @@ class BotWebMediaSyntheticDeviceTest {
         val end = SystemClock.elapsedRealtime() + 30_000
         var found: WebView? = null
         while (found == null && SystemClock.elapsedRealtime() < end) {
-            scenario!!.onActivity { found = findWeb(it.window.decorView) }
+            scenario!!.onActivity { owner = it; found = findWeb(it.window.decorView) }
             if (found == null) SystemClock.sleep(200)
         }
         web = requireNotNull(found) { "Activity did not create a WebView" }
@@ -272,6 +276,25 @@ class BotWebMediaSyntheticDeviceTest {
         waitFor("site consent button $id") { nodeByResourceId(id) != null || nodeByText(text) != null }
         press(requireNotNull(nodeByResourceId(id) ?: nodeByText(text)))
     }
+    private fun confirmAfterSystemResult(allow: Boolean) {
+        val title = activityString(R.string.bot_web_media_reconfirm_title)
+        waitFor("fresh website confirmation after OS result") { nodeByText(title) != null }
+        assertEquals("the OS result must not grant before fresh website consent", "\"pending\"", js("window.result"))
+        val id = if (allow) "android:id/button1" else "android:id/button2"
+        val label = activityString(if (allow) R.string.bot_web_media_allow else R.string.bot_web_media_deny)
+        waitFor("focused fresh website confirmation and button") {
+            val root = instrumentation.uiAutomation.windows.firstOrNull { window ->
+                window.isFocused && window.root?.findAccessibilityNodeInfosByText(title)?.any {
+                    it.text?.toString()?.equals(title, ignoreCase = true) == true
+                } == true
+            }?.root
+            val button = root?.findAccessibilityNodeInfosByViewId(id)?.firstOrNull()
+                ?: root?.findAccessibilityNodeInfosByText(label)?.firstOrNull {
+                    it.text?.toString()?.equals(label, ignoreCase = true) == true
+                }
+            if (button == null) false else { press(button); true }
+        }
+    }
     private fun osChoice(allow: Boolean) {
         val ids = if (allow) listOf("permission_allow_foreground_only_button", "permission_allow_button") else listOf("permission_deny_button")
         waitFor("Android OS permission dialog") { ids.any { nodeById(it) != null } }
@@ -330,6 +353,7 @@ class BotWebMediaSyntheticDeviceTest {
         siteChoice(true)
         waitFor("OS allow prompt pauses Activity") { activityPauses.get() > beforeAllow }
         osChoice(true)
+        confirmAfterSystemResult(true)
         resultStarts("live:video:live")
         assertTrue(hasPermission(Manifest.permission.CAMERA))
         cameraReleasedAfter { document() }
@@ -339,7 +363,10 @@ class BotWebMediaSyntheticDeviceTest {
 
     @Test fun d_microphoneLiveStreamIsRecordedSeparately() {
         document(media = "audio"); request(); siteDialog(); siteChoice(true)
-        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) osChoice(true)
+        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
+            osChoice(true)
+            confirmAfterSystemResult(true)
+        }
         waitFor("Android RECORD_AUDIO grant") { hasPermission(Manifest.permission.RECORD_AUDIO) }
         assertTrue("merged app must have MODIFY_AUDIO_SETTINGS for WebView microphone capture",
             hasPermission(Manifest.permission.MODIFY_AUDIO_SETTINGS))
@@ -414,4 +441,62 @@ class BotWebMediaSyntheticDeviceTest {
     @Test fun f_siteConsentOtherAppRejectsStaleRequest() = staleSiteRequestAfterLeaving(true, "audio")
     @Test fun g_systemConsentHomeRejectsLateAllow() = staleSystemRequestAfterLeaving(false, "video")
     @Test fun h_systemConsentOtherAppRejectsLateAllow() = staleSystemRequestAfterLeaving(true, "audio")
+
+    /** Real WebView and OS prompt; inject the result while paused and explicitly before onStop. */
+    @Test fun i_noOsResultGrantWhilePausedBeforeStop() {
+        assertFalse(hasPermission(Manifest.permission.CAMERA))
+        document(); request(); siteDialog()
+        val pauses = activityPauses.get()
+        val stops = activityStops.get()
+        siteChoice(true)
+        waitFor("real OS prompt and paused owner") {
+            activityPauses.get() > pauses &&
+                listOf("permission_allow_foreground_only_button", "permission_allow_button").any { nodeById(it) != null }
+        }
+        assertEquals("this case must run before onStop", stops, activityStops.get())
+        assertEquals("the Activity must be paused", Lifecycle.State.STARTED, scenario!!.state)
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+        waitFor("camera OS permission granted by test") { hasPermission(Manifest.permission.CAMERA) }
+        instrumentation.runOnMainSync {
+            assertEquals("callback must be injected before onStop", stops, activityStops.get())
+            val field = BotServiceActivity::class.java.getDeclaredField("mediaPermissions\$delegate")
+            field.isAccessible = true
+            val permissions = (field.get(owner) as Lazy<*>).value as BotWebMediaPermissions
+            val inFlight = BotWebMediaPermissions::class.java.getDeclaredField("systemPromptInFlight")
+            inFlight.isAccessible = true
+            assertTrue("real OS prompt must still be in flight", inFlight.getBoolean(permissions))
+            permissions.systemResult()
+            assertFalse("controlled late OS result granted a paused WebView before onStop",
+                permissions.hasGrantedMedia(web))
+        }
+        returnToSameActivity()
+        waitFor("old request denied or fresh website confirmation") {
+            js("window.result")?.startsWith("\"error:") == true ||
+                nodeByText(activityString(R.string.bot_web_media_reconfirm_title)) != null
+        }
+        if (js("window.result")?.startsWith("\"error:") != true) {
+            confirmAfterSystemResult(false)
+            resultStarts("error:")
+        }
+        instrumentation.runOnMainSync {
+            val field = BotServiceActivity::class.java.getDeclaredField("mediaPermissions\$delegate")
+            field.isAccessible = true
+            val permissions = (field.get(owner) as Lazy<*>).value as BotWebMediaPermissions
+            assertFalse("return must not grant the old request", permissions.hasGrantedMedia(web))
+        }
+    }
+
+    @Test fun j_navigationAfterOsResultCancelsFreshConfirmation() {
+        assertFalse(hasPermission(Manifest.permission.RECORD_AUDIO))
+        document(media = "audio"); request(); siteDialog(); siteChoice(true); osChoice(true)
+        waitFor("fresh website confirmation before navigation") {
+            nodeByText(activityString(R.string.bot_web_media_reconfirm_title)) != null
+        }
+        assertEquals("\"pending\"", js("window.result"))
+        document()
+        waitFor("navigation dismisses fresh confirmation") {
+            nodeByText(activityString(R.string.bot_web_media_reconfirm_title)) == null
+        }
+        assertEquals("\"idle\"", js("window.result"))
+    }
 }
