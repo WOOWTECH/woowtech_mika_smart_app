@@ -48,6 +48,14 @@ final class BotMobilePermissionUITests: XCTestCase {
                       "Only answer the permission for the requested capture device")
         let deny = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Don’t Allow", "Don't Allow", "不允許", "不允许"])).firstMatch
         XCTAssertTrue(deny.exists && deny.isHittable); deny.tap()
+        let readState = app.buttons["mobile.capture.readSystemState"]
+        XCTAssertTrue(readState.waitForExistence(timeout: 10) && readState.isHittable)
+        readState.tap()
+        let status = app.staticTexts["mobile.capture.systemState"]
+        let requested = button == "Request camera" ? "camera=denied" : "microphone=denied"
+        XCTAssertTrue(status.label.contains(requested), "Actual OS authorization must be denied")
+        let diagnostic = XCTAttachment(string: app.debugDescription)
+        diagnostic.name = "capture-after-actual-system-denial"; diagnostic.lifetime = .keepAlways; add(diagnostic)
         XCTAssertTrue(text("CAPTURE_ERROR_NotAllowedError").waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["mobile.capture.allow"].exists)
         XCTAssertFalse(text("CAPTURE_ACQUIRED_AND_STOP_REQUESTED").exists)

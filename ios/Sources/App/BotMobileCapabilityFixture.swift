@@ -1,6 +1,7 @@
 #if DEBUG && targetEnvironment(simulator) && WOOWTECHBOT
 import AssistantPersistence
 import AssistantBrowser
+import AVFoundation
 import SwiftUI
 import WebKit
 
@@ -25,6 +26,20 @@ import WebKit
 @MainActor final class BotMobileCapabilityModel: ObservableObject {
     let session: BotWebSession
     let seed: URL
+    @Published private(set) var captureAudit = "CAPTURE_NATIVE_UNREAD"
+    func readCaptureAudit() {
+        func name(_ device: AVMediaType) -> String {
+            switch AVCaptureDevice.authorizationStatus(for: device) {
+            case .notDetermined: return "undetermined"
+            case .authorized: return "authorized"
+            case .denied: return "denied"
+            case .restricted: return "restricted"
+            @unknown default: return "unknown"
+            }
+        }
+        // Read-only actual OS state: no injected permission response or request.
+        captureAudit = "CAPTURE_NATIVE_camera=" + name(.video) + ";microphone=" + name(.audio)
+    }
     init(namespace: UUID) throws {
         var record = try BotServiceRecord(name: "Local mobile fixture", address: "https://mobile-fixture.example.invalid")
         record.webProfileSelected = true
@@ -57,6 +72,12 @@ import WebKit
     <button id="videoPrepare">Prepare fixture video</button><button id="videoFullscreen">Open fixture video fullscreen</button><p id="videoResult">VIDEO_LOADING</p>
     <script>
     const payload='WOOW_BOT_MOBILE_FILE_V1\n';
+    const captureEvents=[];let captureStart=0;
+    const captureAudit=document.createElement('p');captureAudit.setAttribute('aria-label','Capture event trace');document.body.appendChild(captureAudit);
+    function traceCapture(event){if(captureStart){captureEvents.push(Math.round(performance.now()-captureStart)+':'+event);captureAudit.textContent='CAPTURE_TRACE_'+captureEvents.slice(-16).join('|');}}
+    document.addEventListener('visibilitychange',()=>traceCapture(document.visibilityState));
+    window.addEventListener('blur',()=>traceCapture('blur'));window.addEventListener('focus',()=>traceCapture('focus'));
+
     document.getElementById('sentinel').textContent='DOCUMENT_'+crypto.randomUUID();
     file.onchange=async()=>{const f=file.files[0];fileResult.textContent=!f?'FILE_NONE':(f.name==='BotMobileFixture.txt' && await f.text()===payload?'FILE_EXACT_BYTES':'FILE_MISMATCH');};
     photo.onchange=async()=>{const f=photo.files[0];if(!f){photoResult.textContent='PHOTO_NONE';return;}try{const img=new Image();img.src=URL.createObjectURL(f);await img.decode();const c=document.createElement('canvas');c.width=img.width;c.height=img.height;const ctx=c.getContext('2d');ctx.drawImage(img,0,0);const p=ctx.getImageData(0,0,1,1).data;photoResult.textContent=img.width===37&&img.height===19&&p[0]===170&&p[1]===34&&p[2]===204?'PHOTO_FIXTURE_PIXELS_MATCH':'PHOTO_WRONG_IMAGE';URL.revokeObjectURL(img.src);}catch(e){photoResult.textContent='PHOTO_ERROR_'+e.name;}};
@@ -64,7 +85,7 @@ import WebKit
     let audio;
     play.onclick=async()=>{const b=new ArrayBuffer(44+16000),v=new DataView(b);function s(o,t){for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i));}s(0,'RIFF');v.setUint32(4,36+16000,true);s(8,'WAVE');s(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);s(36,'data');v.setUint32(40,16000,true);audio=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));audio.onended=()=>audioResult.textContent='AUDIO_ENDED';try{await audio.play();audioResult.textContent='AUDIO_PLAYING';}catch(e){audioResult.textContent='AUDIO_ERROR_'+e.name;}};
     document.getElementById('location').onclick=()=>{locationResult.textContent='LOCATION_PENDING';navigator.geolocation.getCurrentPosition(p=>locationResult.textContent=Math.abs(p.coords.latitude-12.345)<0.0001&&Math.abs(p.coords.longitude+98.765)<0.0001?'LOCATION_FIXTURE_MATCH':'LOCATION_COORDINATES',e=>locationResult.textContent='LOCATION_ERROR_'+e.code,{timeout:30000,maximumAge:0});};
-    async function capture(kind){captureResult.textContent='CAPTURE_PENDING';try{const stream=await navigator.mediaDevices.getUserMedia(kind==='camera'?{video:true}:{audio:true});stream.getTracks().forEach(t=>t.stop());captureResult.textContent='CAPTURE_ACQUIRED_AND_STOP_REQUESTED';}catch(e){captureResult.textContent='CAPTURE_ERROR_'+e.name;}}
+    async function capture(kind){captureStart=performance.now();captureEvents.length=0;traceCapture('request_'+kind);captureResult.textContent='CAPTURE_PENDING';try{const stream=await navigator.mediaDevices.getUserMedia(kind==='camera'?{video:true}:{audio:true});stream.getTracks().forEach(t=>t.stop());captureResult.textContent='CAPTURE_ACQUIRED_AND_STOP_REQUESTED';}catch(e){traceCapture('reject_'+e.name);captureResult.textContent='CAPTURE_ERROR_'+e.name;}}
     camera.onclick=()=>capture('camera');microphone.onclick=()=>capture('microphone');
     copyFixture.onclick=async()=>{try{await navigator.clipboard.writeText('WOOW_LOCAL_CLIPBOARD_V1');clipboardResult.textContent='CLIPBOARD_WRITTEN';}catch(e){clipboardResult.textContent='CLIPBOARD_ERROR_'+e.name;}};
     readFixture.onclick=async()=>{try{clipboardResult.textContent=await navigator.clipboard.readText()==='WOOW_LOCAL_CLIPBOARD_V1'?'CLIPBOARD_EXACT_MATCH':'CLIPBOARD_MISMATCH';}catch(e){clipboardResult.textContent='CLIPBOARD_ERROR_'+e.name;}};
@@ -98,12 +119,17 @@ import WebKit
 }
 
 @MainActor private struct BotMobileCapabilitySurface: View {
-    let model: BotMobileCapabilityModel
+    @ObservedObject var model: BotMobileCapabilityModel
     @ObservedObject var session: BotWebSession
     @Environment(\.scenePhase) private var scene
     var body: some View {
         VStack(spacing: 0) {
             Button("Dismiss keyboard") { session.webView.endEditing(true) }.accessibilityIdentifier("mobile.keyboardDone")
+            HStack {
+                Button("Read system capture state") { model.readCaptureAudit() }
+                    .accessibilityIdentifier("mobile.capture.readSystemState")
+                Text(model.captureAudit).accessibilityIdentifier("mobile.capture.systemState")
+            }
             BotMobileDownloadReceipt(downloads: session.downloads)
             BotWebSurface(session: session)
             if let consent = session.mediaConsent {
