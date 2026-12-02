@@ -13,7 +13,7 @@
     <string name="relay_online">Шлюз подключён. Ожидание запросов CLI / MCP</string>
     <string name="relay_connecting">Подключение к удалённому шлюзу…</string>
     <string name="relay_offline">Соединение потеряно. Переподключаемся автоматически</string>
-    <string name="relay_unauthorized">Сопряжение истекло или отозвано. Сопрягите шлюз заново</string>
+    <string name="relay_unauthorized">Удалённое подключение отклонено. Проверьте сеть, настройки шлюза и состояние сопряжения, прежде чем решать, нужно ли сопрягать заново.</string>
     <string name="relay_copy_address">Копировать адрес MCP</string>
     <string name="relay_client_help">Скопируйте конфигурацию в клиент MCP на компьютере, чтобы подключиться.</string>
     <string name="relay_unpair">Разорвать сопряжение со шлюзом</string>

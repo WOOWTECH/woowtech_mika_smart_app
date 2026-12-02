@@ -13,7 +13,7 @@
     <string name="relay_online">Gateway tersambung. Menunggu permintaan CLI / MCP</string>
     <string name="relay_connecting">Menyambung ke gateway jarak jauh…</string>
     <string name="relay_offline">Koneksi terputus. Menyambung ulang otomatis</string>
-    <string name="relay_unauthorized">Pemasangan kedaluwarsa atau dicabut. Pasangkan gateway lagi</string>
+    <string name="relay_unauthorized">Koneksi jarak jauh ditolak. Periksa jaringan, pengaturan gateway, dan status pemasangan sebelum memutuskan untuk memasangkan lagi.</string>
     <string name="relay_copy_address">Salin alamat MCP</string>
     <string name="relay_client_help">Salin konfigurasi ke klien MCP di komputer untuk menyambung.</string>
     <string name="relay_unpair">Lepas pemasangan gateway</string>

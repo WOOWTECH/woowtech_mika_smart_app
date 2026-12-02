@@ -13,7 +13,7 @@
     <string name="relay_online">ゲートウェイに接続済み。CLI / MCP のリクエストを待っています</string>
     <string name="relay_connecting">リモートゲートウェイに接続しています…</string>
     <string name="relay_offline">接続が切れました。自動で再接続します</string>
-    <string name="relay_unauthorized">ペア設定の期限が切れたか、取り消されました。ゲートウェイをもう一度ペア設定してください</string>
+    <string name="relay_unauthorized">リモート接続が拒否されました。ネットワーク、ゲートウェイの設定、ペア設定の状態を確認してから、再設定するか判断してください。</string>
     <string name="relay_copy_address">MCP アドレスをコピー</string>
     <string name="relay_client_help">接続するには、パソコンの MCP クライアントに設定をコピーしてください。</string>
     <string name="relay_unpair">ゲートウェイのペア設定を解除</string>
