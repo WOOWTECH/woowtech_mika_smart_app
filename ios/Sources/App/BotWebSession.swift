@@ -22,9 +22,13 @@ enum BotTransitionText { case list, chat, reload, resume }
     @Published private(set) var certificateFailed = false
     /// The main frame's answer was a server error (5xx): the page shows, and the failure row with it.
     private var serverError = false
-    @Published var externalURL: URL?
-    /// Another site's file the website asked to download: the person confirms first (owner 2026-11-28, as Android).
-    @Published var externalDownload: URL?
+    @Published private(set) var externalAction: BotWebExternalActions.Action?
+    var externalURL: URL? { externalAction?.kind == .open ? externalAction?.url : nil }
+    var externalDownload: URL? { externalAction?.kind == .download ? externalAction?.url : nil }
+    private let externalActions: BotWebExternalActions
+    private var externalDeadline: Task<Void, Never>?
+    private var externalNavigation: WKNavigation?
+    private var externalNavigationGeneration: UUID?
     /// What the download status line says once no download is running (Android's download row): the last download
     /// kept in Files, one that could not be kept, one refused without a tap, or one that failed.
     @Published var downloadNotice: BotDownloadNotice?
@@ -102,6 +106,8 @@ enum BotTransitionText { case list, chat, reload, resume }
         config.mediaTypesRequiringUserActionForPlayback = .all
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         webView = WKWebView(frame: .zero, configuration: config)
+        externalActions = BotWebExternalActions(binding: .init(service: service.id, profile: service.profileID,
+                                                               webView: ObjectIdentifier(webView)))
         webView.isInspectable = false
         webView.allowsBackForwardNavigationGestures = true
         // Android's WebView has no link preview or link menu; a preview would load another site before the external-link question.
@@ -137,6 +143,7 @@ enum BotTransitionText { case list, chat, reload, resume }
 
     func open(_ url: URL) {
         guard valid, service.policy.allows(url) else { return }
+        externalNavigationStarting()
         mediaGate.navigationStarted()
         cancelMediaPermission()
         stopMediaCapture()
@@ -174,6 +181,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     /// Reopening the app after it was closed while this service was shown: the website shows its last bot (no list).
     func openResume() { begin(.resume, list: false); open(service.policy.url) }
     private func begin(_ text: BotTransitionText, list: Bool) {
+        cancelExternalActions()
         landOnList = list; cover = text; transitionFrom = pageCommits; transitionID += 1
         cancelMediaPermission(); stopMediaCapture()
     }
@@ -237,12 +245,14 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
     func invalidate() {
         mediaPresentationMonitor?.task.cancel(); mediaPresentationMonitor = nil
+        cancelExternalActions(); externalActions.end()
+        externalNavigation = nil; externalNavigationGeneration = nil
         mediaGate.end(); cancelMediaPermission(); stopMediaCapture()
         webView.configuration.websiteDataStore.httpCookieStore.remove(self)
         valid = false; workspaceControlsReady = false; presentationAction = nil
         webView.stopLoading(); downloads.cancelAll()
         for item in downloads.items where !item.phase.isActive { downloads.remove(item.id) }
-        dialog?.finish(nil); dialog = nil; externalURL = nil; externalDownload = nil
+        dialog?.finish(nil); dialog = nil
         webView.navigationDelegate = nil; webView.uiDelegate = nil
         webView.loadHTMLString("", baseURL: nil)
         webView.removeFromSuperview()
@@ -251,6 +261,8 @@ enum BotTransitionText { case list, chat, reload, resume }
     /// A system permission prompt can temporarily make the scene inactive.
     func mediaSceneChanged(_ phase: ScenePhase) {
         sceneActive = phase == .active
+        externalActions.setActive(sceneActive)
+        if !sceneActive { cancelExternalActions() }
         switch phase {
         case .active: recordMediaEvent("scene.active"); mediaGate.setScene(.active); mediaCaptureChanged()
         // Our system authorization alert may temporarily inactivate the scene.
@@ -272,11 +284,13 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
 
     func enterMediaScreen() {
+        externalActions.setVisible(true)
         mediaGate.setVisible(true)
         mediaCaptureChanged()
     }
 
     func leaveMediaScreen() {
+        externalActions.setVisible(false); cancelExternalActions()
         mediaGate.setVisible(false)
         cancelMediaPermission()
         stopMediaCapture()
@@ -378,6 +392,81 @@ enum BotTransitionText { case list, chat, reload, resume }
         if workspaceControlsReady != ready { workspaceControlsReady = ready }
     }
 
+    private var externalBinding: BotWebExternalActions.Binding {
+        .init(service: service.id, profile: service.profileID, webView: ObjectIdentifier(webView))
+    }
+    private var externalSelected: Bool {
+        valid && sceneActive && cover == nil && isSelected(self) && webView.url.map(service.policy.allows) == true
+    }
+    private func cancelExternalActions() {
+        externalActions.cancelAll(); externalAction = nil
+        externalDeadline?.cancel(); externalDeadline = nil
+    }
+    func cancelExternalAction(_ id: UUID?) {
+        guard let id else { return }
+        externalActions.cancel(id)
+        if externalAction?.id == id { externalAction = nil }
+        // Do not cancel a newer action's deadline from an old rendered button.
+    }
+    private func externalNavigationStarting() {
+        cancelExternalActions(); externalActions.navigationStarted()
+        externalNavigation = nil; externalNavigationGeneration = nil
+    }
+    private func externalNavigationPermitted() {
+        cancelExternalActions(); externalActions.navigationPermitted()
+        // A redirect can ask policy again without another didStart. Retain its
+        // in-progress WKNavigation identity; finished identities are cleared at
+        // commit. No URL matching is used to manufacture a new document.
+    }
+
+    /// Called synchronously with WKNavigationAction.sourceFrame. The retained
+    /// authority is the native view/profile/document epoch, NOT equality of URLs.
+    /// Subframes (including same-origin frames) cannot create native confirmations.
+    @discardableResult
+    func offerExternalAction(_ kind: BotWebExternalActions.Kind, url: URL,
+                             source frame: WKFrameInfo, in sourceView: WKWebView) -> Bool {
+        let trusted = sourceView === webView && frame.webView === webView && frame.isMainFrame
+            && frame.request.url.map(service.policy.allows) == true && mediaOriginMatches(frame.securityOrigin)
+        guard dialog == nil, mediaConsent == nil, mediaAuthorization == nil, !service.policy.allows(url),
+              let action = externalActions.offer(kind, url: url, source: externalActions.context,
+                                                  trustedMainFrame: trusted, selected: externalSelected) else { return false }
+        externalAction = action
+        externalDeadline?.cancel()
+        externalDeadline = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(BotWebExternalActions.lifetime)) } catch { return }
+            self?.cancelExternalAction(action.id)
+        }
+        return true
+    }
+
+    private func takeExternalAction(_ id: UUID, kind: BotWebExternalActions.Kind) -> BotWebExternalActions.Action? {
+        let action = externalActions.take(id, kind: kind, binding: externalBinding, selected: externalSelected)
+        if externalAction?.id == id { externalAction = nil }
+        return action
+    }
+
+    func confirmExternalOpen(_ id: UUID, open: (URL, @escaping (Bool) -> Void) -> Void) {
+        guard let action = takeExternalAction(id, kind: .open) else { return }
+        open(action.url) { [weak self] opened in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+#if DEBUG && targetEnvironment(simulator)
+                defer { externalOpenCompletionForTesting?(action.id) }
+#endif
+                guard externalActions.finish(action, binding: externalBinding, selected: externalSelected) else { return }
+                if !opened { linkBlocked = true }
+            }
+        }
+    }
+
+    /// Shared by the real WKDownload handoff and synthetic callback tests. A
+    /// stale result must be actively cancelled; it cannot borrow a newer tap.
+    func finishExternalDownload(_ action: BotWebExternalActions.Action, accept: () -> Void, cancel: () -> Void) {
+        guard action.kind == .download,
+              externalActions.finish(action, binding: externalBinding, selected: externalSelected) else { cancel(); return }
+        accept()
+    }
+
     nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
         Task { @MainActor [weak self] in
             guard self?.valid == true, BotPushController.shared.optedIn else { return }
@@ -387,7 +476,7 @@ enum BotTransitionText { case list, chat, reload, resume }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard valid, let url = action.request.url else { decisionHandler(.cancel); return }
+        guard valid, webView === self.webView, let url = action.request.url else { decisionHandler(.cancel); return }
         if url.scheme == "woowtech-ui" {
             presentationAction = BotWorkspaceAction.parse(url.absoluteString, service: service,
                 source: action.sourceFrame.request.url, current: webView.url,
@@ -423,7 +512,9 @@ enum BotTransitionText { case list, chat, reload, resume }
         }
         // Another site's file asked for with a download link: the person confirms first, as on Android.
         if action.shouldPerformDownload, !own, Self.isWebAddress(url) {
-            if tapAllowsDownload() { externalDownload = url }
+            if tapAllowsDownload(), !offerExternalAction(.download, url: url, source: action.sourceFrame, in: webView) {
+                downloadNotice = .unsupported
+            }
             decisionHandler(.cancel); return
         }
         // Cross-origin subframes remain ordinary HTTPS web content with no
@@ -436,25 +527,29 @@ enum BotTransitionText { case list, chat, reload, resume }
         guard own else {
             // Android asks first for another site opened by a tap (a link or a form sent to it); iOS cannot tell a
             // script's navigation from a tap, so that one is refused and said so (q2), like any other blocked one.
-            if [.linkActivated, .formSubmitted].contains(action.navigationType), Self.isWebAddress(url), fromService,
-               url.absoluteString.utf8.count <= 2048 {
-                externalURL = url
-            } else {
+            if ![.linkActivated, .formSubmitted].contains(action.navigationType)
+                || !offerExternalAction(.open, url: url, source: action.sourceFrame, in: webView) {
                 linkBlocked = true
             }
             decisionHandler(.cancel); return
         }
         if action.targetFrame == nil {
+            externalNavigationPermitted()
             decisionHandler(.cancel); webView.load(action.request); return
         }
         if action.shouldPerformDownload {
             decisionHandler(tapAllowsDownload() ? .download : .cancel)
-        } else { lastRequested = Self.retrySafeURL(url) ? url : nil; decisionHandler(.allow) }
+        } else {
+            // Revoke before allowing even a same-URL main-frame navigation;
+            // didStart will bind the eventual WKNavigation object separately.
+            externalNavigationPermitted()
+            lastRequested = Self.retrySafeURL(url) ? url : nil; decisionHandler(.allow)
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        guard valid else { decisionHandler(.cancel); return }
+        guard valid, webView === self.webView else { decisionHandler(.cancel); return }
         guard let url = response.response.url else { decisionHandler(.allow); return }
         let http = response.response as? HTTPURLResponse
         // Android: a 5xx page is shown, with the failure row's 重試 above it.
@@ -475,22 +570,34 @@ enum BotTransitionText { case list, chat, reload, resume }
             // A file shown inside a frame of the website stays there, as before; one in place of the website is refused.
             else if !response.isForMainFrame, response.canShowMIMEType, !attachment { decisionHandler(.allow) }
             else { downloadNotice = .untapped; decisionHandler(.cancel) }
-        } else if Self.isWebAddress(url), userActedRecently {
-            // Another site's file in a frame of the website: the person confirms first.
-            externalDownload = url; decisionHandler(.cancel)
         } else {
-            decisionHandler(response.canShowMIMEType && !attachment ? .allow : .cancel)
+            // Supported WK versions expose neither sourceFrame nor an action
+            // identity here. A matching URL, recent tap or isForMainFrame is
+            // not provenance. Refuse response-only cross-site files, including
+            // iframe attachments and redirects from an own-origin file link.
+            // Explicit trusted-main-frame download actions still ask first.
+            downloadNotice = .unsupported; decisionHandler(.cancel)
         }
     }
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        guard webView === self.webView else { download.cancel(nil); return }
         receive(download, url: navigationAction.request.url)
     }
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        guard webView === self.webView else { download.cancel(nil); return }
         receive(download, url: navigationResponse.response.url)
     }
     private func receive(_ download: WKDownload, url: URL?) {
         guard valid else { download.cancel(nil); return }
+        // Only startDownload's consumed external ticket may admit an external
+        // handoff. A delegate callback cannot resurrect a cancelled response.
+        guard let url, service.policy.allows(url) || Self.isPageFile(url, policy: service.policy) else {
+            download.cancel(nil); return
+        }
         guard tapAllowsDownload() else { download.cancel(nil); return }
+        acceptDownload(download, url: url)
+    }
+    private func acceptDownload(_ download: WKDownload, url: URL?) {
         downloadUntil = .distantPast; loading = false
         downloadNotice = nil
         let before = Set(downloads.items.map(\.id))
@@ -500,12 +607,17 @@ enum BotTransitionText { case list, chat, reload, resume }
         }
     }
     /// The person agreed to download another site's file.
-    func downloadExternal(_ url: URL) {
-        externalDownload = nil
-        guard valid, Self.isWebAddress(url) else { return }
-        downloadUntil = Date().addingTimeInterval(15)
-        webView.startDownload(using: URLRequest(url: url)) { [weak self] download in
-            Task { @MainActor in self?.receive(download, url: url) }
+    func downloadExternal(_ id: UUID) {
+        guard let action = takeExternalAction(id, kind: .download) else { return }
+#if DEBUG && targetEnvironment(simulator)
+        if let externalDownloadStartForTesting { externalDownloadStartForTesting(action); return }
+#endif
+        webView.startDownload(using: URLRequest(url: action.url)) { [weak self] download in
+            Task { @MainActor [weak self] in
+                guard let self else { download.cancel(nil); return }
+                finishExternalDownload(action, accept: { self.acceptDownload(download, url: action.url) },
+                                       cancel: { download.cancel(nil) })
+            }
         }
     }
     /// Keeps every finished download in Files › On My iPhone › 渥屋助理 Bot (the app's Documents, which the app treats as the
@@ -538,12 +650,20 @@ enum BotTransitionText { case list, chat, reload, resume }
         return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page)
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
+        externalNavigationStarting()
+        externalNavigation = navigation; externalNavigationGeneration = externalActions.document
         mediaGate.navigationStarted(); mediaNavigation = navigation; mediaNavigationGeneration = mediaGate.document
         cancelMediaPermission()
         stopMediaCapture()
         loading = true; failed = false; certificateFailed = false; serverError = false; workspaceControlsReady = false
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if let navigation, navigation === externalNavigation, let generation = externalNavigationGeneration,
+           webView === self.webView, webView.url.map(service.policy.allows) == true {
+            externalActions.navigationCommitted(generation)
+            externalNavigation = nil; externalNavigationGeneration = nil
+        }
         if let navigation, navigation === mediaNavigation, let generation = mediaNavigationGeneration,
            webView === self.webView, webView.url.map(service.policy.allows) == true {
             mediaGate.navigationCommitted(generation)
@@ -575,6 +695,8 @@ enum BotTransitionText { case list, chat, reload, resume }
         loading = false; failed = true; workspaceControlsReady = false
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === self.webView else { return }
+        externalNavigationStarting()
         mediaGate.navigationStarted(); cancelMediaPermission(); stopMediaCapture()
         loading = false; failed = true; workspaceControlsReady = false
     }
@@ -656,6 +778,9 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
 
 #if DEBUG && targetEnvironment(simulator)
+    var externalDownloadStartForTesting: ((BotWebExternalActions.Action) -> Void)?
+    var externalOpenCompletionForTesting: ((UUID) -> Void)?
+    var externalReadyForTesting: Bool { externalActions.ready && externalSelected }
     var mediaAuthorizationForTesting: ((AVMediaType) async -> Bool)?
     var mediaReadyForTesting: Bool { mediaGate.ready }
     private(set) var mediaTraceForTesting: [String] = []
@@ -815,6 +940,7 @@ struct BotServiceScreen: View {
     }
 
     var body: some View {
+        let external = web.externalAction
         ZStack {
             // The page colour fills the status-bar and home-indicator strips around the website (Android: the Scaffold's colour).
             palette.background.ignoresSafeArea()
@@ -910,7 +1036,7 @@ struct BotServiceScreen: View {
         .botDialog(isPresented: retiring != nil || web.externalURL != nil || web.externalDownload != nil || web.mediaConsent != nil,
                    dismiss: {
                        if let consent = web.mediaConsent { web.decideMediaConsent(consent.id, allow: false) }
-                       retiring = nil; web.externalURL = nil; web.externalDownload = nil
+                       retiring = nil; web.cancelExternalAction(external?.id)
                    }) {
             if let consent = web.mediaConsent {
                 BotDialogSurface {
@@ -930,25 +1056,27 @@ struct BotServiceScreen: View {
                 }
             } else if let retiring {
                 BotRetireDialog(remove: retiring.remove, localizer: localizer, confirm: { retire(retiring) }, cancel: { self.retiring = nil })
-            } else if let url = web.externalURL {
+            } else if let external, external.kind == .open {
                 BotDialogSurface {
                     BotDialogTitle(text: t("在外部瀏覽器開啟連結？", "Open link in your browser?"))
-                    BotDialogBody(text: url.host ?? "")
+                    BotDialogBody(text: external.url.host ?? "")
                     HStack(spacing: 10) {
-                        BotDialogButton(title: t("取消", "Cancel"), kind: .dismiss, identifier: "bot.external.cancel") { web.externalURL = nil }
-                        BotDialogButton(title: t("開啟", "Open"), kind: .confirm, identifier: "bot.external.open") { openURL(url) { opened in if !opened { web.linkBlocked = true } }; web.externalURL = nil }
+                        BotDialogButton(title: t("取消", "Cancel"), kind: .dismiss, identifier: "bot.external.cancel") { web.cancelExternalAction(external.id) }
+                        BotDialogButton(title: t("開啟", "Open"), kind: .confirm, identifier: "bot.external.open") {
+                            web.confirmExternalOpen(external.id) { url, completion in openURL(url, completion: completion) }
+                        }
                     }.padding(.top, 24)
                 }
-            } else if let url = web.externalDownload {
+            } else if let external, external.kind == .download {
                 // Android: another site's file is downloaded only after the person agrees; its name and site are shown.
                 BotDialogSurface {
                     BotDialogTitle(text: t("下載其他網站的檔案？", "Download a file from another site?"))
-                    BotDialogBody(text: [url.lastPathComponent.isEmpty || url.lastPathComponent == "/" ? nil : url.lastPathComponent, url.host]
+                    BotDialogBody(text: [external.url.lastPathComponent.isEmpty || external.url.lastPathComponent == "/" ? nil : external.url.lastPathComponent, external.url.host]
                         .compactMap { $0 }.joined(separator: "\n"))
                     HStack(spacing: 10) {
-                        BotDialogButton(title: t("取消", "Cancel"), kind: .dismiss, identifier: "bot.externalDownload.cancel") { web.externalDownload = nil }
+                        BotDialogButton(title: t("取消", "Cancel"), kind: .dismiss, identifier: "bot.externalDownload.cancel") { web.cancelExternalAction(external.id) }
                         BotDialogButton(title: t("下載", "Download"), kind: .confirm, identifier: "bot.externalDownload.download") {
-                            web.downloadExternal(url)
+                            web.downloadExternal(external.id)
                         }
                     }.padding(.top, 24)
                 }
