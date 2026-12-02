@@ -44,11 +44,19 @@ final class ChatConversationTitleUITests: XCTestCase {
 
     private func send(_ text: String) {
         let draft = chatDraftControl(in: app)
-        ready(draft); draft.tap()
+        ready(draft)
+        // ea9's iPad recording shows XCTest's implicit hit point at the
+        // field's leading/top edge (5 pt inset), without keyboard focus.
+        // Tap the visible field's centre once; still require the real keyboard
+        // and exact draft before sending. Do not retry or inject focus.
+        XCTAssertFalse(draft.frame.isEmpty)
+        XCTAssertTrue(app.frame.contains(draft.frame))
+        draft.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         let introduction = app.buttons["Continue"].firstMatch
         if introduction.waitForExistence(timeout: 2) { introduction.tap() }
         draft.typeText(text)
+        XCTAssertEqual(draft.value as? String, text)
         tap("chat.send")
         expect(app.staticTexts["chat.message.1.assistant"].firstMatch, labelContains: "測試回覆：" + text)
     }
