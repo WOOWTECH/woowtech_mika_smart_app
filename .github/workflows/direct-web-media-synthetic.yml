@@ -24,7 +24,7 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v6
         with:
-          cache-provider: basic
+          cache-disabled: true
       - run: python3 .github/scripts/bootstrap-gradle.py
       - name: Prepare verified compiler
         env:
@@ -35,7 +35,17 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: tools/joint-release-v1/generate-test-tls.sh app/src/androidTest/assets/woowbot/joint-tls
       - name: Build app and instrumented tests
-        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace 2>&1 | tee "$RUNNER_TEMP/media-gradle.log"; then
+              exit 0
+            fi
+            if [ "$attempt" = 3 ] || ! grep -Eiq 'Could not (resolve|find|get)|status code 429|Read timed out|Connection reset' "$RUNNER_TEMP/media-gradle.log"; then
+              exit 1
+            fi
+            echo "Dependency resolution failed; retry $attempt of 2."
+            sleep $((attempt * 20))
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: synthetic-web-media-apks-${{ github.sha }}
