@@ -75,10 +75,23 @@ final class BotMobileSystemUITests: XCTestCase {
             // hidden. Reveal controls with one real tap in the native media view,
             // never by executing a JS exit or tapping the underlying WK page.
             let media = app.otherElements.matching(NSPredicate(format: "label IN %@", ["Media", "媒體"])).firstMatch
-            XCTAssertTrue(media.exists && media.isHittable)
-            XCTAssertGreaterThanOrEqual(media.frame.width, app.frame.width - 2)
-            XCTAssertGreaterThan(media.frame.height, 96)
-            media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            XCTAssertTrue(media.exists)
+            let frame = media.frame
+            XCTAssertGreaterThanOrEqual(frame.width, app.frame.width - 2)
+            XCTAssertGreaterThan(frame.height, 96)
+            XCTAssertTrue(app.frame.contains(frame))
+            // The full xcresult shows this visible native video surface is a
+            // passive AX Other with hittable=false. Locate its actual window,
+            // excluding the underlying webpage, then use that surface's center.
+            let windows = app.windows.allElementsBoundByIndex.filter { window in
+                window.otherElements.matching(NSPredicate(format: "label IN %@", ["Media", "媒體"])).count == 1
+                    && window.webViews.count == 0 && window.frame.contains(frame)
+            }
+            XCTAssertEqual(windows.count, 1)
+            guard let window = windows.first else { return }
+            let point = CGPoint(x: frame.midX, y: frame.midY)
+            window.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: point.x - window.frame.minX, dy: point.y - window.frame.minY)).tap()
         }
         let hierarchy = XCTAttachment(string: app.debugDescription)
         hierarchy.name = "native-fullscreen-controls"; hierarchy.lifetime = .keepAlways; add(hierarchy)

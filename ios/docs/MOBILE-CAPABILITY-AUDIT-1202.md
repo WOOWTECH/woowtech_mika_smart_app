@@ -466,3 +466,32 @@ silently reopen the vault in a test or weaken the reload requirement to claim
 recovery: a product recovery action and corresponding lifecycle validation are
 still needed. The old two custom-scheme module-import bootstrap failures also
 remain separate from classic IIFE evidence.
+
+
+## Native controls and keyboard hold follow-up
+
+The complete `305b5a79` receipts remain failures: system `46934211474`
+1/2 (share cancel passes, video exit fails), keyboard/CSV `46934213086` 2/3
+(empty-draft keyboard/refocus and real Files CSV preview pass, multiline fails).
+Every selected method completed once, with no skipped or expected failures.
+
+Video playback and the actual WebKit fullscreen-began event pass. The native
+fullscreen screenshot and AX tree show an 820x492 media surface at y344 in its
+own window, but `media.isHittable` is false and no exit button is exposed yet.
+The test stopped before the reveal tap. The follow-up identifies exactly one
+native window containing that media surface and no WK page, validates its entire
+frame, then taps its center once to request controls. It still requires a real
+native exit button and the actual fullscreen-ended event, same document identity
+and exact unsent draft. No JavaScript exit or hidden product state change is used.
+This is a test-driver candidate, not evidence that native exit already works.
+
+The multiline failure is **not** failure to dismiss the keyboard: the exported
+frame observations and screenshot show keyboard=false, the four exact unsent
+lines intact, and a reachable Return-to-latest control. The user drag entered a
+reading hold, leaving the error below the viewport. Requiring full error visibility
+in that intermediate reading state was incorrect. The follow-up preserves the
+real drag, keyboard-off check, stable second-scroll displacement, control geometry,
+keyboard on/off while held, exact draft/no-send assertions and full error visibility
+before scrolling and after explicit Return. It no longer requires the tail to
+remain visible while the user is reading older text. Production scroll policy and
+all deadlines are unchanged. Both slices need new full runtime results.

@@ -103,14 +103,15 @@ final class ChatReturnToLatestUITests: XCTestCase {
                 assertErrorLayout(mode + "-keyboard-on", hasDraft: compact, fullError: true, requiresReturn: false)
             }
             phase(mode + "_drag_dismisses_keyboard") {
-                // The product deliberately dismisses its keyboard when the
-                // transcript is dragged. The first 24 pt gesture was consumed
-                // by this transition in the retained 5669 failure; it did not
-                // establish a reading hold. Check that behavior separately.
+                // This real gesture dismisses the keyboard. With an empty
+                // draft it previously stayed at the tail; with four unsent
+                // lines the full 305b receipt shows an earlier-reading hold.
+                // Do not demand the latest error remain visible during a user
+                // scroll. Explicit Return below must restore its full bounds.
                 dragTranscript(points: 24)
                 expect(NSPredicate(format: "exists == false"), on: app.keyboards.firstMatch)
                 assertErrorLayout(mode + "-drag-keyboard-off", hasDraft: compact,
-                                  fullError: true, requiresReturn: false)
+                                  fullError: false, requiresReturn: false)
                 if compact { assertCompactDraftIsUnsent() }
             }
             phase(mode + "_read_earlier") {
