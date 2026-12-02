@@ -39,6 +39,17 @@ jobs:
           unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
           bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.agent.pocomediaqa'"
+      - name: Run sharing policy, transfer and lifetime unit tests
+        run: |
+          bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:testWoowtechDebugUnitTest --tests 'com.wangzan101.mika.woowbot.BotWebShare*' -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$RUNNER_TEMP/woowtech-ci-debug.keystore" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+      - name: Preserve unit test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-share-focus-unit-${{ github.sha }}
+          path: app/build/test-results/testWoowtechDebugUnitTest/*.xml
+          retention-days: 7
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v7
         with:
           name: web-share-focus-apks-${{ github.sha }}

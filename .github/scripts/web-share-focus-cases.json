@@ -9,5 +9,21 @@
     "chineseCompositionAndReplacementReachTextarea",
     "chineseCompositionReachesContentEditable",
     "accessibleControlsExposeStateAndCanSubmitChineseText"
+  ],
+  "BotAccessibleWebViewRegressionDeviceTest": [
+    "repeatedTextareaActionClickPreservesComposition",
+    "repeatedEditorActionClickPreservesComposition",
+    "nonEditableButtonActionClickActivatesExactlyOnce",
+    "nonEditableButtonTouchActivatesExactlyOnce"
+  ],
+  "BotAccessibleWebViewProviderDeviceTest": [
+    "affectedProviderGateIsExact",
+    "editableClickUsesOneFocusWithoutClickReplay",
+    "focusedEditableClickDoesNotRestartInput",
+    "rejectedFocusIsNotConvertedToSuccessOrRetried",
+    "nonEditableButtonClickIsForwardedExactlyOnceIncludingFailure",
+    "ineligibleNodesAndBackgroundHostKeepOriginalActions",
+    "focusSelectionTextAndAccessibilityFocusAreForwardedUnchanged",
+    "nodeQueriesFocusSearchAndExtraDataAreDelegated"
   ]
 }
