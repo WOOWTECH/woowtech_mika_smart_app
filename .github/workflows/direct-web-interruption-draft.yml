@@ -1,7 +1,5 @@
 name: Direct website lifecycle draft simulation
 on:
-  push:
-    branches: ["codex/android-qr-bitmap-1202"]
   workflow_dispatch:
 permissions:
   contents: read
