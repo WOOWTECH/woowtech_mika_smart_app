@@ -87,7 +87,12 @@ public struct BotServiceRecord: Codable, Equatable, Identifiable, Sendable {
     public var nativePairing: Bool?
     /// Written only after authenticated session and bot-list checks. Missing on older saved records.
     public var nativeVerified: Bool?
-    public var isSelectable: Bool { nativePairing == true ? nativeVerified == true : nativeVerified != true }
+    /// Explicitly selected website profile; says nothing about website authentication.
+    /// Missing on older records until the person chooses to restore one.
+    public var webProfileSelected: Bool?
+    public var isSelectable: Bool {
+        nativePairing == true ? nativeVerified == true : (nativeVerified != true && webProfileSelected == true)
+    }
     public var policy: BotServiceOrigin { try! BotServiceOrigin(origin, allowHTTPLAN: allowHTTPLAN) }
 
     public init(name: String, address: String, allowHTTPLAN: Bool = false) throws {
@@ -106,6 +111,7 @@ public struct BotServiceRecord: Codable, Equatable, Identifiable, Sendable {
     public func validate() throws {
         guard Self.validName(name), !(nativePairing == true && allowHTTPLAN),
               nativeVerified != true || nativePairing == true,
+              webProfileSelected != true || nativePairing != true,
               try BotServiceOrigin(origin, allowHTTPLAN: allowHTTPLAN).value == origin,
               profileID.uuidString != "00000000-0000-0000-0000-000000000000" else { throw BotServiceError.invalidData }
     }
@@ -131,6 +137,13 @@ public struct BotServiceRegistry: Codable, Equatable, Sendable {
     public mutating func setEnabled(_ id: UUID, _ enabled: Bool) throws {
         guard let i = services.firstIndex(where: { $0.id == id }) else { throw BotServiceError.stale }
         services[i].enabled = enabled
+    }
+    /// Explicitly restores a website record; neither proves nor creates a login.
+    public mutating func selectWebProfile(_ id: UUID) throws {
+        guard let i = services.firstIndex(where: { $0.id == id }), services[i].nativePairing != true,
+              services[i].nativeVerified != true else { throw BotServiceError.stale }
+        services[i].webProfileSelected = true
+        services[i].enabled = true
     }
     /// The host persists this snapshot before clearing a profile or publishing it.
     public mutating func retire(_ id: UUID, remove: Bool) throws -> BotServiceRecord {

@@ -35,7 +35,7 @@ final class BotServiceTests: XCTestCase {
 
     func testBrowsingRecordCannotClaimNativeVerification() throws {
         var service = try BotServiceRecord(name: "Browsing only", address: "https://example.com")
-        XCTAssertTrue(service.isSelectable)
+        XCTAssertFalse(service.isSelectable)
         service.nativeVerified = true
         XCTAssertFalse(service.isSelectable)
         XCTAssertThrowsError(try service.validate())
@@ -56,8 +56,28 @@ final class BotServiceTests: XCTestCase {
         }
     }
 
+    func testOldWebRecordsRequireExplicitRestorationWithoutNativeVerification() throws {
+        let old = try BotServiceRecord(name: "Old", address: "https://bot.example.com")
+        let another = try BotServiceRecord(name: "Another", address: "https://bot.example.com")
+        var registry = BotServiceRegistry(); try registry.add(old); try registry.add(another)
+        XCTAssertFalse(registry.services[0].isSelectable)
+        XCTAssertFalse(registry.services[1].isSelectable)
+        try registry.selectWebProfile(old.id)
+        XCTAssertTrue(registry.services[0].isSelectable)
+        XCTAssertNil(registry.services[0].nativeVerified)
+        XCTAssertEqual(registry.services[0].profileID, old.profileID)
+        XCTAssertFalse(registry.services[1].isSelectable)
+        let decoded = try JSONDecoder().decode(BotServiceRegistry.self, from: JSONEncoder().encode(registry))
+        XCTAssertEqual(decoded, registry)
+        var native = try BotServiceRecord(name: "Native", address: "https://bot.example.com")
+        native.nativePairing = true; native.nativeVerified = true
+        try registry.add(native)
+        XCTAssertThrowsError(try registry.selectWebProfile(native.id))
+    }
+
     func testWebAndNativeProfilesAtSameOriginRemainDistinct() throws {
-        let web = try BotServiceRecord(name: "Web", address: "https://bot.example.com")
+        var web = try BotServiceRecord(name: "Web", address: "https://bot.example.com")
+        web.webProfileSelected = true
         var native = try BotServiceRecord(name: "Native", address: "https://bot.example.com")
         native.nativePairing = true; native.nativeVerified = true
         var registry = BotServiceRegistry(); try registry.add(web); try registry.add(native)

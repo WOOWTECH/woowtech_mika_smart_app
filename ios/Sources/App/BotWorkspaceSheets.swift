@@ -140,8 +140,8 @@ struct BotServicesSheet: View {
     }
 }
 
-/// Explicit management of preserved records. Showing this sheet never opens,
-/// reconnects or verifies a service; only a confirmed removal calls retire.
+/// Explicit management of preserved records. Restoration does not open or
+/// authenticate a website; only a confirmed removal calls retire.
 private struct BotSavedServicesSheet: View {
     @ObservedObject var workspace: BotWorkspaceStore
     let localizer: AppLocalizer
@@ -168,13 +168,22 @@ private struct BotSavedServicesSheet: View {
             ForEach(workspace.services) { service in
                 BotSettingsRow(title: service.name, subtitle: service.origin, symbol: "link", home: true,
                                identifier: "bot.savedService.\(service.id)") { EmptyView() } accessory: {
-                    Button { pending = service } label: {
-                        Image(systemName: "trash").font(.system(size: 17)).foregroundStyle(palette.destructive)
-                            .frame(width: 48, height: 48).contentShape(Rectangle())
+                    HStack(spacing: 0) {
+                        if service.nativePairing != true && service.nativeVerified != true && !service.isSelectable {
+                            Button(botText(localizer, "恢復", "Restore")) {
+                                do { try workspace.restoreWebProfile(service.id) } catch { failed = true }
+                            }.disabled(removing || !workspace.available)
+                                .accessibilityLabel(botText(localizer, "恢復網站設定檔", "Restore website profile") + " " + service.name)
+                                .accessibilityIdentifier("bot.savedService.\(service.id).restore")
+                        }
+                        Button { pending = service } label: {
+                            Image(systemName: "trash").font(.system(size: 17)).foregroundStyle(palette.destructive)
+                                .frame(width: 48, height: 48).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).disabled(removing || !workspace.available)
+                        .accessibilityLabel(localizer.text(.commonDeleteName(name: service.name)))
+                        .accessibilityIdentifier("bot.savedService.\(service.id).remove")
                     }
-                    .buttonStyle(.plain).disabled(removing || !workspace.available)
-                    .accessibilityLabel(localizer.text(.commonDeleteName(name: service.name)))
-                    .accessibilityIdentifier("bot.savedService.\(service.id).remove")
                 }
             }
         }
@@ -215,9 +224,9 @@ private struct BotAddServiceDialog: View {
             VStack(alignment: .leading, spacing: 12) {
                 BotPillButton(title: t("網站登入與工作區", "Website sign-in and workspace"), symbol: "globe",
                               identifier: "bot.add.web", action: web)
-                BotPillButton(title: t("掃描 QR 配對", "Scan pairing QR"), symbol: "camera",
+                BotPillButton(title: t("原生連線：掃描 QR", "Native connection: scan QR"), symbol: "camera",
                               identifier: "bot.add.scanPair") { pair(true) }
-                BotPillButton(title: t("輸入伺服器網址與配對碼", "Enter server and pairing code"),
+                BotPillButton(title: t("原生連線：輸入網址與配對碼", "Native connection: enter server and code"),
                               identifier: "bot.add.manualPair") { pair(false) }
             }.padding(.top, 16)
             HStack(spacing: 8) {

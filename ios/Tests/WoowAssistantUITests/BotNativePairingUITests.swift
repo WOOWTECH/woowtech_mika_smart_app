@@ -118,6 +118,25 @@ final class BotNativePairingUITests: XCTestCase {
         assertSingleSyntheticService()
     }
 
+    func testNativePairingContinuesToWebsiteProfileSelector() {
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
+                               "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
+                               "-UITestNativePairDiagnostics", "-UITestNativePairSynthetic"]
+        app.launchEnvironment = [:]
+        app.launch()
+        openInbox(in: app); tap("bot.serviceSwitcher"); openManualPairing()
+        enterSyntheticInvitation(origin: "https://pairing.example.invalid")
+        tap("bot.nativePair.manual"); tap("bot.nativePair.confirm")
+        XCTAssertTrue(app.descendants(matching: .any)["bot.nativePair.success"].firstMatch.waitForExistence(timeout: 30))
+        tap("bot.nativePair.continue")
+        XCTAssertTrue(app.buttons["bot.webProfile.new"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["bot.webProfile.close"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["bot.native.draft"].exists)
+        XCTAssertFalse(app.webViews["bot.webview"].exists)
+        app.buttons["bot.webProfile.close"].tap()
+        tap("bot.serviceSwitcher"); assertSingleSyntheticService()
+    }
+
     func testSyntheticPairingContinuesToNativeChatAndReceivesReply() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
                                "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",

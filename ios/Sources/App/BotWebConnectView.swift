@@ -10,15 +10,17 @@ struct BotWebProfileChoice: View {
     let localizer: AppLocalizer
     let origin: String
     let open: (UUID, URL?) -> Void
+    let close: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var adding = false
     @State private var error = false
-    init(workspace: BotWorkspaceStore, localizer: AppLocalizer, origin: String, open: @escaping (UUID, URL?) -> Void) {
-        self.workspace = workspace; self.localizer = localizer; self.origin = origin; self.open = open
+    init(workspace: BotWorkspaceStore, localizer: AppLocalizer, origin: String,
+         open: @escaping (UUID, URL?) -> Void, close: (() -> Void)? = nil) {
+        self.workspace = workspace; self.localizer = localizer; self.origin = origin; self.open = open; self.close = close
     }
     private func t(_ zh: String, _ en: String) -> String { localizer.language == .english ? en : zh }
     private var profiles: [BotServiceRecord] {
-        workspace.selectableServices.filter { $0.nativePairing != true && $0.origin == origin }
+        workspace.services.filter { $0.nativePairing != true && $0.nativeVerified != true && $0.origin == origin }
     }
     var body: some View {
         NavigationStack {
@@ -27,12 +29,17 @@ struct BotWebProfileChoice: View {
                        "Website sign-in is separate from the native connection. Choose an existing website profile or create an isolated one; you may need to sign in again."))
                 ForEach(profiles) { profile in
                     Button {
-                        do { try workspace.setEnabled(profile.id, true); dismiss(); open(profile.id, nil) }
-                        catch { error = true }
+                        do {
+                            try workspace.restoreWebProfile(profile.id)
+                            if close == nil { dismiss() }
+                            open(profile.id, nil)
+                        } catch { error = true }
                     } label: {
                         VStack(alignment: .leading) {
                             Text(profile.name)
-                            Text(String(profile.profileID.uuidString.suffix(8))).font(.caption).foregroundStyle(.secondary)
+                            Text(String(profile.profileID.uuidString.suffix(8)) + " · " +
+                                 t("登入狀態由網站顯示", "Sign-in status is shown by the website"))
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     }.accessibilityIdentifier("bot.webProfile.\(profile.id)")
                 }
@@ -41,10 +48,13 @@ struct BotWebProfileChoice: View {
                 if error { Text(t("無法開啟設定檔，請重試。", "Could not open the profile. Try again.")).foregroundStyle(.red) }
             }
             .navigationTitle(t("網站工作區", "Website workspace"))
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("關閉", "Close")) { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) {
+                Button(t("關閉", "Close")) { if let close { close() } else { dismiss() } }
+                    .accessibilityIdentifier("bot.webProfile.close")
+            } }
             .sheet(isPresented: $adding) {
                 BotWebConnectView(workspace: workspace, localizer: localizer, fixedOrigin: origin) { id, url in
-                    adding = false; dismiss(); open(id, url)
+                    adding = false; if close == nil { dismiss() }; open(id, url)
                 }
             }
         }

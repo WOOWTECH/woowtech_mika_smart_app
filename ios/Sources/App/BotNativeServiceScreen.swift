@@ -415,10 +415,10 @@ struct BotNativeServiceScreen: View {
         }
         .task(id: retryGeneration) { await model.run() }
         .sheet(isPresented: $showWebProfiles) {
-            BotWebProfileChoice(workspace: workspace, localizer: localizer, origin: service.origin) { id, url in
+            BotWebProfileChoice(workspace: workspace, localizer: localizer, origin: service.origin, open: { id, url in
                 showWebProfiles = false
                 workspace.openWebService(id, pairingURL: url)
-            }
+            })
         }
         .sheet(item: $attachments.shared, onDismiss: { attachments.shareDismissed() }) { item in
             NativeAttachmentActivity(payload: item.payload)
