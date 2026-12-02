@@ -20,13 +20,63 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
         do { try await body(); XCTFail("expected \(expected)", file: file, line: line) }
         catch { XCTAssertEqual(error as? NativeWorkspaceTransferStore.Failure, expected, file: file, line: line) }
     }
+    /// Only these synthetic transfer tests opt into the existing per-instance
+    /// simulator model. Device/Release/macOS retain the original initializer.
+    private func syntheticStore(root: URL, limit: Int = NativeWorkspaceTransferStore.defaultLimit,
+                                clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) throws -> NativeWorkspaceTransferStore {
+        #if DEBUG && targetEnvironment(simulator)
+        return try NativeWorkspaceTransferStore(simulatedDataProtectionFixtureRoot: root, limit: limit, clock: clock)
+        #else
+        return try NativeWorkspaceTransferStore(root: root, limit: limit, clock: clock)
+        #endif
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    func testSimulatorFixtureDoesNotChangeDefaultProtectionRequirement() async throws {
+        let probe = root.appendingPathComponent("protection-observation", isDirectory: true)
+        try FileManager.default.createDirectory(at: probe, withIntermediateDirectories: false)
+        var reportsComplete = false
+        do {
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: probe.path)
+            let attributes = try FileManager.default.attributesOfItem(atPath: probe.path)
+            reportsComplete = (attributes[.protectionKey] as? FileProtectionType)?.rawValue == FileProtectionType.complete.rawValue
+                || (attributes[.protectionKey] as? String) == FileProtectionType.complete.rawValue
+        } catch {
+            // Failure to apply protection cannot make the production default permissive.
+            reportsComplete = false
+        }
+        try FileManager.default.removeItem(at: probe)
+        for _ in 0..<2 {
+            if reportsComplete {
+                let strict = try NativeWorkspaceTransferStore(root: root)
+                let context = await strict.openContext()
+                try await strict.closeContext(context)
+            } else {
+                XCTAssertThrowsError(try NativeWorkspaceTransferStore(root: root)) {
+                    XCTAssertEqual($0 as? NativeWorkspaceTransferStore.Failure, .unavailable)
+                }
+            }
+            let modeled = try syntheticStore(root: root)
+            let context = await modeled.openContext()
+            let handle = try await modeled.begin(in: context, expectedBytes: 1)
+            try await modeled.append(Data([7]), sequence: 0, to: handle, in: context)
+            try await modeled.finish(handle, in: context)
+            let chunk = try await modeled.read(handle, in: context, sequence: 0)
+            XCTAssertEqual(chunk.data, Data([7])); XCTAssertTrue(chunk.eof)
+            try await modeled.closeContext(context)
+        }
+        XCTAssertTrue(try files().isEmpty)
+        XCTContext.runActivity(named: "Simulator per-instance model; default strict; no device Data Protection evidence") { _ in }
+    }
+    #endif
+
     private func files() throws -> [URL] {
         let directories = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
         return try directories.flatMap { try FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }
     }
 
     func testChunksAreOrderedAndEOFIsExplicit() async throws {
-        let store = try NativeWorkspaceTransferStore(root: root)
+        let store = try syntheticStore(root: root)
         let context = await store.openContext()
         let original = Data(repeating: 0x42, count: 65_536) + Data([1, 2, 3])
         let handle = try await store.begin(in: context, expectedBytes: original.count)
@@ -46,7 +96,7 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
     }
 
     func testEmptyFileEOFAndExpectedSize() async throws {
-        let store = try NativeWorkspaceTransferStore(root: root)
+        let store = try syntheticStore(root: root)
         let context = await store.openContext()
         let empty = try await store.begin(in: context, expectedBytes: 0)
         await expect(.emptyChunk) { try await store.append(Data(), sequence: 0, to: empty, in: context) }
@@ -62,7 +112,7 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
     }
 
     func testContextsUseOpaqueHandlesAndTwoTransferLimit() async throws {
-        let store = try NativeWorkspaceTransferStore(root: root)
+        let store = try syntheticStore(root: root)
         let a = await store.openContext(), b = await store.openContext()
         let a1 = try await store.begin(in: a), a2 = try await store.begin(in: a)
         let b1 = try await store.begin(in: b)
@@ -85,9 +135,9 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
     }
 
     func testByteAndChunkLimitsAndProposedSize() async throws {
-        XCTAssertThrowsError(try NativeWorkspaceTransferStore(root: root, limit: 0))
-        XCTAssertThrowsError(try NativeWorkspaceTransferStore(root: root, limit: 100 * 1024 * 1024 + 1))
-        let store = try NativeWorkspaceTransferStore(root: root, limit: 65_536 + 1)
+        XCTAssertThrowsError(try syntheticStore(root: root, limit: 0))
+        XCTAssertThrowsError(try syntheticStore(root: root, limit: 100 * 1024 * 1024 + 1))
+        let store = try syntheticStore(root: root, limit: 65_536 + 1)
         let context = await store.openContext()
         await expect(.invalidSize) { _ = try await store.begin(in: context, expectedBytes: 65_538) }
         let h = try await store.begin(in: context, expectedBytes: 65_537)
@@ -101,12 +151,12 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
     }
 
     func testDefaultLimitAndConfigurableMaximumNeedNoLargeAllocation() async throws {
-        let defaultStore = try NativeWorkspaceTransferStore(root: root)
+        let defaultStore = try syntheticStore(root: root)
         let context = await defaultStore.openContext()
         await expect(.invalidSize) {
             _ = try await defaultStore.begin(in: context, expectedBytes: NativeWorkspaceTransferStore.defaultLimit + 1)
         }
-        let configurable = try NativeWorkspaceTransferStore(root: root, limit: NativeWorkspaceTransferStore.maximumLimit)
+        let configurable = try syntheticStore(root: root, limit: NativeWorkspaceTransferStore.maximumLimit)
         let other = await configurable.openContext()
         let handle = try await configurable.begin(in: other, expectedBytes: NativeWorkspaceTransferStore.maximumLimit)
         try await configurable.cancel(handle, in: other)
@@ -115,7 +165,7 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
     }
 
     func testCancelPartialAndUnknownNonceCannotAffectOtherContext() async throws {
-        let store = try NativeWorkspaceTransferStore(root: root)
+        let store = try syntheticStore(root: root)
         let a = await store.openContext(), b = await store.openContext()
         let first = try await store.begin(in: a), other = try await store.begin(in: b)
         try await store.append(Data([1, 2]), sequence: 0, to: first, in: a)
@@ -134,7 +184,7 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
     }
 
     func testTruncatedFileIsNotDelivered() async throws {
-        let store = try NativeWorkspaceTransferStore(root: root)
+        let store = try syntheticStore(root: root)
         let context = await store.openContext()
         let handle = try await store.begin(in: context)
         try await store.append(Data([1, 2, 3]), sequence: 0, to: handle, in: context)
@@ -150,7 +200,7 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
     }
 
     func testPrivateModesAndLeaseRetainsUntilNativeShareFinishes() async throws {
-        let store = try NativeWorkspaceTransferStore(root: root)
+        let store = try syntheticStore(root: root)
         let context = await store.openContext()
         let handle = try await store.begin(in: context)
         try await store.append(Data("fixture".utf8), sequence: 0, to: handle, in: context)
@@ -162,7 +212,9 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
         let dirAttrs = try FileManager.default.attributesOfItem(atPath: folder.path)
         XCTAssertEqual((fileAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
         XCTAssertEqual((dirAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o700)
-        #if os(iOS)
+        #if DEBUG && targetEnvironment(simulator)
+        XCTContext.runActivity(named: "POSIX modes and lease tested; simulated Data Protection is not OS encryption") { _ in }
+        #elseif os(iOS)
         let fileProtection = (fileAttrs[.protectionKey] as? FileProtectionType)?.rawValue ?? fileAttrs[.protectionKey] as? String
         let dirProtection = (dirAttrs[.protectionKey] as? FileProtectionType)?.rawValue ?? dirAttrs[.protectionKey] as? String
         XCTAssertEqual(fileProtection, FileProtectionType.complete.rawValue)
@@ -177,7 +229,7 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
     func testIdleExpiryAndCancellationOnlyRemoveOwnedTransfer() async throws {
         final class Clock { var value: TimeInterval = 0 }
         let clock = Clock()
-        let store = try NativeWorkspaceTransferStore(root: root, clock: { clock.value })
+        let store = try syntheticStore(root: root, clock: { clock.value })
         let a = await store.openContext(), b = await store.openContext()
         let first = try await store.begin(in: a), second = try await store.begin(in: b)
         clock.value = 30
@@ -194,7 +246,7 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
     }
 
     func testContextRetirementCancelsOnlyItsProducersExactlyOnce() async throws {
-        let store = try NativeWorkspaceTransferStore(root: root)
+        let store = try syntheticStore(root: root)
         let old = await store.openContext(), replacement = await store.openContext()
         let first = TransferProducerProbe(), second = TransferProducerProbe(), current = TransferProducerProbe()
         let cancelled = try await store.begin(in: old, cancelProducer: { first.cancel() })
@@ -216,7 +268,7 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
     }
 
     func testEOFReleasesProducerButKeepsCompletedFileUntilConsumerCloses() async throws {
-        let store = try NativeWorkspaceTransferStore(root: root)
+        let store = try syntheticStore(root: root)
         let context = await store.openContext()
         var producer: TransferProducerProbe? = TransferProducerProbe()
         weak var retainedProducer = producer
@@ -235,7 +287,7 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
     }
 
     func testStoreDeinitCancelsProducersAndReleasesFilesWithoutWaitingForIdleTimer() async throws {
-        var store: NativeWorkspaceTransferStore? = try NativeWorkspaceTransferStore(root: root)
+        var store: NativeWorkspaceTransferStore? = try syntheticStore(root: root)
         weak var weakStore = store
         let producer = TransferProducerProbe()
         let context = await store!.openContext()
@@ -254,11 +306,11 @@ final class NativeWorkspaceTransferStoreTests: XCTestCase {
         let link = root.deletingLastPathComponent().appendingPathComponent("transfer-link-" + UUID().uuidString)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
         defer { try? FileManager.default.removeItem(at: link) }
-        XCTAssertThrowsError(try NativeWorkspaceTransferStore(root: link))
+        XCTAssertThrowsError(try syntheticStore(root: link))
         // Use a separate parent so the victim is not an owned transfer directory.
         let parent = root.appendingPathComponent("private", isDirectory: true)
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
-        let store = try NativeWorkspaceTransferStore(root: parent)
+        let store = try syntheticStore(root: parent)
         let context = await store.openContext()
         let handle = try await store.begin(in: context)
         let directory = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil).first)

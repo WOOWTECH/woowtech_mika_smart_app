@@ -500,8 +500,15 @@ private final class DownloadFixture {
         let testRoot = FileManager.default.temporaryDirectory.appendingPathComponent("download-test-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: testRoot, withIntermediateDirectories: false)
         let testStore: NativeWorkspaceTransferStore
+        #if DEBUG && targetEnvironment(simulator)
+        // Synthetic URLProtocol bytes only. Keep production/default protection
+        // strict; this fixture says nothing about device encryption or TLS.
+        testStore = try NativeWorkspaceTransferStore(simulatedDataProtectionFixtureRoot: testRoot,
+            limit: limit, clock: clock ?? { ProcessInfo.processInfo.systemUptime })
+        #else
         if let clock { testStore = try NativeWorkspaceTransferStore(root: testRoot, limit: limit, clock: clock) }
         else { testStore = try NativeWorkspaceTransferStore(root: testRoot, limit: limit) }
+        #endif
         self.limit = limit
         host = hostName
         root = testRoot

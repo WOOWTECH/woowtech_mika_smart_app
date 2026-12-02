@@ -408,3 +408,19 @@ tail may be outside the viewport; the complete error is required before scrollin
 after keyboard dismissal, and after explicit Return. Empty and multiline unsent
 drafts run as independent cases under the unchanged 300 s limit. Original failures
 remain recorded; this changes test sequencing, not transcript follow behavior.
+
+## Explicit simulator transfer model follow-up
+
+The baseline's 30 transfer/download failures stop at strict Data Protection
+initialization on Simulator. The follow-up changes only those synthetic test
+constructors to opt into the existing internal, per-instance DEBUG Simulator
+model, with an injected clock for deterministic expiry. No public/default/device
+initializer, `.required` policy, token path, operation or file lifecycle changes.
+The private modes case retains actual 0600/0700, lease retention and cleanup;
+physical Data Protection assertions remain on iOS device, not simulated metadata.
+An additional case observes Simulator protection metadata and checks strict default
+behavior before and after modeled stores. All existing bytes, quotas, cancellation,
+401/403, sequence, symlink and owned-file cleanup assertions remain. A separate
+32-method `transfer-contracts` slice will verify these contracts. URLProtocol is
+synthetic HTTP, not normal TLS, a website download, real network loss or a physical
+Data Protection test. The original 30 initialization failures remain recorded.

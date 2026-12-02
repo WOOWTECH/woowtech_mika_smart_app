@@ -66,10 +66,11 @@ public actor NativeWorkspaceTransferStore {
     /// Synthetic fixture bytes only. This does not establish iOS Data Protection.
     /// Production, device and default simulator initialization remain strict.
     init(simulatedDataProtectionFixtureRoot root: URL,
-         limit: Int = NativeWorkspaceTransferStore.defaultLimit) throws {
+         limit: Int = NativeWorkspaceTransferStore.defaultLimit,
+         clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) throws {
         guard limit > 0, limit <= Self.maximumLimit else { throw Failure.invalidConfiguration }
         self.limit = limit
-        self.clock = { ProcessInfo.processInfo.systemUptime }
+        self.clock = clock
         self.directory = try WorkspaceTransferDirectory(root: root, protection: .simulatedDataProtectionFixture)
     }
     #endif

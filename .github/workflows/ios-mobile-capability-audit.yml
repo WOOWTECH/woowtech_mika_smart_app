@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
+        options: [transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
 permissions:
   contents: read
 concurrency:
@@ -39,6 +39,8 @@ jobs:
           from pathlib import Path
           import json, os, re
           scopes = {
+              'transfer-contracts': [('NativeWorkspaceTransferStoreTests', None, 14),
+                  ('NativeWorkspaceDownloadTransportTests', None, 18)],
               'archive-diagnosis': [('ChatLongHistoryUITests', [
                   'testThousandthTurnPersistsFrom999TurnArchive',
                   'testEarlierPageBlockedSendPreservesArchiveAndOffersSettings'], 2),
@@ -86,7 +88,8 @@ jobs:
           }
           expected = []
           for cls, selected, count in scopes[os.environ['MOBILE_AUDIT_SCOPE']]:
-              bundle = ('AssistantSkillsTests' if cls == 'BotNativePairingStoreTests' else
+              bundle = ('AssistantPersistenceTests' if cls in ['NativeWorkspaceTransferStoreTests', 'NativeWorkspaceDownloadTransportTests'] else
+                  'AssistantSkillsTests' if cls == 'BotNativePairingStoreTests' else
                   'AssistantBrowserIntegrationTests' if cls == 'BotWebMediaLifecycleTests' else 'WoowAssistantUITests')
               source = Path('Tests/' + bundle + '/' + cls + '.swift').read_text()
               methods = re.findall(r'^    func (test\w+)\(', source, re.M)
