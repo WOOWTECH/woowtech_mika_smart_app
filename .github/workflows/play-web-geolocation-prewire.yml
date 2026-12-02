@@ -1,0 +1,73 @@
+name: Play WebView geolocation prewire
+on:
+  push:
+    branches: ["codex/play-web-geolocation-prewire-1202"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  helper:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned compiler
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - run: python3 tools/native-workspace-test/prepare-ci.py
+      - run: python3 tools/web-geolocation-test/run.py
+  build-and-manifests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare pinned compiler
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Compile both Play debug flavors and prepared instrumentation source
+        run: >-
+          bash .github/scripts/retry-maven-429.sh ./gradlew
+          --init-script .github/scripts/verified-compiler.init.gradle
+          :app:assembleWoowtechDebug :app:assembleApporoplayDebug
+          :app:compileWoowtechDebugAndroidTestKotlin
+          -PdocumentAcceptanceTests --max-workers=1 -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+      - name: Check actual merged APK manifests
+        run: |
+          for flavor in woowtech apporoplay; do
+            apk=$(find "app/build/outputs/apk/$flavor/debug" -maxdepth 1 -name '*-debug.apk' -print -quit)
+            test -n "$apk"
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk" > "$RUNNER_TEMP/$flavor-permissions.txt"
+            cat "$RUNNER_TEMP/$flavor-permissions.txt"
+            grep -F "uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'" "$RUNNER_TEMP/$flavor-permissions.txt"
+            if grep -E "uses-permission: name='android.permission.ACCESS_(FINE|BACKGROUND)_LOCATION'" "$RUNNER_TEMP/$flavor-permissions.txt"; then exit 1; fi
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: play-geolocation-prewire-manifest-permissions-${{ github.sha }}
+          path: ${{ runner.temp }}/*-permissions.txt
+          retention-days: 7
+          if-no-files-found: error
