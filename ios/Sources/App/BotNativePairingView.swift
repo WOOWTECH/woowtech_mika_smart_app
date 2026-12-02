@@ -283,7 +283,7 @@ struct BotNativePairingView: View {
     private func redeem() {
         guard !requesting, let invitation = pending, let attempt else { return }
         do { try workspace.prepareNativePairing(); storageNeedsReview = false }
-        catch { clear(); storageNeedsReview = true; error = storageMessage; return }
+        catch { clear(); storageNeedsReview = true; self.error = storageMessage; return }
         guard workspace.available, workspace.services.count < 20 else {
             error = t("無法儲存連線，請確認服務數量及裝置儲存狀態。", "Cannot save the connection. Check device storage and the service limit."); return
         }
