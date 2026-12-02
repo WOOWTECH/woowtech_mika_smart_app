@@ -16,4 +16,5 @@
     <string name="bot_web_pair_existing">Or pair in an existing website profile:</string>
     <string name="bot_web_pair_separate">Create new website profile</string>
     <string name="bot_web_pair_interrupted">The pairing handoff was interrupted. The app did not resend the code; request a new code or sign in on the website.</string>
+    <string name="bot_native_recovery_no_action">No local recovery is currently required.</string>
 </resources>

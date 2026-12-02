@@ -87,12 +87,16 @@ class BotServicesActivity : ComponentActivity() {
                 }, onNative = { startActivity(if (BuildConfig.PLAY_EDITION) webEntryIntent(this) else BotNativeActivity.intent(this)) },
                     nativeServices = nativeServices, nativeStorageError = nativeStorageError,
                     onNativeOpen = { startActivity(if (BuildConfig.PLAY_EDITION) webEntryIntent(this, nativeId = it) else BotNativeActivity.intent(this, it)) },
-                    onNativeRecovery = { startActivity(BotNativeActivity.intent(this)) })
+                    onNativeRecovery = { startActivity(nativeRecoveryIntent(this)) })
             }
         }
     }
     companion object {
         const val EXTRA_ADD = "add"
+        internal const val EXTRA_NATIVE_RECOVERY_ONLY = "native_recovery_only"
+        internal fun nativeRecoveryIntent(context: Context) = BotNativeActivity.intent(context).apply {
+            if (BuildConfig.PLAY_EDITION) putExtra(EXTRA_NATIVE_RECOVERY_ONLY, true)
+        }
         fun intent(context: Context) = Intent(context, BotServicesActivity::class.java)
         internal fun webEntryIntent(context: Context, nativeId: String? = null, serviceId: String? = null): Intent =
             Intent().setClassName(context, "com.wangzan101.mika.woowbot.BotWebEntryActivity").apply {

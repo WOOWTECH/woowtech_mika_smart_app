@@ -8,6 +8,8 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -32,6 +34,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.nio.file.Files
 import java.net.InetAddress
 import java.net.URLEncoder
 import java.security.KeyStore
@@ -56,6 +60,7 @@ class BotWebEntryUiSyntheticDeviceTest {
     private var sheet: ActivityScenario<BotServicesActivity>? = null
     private var seeded: ActivityScenario<BotServiceActivity>? = null
     private lateinit var origin: String
+    private var syntheticStage: File? = null
     private lateinit var baseline: Set<String>
     private val pairGets = AtomicInteger()
     private val pairPosts = AtomicInteger()
@@ -125,12 +130,13 @@ class BotWebEntryUiSyntheticDeviceTest {
         instrumentation.runOnMainSync {
             val monitor = ActivityLifecycleMonitorRegistry.getInstance()
             listOf(Stage.RESUMED, Stage.PAUSED, Stage.STOPPED).flatMap { monitor.getActivitiesInStage(it) }
-                .filter { it.javaClass.name == "com.wangzan101.mika.woowbot.BotWebEntryActivity" || it is BotServiceActivity || it is BotServicesActivity }
+                .filter { it.javaClass.name == "com.wangzan101.mika.woowbot.BotWebEntryActivity" || it is BotNativeActivity || it is BotServiceActivity || it is BotServicesActivity }
                 .forEach { it.finish() }
         }
         runCatching { sheet?.close() }
         runCatching { seeded?.close() }
         if (::baseline.isInitialized) registry.state.value.services.filter { it.id !in baseline }.forEach { runCatching { registry.remove(it.id) } }
+        syntheticStage?.delete() // This test created only a duplicate of its own synthetic entry.
         natives.forEach { runCatching { store.retire(it.id); store.forgetRetired(it.id) } }
         runCatching { site.shutdown() }
     }
@@ -174,7 +180,9 @@ class BotWebEntryUiSyntheticDeviceTest {
         val ids = listOf(R.string.bot_services_add, R.string.bot_services_address, R.string.bot_pair_link_placeholder,
             R.string.bot_pair_link_continue, R.string.bot_native_code, R.string.bot_services_pair_confirm,
             R.string.bot_services_cancel, R.string.bot_web_pair_separate, R.string.bot_web_email_open,
-            R.string.bot_web_email_new_profile, R.string.bot_web_entry_title, R.string.bot_web_native_notice)
+            R.string.bot_web_email_new_profile, R.string.bot_web_entry_title, R.string.bot_web_native_notice,
+            R.string.bot_native_recovery_review, R.string.bot_native_store_recovery, R.string.bot_native_recovery_archive,
+            R.string.bot_services_scan_qr, R.string.bot_services_switch)
         sheet!!.onActivity { a -> ids.filter { it != R.string.bot_web_native_notice }.forEach { labels[it] = a.getString(it) }; labels[R.string.bot_web_native_notice] = a.getString(R.string.bot_web_native_notice, origin) }
         waitText(R.string.bot_services_add)
     }
@@ -209,6 +217,49 @@ class BotWebEntryUiSyntheticDeviceTest {
         page("Synthetic workspace old")
         seeded!!.close(); seeded = null
         return native to old
+    }
+
+    private fun stageSyntheticDuplicate(): Pair<File, ByteArray> {
+        val native = store.add(origin, BotPairingSession("synthetic-recovery-bearer", "{}"))
+        natives += native
+        val base = File(context.noBackupFilesDir, "woowbot-native-connections.enc")
+        val stage = File(context.noBackupFilesDir, base.name + ".staging")
+        check(!stage.exists())
+        val original = base.readBytes()
+        Files.copy(base.toPath(), stage.toPath())
+        syntheticStage = stage
+        return base to original
+    }
+    private fun reviewRecovery(base: File, original: ByteArray) {
+        waitText(R.string.bot_native_store_recovery)
+        compose.onNodeWithText(label(R.string.bot_services_scan_qr)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(label(R.string.bot_pair_link_placeholder)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(label(R.string.bot_native_code)).assertDoesNotExist()
+        compose.onNodeWithText(label(R.string.bot_native_recovery_review)).performScrollTo().performClick()
+        waitText(R.string.bot_native_recovery_archive)
+        compose.onNodeWithText(label(R.string.bot_services_cancel)).performClick()
+        assertTrue(syntheticStage!!.exists())
+        assertArrayEquals(original, base.readBytes())
+        checkNoNativeExchange()
+    }
+    @Test fun recoveryFromServicesSheetCannotOpenNativePairing() {
+        val (base, original) = stageSyntheticDuplicate()
+        launchSheet()
+        waitText(R.string.bot_native_recovery_review)
+        compose.onNodeWithText(label(R.string.bot_native_recovery_review)).performScrollTo().performClick()
+        reviewRecovery(base, original)
+    }
+    @Test fun recoveryFromWebsiteSwitcherCannotOpenNativePairing() {
+        // Obtain localized labels before opening the existing website and switcher.
+        launchSheet(); sheet!!.close(); sheet = null
+        val service = registry.add("Recovery fixture", origin)
+        seeded = ActivityScenario.launch(BotServiceActivity.intent(context, service.id))
+        page("Synthetic sign in")
+        val (base, original) = stageSyntheticDuplicate()
+        compose.onNodeWithContentDescription(label(R.string.bot_services_switch)).performClick()
+        waitText(R.string.bot_native_recovery_review)
+        compose.onNodeWithText(label(R.string.bot_native_recovery_review)).performScrollTo().performClick()
+        reviewRecovery(base, original)
     }
 
     @Test fun addPairCancelThenConfirmAndMaskInputs() {

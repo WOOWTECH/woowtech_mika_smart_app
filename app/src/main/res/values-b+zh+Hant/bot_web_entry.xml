@@ -16,4 +16,5 @@
     <string name="bot_web_pair_existing">或在既有網站設定檔配對：</string>
     <string name="bot_web_pair_separate">建立新的網站設定檔</string>
     <string name="bot_web_pair_interrupted">配對交接已中斷，App 未重新送出配對碼；請取得新碼或在網站登入。</string>
+    <string name="bot_native_recovery_no_action">目前不需要復原本機資料。</string>
 </resources>

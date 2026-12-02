@@ -75,7 +75,7 @@ jobs:
       - name: Run real WebView synthetic login and profile tests
         run: >-
           python3 .github/scripts/play-native-pairing-device.py --api ${{ matrix.api }} --apks device-apks --out device-evidence
-          --tests 'com.wangzan101.mika.woowbot.BotWebLoginSyntheticDeviceTest#websitePairAndEmailSessionsStayInTheirOwnProfile,com.wangzan101.mika.woowbot.BotWebEntryUiSyntheticDeviceTest#addPairCancelThenConfirmAndMaskInputs,com.wangzan101.mika.woowbot.BotWebEntryUiSyntheticDeviceTest#addEmailOpensWebsiteAndWebsiteHandlesSignIn,com.wangzan101.mika.woowbot.BotWebEntryUiSyntheticDeviceTest#nativeCounterpartNewPairProfileAndExistingAccountRemainDistinct'
+          --tests 'com.wangzan101.mika.woowbot.BotWebLoginSyntheticDeviceTest#websitePairAndEmailSessionsStayInTheirOwnProfile,com.wangzan101.mika.woowbot.BotWebEntryUiSyntheticDeviceTest#addPairCancelThenConfirmAndMaskInputs,com.wangzan101.mika.woowbot.BotWebEntryUiSyntheticDeviceTest#addEmailOpensWebsiteAndWebsiteHandlesSignIn,com.wangzan101.mika.woowbot.BotWebEntryUiSyntheticDeviceTest#nativeCounterpartNewPairProfileAndExistingAccountRemainDistinct,com.wangzan101.mika.woowbot.BotWebEntryUiSyntheticDeviceTest#recoveryFromServicesSheetCannotOpenNativePairing,com.wangzan101.mika.woowbot.BotWebEntryUiSyntheticDeviceTest#recoveryFromWebsiteSwitcherCannotOpenNativePairing'
       - name: Upload emulator evidence
         if: always()
         uses: actions/upload-artifact@v7
