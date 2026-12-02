@@ -16,7 +16,7 @@ import XCTest
         XCTAssertNil(Bundle.main.object(forInfoDictionaryKey: "NSLocationAlwaysAndWhenInUseUsageDescription"))
         let host = try Host.make(); defer { host.close() }
         try await host.load()
-        let available = try await host.session.webView.evaluateJavaScript("typeof navigator.geolocation.getCurrentPosition === 'function'")
+        let available = try await host.js("typeof navigator.geolocation.getCurrentPosition === 'function'", stage: "geolocation-api")
         XCTAssertEqual(available as? Bool, true)
         // Do not request coordinates or present an OS permission prompt here.
     }
@@ -226,6 +226,7 @@ import XCTest
         var mainFrame: WKFrameInfo?, childFrame: WKFrameInfo?
         var documentID = UUID().uuidString
         var loaded = false, closed = false
+        var recordedPrimaryFailure = false
         static func make() throws -> Host {
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             return try Host(scene: scene)
@@ -256,11 +257,14 @@ import XCTest
             <iframe srcdoc="<script>webkit.messageHandlers.mediaFixture.postMessage('child')</script>"></iframe>
             """
             _ = try XCTUnwrap(session.webView.loadHTMLString(html, baseURL: session.service.policy.url))
-            try await wait(timeout: loaded ? 20 : 75) {
+            try await wait(timeout: loaded ? 20 : 75, stage: "load-commit-and-media-ready") {
                 self.session.webView.title == self.documentID && !self.session.loading && self.session.mediaReadyForTesting
             }
-            _ = try await session.webView.evaluateJavaScript("webkit.messageHandlers.mediaFixture.postMessage('main')")
-            try await wait { self.mainFrame != nil && self.childFrame != nil }
+            // postMessage returns undefined; return a bridgeable scalar instead
+            // of asking the async Any result to represent that void value.
+            let posted = try await js("(() => { webkit.messageHandlers.mediaFixture.postMessage('main'); return true; })()", stage: "main-frame-post")
+            XCTAssertEqual(posted as? Bool, true)
+            try await wait(stage: "native-frame-metadata") { self.mainFrame != nil && self.childFrame != nil }
             XCTAssertEqual(session.webView.url, session.service.policy.url)
             loaded = true
         }
@@ -272,13 +276,42 @@ import XCTest
             return answers
         }
         func assertDraftRetained() async throws {
-            let result = try await session.webView.evaluateJavaScript("document.title === '\(documentID)' && document.getElementById('draft').value === 'UNSENT_DRAFT' && window.originalFileInput === document.getElementById('files')")
+            let result = try await js("document.title === '\(documentID)' && document.getElementById('draft').value === 'UNSENT_DRAFT' && window.originalFileInput === document.getElementById('files')", stage: "draft-retained")
             XCTAssertEqual(result as? Bool, true, "No reload: preserve the same document, unsent text and input element")
         }
-        func wait(timeout: TimeInterval = 5, _ predicate: () -> Bool) async throws {
+        func js(_ source: String, stage: String, file: StaticString = #filePath, line: UInt = #line) async throws -> Any {
+            do { return try await session.webView.evaluateJavaScript(source) }
+            catch {
+                recordPrimaryFailure(error, stage: stage, file: file, line: line)
+                throw error
+            }
+        }
+        func wait(timeout: TimeInterval = 5, stage: String = "await-condition", file: StaticString = #filePath, line: UInt = #line, _ predicate: () -> Bool) async throws {
             let deadline = ProcessInfo.processInfo.systemUptime + timeout
-            while !predicate(), ProcessInfo.processInfo.systemUptime < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
-            guard predicate() else { XCTFail("Media fixture deadline"); throw Failure.deadline }
+            do {
+                while !predicate(), ProcessInfo.processInfo.systemUptime < deadline { try await Task.sleep(nanoseconds: 20_000_000) }
+                guard predicate() else { throw Failure.deadline }
+            } catch {
+                recordPrimaryFailure(error, stage: stage, file: file, line: line)
+                throw error
+            }
+        }
+        private func recordPrimaryFailure(_ error: Error, stage: String, file: StaticString, line: UInt) {
+            guard !recordedPrimaryFailure else { return }
+            recordedPrimaryFailure = true
+            let detail: String
+            if error is Failure { detail = "fixture-deadline" }
+            else {
+                let nsError = error as NSError
+                detail = "domain=\(nsError.domain), code=\(nsError.code)"
+            }
+            // Fixed stages/flags only. Never include URLs, JS source or error bodies.
+            XCTFail("Media fixture primary before cleanup: stage=\(stage), error=\(detail), "
+                + "titleMatches=\(session.webView.title == documentID), loading=\(session.loading), "
+                + "webLoading=\(session.webView.isLoading), failed=\(session.failed), "
+                + "certificateFailed=\(session.certificateFailed), mediaReady=\(session.mediaReadyForTesting), "
+                + "mainFrame=\(mainFrame != nil), childFrame=\(childFrame != nil), selected=\(selection.selected)",
+                file: file, line: line)
         }
         func close() {
             guard !closed else { return }; closed = true
