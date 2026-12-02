@@ -265,6 +265,13 @@ android {
     // src/apporoplay/res (full Play-adapted copies of the Apporo brand resources; src/apporo/res is not added, its
     // keys would be duplicates). brand.properties is src/apporoplay/resources (Play identity prompt). No src/nonplay, no ML Kit.
     sourceSets.getByName("apporoplay").res.srcDir(apporoplayBrandRes)
+    // Explicit synthetic WebView CI only: a variant overlay trusts its short-lived fixture CA.
+    if (providers.gradleProperty("syntheticWebLoginTests").isPresent) {
+        sourceSets.maybeCreate("woowtechDebug").apply {
+            manifest.srcFile("src/syntheticWebLogin/AndroidManifest.xml")
+            res.srcDir("src/syntheticWebLogin/res")
+        }
+    }
     sourceSets.getByName("upstream").java.srcDir("src/nonplay/java")
     sourceSets.getByName("apporo").java.srcDir("src/nonplay/java")
     for (name in listOf("upstream", "apporo")) {

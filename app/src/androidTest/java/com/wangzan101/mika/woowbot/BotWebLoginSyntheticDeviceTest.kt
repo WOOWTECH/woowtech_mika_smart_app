@@ -18,12 +18,15 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.net.InetAddress
+import java.security.KeyStore
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
-/** A disposable HTTP website on the emulator, not HA. The app uses its explicit LAN HTTP opt-in. */
+/** A disposable HTTPS website on the emulator, with a test-build-only CA; never HA. */
 @RunWith(AndroidJUnit4::class)
 class BotWebLoginSyntheticDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -58,12 +61,22 @@ class BotWebLoginSyntheticDeviceTest {
         site.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = respond(request)
         }
+        val keyStore = KeyStore.getInstance("PKCS12").apply {
+            instrumentation.context.assets.open("woowbot/web-login-tls/server.p12").use {
+                load(it, "synthetic-only".toCharArray())
+            }
+        }
+        val keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+            init(keyStore, "synthetic-only".toCharArray())
+        }
+        val tls = SSLContext.getInstance("TLS").apply { init(keyManagers.keyManagers, null, null) }
+        site.useHttps(tls.socketFactory, false)
         site.start(InetAddress.getByName("0.0.0.0"), 0)
         // AOSP emulator's private guest address, not host loopback and not a real service.
-        origin = "http://10.0.2.15:${site.port}"
+        origin = "https://10.0.2.15:${site.port}"
         foreign = "http://10.0.2.15:${outsider.port}"
-        services += BotServices.registry(context).add("Synthetic pair", origin, allowHttpLan = true)
-        services += BotServices.registry(context).add("Synthetic email", origin, allowHttpLan = true)
+        services += BotServices.registry(context).add("Synthetic pair", origin)
+        services += BotServices.registry(context).add("Synthetic email", origin)
     }
 
     private fun html(body: String) = MockResponse().setHeader("Content-Type", "text/html; charset=utf-8").setBody(body)

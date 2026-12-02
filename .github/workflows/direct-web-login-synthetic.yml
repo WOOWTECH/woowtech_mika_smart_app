@@ -30,8 +30,12 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
         run: tools/joint-release-v1/generate-test-tls.sh app/src/androidTest/assets/woowbot/joint-tls
+      - name: Generate synthetic WebView fixture certificate
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bash .github/scripts/generate-play-web-fixture-tls.sh
       - name: Build app and instrumented tests
-        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -PsyntheticWebLoginTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - uses: actions/upload-artifact@v7
         with:
           name: synthetic-web-login-apks-${{ github.sha }}

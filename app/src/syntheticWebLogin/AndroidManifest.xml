@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only added to woowtechDebug for the syntheticWebLoginTests Gradle property. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application android:networkSecurityConfig="@xml/synthetic_web_network_security_config"
+        tools:replace="android:networkSecurityConfig" />
+</manifest>
