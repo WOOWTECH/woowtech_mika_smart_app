@@ -181,7 +181,7 @@ import XCTest
     func testSubframeAndUnselectedServiceNeverOfferConsent() async throws {
         let host = try Host.make(); defer { host.close() }
         try await host.load()
-        let child = try XCTUnwrap(host.childFrame)
+        let child = try await host.loadChildFrameMetadata()
         XCTAssertFalse(child.isMainFrame)
         XCTAssertEqual(host.request(.camera, frame: child).values, [.deny])
         host.selection.selected = false
@@ -254,7 +254,6 @@ import XCTest
             <!doctype html><meta name="viewport" content="width=device-width"><title>\(documentID)</title>
             <textarea id="draft">UNSENT_DRAFT</textarea><input id="files" type="file">
             <script>window.originalFileInput=document.getElementById('files');</script>
-            <iframe srcdoc="<script>webkit.messageHandlers.mediaFixture.postMessage('child')</script>"></iframe>
             """
             _ = try XCTUnwrap(session.webView.loadHTMLString(html, baseURL: session.service.policy.url))
             try await wait(timeout: loaded ? 20 : 75, stage: "load-commit-and-media-ready") {
@@ -264,9 +263,26 @@ import XCTest
             // of asking the async Any result to represent that void value.
             let posted = try await js("(() => { webkit.messageHandlers.mediaFixture.postMessage('main'); return true; })()", stage: "main-frame-post")
             XCTAssertEqual(posted as? Bool, true)
-            try await wait(stage: "native-frame-metadata") { self.mainFrame != nil && self.childFrame != nil }
+            try await wait(stage: "native-main-frame-metadata") { self.mainFrame != nil }
             XCTAssertEqual(session.webView.url, session.service.policy.url)
             loaded = true
+        }
+        func loadChildFrameMetadata() async throws -> WKFrameInfo {
+            // Product navigation rejects about:srcdoc. Obtain real WKFrameInfo
+            // from an inherited empty child instead of allowing that navigation
+            // or making every main-frame case depend on a blocked child load.
+            // eval executes in the child's realm, so WebKit supplies its frame.
+            let posted = try await js("""
+            (() => {
+                const child = document.createElement('iframe');
+                document.body.appendChild(child);
+                child.contentWindow.eval("webkit.messageHandlers.mediaFixture.postMessage('child')");
+                return true;
+            })()
+            """, stage: "child-frame-post")
+            XCTAssertEqual(posted as? Bool, true)
+            try await wait(stage: "native-child-frame-metadata") { self.childFrame != nil }
+            return try XCTUnwrap(childFrame)
         }
         func request(_ type: WKMediaCaptureType, frame: WKFrameInfo? = nil) -> Answers {
             let answers = Answers()
