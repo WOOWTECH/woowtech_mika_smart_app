@@ -227,3 +227,7 @@ Apporo 實測後的共用介面補強（apporo.3；裝置結果見 `docs-apporo/
 woowtech flavor 為頁內 QR 掃描新增 CAMERA 執行時權限及非必要的相機硬體宣告；使用者選擇掃描時才要求權限，拒絕時仍可貼上連結或手動輸入。掃碼結果先顯示伺服器供使用者確認，確認前不兌換。上游 flavor 不新增相機權限。Play 版的權限與商店資料須在對應分支另行檢查。
 
 原生配對資料的受限復原流程在 woowtech flavor 宣告 `USE_BIOMETRIC`，以系統畫面要求裝置螢幕鎖定驗證；沒有安全螢幕鎖定時不執行復原。此候選不改變 upstream 權限或 workspace 開關。設備和發布驗證尚未執行。
+
+## 網站麥克風相容性候選（2026-12-02）
+
+網站模式的 woowtech flavor 宣告 Android 一般權限 MODIFY_AUDIO_SETTINGS，供 WebView 音訊擷取使用；網站詢問與系統 RECORD_AUDIO 執行期授權仍需使用者同意，上游 shared manifest 不新增。API 35／36 合成頁測試取得 live 音訊軌；模擬器音源限制使音訊訊號及實機品質仍待驗證。

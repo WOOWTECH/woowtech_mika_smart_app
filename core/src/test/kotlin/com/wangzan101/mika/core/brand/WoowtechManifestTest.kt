@@ -59,8 +59,10 @@ class WoowtechManifestTest {
     /** A new permission in the woowtech build is a product decision: it needs a FORK.md row and a look at the Play policy. */
     @Test
     fun woowtechFlavorManifestAddsNoOtherPermission() {
-        assertEquals(setOf(USE_EXACT_ALARM, SCHEDULE_EXACT_ALARM, CAMERA, USE_BIOMETRIC), permissions("woowtech/AndroidManifest.xml").keys)
+        assertEquals(setOf(USE_EXACT_ALARM, SCHEDULE_EXACT_ALARM, CAMERA, USE_BIOMETRIC, MODIFY_AUDIO_SETTINGS), permissions("woowtech/AndroidManifest.xml").keys)
         assertEquals("", permissions("woowtech/AndroidManifest.xml")[CAMERA])
+        assertEquals("", permissions("woowtech/AndroidManifest.xml")[MODIFY_AUDIO_SETTINGS])
+        assertFalse("audio settings belong to the woowtech flavor", MODIFY_AUDIO_SETTINGS in permissions("main/AndroidManifest.xml"))
         assertFalse("camera belongs to the woowtech flavor", CAMERA in permissions("main/AndroidManifest.xml"))
         assertEquals("", permissions("woowtech/AndroidManifest.xml")[USE_BIOMETRIC])
         assertFalse("recovery authentication belongs to the woowtech flavor", USE_BIOMETRIC in permissions("main/AndroidManifest.xml"))
@@ -124,6 +126,7 @@ class WoowtechManifestTest {
         const val USE_EXACT_ALARM = "android.permission.USE_EXACT_ALARM"
         const val SCHEDULE_EXACT_ALARM = "android.permission.SCHEDULE_EXACT_ALARM"
         const val CAMERA = "android.permission.CAMERA"
+        const val MODIFY_AUDIO_SETTINGS = "android.permission.MODIFY_AUDIO_SETTINGS"
         const val USE_BIOMETRIC = "android.permission.USE_BIOMETRIC"
     }
 }
