@@ -363,10 +363,21 @@ class BotWebMediaSyntheticDeviceTest {
         val ids = listOf("permission_allow_foreground_only_button", "permission_allow_button")
         waitFor("Android permission prompt before leaving") { ids.any { nodeById(it) != null } }
         leaveForOtherTask(settings); returnToSameActivity()
-        // This must be the actual system prompt; otherwise the late-allow path was not exercised.
-        osChoice(true)
-        waitFor("Android permission granted by late system callback") { hasPermission(permission) }
-        resultStarts("error:")
+        // Android hides its real prompt when this task is reordered to the front. Exercise the
+        // late-result branch deterministically: grant using UiAutomation, then invoke the same
+        // product result handler. This is a controlled callback, not an actual OS callback.
+        assertEquals("must still be the pending request", "\"pending\"", js("window.result"))
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, permission)
+        waitFor("Android permission granted for controlled late result") { hasPermission(permission) }
+        scenario!!.onActivity { activity ->
+            val field = BotServiceActivity::class.java.getDeclaredField("mediaPermissions\$delegate")
+            field.isAccessible = true
+            val permissions = (field.get(activity) as Lazy<*>).value as BotWebMediaPermissions
+            permissions.systemResult()
+        }
+        waitFor("controlled late result settles page") { js("window.result") != "\"pending\"" }
+        val result = js("window.result").orEmpty()
+        assertTrue("late result granted stale request: $result", result.startsWith("\"error:"))
     }
 
     @Test fun e_siteConsentHomeRejectsStaleRequest() = staleSiteRequestAfterLeaving(false, "video")
