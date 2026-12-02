@@ -1,0 +1,290 @@
+import XCTest
+
+/// Real product WK surface, native gestures, software keyboard and lifecycle;
+/// the closed page's buttons/content are synthetic, never server reply evidence.
+final class BotWebReadingUITests: XCTestCase {
+    private let app = XCUIApplication()
+    private let namespace = UUID()
+    private let unsent = "Unsent website draft 42.\nKeep spacing: A  B."
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        executionTimeAllowance = 180
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("Closed reading fixture requires a disposable simulator")
+        #endif
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
+            "-UITestNamespace", namespace.uuidString, "-UITestBotWebReading"]
+        app.launchEnvironment = [:]
+        app.launch()
+        XCTAssertTrue(web.waitForExistence(timeout: 60))
+        ready(pageButton("Read code middle"))
+        XCTAssertTrue(app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.surface.'")).firstMatch.exists,
+                      "Require the product BotWebSurface container")
+    }
+
+    override func tearDownWithError() throws {
+        if let run = testRun, run.failureCount > 0 || run.unexpectedExceptionCount > 0 {
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = "bot-web-reading-failure-hierarchy"; tree.lifetime = .keepAlways; add(tree)
+            capture("bot-web-reading-failure")
+        }
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    func testLongWebsiteHistoryScrollsAndLatestIsReachable() throws {
+        let initial = try snapshot("initial-28-messages-200-lines")
+        XCTAssertEqual(initial.messages, 28)
+        XCTAssertEqual(initial.codeLines, 200)
+        XCTAssertGreaterThan(initial.nativeContentHeight, initial.nativeHeight * 5)
+        XCTAssertTrue(fullyVisible(web.staticTexts["SYNTHETIC_MESSAGE_001"].firstMatch))
+        let reading = try readCodeWithNativeGesture()
+        assertDocument(reading, equals: initial, draft: "")
+
+        // This is an explicit local DOM append, not a received service reply.
+        tapPage("Append synthetic item")
+        let appended = try snapshot("synthetic-append-while-reading")
+        XCTAssertEqual(appended.messages, 29)
+        assertHeld(appended, against: reading)
+        assertDocument(appended, equals: initial, draft: "")
+        XCTAssertFalse(fullyVisible(pageButton("READING_LATEST_029")))
+
+        tapPage("Return to latest")
+        assertLatestVisible("READING_LATEST_029")
+        let latest = try snapshot("latest-after-long-code")
+        XCTAssertGreaterThan(latest.nativeOffsetY, reading.nativeOffsetY + 1_000)
+        assertDocument(latest, equals: initial, draft: "")
+        tapPage("READING_LATEST_029")
+        XCTAssertEqual(try snapshot("latest-real-tap").tailTaps, 1,
+                       "The visible tail must receive a real XCUI tap")
+        capture("long-website-latest-visible")
+    }
+
+    func testWebsiteKeyboardDismissAndRefocusPreserveDraftAndReadingPosition() throws {
+        let reading = try readCodeWithNativeGesture()
+        focusDraft()
+        draft.typeText(unsent)
+        assertKeyboardGeometry()
+        let typing = try snapshot("keyboard-show-exact-multiline-draft")
+        assertDocument(typing, equals: reading, draft: unsent)
+        assertHeld(typing, against: reading)
+        XCTAssertTrue(typing.focused)
+        XCTAssertLessThan(typing.nativeHeight, reading.nativeHeight - 40,
+                          "The actual WK surface must resize above the software keyboard")
+
+        dismissKeyboard()
+        let dismissed = try snapshot("keyboard-dismiss-held")
+        assertDocument(dismissed, equals: reading, draft: unsent)
+        assertHeld(dismissed, against: reading)
+        XCTAssertFalse(dismissed.focused)
+        XCTAssertEqual(dismissed.nativeHeight, reading.nativeHeight, accuracy: 2)
+
+        focusDraft()
+        assertKeyboardGeometry()
+        let refocused = try snapshot("keyboard-refocus-held")
+        assertDocument(refocused, equals: reading, draft: unsent)
+        assertHeld(refocused, against: reading)
+        XCTAssertTrue(refocused.focused)
+
+        tapPage("Return to latest")
+        assertLatestVisible("READING_LATEST_028")
+        assertKeyboardGeometry()
+        let latest = try snapshot("latest-above-real-keyboard")
+        assertDocument(latest, equals: reading, draft: unsent)
+        XCTAssertTrue(latest.focused, "The page's explicit latest action must keep the draft focused")
+        XCTAssertGreaterThan(latest.nativeOffsetY, reading.nativeOffsetY + 1_000)
+        XCTAssertTrue(keyboard.exists)
+        capture("website-latest-and-draft-above-keyboard")
+    }
+
+    func testWebsiteRotationAndBackgroundPreserveReadingPositionAndDocument() throws {
+        focusDraft(); draft.typeText(unsent); dismissKeyboard()
+        let reading = try readCodeWithNativeGesture()
+        XCTAssertEqual(reading.draft, unsent)
+        let portraitWidth = web.frame.width
+        XCUIDevice.shared.orientation = .landscapeLeft
+        // The packaged product permits iPad rotation; iPhone is portrait only.
+        // Never treat a device-orientation assignment as proof the WK view rotated.
+        if reading.isPad {
+            expect("Actual iPad WK bounds must rotate") { self.web.frame.width > portraitWidth + 40 }
+        }
+        let landscape = try snapshot(reading.isPad ? "ipad-landscape-held" : "iphone-portrait-lock-held")
+        assertDocument(landscape, equals: reading, draft: unsent)
+        assertHeld(landscape, against: reading, tolerance: 24)
+        if reading.isPad {
+            XCTAssertGreaterThan(landscape.nativeWidth, reading.nativeWidth + 40)
+        } else {
+            XCTAssertEqual(landscape.nativeWidth, reading.nativeWidth, accuracy: 2)
+            XCTAssertGreaterThan(web.frame.height, web.frame.width, "iPhone must retain the product portrait lock")
+        }
+        XCTAssertFalse(keyboard.exists)
+        capture(reading.isPad ? "website-ipad-landscape-reading" : "website-iphone-portrait-lock")
+
+        XCUIDevice.shared.orientation = .portrait
+        expect("Actual WK bounds must return to portrait") { abs(self.web.frame.width - portraitWidth) <= 2 }
+        let portrait = try snapshot("portrait-held")
+        assertDocument(portrait, equals: reading, draft: unsent)
+        assertHeld(portrait, against: reading, tolerance: 24)
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10), "Must actually leave the foreground")
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        ready(pageButton("Read code middle"))
+        let resumed = try snapshot("actual-background-return-held")
+        assertDocument(resumed, equals: reading, draft: unsent)
+        assertHeld(resumed, against: portrait)
+        XCTAssertGreaterThan(resumed.hiddenEvents, reading.hiddenEvents)
+        XCTAssertGreaterThan(resumed.visibleEvents, reading.visibleEvents)
+        XCTAssertFalse(keyboard.exists)
+        tapPage("Return to latest")
+        assertLatestVisible("READING_LATEST_028")
+        assertDocument(try snapshot("resumed-latest"), equals: reading, draft: unsent)
+        capture("website-background-return-latest")
+    }
+
+    private var web: XCUIElement { app.webViews["bot.webview"].firstMatch }
+    private var draft: XCUIElement { web.textViews["Website reading draft"].firstMatch }
+    private var keyboard: XCUIElement { app.keyboards.firstMatch }
+    private func pageButton(_ label: String) -> XCUIElement { web.buttons[label].firstMatch }
+
+    private func readCodeWithNativeGesture() throws -> Snapshot {
+        tapPage("Read code middle") // Deterministic starting point, not gesture evidence.
+        let before = try snapshot("code-before-native-drag")
+        XCTAssertEqual(before.firstCodeLine, 100)
+        // This line stays inside the viewport on both sides of the bounded drag.
+        let marker = web.staticTexts["CODE_108 let sample = 108;"].firstMatch
+        XCTAssertTrue(fullyVisible(marker))
+        let markerY = marker.frame.minY
+        let frame = web.frame
+        let top = pageButton("Read code middle").frame.maxY + 20
+        let bottom = draft.frame.minY - 20
+        XCTAssertGreaterThan(bottom - top, 140)
+        let endY = top + 16, startY = endY + 96
+        let start = web.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.width * 0.5, dy: startY - frame.minY))
+        let end = web.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.width * 0.5, dy: endY - frame.minY))
+        XCTAssertTrue(frame.contains(start.screenPoint) && frame.contains(end.screenPoint))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        let after = try snapshot("code-after-native-drag")
+        XCTAssertGreaterThan(after.nativeOffsetY, before.nativeOffsetY + 32,
+                             "A real gesture must move the product UIScrollView")
+        XCTAssertGreaterThan(after.scrollY, before.scrollY + 32)
+        XCTAssertGreaterThan(after.firstCodeLine, before.firstCodeLine)
+        XCTAssertLessThan(after.firstCodeLine, 190)
+        XCTAssertTrue(fullyVisible(marker))
+        XCTAssertLessThan(marker.frame.minY, markerY - 32, "Native AX geometry must move with the document")
+        let label = String(format: "CODE_%03d let sample = %d;", after.firstCodeLine, after.firstCodeLine)
+        XCTAssertTrue(fullyVisible(web.staticTexts[label].firstMatch))
+        return after
+    }
+
+    private func focusDraft() {
+        ready(draft)
+        XCTAssertTrue(fullyVisible(draft))
+        draft.tap()
+        expect("Real software keyboard must appear") { self.keyboard.exists && self.keyboard.frame.height > 100 }
+    }
+
+    private func dismissKeyboard() {
+        app.buttons["reading.keyboardDone"].tap()
+        expect("Real software keyboard must dismiss") { !self.keyboard.exists }
+    }
+
+    private func assertKeyboardGeometry() {
+        expect("WK surface, draft and latest control must be visible above the real keyboard") {
+            guard self.keyboard.exists else { return false }
+            let keyboardFrame = self.keyboard.frame
+            return keyboardFrame.height > 100 && self.app.frame.intersects(keyboardFrame)
+                && self.web.frame.maxY <= keyboardFrame.minY + 2
+                && self.fullyVisible(self.draft) && self.draft.isHittable
+                && self.fullyVisible(self.pageButton("Return to latest"))
+                && self.pageButton("Return to latest").isHittable
+        }
+    }
+
+    private func assertLatestVisible(_ label: String) {
+        let tail = pageButton(label)
+        expect("Latest item must be wholly visible above the editor and any keyboard") {
+            self.fullyVisible(tail) && tail.isHittable && tail.frame.maxY <= self.draft.frame.minY - 4
+        }
+    }
+
+    private func fullyVisible(_ element: XCUIElement) -> Bool {
+        guard element.exists else { return false }
+        let frame = element.frame, viewport = web.frame.intersection(app.frame)
+        return frame.width > 0 && frame.height > 0 && viewport.insetBy(dx: -2, dy: -2).contains(frame)
+            && (!keyboard.exists || frame.maxY <= keyboard.frame.minY + 2)
+    }
+
+    private func assertHeld(_ current: Snapshot, against previous: Snapshot, tolerance: Double = 4) {
+        XCTAssertEqual(current.nativeOffsetY, previous.nativeOffsetY, accuracy: tolerance)
+        XCTAssertEqual(current.scrollY, previous.scrollY, accuracy: tolerance)
+        XCTAssertGreaterThan(current.firstCodeLine, 0, "Must still be reading the long code, not either end")
+        // The first wholly visible line may change at an edge by one line;
+        // the native/DOM offsets above independently bound actual movement.
+        XCTAssertLessThanOrEqual(abs(current.firstCodeLine - previous.firstCodeLine), 1)
+    }
+
+    private func assertDocument(_ current: Snapshot, equals previous: Snapshot, draft expected: String) {
+        XCTAssertEqual(current.documentIdentity, previous.documentIdentity, "No DOM reconstruction or reload")
+        XCTAssertEqual(current.webIdentity, previous.webIdentity, "Keep the same actual WKWebView")
+        XCTAssertEqual(current.draft, expected)
+        XCTAssertEqual(draft.value as? String, expected, "Also read the actual native AX textarea value")
+        XCTAssertEqual(current.codeLines, 200)
+    }
+
+    private func snapshot(_ phase: String) throws -> Snapshot {
+        let receipt = app.staticTexts["reading.snapshot"].firstMatch
+        let previous = receipt.value as? String
+        app.buttons["reading.readState"].tap()
+        expect("A fresh passive native/DOM snapshot is required") {
+            guard let value = receipt.value as? String else { return false }
+            return value != previous && value.hasPrefix("{")
+        }
+        let value = try XCTUnwrap(receipt.value as? String)
+        let geometry = "\nWK=\(web.frame); draft=\(draft.frame); latestControl=\(pageButton("Return to latest").frame)"
+            + "; keyboardVisible=\(keyboard.exists); keyboard=\(keyboard.exists ? keyboard.frame : .zero)"
+        let attachment = XCTAttachment(string: value + geometry)
+        attachment.name = "reading-" + phase; attachment.lifetime = .keepAlways; add(attachment)
+        let result = try JSONDecoder().decode(Snapshot.self, from: Data(value.utf8))
+        XCTAssertTrue(result.attached)
+        XCTAssertFalse(result.persistent)
+        XCTAssertEqual(result.origin, "https://reading-" + namespace.uuidString.lowercased() + ".example.invalid")
+        XCTAssertNotNil(UUID(uuidString: result.documentIdentity))
+        XCTAssertGreaterThan(result.sequence, 0)
+        return result
+    }
+
+    private func tapPage(_ label: String) {
+        let button = pageButton(label)
+        ready(button)
+        XCTAssertTrue(fullyVisible(button), "Never let XCUI auto-scroll an offscreen page control")
+        button.tap()
+    }
+
+    private func ready(_ element: XCUIElement) {
+        expect("Expected visible, enabled control: \(element)") { element.exists && element.isEnabled && element.isHittable }
+    }
+
+    private func expect(_ message: String, condition: @escaping () -> Bool) {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 10), .completed, message)
+    }
+
+    private func capture(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name; shot.lifetime = .keepAlways; add(shot)
+    }
+
+    private struct Snapshot: Decodable {
+        let documentIdentity: String, webIdentity: String, origin: String, draft: String
+        let messages: Int, codeLines: Int, firstCodeLine: Int, tailTaps: Int
+        let hiddenEvents: Int, visibleEvents: Int, sequence: Int
+        let nativeOffsetY: Double, nativeContentHeight: Double, nativeWidth: Double, nativeHeight: Double, scrollY: Double
+        let focused: Bool, attached: Bool, persistent: Bool, isPad: Bool
+    }
+}
