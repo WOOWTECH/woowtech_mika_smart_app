@@ -10,6 +10,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -255,6 +257,7 @@ class BotWebEntryUiSyntheticDeviceTest {
         val service = registry.add("Recovery fixture", origin)
         seeded = ActivityScenario.launch(BotServiceActivity.intent(context, service.id))
         page("Synthetic sign in")
+        compose.waitUntil(30_000) { compose.onAllNodesWithContentDescription(label(R.string.bot_services_switch)).fetchSemanticsNodes().isNotEmpty() }
         val (base, original) = stageSyntheticDuplicate()
         compose.onNodeWithContentDescription(label(R.string.bot_services_switch)).performClick()
         waitText(R.string.bot_native_recovery_review)
@@ -269,7 +272,7 @@ class BotWebEntryUiSyntheticDeviceTest {
         compose.onNodeWithContentDescription(label(R.string.bot_pair_link_placeholder)).performScrollTo().assert(password)
         compose.onNodeWithContentDescription(label(R.string.bot_native_code)).performScrollTo().assert(password)
         pastePairLink()
-        compose.onNodeWithText(label(R.string.bot_services_cancel)).performClick()
+        compose.onAllNodesWithText(label(R.string.bot_services_cancel)).onLast().performClick()
         compose.waitForIdle()
         assertEquals(0, pairGets.get()); assertEquals(0, pairPosts.get())
         assertEquals(baseline, registry.state.value.services.map { it.id }.toSet())
