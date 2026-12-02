@@ -101,28 +101,28 @@ the exact source, logs, full xcresult, decoded summary and test tree.
 
 ## Feature acceptance map
 
-| Feature | Simulator evidence to inspect | Remaining acceptance |
+| Feature | Independently inspected simulator result | Remaining acceptance |
 |---|---|---|
-| Camera photo/video | 14 existing Bot WK media lifecycle cases use injected OS answers | Actual OS permission, camera frames, website receipt on iPad |
-| QR pairing | Entry UI and parsed synthetic links | Real camera barcode detection and service exchange |
-| Microphone | Existing Bot WK permission/cancellation checks | Actual recording and website audio receipt |
-| Speech input | ChatVoice/ProviderSpeech UI fixtures | Real microphone-to-recognition/provider result |
-| Playback/TTS/fullscreen | New real WK WAV ended event; native audio tests | Audible TTS, video fullscreen, native audio coexistence |
-| Headphones/interruption | Audio coordination unit cases | Real wired/Bluetooth route and competing-app interruption |
-| Location | New real WK denial and approved synthetic-coordinate cases, prior API/purpose-string check | Physical coordinate delivery |
-| Photos | New Bot WK cancellation; native picker cancellation | Actual photo selection into each service |
-| Files | New Bot WK selection/cancellation with exact DOM bytes | Service-specific selection, large files and provider access |
-| Upload | Generic BrowserSession actual multipart fixture | Bot website HTTP/server receipt across all three services |
-| Download/export/preview | New Bot WK blob exact bytes; native export/CSV UI | Server downloads, preview and actual user save destination |
-| Share | Native sharing/data-lifetime tests | Actual website share sheet, cancellation and receiving app |
-| Notifications | Native permission/local banner test plus push contracts | APNs entitlement, real remote push and correct service/chat return |
-| Clipboard/pair link | Synthetic confirmation/validation UI | Actual paste privacy prompt and one-time website pairing |
-| OAuth/windows | Generic browser login/external handoff | Bot website OAuth callback/multiwindow and pending-action lifecycle fix |
-| Background/lock | New actual Home-return DOM preservation; media gate tests | Hardware capture stop, physical lock and process-death persistence |
-| Network | Transport/cancellation tests | Real Wi-Fi/cellular changes, reconnect/no duplicated mutation |
-| Keyboard/tablet | Native keyboard/history UI; new WK rotation/draft case | Website long history, split view, physical keyboard/obscuration |
-| Multiple services | Bot WK cookie/localStorage isolation fixture | Real independent website logins and process restart |
-| Encrypted save/recovery | Fault-injected encrypted-vault/Keychain tests | Physical OS faults and complete user-facing recovery |
+| Camera photo/video | d367: actual OS denial reaches JS NotAllowedError; injected OS lifecycle cases separate | OS approval, frames and website receipt on iPad |
+| QR pairing | 13aa: real product QR entry shows unsupported-scanner fallback; cancel creates no service | Physical barcode detection and website exchange; 304 presentation stall remains |
+| Microphone | d367: actual OS denial reaches JS NotAllowedError | OS approval, real recording and website audio receipt |
+| Speech input | f798: six native voice UI cases use synthetic recognition; b907 provider speech also synthetic | Real microphone-to-recognition/provider result |
+| Playback/TTS/fullscreen | 13aa: real HTMLAudioElement generated WAV reaches ended; fullscreen follow-up pending | Fullscreen, audible TTS, native audio coexistence |
+| Headphones/interruption | b907: five injected notification/route cases and six fake-engine playback cases | Wired/Bluetooth routes, competing-app interruption and hardware output |
+| Location | 13aa: actual OS/WebKit denial and approval; approved callback matches simctl synthetic coordinates | Physical location accuracy and system location-service changes |
+| Photos | 13aa: actual picker cancellation preserves DOM/draft; 89bb: selected image decodes to exact 37x19 RGB | Server receipt across three services |
+| Files | d367: actual Files selection delivers all expected DOM bytes without submitting; 13aa cancellation separate | Cloud file providers, large files and service-specific handling |
+| Upload | b907: generic BrowserSession real HTTP multipart fixture, 31 exact bytes | Bot website server receipt across three services; not interchangeable with generic browser |
+| Download/export/preview | 13aa: actual Bot WK blob download with exact bytes; b907 native document UI 12/12 | Native CSV picker failure follow-up, service downloads and physical save destinations |
+| Share | 89bb: real website activity popover appeared; cancellation assertion failed; corrected test pending | Website cancellation completion and delivery to receiving app |
+| Notifications | b907: actual OS permission/local banner and tap return/reopen/Settings roundtrip | APNs, remote push and exact service/chat routing |
+| Clipboard/pair link | 89bb: actual same-page clipboard write/readback matches | Cross-app paste privacy and one-time website pairing |
+| OAuth/windows | b907: generic browser login and external handoff cases | Bot OAuth/multiwindow; unintegrated external-action lifecycle patch remains blocked |
+| Background/lock | 13aa: actual Home/activate and rotation preserve same DOM/draft; media lifecycle cases separate | Hardware stop, physical lock and process-death draft persistence |
+| Network | Transport contracts exist; 17 b907 download cases fail at strict simulator Data Protection init | Actual Wi-Fi/cellular loss/reconnect and no duplicate mutation |
+| Keyboard/tablet | 5669: two native history UI cases pass, including exact retained message position/Latest/reopen; isolated guard separate | Keyboard-error and composer follow-ups; website long history, split view, physical keyboard |
+| Multiple services | b907: real WK same-origin cookie/localStorage isolation; selector unit cases separate | Real website logins and process restart |
+| Encrypted save/recovery | b907: AES14, pairing13, pairing-store5 and storage-recovery13 pass with specified fault injection | Four native baseline integration failures remain; physical faults and complete recovery UI |
 
 The external-action patch `d7d5c34b` is intentionally not integrated here: its
 same-document fragment/cancel recovery gap is unresolved. No result in this
@@ -338,3 +338,73 @@ total, and Settings recovery action. Both methods must pass independently; the
 fixture is not evidence that the successful save path was executed a second time.
 The focused archive scope now selects four methods. No product storage, capacity,
 scroll tolerance or refusal behavior is relaxed.
+
+## Independently decoded native history receipt
+
+5669a4bfe0a163b2899295469c056db8200c8036 / run46931500180 has a complete
+3/3 receipt on iPhone 16 Pro Max / iOS18.5. The two UI methods verify the
+same observed message remains within the original 10-point tolerance while
+a held synthetic reply arrives, Latest reaches the reply, and the separate
+keyboard/relaunch path restores the latest history. The third method verifies
+the synthetic native transport opt-in/rejection contract. Original ZIP
+4039244 bytes / SHA256 69af5ee9e8f8b6d9392e6dd726283889bb40dff86e314d1298886b54e6a118e7,
+independent summary/test tree and all attachments are retained. The previous
+a2 measurement failure remains; no native transcript product code was changed
+for this rerun. These are native synthetic-service results, not the Bot website
+history or physical-device acceptance.
+
+## Remaining native baseline failures
+
+The independently decoded b907 native attempt3 receipt has 36 failures in
+1086 tests; it is not an all-green mobile suite. Thirty failures occur before
+transfer assertions because the default store requires real Data Protection
+metadata, which this simulator does not report. The existing explicit
+DEBUG Simulator protection fixture is a separate model, not OS encryption.
+No production initializer or data-protection check is relaxed in this audit.
+The two old custom-scheme module bootstrap failures remain separate from the
+classic IIFE and current cookie-based website product entry.
+
+The other four failures are two LearningRun stale-snapshot expectations and
+two generic BrowserWorkspace fault-recovery checks. The latter attempts a new
+save after an uncertain save without reloading the encrypted vault. Current
+BrowserWorkspace has no explicit reload flow and keeps its available flag
+after save failure. This is a remaining recovery-flow gap, not evidence of
+actual lost data, and the encrypted-vault reload requirement must stay intact.
+Native transfer tests do not prove real network changes or Bot website
+HTTP transfers. These failures remain required work for their own components;
+they are not omitted or converted into mobile capability passes.
+
+## Independently decoded composer, CSV, share and fullscreen receipts
+
+`4fa6ca114f71eeaa8158fd1d8d53108fba778ac5` / `46930899041`: 5/5, no skips,
+missing, unexpected or repeated methods. Original artifact 15635146469, 16,189,806
+bytes, SHA256 `f73bf9a89c04762e094180d59dbf915c2a4cc1413ff79327a8abf6f2f1eb6386`.
+English, Simplified and Traditional Chinese composer states, partial-to-completed
+reply/archive, and sending after reading earlier text passed. These use native UI
+and synthetic model streams; they are not website chats or live providers.
+
+`5669a4bfe0a163b2899295469c056db8200c8036` / `46931494314`: 1/2. NativeCSV
+selected the actual UUID fixture in Files, previewed its contents and completed
+share/cleanup assertions. The keyboard/error case failed before its Return control:
+the recorded 24 pt drag dismissed the keyboard, the viewport expanded and remained
+at the tail. The screenshot and AX tree show the full failed turn, no keyboard,
+and no Return button. This does not establish an earlier-reading hold or prove
+a missing Return control after an actual stable-viewport scroll.
+
+`4fa6ca114f71eeaa8158fd1d8d53108fba778ac5` / `46930905913`: 1/2. Actual Bot
+navigator.share opened a usable ActivityListView; system popover cancellation
+settled AbortError while preserving the DOM and draft. Video play/pause and actual
+webkitbeginfullscreen were observed, but the expected native exit button was absent;
+the screenshot shows fullscreen purple video and hidden controls. The test HTML
+omitted `controls`. Fullscreen exit remains failed, not inferred from entry.
+
+The follow-up requests standard video controls in the closed DEBUG Simulator HTML
+and uses at most one tap on the verified full-width native media view to reveal
+hidden chrome. It still requires the native exit button, actual WebKit exit event,
+and original DOM/draft. The keyboard test separates drag-to-dismiss from a second
+scroll with a stable viewport, requires actual displacement and Return, then checks
+keyboard refocus/Done without losing that hold. An intentionally earlier-scrolled
+tail may be outside the viewport; the complete error is required before scrolling,
+after keyboard dismissal, and after explicit Return. Empty and multiline unsent
+drafts run as independent cases under the unchanged 300 s limit. Original failures
+remain recorded; this changes test sequencing, not transcript follow behavior.

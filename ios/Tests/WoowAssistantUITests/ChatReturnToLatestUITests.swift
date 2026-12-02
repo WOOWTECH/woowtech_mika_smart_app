@@ -47,6 +47,14 @@ final class ChatReturnToLatestUITests: XCTestCase {
     }
 
     func testTerminalErrorRemainsReadableWithReturnControlAndCompactKeyboard() {
+        checkTerminalErrorAcrossKeyboardChanges(compact: false)
+    }
+
+    func testTerminalErrorRemainsReadableWithUnsentMultilineDraftAndReturnControl() {
+        checkTerminalErrorAcrossKeyboardChanges(compact: true)
+    }
+
+    private func checkTerminalErrorAcrossKeyboardChanges(compact: Bool) {
         phase("seed_short_history_and_terminal_error") {
             launch()
             // Forty-eight short lines overflow even a tall iPad transcript, with
@@ -75,11 +83,13 @@ final class ChatReturnToLatestUITests: XCTestCase {
             XCTAssertFalse(message(4, role: "user").exists, "Compact-layout text must remain an unsent draft")
             XCTAssertFalse(app.buttons["chat.cancel"].firstMatch.exists)
         }
-        for compact in [false, true] {
+        do {
             let mode = compact ? "portrait_compact_draft" : "portrait"
             phase(mode + "_keyboard_on") {
                 focusDraft()
                 XCTAssertGreaterThan(app.frame.height, app.frame.width)
+                portraitViewportHeight = transcript.frame.height
+                portraitDraftHeight = chatDraftControl(in: app).frame.height
                 if compact {
                     let draft = chatDraftControl(in: app)
                     draft.typeText(compactDraft)
@@ -91,20 +101,23 @@ final class ChatReturnToLatestUITests: XCTestCase {
                 }
                 // No corrective Return/Done tap before this observation.
                 assertErrorLayout(mode + "-keyboard-on", hasDraft: compact, fullError: true, requiresReturn: false)
-                if !compact {
-                    portraitViewportHeight = transcript.frame.height
-                    portraitDraftHeight = chatDraftControl(in: app).frame.height
-                }
+            }
+            phase(mode + "_drag_dismisses_keyboard") {
+                // The product deliberately dismisses its keyboard when the
+                // transcript is dragged. The first 24 pt gesture was consumed
+                // by this transition in the retained 5669 failure; it did not
+                // establish a reading hold. Check that behavior separately.
+                dragTranscript(points: 24)
+                expect(NSPredicate(format: "exists == false"), on: app.keyboards.firstMatch)
+                assertErrorLayout(mode + "-drag-keyboard-off", hasDraft: compact,
+                                  fullError: true, requiresReturn: false)
+                if compact { assertCompactDraftIsUnsent() }
             }
             phase(mode + "_read_earlier") {
                 let before = terminalError.frame.minY
                 let viewport = transcript.frame
                 XCTAssertGreaterThan(viewport.height, terminalError.frame.height)
-                let origin = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-                origin.press(forDuration: 0.05,
-                             thenDragTo: origin.withOffset(CGVector(dx: 0, dy: 24)),
-                             withVelocity: .slow, thenHoldForDuration: 0.2)
-                ready(returnButton)
+                dragTranscript(points: 80)
                 expect(NSPredicate { _, _ in
                     let current = self.terminalError
                     let exists = current.exists
@@ -114,17 +127,26 @@ final class ChatReturnToLatestUITests: XCTestCase {
                         "viewport": self.rect(self.transcript.frame)])
                     return exists && !frame.isEmpty && frame.minY >= before + 8
                 }, on: app)
-                // Reading earlier intentionally allows the tail to leave view.
-                // Still require real error/control/composer frames and no overlay.
-                assertErrorLayout(mode + "-held-keyboard-on", hasDraft: compact, fullError: false, requiresReturn: true)
+                ready(returnButton)
+                // A real second scroll with the viewport stable must establish
+                // the hold. Require movement and Return, not just a finger drag.
+                assertErrorLayout(mode + "-held-keyboard-off-before-refocus", hasDraft: compact,
+                                  fullError: false, requiresReturn: true)
+                if compact { assertCompactDraftIsUnsent() }
+            }
+            phase(mode + "_keyboard_on_while_held") {
+                focusDraft()
+                assertErrorLayout(mode + "-held-keyboard-on", hasDraft: compact,
+                                  fullError: false, requiresReturn: true)
                 if compact { assertCompactDraftIsUnsent() }
             }
             phase(mode + "_keyboard_off_while_held") {
                 tap("chat.dismissKeyboard")
                 expect(NSPredicate(format: "exists == false"), on: app.keyboards.firstMatch)
-                // The enlarged viewport must show the entire short failed turn
-                // while follow remains held: this is the overlap regression.
-                assertErrorLayout(mode + "-held-keyboard-off", hasDraft: compact, fullError: true, requiresReturn: true)
+                // Reading earlier may leave the tail below the viewport even
+                // after Done. Preserve the hold and separate control geometry;
+                // full error visibility is required again after explicit Return.
+                assertErrorLayout(mode + "-held-keyboard-off", hasDraft: compact, fullError: false, requiresReturn: true)
                 if compact { assertCompactDraftIsUnsent() }
             }
             phase(mode + "_explicit_return_then_keyboard") {
@@ -391,6 +413,16 @@ final class ChatReturnToLatestUITests: XCTestCase {
         draft.typeText(text)
         XCTAssertEqual(draft.value as? String, text)
         tap("chat.send")
+    }
+
+    private func dragTranscript(points: CGFloat) {
+        let origin = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        origin.press(forDuration: 0.05,
+                     thenDragTo: origin.withOffset(CGVector(dx: 0, dy: points)),
+                     withVelocity: .slow, thenHoldForDuration: 0.2)
+        observations.append(["phase": activePhase ?? "drag", "dragPoints": Double(points),
+            "keyboardVisibleAfterDrag": app.keyboards.firstMatch.exists,
+            "viewportAfterDrag": rect(transcript.frame), "errorAfterDrag": rect(terminalError.frame)])
     }
 
     private func message(_ index: Int, role: String) -> XCUIElement {

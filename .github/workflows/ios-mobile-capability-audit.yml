@@ -53,7 +53,9 @@ jobs:
               'system-recovery': [('BotMobileSystemUITests', [
                   'testWebsiteShareOpensRealActivitySheetAndCancelKeepsDraft',
                   'testWebsiteVideoEntersAndExitsNativeFullscreen'], 2)],
-              'keyboard-csv': [('ChatReturnToLatestUITests', ['testTerminalErrorRemainsReadableWithReturnControlAndCompactKeyboard'], 1),
+              'keyboard-csv': [('ChatReturnToLatestUITests', [
+                  'testTerminalErrorRemainsReadableWithReturnControlAndCompactKeyboard',
+                  'testTerminalErrorRemainsReadableWithUnsentMultilineDraftAndReturnControl'], 2),
                   ('NativeCSVFixtureUITests', ['testSeededCSVIsSelectedInFilesAndActuallyPreviewed'], 1)],
               'native-history': [('BotNativePairingUITests', [
                   'testIncomingNativeReplyDoesNotMoveOlderHistoryAndLatestButtonReachesIt',

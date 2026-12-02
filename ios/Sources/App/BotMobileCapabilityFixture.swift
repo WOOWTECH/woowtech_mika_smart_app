@@ -69,7 +69,7 @@ import WebKit
     <button id="camera">Request camera</button><button id="microphone">Request microphone</button><p id="captureResult">CAPTURE_IDLE</p>
     <button id="copyFixture">Copy fixture text</button><button id="readFixture">Read fixture text</button><p id="clipboardResult">CLIPBOARD_IDLE</p>
     <button id="shareFixture">Share fixture link</button><p id="shareResult">SHARE_IDLE</p>
-    <video id="fixtureVideo" muted loop playsinline preload="metadata" style="width:160px;height:96px"></video>
+    <video id="fixtureVideo" controls muted loop playsinline preload="metadata" style="width:160px;height:96px"></video>
     <button id="videoPrepare">Prepare fixture video</button><button id="videoFullscreen">Open fixture video fullscreen</button><p id="videoResult">VIDEO_LOADING</p>
     <script>
     const payload='WOOW_BOT_MOBILE_FILE_V1\n';

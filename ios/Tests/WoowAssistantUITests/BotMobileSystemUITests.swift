@@ -67,9 +67,23 @@ final class BotMobileSystemUITests: XCTestCase {
         tap("Prepare fixture video")
         XCTAssertTrue(text("VIDEO_PLAYED_AND_PAUSED").waitForExistence(timeout: 15))
         tap("Open fixture video fullscreen")
+        XCTAssertTrue(text("VIDEO_FULLSCREEN_BEGAN").waitForExistence(timeout: 10),
+                      "Require the real WebKit entry event before looking for native controls")
         let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Done", "完成", "Close", "關閉"])).firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 20) && done.isHittable,
-                      "Requires the native fullscreen player, not the presence of a JS API")
+        if !done.waitForExistence(timeout: 3) || !done.isHittable {
+            // The failed iPad recording shows fullscreen video with its chrome
+            // hidden. Reveal controls with one real tap in the native media view,
+            // never by executing a JS exit or tapping the underlying WK page.
+            let media = app.otherElements.matching(NSPredicate(format: "label IN %@", ["Media", "媒體"])).firstMatch
+            XCTAssertTrue(media.exists && media.isHittable)
+            XCTAssertGreaterThanOrEqual(media.frame.width, app.frame.width - 2)
+            XCTAssertGreaterThan(media.frame.height, 96)
+            media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        let hierarchy = XCTAttachment(string: app.debugDescription)
+        hierarchy.name = "native-fullscreen-controls"; hierarchy.lifetime = .keepAlways; add(hierarchy)
+        XCTAssertTrue(done.waitForExistence(timeout: 10) && done.isHittable,
+                      "Requires a real native fullscreen exit control")
         done.tap()
         XCTAssertTrue(text("VIDEO_FULLSCREEN_ENDED").waitForExistence(timeout: 15),
                       "Requires WebKit's actual fullscreen exit event")
