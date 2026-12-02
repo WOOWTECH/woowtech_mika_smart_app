@@ -37,7 +37,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.io.ByteArrayInputStream
 
@@ -283,14 +283,14 @@ class BotWebMediaSyntheticDeviceTest {
         val ids = camera.cameraIdList.toSet()
         assertTrue("emulator did not expose a camera", ids.isNotEmpty())
         val becameAvailable = CountDownLatch(1)
-        val wasUnavailable = AtomicBoolean(false)
+        val unavailable = ConcurrentHashMap.newKeySet<String>()
         val callback = object : CameraManager.AvailabilityCallback() {
-            override fun onCameraUnavailable(cameraId: String) { if (cameraId in ids) wasUnavailable.set(true) }
-            override fun onCameraAvailable(cameraId: String) { if (cameraId in ids && wasUnavailable.get()) becameAvailable.countDown() }
+            override fun onCameraUnavailable(cameraId: String) { if (cameraId in ids) unavailable.add(cameraId) }
+            override fun onCameraAvailable(cameraId: String) { if (unavailable.remove(cameraId)) becameAvailable.countDown() }
         }
         camera.registerAvailabilityCallback(callback, Handler(Looper.getMainLooper()))
         try {
-            waitFor("camera in use") { wasUnavailable.get() }
+            waitFor("camera in use") { unavailable.isNotEmpty() }
             leave()
             assertTrue("camera was not released", becameAvailable.await(20, TimeUnit.SECONDS))
         } finally { camera.unregisterAvailabilityCallback(callback) }
