@@ -19,7 +19,7 @@
     <string name="relay_online">Gateway connected. Waiting for CLI / MCP requests</string>
     <string name="relay_connecting">Connecting to the remote gateway…</string>
     <string name="relay_offline">Connection lost. Reconnecting automatically</string>
-    <string name="relay_unauthorized">Pairing expired or revoked. Pair the gateway again</string>
+    <string name="relay_unauthorized">Remote connection was rejected. Check the network, gateway settings and pairing status before deciding whether to pair again.</string>
     <string name="relay_copy_address">Copy MCP address</string>
     <string name="relay_client_help">Copy the config to your MCP client on the computer to connect.</string>
     <string name="relay_unpair">Unpair gateway</string>

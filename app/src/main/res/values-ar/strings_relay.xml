@@ -13,7 +13,7 @@
     <string name="relay_online">البوابة متصلة. بانتظار طلبات CLI / MCP</string>
     <string name="relay_connecting">جارٍ الاتصال بالبوابة البعيدة…</string>
     <string name="relay_offline">انقطع الاتصال. يُعاد الاتصال تلقائيًا</string>
-    <string name="relay_unauthorized">انتهت صلاحية الإقران أو أُلغي. أعد إقران البوابة</string>
+    <string name="relay_unauthorized">تم رفض الاتصال عن بُعد. تحقق من الشبكة وإعدادات البوابة وحالة الإقران قبل تحديد ما إذا كنت تريد إعادة الإقران.</string>
     <string name="relay_copy_address">نسخ عنوان MCP</string>
     <string name="relay_client_help">انسخ الإعدادات إلى عميل MCP على الكمبيوتر للاتصال.</string>
     <string name="relay_unpair">إلغاء إقران البوابة</string>

@@ -75,13 +75,13 @@ class RelaySectionTest {
         assertEquals(0, unpaired)
     }
 
-    @Test fun onlineAndRevokedStateAreShownAsObserved() {
+    @Test fun onlineAndRejectedStateAreShownWithoutClaimingPairingWasRevoked() {
         config.value = RelayConfig(true, "https://relay.example/")
         state.value = RelayState.Online
         page()
         compose.onNodeWithText("网关已连接，等待 CLI / MCP 请求").assertIsDisplayed()
         compose.runOnIdle { state.value = RelayState.Unauthorized }
-        compose.onNodeWithText("配对已失效或被撤销，请重新配对网关").assertIsDisplayed()
+        compose.onNodeWithText("远程连接被拒绝。请检查网络、网关设置及配对状态，再决定是否重新配对。").assertIsDisplayed()
         compose.runOnIdle { state.value = RelayState.Incompatible }
         compose.onNodeWithText("请将 Mika 与网关更新到匹配的版本").assertIsDisplayed()
     }

@@ -13,7 +13,7 @@
     <string name="relay_online">Pasarela conectada. Esperando solicitudes de CLI / MCP</string>
     <string name="relay_connecting">Conectando con la pasarela remota…</string>
     <string name="relay_offline">Se perdió la conexión. Reconectando automáticamente</string>
-    <string name="relay_unauthorized">La vinculación caducó o se revocó. Vuelve a vincular la pasarela</string>
+    <string name="relay_unauthorized">Se rechazó la conexión remota. Comprueba la red, la configuración de la pasarela y el estado de vinculación antes de decidir si volver a vincular.</string>
     <string name="relay_copy_address">Copiar dirección MCP</string>
     <string name="relay_client_help">Copia la configuración en tu cliente MCP del ordenador para conectar.</string>
     <string name="relay_unpair">Desvincular pasarela</string>

@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -186,6 +187,32 @@ class RelayClientTest {
         withTimeout(3_000) { client.state.first { it == RelayState.Unauthorized } }
         assertEquals(1, server.requestCount)
         client.stop(); assertEquals(RelayState.Off, client.state.value)
+    }
+
+    @Test fun handshakeRejectionsStayStoppedAcrossResyncUntilExplicitRestart() = runBlocking {
+        for (code in listOf(401, 403)) {
+            // A 403 body can come from an intermediary; its contents are not used as a diagnosis.
+            server.enqueue(MockResponse().setResponseCode(code).setBody("synthetic denial"))
+            val client = start { HttpResponse.empty(200) }
+            withTimeout(3_000) { client.state.first { it == RelayState.Unauthorized } }
+            assertNotNull(server.takeRequest(1, TimeUnit.SECONDS))
+            // Let the terminal connection job return before simulating a later service resync.
+            delay(200)
+            val pairing = RelayPairing(server.url("/").newBuilder().host("127.0.0.1").build().toString(), "d".repeat(43))
+            client.networkChanged()
+            repeat(2) { client.start(pairing) }
+            reconnect.trySend(Unit)
+            assertNull("HTTP $code retried after a network change or resync", server.takeRequest(750, TimeUnit.MILLISECONDS))
+            assertEquals(RelayState.Unauthorized, client.state.value)
+
+            // A user turning remote access off and on can explicitly attempt recovery.
+            client.stop()
+            val opened = socket()
+            client.start(pairing)
+            withTimeout(3_000) { opened.await(); client.state.first { it == RelayState.Online } }
+            assertNotNull(server.takeRequest(1, TimeUnit.SECONDS))
+            client.stop()
+        }
     }
 
     @Test fun reconnectDoesNotReplayCompletedRequestsAndStopPreventsReconnect() = runBlocking {

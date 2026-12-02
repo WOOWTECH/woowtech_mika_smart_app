@@ -13,7 +13,7 @@
     <string name="relay_online">게이트웨이에 연결됨. CLI / MCP 요청을 기다리는 중</string>
     <string name="relay_connecting">원격 게이트웨이에 연결하는 중…</string>
     <string name="relay_offline">연결이 끊겼어요. 자동으로 다시 연결해요</string>
-    <string name="relay_unauthorized">페어링이 만료되었거나 취소되었어요. 게이트웨이를 다시 페어링하세요</string>
+    <string name="relay_unauthorized">원격 연결이 거부되었어요. 네트워크, 게이트웨이 설정 및 페어링 상태를 확인한 후 다시 페어링할지 결정하세요.</string>
     <string name="relay_copy_address">MCP 주소 복사</string>
     <string name="relay_client_help">컴퓨터의 MCP 클라이언트에 이 설정을 복사하면 연결돼요.</string>
     <string name="relay_unpair">게이트웨이 페어링 해제</string>

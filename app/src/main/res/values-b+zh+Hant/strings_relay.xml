@@ -13,7 +13,7 @@
     <string name="relay_online">閘道已連線，等待 CLI / MCP 請求</string>
     <string name="relay_connecting">正在連線至遠端閘道…</string>
     <string name="relay_offline">連線已中斷，正在自動重新連線</string>
-    <string name="relay_unauthorized">配對已失效或被撤銷，請重新配對閘道</string>
+    <string name="relay_unauthorized">遠端連線遭拒。請檢查網路、閘道設定及配對狀態，再決定是否重新配對。</string>
     <string name="relay_copy_address">複製 MCP 位址</string>
     <string name="relay_client_help">將設定複製到電腦上的 MCP 用戶端即可連線。</string>
     <string name="relay_unpair">解除閘道配對</string>
