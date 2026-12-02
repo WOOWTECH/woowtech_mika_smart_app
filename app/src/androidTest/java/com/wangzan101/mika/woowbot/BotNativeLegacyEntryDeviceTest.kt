@@ -26,15 +26,22 @@ class BotNativeLegacyEntryDeviceTest {
     }
 
     @Test fun oldNativeTargetFinishesWithoutChangingNativeStore() {
-        val before = BotNativeStore(context).allForPairingEntry()
+        val store = BotNativeStore(context)
+        val record = store.add("https://legacy-entry-fixture.invalid", BotPairingSession("synthetic-token", """{"id":"synthetic-session"}"""))
+        val before = store.allForPairingEntry()
+        assertTrue(before.contains(record))
         val monitor = instrumentation.addMonitor(BotNativeActivity::class.java.name, null, false)
         try {
-            context.startActivity(BotNativeActivity.intent(context, connectionId = "synthetic", botId = "bot", threadId = "thread", tapIdentity = "identity", deliveryKey = "delivery").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(BotNativeActivity.intent(context, connectionId = record.id, botId = "bot", threadId = "thread", tapIdentity = "identity", deliveryKey = "delivery").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             val activity = monitor.waitForActivityWithTimeout(10000)
             assertNotNull("legacy activity did not launch", activity)
             instrumentation.waitForIdleSync()
             assertTrue("legacy target must finish before showing native chat", activity!!.isFinishing || activity.isDestroyed)
             assertEquals(before, BotNativeStore(context).allForPairingEntry())
-        } finally { instrumentation.removeMonitor(monitor) }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            store.retire(record.id)
+            store.forgetRetired(record.id)
+        }
     }
 }

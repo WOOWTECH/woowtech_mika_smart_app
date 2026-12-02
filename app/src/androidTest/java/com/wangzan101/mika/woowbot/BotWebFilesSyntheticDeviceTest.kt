@@ -128,6 +128,19 @@ class BotWebFilesSyntheticDeviceTest {
         }
         assertNotEquals("\"synthetic contents 4815\"", js(view, "window.contents"))
     }
+    @Test fun cancellingTheSystemPickerWithoutMediaPreservesThePageAndDraft() {
+        val view = awaitWeb()
+        js(view, "document.querySelector('#draft').value='synthetic draft'")
+        tapInput(view)
+        waitFor("system picker did not open") {
+            instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui", true) == true
+        }
+        instrumentation.uiAutomation.performGlobalAction(android.app.UiAutomation.GLOBAL_ACTION_BACK)
+        val resumed = awaitWeb()
+        assertSame(view, resumed)
+        assertEquals("\"synthetic draft\"", js(resumed, "document.querySelector('#draft').value"))
+        assertEquals("0", js(resumed, "document.querySelector('#file').files.length"))
+    }
     @Test fun positivePickerResultAfterNavigationCannotReachTheNewPage() {
         val name = "synthetic-late-result-4815.txt"
         val values = ContentValues().apply {

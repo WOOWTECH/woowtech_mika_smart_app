@@ -41,7 +41,7 @@ class BotWebDownloadFailureDeviceTest {
     @Before fun setup() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl?.encodedPath) {
-                "/" -> MockResponse().setHeader("Content-Type", "text/html").setBody("<title>Failure fixture</title><a id='download' href='/download'>download</a>")
+                "/" -> MockResponse().setHeader("Content-Type", "text/html").setBody("<title>Failure fixture</title><div style='height:120px'>fixture</div><a id='download' href='/download'>download</a>")
                 "/download" -> if (hits.incrementAndGet() == 1) MockResponse()
                     .setHeader("Content-Type", "application/octet-stream")
                     .setHeader("Content-Disposition", "attachment; filename=$name").setBody("first webview response")
