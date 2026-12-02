@@ -1,0 +1,8 @@
+<resources>
+    <string name="bot_web_media_title">Website permission</string>
+    <string name="bot_web_media_camera">Allow %1$s to use the camera while this page is open?</string>
+    <string name="bot_web_media_microphone">Allow %1$s to use the microphone while this page is open?</string>
+    <string name="bot_web_media_both">Allow %1$s to use the camera and microphone while this page is open?</string>
+    <string name="bot_web_media_allow">Allow</string>
+    <string name="bot_web_media_deny">Deny</string>
+</resources>
