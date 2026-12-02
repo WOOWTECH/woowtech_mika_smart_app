@@ -24,6 +24,7 @@ jobs:
       DEVELOPER_DIR: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history') && '/Applications/Xcode_16.4.app/Contents/Developer' || '/Applications/Xcode_26.2.app/Contents/Developer' }}
       AUDIT_RUNTIME: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history') && 'iOS-18-5' || 'iOS-26-2' }}
       AUDIT_DEVICE: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history') && 'iPhone 16 Pro Max' || 'iPad (A16)' }}
+      WOOW_XCODE_VERSION: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history') && '16.4' || '26.2' }}
       MOBILE_AUDIT_SCOPE: ${{ inputs.scope }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -83,11 +84,16 @@ jobs:
       - name: Build actual app and new mobile UI tests
         timeout-minutes: 35
         run: |
-          xcodegen generate --spec project.yml
+          bash scripts/ci_simulator_project.sh prepare
+          package_options=()
+          if [ "$WOOW_XCODE_VERSION" = 16.4 ]; then package_options+=(-onlyUsePackageVersionsFromResolvedFile); fi
           xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData \
-            build-for-testing CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
+            "${package_options[@]}" build-for-testing CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
             2>&1 | tee build/mobile-capabilities/build.log
+          bash scripts/ci_simulator_project.sh verify
+          xcodebuild -version > build/mobile-capabilities/xcode-version.txt
+          if [ "$WOOW_XCODE_VERSION" = 16.4 ]; then cp Configuration/Xcode16Firebase-Package.resolved build/mobile-capabilities/; fi
       - name: Prepare this job's disposable iPad
         timeout-minutes: 10
         run: |

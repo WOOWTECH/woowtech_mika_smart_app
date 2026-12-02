@@ -215,3 +215,13 @@ retained as the separate long-history/relaunch control. `native-history`
 selects these two UI cases plus the fixture argument/transport rejection test
 on the original iPhone16ProMax/iOS18.5 cohort. This is a pending focused test,
 not real website message or physical pairing acceptance.
+
+### Xcode 16 package graph prerequisite
+
+Audit run46916983392 failed before compilation: Firebase13.2.0 requires Swift
+6.2, incompatible with Xcode16.4. No keyboard/CSV method executed. The audit
+now uses the same `ci_simulator_project.sh` and fixed Firebase12.11.0 resolved
+graph as the original iOS18.5 regression cohort; verification checks the graph
+after build. Production/device Firebase13.2.0 remains unchanged. The queued
+native-history run46921068246 was cancelled before repeating that known setup
+failure; its replacement must carry the updated audit workflow source SHA.
