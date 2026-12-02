@@ -69,6 +69,25 @@ class BotServiceActivity : ComponentActivity() {
     private val destroyed = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
     private val owners = java.util.WeakHashMap<WebView, BotService>()
     private var activeService: BotService? = null
+    private var locationSystemRequestId: Long? = null
+    private val locationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val id = locationSystemRequestId
+        locationSystemRequestId = null
+        if (id != null) locationPermissions.systemResult(id, granted)
+    }
+    private val locationPermissions: BotWebGeolocationAndroid by lazy { BotWebGeolocationAndroid(this,
+        current = { view, service, generation ->
+            !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                webView === view && selectedService == service.id && activeService?.profileName == service.profileName &&
+                current(service) && pageStarts == generation && service.policy.allows(view.url.orEmpty())
+        },
+        launchCoarsePermission = { id ->
+            check(locationSystemRequestId == null)
+            locationSystemRequestId = id
+            try { locationPermissionLauncher.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION) }
+            catch (failure: Exception) { locationSystemRequestId = null; throw failure }
+        },
+    ) }
     private val mediaPermissionLauncher: ActivityResultLauncher<Array<String>> = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         mediaPermissions.systemResult()
     }
@@ -287,9 +306,10 @@ class BotServiceActivity : ComponentActivity() {
                             DisposableEffect(view) { onDispose {
                                 fullscreen.invalidate(view)
                                 mediaPermissions.invalidate(view)
+                                if (webView === view) locationPermissions.cancelPending()
                                 cancelFileSelection(view)
                                 if (current(service) && !isFinishing && !isDestroyed && !destroyed.contains(view) &&
-                                    !mediaPermissions.hasGrantedMedia(view)) {
+                                    !mediaPermissions.hasGrantedMedia(view) && !locationPermissions.hasGrantedLocation(view)) {
                                     (view.parent as? android.view.ViewGroup)?.removeView(view)
                                     view.onPause()
                                     parked[service.profileName] = view
@@ -615,7 +635,7 @@ class BotServiceActivity : ComponentActivity() {
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
-                setGeolocationEnabled(false)
+                setGeolocationEnabled(true)
                 mediaPlaybackRequiresUserGesture = true
                 builtInZoomControls = true
                 displayZoomControls = false
@@ -659,6 +679,7 @@ class BotServiceActivity : ComponentActivity() {
                     if (webView === view) {
                         fileMediaWarning?.dismiss(); fileMediaWarning = null
                         mediaPermissions.invalidate(view)
+                        locationPermissions.cancelPending()
                         cancelFileSelection(view)
                         pageStarts++; loading = true; integrated = false; finishedAt = 0L
                         // A sign-in page was shown; the next page is the workspace, whose list opens behind the transition page.
@@ -721,14 +742,19 @@ class BotServiceActivity : ComponentActivity() {
                 override fun onPermissionRequestCanceled(request: PermissionRequest) {
                     mediaPermissions.cancelled(request)
                 }
-                override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) { callback.invoke(origin, false, false) }
+                override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+                    locationPermissions.request(view, service, pageStarts, origin, callback)
+                }
+                override fun onGeolocationPermissionsHidePrompt() {
+                    if (webView === view) locationPermissions.cancelPending()
+                }
                 override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                     if (!current(service) || !service.policy.allows(view.url.orEmpty())) return false
                     if (filePickerInFlight || webView !== view || selectedService != service.id) {
                         callback.onReceiveValue(null)
                         return true
                     }
-                    if (mediaPermissions.hasGrantedMedia(view)) {
+                    if (mediaPermissions.hasGrantedMedia(view) || locationPermissions.hasGrantedLocation(view)) {
                         // An external picker pauses the Activity. A granted media view must be destroyed
                         // on pause to stop capture, which would silently discard the page and callback.
                         // Keep the page visible and let the user save before choosing to reload it.
@@ -737,7 +763,11 @@ class BotServiceActivity : ComponentActivity() {
                             val generation = pageStarts
                             val warning = AlertDialog.Builder(this@BotServiceActivity)
                                 .setTitle(R.string.bot_web_file_after_media_title)
-                                .setMessage(R.string.bot_web_file_after_media_message)
+                                .setMessage(when {
+                                    mediaPermissions.hasGrantedMedia(view) && locationPermissions.hasGrantedLocation(view) -> R.string.bot_web_file_after_media_and_location_message
+                                    mediaPermissions.hasGrantedMedia(view) -> R.string.bot_web_file_after_media_message
+                                    else -> R.string.bot_web_file_after_location_message
+                                })
                                 .setNegativeButton(R.string.bot_web_file_after_media_back, null)
                                 .setPositiveButton(R.string.bot_web_file_after_media_reload) { _, _ ->
                                     if (webView === view && pageStarts == generation && current(service)) {
@@ -841,6 +871,8 @@ class BotServiceActivity : ComponentActivity() {
         if (!destroyed.add(view)) return
         fullscreen.invalidate(view)
         if (webView === view) { fileMediaWarning?.dismiss(); fileMediaWarning = null }
+        if (webView === view) locationPermissions.cancelPending()
+        locationPermissions.destroyed(view)
         mediaPermissions.destroyed(view)
         cancelFileSelection(view)
         parked.entries.removeAll { it.value === view }
@@ -866,7 +898,8 @@ class BotServiceActivity : ComponentActivity() {
         webView?.let { view ->
             fullscreen.invalidate(view)
             mediaPermissions.activityPaused(view)
-            if (mediaPermissions.hasGrantedMedia(view)) {
+            locationPermissions.activityPaused()
+            if (mediaPermissions.hasGrantedMedia(view) || locationPermissions.hasGrantedLocation(view)) {
                 // A parked/background WebView may otherwise keep a media stream alive.
                 destroy(view)
                 reload++
@@ -877,6 +910,7 @@ class BotServiceActivity : ComponentActivity() {
     override fun onStop() {
         // A system permission prompt may pause us, but leaving the task cancels its request.
         webView?.let { mediaPermissions.invalidate(it) }
+        locationPermissions.cancelPending()
         super.onStop()
     }
     override fun onResume() {
