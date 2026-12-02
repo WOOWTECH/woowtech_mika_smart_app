@@ -689,8 +689,24 @@ tree still showed Recents. Resolving the next destination query failed with a
 remote AX element / Interrupted by waiter error. This is not evidence of missing
 seed bytes, a wrong coordinate, corrupt storage or a successful upload. The same
 unchanged head, assertions and timeouts are selected in isolated `bot-recovery`
-run `46967524504` (two methods); that result is pending. No older pass replaces
-this failure.
+run `46967524504` (two methods). Its subsequent independent receipt is recorded
+below; it does not replace this failure.
+
+The isolated run `46967524504` passed both methods exactly once on the same
+`c33ddf23d1ebc27d663046e2271ae1b97bbbf054` source, iPad A16 / iOS 26.2,
+Xcode 26.2, without skipped or expected failures. Its original artifact is
+629,693 bytes, SHA256
+`94c8e9e40530a721a1f6ac0e24a602c7a4b1b7fd39544750115ddaeef9fb475b`.
+The complete xcresult, method tree and logs were independently decoded; the
+passing attachment manifest is empty, so there is no separate screenshot proof.
+`testIncompleteFixtureCannotFallBackToApplication` and
+`testWebsiteFileSelectionDeliversExactBytesWithoutSubmitting` both passed.
+The latter log records the native Files route through My iPad, the application
+folder and the seeded file, followed by `FILE_EXACT_BYTES`, unchanged document
+identity and exact unsent draft, with no download. This is actual Simulator Files
+selection into a local BotWebSession page, not a real website upload or physical
+file-system result. The earlier 19/20 run remains failed; the differing native
+AX outcome has no established product root cause.
 
 ## Explicit browser-library recovery candidate
 
@@ -721,3 +737,17 @@ explicitly reload after unlocking; their original preservation assertions remain
 Key stores are isolated fakes and WK HTML uses a local HTTPS identity, not network
 TLS. Syntax/resource/selector checks do not establish build or runtime success;
 the new scope must be verified from its own exact-head CI receipt.
+
+Run `46969735114` attempt 1 on exact
+`aa9de1a32b7f00a4a35fcf63548fd8d61b995ad1` failed before a hosted runner was
+assigned: runner ID zero, no steps, no artifacts, and GitHub's annotation reports
+failure to acquire the hosted runner after multiple attempts. No application
+build or test ran. Attempt 1 metadata and annotations were retained separately;
+attempt 2 reruns only the failed job on the same source and is awaiting execution.
+
+A separate automatic full-regression plan on that head rejected the newly added
+`BotMobileCaptureLifecycleUITests` class because it lacked a shard owner. The
+class is now registered in the existing `ui-browser` shard. The exact-coverage
+guard remains in place, and class selectors include both capture methods without
+adding a shard, excluding a test or changing the product. This inventory fix is
+not evidence that the full regression or the pending browser recovery tests ran.
