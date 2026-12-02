@@ -58,12 +58,14 @@ class BotWebMediaSyntheticDeviceTest {
     private lateinit var service: BotService
     private var scenario: ActivityScenario<BotServiceActivity>? = null
     private lateinit var web: WebView
+    private lateinit var owner: BotServiceActivity
     @Volatile private var fixture = ""
     @Volatile private var foreignFixture = ""
     private var generation = 0
     private val permissionCallbacks = AtomicInteger()
     @Volatile private var permissionDetails = "none"
     private val activityPauses = AtomicInteger()
+    private val activityStops = AtomicInteger()
     private val lifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
         override fun onActivityStarted(activity: Activity) = Unit
@@ -71,7 +73,9 @@ class BotWebMediaSyntheticDeviceTest {
         override fun onActivityPaused(activity: Activity) {
             if (activity is BotServiceActivity) activityPauses.incrementAndGet()
         }
-        override fun onActivityStopped(activity: Activity) = Unit
+        override fun onActivityStopped(activity: Activity) {
+            if (activity is BotServiceActivity) activityStops.incrementAndGet()
+        }
         override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
         override fun onActivityDestroyed(activity: Activity) = Unit
     }
@@ -91,7 +95,7 @@ class BotWebMediaSyntheticDeviceTest {
         val end = SystemClock.elapsedRealtime() + 30_000
         var found: WebView? = null
         while (found == null && SystemClock.elapsedRealtime() < end) {
-            scenario!!.onActivity { found = findWeb(it.window.decorView) }
+            scenario!!.onActivity { owner = it; found = findWeb(it.window.decorView) }
             if (found == null) SystemClock.sleep(200)
         }
         web = requireNotNull(found) { "Activity did not create a WebView" }
@@ -414,4 +418,33 @@ class BotWebMediaSyntheticDeviceTest {
     @Test fun f_siteConsentOtherAppRejectsStaleRequest() = staleSiteRequestAfterLeaving(true, "audio")
     @Test fun g_systemConsentHomeRejectsLateAllow() = staleSystemRequestAfterLeaving(false, "video")
     @Test fun h_systemConsentOtherAppRejectsLateAllow() = staleSystemRequestAfterLeaving(true, "audio")
+
+    /** Real WebView and OS prompt; inject the result while paused and explicitly before onStop. */
+    @Test fun i_noOsResultGrantWhilePausedBeforeStop() {
+        assertFalse(hasPermission(Manifest.permission.CAMERA))
+        document(); request(); siteDialog()
+        val pauses = activityPauses.get()
+        val stops = activityStops.get()
+        siteChoice(true)
+        waitFor("real OS prompt and paused owner") {
+            activityPauses.get() > pauses &&
+                listOf("permission_allow_foreground_only_button", "permission_allow_button").any { nodeById(it) != null }
+        }
+        assertEquals("this case must run before onStop", stops, activityStops.get())
+        assertEquals("the Activity must be paused", Lifecycle.State.STARTED, scenario!!.state)
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+        waitFor("camera OS permission granted by test") { hasPermission(Manifest.permission.CAMERA) }
+        instrumentation.runOnMainSync {
+            assertEquals("callback must be injected before onStop", stops, activityStops.get())
+            val field = BotServiceActivity::class.java.getDeclaredField("mediaPermissions\$delegate")
+            field.isAccessible = true
+            val permissions = (field.get(owner) as Lazy<*>).value as BotWebMediaPermissions
+            val inFlight = BotWebMediaPermissions::class.java.getDeclaredField("systemPromptInFlight")
+            inFlight.isAccessible = true
+            assertTrue("real OS prompt must still be in flight", inFlight.getBoolean(permissions))
+            permissions.systemResult()
+            assertFalse("controlled late OS result granted a paused WebView before onStop",
+                permissions.hasGrantedMedia(web))
+        }
+    }
 }
