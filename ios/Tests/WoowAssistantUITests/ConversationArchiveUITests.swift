@@ -468,11 +468,17 @@ final class ConversationArchiveUITests: XCTestCase {
     }
     /// A saved chat's inbox row: its label starts with the name (after the pin or branch mark), then its time and preview.
     private func recentRow(_ title: String) -> XCUIElement {
-        let pattern = "^(置頂, )?(從另一個對話分支, )?" + NSRegularExpression.escapedPattern(for: title) + "(,.*)?$"
-        return app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label MATCHES %@", "bot.chat.", pattern)).firstMatch
+        // SwiftUI's combined label uses the localized separator (zh-Hant: 、).
+        // Only saved UUID rows qualify; bot.chat.identity may have the same title
+        // while hidden behind the inbox and is not an archive row.
+        let separator = #"[,、]\s*"#
+        let pattern = "^(置頂" + separator + ")?(從另一個對話分支" + separator + ")?"
+            + NSRegularExpression.escapedPattern(for: title) + "([,、].*)?$"
+        return savedRows().matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch
     }
     private func savedRows() -> XCUIElementQuery {
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bot.chat."))
+        app.buttons.matching(NSPredicate(format: "identifier MATCHES %@",
+            #"^bot\.chat\.[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"#))
     }
     /// A pinned chat's row starts with the pin and comes first; the row keeps its UUID and has no stale duplicate.
     @discardableResult private func assertPinned(_ title: String, identifier: String, pinned: Bool) -> XCUIElement {

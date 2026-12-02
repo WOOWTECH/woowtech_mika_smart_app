@@ -39,7 +39,9 @@ jobs:
           from pathlib import Path
           import json, os, re
           scopes = {
-              'archive-diagnosis': [('ChatLongHistoryUITests', ['testThousandthTurnPersistsFrom999TurnArchive'], 1),
+              'archive-diagnosis': [('ChatLongHistoryUITests', [
+                  'testThousandthTurnPersistsFrom999TurnArchive',
+                  'testEarlierPageBlockedSendPreservesArchiveAndOffersSettings'], 2),
                   ('ConversationArchiveUITests', [
                       'testDrawerRenameSurvivesRelaunchWithoutChangingSavedTurns',
                       'testDrawerPinAndUnpinSurviveRelaunchWithoutChangingSavedTurns'], 2)],

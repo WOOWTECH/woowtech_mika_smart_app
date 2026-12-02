@@ -58,7 +58,25 @@ final class ChatLongHistoryUITests: XCTestCase {
     /// then a process restart and a real archive reopen retain the completed reply.
     func testThousandthTurnPersistsFrom999TurnArchive() {
         exercise(turns: 999, expectsArchiveLimit: false)
-        exerciseBlockedSendOnEarlierPage()
+    }
+
+    /// An independent 2000-message fixture keeps the no-model recovery check
+    /// within its own deadline. It does not stand in for the save/reopen test.
+    func testEarlierPageBlockedSendPreservesArchiveAndOffersSettings() {
+        initialTurns = 1000
+        phase("seed_launch") { launch(reset: true) }
+        phase("cold_launch") { app.terminate(); launch(reset: false) }
+        phase("open_history") { openHistory(lastIndex: 1999, marker: "LH-END-1000") }
+        let originalLastUser = message(1998, role: "user").label
+        XCTAssertTrue(originalLastUser.hasPrefix("LH-SYNTHETIC-1000 第1000輪"))
+        phase("park_unsent_draft") {
+            let draft = chatDraftControl(in: app)
+            ready(draft); draft.tap(); prepareKeyboard()
+            typeDraft("Still responsive")
+            tap("chat.dismissKeyboard")
+            wait(NSPredicate(format: "exists == false"), on: app.keyboards.firstMatch, seconds: 10)
+        }
+        exerciseBlockedSendOnEarlierPage(lastUser: originalLastUser, lastMarker: "LH-END-1000")
     }
 
     private func exercise(turns: Int, expectsArchiveLimit: Bool) {
@@ -133,9 +151,10 @@ final class ChatLongHistoryUITests: XCTestCase {
         }
     }
 
-    /// Run only after the 999 -> 1000 save/reopen assertions. Delete the synthetic
-    /// provider through real Settings in this process: relaunching would reseed it.
-    private func exerciseBlockedSendOnEarlierPage() {
+    /// Delete the synthetic provider through real Settings in this process:
+    /// relaunching would reseed it. Keep every blocked-send and unchanged-history
+    /// assertion separate from successful model completion/save acceptance.
+    private func exerciseBlockedSendOnEarlierPage(lastUser: String, lastMarker: String) {
         let blockedDraft = "Earlier page without model"
         phase("remove_fixture_provider") {
             navigateMikaSection("settings", in: app)
@@ -144,15 +163,14 @@ final class ChatLongHistoryUITests: XCTestCase {
             returnFromModelSettings(in: app)
             navigateMikaSection("chat", in: app)
             assertChatModelConfigured(false, in: app)
-            openHistory(lastIndex: 1999, marker: "測試回覆：" + probe)
+            openHistory(lastIndex: 1999, marker: lastMarker)
         }
         phase("earlier_page_blocked_send") {
             visitEarliest(total: 2000)
             let draft = chatDraftControl(in: app)
             ready(draft); draft.tap(); prepareKeyboard()
-            // The earlier phase deliberately parks this draft, including across
-            // relaunch. Replace it through the real edit menu, not by appending
-            // at whatever insertion point UIKit restored.
+            // The earlier phase parks this draft. Replace it through the real
+            // edit menu instead of appending at UIKit's restored insertion point.
             XCTAssertEqual(draft.value as? String, "Still responsive")
             draft.press(forDuration: 1)
             let selectAll = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@",
@@ -206,8 +224,8 @@ final class ChatLongHistoryUITests: XCTestCase {
             // Returning from Settings may recreate ChatView already on the latest
             // page; otherwise explicitly leave the earlier page before checking IDs.
             if app.buttons["chat.history.latest"].firstMatch.isEnabled { tap("chat.history.latest") }
-            assertLatest(lastIndex: 1999, marker: "測試回覆：" + probe)
-            assertLabel(message(1998, role: "user"), probe)
+            assertLatest(lastIndex: 1999, marker: lastMarker)
+            assertLabel(message(1998, role: "user"), lastUser)
             XCTAssertFalse(message(2000, role: "user").exists)
             XCTAssertFalse(message(2001, role: "assistant").exists)
             XCTAssertFalse(app.buttons["chat.cancel"].firstMatch.exists)

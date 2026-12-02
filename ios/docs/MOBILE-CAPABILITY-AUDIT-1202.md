@@ -303,3 +303,38 @@ assertions; it recognizes the current app display name and uses the measured
 thumbnail for actual Files cells instead of their editable filename label. The
 prior blank DocumentManager startup remains a separate retained failure and is
 not claimed to be fixed by route changes.
+
+## Independently decoded capture and Files receipts
+
+At d3675626224b71117fcb81d8a409e84f19192c37, run46929294910's complete
+xcresult independently decodes to 16/16, with all expected methods exactly once:
+two actual camera/microphone OS-denial UI methods and fourteen WK lifecycle
+methods with injected authorization answers. The native trace records
+system.denied before the JS NotAllowedError. The old a2 AbortError failures stay
+in the record. This validates the inactive-prompt correction for this simulator
+path, not granted capture, physical recording or hardware stop.
+
+At that same head run46929304263 independently decodes to 2/2: actual Bot Files
+selection delivers exact bytes to the DOM without submitting or losing the draft;
+the other method rejects four incomplete fixture configurations. Neither is a
+server-upload or live website pairing result. ZIP sizes/digests, full result
+bundles, per-method trees and attachments are retained in their run directories.
+
+## Archive diagnosis receipt and localized row selection
+
+b95c21f1 / run46925992402 has a complete 0/3 receipt. Both row failures have
+actual visible, hittable UUID rows: `Older、17:02、測試回覆：Older` and
+`A、17:05、測試回覆：A`. The old regex only accepted an English comma;
+for A it selected the hidden bot.chat.identity instead. Select only saved UUID
+rows and accept the observed localized separator, keeping the exact title,
+pin/rename, unchanged-turn and relaunch assertions. Product UI is unchanged.
+
+The long-history case reached the 300-second limit after verifying the 999-to-1000
+save and reopening, while entering the appended no-model refusal scenario. Its
+overall result remains failed. Split that second scenario into an independent
+1000-turn fixture with its own unchanged 300-second limit, actual Settings removal
+of the synthetic provider, exact blocked draft, original first/last messages and
+total, and Settings recovery action. Both methods must pass independently; the
+fixture is not evidence that the successful save path was executed a second time.
+The focused archive scope now selects four methods. No product storage, capacity,
+scroll tolerance or refusal behavior is relaxed.
