@@ -20,6 +20,7 @@ enum BotWebMediaOrigin {
     private(set) var committed = false
     private(set) var ended = false
     private(set) var prompted = false
+    private(set) var needsReload = false
     private var stops: [UUID: Set<Int>] = [:]
 
     var ready: Bool { !ended && visible && scene == .active && committed && stops.isEmpty }
@@ -29,7 +30,10 @@ enum BotWebMediaOrigin {
     func navigationCommitted(_ generation: UUID) { if document == generation && !ended { committed = true } }
     func end() { ended = true; visible = false; navigationStarted() }
     func issuedPrompt() { prompted = true }
-    func discardedDocument() { prompted = false; navigationStarted() }
+    func discardedDocument() { prompted = false; needsReload = true; navigationStarted() }
+    /// A new explicit destination replaces the discarded document's recovery URL.
+    /// It does not commit that destination or authorize capture.
+    func explicitNavigation() { needsReload = false }
     func beginStop() -> UUID { let id = UUID(); stops[id] = [0, 1]; return id }
     func finishedStop(_ id: UUID, device: Int) {
         guard stops[id] != nil else { return }

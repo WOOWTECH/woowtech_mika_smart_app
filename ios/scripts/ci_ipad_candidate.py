@@ -26,7 +26,11 @@ def plan():
                          ('AssistantPersistenceTests', 'BotNativePairingTests'),
                          ('AssistantSkillsTests', 'BotNativePairingStoreTests'),
                          ('AssistantSkillsTests', 'BotNativeStorageRecoveryTests'),
-                         ('AssistantSkillsTests', 'BotNativeChatLifecycleTests')):
+                         ('AssistantSkillsTests', 'BotNativeChatLifecycleTests'),
+                         ('AssistantSkillsTests', 'BotWebEntryTests'),
+                         ('AssistantSkillsTests', 'BotWebSelectorTests'),
+                         ('AssistantPersistenceTests', 'BotServiceTests'),
+                         ('AssistantBrowserIntegrationTests', 'BotWebProfileIsolationTests')):
         source = ROOT / 'Tests' / target / (name + '.swift')
         wk += [f'{target}/{name}/{method}' for method in
                re.findall(r'^    (?:@MainActor )?func (test\w+)\(', source.read_text(), re.M)]
@@ -45,6 +49,13 @@ def plan():
         'testSyntheticPairingContinuesToNativeChatAndReceivesReply',
         'testLongNativeHistoryKeepsReplyAboveKeyboardAndRestoresLatestAfterRelaunch',
         'testIncomingNativeReplyDoesNotMoveOlderHistoryAndLatestButtonReachesIt')]
+    ui += ['WoowAssistantUITests/BotNativePairingUITests/testNativePairingContinuesToWebsiteProfileSelector']
+    for name, methods in (
+        ('BotWebEntryUITests', ('testPairingAndEmailChoicesShowDestinationBeforeOpening',
+                              'testManualWebsitePairingCancellationKeepsRegistryEmptyWithKeyboard')),
+        ('PlayVisualAlignmentUITests', ('testAddServiceOffersWebsitePairingAndCancelKeepsListEmpty',
+                                      'testLegacyWebProfileRequiresExplicitRestoreAndSurvivesRelaunch'))):
+        ui += [f'WoowAssistantUITests/{name}/{method}' for method in methods]
     ui += ['WoowAssistantUITests/ChatConversationTitleUITests/testTheFirstReplyNamesTheChatInTheCapsuleAndTheInbox']
     for selector in wk + ui:
         target, name, method = selector.split('/')
@@ -55,6 +66,8 @@ def plan():
     return {'source_sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
             'scopes': {'wk': wk, 'ui': ui},
             'scope_notes': ['WK uses synthetic native profile and HTTP fixtures.',
+                            'Website profile isolation uses actual WK local HTML with HTTPS identity, synthetic keys and object reconstruction; no TLS/server login proof.',
+                            'Website entry cancellation and explicit profile selection use isolated UI fixtures; no real pairing code.',
                             'Native pairing/chat UI uses URLProtocol and the real native model with synthetic service responses.',
                             'Known ChatGPT capability errors are tested with synthetic responses, not the owner account.',
                             'Missing-MIME Responses compatibility runs on iPad Simulator with synthetic URLProtocol bodies.',

@@ -67,6 +67,7 @@ struct BotWebConnectView: View {
     let localizer: AppLocalizer
     var existing: BotServiceRecord? = nil
     var fixedOrigin: String? = nil
+    var startWithCamera = false
     let open: (UUID, URL?) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var address = ""
@@ -79,13 +80,14 @@ struct BotWebConnectView: View {
     @State private var scanning = false
     @State private var cameraStarting = false
     @State private var visible = false
+    @State private var initialScannerRequested = false
     @FocusState private var focus: Field?
     private enum Field: Hashable { case address, code, link }
     private struct Pending { let origin: BotServiceOrigin; let url: URL? }
     init(workspace: BotWorkspaceStore, localizer: AppLocalizer, existing: BotServiceRecord? = nil,
-         fixedOrigin: String? = nil, open: @escaping (UUID, URL?) -> Void) {
+         fixedOrigin: String? = nil, startWithCamera: Bool = false, open: @escaping (UUID, URL?) -> Void) {
         self.workspace = workspace; self.localizer = localizer; self.existing = existing
-        self.fixedOrigin = fixedOrigin; self.open = open
+        self.fixedOrigin = fixedOrigin; self.startWithCamera = startWithCamera; self.open = open
     }
     private func t(_ zh: String, _ en: String) -> String { localizer.language == .english ? en : zh }
 
@@ -131,7 +133,20 @@ struct BotWebConnectView: View {
                 }.frame(maxWidth: 600, alignment: .leading).padding()
             }
             .navigationTitle(t("網站登入", "Website sign-in"))
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("關閉", "Close")) { clear(); dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(t("關閉", "Close")) { clear(); dismiss() }.accessibilityIdentifier("bot.webPair.close")
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(t("完成", "Done")) { focus = nil }.accessibilityIdentifier("bot.webPair.keyboardDone")
+                }
+            }
+            .task {
+                guard startWithCamera, !initialScannerRequested else { return }
+                initialScannerRequested = true
+                await startScanner()
+            }
             .onAppear { visible = true; address = existing?.origin ?? fixedOrigin ?? "" }
             .onDisappear { visible = false; scanning = false; clear() }
             .alert(t("開啟此服務網站？", "Open this service website?"), isPresented: Binding(
@@ -176,7 +191,7 @@ struct BotWebConnectView: View {
             let id: UUID
             if let existing {
                 guard existing.nativePairing != true, existing.origin == item.origin.value else { throw BotServiceError.stale }
-                try workspace.setEnabled(existing.id, true); id = existing.id
+                try workspace.restoreWebProfile(existing.id); id = existing.id
             } else {
                 id = try workspace.add(name: item.origin.url.host ?? "woowtechbot", address: item.origin.value, allowLAN: false)
             }

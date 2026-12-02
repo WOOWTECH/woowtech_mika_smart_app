@@ -58,7 +58,6 @@ enum BotTransitionText { case list, chat, reload, resume }
     private var mediaNavigation: WKNavigation?
     private var mediaNavigationGeneration: UUID?
     private var mediaObservations: [NSKeyValueObservation] = []
-    private var mediaNeedsReload = false
     // Only one-way digests are retained in memory, never the invitation.
     private var usedPairingLinks = Set<Data>()
     private var pendingPairingNavigation: Data?
@@ -131,6 +130,9 @@ enum BotTransitionText { case list, chat, reload, resume }
 
     func open(_ url: URL) {
         guard valid, service.policy.allows(url) else { return }
+        // Explicit user navigation supersedes a root reload queued when a
+        // permission-capable document was discarded on leaving the screen.
+        mediaGate.explicitNavigation()
         started = true; lastRequested = Self.retrySafeURL(url) ? url : nil
         failed = false; certificateFailed = false; loading = true; workspaceControlsReady = false; downloadUntil = .distantPast
         webView.load(URLRequest(url: url))
@@ -148,6 +150,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         return parts.fragment == nil && parts.query == nil
     }
     func openPairingOnce(_ url: URL) {
+        guard valid, (try? BotPairingLink.validate(url.absoluteString, for: service.policy)) != nil else { linkBlocked = true; return }
         let digest = Self.pairingDigest(url)
         guard !usedPairingLinks.contains(digest) else { linkBlocked = true; return }
         usedPairingLinks.insert(digest); pendingPairingNavigation = digest
@@ -158,7 +161,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     func openTarget(_ url: URL) { begin(.chat, list: false); open(url) }
     func retry() {
         begin(.reload, list: false)
-        if !failed, let shown = webView.url, service.policy.allows(shown), Self.retrySafeURL(shown) { failed = false; loading = true; webView.reload(); return }
+        if !failed, let shown = webView.url, service.policy.allows(shown), Self.retrySafeURL(shown) { mediaGate.explicitNavigation(); failed = false; loading = true; webView.reload(); return }
         open(lastRequested ?? service.policy.url)
     }
     /// Reopening the app after it was closed while this service was shown: the website shows its last bot (no list).
@@ -267,7 +270,6 @@ enum BotTransitionText { case list, chat, reload, resume }
     /// service root. Prompt/teardown races still need native WebKit validation.
     private func discardMediaDocumentIfNeeded() {
         guard valid, mediaGate.prompted else { return }
-        mediaNeedsReload = true
         mediaGate.discardedDocument()
         mediaNavigation = nil; mediaNavigationGeneration = nil
         webView.stopLoading()
@@ -275,8 +277,8 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
 
     private func reloadAfterMediaLeaveIfNeeded() {
-        guard valid, mediaNeedsReload, mediaGate.visible, mediaGate.scene == .active, isSelected(self) else { return }
-        mediaNeedsReload = false
+        guard valid, mediaGate.needsReload, mediaGate.visible, mediaGate.scene == .active, isSelected(self) else { return }
+        mediaGate.explicitNavigation()
         openResume()
     }
 

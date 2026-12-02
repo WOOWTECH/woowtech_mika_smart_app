@@ -31,7 +31,7 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bot.services.done"].waitForNonExistence(timeout: 10))
     }
 
-    func testAddServiceOffersWebsiteAndNativePairingAndCancelKeepsListEmpty() {
+    func testAddServiceOffersWebsitePairingAndCancelKeepsListEmpty() {
         launch()
         openSwitcher()
         tap("bot.services.add")
@@ -44,7 +44,7 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         for id in ["bot.add.name", "bot.add.address", "bot.add.lan", "bot.add.save"] {
             XCTAssertFalse(app.descendants(matching: .any)[id].firstMatch.exists, "Legacy creation is not offered")
         }
-        capture("native-pairing-methods")
+        capture("website-pairing-methods")
         tap("bot.add.cancel")
         XCTAssertTrue(app.buttons["bot.add.manualPair"].waitForNonExistence(timeout: 10))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.open'")).count, 0)

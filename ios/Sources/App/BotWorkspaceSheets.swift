@@ -24,6 +24,7 @@ struct BotServicesSheet: View {
     @State private var adding: Bool
     @State private var managingSaved = false
     @State private var webPairing = false
+    @State private var webPairingStartsWithCamera = false
     @State private var nativePairing = false
     @State private var nativePairingStartsWithCamera = false
     @State private var failed = false
@@ -115,19 +116,31 @@ struct BotServicesSheet: View {
         }
         .botDialog(isPresented: adding, dismiss: { adding = false }) {
             BotAddServiceDialog(localizer: localizer, pair: { scan in
-                adding = false; nativePairingStartsWithCamera = scan; nativePairing = true
-            }, web: { adding = false; webPairing = true }) { adding = false }
+                adding = false
+                #if DEBUG && targetEnvironment(simulator)
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("-UITestNativePairDiagnostics"), args.contains("-UITestMode"),
+                   let index = args.firstIndex(of: "-UITestNamespace"), args.indices.contains(index + 1),
+                   UUID(uuidString: args[index + 1]) != nil {
+                    nativePairingStartsWithCamera = scan; nativePairing = true
+                    return
+                }
+                #endif
+                webPairingStartsWithCamera = scan; webPairing = true
+            }, web: { adding = false; webPairingStartsWithCamera = false; webPairing = true }) { adding = false }
         }
         .sheet(isPresented: $webPairing) {
-            BotWebConnectView(workspace: workspace, localizer: localizer) { id, url in
+            BotWebConnectView(workspace: workspace, localizer: localizer, startWithCamera: webPairingStartsWithCamera) { id, url in
                 webPairing = false; onWebOpen(id, url)
             }
         }
+        #if DEBUG && targetEnvironment(simulator)
         .sheet(isPresented: $nativePairing) {
             BotNativePairingView(workspace: workspace, localizer: localizer, startWithCamera: nativePairingStartsWithCamera) { id in
                 nativePairing = false; onOpen(id)
             }
         }
+        #endif
     }
 
     /// Opening a service does not claim it has authenticated; a disconnected one is connected again first.
@@ -208,7 +221,7 @@ private struct BotSavedServicesSheet: View {
     }
 }
 
-/// Choose a native pairing method without creating a service record.
+/// All product choices lead to website authentication; no record is created here.
 private struct BotAddServiceDialog: View {
     let localizer: AppLocalizer
     let pair: (Bool) -> Void
@@ -224,9 +237,9 @@ private struct BotAddServiceDialog: View {
             VStack(alignment: .leading, spacing: 12) {
                 BotPillButton(title: t("網站登入與工作區", "Website sign-in and workspace"), symbol: "globe",
                               identifier: "bot.add.web", action: web)
-                BotPillButton(title: t("原生連線：掃描 QR", "Native connection: scan QR"), symbol: "camera",
+                BotPillButton(title: t("掃描網站配對 QR", "Scan website pairing QR"), symbol: "camera",
                               identifier: "bot.add.scanPair") { pair(true) }
-                BotPillButton(title: t("原生連線：輸入網址與配對碼", "Native connection: enter server and code"),
+                BotPillButton(title: t("輸入網址與配對碼", "Enter website address and code"),
                               identifier: "bot.add.manualPair") { pair(false) }
             }.padding(.top, 16)
             HStack(spacing: 8) {

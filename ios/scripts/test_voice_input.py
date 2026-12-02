@@ -83,9 +83,11 @@ class VoiceInputStandaloneTests(unittest.TestCase):
             if re.search(r"\bWKWebView\s*\(", path.read_text()):
                 constructors.add(path.relative_to(ROOT).as_posix())
         self.assertEqual(constructors, {
-            # woowtechbot service pages: never granted the camera or the microphone (Q2, always .deny) and
-            # media needs a user gesture (mediaTypesRequiringUserActionForPlayback = .all), as in ChatWebTaskTab;
-            # they cannot capture audio, and play only what the person starts on the page.
+            # Selected service pages may ask WebKit to prompt only after the
+            # origin/frame/document/visibility gate and pending stops pass.
+            # Leaving/backgrounding retires a prompted document; actual system
+            # capture and native/audio coexistence still need device acceptance.
+            # Playback requires a gesture. This inventory is not media evidence.
             "Sources/App/BotWebSession.swift",
             "Sources/App/BrowserSession.swift",
             "Sources/App/ChatWebTaskTab.swift",
