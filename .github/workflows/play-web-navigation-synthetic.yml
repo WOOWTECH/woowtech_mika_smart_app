@@ -1,7 +1,7 @@
 name: Play synthetic navigation OAuth boundary
 on:
   push:
-    branches: ["codex/play-web-navigation-oauth-3a"]
+    branches: ["codex/play-external-confirm-guard-d565"]
   workflow_dispatch:
 permissions:
   contents: read

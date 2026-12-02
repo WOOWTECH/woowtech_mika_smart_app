@@ -100,7 +100,10 @@ class BotServiceActivity : ComponentActivity() {
     private var reload by mutableIntStateOf(0)
     private var confirmLogout by mutableStateOf(false)
     private var confirmRemove by mutableStateOf(false)
+    // Direct keeps its existing path; Play binds every confirmation to the page that requested it.
     private var externalUrl by mutableStateOf<String?>(null)
+    private class PlayExternal(val service: BotService, val view: WebView, val generation: Int, val url: String)
+    private var playExternal by mutableStateOf<PlayExternal?>(null)
     private var integrated by mutableStateOf(false)
     /**
      * Owner 2026-11-27: no connecting screen and no bare bar with the address while a service opens; a transition page covers
@@ -172,6 +175,10 @@ class BotServiceActivity : ComponentActivity() {
     private fun ServiceContent(registry: BotServiceRegistry) {
         val state by registry.state.collectAsState()
         val service = state.services.find { it.id == selectedService }
+        // Registry changes can disable, remove, or rotate the profile while a dialog is open.
+        LaunchedEffect(state, playExternal) {
+            playExternal?.let { if (!validPlayExternal(it)) playExternal = null }
+        }
         val isolated = remember { BotServices.supportsIsolation() }
         LaunchedEffect(registry) { runCatching { BotServices.cleanRetired(registry) } }
         if (service == null) {
@@ -253,7 +260,9 @@ class BotServiceActivity : ComponentActivity() {
                 }
                 if (BuildConfig.PLAY_EDITION && (webLoginPrompt || status == R.string.bot_services_navigation_blocked) && safeExternal(service.origin)) {
                     Text(stringResource(R.string.bot_web_browser_option_help), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { if (current(service)) externalUrl = service.origin }) {
+                    TextButton(onClick = {
+                        webView?.let { requestPlayExternal(service, it, service.origin) }
+                    }) {
                         Text(stringResource(R.string.bot_web_open_service_in_browser))
                     }
                 }
@@ -320,6 +329,7 @@ class BotServiceActivity : ComponentActivity() {
                         destroyWebView(); pairingPage = false
                         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                     }
+                    playExternal = null
                     selectedService = id; intent = intent(this, id); integrated = false; status = null
                     startTransition(list = true, R.string.bot_services_opening_list)
                 }
@@ -331,6 +341,7 @@ class BotServiceActivity : ComponentActivity() {
                         destroyWebView(); pairingPage = false
                         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                     }
+                    playExternal = null
                     selectedService = id; intent = intent(this, id); integrated = false; status = null
                     startTransition(list = true, R.string.bot_services_opening_list)
                 }
@@ -387,7 +398,12 @@ class BotServiceActivity : ComponentActivity() {
             }) { Text(stringResource(R.string.bot_services_download_confirm)) } },
             dismissButton = { TextButton(onClick = { foreignDownload = null }) { Text(stringResource(R.string.bot_services_cancel)) } },
         ) }
-        externalUrl?.let { url -> MikaDialog(onDismissRequest = { externalUrl = null },
+        val shownPlayExternal = if (BuildConfig.PLAY_EDITION) playExternal else null
+        val shownExternal = if (BuildConfig.PLAY_EDITION) shownPlayExternal?.url else externalUrl
+        shownExternal?.let { url -> MikaDialog(onDismissRequest = {
+            if (BuildConfig.PLAY_EDITION) { if (playExternal === shownPlayExternal) playExternal = null }
+            else externalUrl = null
+        },
             title = { Text(stringResource(R.string.bot_services_external)) },
             text = {
                 if (BuildConfig.PLAY_EDITION) Column {
@@ -396,11 +412,17 @@ class BotServiceActivity : ComponentActivity() {
                 } else Text(runCatching { java.net.URI(url).host }.getOrNull().orEmpty())
             },
             confirmButton = { TextButton(onClick = {
-                externalUrl = null
-                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
-                    .onFailure { status = R.string.bot_services_load_failed }
+                if (BuildConfig.PLAY_EDITION) shownPlayExternal?.let(::confirmPlayExternal)
+                else {
+                    externalUrl = null
+                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+                        .onFailure { status = R.string.bot_services_load_failed }
+                }
             }) { Text(stringResource(R.string.bot_services_open)) } },
-            dismissButton = { TextButton(onClick = { externalUrl = null }) { Text(stringResource(R.string.bot_services_cancel)) } },
+            dismissButton = { TextButton(onClick = {
+                if (BuildConfig.PLAY_EDITION) { if (playExternal === shownPlayExternal) playExternal = null }
+                else externalUrl = null
+            }) { Text(stringResource(R.string.bot_services_cancel)) } },
         ) }
     }
 
@@ -646,8 +668,9 @@ class BotServiceActivity : ComponentActivity() {
                         return true
                     }
                     if (service.policy.allows(url)) return false
-                    if (request.isForMainFrame && request.hasGesture() && safeExternal(url)) externalUrl = url
-                    else if (request.isForMainFrame) status = R.string.bot_services_navigation_blocked
+                    if (request.isForMainFrame && request.hasGesture() && safeExternal(url)) {
+                        if (BuildConfig.PLAY_EDITION) requestPlayExternal(service, view, url) else externalUrl = url
+                    } else if (request.isForMainFrame && (!BuildConfig.PLAY_EDITION || webView === view)) status = R.string.bot_services_navigation_blocked
                     return true
                 }
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -665,6 +688,7 @@ class BotServiceActivity : ComponentActivity() {
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                     fullscreen.invalidate(view)
                     if (webView === view) {
+                        if (playExternal?.view === view) playExternal = null
                         fileMediaWarning?.dismiss(); fileMediaWarning = null
                         mediaPermissions.invalidate(view)
                         cancelFileSelection(view)
@@ -724,7 +748,7 @@ class BotServiceActivity : ComponentActivity() {
                 override fun onShowCustomView(customView: android.view.View, callback: CustomViewCallback) {
                     val eligible = !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                         revealed && !choosing && !managing && !confirmLogout && !confirmRemove &&
-                        foreignDownload == null && externalUrl == null && fileMediaWarning?.isShowing != true && !filePickerInFlight && webView === view &&
+                        foreignDownload == null && externalUrl == null && playExternal == null && fileMediaWarning?.isShowing != true && !filePickerInFlight && webView === view &&
                         view !in destroyed && selectedService == service.id && activeService?.profileName == service.profileName &&
                         current(service) && service.policy.allows(view.url.orEmpty())
                     fullscreen.show(view, customView, callback, eligible)
@@ -834,6 +858,25 @@ class BotServiceActivity : ComponentActivity() {
             }
         }.onFailure { status = R.string.bot_services_action_error }
     }
+    private fun validPlayExternal(pending: PlayExternal): Boolean =
+        !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            webView === pending.view && pending.view !in destroyed && selectedService == pending.service.id &&
+            activeService?.profileName == pending.service.profileName && pageStarts == pending.generation &&
+            current(pending.service) && pending.service.policy.allows(pending.view.url.orEmpty()) && safeExternal(pending.url)
+
+    private fun requestPlayExternal(service: BotService, view: WebView, url: String) {
+        val candidate = PlayExternal(service, view, pageStarts, url)
+        if (validPlayExternal(candidate)) playExternal = candidate
+    }
+
+    private fun confirmPlayExternal(pending: PlayExternal) {
+        if (playExternal !== pending) return
+        playExternal = null
+        if (!validPlayExternal(pending)) return
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(pending.url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+            .onFailure { status = R.string.bot_services_load_failed }
+    }
+
     private fun current(service: BotService): Boolean = runCatching {
         val latest = BotServices.registry(this).find(service.id)
         latest?.enabled == true && latest.profileName == service.profileName
@@ -855,6 +898,7 @@ class BotServiceActivity : ComponentActivity() {
     }
     private fun destroy(view: WebView) {
         if (!destroyed.add(view)) return
+        if (playExternal?.view === view) playExternal = null
         fullscreen.invalidate(view)
         if (webView === view) { fileMediaWarning?.dismiss(); fileMediaWarning = null }
         mediaPermissions.destroyed(view)
@@ -878,6 +922,7 @@ class BotServiceActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
     override fun onPause() {
+        playExternal = null
         // Out of sight without being closed (Home, another app, a sheet on top): opening the app again comes back here. On
         // pause, not stop: the emulator test opened the app 0.17 s after Home, before onStop.
         if (!isFinishing && !isChangingConfigurations) selectedService?.let { BotResumeEntry.left(this, it) }

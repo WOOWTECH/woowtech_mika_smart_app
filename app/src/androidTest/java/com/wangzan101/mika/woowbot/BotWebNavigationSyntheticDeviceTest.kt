@@ -6,6 +6,10 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.SystemClock
 import android.os.PatternMatcher
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -244,6 +248,99 @@ class BotWebNavigationSyntheticDeviceTest {
         } finally {
             inst.runOnMainSync { other?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() } }
             BotServices.registry(ctx).remove(separate.id)
+        }
+    }
+
+    private fun monitorExternal(): Instrumentation.ActivityMonitor {
+        val filter = IntentFilter(Intent.ACTION_VIEW).apply { addCategory(Intent.CATEGORY_BROWSABLE); addDataScheme("https") }
+        return Instrumentation.ActivityMonitor(filter, null, true).also { inst.addMonitor(it) }
+    }
+    private fun noDialog() {
+        compose.waitUntil(15_000) { compose.onAllNodesWithText(label(R.string.bot_services_external)).fetchSemanticsNodes().isEmpty() }
+    }
+    private fun pending(activity: BotServiceActivity): Any {
+        val field = activity.javaClass.getDeclaredField("playExternal\$delegate").apply { isAccessible = true }
+        return checkNotNull((field.get(activity) as State<*>).value)
+    }
+    private fun confirmCaptured(activity: BotServiceActivity, old: Any) {
+        val method = activity.javaClass.declaredMethods.single { it.name == "confirmPlayExternal" }.apply { isAccessible = true }
+        method.invoke(activity, old)
+    }
+    @Test fun staleExternalConfirmationAfterPageChangesIsRevoked() {
+        val monitor = monitorExternal()
+        try {
+            tap("foreign"); awaitDialog()
+            val old = checkNotNull(web())
+            js(old, "location.href='/same'")
+            page("Same origin blank result"); noDialog()
+            inst.waitForIdleSync(); assertEquals(0, monitor.hits); assertNoForeignTraffic()
+        } finally { inst.removeMonitor(monitor) }
+    }
+    @Test fun staleExternalConfirmationAfterHomeAndReturnIsRevoked() {
+        val monitor = monitorExternal()
+        try {
+            tap("foreign"); awaitDialog()
+            assertTrue(inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME))
+            val stopped = SystemClock.elapsedRealtime() + 15_000
+            while (SystemClock.elapsedRealtime() < stopped && scenario!!.state != androidx.lifecycle.Lifecycle.State.CREATED) SystemClock.sleep(100)
+            assertEquals(androidx.lifecycle.Lifecycle.State.CREATED, scenario!!.state)
+            ctx.startActivity(Intent(ctx, BotServiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            val returned = SystemClock.elapsedRealtime() + 15_000
+            while (SystemClock.elapsedRealtime() < returned && !scenario!!.state.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) SystemClock.sleep(100)
+            assertTrue(scenario!!.state.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+            noDialog(); inst.waitForIdleSync(); assertEquals(0, monitor.hits); assertNoForeignTraffic()
+        } finally { inst.removeMonitor(monitor) }
+    }
+    @Test fun staleConfirmationRevalidatesDisabledServiceBeforeRecomposition() {
+        val monitor = monitorExternal()
+        try {
+            tap("foreign"); awaitDialog()
+            // Controlled race: invoke the captured confirmation in the same UI turn as the registry change,
+            // before Compose can dismiss the dialog. No external activity is allowed to start.
+            scenario!!.onActivity { activity ->
+                val old = pending(activity)
+                BotServices.registry(ctx).setEnabled(service!!.id, false)
+                confirmCaptured(activity, old)
+            }
+            noDialog(); inst.waitForIdleSync(); assertEquals(0, monitor.hits); assertNoForeignTraffic()
+        } finally { inst.removeMonitor(monitor) }
+    }
+    @Test fun staleConfirmationRevalidatesRotatedProfileBeforeRecomposition() {
+        val monitor = monitorExternal()
+        try {
+            tap("foreign"); awaitDialog()
+            scenario!!.onActivity { activity ->
+                val old = pending(activity)
+                BotServices.registry(ctx).logout(service!!.id)
+                confirmCaptured(activity, old)
+            }
+            noDialog(); inst.waitForIdleSync(); assertEquals(0, monitor.hits); assertNoForeignTraffic()
+        } finally { inst.removeMonitor(monitor) }
+    }
+    @Test fun inactiveWebViewCannotCreateExternalConfirmation() {
+        val monitor = monitorExternal()
+        val second = BotServices.registry(ctx).add("Synthetic other profile", origin)
+        try {
+            val old = page("Synthetic navigation")
+            scenario!!.onActivity { activity ->
+                // Controlled stale callback after the selected service changes, before recomposition.
+                val field = activity.javaClass.getDeclaredField("selectedService\$delegate").apply { isAccessible = true }
+                @Suppress("UNCHECKED_CAST") val selected = field.get(activity) as MutableState<String?>
+                selected.value = second.id
+                val request = object : WebResourceRequest {
+                    override fun getUrl() = Uri.parse("$foreign/auth")
+                    override fun isForMainFrame() = true
+                    override fun isRedirect() = false
+                    override fun hasGesture() = true
+                    override fun getMethod() = "GET"
+                    override fun getRequestHeaders() = emptyMap<String, String>()
+                }
+                assertTrue(old.webViewClient.shouldOverrideUrlLoading(old, request))
+            }
+            noDialog(); inst.waitForIdleSync(); assertEquals(0, monitor.hits); assertNoForeignTraffic()
+        } finally {
+            inst.removeMonitor(monitor)
+            BotServices.registry(ctx).remove(second.id)
         }
     }
 }
