@@ -66,8 +66,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [36]
-        suite: [control]
+        api: [35, 36]
+        suite: [site, system, control, regression, fast]
     steps:
       - uses: actions/checkout@v7
       - uses: android-actions/setup-android@v4
