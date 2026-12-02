@@ -69,7 +69,11 @@ struct BotWorkspaceSnapshot: Codable {
     @Published private(set) var state = BotWorkspaceSnapshot()
     @Published private(set) var available = false
     @Published var notice: BotWorkspaceNotice?
-    @Published var selectedService: UUID?
+    @Published var selectedService: UUID? {
+        willSet {
+            if selectedService != newValue, let old = selectedService { sessions[old]?.leaveMediaScreen() }
+        }
+    }
     /// Set with `selectedService` when the service's own "…" asked to open its management sheet (not persisted).
     @Published var manageOnOpen = false
     private let vault: EncryptedLearningFile?
@@ -300,7 +304,10 @@ struct BotWorkspaceSnapshot: Codable {
     func session(_ id: UUID) -> BotWebSession? {
         guard available, let record = selectableServices.first(where: { $0.id == id && $0.enabled && $0.nativePairing != true }) else { return nil }
         if let current = sessions[id], current.service.profileID == record.profileID { return current }
-        let session = BotWebSession(service: record, dataStore: websiteDataStore(record.profileID))
+        let session = BotWebSession(service: record, dataStore: websiteDataStore(record.profileID), isSelected: { [weak self] candidate in
+            guard let self, self.available, self.selectedService == record.id, self.sessions[record.id] === candidate else { return false }
+            return self.services.contains { $0.id == record.id && $0.profileID == record.profileID && $0.enabled && $0.policy == record.policy }
+        })
         sessions[id] = session
         return session
     }

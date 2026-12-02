@@ -51,6 +51,13 @@ enum BotTransitionText { case list, chat, reload, resume }
     var touchedAt = Date.distantPast
     var sceneActive = true
     private var valid = true
+    private let mediaGate = BotWebMediaGate()
+    private let mediaRequests = BotWebMediaRequests<WKPermissionDecision>(denied: .deny)
+    private let isSelected: (BotWebSession) -> Bool
+    private var mediaNavigation: WKNavigation?
+    private var mediaNavigationGeneration: UUID?
+    private var mediaObservations: [NSKeyValueObservation] = []
+    private var mediaNeedsReload = false
     private var downloadUntil = Date.distantPast
     /// A download follows the person's own action: a touch on the page in the last minute (the website first fetches a file
     /// and only then hands over a `blob:` link; owner 2026-11-28, as Android), or a link they tapped, kept 120 s for a slow
@@ -75,8 +82,9 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
     nonisolated static func isWebAddress(_ url: URL) -> Bool { url.scheme == "https" && url.user == nil && url.password == nil }
 
-    init(service: BotServiceRecord, dataStore: WKWebsiteDataStore) {
+    init(service: BotServiceRecord, dataStore: WKWebsiteDataStore, isSelected: @escaping (BotWebSession) -> Bool) {
         self.service = service
+        self.isSelected = isSelected
         let config = WKWebViewConfiguration()
         config.websiteDataStore = dataStore
         config.allowsInlineMediaPlayback = true
@@ -106,6 +114,14 @@ enum BotTransitionText { case list, chat, reload, resume }
         downloads.onFailed = { [weak self] item in self?.downloadNotice = .failed(item.id) }
         webView.configuration.websiteDataStore.httpCookieStore.add(self)
         webView.navigationDelegate = self; webView.uiDelegate = self
+        mediaObservations = [
+            webView.observe(\.cameraCaptureState, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in self?.mediaCaptureChanged() }
+            },
+            webView.observe(\.microphoneCaptureState, options: [.new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in self?.mediaCaptureChanged() }
+            }
+        ]
     }
 
     func open(_ url: URL) {
@@ -131,6 +147,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     func openResume() { begin(.resume, list: false); open(service.policy.url) }
     private func begin(_ text: BotTransitionText, list: Bool) {
         landOnList = list; cover = text; transitionFrom = pageCommits; transitionID += 1
+        mediaRequests.cancel(); stopMediaCapture()
     }
 
     /// While the transition page is up the page is asked every 0.2 s what it shows (structure only). It goes when the bot
@@ -191,6 +208,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         return result as? String
     }
     func invalidate() {
+        mediaGate.end(); mediaRequests.cancel(); stopMediaCapture()
         webView.configuration.websiteDataStore.httpCookieStore.remove(self)
         valid = false; workspaceControlsReady = false; presentationAction = nil
         webView.stopLoading(); downloads.cancelAll()
@@ -199,6 +217,68 @@ enum BotTransitionText { case list, chat, reload, resume }
         webView.navigationDelegate = nil; webView.uiDelegate = nil
         webView.loadHTMLString("", baseURL: nil)
         webView.removeFromSuperview()
+    }
+
+    /// A system permission prompt can temporarily make the scene inactive.
+    func mediaSceneChanged(_ phase: ScenePhase) {
+        sceneActive = phase == .active
+        switch phase {
+        case .active: mediaGate.setScene(.active); reloadAfterMediaLeaveIfNeeded()
+        case .inactive: mediaGate.setScene(.inactive); mediaRequests.cancel(); mediaCaptureChanged()
+        case .background:
+            mediaGate.setScene(.background); mediaRequests.cancel(); discardMediaDocumentIfNeeded(); stopMediaCapture()
+        @unknown default:
+            mediaGate.setScene(.unknown); mediaRequests.cancel(); discardMediaDocumentIfNeeded(); stopMediaCapture()
+        }
+    }
+
+    func enterMediaScreen() {
+        mediaGate.setVisible(true)
+        reloadAfterMediaLeaveIfNeeded()
+    }
+
+    func leaveMediaScreen() {
+        mediaGate.setVisible(false)
+        mediaRequests.cancel()
+        discardMediaDocumentIfNeeded()
+        stopMediaCapture()
+    }
+
+    /// WebKit owns its prompt after `.prompt` and supplies no completion for it.
+    /// Replace the prompted document on a real leave; the next visit loads the
+    /// service root. Prompt/teardown races still need native WebKit validation.
+    private func discardMediaDocumentIfNeeded() {
+        guard valid, mediaGate.prompted else { return }
+        mediaNeedsReload = true
+        mediaGate.discardedDocument()
+        mediaNavigation = nil; mediaNavigationGeneration = nil
+        webView.stopLoading()
+        webView.loadHTMLString("", baseURL: nil)
+    }
+
+    private func reloadAfterMediaLeaveIfNeeded() {
+        guard valid, mediaNeedsReload, mediaGate.visible, mediaGate.scene == .active, isSelected(self) else { return }
+        mediaNeedsReload = false
+        openResume()
+    }
+
+    private func mediaOriginMatches(_ origin: WKSecurityOrigin) -> Bool {
+        BotWebMediaOrigin.matches(scheme: origin.protocol, host: origin.host, port: origin.port,
+                                  allows: service.policy.allows)
+    }
+
+    private func mediaCaptureChanged() {
+        guard valid else { return }
+        let active = webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none
+        if active && !(mediaGate.ready && cover == nil && isSelected(self) && webView.url.map(service.policy.allows) == true) {
+            stopMediaCapture()
+        }
+    }
+
+    private func stopMediaCapture() {
+        let stop = mediaGate.beginStop()
+        webView.setCameraCaptureState(.none) { [weak self] in self?.mediaGate.finishedStop(stop, device: 0) }
+        webView.setMicrophoneCaptureState(.none) { [weak self] in self?.mediaGate.finishedStop(stop, device: 1) }
     }
     /// What shows until the page paints (Android sets the WebView to the same): #121212 on Midnight, #FCFCFC on Daylight.
     static let prePaintColor = UIColor { traits in
@@ -387,9 +467,16 @@ enum BotTransitionText { case list, chat, reload, resume }
         return WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page)
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        mediaGate.navigationStarted(); mediaNavigation = navigation; mediaNavigationGeneration = mediaGate.document
+        mediaRequests.cancel()
+        stopMediaCapture()
         loading = true; failed = false; certificateFailed = false; serverError = false; workspaceControlsReady = false
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if let navigation, navigation === mediaNavigation, let generation = mediaNavigationGeneration,
+           webView === self.webView, webView.url.map(service.policy.allows) == true {
+            mediaGate.navigationCommitted(generation)
+        }
         pageCommits += 1; finishedAt = nil; linkBlocked = false
         if serverError { serverError = false; failed = true }
         // A sign-in page was shown; the next page is the workspace, whose list opens behind the transition page. On the
@@ -416,13 +503,36 @@ enum BotTransitionText { case list, chat, reload, resume }
             || error.code == NSURLErrorClientCertificateRejected || error.code == NSURLErrorClientCertificateRequired)
         loading = false; failed = true; workspaceControlsReady = false
     }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loading = false; failed = true; workspaceControlsReady = false }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        mediaGate.navigationStarted(); mediaRequests.cancel(); stopMediaCapture()
+        loading = false; failed = true; workspaceControlsReady = false
+    }
 
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        // Q2: like Android, a service page never gets the camera or the microphone.
-        decisionHandler(.deny)
+        let generation = mediaGate.document
+        let knownType: Bool
+        switch type {
+        case .camera, .microphone, .cameraAndMicrophone: knownType = true
+        @unknown default: knownType = false
+        }
+        let originsMatch = service.policy.url.scheme == "https"
+            && webView.url.map(service.policy.allows) == true
+            && frame.request.url.map(service.policy.allows) == true
+            && mediaOriginMatches(origin) && mediaOriginMatches(frame.securityOrigin)
+        guard let id = mediaRequests.begin(generation: generation, callback: decisionHandler) else { return }
+        // Give already-enqueued navigation and selection changes a chance to
+        // invalidate this request before handing it to WebKit's system UI.
+        Task { @MainActor in
+            await Task.yield()
+            guard mediaRequests.contains(id) else { return }
+            let permitted = valid && cover == nil && mediaGate.permits(generation: generation, selected: isSelected(self),
+                correctView: webView === self.webView, mainFrame: frame.isMainFrame,
+                validOrigins: originsMatch && webView.url.map(service.policy.allows) == true, knownType: knownType)
+            if permitted { mediaGate.issuedPrompt() }
+            mediaRequests.finish(id, generation: mediaGate.document, allowed: permitted, prompt: .prompt)
+        }
     }
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
@@ -587,7 +697,11 @@ struct BotServiceScreen: View {
                                                localizer: localizer, attach: attach, showsNote: false))
         .sheet(item: $preview) { target in ChatAttachmentPreview(url: target.url) { preview = nil } }
         .task(id: web.transitionID) { await web.runTransition(dark: colorScheme == .dark, localizer: localizer) }
-        .onChange(of: scenePhase, initial: true) { _, phase in web.sceneActive = phase == .active }
+        .onChange(of: scenePhase, initial: true) { _, phase in web.mediaSceneChanged(phase) }
+        .onChange(of: web.service.profileID, initial: true) { _, _ in
+            web.mediaSceneChanged(scenePhase)
+            web.enterMediaScreen()
+        }
         .task(id: "\(colorScheme)-\(scenePhase)-\(localizer.language)") {
             guard scenePhase == .active else { return }
             while !Task.isCancelled {
@@ -596,11 +710,14 @@ struct BotServiceScreen: View {
             }
         }
         .onAppear {
+            web.mediaSceneChanged(scenePhase)
+            web.enterMediaScreen()
             // Every way in opens a page (`BotWorkspaceStore.openService`, a push target); this only guards a page never opened.
             if !web.started { web.openList() }
             // A service's own "…" in the switcher opens this screen with its manage sheet.
             if workspace.manageOnOpen { workspace.manageOnOpen = false; showsManage = true }
         }
+        .onDisappear { web.leaveMediaScreen() }
         .onChange(of: web.presentationAction) { _, action in
             guard let action else { return }; web.presentationAction = nil
             guard !showsServices, !showsNotifications, !showsPairing, !showsDownloads, !showsManage,
