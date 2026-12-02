@@ -105,11 +105,11 @@ the exact source, logs, full xcresult, decoded summary and test tree.
 
 | Feature | Independently inspected simulator result | Remaining acceptance |
 |---|---|---|
-| Camera photo/video | d367: actual OS denial reaches JS NotAllowedError; injected OS lifecycle cases separate | OS approval, frames and website receipt on iPad |
+| Camera photo/video | d367: actual OS denial reaches JS NotAllowedError; 7e4a: real OS approval, authorized status and nonempty live video tracks all ended on stop | Physical frames, hardware stop and website receipt on iPad |
 | QR pairing | 13aa: real product QR entry shows unsupported-scanner fallback; cancel creates no service | Physical barcode detection and website exchange; 304 presentation stall remains |
-| Microphone | d367: actual OS denial reaches JS NotAllowedError | OS approval, real recording and website audio receipt |
+| Microphone | d367: actual OS denial reaches JS NotAllowedError; 7e4a: real OS approval, authorized status and nonempty live audio tracks all ended on stop | Physical audio content, hardware stop and website audio receipt |
 | Speech input | f798: six native voice UI cases use synthetic recognition; b907 provider speech also synthetic | Real microphone-to-recognition/provider result |
-| Playback/TTS/fullscreen | 13aa: generated WAV reaches ended; 4fa6: real video play/pause and fullscreen entry, native exit assertion fails | Native controls follow-up pending; audible TTS and native audio coexistence |
+| Playback/TTS/fullscreen | 13aa: generated WAV reaches ended; 593b: real video play/pause and fullscreen entry; window query stops test before reveal tap | Measured-media gesture follow-up pending; native exit, audible TTS and native audio coexistence |
 | Headphones/interruption | b907: five injected notification/route cases and six fake-engine playback cases | Wired/Bluetooth routes, competing-app interruption and hardware output |
 | Location | 13aa: actual OS/WebKit denial and approval; approved callback matches simctl synthetic coordinates | Physical location accuracy and system location-service changes |
 | Photos | 13aa: actual picker cancellation preserves DOM/draft; 89bb: selected image decodes to exact 37x19 RGB | Server receipt across three services |
@@ -122,7 +122,7 @@ the exact source, logs, full xcresult, decoded summary and test tree.
 | OAuth/windows | b907: generic browser login and external handoff cases | Bot OAuth/multiwindow; unintegrated external-action lifecycle patch remains blocked |
 | Background/lock | 13aa: actual Home/activate and rotation preserve same DOM/draft; media lifecycle cases separate | Hardware stop, physical lock and process-death draft persistence |
 | Network | 4512: explicit per-instance Simulator model 32/32 transfer/download contracts; real file modes/cleanup and synthetic URLProtocol HTTP, not OS encryption or TLS | Actual Wi-Fi/cellular loss/reconnect and no duplicate mutation |
-| Keyboard/tablet | 5669: native synthetic history position/Latest/keyboard/reopen; 4fa6: three-language composer and two streaming UI methods pass | Terminal-error/Return follow-up; website history, split view, physical keyboard |
+| Keyboard/tablet | 5669: native synthetic history position/Latest/keyboard/reopen; 4fa6: three-language composer and two streaming methods; 593b: terminal-error/reading hold, keyboard dismissal/refocus and exact multiline draft retained | Website history, split view, physical keyboard |
 | Multiple services | b907: real WK same-origin cookie/localStorage isolation; selector unit cases separate | Real website logins and process restart |
 | Encrypted save/recovery | b907: AES14, pairing13, pairing-store5 and storage-recovery13 fault injection; 86e8: rename/pin/blocked send; 2a22: 1000th turn/relaunch; c750: LearningRun11/11 explicit reload | BrowserWorkspace recovery flow, physical faults and complete recovery UI |
 
@@ -523,8 +523,31 @@ every acquired track. No fake permission response, WebKit capture override,
 server upload, frame extraction or audio storage is added. Existing denial
 selectors remain exactly the original two and retain their refusal assertions.
 
-This slice is pending. Missing Simulator capture or a rejected promise is a
-failed capability attempt, not converted into an approval pass. Even a successful
-track lifecycle here is Simulator behavior, not physical pixels, microphone
-content, audible output or hardware shutdown evidence. The fixture remains
-DEBUG+Simulator only with closed opt-in and CSP/network limits unchanged.
+The fixed `7e4a5458881b6b39c165abe632ee6d837f277e7e` run `46936305828`
+passes both methods (2/2) on iPad A16 / iOS 26.2. The original artifact's SHA/size,
+complete xcresult, exact selected methods and all attachments were independently
+verified. Camera and microphone each reached the real system permission UI,
+authorized status, nonempty live tracks and ended state after stop. Neither
+method injects an OS answer. This is Simulator behavior, not physical pixels,
+microphone content, audible output or hardware shutdown evidence. The fixture
+remains DEBUG+Simulator only with closed opt-in and CSP/network limits unchanged.
+
+## Completed keyboard follow-up and fullscreen gesture blocker
+
+At `593b8e3f6927dc68c5b2fcf7fa07e37503a94d58`, run `46935758092` passes
+3/3 on iPhone 16 Pro Max / iOS 18.5: the two terminal-error keyboard methods
+and actual Files CSV preview. Full original xcresult and attachments confirm
+keyboard dismissal/refocus, a measured reading hold, exact four-line unsent
+draft and explicit Return showing the full terminal error. This is native chat
+and native CSV behavior, not website history.
+
+The same head's system run `46935754011` remains 1/2: actual share cancellation
+passes; video fails at the window filter count (zero), before any reveal tap.
+The full screenshot and AX tree show the native fullscreen media surface;
+they do not establish why the window-descendant query returned zero. The new
+test-only follow-up removes that query, anchors one real tap directly to the
+measured native media center and records the coordinate and pre-gesture tree.
+It retains the actual fullscreen-began event, on-screen frame checks, real
+native exit button, actual WebKit fullscreen-ended event, same DOM identity and
+exact draft. No JS exit, product policy, timeout or unsupported-to-pass change
+is introduced. This interaction still needs a new GitHub runtime receipt.

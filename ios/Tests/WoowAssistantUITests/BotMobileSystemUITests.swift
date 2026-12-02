@@ -80,18 +80,14 @@ final class BotMobileSystemUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(frame.width, app.frame.width - 2)
             XCTAssertGreaterThan(frame.height, 96)
             XCTAssertTrue(app.frame.contains(frame))
-            // The full xcresult shows this visible native video surface is a
-            // passive AX Other with hittable=false. Locate its actual window,
-            // excluding the underlying webpage, then use that surface's center.
-            let windows = app.windows.allElementsBoundByIndex.filter { window in
-                window.otherElements.matching(NSPredicate(format: "label IN %@", ["Media", "媒體"])).count == 1
-                    && window.webViews.count == 0 && window.frame.contains(frame)
-            }
-            XCTAssertEqual(windows.count, 1)
-            guard let window = windows.first else { return }
-            let point = CGPoint(x: frame.midX, y: frame.midY)
-            window.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: point.x - window.frame.minX, dy: point.y - window.frame.minY)).tap()
+            // The previous receipt stopped at a window-descendant query before
+            // sending a tap. Anchor this single real gesture to the measured
+            // native media surface, after the actual fullscreen-began event.
+            let reveal = media.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            XCTAssertTrue(frame.contains(reveal.screenPoint) && app.frame.contains(reveal.screenPoint))
+            let before = XCTAttachment(string: "media=\(frame); tap=\(reveal.screenPoint)\n" + app.debugDescription)
+            before.name = "native-fullscreen-before-reveal"; before.lifetime = .keepAlways; add(before)
+            reveal.tap()
         }
         let hierarchy = XCTAttachment(string: app.debugDescription)
         hierarchy.name = "native-fullscreen-controls"; hierarchy.lifetime = .keepAlways; add(hierarchy)
