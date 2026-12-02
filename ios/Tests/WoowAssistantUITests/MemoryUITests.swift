@@ -553,7 +553,8 @@ final class MemoryUITests: XCTestCase {
 
     private func tap(_ id: String, scroll: Bool = false) {
         let button = app.buttons[id].firstMatch
-        if id == "skills.editor.save" || id.hasPrefix("memory.segment.") {
+        let isEditorSave = id == "memory.editor.save" || id == "skills.editor.save"
+        if isEditorSave || id.hasPrefix("memory.segment.") {
             // faf iOS 26: these fixed controls were visible in failure AX and
             // screenshots, but the extra hittability predicate timed out or
             // threw an invalid activation-point error before any tap. Check
@@ -567,13 +568,17 @@ final class MemoryUITests: XCTestCase {
             if keyboard.exists {
                 viewport.size.height = max(0, min(viewport.maxY, keyboard.frame.minY) - viewport.minY)
             }
-            if id == "skills.editor.save" {
+            if isEditorSave {
                 // The modal's scroll frame can end above the keyboard accessory
                 // bar. A frame above the keyboard can still be clipped by it.
+                // a0ba SE memory diagnostics: Save extended to y435.5, while
+                // the dialog ended at y395. Native hittability accepted a tap
+                // at the clipped top corner (192.5, 392.5). Reveal the complete
+                // action before one tap, retaining the keyboard-open scenario.
                 let containers = app.scrollViews.containing(.button, identifier: id).allElementsBoundByIndex
                     .filter { !$0.frame.isEmpty && !$0.frame.isNull && !$0.frame.isInfinite }
                 guard let dialog = containers.min(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else {
-                    XCTFail("The skill editor must have a measurable scroll viewport."); return
+                    XCTFail("The editor must have a measurable scroll viewport."); return
                 }
                 viewport = viewport.intersection(dialog.frame)
                 // If larger text still requires scrolling, use the dialog's own

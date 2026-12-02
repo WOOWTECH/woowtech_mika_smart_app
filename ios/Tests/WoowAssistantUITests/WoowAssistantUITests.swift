@@ -767,7 +767,11 @@ final class WoowAssistantUITests: XCTestCase {
         send("[fixture:wait]", in: app)
         let cancel = app.buttons["chat.cancel"]
         waitUntilHittable(cancel)
-        XCTAssertFalse(app.buttons["chat.send"].isEnabled)
+        // The unified composer omits Send for an empty draft while Stop is
+        // shown. The older composer keeps a disabled Send; neither may send
+        // another empty turn. Do not query isEnabled on an absent element.
+        let sendButton = app.buttons["chat.send"]
+        XCTAssertFalse(sendButton.exists && sendButton.isEnabled)
         XCTAssertTrue(app.descendants(matching: .any)["chat.message.0.user"].waitForExistence(timeout: 5))
         cancel.tap()
         let stopped = app.descendants(matching: .any)["chat.message.1.assistant"]
