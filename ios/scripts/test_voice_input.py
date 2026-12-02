@@ -95,6 +95,11 @@ class VoiceInputStandaloneTests(unittest.TestCase):
             # This is not a browser/audio participant. Native HTML preview is
             # checked separately; this inventory does not claim quiescence.
             "Sources/App/DocumentExportView.swift",
+            # Inactive native-workspace candidate, exercised only by synthetic
+            # WK fixtures. Construction forces user-initiated media playback.
+            # It has no production caller, capture permission delegate or audio
+            # lease; this review does not certify capture or mixed-audio safety.
+            "Sources/App/NativeWorkspaceWebKitAdapter.swift",
         }, "Review the audio admission inventory when a new direct constructor appears")
 
     def test_revocation_type_rejects_synchronous_nonisolated_call(self):

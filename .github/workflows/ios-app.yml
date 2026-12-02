@@ -424,7 +424,7 @@ jobs:
           xcrun simctl bootstatus "$device_id" -b 2>&1 | tee build/ipad-candidate/boot.log
           xcrun simctl list runtimes -j | python3 scripts/prepare_simulator_webkit.py \
             --runtime "$WOOW_SIM_RUNTIME" --products build/DerivedData/Build/Products/Debug-iphonesimulator
-      - name: Run WK21, classic bootstrap and chat failure wording
+      - name: Run WK candidate, classic bootstrap, pairing and storage checks
         id: wk
         continue-on-error: true
         timeout-minutes: 15

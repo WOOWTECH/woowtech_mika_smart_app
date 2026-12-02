@@ -16,7 +16,7 @@ def plan():
     name = 'NativeWorkspaceWebKitAdapterTests'
     source = ROOT / 'Tests' / target / (name + '.swift')
     methods = re.findall(r'^    func (test\w+)\(', source.read_text(), re.M)
-    if len(methods) != 21 or len(set(methods)) != 21:
+    if len(methods) != 22 or len(set(methods)) != 22:
         raise ValueError('Review WK candidate selection when method inventory changes')
     wk = [f'{target}/{name}/{method}' for method in methods]
     wk += [f'{target}/NativeWorkspaceBootstrapDownloadTests/{method}' for method in (
