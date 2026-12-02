@@ -11,7 +11,9 @@ or release is part of this audit.
 Product baseline: `b907dbf081020658a795d868b3b7da86f983e762`, 0.3.0 (305).
 The physical iPad still has 304. The 305 iPad candidate's first attempt has a
 retained failed synthetic-pairing UI case; its same-head second attempt is separate.
-Neither a simulator run nor these test-only changes qualify a physical installation.
+Neither a simulator run nor these audit changes qualify a physical installation.
+The audit includes the explicitly described media inactive handling fix; fixture
+and test changes are separated from that product change below.
 
 Seven baseline GitHub jobs were requested with `large_only=true`,
 `fresh_simulator=true`: iPhone 16 Pro Max / iOS 18.5 / Xcode 16.4.
@@ -107,22 +109,22 @@ the exact source, logs, full xcresult, decoded summary and test tree.
 | QR pairing | 13aa: real product QR entry shows unsupported-scanner fallback; cancel creates no service | Physical barcode detection and website exchange; 304 presentation stall remains |
 | Microphone | d367: actual OS denial reaches JS NotAllowedError | OS approval, real recording and website audio receipt |
 | Speech input | f798: six native voice UI cases use synthetic recognition; b907 provider speech also synthetic | Real microphone-to-recognition/provider result |
-| Playback/TTS/fullscreen | 13aa: real HTMLAudioElement generated WAV reaches ended; fullscreen follow-up pending | Fullscreen, audible TTS, native audio coexistence |
+| Playback/TTS/fullscreen | 13aa: generated WAV reaches ended; 4fa6: real video play/pause and fullscreen entry, native exit assertion fails | Native controls follow-up pending; audible TTS and native audio coexistence |
 | Headphones/interruption | b907: five injected notification/route cases and six fake-engine playback cases | Wired/Bluetooth routes, competing-app interruption and hardware output |
 | Location | 13aa: actual OS/WebKit denial and approval; approved callback matches simctl synthetic coordinates | Physical location accuracy and system location-service changes |
 | Photos | 13aa: actual picker cancellation preserves DOM/draft; 89bb: selected image decodes to exact 37x19 RGB | Server receipt across three services |
 | Files | d367: actual Files selection delivers all expected DOM bytes without submitting; 13aa cancellation separate | Cloud file providers, large files and service-specific handling |
 | Upload | b907: generic BrowserSession real HTTP multipart fixture, 31 exact bytes | Bot website server receipt across three services; not interchangeable with generic browser |
-| Download/export/preview | 13aa: actual Bot WK blob download with exact bytes; b907 native document UI 12/12 | Native CSV picker failure follow-up, service downloads and physical save destinations |
-| Share | 89bb: real website activity popover appeared; cancellation assertion failed; corrected test pending | Website cancellation completion and delivery to receiving app |
+| Download/export/preview | 13aa: Bot blob exact bytes; b907 native document UI 12/12; 5669: real Files exact CSV selection, preview/share/cleanup passes | Real service download and physical save |
+| Share | 4fa6: real navigator.share ActivityListView with usable Copy; popover cancellation returns AbortError and preserves DOM/draft | Receiving app delivery and service-specific sharing |
 | Notifications | b907: actual OS permission/local banner and tap return/reopen/Settings roundtrip | APNs, remote push and exact service/chat routing |
 | Clipboard/pair link | 89bb: actual same-page clipboard write/readback matches | Cross-app paste privacy and one-time website pairing |
 | OAuth/windows | b907: generic browser login and external handoff cases | Bot OAuth/multiwindow; unintegrated external-action lifecycle patch remains blocked |
 | Background/lock | 13aa: actual Home/activate and rotation preserve same DOM/draft; media lifecycle cases separate | Hardware stop, physical lock and process-death draft persistence |
-| Network | Transport contracts exist; 17 b907 download cases fail at strict simulator Data Protection init | Actual Wi-Fi/cellular loss/reconnect and no duplicate mutation |
-| Keyboard/tablet | 5669: two native history UI cases pass, including exact retained message position/Latest/reopen; isolated guard separate | Keyboard-error and composer follow-ups; website long history, split view, physical keyboard |
+| Network | b907: 30 transfer/download methods stop at strict Simulator Data Protection init; explicit per-instance model 32-case follow-up pending | Actual Wi-Fi/cellular loss/reconnect and no duplicate mutation |
+| Keyboard/tablet | 5669: native synthetic history position/Latest/keyboard/reopen; 4fa6: three-language composer and two streaming UI methods pass | Terminal-error/Return follow-up; website history, split view, physical keyboard |
 | Multiple services | b907: real WK same-origin cookie/localStorage isolation; selector unit cases separate | Real website logins and process restart |
-| Encrypted save/recovery | b907: AES14, pairing13, pairing-store5 and storage-recovery13 pass with specified fault injection | Four native baseline integration failures remain; physical faults and complete recovery UI |
+| Encrypted save/recovery | b907: AES14, pairing13, pairing-store5 and storage-recovery13 pass with fault injection; 86e8: archive rename, pin/unpin and blocked-send history retention pass | Native LearningRun/Browser failures retained; 1000th-turn input follow-up, physical faults and complete recovery UI |
 
 The external-action patch `d7d5c34b` is intentionally not integrated here: its
 same-document fragment/cancel recovery gap is unresolved. No result in this
@@ -427,12 +429,40 @@ Data Protection test. The original 30 initialization failures remain recorded.
 
 ## Archive input observation
 
-The completed `86e890bf` run `46932725716` raw log reports pin/unpin,
-rename/reopen, and the independent blocked-send/settings case passed. The remaining
+The completed `86e890bf` run `46932725716` full independently decoded xcresult
+confirms 3/4: pin/unpin, rename/reopen, and blocked-send/settings pass; each selected
+method completed exactly once with no skip. The remaining
 999-to-1000 case stops before sending: the immediate AX draft read after typeText
 was `Long history render pro` instead of the exact `Long history render probe`.
-Full artifact/attachment decoding is pending at this checkpoint. This is not a
-publication or archive-loss finding. A bounded exact-value observation now follows
+The failure screenshot `74CA91F4-0482-4B0D-A616-2CE9F78390E4.png` already shows
+the entire requested string. This supports an input/AX timing difference but does
+not establish its precise cause. It is not a publication or archive-loss finding. A bounded exact-value observation now follows
 typeText; no suffix is retyped and no prefix is accepted. If the missing text never
 arrives it still fails before sending. `archive-input` runs only this one scenario
 under the original 300 s limit and retains every saved-turn/reopen/render assertion.
+
+## Learning reference recovery expectations
+
+The b907 native result retains two LearningRun integration failures. Their old
+assertions require frozen references to stay usable after a vault.save exception,
+and retry writing immediately when key access returns. That conflicts with the
+existing LearningStore protection: stop further writes, revoke references, and
+require a successful explicit reload before a new user operation.
+
+The follow-up changes only these test expectations, retaining actual encrypted
+file equality and adding key-map equality, blocked save/clear, failed reload,
+old-reference rejection and successful reload/new-operation controls. It reruns
+all eleven LearningRunAppIntegrationTests, including unchanged cross-instance
+lease/dispatch and successful replacement lineage behavior. Product LearningStore,
+EncryptedLearningFile and Keychain handling are unchanged. The fault is a synthetic
+key-store read failure; this is not OS Keychain failure or a write-after-publication
+fault. Local parse and plan checks are static only; GitHub runtime remains pending.
+
+Two other b907 integration failures, BrowserSearch and BrowserSiteModes, remain
+separate blockers: after a save failure the same vault requires reload, while
+BrowserWorkspace only reports an error and offers no explicit in-place reload.
+The tests expect direct rewriting after injected key access returns. Do not
+silently reopen the vault in a test or weaken the reload requirement to claim
+recovery: a product recovery action and corresponding lifecycle validation are
+still needed. The old two custom-scheme module-import bootstrap failures also
+remain separate from classic IIFE evidence.

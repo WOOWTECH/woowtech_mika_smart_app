@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
+        options: [learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
 permissions:
   contents: read
 concurrency:
@@ -39,6 +39,7 @@ jobs:
           from pathlib import Path
           import json, os, re
           scopes = {
+              'learning-recovery': [('LearningRunAppIntegrationTests', None, 11)],
               'archive-input': [('ChatLongHistoryUITests', ['testThousandthTurnPersistsFrom999TurnArchive'], 1)],
               'transfer-contracts': [('NativeWorkspaceTransferStoreTests', None, 14),
                   ('NativeWorkspaceDownloadTransportTests', None, 18)],
@@ -91,9 +92,11 @@ jobs:
           for cls, selected, count in scopes[os.environ['MOBILE_AUDIT_SCOPE']]:
               bundle = ('AssistantPersistenceTests' if cls in ['NativeWorkspaceTransferStoreTests', 'NativeWorkspaceDownloadTransportTests'] else
                   'AssistantSkillsTests' if cls == 'BotNativePairingStoreTests' else
-                  'AssistantBrowserIntegrationTests' if cls == 'BotWebMediaLifecycleTests' else 'WoowAssistantUITests')
-              source = Path('Tests/' + bundle + '/' + cls + '.swift').read_text()
-              methods = re.findall(r'^    func (test\w+)\(', source, re.M)
+                  'AssistantBrowserIntegrationTests' if cls in ['BotWebMediaLifecycleTests', 'LearningRunAppIntegrationTests'] else 'WoowAssistantUITests')
+              source_path = ('scripts/CheckLearningRunContextApp.swift' if cls == 'LearningRunAppIntegrationTests'
+                  else 'Tests/' + bundle + '/' + cls + '.swift')
+              source = Path(source_path).read_text()
+              methods = re.findall(r'^    (?:@MainActor )?func (test\w+)\(', source, re.M)
               if selected is not None:
                   assert all(m in methods for m in selected)
                   methods = selected
