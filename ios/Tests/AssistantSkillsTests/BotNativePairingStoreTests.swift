@@ -182,9 +182,12 @@ import XCTest
         let history = BotNativePairingUITestFixture.historyFlag
         let manual = BotNativePairingUITestFixture.manualReplyFlag
         let manualArgs = args + [chat, history, manual]
-        invalidArguments += [[manual], args + [manual], args + [chat, manual],
-                             manualArgs + [manual], manualArgs + [manual + "=true"],
-                             manualArgs + ["-LiveModelUITest"]]
+        invalidArguments.append([manual])
+        invalidArguments.append(args + [manual])
+        invalidArguments.append(args + [chat, manual])
+        invalidArguments.append(manualArgs + [manual])
+        invalidArguments.append(manualArgs + [manual + "=true"])
+        invalidArguments.append(manualArgs + ["-LiveModelUITest"])
         for invalid in invalidArguments {
             XCTAssertThrowsError(try BotNativePairingUITestFixture.http(arguments: invalid, origin: origin))
             XCTAssertThrowsError(try BotNativePairingUITestFixture.keychainService(arguments: invalid))
