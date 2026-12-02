@@ -67,7 +67,7 @@ class BotWebShareCandidateTest {
         content.fill(0)
         val prepared = candidate.approveFromNativeConfirmation(ticket, binding)!!
         val path = prepared.files.single().path
-        assertEquals("original", Files.readString(path))
+        assertEquals("original", Files.readAllBytes(path).toString(Charsets.UTF_8))
         assertEquals("text/plain", prepared.files.single().type)
         candidate.cancel(ticket)
         assertFalse(Files.exists(path))

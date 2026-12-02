@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline SDK/WebKit compilation of share core + device-test sources; not an APK build."""
+"""Offline SDK/WebKit compilation of share core + unit/device sources; not an APK build."""
 import os
 from pathlib import Path
 import subprocess
@@ -64,13 +64,18 @@ fun intent(context:Context, id:String):Intent = TODO()
 ''')
     sources = ['BotOrigin.kt', 'BotWebTextShareController.kt', 'BotWebTextShareWire.kt', 'BotWebTextShareAndroid.kt']
     sources += [name + '.kt' for name in ['BotWebSharePolicy', 'BotWebShareSession', 'BotWebShareStore', 'BotWebShareWire',
-                                          'BotWebShareOwnership', 'BotWebShareProvider', 'BotWebShareBridge', 'BotWebShareChooserActivity']]
+                                          'BotWebShareOwnership', 'BotWebShareProvider', 'BotWebShareBridge', 'BotWebShareChooserActivity',
+                                          'BotWebShareCandidate']]
     subprocess.run([java, f'-Djava.io.tmpdir={out}', '-Xmx512m', '-cp', os.pathsep.join(compiler),
                     'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-no-stdlib', '-no-reflect', '-jvm-target', '17',
                     '-classpath', os.pathsep.join(libs), '-d', str(out / 'classes'),
                     *map(str, [main / name for name in sources]), str(stub), str(fixture),
+                    # Android unit compilation also uses the SDK API surface, not just the host JDK.
+                    # Include the historical candidate so JDK-only calls cannot hide in retained tests.
+                    *[str(root / 'app/src/test/java/com/wangzan101/mika/woowbot' / (name + '.kt'))
+                      for name in ['BotWebShareCandidateTest', 'BotWebShareCoreTest', 'BotWebTextShareControllerTest']],
                     *[str(root / 'app/src/androidTest/java/com/wangzan101/mika/woowbot' / (name + '.kt'))
                       for name in ['BotWebTextShareSyntheticDeviceTest', 'BotWebShareHostDeviceTest', 'BotWebShareProviderDeviceTest']]], check=True)
     subprocess.run([str(Path(java).with_name('javac')), '-classpath', str(android), '-d', str(out / 'java-classes'),
                     str(root / 'app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebShareReceiverActivity.java')], check=True)
-print('Share product + device-test Kotlin/Java compiled with host/resource stubs; no APK or device execution')
+print('Share product + unit/device-test Kotlin/Java compiled with host/resource stubs; no APK or device execution')
