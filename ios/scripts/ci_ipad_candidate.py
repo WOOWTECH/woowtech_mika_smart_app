@@ -43,6 +43,7 @@ def plan():
         'testExplicitUnsupportedMIMEDoesNotSniffEvenValidEvents',
         'testMissingMIMEDoesNotOverrideHTTPFailure')]
     ui = [f'WoowAssistantUITests/BotNativePairingUITests/{method}' for method in (
+        'testDiagnosticsWithoutSyntheticDisablesNativePairingAndStorage',
         'testManualConfirmationCancelDoesNotAddService',
         'testSyntheticCancelThenConfirmPersistsAfterRelaunch',
         'testLinkRequiresConfirmationAndRejectsUnsupportedInvitation',
@@ -111,10 +112,11 @@ def main():
             source = ROOT / 'Tests/AssistantPersistenceTests' / (name + '.swift')
             required += [f'AssistantPersistenceTests/{name}/{method}' for method in
                          re.findall(r'^    (?:@MainActor )?func (test\w+)\(', source.read_text(), re.M)]
-        name = 'ResponsesModelClientTests'
-        source = ROOT / 'Tests/AssistantModelsTests' / (name + '.swift')
-        required += [f'AssistantModelsTests/{name}/{method}' for method in
-                     re.findall(r'^    func (test\w+)\(', source.read_text(), re.M)]
+        for target, name in (('AssistantModelsTests', 'ResponsesModelClientTests'),
+                             ('AssistantSkillsTests', 'SkillAuthoringBridgeTests')):
+            source = ROOT / 'Tests' / target / (name + '.swift')
+            required += [f'{target}/{name}/{method}' for method in
+                         re.findall(r'^    (?:@MainActor )?func (test\w+)\(', source.read_text(), re.M)]
         text = (EVIDENCE / 'swift-tests.log').read_text(errors='replace')
         found = {}
         pattern = re.compile(r"Test Case '-\[(\w+)\.(\w+) (test\w+)\]' (passed|failed|skipped) \(")

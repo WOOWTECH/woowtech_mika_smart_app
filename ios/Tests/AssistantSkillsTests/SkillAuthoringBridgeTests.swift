@@ -257,9 +257,17 @@ private final class SkillAuthoringTestKeys: LearningKeyStore {
         let blockedSession = try bridge(blocked, catalog)
         let blockedReview = try blockedSession.prepareSave(markdown: text(), quote: quote)
         try rejects(SkillAuthoringError.persistenceFailed) { _ = try commit(blockedSession, blockedReview) }
-        try expect(try Data(contentsOf: blocked.root) == blocker && blocked.keys.values.isEmpty
+        // The parent has changed from absence to an ordinary file. The vault's
+        // readback is now ENOTDIR, not confirmed absence: retain the new AES key
+        // until publication can be resolved, and do not publish in-memory state.
+        try expect(try Data(contentsOf: blocked.root) == blocker && blocked.keys.values.count == 1
             && blocked.state.installed.isEmpty && blocked.writes == 0,
-            "real filesystem failure preserves blocker, removes uncommitted key and never publishes")
+            "unreadable publication preserves blocker and key without publishing")
+        let retainedKeys = blocked.keys.values
+        try rejects(LearningFileError.notLoaded) { _ = try blocked.vault.save(blocked.state) }
+        try rejects(LearningFileError.notLoaded) { _ = try blocked.vault.save(blocked.state, rotateKey: true) }
+        try expect(blocked.keys.values == retainedKeys && Data(contentsOf: blocked.root) == blocker,
+                   "neither retry nor rotation bypasses the required successful reload")
         let store = try SkillAuthoringTestStore(); defer { store.cleanup() }
         let session = try bridge(store, catalog)
         let review = try session.prepareSave(markdown: text(), quote: quote)

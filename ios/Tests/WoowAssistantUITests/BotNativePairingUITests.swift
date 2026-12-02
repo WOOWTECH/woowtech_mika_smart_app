@@ -20,10 +20,26 @@ final class BotNativePairingUITests: XCTestCase {
         app.terminate()
     }
 
-    func testManualConfirmationCancelDoesNotAddService() {
+    func testDiagnosticsWithoutSyntheticDisablesNativePairingAndStorage() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
                                "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
                                "-UITestNativePairDiagnostics"]
+        app.launchEnvironment = [:]
+        app.launch()
+        openInbox(in: app)
+        tap("bot.serviceSwitcher")
+        XCTAssertTrue(app.staticTexts["bot.services.error"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["bot.services.add"].exists)
+        XCTAssertFalse(app.scrollViews["bot.nativePair.scroll"].exists)
+        XCTAssertFalse(app.textFields["bot.nativePair.origin"].exists)
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        tap("bot.services.local")
+    }
+
+    func testManualConfirmationCancelDoesNotAddService() {
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
+                               "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
+                               "-UITestNativePairDiagnostics", "-UITestNativePairSynthetic"]
         app.launchEnvironment = [:]
         app.launch()
         openInbox(in: app)
@@ -278,7 +294,7 @@ final class BotNativePairingUITests: XCTestCase {
     func testLinkRequiresConfirmationAndRejectsUnsupportedInvitation() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
                                "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
-                               "-UITestNativePairDiagnostics"]
+                               "-UITestNativePairDiagnostics", "-UITestNativePairSynthetic"]
         app.launchEnvironment = [:]
         app.launch()
         openInbox(in: app)

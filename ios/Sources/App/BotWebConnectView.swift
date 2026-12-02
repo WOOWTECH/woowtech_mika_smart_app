@@ -28,20 +28,7 @@ struct BotWebProfileChoice: View {
                 Text(t("網站登入與原生連線分開。請選擇既有網站設定檔，或建立新的隔離設定檔；可能需要重新登入。",
                        "Website sign-in is separate from the native connection. Choose an existing website profile or create an isolated one; you may need to sign in again."))
                 ForEach(profiles) { profile in
-                    Button {
-                        do {
-                            try workspace.restoreWebProfile(profile.id)
-                            if close == nil { dismiss() }
-                            open(profile.id, nil)
-                        } catch { error = true }
-                    } label: {
-                        VStack(alignment: .leading) {
-                            Text(profile.name)
-                            Text(String(profile.profileID.uuidString.suffix(8)) + " · " +
-                                 t("登入狀態由網站顯示", "Sign-in status is shown by the website"))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }.accessibilityIdentifier("bot.webProfile.\(profile.id)")
+                    profileButton(profile)
                 }
                 Button(t("新增隔離網站設定檔", "New isolated website profile")) { adding = true }
                     .accessibilityIdentifier("bot.webProfile.new")
@@ -59,6 +46,23 @@ struct BotWebProfileChoice: View {
             }
         }
     }
+    private func profileButton(_ profile: BotServiceRecord) -> some View {
+        Button {
+            do {
+                try workspace.restoreWebProfile(profile.id)
+                if close == nil { dismiss() }
+                open(profile.id, nil)
+            } catch { self.error = true }
+        } label: {
+            VStack(alignment: .leading) {
+                Text(profile.name)
+                Text(String(profile.profileID.uuidString.suffix(8)) + " · " +
+                     t("登入狀態由網站顯示", "Sign-in status is shown by the website"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.accessibilityIdentifier("bot.webProfile.\(profile.id)")
+    }
+
 }
 
 /// Website authentication is performed only by the selected service's page.
@@ -169,7 +173,7 @@ struct BotWebConnectView: View {
         guard !submitting, !storageUncertain else { return }
         link = ""; code = ""
         do { let result = try BotPairingLink.invitation(raw); try accept(Pending(origin: result.origin, url: result.url)) }
-        catch { error = t("配對連結無效或不屬於所選服務。", "The pairing link is invalid or belongs to another service.") }
+        catch { self.error = t("配對連結無效或不屬於所選服務。", "The pairing link is invalid or belongs to another service.") }
     }
     private func prepareCode() {
         let value = code; code = ""; link = ""
@@ -177,12 +181,12 @@ struct BotWebConnectView: View {
             let origin = try BotServiceOrigin(address)
             let url = try BotPairingLink.validate(origin.value + "/pair#code=" + value, for: origin)
             try accept(Pending(origin: origin, url: url))
-        } catch { error = t("請輸入有效的 HTTPS 網址及配對碼。", "Enter a valid HTTPS address and pairing code.") }
+        } catch { self.error = t("請輸入有效的 HTTPS 網址及配對碼。", "Enter a valid HTTPS address and pairing code.") }
     }
     private func prepareEmail() {
         clear()
         do { try accept(Pending(origin: BotServiceOrigin(address), url: nil)) }
-        catch { error = t("請輸入有效的 HTTPS 服務網址。", "Enter a valid HTTPS service address.") }
+        catch { self.error = t("請輸入有效的 HTTPS 服務網址。", "Enter a valid HTTPS service address.") }
     }
     private func confirm() {
         guard !submitting, !storageUncertain, let item = pending else { return }
@@ -198,7 +202,7 @@ struct BotWebConnectView: View {
             clear(); dismiss(); open(id, item.url)
         } catch {
             clear(); submitting = false; storageUncertain = true
-            error = t("無法確認設定檔是否已儲存。請關閉此畫面並檢查服務清單，再決定是否重試；請使用新配對碼。",
+            self.error = t("無法確認設定檔是否已儲存。請關閉此畫面並檢查服務清單，再決定是否重試；請使用新配對碼。",
                       "Could not confirm whether the profile was saved. Close this screen and check the services list before retrying; use a new pairing code.")
         }
     }

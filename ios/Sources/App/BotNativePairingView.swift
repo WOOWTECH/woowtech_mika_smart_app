@@ -296,7 +296,12 @@ struct BotNativePairingView: View {
             let http: BotNativeHTTP
             #if DEBUG && targetEnvironment(simulator)
             do {
-                http = try BotNativePairingUITestFixture.http(arguments: ProcessInfo.processInfo.arguments, origin: invitation.origin) ?? BotNativeHTTP()
+                // This view's only simulator entry is the fully isolated diagnostic
+                // fixture. A missing fixture is never permission to use live HTTP.
+                guard let fixture = try BotNativePairingUITestFixture.http(arguments: ProcessInfo.processInfo.arguments, origin: invitation.origin) else {
+                    throw BotNativePairingUITestFixture.Invalid.arguments
+                }
+                http = fixture
             } catch {
                 requesting = false
                 self.error = t("連線未完成。請檢查網路後重試。", "Connection failed. Check the network and retry.")

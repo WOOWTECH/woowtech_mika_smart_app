@@ -119,9 +119,7 @@ struct BotServicesSheet: View {
                 adding = false
                 #if DEBUG && targetEnvironment(simulator)
                 let args = ProcessInfo.processInfo.arguments
-                if args.contains("-UITestNativePairDiagnostics"), args.contains("-UITestMode"),
-                   let index = args.firstIndex(of: "-UITestNamespace"), args.indices.contains(index + 1),
-                   UUID(uuidString: args[index + 1]) != nil {
+                if (try? BotNativePairingUITestFixture.keychainService(arguments: args)) != nil {
                     nativePairingStartsWithCamera = scan; nativePairing = true
                     return
                 }

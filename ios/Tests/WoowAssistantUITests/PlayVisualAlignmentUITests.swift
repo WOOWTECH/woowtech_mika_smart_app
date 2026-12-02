@@ -252,7 +252,7 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         app.launchArguments = ["-AppleLanguages", english ? "(en)" : "(zh-Hant)", "-AppleLocale", english ? "en_US" : "zh_TW",
                                "-UITestMode", "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
         if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
-        if pairingDiagnostics { app.launchArguments += ["-UITestNativePairDiagnostics"] }
+        if pairingDiagnostics { app.launchArguments += ["-UITestNativePairDiagnostics", "-UITestNativePairSynthetic"] }
         app.launchEnvironment = [:]
         app.launch()
     }
