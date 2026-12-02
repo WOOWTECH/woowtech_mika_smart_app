@@ -929,8 +929,9 @@ final class WoowAssistantUITests: XCTestCase {
         XCTAssertFalse(app.buttons["consent.agree"].exists, "A cancelled test must not ask to save")
         openModelProvider("model.example.invalid", in: app)
         XCTAssertTrue(app.staticTexts["provider.untested"].exists)
-        // An unused provider has no models to retest. Assign this untested
-        // saved model through the real Use As consent flow first.
+        // The closed catalog supplies the no-list result. An unused provider
+        // still has no models to retest. Assign this untested saved model
+        // through the real Use As consent flow first.
         XCTAssertFalse(app.buttons["provider.retest"].exists)
         let model = app.buttons["provider.model.ui-test-model"]
         revealSettings(model, in: app)

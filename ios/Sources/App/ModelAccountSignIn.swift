@@ -438,7 +438,18 @@ final class ModelAccountSignIn: ObservableObject {
     /// and Responses providers. A service that lists nothing keeps an empty
     /// list, so the pickers offer its typed names only.
     private func refreshKeyModels(_ provider: ModelProvider, session: ChatSession) {
-        guard ModelListing.canList(provider.kind), !session.isUITestMode else { return }
+        guard ModelListing.canList(provider.kind) else { return }
+        #if DEBUG && targetEnvironment(simulator)
+        // The delayed setup fixture also supplies the saved provider's catalog.
+        // Without this, a save-without-test keeps models == nil forever and the
+        // real no-list retest action cannot be reached. Ordinary UI fixtures
+        // still skip listing; only the complete closed opt-in may proceed.
+        let delayedCatalog = session.isUITestMode
+            && ModelConnectionUITestFixture.selected(arguments: ProcessInfo.processInfo.arguments) != nil
+        guard !session.isUITestMode || delayedCatalog else { return }
+        #else
+        guard !session.isUITestMode else { return }
+        #endif
         let key: String
         if provider.credentialAccount == nil { key = "" }
         else if let stored = try? session.providerKey(id: provider.id), !stored.isEmpty { key = stored }
@@ -453,7 +464,18 @@ final class ModelAccountSignIn: ObservableObject {
             do {
                 // Android: an address with no list (404, 405, 501) is a provider that lists nothing, not a failure.
                 let models: [ListedModel]
-                do { models = try await ModelListing.fetch(kind: kind, base: base, key: key, headers: headers) }
+                do {
+                    #if DEBUG && targetEnvironment(simulator)
+                    if delayedCatalog {
+                        models = try await ModelSetupTester.lister(base: base, key: key,
+                                                                  sessionHeader: provider.sessionHeader, uiTest: true)()
+                    } else {
+                        models = try await ModelListing.fetch(kind: kind, base: base, key: key, headers: headers)
+                    }
+                    #else
+                    models = try await ModelListing.fetch(kind: kind, base: base, key: key, headers: headers)
+                    #endif
+                }
                 catch AccountModelList.Failure.notSupported { models = [] }
                 try repository.updateListedModels(providerID: providerID, models: models)
                 session.reloadProviders()
