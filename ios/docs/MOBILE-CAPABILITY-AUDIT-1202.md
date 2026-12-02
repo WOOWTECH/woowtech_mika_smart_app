@@ -424,3 +424,15 @@ behavior before and after modeled stores. All existing bytes, quotas, cancellati
 32-method `transfer-contracts` slice will verify these contracts. URLProtocol is
 synthetic HTTP, not normal TLS, a website download, real network loss or a physical
 Data Protection test. The original 30 initialization failures remain recorded.
+
+## Archive input observation
+
+The completed `86e890bf` run `46932725716` raw log reports pin/unpin,
+rename/reopen, and the independent blocked-send/settings case passed. The remaining
+999-to-1000 case stops before sending: the immediate AX draft read after typeText
+was `Long history render pro` instead of the exact `Long history render probe`.
+Full artifact/attachment decoding is pending at this checkpoint. This is not a
+publication or archive-loss finding. A bounded exact-value observation now follows
+typeText; no suffix is retyped and no prefix is accepted. If the missing text never
+arrives it still fails before sending. `archive-input` runs only this one scenario
+under the original 300 s limit and retains every saved-turn/reopen/render assertion.

@@ -327,6 +327,10 @@ final class ChatLongHistoryUITests: XCTestCase {
         let draft = chatDraftControl(in: app)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         draft.typeText(text)
+        // After XCTest reported injecting all keys, the immediate AX value was
+        // short in the retained 86e run. Wait for the exact requested draft;
+        // never retype a missing suffix, accept a prefix, or send partial text.
+        wait(NSPredicate { _, _ in draft.value as? String == text }, on: draft, seconds: 10)
         XCTAssertEqual(draft.value as? String, text)
     }
 

@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
+        options: [archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
 permissions:
   contents: read
 concurrency:
@@ -21,10 +21,10 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 65
     env:
-      DEVELOPER_DIR: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history' || inputs.scope == 'archive-diagnosis') && '/Applications/Xcode_16.4.app/Contents/Developer' || '/Applications/Xcode_26.2.app/Contents/Developer' }}
-      AUDIT_RUNTIME: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history' || inputs.scope == 'archive-diagnosis') && 'iOS-18-5' || 'iOS-26-2' }}
-      AUDIT_DEVICE: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history' || inputs.scope == 'archive-diagnosis') && 'iPhone 16 Pro Max' || 'iPad (A16)' }}
-      WOOW_XCODE_VERSION: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history' || inputs.scope == 'archive-diagnosis') && '16.4' || '26.2' }}
+      DEVELOPER_DIR: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history' || inputs.scope == 'archive-diagnosis' || inputs.scope == 'archive-input') && '/Applications/Xcode_16.4.app/Contents/Developer' || '/Applications/Xcode_26.2.app/Contents/Developer' }}
+      AUDIT_RUNTIME: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history' || inputs.scope == 'archive-diagnosis' || inputs.scope == 'archive-input') && 'iOS-18-5' || 'iOS-26-2' }}
+      AUDIT_DEVICE: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history' || inputs.scope == 'archive-diagnosis' || inputs.scope == 'archive-input') && 'iPhone 16 Pro Max' || 'iPad (A16)' }}
+      WOOW_XCODE_VERSION: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history' || inputs.scope == 'archive-diagnosis' || inputs.scope == 'archive-input') && '16.4' || '26.2' }}
       MOBILE_AUDIT_SCOPE: ${{ inputs.scope }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -39,6 +39,7 @@ jobs:
           from pathlib import Path
           import json, os, re
           scopes = {
+              'archive-input': [('ChatLongHistoryUITests', ['testThousandthTurnPersistsFrom999TurnArchive'], 1)],
               'transfer-contracts': [('NativeWorkspaceTransferStoreTests', None, 14),
                   ('NativeWorkspaceDownloadTransportTests', None, 18)],
               'archive-diagnosis': [('ChatLongHistoryUITests', [
