@@ -106,6 +106,7 @@ class BotWebFilesSyntheticDeviceTest {
         try {
             tapInput(view)
             waitFor("file picker was not launched") { monitor.hits > 0 }
+            SystemClock.sleep(500)
             waitFor("file picker result did not reach WebView", condition)
         } finally { instrumentation.removeMonitor(monitor) }
     }
@@ -126,6 +127,47 @@ class BotWebFilesSyntheticDeviceTest {
             js(view, "document.querySelector('#file').files.length") == "0"
         }
         assertNotEquals("\"synthetic contents 4815\"", js(view, "window.contents"))
+    }
+    @Test fun positivePickerResultAfterNavigationCannotReachTheNewPage() {
+        val name = "synthetic-late-result-4815.txt"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+        }
+        created = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+        context.contentResolver.openOutputStream(created!!)!!.use { it.write("late synthetic contents".toByteArray()) }
+        val view = awaitWeb()
+        tapInput(view)
+        waitFor("system picker did not open") {
+            instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui", true) == true
+        }
+        instrumentation.runOnMainSync { view.loadUrl("$origin/next") }
+        waitFor("navigation did not complete") { js(view, "location.pathname") == "\"/next\"" }
+        fun click(node: android.view.accessibility.AccessibilityNodeInfo?): Boolean {
+            var current = node
+            while (current != null) {
+                if (current.isClickable && current.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
+                current = current.parent
+            }
+            return false
+        }
+        fun findText(text: String) = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull()
+        if (findText(name) == null) {
+            val root = instrumentation.uiAutomation.rootInActiveWindow
+            val menu = root?.findAccessibilityNodeInfosByText("Show roots")?.firstOrNull()
+                ?: root?.findAccessibilityNodeInfosByViewId("com.google.android.documentsui:id/icon_menu")?.firstOrNull()
+                ?: root?.findAccessibilityNodeInfosByViewId("com.android.documentsui:id/icon_menu")?.firstOrNull()
+            click(menu)
+            waitFor("Downloads location not available") { findText("Downloads") != null }
+            assertTrue(click(findText("Downloads")))
+        }
+        waitFor("synthetic file not visible in system picker") { findText(name) != null }
+        assertTrue("could not select synthetic file", click(findText(name)))
+        waitFor("app did not resume") { instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == context.packageName }
+        val current = awaitWeb()
+        assertEquals("\"/next\"", js(current, "location.pathname"))
+        assertEquals("0", js(current, "document.querySelector('#file').files.length"))
+        assertEquals("\"none\"", js(current, "window.contents"))
     }
     @Test fun systemPickerAfterMediaGrantDestroysThePageAndItsDomDraft() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)

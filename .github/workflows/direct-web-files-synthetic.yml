@@ -71,7 +71,7 @@ jobs:
       - name: Run synthetic file picker, downloads and legacy entry tests
         run: >-
           python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --apks device-apks --out device-evidence
-          --tests 'com.wangzan101.mika.woowbot.BotWebFilesSyntheticDeviceTest,com.wangzan101.mika.woowbot.BotNativeLegacyEntryDeviceTest,com.wangzan101.mika.woowbot.BotDownloadsEndToEndTest'
+          --tests 'com.wangzan101.mika.woowbot.BotWebFilesSyntheticDeviceTest,com.wangzan101.mika.woowbot.BotWebDownloadFailureDeviceTest,com.wangzan101.mika.woowbot.BotNativeLegacyEntryDeviceTest,com.wangzan101.mika.woowbot.BotDownloadsEndToEndTest'
       - name: Upload emulator evidence
         if: always()
         uses: actions/upload-artifact@v7
