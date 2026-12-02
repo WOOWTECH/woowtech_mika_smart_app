@@ -3,6 +3,9 @@ package com.wangzan101.mika.woowbot
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import androidx.lifecycle.Lifecycle
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraManager
 import android.graphics.Bitmap
@@ -319,4 +322,55 @@ class BotWebMediaSyntheticDeviceTest {
         assertTrue(hasPermission(Manifest.permission.RECORD_AUDIO))
         js("window.stream.getTracks().forEach(t => t.stop())")
     }
+
+    // Exercise real Activity/task transitions; the fixture and WebView remain the product instances.
+    private fun leaveForOtherTask(settings: Boolean) {
+        if (settings) {
+            instrumentation.uiAutomation.executeShellCommand("am start -a android.settings.SETTINGS").use {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText()
+            }
+        } else {
+            assertTrue("Home action failed", instrumentation.uiAutomation.performGlobalAction(
+                android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME))
+        }
+        waitFor("activity stopped after leaving") { scenario!!.state == Lifecycle.State.CREATED }
+    }
+
+    private fun returnToSameActivity() {
+        context.startActivity(Intent(context, BotServiceActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        waitFor("activity returned to foreground") { scenario!!.state.isAtLeast(Lifecycle.State.STARTED) }
+    }
+
+    private fun staleSiteRequestAfterLeaving(settings: Boolean, media: String) {
+        document(media = media); request(); siteDialog(); leaveForOtherTask(settings); returnToSameActivity()
+        val title = activityString(R.string.bot_web_media_title)
+        if (nodeByText(title) != null) {
+            // Show whether the stale dialog can actually grant; never report this as a passing result.
+            siteChoice(true)
+            val permission = if (media == "video") Manifest.permission.CAMERA else Manifest.permission.RECORD_AUDIO
+            if (!hasPermission(permission)) osChoice(true)
+            resultStarts("live:$media:live")
+            fail("stale website consent granted $media after leaving and returning")
+        }
+        resultStarts("error:")
+    }
+
+    private fun staleSystemRequestAfterLeaving(settings: Boolean, media: String) {
+        val permission = if (media == "video") Manifest.permission.CAMERA else Manifest.permission.RECORD_AUDIO
+        assertFalse("case requires a fresh OS permission", hasPermission(permission))
+        document(media = media); request(); siteDialog(); siteChoice(true)
+        val ids = listOf("permission_allow_foreground_only_button", "permission_allow_button")
+        waitFor("Android permission prompt before leaving") { ids.any { nodeById(it) != null } }
+        leaveForOtherTask(settings); returnToSameActivity()
+        // This must be the actual system prompt; otherwise the late-allow path was not exercised.
+        osChoice(true)
+        waitFor("Android permission granted by late system callback") { hasPermission(permission) }
+        resultStarts("error:")
+    }
+
+    @Test fun e_siteConsentHomeRejectsStaleRequest() = staleSiteRequestAfterLeaving(false, "video")
+    @Test fun f_siteConsentOtherAppRejectsStaleRequest() = staleSiteRequestAfterLeaving(true, "audio")
+    @Test fun g_systemConsentHomeRejectsLateAllow() = staleSystemRequestAfterLeaving(false, "video")
+    @Test fun h_systemConsentOtherAppRejectsLateAllow() = staleSystemRequestAfterLeaving(true, "audio")
 }

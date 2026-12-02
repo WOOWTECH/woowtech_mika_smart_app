@@ -1,7 +1,7 @@
 name: Direct synthetic WebView media permissions
 on:
   push:
-    branches: ["codex/android-web-media-permission-candidate-1202"]
+    branches: ["codex/android-web-media-lifecycle-1202"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -69,6 +69,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [35, 36]
+        suite: [site, system, control]
     steps:
       - uses: actions/checkout@v7
       - uses: android-actions/setup-android@v4
@@ -117,12 +118,18 @@ jobs:
           source = source.replace(old_audio, "'-no-window', '-no-boot-anim'")
           Path(os.environ['RUNNER_TEMP'], 'synthetic-media-runner.py').write_text(source)
           PY
-          python3 "$RUNNER_TEMP/synthetic-media-runner.py" --api ${{ matrix.api }} --apks device-apks --out device-evidence --tests 'com.wangzan101.mika.woowbot.BotWebMediaSyntheticDeviceTest#a_siteDenyAndUnrelatedOriginAreRejected,com.wangzan101.mika.woowbot.BotWebMediaSyntheticDeviceTest#b_navigationCancelsPendingConsent,com.wangzan101.mika.woowbot.BotWebMediaSyntheticDeviceTest#c_osDenyThenAllowAndCameraStopsAfterNavigationAndBackground,com.wangzan101.mika.woowbot.BotWebMediaSyntheticDeviceTest#d_microphoneLiveStreamIsRecordedSeparately'
+          prefix='com.wangzan101.mika.woowbot.BotWebMediaSyntheticDeviceTest#'
+          case '${{ matrix.suite }}' in
+            site) selectors="${prefix}e_siteConsentHomeRejectsStaleRequest,${prefix}f_siteConsentOtherAppRejectsStaleRequest" ;;
+            system) selectors="${prefix}g_systemConsentHomeRejectsLateAllow,${prefix}h_systemConsentOtherAppRejectsLateAllow" ;;
+            control) selectors="${prefix}c_osDenyThenAllowAndCameraStopsAfterNavigationAndBackground" ;;
+          esac
+          python3 "$RUNNER_TEMP/synthetic-media-runner.py" --api ${{ matrix.api }} --apks device-apks --out device-evidence --tests "$selectors"
       - name: Upload emulator evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: synthetic-web-media-api${{ matrix.api }}-${{ github.sha }}
+          name: synthetic-web-media-${{ matrix.suite }}-api${{ matrix.api }}-${{ github.sha }}
           path: device-evidence/
           retention-days: 3
           if-no-files-found: ignore
