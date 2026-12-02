@@ -10,6 +10,7 @@ import android.webkit.*
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -66,10 +67,10 @@ class BotServiceActivity : ComponentActivity() {
     private val destroyed = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
     private val owners = java.util.WeakHashMap<WebView, BotService>()
     private var activeService: BotService? = null
-    private val mediaPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    private val mediaPermissionLauncher: ActivityResultLauncher<Array<String>> = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         mediaPermissions.systemResult()
     }
-    private val mediaPermissions by lazy { BotWebMediaPermissions(this,
+    private val mediaPermissions: BotWebMediaPermissions by lazy { BotWebMediaPermissions(this,
         current = { view, service, generation ->
             !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
                 webView === view && selectedService == service.id &&
@@ -270,7 +271,8 @@ class BotServiceActivity : ComponentActivity() {
                             DisposableEffect(view) { onDispose {
                                 mediaPermissions.invalidate(view)
                                 cancelFileSelection(view)
-                                if (current(service) && !isFinishing && !isDestroyed && !destroyed.contains(view)) {
+                                if (current(service) && !isFinishing && !isDestroyed && !destroyed.contains(view) &&
+                                    !mediaPermissions.hasGrantedMedia(view)) {
                                     (view.parent as? android.view.ViewGroup)?.removeView(view)
                                     view.onPause()
                                     parked[service.profileName] = view
@@ -762,7 +764,7 @@ class BotServiceActivity : ComponentActivity() {
     }
     private fun destroy(view: WebView) {
         if (!destroyed.add(view)) return
-        mediaPermissions.invalidate(view)
+        mediaPermissions.destroyed(view)
         cancelFileSelection(view)
         parked.entries.removeAll { it.value === view }
         owners.remove(view)?.let { service ->
@@ -782,7 +784,15 @@ class BotServiceActivity : ComponentActivity() {
         // Out of sight without being closed (Home, another app, a sheet on top): opening the app again comes back here. On
         // pause, not stop: the emulator test opened the app 0.17 s after Home, before onStop.
         if (!isFinishing && !isChangingConfigurations) selectedService?.let { BotResumeEntry.left(this, it) }
-        sessionHints?.cancel(); webView?.onPause(); super.onPause()
+        sessionHints?.cancel()
+        webView?.let { view ->
+            if (mediaPermissions.hasGrantedMedia(view)) {
+                // A parked/background WebView may otherwise keep a media stream alive.
+                destroy(view)
+                reload++
+            } else view.onPause()
+        }
+        super.onPause()
     }
     override fun onResume() {
         super.onResume(); webView?.onResume(); webView?.let(::applyAppearance)
