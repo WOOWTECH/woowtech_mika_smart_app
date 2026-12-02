@@ -40,7 +40,7 @@ disallows connections, frames and form submission. It does not use a saved
 service, vault, native token, invitation, or private WK API. Invalid fixture
 arguments show a disabled screen rather than the normal application.
 
-Eight UI cases require:
+The initial eight UI cases require:
 
 - incomplete opt-in cannot reach the normal app;
 - actual native Files cancellation twice, same DOM identity and draft;
@@ -56,7 +56,15 @@ It does not exercise the normal service sheet or `BotServiceScreen` presentation
 and its selected-session closure is fixed for this single-session fixture.
 File selection is not server upload; silent generated audio playback is not
 audible output, speech recognition, microphone recording or a Bluetooth test.
-All eight must run exactly once without skip for this slice to pass. CI records
+Three additional cases exercise the actual website getUserMedia request through
+native site consent and denial (camera and microphone separately), and the actual
+product QR entry's unsupported-scanner fallback. Missing hardware/API or an early
+WebKit refusal does not count as passing consent: these cases require the native
+consent to appear and its denial to reach the JavaScript promise. They do not
+grant OS capture or prove physical frames. The QR case cancels without a code,
+service creation or website navigation.
+
+All selected methods must run exactly once without skip for their fixed slice to pass. CI records
 the exact source, logs, full xcresult, decoded summary and test tree.
 
 ## Feature acceptance map

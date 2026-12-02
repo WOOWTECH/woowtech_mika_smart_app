@@ -32,7 +32,7 @@ jobs:
           import json, re
           source = Path('Tests/WoowAssistantUITests/BotMobileCapabilityUITests.swift').read_text()
           methods = re.findall(r'^    func (test\w+)\(', source, re.M)
-          assert len(methods) == len(set(methods)) == 8
+          assert len(methods) == len(set(methods)) == 11
           Path('build/mobile-capabilities/expected.json').write_text(json.dumps([
               'WoowAssistantUITests/BotMobileCapabilityUITests/' + m for m in methods], indent=2))
           PY

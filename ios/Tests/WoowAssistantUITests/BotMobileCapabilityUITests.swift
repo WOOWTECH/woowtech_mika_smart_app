@@ -11,6 +11,12 @@ final class BotMobileCapabilityUITests: XCTestCase {
         #endif
     }
     override func tearDownWithError() throws {
+        if testRun?.hasSucceeded == false {
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = "bot-mobile-actual-hierarchy"; tree.lifetime = .keepAlways; add(tree)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "bot-mobile-failure"; screenshot.lifetime = .keepAlways; add(screenshot)
+        }
         app.terminate(); XCUIDevice.shared.orientation = .portrait
     }
     func testIncompleteFixtureCannotFallBackToApplication() {
@@ -93,6 +99,45 @@ final class BotMobileCapabilityUITests: XCTestCase {
         }
         XCTAssertTrue(text("LOCATION_ERROR_1").waitForExistence(timeout: 15),
                       "Timeout/unavailable is not permission-denied proof; no coordinates are logged")
+    }
+    func testWebsiteCameraRequestReachesNativeConsentAndDenial() {
+        checkCaptureConsentDenial(button: "Request camera")
+    }
+    func testWebsiteMicrophoneRequestReachesNativeConsentAndDenial() {
+        checkCaptureConsentDenial(button: "Request microphone")
+    }
+    func testProductQRScannerUnavailableKeepsWebsitePairingFallbackUsable() {
+        // The actual product entry, without the local-HTML harness. Simulator
+        // lacks VisionKit scanning hardware; this proves only its fallback UI.
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
+            "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
+        app.launchEnvironment = [:]; app.launch()
+        openInbox(in: app)
+        for identifier in ["bot.serviceSwitcher", "bot.services.add", "bot.add.scanPair"] {
+            let button = app.buttons[identifier]
+            expect(button, predicate: "exists == true AND hittable == true", timeout: 20)
+            button.tap()
+        }
+        XCTAssertTrue(app.textFields["bot.webPair.address"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["此裝置無法掃描，請貼上連結。"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.secureTextFields["bot.webPair.link"].isEnabled)
+        XCTAssertTrue(app.secureTextFields["bot.webPair.code"].isEnabled)
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        app.buttons["bot.webPair.close"].tap()
+        XCTAssertTrue(app.buttons["bot.services.add"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.open'")).count, 0)
+    }
+    private func checkCaptureConsentDenial(button: String) {
+        launch(); tapWebButton(button)
+        let deny = app.buttons["mobile.capture.deny"]
+        expect(deny, predicate: "exists == true AND hittable == true", timeout: 20)
+        // A missing API/device or an early WebKit refusal cannot satisfy this
+        // assertion. No injected delegate/frame/system answer is used here.
+        XCTAssertTrue(text("CAPTURE_PENDING").exists)
+        deny.tap()
+        XCTAssertTrue(text("CAPTURE_ERROR_NotAllowedError").waitForExistence(timeout: 15))
+        XCTAssertFalse(deny.exists)
+        XCTAssertFalse(text("CAPTURE_ACQUIRED_AND_STOP_REQUESTED").exists)
     }
     private func launch() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
