@@ -1,4 +1,4 @@
-name: WOOWTECH pairing and chat test APK
+name: WOOWTECH browser workspace preview APK
 
 on:
   pull_request:
@@ -12,7 +12,7 @@ permissions:
 jobs:
   test-apk:
     # Full workspace integration is not yet connected; test native pairing and existing chat.
-    name: Build and verify pairing and chat test APK
+    name: Build and verify browser preview APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -24,8 +24,8 @@ jobs:
         run: |
           {
             echo '### Test APK scope'
-            echo 'Intended for native pairing and existing chat testing with the selected service.'
-            echo 'Full workspace integration is not yet connected; workspace availability is not established.'
+            echo 'Website workspace preview; only the listed synthetic emulator scenarios have been verified.'
+            echo 'Real service login, media, file and device compatibility are not yet established.'
             echo 'Product server settings are unchanged; Firebase configuration is absent.'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Require public source and a trusted branch
@@ -138,6 +138,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - api: 35
+            suite: browser-workspace
+            tests: com.wangzan101.mika.woowbot.BotWebLoginSyntheticDeviceTest#websitePairAndEmailSessionsStayInTheirOwnProfile,com.wangzan101.mika.woowbot.BotProfileIsolationTest#sameOriginCookiesAndLocalStorageNeverCrossProfiles,com.wangzan101.mika.woowbot.BotProfileIsolationTest#explicitLanOriginAcceptsOnlyItsOwnRequestsOnAndroid,com.wangzan101.mika.woowbot.BotWebPairingActivityDeviceTest#oneShotPairOpensTheChosenProfileAndRecreationDoesNotReplay,com.wangzan101.mika.woowbot.BotNativeWebTapDeviceTest#missingNativeConnectionFailsClosedWithoutExposingTargetInIntent,com.wangzan101.mika.woowbot.BotChatSettingsDeviceTest#serviceAndNotificationSheetsKeepTheirActions
+          - api: 36
+            suite: browser-workspace
+            tests: com.wangzan101.mika.woowbot.BotWebLoginSyntheticDeviceTest#websitePairAndEmailSessionsStayInTheirOwnProfile,com.wangzan101.mika.woowbot.BotProfileIsolationTest#sameOriginCookiesAndLocalStorageNeverCrossProfiles,com.wangzan101.mika.woowbot.BotProfileIsolationTest#explicitLanOriginAcceptsOnlyItsOwnRequestsOnAndroid,com.wangzan101.mika.woowbot.BotWebPairingActivityDeviceTest#oneShotPairOpensTheChosenProfileAndRecreationDoesNotReplay,com.wangzan101.mika.woowbot.BotNativeWebTapDeviceTest#missingNativeConnectionFailsClosedWithoutExposingTargetInIntent,com.wangzan101.mika.woowbot.BotChatSettingsDeviceTest#serviceAndNotificationSheetsKeepTheirActions
           - api: 35
             suite: pairing-store
             tests: com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest

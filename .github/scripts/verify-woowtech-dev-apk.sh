@@ -84,8 +84,8 @@ Application ID: io.woowtech.agent.dev
 Signing certificate SHA-256: $apk_cert
 The runner creates a debug key; its certificate may differ on each CI run.
 A later build may not update this installation or retain its data. Do not assume update compatibility.
-Intended for native pairing and existing chat tests with the selected service.
-Full workspace integration is not yet connected; workspace availability is not established.
+Browser workspace preview. Synthetic emulator cases do not prove actual service login, media, file handling or physical device compatibility.
+This APK is for isolated testing, not a production release or a verified update to an existing installation.
 Firebase configuration is absent. Product server settings are unchanged.
 NOTE
 cat "$out/README.txt"
