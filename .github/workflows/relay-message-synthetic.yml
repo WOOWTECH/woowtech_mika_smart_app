@@ -71,7 +71,7 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
       - name: Test both rejection message surfaces
         run: >-
-          python3 .github/scripts/play-native-pairing-device.py --api 35 --apks device-apks --out device-evidence
+          python3 woowtech/tools/woowtechbot-device-test.py --api 35 --apks device-apks --out device-evidence
           --tests 'com.wangzan101.mika.ui.RelaySectionTest#onlineAndRejectedStateAreShownWithoutClaimingPairingWasRevoked,com.wangzan101.mika.ui.ComputerAccessScreenTest#remoteConnectionWaitsForActualRequestAndShowsRejection'
       - name: Preserve synthetic test evidence
         if: always()
