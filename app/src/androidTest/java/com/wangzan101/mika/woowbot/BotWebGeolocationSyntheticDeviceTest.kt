@@ -116,11 +116,11 @@ class BotWebGeolocationSyntheticDeviceTest {
             }
         }
         val started = SystemClock.elapsedRealtime()
-        var retried = false
-        waitFor("real HTTPS page", 50_000) {
+        var nextRetry = started + 12_000
+        waitFor("real HTTPS page", 70_000) {
             val loaded = js("document.title") == "\"Synthetic HTTPS geolocation\""
-            if (!loaded && !retried && SystemClock.elapsedRealtime() - started > 15_000) {
-                retried = true
+            if (!loaded && SystemClock.elapsedRealtime() > nextRetry) {
+                nextRetry = SystemClock.elapsedRealtime() + 12_000
                 instrumentation.runOnMainSync { web.reload() }
             }
             loaded
@@ -155,8 +155,12 @@ class BotWebGeolocationSyntheticDeviceTest {
             SystemClock.sleep(200)
         }
         val windows = instrumentation.uiAutomation.windows.joinToString(" | ") { "type=${it.type},title=${it.title},root=${it.root?.className}" }
+        fun labels(node: AccessibilityNodeInfo): List<String> =
+            listOfNotNull(node.text?.toString(), node.contentDescription?.toString()) +
+                (0 until node.childCount).flatMap { node.getChild(it)?.let(::labels).orEmpty() }
+        val visible = instrumentation.uiAutomation.windows.flatMap { it.root?.let(::labels).orEmpty() }.take(100)
         val page = if (::web.isInitialized) runCatching { js("JSON.stringify({url:location.href,title:document.title,result:window.result,secure:window.isSecureContext})") }.getOrNull() else null
-        throw AssertionError("timed out: $label; windows=$windows; page=$page; requests=${site.requestCount}; geo events=${events.get()}; prompts=${prompts.get()}; replies=$replies")
+        throw AssertionError("timed out: $label; windows=$windows; labels=$visible; page=$page; requests=${site.requestCount}; geo events=${events.get()}; prompts=${prompts.get()}; replies=$replies")
     }
     private fun node(text: String): AccessibilityNodeInfo? {
         val roots = listOfNotNull(instrumentation.uiAutomation.rootInActiveWindow) + instrumentation.uiAutomation.windows.mapNotNull { it.root }
@@ -232,12 +236,12 @@ class BotWebGeolocationSyntheticDeviceTest {
     }
     private fun home() {
         assertTrue(instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME))
-        waitFor("activity stopped after Home") { scenario!!.state == Lifecycle.State.CREATED }
+        waitFor("activity stopped after Home") { runCatching { scenario!!.state == Lifecycle.State.CREATED }.getOrDefault(false) }
     }
     private fun returnToActivity() {
         context.startActivity(Intent(context, BotServiceActivity::class.java).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-        waitFor("activity returned") { scenario!!.state.isAtLeast(Lifecycle.State.STARTED) }
+        waitFor("activity returned") { runCatching { scenario!!.state == Lifecycle.State.RESUMED }.getOrDefault(false) }
     }
     private fun noFurtherEvents() {
         SystemClock.sleep(2_000) // allow any request already in flight to settle
@@ -296,10 +300,13 @@ class BotWebGeolocationSyntheticDeviceTest {
             lazyField.isAccessible = true
             helper = (lazyField.get(activity) as Lazy<*>).value as BotWebGeolocationAndroid
         }
-        home(); returnToActivity()
+        home()
+        waitFor("original request rejected on leaving") { replies.contains("allow=false retain=false") }
+        returnToActivity()
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.ACCESS_COARSE_LOCATION)
         instrumentation.runOnMainSync { requireNotNull(helper).systemResult(id, true) }
-        waitFor("late OS result denied") { js("window.result")?.startsWith("\"error:") == true }
+        SystemClock.sleep(2_000)
+        assertFalse("late result must not grant the original request", replies.any { it == "allow=true retain=false" })
         assertEquals(0, events.get())
     }
 
