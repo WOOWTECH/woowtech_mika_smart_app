@@ -1,5 +1,6 @@
 package com.wangzan101.mika.woowbot
 
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -11,6 +12,7 @@ import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.wangzan101.mika.R
 import org.json.JSONTokener
 import org.junit.After
 import org.junit.Assert.*
@@ -34,7 +36,9 @@ class BotWebImeAccessibilityDeviceTest {
         <div id="editor" role="textbox" contenteditable="true" aria-label="富文字輸入" style="min-height:48px;border:1px solid black"></div>
         <button id="send" disabled>傳送訊息</button><div id="status" role="status" aria-live="polite">尚未傳送</div>
         <script>
-        window.events=[]; const composer=document.querySelector('#composer');
+        window.events=[]; window.focusTrace=[]; const composer=document.querySelector('#composer');
+        for (const type of ['pointerdown','click','focusin','focusout'])
+          document.addEventListener(type, e => window.focusTrace.push({type:type,id:e.target.id || e.target.tagName}), true);
         for (const element of [composer, document.querySelector('#editor')]) {
           for (const type of ['compositionstart','compositionupdate','compositionend','input'])
             element.addEventListener(type, e => { window.events.push({id:element.id,type:type,composing:!!e.isComposing});
@@ -55,8 +59,12 @@ class BotWebImeAccessibilityDeviceTest {
         services += BotServices.registry(context).add("IME fixture", "https://web-entry-fixture.invalid")
         scenario = ActivityScenario.launch(BotServiceActivity.intent(context, services.single().id))
         waitFor("website did not load") { web()?.let { jsString(it, "document.title") == "輸入測試" } == true }
-        // The host deliberately covers a non-workspace document during its startup check.
-        waitFor("website textarea not exposed to accessibility") { node("訊息輸入", editable = true) != null }
+        // Editable virtual nodes can appear behind the host's startup overlay. The native
+        // switch button is only composed after the fixture has actually been revealed.
+        val switchLabel = context.getString(R.string.bot_services_switch)
+        waitFor("host did not reveal the website") {
+            node(switchLabel)?.isVisibleToUser == true && webReady()
+        }
     }
 
     @After fun tearDown() {
@@ -84,6 +92,15 @@ class BotWebImeAccessibilityDeviceTest {
         scenario?.onActivity { result = findWeb(it.window.decorView) }
         return result
     }
+    private fun webReady(): Boolean {
+        var ready = false
+        scenario?.onActivity { activity ->
+            val view = findWeb(activity.window.decorView)
+            ready = view != null && view.isAttachedToWindow && view.isShown && view.hasWindowFocus() &&
+                view.width > 0 && view.height > 0
+        }
+        return ready
+    }
     private fun js(view: WebView, script: String): String? {
         val done = CountDownLatch(1)
         var result: String? = null
@@ -101,11 +118,39 @@ class BotWebImeAccessibilityDeviceTest {
     }
     private fun node(label: String, editable: Boolean = false) = findNode(instrumentation.uiAutomation.rootInActiveWindow, label, editable)
 
+    private fun focusDiagnostics(view: WebView, label: String): String {
+        var nativeState = "unavailable"
+        instrumentation.runOnMainSync {
+            val visible = Rect()
+            val globalVisible = view.getGlobalVisibleRect(visible)
+            nativeState = "attached=${view.isAttachedToWindow},shown=${view.isShown}," +
+                "windowFocus=${view.hasWindowFocus()},viewFocus=${view.hasFocus()}," +
+                "visible=$globalVisible:$visible,size=${view.width}x${view.height}"
+        }
+        val field = node(label, editable = true)
+        val bounds = Rect()
+        field?.getBoundsInScreen(bounds)
+        val nodeState = "present=${field != null},visible=${field?.isVisibleToUser}," +
+            "focused=${field?.isFocused},clickable=${field?.isClickable},bounds=$bounds,actions=${field?.actionList}"
+        val dom = js(view, "JSON.stringify({active:document.activeElement && (document.activeElement.id || document.activeElement.tagName)," +
+            "hasFocus:document.hasFocus(),visibility:document.visibilityState,trace:window.focusTrace})")
+        return "native=[$nativeState], node=[$nodeState], dom=$dom"
+    }
+
     private fun focusAndConnect(label: String, id: String): Pair<WebView, InputConnection> {
-        waitFor("editable node $label missing") { node(label, editable = true) != null }
-        assertTrue("accessibility click failed for $label", node(label, editable = true)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        waitFor("visible editable node $label or focused host window missing") {
+            webReady() && node(label, editable = true)?.isVisibleToUser == true
+        }
         val view = web()!!
-        waitFor("$id did not receive focus") { jsString(view, "document.activeElement.id") == id }
+        val accepted = node(label, editable = true)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (!accepted) throw AssertionError("accessibility click failed for $label; ${focusDiagnostics(view, label)}")
+        val deadline = SystemClock.elapsedRealtime() + 35_000
+        while (SystemClock.elapsedRealtime() < deadline && jsString(view, "document.activeElement.id") != id) {
+            SystemClock.sleep(200)
+        }
+        if (jsString(view, "document.activeElement.id") != id) {
+            throw AssertionError("$id did not receive focus; ${focusDiagnostics(view, label)}")
+        }
         var connection: InputConnection? = null
         waitFor("no WebView input connection for $id") {
             instrumentation.runOnMainSync { connection = view.onCreateInputConnection(EditorInfo()) }
