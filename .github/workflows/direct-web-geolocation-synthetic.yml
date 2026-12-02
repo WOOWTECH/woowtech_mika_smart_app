@@ -104,6 +104,10 @@ jobs:
           source = Path('woowtech/tools/woowtechbot-device-test.py').read_text()
           marker = "        device('shell', 'wm', 'dismiss-keyguard')"
           assert source.count(marker) == 1
+          if os.environ['TEST_SUITE'] == 'regression':
+              camera = "'-camera-back', 'none', '-camera-front', 'none'"
+              assert source.count(camera) == 1
+              source = source.replace(camera, "'-camera-back', 'emulated', '-camera-front', 'none'")
           feed = '''
           # Synthetic coordinates only; no real hardware or external location service.
           import threading

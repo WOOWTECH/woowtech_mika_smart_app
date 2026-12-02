@@ -9,6 +9,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
+import android.webkit.WebChromeClient
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.net.Uri
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -40,6 +45,8 @@ class BotWebGeolocationSyntheticDeviceTest {
     private val context = instrumentation.targetContext
     private val site = MockWebServer()
     private val events = AtomicInteger()
+    private val prompts = AtomicInteger()
+    private val replies = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val services = mutableListOf<BotService>()
     private var scenario: ActivityScenario<BotServiceActivity>? = null
     private lateinit var origin: String
@@ -91,6 +98,23 @@ class BotWebGeolocationSyntheticDeviceTest {
             if (found != null) web = found!!
             found != null
         }
+        instrumentation.runOnMainSync {
+            val product = requireNotNull(web.webChromeClient)
+            web.webChromeClient = object : WebChromeClient() {
+                override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+                    prompts.incrementAndGet()
+                    product.onGeolocationPermissionsShowPrompt(origin) { returned, allow, retain ->
+                        replies.add("allow=$allow retain=$retain")
+                        callback.invoke(returned, allow, retain)
+                    }
+                }
+                override fun onGeolocationPermissionsHidePrompt() = product.onGeolocationPermissionsHidePrompt()
+                override fun onPermissionRequest(request: PermissionRequest) = product.onPermissionRequest(request)
+                override fun onPermissionRequestCanceled(request: PermissionRequest) = product.onPermissionRequestCanceled(request)
+                override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams) =
+                    product.onShowFileChooser(view, callback, params)
+            }
+        }
         waitFor("real HTTPS page") { js("document.title") == "\"Synthetic HTTPS geolocation\"" }
         assertEquals("true", js("window.isSecureContext"))
         // Allow the activity transition overlay to settle before injecting a real touch.
@@ -122,7 +146,8 @@ class BotWebGeolocationSyntheticDeviceTest {
             SystemClock.sleep(200)
         }
         val windows = instrumentation.uiAutomation.windows.joinToString(" | ") { "type=${it.type},title=${it.title},root=${it.root?.className}" }
-        throw AssertionError("timed out: $label; windows=$windows; geo events=${events.get()}")
+        val page = if (::web.isInitialized) runCatching { js("JSON.stringify({url:location.href,title:document.title,result:window.result,secure:window.isSecureContext})") }.getOrNull() else null
+        throw AssertionError("timed out: $label; windows=$windows; page=$page; requests=${site.requestCount}; geo events=${events.get()}; prompts=${prompts.get()}; replies=$replies")
     }
     private fun node(text: String): AccessibilityNodeInfo? {
         val roots = listOfNotNull(instrumentation.uiAutomation.rootInActiveWindow) + instrumentation.uiAutomation.windows.mapNotNull { it.root }
