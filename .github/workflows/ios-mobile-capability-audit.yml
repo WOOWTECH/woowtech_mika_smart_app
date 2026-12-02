@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, keyboard-csv]
+        options: [bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, keyboard-csv, native-history]
 permissions:
   contents: read
 concurrency:
@@ -21,9 +21,9 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 65
     env:
-      DEVELOPER_DIR: ${{ inputs.scope == 'keyboard-csv' && '/Applications/Xcode_16.4.app/Contents/Developer' || '/Applications/Xcode_26.2.app/Contents/Developer' }}
-      AUDIT_RUNTIME: ${{ inputs.scope == 'keyboard-csv' && 'iOS-18-5' || 'iOS-26-2' }}
-      AUDIT_DEVICE: ${{ inputs.scope == 'keyboard-csv' && 'iPhone 16 Pro Max' || 'iPad (A16)' }}
+      DEVELOPER_DIR: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history') && '/Applications/Xcode_16.4.app/Contents/Developer' || '/Applications/Xcode_26.2.app/Contents/Developer' }}
+      AUDIT_RUNTIME: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history') && 'iOS-18-5' || 'iOS-26-2' }}
+      AUDIT_DEVICE: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history') && 'iPhone 16 Pro Max' || 'iPad (A16)' }}
       MOBILE_AUDIT_SCOPE: ${{ inputs.scope }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -45,6 +45,10 @@ jobs:
                   'testWebsiteVideoEntersAndExitsNativeFullscreen'], 2)],
               'keyboard-csv': [('ChatReturnToLatestUITests', ['testTerminalErrorRemainsReadableWithReturnControlAndCompactKeyboard'], 1),
                   ('NativeCSVFixtureUITests', ['testSeededCSVIsSelectedInFilesAndActuallyPreviewed'], 1)],
+              'native-history': [('BotNativePairingUITests', [
+                  'testIncomingNativeReplyDoesNotMoveOlderHistoryAndLatestButtonReachesIt',
+                  'testLongNativeHistoryKeepsReplyAboveKeyboardAndRestoresLatestAfterRelaunch'], 2),
+                  ('BotNativePairingStoreTests', ['testSyntheticTransportRequiresIsolatedArgumentsAndRejectsUnknownRequests'], 1)],
               'capture-permission': [('BotMobilePermissionUITests', None, 2)],
               'voice-and-composer': [('ChatVoiceUITests', None, 6),
                   ('ChatStreamingUITests', [
@@ -63,13 +67,14 @@ jobs:
           }
           expected = []
           for cls, selected, count in scopes[os.environ['MOBILE_AUDIT_SCOPE']]:
-              source = Path('Tests/WoowAssistantUITests/' + cls + '.swift').read_text()
+              bundle = 'AssistantSkillsTests' if cls == 'BotNativePairingStoreTests' else 'WoowAssistantUITests'
+              source = Path('Tests/' + bundle + '/' + cls + '.swift').read_text()
               methods = re.findall(r'^    func (test\w+)\(', source, re.M)
               if selected is not None:
                   assert all(m in methods for m in selected)
                   methods = selected
               assert len(methods) == len(set(methods)) == count
-              expected.extend('WoowAssistantUITests/' + cls + '/' + m for m in methods)
+              expected.extend(bundle + '/' + cls + '/' + m for m in methods)
           Path('build/mobile-capabilities/expected.json').write_text(json.dumps(expected, indent=2))
           Path('build/mobile-capabilities/scope.txt').write_text(os.environ['MOBILE_AUDIT_SCOPE'])
           PY

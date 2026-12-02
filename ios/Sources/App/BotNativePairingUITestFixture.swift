@@ -8,6 +8,7 @@ enum BotNativePairingUITestFixture {
     static let diagnosticsFlag = "-UITestNativePairDiagnostics"
     static let chatFlag = "-UITestNativeChatSynthetic"
     static let historyFlag = "-UITestNativeLongHistory"
+    static let manualReplyFlag = "-UITestNativeManualReply"
     static let origin = "https://pairing.example.invalid"
     static let code = "23456789ABCD"
     static let token = "omb_sess_" + String(repeating: "x", count: 43)
@@ -23,9 +24,10 @@ enum BotNativePairingUITestFixture {
     private static func namespace(arguments: [String]) throws -> UUID? {
         let wantsChat = arguments.contains(where: { $0.hasPrefix(chatFlag) })
         let wantsHistory = arguments.contains(where: { $0.hasPrefix(historyFlag) })
+        let wantsManualReply = arguments.contains(where: { $0.hasPrefix(manualReplyFlag) })
         // Incomplete diagnostic intent is invalid, not ordinary product mode:
         // storage and transport must never silently choose their live defaults.
-        guard wantsChat || wantsHistory || arguments.contains(where: { $0.hasPrefix(flag) || $0.hasPrefix(diagnosticsFlag) }) else { return nil }
+        guard wantsChat || wantsHistory || wantsManualReply || arguments.contains(where: { $0.hasPrefix(flag) || $0.hasPrefix(diagnosticsFlag) }) else { return nil }
         let required = [flag, "-UITestMode", "-UITestNamespace", diagnosticsFlag]
         guard required.allSatisfy({ item in arguments.filter { $0 == item }.count == 1 }),
               required.allSatisfy({ item in arguments.filter { $0.hasPrefix(item) }.count == 1 }),
@@ -33,6 +35,8 @@ enum BotNativePairingUITestFixture {
                                   arguments.filter { $0.hasPrefix(historyFlag) }.count == 1)),
               (!wantsChat || (arguments.filter { $0 == chatFlag }.count == 1 &&
                               arguments.filter { $0.hasPrefix(chatFlag) }.count == 1)),
+              (!wantsManualReply || (wantsHistory && arguments.filter { $0 == manualReplyFlag }.count == 1 &&
+                                     arguments.filter { $0.hasPrefix(manualReplyFlag) }.count == 1)),
               !arguments.contains(where: { $0.hasPrefix("-Live") || $0.hasPrefix("-UITestLegacyServices") }),
               let index = arguments.firstIndex(of: "-UITestNamespace"), arguments.indices.contains(index + 1),
               let id = UUID(uuidString: arguments[index + 1]),
@@ -42,7 +46,7 @@ enum BotNativePairingUITestFixture {
 
     fileprivate static func chatEnabled(arguments: [String]) throws -> Bool {
         let wantsChat = arguments.contains(where: { $0.hasPrefix(chatFlag) })
-        guard wantsChat || arguments.contains(where: { $0.hasPrefix(flag) || $0.hasPrefix(historyFlag) }) else { return false }
+        guard wantsChat || arguments.contains(where: { $0.hasPrefix(flag) || $0.hasPrefix(historyFlag) || $0.hasPrefix(manualReplyFlag) }) else { return false }
         guard try namespace(arguments: arguments) != nil else { throw Invalid.arguments }
         return wantsChat
     }
@@ -72,7 +76,8 @@ enum BotNativePairingUITestFixture {
         guard try chatEnabled(arguments: arguments) else { return nil }
         guard origin.value == Self.origin else { throw Invalid.origin }
         return try BotNativeChatFixtureBinding(token: fixtureToken(arguments: arguments),
-            historyNamespace: arguments.contains(historyFlag) ? namespace(arguments: arguments) : nil)
+            historyNamespace: arguments.contains(historyFlag) ? namespace(arguments: arguments) : nil,
+            manualReply: arguments.contains(manualReplyFlag))
     }
 
     /// Even an invalid fixture configuration must never fall back to the network.
@@ -95,8 +100,11 @@ final class BotNativeChatFixtureBinding {
     private let token: String
     private let state: BotNativeChatFixtureState
 
-    fileprivate init(token: String, historyNamespace: UUID?) throws {
-        let state = BotNativeChatFixtureState(historyNamespace: historyNamespace)
+    var hasManualReply: Bool { state.manualReply }
+    func releaseReply() { state.releaseReply() }
+
+    fileprivate init(token: String, historyNamespace: UUID?, manualReply: Bool) throws {
+        let state = BotNativeChatFixtureState(historyNamespace: historyNamespace, manualReply: manualReply)
         guard BotNativeChatFixtureRegistry.bind(token, state: state) else { throw BotNativePairingUITestFixture.Invalid.arguments }
         self.token = token; self.state = state
         let configuration = URLSessionConfiguration.ephemeral
@@ -112,10 +120,19 @@ private final class BotNativeChatFixtureState {
     private let history: Bool
     private let defaults: UserDefaults?
     private var sentAt: Date?
-    init(historyNamespace: UUID?) {
+    let manualReply: Bool
+    private var replyReleased = false
+    init(historyNamespace: UUID?, manualReply: Bool) {
+        self.manualReply = manualReply
         history = historyNamespace != nil
         defaults = historyNamespace.flatMap { UserDefaults(suiteName: "io.woowtech.native-chat-fixture." + $0.uuidString) }
         sentAt = defaults?.object(forKey: "sentAt") as? Date
+        replyReleased = defaults?.bool(forKey: "replyReleased") ?? false
+    }
+    func releaseReply() {
+        lock.lock(); defer { lock.unlock() }
+        guard manualReply, sentAt != nil, !replyReleased else { return }
+        replyReleased = true; defaults?.set(true, forKey: "replyReleased")
     }
     func sendOnce() -> Bool {
         lock.lock(); defer { lock.unlock() }
@@ -131,7 +148,7 @@ private final class BotNativeChatFixtureState {
         } : []
         guard let sentAt else { return rows }
         rows.append(["id": "synthetic_user_1", "role": "user", "kind": "text", "text": BotNativePairingUITestFixture.chatPrompt])
-        if !history || Date().timeIntervalSince(sentAt) >= 15 {
+        if manualReply ? replyReleased : (!history || Date().timeIntervalSince(sentAt) >= 15) {
             rows.append(["id": "synthetic_bot_1", "role": "bot", "kind": "text", "text": BotNativePairingUITestFixture.chatReply])
         }
         return Array(rows.suffix(50))

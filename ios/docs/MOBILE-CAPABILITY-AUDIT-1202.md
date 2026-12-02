@@ -195,3 +195,23 @@ CSV behavior is unchanged; add real AX, application state and screenshots
 before the UUID-folder tap and on failure to diagnose why the expected file
 was not reached. Do not call that failure a storage or picker product defect
 without the resulting evidence.
+
+### Native history arrival ordering
+
+b907 workspace run46898310782 logged 22/23; the sole failure expected a new
+message indicator after scrolling away. The fixture released its response
+15 seconds after send. The actual UI log has Send at 85.93s, keyboard Done at
+100.93s, and swipe at 101.55s. It therefore did not establish that the reply
+arrived after scrolling. This does not prove a product scroll defect.
+
+The diagnostic native history case now explicitly opts into a held reply.
+Only a complete isolated synthetic pairing/chat/history configuration can
+select that control; it cannot select a live transport. The test verifies the
+reply is absent, measures an actual older message, then releases the response.
+The ordinary stream/refresh and unchanged transcript code must deliver it,
+preserve the old row position and expose the new-message button. No timeout
+was extended, no geometry assertion removed. The normal timed fixture is
+retained as the separate long-history/relaunch control. `native-history`
+selects these two UI cases plus the fixture argument/transport rejection test
+on the original iPhone16ProMax/iOS18.5 cohort. This is a pending focused test,
+not real website message or physical pairing acceptance.

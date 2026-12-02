@@ -43,6 +43,13 @@ enum NativeChatError {
     private let fixtureBinding: BotNativeChatFixtureBinding?
     private let fixtureConfigurationInvalid: Bool
     @Published private(set) var fixtureStage = "created"
+    var fixtureHasManualReply: Bool { fixtureBinding?.hasManualReply == true }
+    func releaseFixtureReply() {
+        guard active, !fixtureConfigurationInvalid, fixtureHasManualReply else { return }
+        // Only the closed URLProtocol response changes. The ordinary stream
+        // reconnect/refresh path still has to deliver it to the transcript.
+        fixtureBinding?.releaseReply()
+    }
     var fixtureDiagnostic: String {
         guard fixtureBinding != nil || fixtureConfigurationInvalid else { return "" }
         return "stage=\(fixtureStage) active=\(active) verified=\(credential != nil) bots=\(bots.count) selected=\(selected != nil) messages=\(messages.count)"
@@ -351,6 +358,12 @@ struct BotNativeServiceScreen: View {
                             .accessibilityIdentifier("bot.native.csv.cancelLocal")
                     }
                 }.font(.caption)
+                #if DEBUG && targetEnvironment(simulator)
+                if model.fixtureHasManualReply {
+                    Button("Release synthetic reply") { model.releaseFixtureReply() }
+                        .accessibilityIdentifier("bot.native.fixture.releaseReply")
+                }
+                #endif
                 if case let .failed(key, failure) = attachments.state, key == localCSVKey {
                     Text(nativeAttachmentErrorText(failure, localizer: localizer)).font(.caption)
                         .accessibilityIdentifier("bot.native.csv.localError")

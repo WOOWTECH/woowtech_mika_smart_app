@@ -215,7 +215,7 @@ final class BotNativePairingUITests: XCTestCase {
     }
 
     func testIncomingNativeReplyDoesNotMoveOlderHistoryAndLatestButtonReachesIt() {
-        launchLongHistory()
+        launchLongHistory(manualReply: true)
         let draft = app.descendants(matching: .any)["bot.native.draft"].firstMatch
         draft.tap(); draft.typeText("Hello native fixture")
         app.buttons["bot.native.send"].tap()
@@ -230,6 +230,12 @@ final class BotNativePairingUITests: XCTestCase {
         }
         guard let older else { return XCTFail("A real older message must be visible after scrolling") }
         let originalY = older.frame.minY
+        XCTAssertFalse(app.staticTexts["Synthetic reply confirmed"].firstMatch.exists,
+                       "The fixture must not publish before the reader is positioned")
+        XCTAssertFalse(latest.label.contains("有新訊息"))
+        let release = app.buttons["bot.native.fixture.releaseReply"]
+        XCTAssertTrue(release.exists && release.isHittable)
+        release.tap()
         XCTAssertTrue(app.staticTexts["Synthetic reply confirmed"].firstMatch.waitForExistence(timeout: 30))
         let arrived = expectation(for: NSPredicate(format: "label CONTAINS %@", "有新訊息"), evaluatedWith: latest)
         wait(for: [arrived], timeout: 30)
@@ -241,11 +247,12 @@ final class BotNativePairingUITests: XCTestCase {
         assertMessageVisible("Synthetic reply confirmed")
     }
 
-    private func launchLongHistory() {
+    private func launchLongHistory(manualReply: Bool = false) {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
                                "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
                                "-UITestNativePairDiagnostics", "-UITestNativePairSynthetic",
                                "-UITestNativeChatSynthetic", "-UITestNativeLongHistory"]
+        if manualReply { app.launchArguments.append("-UITestNativeManualReply") }
         app.launchEnvironment = [:]
         app.launch()
         openInbox(in: app)
