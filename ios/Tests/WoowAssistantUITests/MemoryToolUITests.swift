@@ -59,7 +59,11 @@ final class MemoryToolUITests: XCTestCase {
         XCTAssertEqual(memory("Prefer coffee").identifier, originalID)
         XCTAssertFalse(memory("Prefer jasmine tea").exists)
         // Inspect the actual persisted keywords through the normal editor.
-        tap(originalID.replacingOccurrences(of: "memory.item.", with: "memory.edit."), scroll: true)
+        // The current memory card opens an action sheet. There is no inline
+        // memory.edit.<id> button; keep the original row identity through the
+        // normal row -> Edit path before inspecting persisted fields.
+        tap(originalID.replacingOccurrences(of: "memory.item.", with: "memory.row."), scroll: true)
+        tap("memory.action.edit")
         XCTAssertEqual(app.descendants(matching: .any)["memory.editor.content"].firstMatch.value as? String, "Prefer coffee")
         XCTAssertEqual(app.textFields["memory.editor.keywords"].firstMatch.value as? String, "coffee")
         tap("memory.editor.cancel")

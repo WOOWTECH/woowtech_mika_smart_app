@@ -935,9 +935,10 @@ final class WoowAssistantUITests: XCTestCase {
         retest.tap()
         waitConnectionFixture(in: app, started: 3, cancelled: 2, released: 2, settled: 2)
         releaseDelayedConnection(in: app, started: 3, cancelled: 2, released: 3, settled: 3)
-        let status = app.staticTexts["provider.retestStatus"]
-        XCTAssertTrue(status.waitForExistence(timeout: 10))
-        XCTAssertTrue(status.label.contains("測試通過"))
+        // As on Play, a successful retest removes the warning and retest
+        // action without a success notice. The status is reserved for errors.
+        XCTAssertTrue(retest.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["provider.retestStatus"].exists)
         XCTAssertFalse(app.staticTexts["provider.untested"].exists)
         // The tested model becomes the main model from its 用作 sheet, after the consent.
         let model = app.buttons["provider.model.ui-test-model"]
