@@ -51,7 +51,7 @@ jobs:
           }, indent=2))
           scopes = {
               'team-thirty': [('BotWebExternalActionsTests', None, 12),
-                  ('BotWebExternalLifecycleTests', None, 13),
+                  ('BotWebExternalLifecycleTests', None, 14),
                   ('BotWebProfileIsolationTests', None, 1),
                   ('BotWebMediaLifecycleTests', None, 17),
                   ('BotWebReadingFixtureContractTests', None, 2),

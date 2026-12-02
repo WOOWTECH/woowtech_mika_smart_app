@@ -215,9 +215,9 @@ import XCTest
         try await h.refreshFrame()
         XCTAssertFalse(h.session.offerExternalAction(.open, url: Host.destination,
             source: try XCTUnwrap(h.mainFrame), in: h.session.webView))
-        let recovery = try XCTUnwrap(h.session.externalRecoveryDocument)
+        let recovery = try XCTUnwrap(h.session.externalRecovery?.id)
         h.session.dismissExternalRecovery(recovery)
-        XCTAssertNil(h.session.externalRecoveryDocument)
+        XCTAssertNil(h.session.externalRecovery?.id)
         h.session.reloadForExternalActions(recovery)
         XCTAssertEqual(h.session.webView.title, title, "Dismissing recovery cannot discard the unsent draft")
         XCTAssertFalse(h.session.offerExternalAction(.open, url: Host.destination,
@@ -260,7 +260,7 @@ import XCTest
         h.session.webView(h.session.webView, decidePolicyFor: own) { XCTAssertEqual($0, .allow) }
         XCTAssertFalse(h.session.offerExternalAction(.open, url: Host.destination,
             source: try XCTUnwrap(h.mainFrame), in: h.session.webView))
-        let recovery = try XCTUnwrap(h.session.externalRecoveryDocument)
+        let recovery = try XCTUnwrap(h.session.externalRecovery?.id)
         var loads = 0
         h.session.externalRecoveryLoadForTesting = { _ in loads += 1 }
         h.selection.selected = false
@@ -271,6 +271,33 @@ import XCTest
         h.session.reloadForExternalActions(recovery)
         XCTAssertEqual(loads, 0)
         XCTAssertTrue(h.session.externalReadyForTesting)
+    }
+
+    func testDismissedRecoveryCannotReviveWhenAnotherPromptUsesSameDocument() async throws {
+        let h = try Host.make(); defer { h.close() }
+        try await h.load()
+        let own = try Action.make(frame: XCTUnwrap(h.mainFrame), destination: h.session.service.policy.url)
+        h.session.webView(h.session.webView, decidePolicyFor: own) { XCTAssertEqual($0, .allow) }
+        let frame = try XCTUnwrap(h.mainFrame)
+        XCTAssertFalse(h.session.offerExternalAction(.open, url: Host.destination, source: frame, in: h.session.webView))
+        let old = try XCTUnwrap(h.session.externalRecovery)
+        h.session.dismissExternalRecovery(old.id)
+        XCTAssertFalse(h.session.offerExternalAction(.open, url: Host.destination, source: frame, in: h.session.webView))
+        let fresh = try XCTUnwrap(h.session.externalRecovery)
+        XCTAssertEqual(old.document, fresh.document)
+        XCTAssertNotEqual(old.id, fresh.id)
+        var loads = 0
+        h.session.externalRecoveryLoadForTesting = { _ in loads += 1 }
+        h.session.reloadForExternalActions(old.id)
+        h.session.dismissExternalRecovery(old.id)
+        XCTAssertEqual(loads, 0)
+        XCTAssertEqual(h.session.externalRecovery, fresh)
+        // The fresh prompt remains useful and is consumed before any callback.
+        h.session.reloadForExternalActions(fresh.id)
+        h.session.reloadForExternalActions(fresh.id)
+        XCTAssertEqual(loads, 1)
+        XCTAssertNil(h.session.externalRecovery)
+        XCTAssertFalse(h.session.externalReadyForTesting)
     }
 
     // Public WK objects supply the frame; only the navigation envelope/response
@@ -347,7 +374,7 @@ import XCTest
             try await wait { self.mainFrame != nil }
         }
         func recover() async throws {
-            let recovery = try XCTUnwrap(session.externalRecoveryDocument)
+            let recovery = try XCTUnwrap(session.externalRecovery?.id)
             let title = "RECOVERED_" + UUID().uuidString
             var loads = 0
             session.externalRecoveryLoadForTesting = { [weak session] destination in
@@ -361,7 +388,7 @@ import XCTest
             XCTAssertEqual(loads, 1); XCTAssertFalse(session.externalReadyForTesting)
             try await wait(timeout: 20) { self.session.webView.title == title && !self.session.loading && self.session.externalReadyForTesting }
             session.externalRecoveryLoadForTesting = nil
-            XCTAssertNil(session.externalRecoveryDocument)
+            XCTAssertNil(session.externalRecovery?.id)
             try await refreshFrame()
         }
         func child() async throws -> WKFrameInfo {

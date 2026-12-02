@@ -23,7 +23,12 @@ enum BotTransitionText { case list, chat, reload, resume }
     /// The main frame's answer was a server error (5xx): the page shows, and the failure row with it.
     private var serverError = false
     @Published private(set) var externalAction: BotWebExternalActions.Action?
-    @Published private(set) var externalRecoveryDocument: UUID?
+    struct ExternalRecovery: Equatable {
+        let id = UUID()
+        let document: UUID
+        let created = ProcessInfo.processInfo.systemUptime
+    }
+    @Published private(set) var externalRecovery: ExternalRecovery?
     var externalURL: URL? { externalAction?.kind == .open ? externalAction?.url : nil }
     var externalDownload: URL? { externalAction?.kind == .download ? externalAction?.url : nil }
     private let externalActions: BotWebExternalActions
@@ -401,7 +406,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
     private func cancelExternalActions() {
         externalActions.cancelAll(); externalAction = nil
-        externalRecoveryDocument = nil
+        externalRecovery = nil
         externalDeadline?.cancel(); externalDeadline = nil
     }
     func cancelExternalAction(_ id: UUID?) {
@@ -433,7 +438,7 @@ enum BotTransitionText { case list, chat, reload, resume }
             // A fragment or an aborted navigation may never receive didCommit.
             // Do not infer document identity from URL, didFinish or cancellation.
             // Offer an explicit full load; never silently discard the page draft.
-            externalRecoveryDocument = externalActions.document
+            externalRecovery = ExternalRecovery(document: externalActions.document)
         }
         guard dialog == nil, mediaConsent == nil, mediaAuthorization == nil, !service.policy.allows(url),
               let action = externalActions.offer(kind, url: url, source: externalActions.context,
@@ -447,11 +452,13 @@ enum BotTransitionText { case list, chat, reload, resume }
         return true
     }
 
-    /// Explicit user recovery only. The captured epoch prevents an old recovery
-    /// button from reloading a replacement page or another selected profile.
+    /// Explicit user recovery only. A fresh request ID prevents dismissed buttons
+    /// from reviving even within the same document. The epoch also binds the page.
     /// Pairing fragments/query parameters are never replayed by this operation.
-    func reloadForExternalActions(_ document: UUID) {
-        guard externalRecoveryDocument == document, externalActions.document == document,
+    func reloadForExternalActions(_ id: UUID) {
+        guard let request = externalRecovery, request.id == id,
+              externalActions.document == request.document,
+              ProcessInfo.processInfo.systemUptime - request.created < BotWebExternalActions.lifetime,
               externalActions.needsReload, externalSelected else { return }
         let shown = webView.url
         let destination = shown.flatMap { service.policy.allows($0) && Self.retrySafeURL($0) ? $0 : nil }
@@ -463,9 +470,9 @@ enum BotTransitionText { case list, chat, reload, resume }
         open(destination)
     }
 
-    func dismissExternalRecovery(_ document: UUID) {
-        guard externalRecoveryDocument == document else { return }
-        externalRecoveryDocument = nil
+    func dismissExternalRecovery(_ id: UUID) {
+        guard externalRecovery?.id == id else { return }
+        externalRecovery = nil
     }
 
     private func takeExternalAction(_ id: UUID, kind: BotWebExternalActions.Kind) -> BotWebExternalActions.Action? {
@@ -695,7 +702,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         if let navigation, navigation === externalNavigation, let generation = externalNavigationGeneration,
            webView === self.webView, webView.url.map(service.policy.allows) == true {
             externalActions.navigationCommitted(generation)
-            externalRecoveryDocument = nil
+            externalRecovery = nil
             externalNavigation = nil; externalNavigationGeneration = nil
         }
         if let navigation, navigation === mediaNavigation, let generation = mediaNavigationGeneration,
@@ -1009,7 +1016,7 @@ struct BotServiceScreen: View {
                     // Android's linear indicator while a page loads.
                     if web.loading { BotLinearProgress().accessibilityIdentifier("bot.loading") }
                     if web.failed { failureRow }
-                    if let document = web.externalRecoveryDocument { externalRecoveryRow(document) }
+                    if let request = web.externalRecovery { externalRecoveryRow(request.id) }
                     else if web.linkBlocked { blockedRow }
                     // Android's status line for downloads, over the website's own controls too.
                     BotDownloadStatusLine(web: web, downloads: web.downloads, localizer: localizer) { preview = .init(url: $0) }
