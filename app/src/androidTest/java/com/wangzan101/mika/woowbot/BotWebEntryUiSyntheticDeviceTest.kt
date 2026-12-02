@@ -68,6 +68,8 @@ class BotWebEntryUiSyntheticDeviceTest {
     private val pairPosts = AtomicInteger()
     private val badAuthorization = AtomicBoolean()
     private val pairUsed = AtomicBoolean()
+    private val pairHadOldCookie = AtomicBoolean()
+    private val pairHadEmailCookie = AtomicBoolean()
     private val code = "synthetic-ui-once-4815"
 
     @Before fun setUp() {
@@ -113,6 +115,8 @@ class BotWebEntryUiSyntheticDeviceTest {
             }
             path == "/pair" && request.method == "GET" -> {
                 pairGets.incrementAndGet()
+                if (cookie.contains("site_session=old")) pairHadOldCookie.set(true)
+                if (cookie.contains("site_session=email")) pairHadEmailCookie.set(true)
                 if (request.requestUrl?.encodedQuery != null) MockResponse().setResponseCode(400) else html("""
                     <!doctype html><title>Synthetic pair</title>
                     <form id="pair" method="post" action="/pair"><input id="code" name="code" type="hidden"><button type="submit">Pair</button></form>
@@ -184,7 +188,8 @@ class BotWebEntryUiSyntheticDeviceTest {
             R.string.bot_services_cancel, R.string.bot_web_pair_separate, R.string.bot_web_email_open,
             R.string.bot_web_email_new_profile, R.string.bot_web_entry_title, R.string.bot_web_native_notice,
             R.string.bot_native_recovery_review, R.string.bot_native_store_recovery, R.string.bot_native_recovery_archive,
-            R.string.bot_services_scan_qr, R.string.bot_services_switch)
+            R.string.bot_services_scan_qr, R.string.bot_services_switch, R.string.bot_web_pair_continue,
+            R.string.bot_web_pair_interrupted)
         sheet!!.onActivity { a -> ids.filter { it != R.string.bot_web_native_notice }.forEach { labels[it] = a.getString(it) }; labels[R.string.bot_web_native_notice] = a.getString(R.string.bot_web_native_notice, origin) }
         waitText(R.string.bot_services_add)
     }
@@ -204,6 +209,28 @@ class BotWebEntryUiSyntheticDeviceTest {
         compose.onNodeWithContentDescription(label(R.string.bot_pair_link_placeholder)).performScrollTo().performTextInput(link)
         compose.onNodeWithText(label(R.string.bot_pair_link_continue)).performScrollTo().performClick()
         waitText(R.string.bot_services_pair_confirm)
+    }
+    private fun manualPair() {
+        compose.onNodeWithContentDescription(label(R.string.bot_services_address)).performScrollTo().performTextInput(origin)
+        compose.onNodeWithContentDescription(label(R.string.bot_native_code)).performScrollTo().performTextInput(code)
+        compose.onNodeWithText(label(R.string.bot_web_pair_continue)).performScrollTo().performClick()
+        waitText(R.string.bot_services_pair_confirm)
+        compose.onNodeWithText(label(R.string.bot_web_pair_separate)).performClick()
+        val view = page("Synthetic pair")
+        assertEquals("\"$code\"", js(view, "document.querySelector('#code').value"))
+    }
+    private fun recreateCurrentService() {
+        val previous = checkNotNull(resumed())
+        instrumentation.runOnMainSync { previous.recreate() }
+        compose.waitUntil(30_000) { resumed()?.let { it !== previous } == true }
+    }
+    private fun closeCurrentService() {
+        resumed()?.let { current -> instrumentation.runOnMainSync { current.finish() } }
+    }
+    private fun reopenService(service: BotService, title: String) {
+        seeded?.close()
+        seeded = ActivityScenario.launch(BotServiceActivity.intent(context, service.id))
+        page(title)
     }
     private fun checkNoNativeExchange() {
         assertEquals(0 to 0, PairingExchangeAudit.counts())
@@ -293,6 +320,76 @@ class BotWebEntryUiSyntheticDeviceTest {
         val view = page("Synthetic sign in")
         js(view, "document.querySelector('#email button').click()")
         page("Synthetic workspace email")
+        assertEquals(0, pairGets.get()); assertEquals(0, pairPosts.get())
+        checkNoNativeExchange()
+    }
+
+    @Test fun confirmPairInExplicitExistingProfileDoesNotCrossAccounts() {
+        val (native, old) = seedOldAccount()
+        val other = registry.add("Synthetic second account", origin)
+        seeded = ActivityScenario.launch(BotServiceActivity.intent(context, other.id))
+        val otherSignIn = page("Synthetic sign in")
+        js(otherSignIn, "document.querySelector('#email button').click()")
+        page("Synthetic workspace email")
+        seeded!!.close(); seeded = null
+        val beforeIds = registry.state.value.services.map { it.id }.toSet()
+        launchSheet(); openNative(); pastePairLink()
+        // The same label is also visible behind the dialog; select its dialog occurrence.
+        compose.onAllNodesWithText(old.id.takeLast(8) + " · " + old.name).onLast().performClick()
+        val pairView = page("Synthetic pair")
+        assertEquals("\"$code\"", js(pairView, "document.querySelector('#code').value"))
+        assertTrue("pair page did not use explicitly chosen old account", pairHadOldCookie.get())
+        assertFalse("pair page used the other account", pairHadEmailCookie.get())
+        assertEquals(beforeIds, registry.state.value.services.map { it.id }.toSet())
+        assertEquals(old, registry.find(old.id)); assertEquals(other, registry.find(other.id))
+        assertEquals(native, store.all().single { it.id == native.id })
+        // Do not submit the pairing form: both existing accounts must stay intact.
+        closeCurrentService()
+        reopenService(old, "Synthetic workspace old")
+        reopenService(other, "Synthetic workspace email")
+        assertEquals(1, pairGets.get()); assertEquals(0, pairPosts.get())
+        checkNoNativeExchange()
+    }
+
+    @Test fun manualCodeSubmittedByWebsiteIsNotReplayedAfterRecreation() {
+        launchSheet(); addEntry(); manualPair()
+        val view = checkNotNull(web())
+        js(view, "document.querySelector('#pair button').click()")
+        page("Synthetic workspace paired")
+        assertEquals(1, pairGets.get()); assertEquals(1, pairPosts.get())
+        recreateCurrentService()
+        page("Synthetic workspace paired")
+        compose.waitForIdle()
+        assertEquals(1, pairGets.get()); assertEquals(1, pairPosts.get())
+        checkNoNativeExchange()
+    }
+
+    @Test fun manualCodeInProgressIsNotReplayedOnRecreation() {
+        launchSheet(); addEntry(); manualPair()
+        assertEquals(1, pairGets.get()); assertEquals(0, pairPosts.get())
+        recreateCurrentService()
+        page("Synthetic sign in")
+        waitText(R.string.bot_web_pair_interrupted)
+        compose.waitForIdle()
+        assertEquals(1, pairGets.get()); assertEquals(0, pairPosts.get())
+        checkNoNativeExchange()
+    }
+
+    @Test fun nativeEmailChoiceCreatesANewIndependentWebsiteProfile() {
+        val (native, old) = seedOldAccount()
+        val beforeIds = registry.state.value.services.map { it.id }.toSet()
+        launchSheet(); openNative()
+        compose.onNodeWithText(label(R.string.bot_web_email_new_profile)).performScrollTo().performClick()
+        val view = page("Synthetic sign in")
+        val added = registry.state.value.services.single { it.id !in beforeIds }
+        assertNotEquals(old.id, added.id); assertNotEquals(old.profileId, added.profileId)
+        assertEquals(old, registry.find(old.id)); assertEquals(native, store.all().single { it.id == native.id })
+        js(view, "document.querySelector('#email button').click()")
+        page("Synthetic workspace email")
+        closeCurrentService()
+        reopenService(old, "Synthetic workspace old")
+        reopenService(added, "Synthetic workspace email")
+        assertEquals(old, registry.find(old.id)); assertEquals(native, store.all().single { it.id == native.id })
         assertEquals(0, pairGets.get()); assertEquals(0, pairPosts.get())
         checkNoNativeExchange()
     }
