@@ -266,6 +266,22 @@ class BotWebNavigationSyntheticDeviceTest {
         val method = activity.javaClass.declaredMethods.single { it.name == "confirmPlayExternal" }.apply { isAccessible = true }
         method.invoke(activity, old)
     }
+    @Test fun sameDocumentHistoryChangeRevokesExternalConfirmation() {
+        val monitor = monitorExternal()
+        try {
+            tap("foreign"); awaitDialog()
+            js(checkNotNull(web()), "history.pushState({}, '', '/other')")
+            noDialog(); inst.waitForIdleSync(); assertEquals(0, monitor.hits); assertNoForeignTraffic()
+        } finally { inst.removeMonitor(monitor) }
+    }
+    @Test fun fragmentChangeRevokesExternalConfirmation() {
+        val monitor = monitorExternal()
+        try {
+            tap("foreign"); awaitDialog()
+            js(checkNotNull(web()), "location.hash='other'")
+            noDialog(); inst.waitForIdleSync(); assertEquals(0, monitor.hits); assertNoForeignTraffic()
+        } finally { inst.removeMonitor(monitor) }
+    }
     @Test fun staleExternalConfirmationAfterPageChangesIsRevoked() {
         val monitor = monitorExternal()
         try {
