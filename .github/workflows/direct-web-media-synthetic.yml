@@ -1,7 +1,7 @@
 name: Direct synthetic WebView media permissions
 on:
   push:
-    branches: ["codex/android-web-media-device-1202"]
+    branches: ["codex/android-web-media-diagnosis-1202"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -96,7 +96,7 @@ jobs:
           old_camera = "'-camera-back', 'none', '-camera-front', 'none'"
           old_audio = "'-no-window', '-no-audio', '-no-boot-anim'"
           assert source.count(old_camera) == 1 and source.count(old_audio) == 1
-          source = source.replace(old_camera, "'-camera-back', 'emulated', '-camera-front', 'none'")
+          source = source.replace(old_camera, "'-camera-back', 'emulated', '-camera-front', 'emulated'")
           source = source.replace(old_audio, "'-no-window', '-no-boot-anim'")
           Path(os.environ['RUNNER_TEMP'], 'synthetic-media-runner.py').write_text(source)
           PY

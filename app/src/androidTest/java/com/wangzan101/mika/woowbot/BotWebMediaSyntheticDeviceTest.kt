@@ -15,6 +15,8 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.webkit.PermissionRequest
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebResourceError
@@ -35,6 +37,7 @@ import org.junit.runners.MethodSorters
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.io.ByteArrayInputStream
 
 /** Real Activity, WebView and media request; a test-only interceptor serves synthetic documents, NOT HTTPS or a TLS test. */
@@ -51,6 +54,8 @@ class BotWebMediaSyntheticDeviceTest {
     @Volatile private var fixture = ""
     @Volatile private var foreignFixture = ""
     private var generation = 0
+    private val permissionCallbacks = AtomicInteger()
+    @Volatile private var permissionDetails = "none"
 
     @Before fun setUp() {
         var supported = false
@@ -67,6 +72,17 @@ class BotWebMediaSyntheticDeviceTest {
         web = requireNotNull(found) { "Activity did not create a WebView" }
         instrumentation.runOnMainSync {
             web.stopLoading()
+            val productChrome = requireNotNull(web.webChromeClient)
+            web.webChromeClient = object : WebChromeClient() {
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    permissionDetails = "origin=${request.origin};resources=${request.resources.joinToString()}"
+                    permissionCallbacks.incrementAndGet()
+                    android.util.Log.i("SyntheticMediaQA", "WebView permission callback $permissionDetails")
+                    productChrome.onPermissionRequest(request)
+                }
+                override fun onPermissionRequestCanceled(request: PermissionRequest) =
+                    productChrome.onPermissionRequestCanceled(request)
+            }
             val productClient = web.webViewClient
             web.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
@@ -124,9 +140,13 @@ class BotWebMediaSyntheticDeviceTest {
             SystemClock.sleep(200)
         }
         val diagnostic = if (::web.isInitialized) runCatching {
-            js("JSON.stringify({title:document.title,url:location.href,body:document.body&&document.body.innerText.slice(0,120),secure:window.isSecureContext,media:typeof navigator.mediaDevices})")
+            js("JSON.stringify({title:document.title,url:location.href,body:document.body&&document.body.innerText.slice(0,120),secure:window.isSecureContext,media:typeof navigator.mediaDevices,result:window.result,clicked:window.clicked,trusted:window.trusted})")
         }.getOrNull() else null
-        throw AssertionError("timed out: $label; document=$diagnostic")
+        val windows = instrumentation.uiAutomation.windows.joinToString(" | ") { window ->
+            val root = window.root
+            "type=${window.type},title=${window.title},root=${root?.className},text=${root?.text}"
+        }
+        throw AssertionError("timed out: $label; document=$diagnostic; permissionCallbacks=${permissionCallbacks.get()}; permissionDetails=$permissionDetails; windows=$windows")
     }
 
     private fun document(base: String = origin, media: String = "video") {
@@ -136,8 +156,9 @@ class BotWebMediaSyntheticDeviceTest {
             <title>Synthetic media fixture</title><input placeholder="test">
             <button id="capture" style="display:block;width:220px;height:100px;margin:30px">Request $media</button>
             <script>
-            window.result = 'idle'; window.stream = null;
-            document.getElementById('capture').onclick = async () => {
+            window.result = 'idle'; window.stream = null; window.clicked = 0; window.trusted = false;
+            document.getElementById('capture').onclick = async (event) => {
+              window.clicked++; window.trusted = event.isTrusted; window.result = 'pending';
               try { window.stream = await navigator.mediaDevices.getUserMedia($constraints);
                 window.result = 'live:' + window.stream.getTracks().map(t => t.kind + ':' + t.readyState).join(',');
               } catch (e) { window.result = 'error:' + e.name; }
@@ -178,6 +199,10 @@ class BotWebMediaSyntheticDeviceTest {
         val now = SystemClock.uptimeMillis()
         assertTrue(instrumentation.uiAutomation.injectInputEvent(MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0), true))
         assertTrue(instrumentation.uiAutomation.injectInputEvent(MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP, x, y, 0), true))
+        if (!foreignFrame) {
+            waitFor("trusted touch reached the fixture button", 5_000) { js("window.clicked") == "1" }
+            assertEquals("page must receive a real user gesture", "true", js("window.trusted"))
+        }
     }
 
     private fun nodeByText(text: String): AccessibilityNodeInfo? {
@@ -206,9 +231,14 @@ class BotWebMediaSyntheticDeviceTest {
         throw AssertionError("accessibility node could not be clicked")
     }
 
-    private fun siteDialog() = waitFor("website consent dialog") { nodeByText(context.getString(R.string.bot_web_media_title)) != null }
+    private fun activityString(id: Int): String {
+        var value = ""
+        scenario!!.onActivity { value = it.getString(id) }
+        return value
+    }
+    private fun siteDialog() = waitFor("website consent dialog") { nodeByText(activityString(R.string.bot_web_media_title)) != null }
     private fun siteChoice(allow: Boolean) {
-        val text = context.getString(if (allow) R.string.bot_web_media_allow else R.string.bot_web_media_deny)
+        val text = activityString(if (allow) R.string.bot_web_media_allow else R.string.bot_web_media_deny)
         waitFor("site consent button") { nodeByText(text) != null }
         press(requireNotNull(nodeByText(text)))
     }
@@ -226,14 +256,14 @@ class BotWebMediaSyntheticDeviceTest {
         document(); request(); siteDialog(); siteChoice(false); resultStarts("error:")
         assertFalse("site denial must not grant OS permission", hasPermission(Manifest.permission.CAMERA))
         document(foreign); request(foreignFrame = true); resultStarts("error:")
-        assertNull("foreign origin must not get a site consent prompt", nodeByText(context.getString(R.string.bot_web_media_title)))
+        assertNull("foreign origin must not get a site consent prompt", nodeByText(activityString(R.string.bot_web_media_title)))
         assertFalse(hasPermission(Manifest.permission.CAMERA))
     }
 
     @Test fun b_navigationCancelsPendingConsent() {
         document(); request(); siteDialog()
         document()
-        waitFor("old consent dismissed") { nodeByText(context.getString(R.string.bot_web_media_title)) == null }
+        waitFor("old consent dismissed") { nodeByText(activityString(R.string.bot_web_media_title)) == null }
         assertFalse("navigation must not grant OS permission", hasPermission(Manifest.permission.CAMERA))
         assertEquals("\"idle\"", js("window.result"))
     }
