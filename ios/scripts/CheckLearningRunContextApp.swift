@@ -298,33 +298,47 @@ private actor ReferenceBrowser: WebResearchExecuting {
         }}
         for viaTool in [false,true] {
             let f=try fixture();defer{try? FileManager.default.removeItem(at:f.root)}
-            let snapshot=try capture(f),original=f.store.profile,bytes=try Data(contentsOf:f.url)
+            let snapshot=try capture(f),original=f.store.profile,bytes=try Data(contentsOf:f.url),keys=f.keys.keys
             f.keys.unavailable=true
             if viaTool {
                 do {try profileTool(f.store,op:"replace",match:"Traditional Chinese",text:"Japanese");throw Failure(label:"failed tool replacement published")}
                 catch is LearningFileError {}
             } else {try expect(!f.store.replaceProfileReference(segment:"Traditional Chinese",replacement:"Japanese"),"failed manual replacement rejected")}
-            try expect(f.store.profile == original && !snapshot.revoked && (try Data(contentsOf:f.url)) == bytes,"failed replacement preserves state, disk and ancestor identity")
+            try expect(f.store.profile == original && snapshot.revoked && !f.store.available
+                && (try Data(contentsOf:f.url)) == bytes && f.keys.keys == keys,
+                "failed replacement preserves published state, ciphertext and keys, but revokes stale runs")
             f.keys.unavailable=false
-            // Deleting the original after a failed replacement must still revoke.
+            try expect(!f.store.deleteProfileReference(segment:"Traditional Chinese") && !f.store.clearAll(),
+                       "key availability alone cannot resume writes or rotate after uncertain save")
+            try expect((try Data(contentsOf:f.url)) == bytes && f.keys.keys == keys,"blocked writes preserve ciphertext and keys")
+            f.store.reload()
+            try expect(f.store.available && f.store.profile == original && snapshot.revoked,"explicit reload recovers original state without reviving old run")
+            let recovered=try capture(f)
+            // A fresh explicit deletion after recovery must revoke the fresh run.
             try expect(f.store.deleteProfileReference(segment:"Traditional Chinese"),"delete original after failed replacement")
-            try expect(snapshot.revoked,"failed write never moves lineage to an unpublished ID")
+            try expect(recovered.revoked,"failed write never moves lineage to an unpublished ID")
 
             try expect(f.store.mutateProfile{_ = try $0.add(text:"Prefer tea")},"fresh profile after failure")
             let second=try capture(f),revision=f.store.profile.revision
             try expect(f.store.replaceProfileReference(segment:"tea",replacement:"coffee",expectedRevision:revision),"replace before failed deletion")
             try expect(!f.store.replaceProfileReference(segment:"coffee",replacement:"cocoa",expectedRevision:revision),"stale manual editor rejected")
-            let persisted=try Data(contentsOf:f.url)
+            let persisted=try Data(contentsOf:f.url),persistedProfile=f.store.profile,persistedKeys=f.keys.keys
             f.keys.unavailable=true
             if viaTool {
                 do {try profileTool(f.store,op:"delete",match:"Prefer coffee");throw Failure(label:"failed tool deletion published")}
                 catch is LearningFileError {}
             } else {try expect(!f.store.deleteProfileReference(segment:"Prefer coffee"),"failed manual deletion rejected")}
-            try expect(!second.revoked && (try Data(contentsOf:f.url)) == persisted,"failed deletion never revokes a valid frozen ancestor")
+            try expect(second.revoked && !f.store.available && f.store.profile == persistedProfile
+                && (try Data(contentsOf:f.url)) == persisted && f.keys.keys == persistedKeys,
+                "failed deletion revokes stale runs while preserving published profile, ciphertext and keys")
             f.keys.unavailable=false
+            try expect(!f.store.deleteProfileReference(segment:"Prefer coffee"),"failed deletion cannot be retried before reload")
+            f.store.reload()
+            try expect(f.store.available && f.store.profile == persistedProfile && second.revoked,"reload does not revive revoked ancestor")
+            let fresh=try capture(f)
             if viaTool {try profileTool(f.store,op:"delete",match:"Prefer coffee")}
             else {try expect(f.store.deleteProfileReference(segment:"Prefer coffee"),"retry as new explicit manual deletion")}
-            try expect(second.revoked,"successful later deletion revokes tracked ancestor")
+            try expect(fresh.revoked,"successful later deletion revokes fresh tracked reference")
         }
     }
     private static func profileTool(_ store: LearningStore, op: String, match: String, text: String? = nil) throws {
@@ -337,13 +351,22 @@ private actor ReferenceBrowser: WebResearchExecuting {
     }
     static func reloadClearAndFailedWrite() throws {
         group="reloadClearAndFailedWrite";let f=try fixture();defer{try? FileManager.default.removeItem(at:f.root)}
-        let snapshot=try capture(f), before=try Data(contentsOf:f.url)
+        let snapshot=try capture(f), before=try Data(contentsOf:f.url),keys=f.keys.keys,memory=f.store.memory
         f.keys.unavailable=true
         try expect(!f.store.mutateMemory{_ = try $0.edit(id:$0.memories[0].id,content:"Must not publish")},"actual key-store failure rejects write")
-        try expect(!snapshot.revoked && (try Data(contentsOf:f.url)) == before,"failed ordinary edit neither publishes nor revokes valid snapshot")
+        try expect(snapshot.revoked && !f.store.available && f.store.memory == memory
+            && (try Data(contentsOf:f.url)) == before && f.keys.keys == keys,
+            "failed ordinary edit revokes stale run without publishing or deleting ciphertext/keys")
+        do { try snapshot.check(); throw Failure(label:"failed-save snapshot accepted") }
+        catch RunReferenceError.revoked { try expect(true,"failed-save snapshot rejects continued dispatch") }
         f.store.reload()
         try expect(snapshot.revoked && !f.store.available,"reload/storage unavailable revokes")
-        f.keys.unavailable=false;f.store.reload()
+        f.keys.unavailable=false
+        try expect(!f.store.mutateMemory{_ = try $0.edit(id:$0.memories[0].id,content:"Must still not publish")}
+            && !f.store.clearAll(),"failed reload cannot resume save or rotate when key access returns")
+        try expect((try Data(contentsOf:f.url)) == before && f.keys.keys == keys,"save and rotation remain blocked without altering durable values")
+        f.store.reload()
+        try expect(f.store.available && f.store.memory == memory && snapshot.revoked,"successful reload restores data but does not revive old run")
         let fresh=try capture(f)
         try expect(f.store.clearAll(),"encrypted clear succeeds")
         try expect(fresh.revoked && f.store.memory.memories.isEmpty && f.store.profile.snapshot().entries.isEmpty,"clear revokes and persists empty values")

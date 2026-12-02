@@ -468,11 +468,17 @@ final class ConversationArchiveUITests: XCTestCase {
     }
     /// A saved chat's inbox row: its label starts with the name (after the pin or branch mark), then its time and preview.
     private func recentRow(_ title: String) -> XCUIElement {
-        let pattern = "^(置頂, )?(從另一個對話分支, )?" + NSRegularExpression.escapedPattern(for: title) + "(,.*)?$"
-        return app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label MATCHES %@", "bot.chat.", pattern)).firstMatch
+        // SwiftUI's combined label uses the localized separator (zh-Hant: 、).
+        // Only saved UUID rows qualify; bot.chat.identity may have the same title
+        // while hidden behind the inbox and is not an archive row.
+        let separator = #"[,、]\s*"#
+        let pattern = "^(置頂" + separator + ")?(從另一個對話分支" + separator + ")?"
+            + NSRegularExpression.escapedPattern(for: title) + "([,、].*)?$"
+        return savedRows().matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch
     }
     private func savedRows() -> XCUIElementQuery {
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bot.chat."))
+        app.buttons.matching(NSPredicate(format: "identifier MATCHES %@",
+            #"^bot\.chat\.[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"#))
     }
     /// A pinned chat's row starts with the pin and comes first; the row keeps its UUID and has no stale duplicate.
     @discardableResult private func assertPinned(_ title: String, identifier: String, pinned: Bool) -> XCUIElement {
@@ -501,6 +507,21 @@ final class ConversationArchiveUITests: XCTestCase {
         XCTAssertTrue(inboxShownMarker(in: app).waitForExistence(timeout: 10))
         let target = recentRow(title)
         for _ in 0..<4 where !target.exists || !target.isHittable { app.swipeUp() }
+        if !target.exists || !target.isHittable {
+            // Keep the original assertion. The old query also includes the
+            // offscreen bot.chat.identity header; record actual candidates and
+            // row labels before deciding whether selection or layout is wrong.
+            let candidates = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "bot.chat."))
+            let rows = candidates.allElementsBoundByIndex.map {
+                "id=\($0.identifier) label=\($0.label) frame=\($0.frame) hittable=\($0.isHittable)"
+            }.joined(separator: "\n")
+            for (name, value) in [("archive-row-candidates", rows), ("archive-row-hierarchy", app.debugDescription)] {
+                let attachment = XCTAttachment(string: value)
+                attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+            }
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "archive-row-screen"; image.lifetime = .keepAlways; add(image)
+        }
         XCTAssertTrue(target.exists, title)
         XCTAssertTrue(target.isHittable, title)
         return target

@@ -63,6 +63,8 @@ enum BotTransitionText { case list, chat, reload, resume }
     private var mediaNavigation: WKNavigation?
     private var mediaNavigationGeneration: UUID?
     private var mediaObservations: [NSKeyValueObservation] = []
+    private var mediaPresentationMonitor: (id: UUID, task: Task<Void, Never>)?
+    private var lastMediaPresentationObscured = false
     // Only one-way digests are retained in memory, never the invitation.
     private var usedPairingLinks = Set<Data>()
     private var pendingPairingNavigation: Data?
@@ -234,6 +236,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         return result as? String
     }
     func invalidate() {
+        mediaPresentationMonitor?.task.cancel(); mediaPresentationMonitor = nil
         mediaGate.end(); cancelMediaPermission(); stopMediaCapture()
         webView.configuration.websiteDataStore.httpCookieStore.remove(self)
         valid = false; workspaceControlsReady = false; presentationAction = nil
@@ -249,11 +252,19 @@ enum BotTransitionText { case list, chat, reload, resume }
     func mediaSceneChanged(_ phase: ScenePhase) {
         sceneActive = phase == .active
         switch phase {
-        case .active: mediaGate.setScene(.active); mediaCaptureChanged()
+        case .active: recordMediaEvent("scene.active"); mediaGate.setScene(.active); mediaCaptureChanged()
         // Our system authorization alert may temporarily inactivate the scene.
         // No decision is granted until active again. A real leave cancels it.
-        case .inactive: mediaGate.setScene(.inactive); stopMediaCapture()
+        case .inactive:
+            recordMediaEvent("scene.inactive")
+            mediaGate.setScene(.inactive)
+            // An OS permission prompt is not a background transition. Stopping
+            // a .none capture also aborts WebKit's pending getUserMedia request.
+            // Stop existing capture; KVO stops any capture that starts while
+            // admission remains inactive. No permission can grant until active.
+            mediaCaptureChanged()
         case .background:
+            recordMediaEvent("scene.background")
             mediaGate.setScene(.background); cancelMediaPermission(); stopMediaCapture()
         @unknown default:
             mediaGate.setScene(.unknown); cancelMediaPermission(); stopMediaCapture()
@@ -274,6 +285,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     /// Stop capture without navigating: OS file pickers, native sheets and
     /// background transitions must not erase unsent text or selected DOM state.
     private func cancelMediaPermission() {
+        recordMediaEvent("permission.cancel")
         mediaConsent = nil; mediaAdmission = nil
         mediaAuthorization?.cancel(); mediaAuthorization = nil
         mediaDeadline?.cancel(); mediaDeadline = nil
@@ -288,12 +300,46 @@ enum BotTransitionText { case list, chat, reload, resume }
     private func mediaCaptureChanged() {
         guard valid else { return }
         let active = webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none
-        if active && !(mediaGate.ready && cover == nil && isSelected(self) && webView.url.map(service.policy.allows) == true) {
+        let obscured = BotWebMediaPresentation.isObscured(webView)
+        if obscured != lastMediaPresentationObscured {
+            recordMediaEvent(obscured ? "presentation.covered" : "presentation.uncovered")
+            lastMediaPresentationObscured = obscured
+        }
+        if obscured && mediaRequests.hasPending { cancelMediaPermission() }
+        if active && !mediaGate.stopping && !(mediaGate.ready && !obscured && cover == nil && isSelected(self) && webView.url.map(service.policy.allows) == true) {
             stopMediaCapture()
         }
+        if active || mediaRequests.hasPending { watchMediaPresentation() }
+    }
+
+    /// Files/Photos page sheets can leave both ScenePhase and SwiftUI visibility
+    /// unchanged. Observe UIKit's public presentation hierarchy while capture or
+    /// authorization is outstanding; keep WebKit's default picker and the DOM.
+    /// This is eventual detection (100 ms polling, subject to main-actor scheduling),
+    /// not an atomic hook before presentation or a hardware stop-time guarantee.
+    private func watchMediaPresentation() {
+        guard mediaPresentationMonitor == nil else { return }
+        let id = UUID()
+        let task = Task { @MainActor [weak self] in
+            defer {
+                if self?.mediaPresentationMonitor?.id == id { self?.mediaPresentationMonitor = nil }
+            }
+            while !Task.isCancelled {
+                guard self?.pollMediaPresentation() == true else { return }
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+        }
+        mediaPresentationMonitor = (id, task)
+    }
+
+    private func pollMediaPresentation() -> Bool {
+        guard valid, mediaGate.visible, mediaGate.scene != .background else { return false }
+        mediaCaptureChanged()
+        return mediaRequests.hasPending || webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none
     }
 
     private func stopMediaCapture() {
+        recordMediaEvent("capture.stop")
         let stop = mediaGate.beginStop()
         webView.setCameraCaptureState(.none) { [weak self] in self?.mediaGate.finishedStop(stop, device: 0) }
         webView.setMicrophoneCaptureState(.none) { [weak self] in self?.mediaGate.finishedStop(stop, device: 1) }
@@ -543,7 +589,8 @@ enum BotTransitionText { case list, chat, reload, resume }
             && mediaOriginMatches(origin) && mediaOriginMatches(frame.securityOrigin)
         requestMediaPermission(type, generation: generation, admission: { [weak self] in
             guard let self else { return false }
-            return valid && cover == nil && mediaGate.permits(generation: generation, selected: isSelected(self),
+            return valid && cover == nil && !BotWebMediaPresentation.isObscured(self.webView)
+                && mediaGate.permits(generation: generation, selected: isSelected(self),
                 correctView: webView === self.webView, mainFrame: frame.isMainFrame,
                 validOrigins: originsMatch && webView.url.map(service.policy.allows) == true, knownType: true)
         }, decisionHandler: decisionHandler)
@@ -563,8 +610,10 @@ enum BotTransitionText { case list, chat, reload, resume }
         }
         guard admission(), dialog == nil, externalURL == nil, externalDownload == nil else { decisionHandler(.deny); return }
         guard let id = mediaRequests.begin(generation: generation, callback: decisionHandler) else { return }
+        recordMediaEvent("permission.pending")
         mediaAdmission = admission
         mediaConsent = .init(id: id, generation: generation, devices: devices)
+        watchMediaPresentation()
         mediaDeadline = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(120)) } catch { return }
             guard let self, mediaRequests.contains(id) else { return }
@@ -583,7 +632,9 @@ enum BotTransitionText { case list, chat, reload, resume }
                 // Task execution can begin after the synchronous consent action.
                 // Recheck before asking the OS, not only after its answer.
                 guard mediaAdmission?() == true else { cancelMediaPermission(); return }
+                recordMediaEvent(device == .video ? "system.camera.begin" : "system.microphone.begin")
                 let authorized = await authorizeMedia(device)
+                recordMediaEvent(authorized ? "system.allowed" : "system.denied")
                 guard mediaRequests.contains(id), !Task.isCancelled else { return }
                 guard authorized else { cancelMediaPermission(); return }
                 // The OS alert can finish just before the scene becomes active.
@@ -607,7 +658,17 @@ enum BotTransitionText { case list, chat, reload, resume }
 #if DEBUG && targetEnvironment(simulator)
     var mediaAuthorizationForTesting: ((AVMediaType) async -> Bool)?
     var mediaReadyForTesting: Bool { mediaGate.ready }
+    private(set) var mediaTraceForTesting: [String] = []
+    private let mediaTraceStart = ProcessInfo.processInfo.systemUptime
 #endif
+    /// Bounded, local simulator diagnostics; no URLs, identities or page input.
+    private func recordMediaEvent(_ event: StaticString) {
+#if DEBUG && targetEnvironment(simulator)
+        if mediaTraceForTesting.count == 64 { mediaTraceForTesting.removeFirst() }
+        let elapsed = Int((ProcessInfo.processInfo.systemUptime - mediaTraceStart) * 1000)
+        mediaTraceForTesting.append("\(elapsed):\(event)")
+#endif
+    }
     private func authorizeMedia(_ device: AVMediaType) async -> Bool {
 #if DEBUG && targetEnvironment(simulator)
         if let mediaAuthorizationForTesting { return await mediaAuthorizationForTesting(device) }
@@ -665,7 +726,7 @@ private final class BotTouchRecorder: UIGestureRecognizer {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { touched(); state = .failed }
 }
 
-private struct BotWebSurface: UIViewRepresentable {
+struct BotWebSurface: UIViewRepresentable {
     let session: BotWebSession
     func makeUIView(context: Context) -> UIView {
         let container = UIView()

@@ -47,6 +47,14 @@ final class ChatReturnToLatestUITests: XCTestCase {
     }
 
     func testTerminalErrorRemainsReadableWithReturnControlAndCompactKeyboard() {
+        checkTerminalErrorAcrossKeyboardChanges(compact: false)
+    }
+
+    func testTerminalErrorRemainsReadableWithUnsentMultilineDraftAndReturnControl() {
+        checkTerminalErrorAcrossKeyboardChanges(compact: true)
+    }
+
+    private func checkTerminalErrorAcrossKeyboardChanges(compact: Bool) {
         phase("seed_short_history_and_terminal_error") {
             launch()
             // Forty-eight short lines overflow even a tall iPad transcript, with
@@ -75,11 +83,13 @@ final class ChatReturnToLatestUITests: XCTestCase {
             XCTAssertFalse(message(4, role: "user").exists, "Compact-layout text must remain an unsent draft")
             XCTAssertFalse(app.buttons["chat.cancel"].firstMatch.exists)
         }
-        for compact in [false, true] {
+        do {
             let mode = compact ? "portrait_compact_draft" : "portrait"
             phase(mode + "_keyboard_on") {
                 focusDraft()
                 XCTAssertGreaterThan(app.frame.height, app.frame.width)
+                portraitViewportHeight = transcript.frame.height
+                portraitDraftHeight = chatDraftControl(in: app).frame.height
                 if compact {
                     let draft = chatDraftControl(in: app)
                     draft.typeText(compactDraft)
@@ -90,21 +100,25 @@ final class ChatReturnToLatestUITests: XCTestCase {
                     }, on: transcript)
                 }
                 // No corrective Return/Done tap before this observation.
-                assertErrorLayout(mode + "-keyboard-on", fullError: true, requiresReturn: false)
-                if !compact {
-                    portraitViewportHeight = transcript.frame.height
-                    portraitDraftHeight = chatDraftControl(in: app).frame.height
-                }
+                assertErrorLayout(mode + "-keyboard-on", hasDraft: compact, fullError: true, requiresReturn: false)
+            }
+            phase(mode + "_drag_dismisses_keyboard") {
+                // This real gesture dismisses the keyboard. With an empty
+                // draft it previously stayed at the tail; with four unsent
+                // lines the full 305b receipt shows an earlier-reading hold.
+                // Do not demand the latest error remain visible during a user
+                // scroll. Explicit Return below must restore its full bounds.
+                dragTranscript(points: 24)
+                expect(NSPredicate(format: "exists == false"), on: app.keyboards.firstMatch)
+                assertErrorLayout(mode + "-drag-keyboard-off", hasDraft: compact,
+                                  fullError: false, requiresReturn: false)
+                if compact { assertCompactDraftIsUnsent() }
             }
             phase(mode + "_read_earlier") {
                 let before = terminalError.frame.minY
                 let viewport = transcript.frame
                 XCTAssertGreaterThan(viewport.height, terminalError.frame.height)
-                let origin = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-                origin.press(forDuration: 0.05,
-                             thenDragTo: origin.withOffset(CGVector(dx: 0, dy: 24)),
-                             withVelocity: .slow, thenHoldForDuration: 0.2)
-                ready(returnButton)
+                dragTranscript(points: 80)
                 expect(NSPredicate { _, _ in
                     let current = self.terminalError
                     let exists = current.exists
@@ -114,25 +128,34 @@ final class ChatReturnToLatestUITests: XCTestCase {
                         "viewport": self.rect(self.transcript.frame)])
                     return exists && !frame.isEmpty && frame.minY >= before + 8
                 }, on: app)
-                // Reading earlier intentionally allows the tail to leave view.
-                // Still require real error/control/composer frames and no overlay.
-                assertErrorLayout(mode + "-held-keyboard-on", fullError: false, requiresReturn: true)
+                ready(returnButton)
+                // A real second scroll with the viewport stable must establish
+                // the hold. Require movement and Return, not just a finger drag.
+                assertErrorLayout(mode + "-held-keyboard-off-before-refocus", hasDraft: compact,
+                                  fullError: false, requiresReturn: true)
+                if compact { assertCompactDraftIsUnsent() }
+            }
+            phase(mode + "_keyboard_on_while_held") {
+                focusDraft()
+                assertErrorLayout(mode + "-held-keyboard-on", hasDraft: compact,
+                                  fullError: false, requiresReturn: true)
                 if compact { assertCompactDraftIsUnsent() }
             }
             phase(mode + "_keyboard_off_while_held") {
                 tap("chat.dismissKeyboard")
                 expect(NSPredicate(format: "exists == false"), on: app.keyboards.firstMatch)
-                // The enlarged viewport must show the entire short failed turn
-                // while follow remains held: this is the overlap regression.
-                assertErrorLayout(mode + "-held-keyboard-off", fullError: true, requiresReturn: true)
+                // Reading earlier may leave the tail below the viewport even
+                // after Done. Preserve the hold and separate control geometry;
+                // full error visibility is required again after explicit Return.
+                assertErrorLayout(mode + "-held-keyboard-off", hasDraft: compact, fullError: false, requiresReturn: true)
                 if compact { assertCompactDraftIsUnsent() }
             }
             phase(mode + "_explicit_return_then_keyboard") {
                 tap("chat.returnToLatest")
                 expect(NSPredicate(format: "exists == false"), on: returnButton, seconds: 5)
-                assertErrorLayout(mode + "-returned", fullError: true, requiresReturn: false)
+                assertErrorLayout(mode + "-returned", hasDraft: compact, fullError: true, requiresReturn: false)
                 focusDraft()
-                assertErrorLayout(mode + "-returned-keyboard-on", fullError: true, requiresReturn: false)
+                assertErrorLayout(mode + "-returned-keyboard-on", hasDraft: compact, fullError: true, requiresReturn: false)
                 tap("chat.dismissKeyboard")
                 expect(NSPredicate(format: "exists == false"), on: app.keyboards.firstMatch)
                 if compact { assertCompactDraftIsUnsent() }
@@ -252,12 +275,13 @@ final class ChatReturnToLatestUITests: XCTestCase {
             NSPredicate(format: "identifier MATCHES %@", #"^chat\.message\.[0-9]+\.(user|assistant)$"#))
     }
 
-    private func assertErrorLayout(_ name: String, fullError: Bool, requiresReturn: Bool) {
+    private func assertErrorLayout(_ name: String, hasDraft: Bool, fullError: Bool, requiresReturn: Bool) {
         let draft = chatDraftControl(in: app)
         let attach = app.buttons["chat.attach.toggle"].firstMatch
         var verified: [String: Any]?
         var verifiedReturn = false
         var verifiedDone: CGRect?
+        var verifiedActionIDs: [String] = []
         // native283: separate AX queries consumed the 10s waiter during hit
         // testing and then returned an empty application tree. Bind geometry
         // to ONE public snapshot, as the native browser tests do. Keep the
@@ -274,13 +298,17 @@ final class ChatReturnToLatestUITests: XCTestCase {
                 }
                 pending.append(contentsOf: node.children)
             }
-            let ids = ["chat.transcript", "chat.message.3.assistant", "chat.draft", "chat.attach.toggle", "chat.send"]
+            // Empty Bot drafts show the microphone; sending is offered only
+            // with text. Check all present actions, including both while typing.
+            var controlIDs = ["chat.draft", "chat.attach.toggle", hasDraft ? "chat.send" : "chat.voice"]
+            controlIDs += ["chat.voice", "chat.send"].filter { !controlIDs.contains($0) && nodes[$0] != nil }
+            let ids = ["chat.transcript", "chat.message.3.assistant"] + controlIDs
             guard ids.allSatisfy({ nodes[$0] != nil }) else {
-                self.observations.append(["phase": name + "-layout-poll", "presence": ids.map { nodes[$0] != nil }])
+                self.observations.append(["phase": name + "-layout-poll", "ids": ids, "presence": ids.map { nodes[$0] != nil }])
                 return false
             }
             let viewport = nodes[ids[0]]!.frame, error = nodes[ids[1]]!.frame
-            let controls = ids.suffix(3).map { nodes[$0]!.frame }
+            let controls = controlIDs.map { nodes[$0]!.frame }
             let appFrame = snapshot.frame
             let bottom = min(appFrame.maxY, keyboard?.minY ?? appFrame.maxY)
             let hasReturn = nodes["chat.returnToLatest"] != nil
@@ -301,13 +329,15 @@ final class ChatReturnToLatestUITests: XCTestCase {
                       button.maxY <= controls.map(\.minY).min()!,
                       button.maxY <= bottom else { return false }
             }
+            verifiedActionIDs = Array(controlIDs.dropFirst(2))
             verifiedReturn = hasReturn
             verifiedDone = nodes["chat.dismissKeyboard"]?.frame
             verified = ["phase": name, "epoch": Date().timeIntervalSince1970,
                 "fullErrorRequired": fullError, "returnRequired": requiresReturn,
                 "viewport": self.rect(viewport), "error": self.rect(error),
                 "errorLabel": nodes[ids[1]]!.label, "draft": self.rect(controls[0]),
-                "attach": self.rect(controls[1]), "send": self.rect(controls[2]),
+                "attach": self.rect(controls[1]), "actionIDs": verifiedActionIDs,
+                "actionFrames": controls.dropFirst(2).map { self.rect($0) },
                 "keyboardVisible": keyboard != nil, "unobscuredBottom": Double(bottom),
                 "singleSnapshot": true]
             if hasReturn { verified?["returnControl"] = self.rect(button) }
@@ -319,6 +349,7 @@ final class ChatReturnToLatestUITests: XCTestCase {
         // wait, retry, coordinate tap, or corrective scrolling is introduced.
         XCTAssertTrue(draft.isHittable)
         XCTAssertTrue(attach.isHittable)
+        for id in verifiedActionIDs { XCTAssertTrue(app.buttons[id].firstMatch.isHittable) }
         if verifiedReturn {
             XCTAssertTrue(returnButton.isEnabled)
             XCTAssertTrue(returnButton.isHittable)
@@ -352,7 +383,19 @@ final class ChatReturnToLatestUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         let introduction = app.buttons["Continue"].firstMatch
         if introduction.exists { introduction.tap() }
-        ready(app.buttons["chat.dismissKeyboard"].firstMatch)
+        let done = app.buttons["chat.dismissKeyboard"].firstMatch
+        // A single combined predicate exhausted its 10 s budget inside an AX
+        // lookup even though the failure screen contained Done. Observe each
+        // original condition separately so an actual hit/enable failure is named.
+        let exists = done.waitForExistence(timeout: 5)
+        XCTAssertTrue(exists, "The focused composer must expose Done")
+        guard exists else { return }
+        let enabled = done.isEnabled
+        let hittable = done.isHittable
+        observations.append(["phase": "focused-draft-done", "exists": exists,
+            "enabled": enabled, "hittable": hittable, "frame": rect(done.frame)])
+        XCTAssertTrue(enabled, "Done must be enabled")
+        XCTAssertTrue(hittable, "Done must be hittable above the actual keyboard")
     }
 
     private func send(_ text: String) {
@@ -371,6 +414,16 @@ final class ChatReturnToLatestUITests: XCTestCase {
         draft.typeText(text)
         XCTAssertEqual(draft.value as? String, text)
         tap("chat.send")
+    }
+
+    private func dragTranscript(points: CGFloat) {
+        let origin = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        origin.press(forDuration: 0.05,
+                     thenDragTo: origin.withOffset(CGVector(dx: 0, dy: points)),
+                     withVelocity: .slow, thenHoldForDuration: 0.2)
+        observations.append(["phase": activePhase ?? "drag", "dragPoints": Double(points),
+            "keyboardVisibleAfterDrag": app.keyboards.firstMatch.exists,
+            "viewportAfterDrag": rect(transcript.frame), "errorAfterDrag": rect(terminalError.frame)])
     }
 
     private func message(_ index: Int, role: String) -> XCUIElement {

@@ -17,7 +17,16 @@ final class NativeCSVFixtureUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bot.native.csv.fixture.seed"].waitForExistence(timeout: 15),
                       "DEBUG WOOWTECHBOT simulator fixture did not open")
     }
-    override func tearDownWithError() throws { app.terminate() }
+    override func tearDownWithError() throws {
+        if (testRun?.failureCount ?? 0) > 0 { capturePicker("failure") }
+        app.terminate()
+    }
+    private func capturePicker(_ phase: String) {
+        let tree = XCTAttachment(string: "state=\(app.state.rawValue)\n" + app.debugDescription)
+        tree.name = "csv-picker-" + phase + "-hierarchy"; tree.lifetime = .keepAlways; add(tree)
+        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        screenshot.name = "csv-picker-" + phase; screenshot.lifetime = .keepAlways; add(screenshot)
+    }
 
     private func row(_ index: Int) -> XCUIElement {
         app.descendants(matching: .any)["bot.native.csv.fixture.\(index)"].firstMatch
@@ -152,6 +161,7 @@ final class NativeCSVFixtureUITests: XCTestCase {
     private func selectIsolatedSeedFromFiles() {
         // Do not select a similarly named file from Recents: enter our UUID folder first.
         let folder = "NativeCSVFixture-" + namespace
+        let appLabels = ["渥屋助理", "渥屋助理 Bot", "WoowAssistant", "woowtech agent", "woowtechagent"]
         var visited = Set<String>()
         var enteredFolder = false
         for _ in 0..<9 {
@@ -161,7 +171,7 @@ final class NativeCSVFixtureUITests: XCTestCase {
                 if enteredFolder, let file = knownItem(containing: "中文驗收") { action = ("file", file); break }
                 if !enteredFolder, let item = knownItem(containing: folder) { action = ("folder", item); break }
                 for (step, labels) in [
-                    ("app", ["渥屋助理", "渥屋助理 Bot", "WoowAssistant"]),
+                    ("app", appLabels),
                     ("local", ["我的 iPhone", "在我的 iPhone 上", "On My iPhone", "我的 iPad", "On My iPad", "我的iPhone", "我的iPad"]),
                     ("locations", ["位置", "Locations"]),
                     ("browse", ["瀏覽", "Browse"])
@@ -175,7 +185,18 @@ final class NativeCSVFixtureUITests: XCTestCase {
                 return
             }
             visited.insert(step)
-            element.tap()
+            if step == "folder" { capturePicker("before-folder-tap") }
+            if (step == "folder" || step == "file"), element.elementType == .cell {
+                // Files' filename label can enter editing instead of opening.
+                // Use the measured thumbnail within the exact UUID/file cell.
+                let frame = element.frame
+                let offset = CGVector(dx: frame.width / 2, dy: frame.height / 4)
+                XCTAssertFalse(frame.isEmpty)
+                XCTAssertTrue(app.frame.contains(CGPoint(x: frame.minX + offset.dx, y: frame.minY + offset.dy)))
+                element.coordinate(withNormalizedOffset: .zero).withOffset(offset).tap()
+            } else {
+                element.tap()
+            }
             if step == "folder" { enteredFolder = true }
             if step == "file" {
                 let cell = app.descendants(matching: .any)["bot.native.csv.cell.0.0"].firstMatch
@@ -186,7 +207,7 @@ final class NativeCSVFixtureUITests: XCTestCase {
             let next = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 if step == "folder" { return self.knownItem(containing: "中文驗收") != nil }
                 if self.knownItem(containing: folder) != nil { return true }
-                if step != "app", self.knownItem(labels: ["渥屋助理", "渥屋助理 Bot", "WoowAssistant"]) != nil { return true }
+                if step != "app", self.knownItem(labels: appLabels) != nil { return true }
                 if step == "browse" || step == "locations" {
                     return self.knownItem(labels: ["我的 iPhone", "在我的 iPhone 上", "On My iPhone", "我的 iPad", "On My iPad", "我的iPhone", "我的iPad"]) != nil ||
                         (step == "browse" && self.knownItem(labels: ["位置", "Locations"]) != nil)

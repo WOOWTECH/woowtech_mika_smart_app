@@ -12,8 +12,10 @@ final class ChatStreamingUITests: XCTestCase {
     override func tearDownWithError() throws { app.terminate() }
 
     /// Exercises the actual composer state with a cancellable fake transport.
-    /// The field and microphone are disabled during generation: no steer/answer
-    /// placeholder can truthfully imply that an interrupt would be accepted.
+    /// The woowtechbot field accepts an unsent draft during generation; sending
+    /// it explicitly queues a later turn (covered by ChatFollowUpUITests).
+    /// Typing alone must not submit or interrupt the running reply. The Stop
+    /// control replaces the microphone until that reply ends.
     /// One case per system language: the three together took up to 290 s on
     /// iPhone SE and ran past the 300 s ui-chat maximum on iPhone 16 Pro Max.
     func testComposerIdleAndBusyControlsForTraditionalChineseSystem() {
@@ -49,16 +51,32 @@ final class ChatStreamingUITests: XCTestCase {
         // Like the Play build the question shows at once and the input bar empties.
         assertLabel(identifiedText("chat.message.0.user"), "[fixture:stream-cancel]")
         assertLabel(app.staticTexts["chat.partialReply"].firstMatch, "串流測試：第一段")
-        XCTAssertFalse(draft.isEnabled, "Generating does not accept typed interrupts")
+        XCTAssertTrue(draft.isEnabled, "The busy composer must still accept a draft for the next turn")
+        let busyPlaceholder = systemLanguages == "(en)" ? "Add or change details…" : "補充或改要求…"
+        wait(NSPredicate(format: "placeholderValue == %@", busyPlaceholder), on: draft)
         // The woowtechbot composer shows Stop instead of the microphone while a reply runs.
         XCTAssertFalse(mic.exists && mic.isEnabled, "Generating does not accept voice interrupts")
         XCTAssertTrue(app.buttons["chat.cancel"].isEnabled)
+        compose("Unsent while reply is running")
+        XCTAssertFalse(identifiedText("chat.message.2.user").exists, "Typing alone must never send a second turn")
+        XCTAssertTrue(app.staticTexts["chat.partialReply"].firstMatch.exists, "Typing must not stop the running reply")
         tap("chat.cancel")
         assertLabel(identifiedText("chat.message.1.assistant"), stopped)
         XCTAssertFalse(app.staticTexts["chat.partialReply"].firstMatch.exists)
         wait(NSPredicate(format: "enabled == true"), on: draft)
+        XCTAssertEqual(draft.value as? String, "Unsent while reply is running", "Stopping a reply must preserve the unsent draft")
+        // compose() dismissed the keyboard. With a nonempty, unfocused draft,
+        // the Bot composer offers Send; the microphone returns on editing.
+        // Exercise both actual states without clearing or sending the draft.
+        XCTAssertFalse(mic.exists)
+        ready(app.buttons["chat.send"].firstMatch)
+        draft.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         wait(NSPredicate(format: "enabled == true"), on: mic)
-        XCTAssertNotEqual(draft.value as? String, "[fixture:stream-cancel]")
+        XCTAssertTrue(mic.isHittable)
+        XCTAssertEqual(mic.label, voiceLabel)
+        XCTAssertEqual(draft.value as? String, "Unsent while reply is running")
+        XCTAssertFalse(identifiedText("chat.message.2.user").exists)
     }
 
     func testMemoryEnabledStructuredStreamPreviewsThenArchivesCompletedAnswer() {
@@ -90,7 +108,7 @@ final class ChatStreamingUITests: XCTestCase {
     }
 
     func testPartialBecomesCompletedReplyAndDurableArchive() {
-        launch(); configure(); disableMemory(); enableNotifications()
+        launchPreparedStreaming(); disableMemory(); enableNotifications()
         let draft = chatDraftControl(in: app)
         wait(NSPredicate(format: "placeholderValue == %@", "想讓渥屋助理做什麼？"), on: draft)
         assertNotificationAttempts(0)
@@ -193,7 +211,7 @@ final class ChatStreamingUITests: XCTestCase {
     /// Like the Play build the sent question appears at once; the transcript
     /// follows it, the reply and the 已停止。 that ends it at the tail.
     func testSendAfterReadingEarlierTextFollowsTheNewAnswer() {
-        launch(); configure(); disableMemory()
+        launchPreparedStreaming(); disableMemory()
         compose("[fixture:stream-scroll]"); tap("chat.send")
         let completed = identifiedText("chat.message.1.assistant")
         wait(NSPredicate(format: "label CONTAINS %@", "SCROLL_SECOND_END"), on: completed, seconds: 100)
@@ -465,6 +483,25 @@ final class ChatStreamingUITests: XCTestCase {
         enterChat(in: app)
         XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)
         if !reset { assertChatModelConfigured(true, in: app) }
+    }
+    /// These two cases previously exhausted their 300 s deadline in repeated
+    /// provider-form setup, before archive/relaunch or the second send. Use the
+    /// existing closed transcript fixture only to create synthetic model settings,
+    /// then cold-launch the strict streaming fixture in the same UUID namespace.
+    /// No new flags, stored chat turns or notification permissions are injected.
+    /// Provider setup acceptance stays in configure() and its separate UI cases.
+    private func launchPreparedStreaming() {
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
+            "-UITestMode", "-UITestNamespace", namespace, "-UITestTranscriptFixture",
+            "-UITestResetStorage", "-WoowSkipOnboarding"]
+        app.launchEnvironment = [:]
+        app.launch()
+        enterChat(in: app)
+        XCTAssertTrue(app.staticTexts["uitest.banner"].firstMatch.exists)
+        assertChatModelConfigured(true, in: app)
+        launch(reset: false)
+        XCTAssertFalse(identifiedText("chat.message.0.user").exists)
     }
     private func configure() {
         navigate("settings")

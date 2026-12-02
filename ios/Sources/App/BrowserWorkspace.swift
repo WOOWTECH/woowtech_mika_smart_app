@@ -33,7 +33,7 @@ final class BrowserWorkspace: ObservableObject {
     /// Memory › Saved data › Website sign-ins shows its list over the browser.
     @Published var presentsSignIns = false
     @Published private(set) var siteNotice: BrowserSiteNotice?
-    private var confirmingSignIn = false
+    private var signInConfirmation: UUID?
     private var sessions: [UUID: BrowserSession] = [:]
     private var websiteRecordRevision = UUID()
     private var vault: EncryptedLearningFile?
@@ -87,6 +87,9 @@ final class BrowserWorkspace: ObservableObject {
             if reset {
                 if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
             }
+            vault = file // Retain the same vault for explicit recovery after a failed load.
+            let lease = try file.acquireExclusiveAccess(nonBlocking: true)
+            defer { lease.release() }
             var loaded = try file.load(BrowserLibraryState.self) ?? BrowserLibraryState()
             try loaded.validate()
             #if DEBUG
@@ -97,6 +100,7 @@ final class BrowserWorkspace: ObservableObject {
             library = loaded; vault = file; available = true
         } catch { self.errorText = .browserReadError }
         selected = makeSession(id: library.selectedID)
+        pageLoans.onChange = { [weak self] in self?.objectWillChange.send() }
         if reset {
             isClearingWebsiteData = true
             dataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { [weak self] in
@@ -113,12 +117,16 @@ final class BrowserWorkspace: ObservableObject {
         downloads = BrowserDownloadManager(root: FileManager.default.temporaryDirectory
             .appendingPathComponent("Downloads-" + UUID().uuidString, isDirectory: true))
         selected = BrowserSession(dataStore: dataStore)
+        self.vault = vault
         do {
+            let lease = try vault.acquireExclusiveAccess(nonBlocking: true)
+            defer { lease.release() }
             let loaded = try vault.load(BrowserLibraryState.self) ?? BrowserLibraryState()
             try loaded.validate()
             library = loaded; self.vault = vault; available = true
         } catch { self.errorText = .browserReadError }
         selected = makeSession(id: library.selectedID)
+        pageLoans.onChange = { [weak self] in self?.objectWillChange.send() }
     }
 
     @discardableResult
@@ -215,12 +223,59 @@ final class BrowserWorkspace: ObservableObject {
         guard FileManager.default.fileExists(atPath: legacy.path) else { return }
         try? FileManager.default.removeItem(at: legacy)
     }
+    /// Reloading metadata never replays a failed edit, logs into a site or reloads
+    /// a retained document. A lent/running page must finish or be cancelled first.
+    var canReloadLibrary: Bool {
+        !available && vault != nil && !isClearingWebsiteData && pageLoans.current == nil
+            && !sessions.values.contains { $0.isRunning || $0.isInteracting || $0.hasActiveRunReferences }
+    }
+
+    @discardableResult func reloadLibrary() -> Bool {
+        guard canReloadLibrary, let vault else { return false }
+        signInConfirmation = nil
+        pageLoans.withdraw()
+        do {
+            let loaded = try vault.withExclusiveAccess(nonBlocking: true) {
+                let snapshot = try vault.load(BrowserLibraryState.self) ?? BrowserLibraryState()
+                try snapshot.validate()
+                return snapshot
+            }
+            let retained = Set(loaded.tabs.map(\.id))
+            for id in Array(sessions.keys) where !retained.contains(id) {
+                let old = sessions.removeValue(forKey: id)
+                old?.onPageFinished = nil; old?.onSignInObserved = nil
+                old?.onCreateWindow = nil; old?.onCloseWindow = nil
+                old?.canPresentUI = { false }; old?.cancel()
+            }
+            library = loaded
+            selected = makeSession(id: loaded.selectedID)
+            available = true; errorText = nil; siteModeNoticeText = nil; siteNotice = nil
+            return true
+        } catch { errorText = .browserReadError; return false }
+    }
+
     @discardableResult private func update(_ change: (inout BrowserLibraryState) throws -> Void) -> Bool {
         guard available, let vault else { errorText = .browserSaveUnavailable; return false }
+        var next = library
+        do { try change(&next); try next.validate() }
+        catch {
+            errorText = (error as? BrowserLibraryError) == .tabLimit ? .browserTabLimit : .browserSaveUnavailable
+            return false
+        }
         do {
-            var next = library; try change(&next); try next.validate(); try vault.save(next)
+            try vault.withExclusiveAccess(nonBlocking: true) {
+                guard try vault.diskRevision() == vault.loadedRevision else { throw LearningFileError.conflict }
+                try vault.save(next)
+            }
             library = next; errorText = nil; return true
-        } catch { self.errorText = (error as? BrowserLibraryError) == .tabLimit ? .browserTabLimit : .browserSaveError; return false }
+        } catch {
+            // A write may have reached disk before readback failed. Keep the
+            // visible snapshot and keys, block writes, and require explicit load.
+            available = false; signInConfirmation = nil
+            pageLoans.withdraw()
+            errorText = .browserSaveError
+            return false
+        }
     }
     private func makeSession(id: UUID, configuration: WKWebViewConfiguration? = nil) -> BrowserSession {
         if let session = sessions[id] { return session }
@@ -307,7 +362,7 @@ final class BrowserWorkspace: ObservableObject {
     /// conversation, is gone, or cannot be lent now; the task then uses a tab of its own.
     func borrowPage(for conversationID: String, runID: UUID) -> ChatWebTaskTab? {
         let session = selected
-        guard !isClearingWebsiteData, let loan = pageLoans.claim(conversationID, runID: runID, tab: session) else { return nil }
+        guard available, !isClearingWebsiteData, let loan = pageLoans.claim(conversationID, runID: runID, tab: session) else { return nil }
         var borrowed: ChatWebTaskTab?
         let bound = pageLoans.bind(loan, .init(
             take: { session in
@@ -362,10 +417,10 @@ final class BrowserWorkspace: ObservableObject {
         guard listed || state == .signedIn else { return }
         let login = selected.signInFor
         let wasIn = login.map { library.isSignedIn(site: $0) } ?? true
-        record { library in
+        guard record({ library in
             if state == .unknown { library.touchSignInSite(host: key) }
             else { try library.observeSignIn(host: key, signedIn: state == .signedIn) }
-        }
+        }) else { return }
         // Play's scheduleProbe: signing in for 給渥屋助理登入 showed on the page by itself;
         // say so (the banner goes with it).
         if let login, !wasIn, library.isSignedIn(site: login), BrowserSiteKey.of(key) == BrowserSiteKey.of(login) {
@@ -407,28 +462,30 @@ final class BrowserWorkspace: ObservableObject {
     /// that cannot be read within 2.5 seconds (still loading) counts as no telling.
     func confirmSignIn() {
         let session = selected
-        guard !confirmingSignIn, !isClearingWebsiteData, let host = session.signInFor else { return }
-        confirmingSignIn = true
+        guard available, signInConfirmation == nil, !isClearingWebsiteData, let host = session.signInFor else { return }
+        let attempt = UUID()
+        signInConfirmation = attempt
         Task { [weak self] in
             var state: BrowserSignInState?
             let deadline = ProcessInfo.processInfo.systemUptime + Self.signInConfirmWait
             while state == nil, ProcessInfo.processInfo.systemUptime < deadline {
+                guard self?.signInConfirmation == attempt, self?.available == true else { return }
                 state = await session.readCurrentSignInState()
                 if state == nil { try? await Task.sleep(nanoseconds: 250_000_000) }
             }
-            guard let self else { return }
-            self.confirmingSignIn = false
+            guard let self, self.signInConfirmation == attempt, self.available else { return }
+            self.signInConfirmation = nil
             guard self.selected === session, session.signInFor == host, !self.isClearingWebsiteData else { return }
             if state == .signedOut { self.notify(.sitesNotLoggedIn); return }
             let shown = session.loadedURL?.host.flatMap(BrowserSignInSite.key)
-            self.record { library in
+            guard self.record({ library in
                 try library.markSignedIn(host: host)
                 // Signing in may end on another host of the same website; it is signed in too.
                 if let shown, shown != host, BrowserSiteKey.of(shown) == BrowserSiteKey.of(host) {
                     try library.markSignedIn(host: shown)
                 }
-            }
-            self.closeCurrentPage()
+            }) else { return }
+            guard self.closeCurrentPage() else { return }
             self.notify(.sitesLoggedIn)
         }
     }
@@ -443,13 +500,10 @@ final class BrowserWorkspace: ObservableObject {
         }
     }
 
-    /// Saves list bookkeeping without the browser's save-error message.
-    private func record(_ change: (inout BrowserLibraryState) throws -> Void) {
-        guard available, let vault else { return }
-        do {
-            var next = library; try change(&next); try next.validate(); try vault.save(next)
-            library = next
-        } catch {}
+    /// Background bookkeeping obeys the same publication/recovery boundary.
+    @discardableResult private func record(_ change: (inout BrowserLibraryState) throws -> Void) -> Bool {
+        guard available else { return false }
+        return update(change)
     }
 
     /// Play's 登出這個網站: remove what WebKit keeps for the site's domain, then

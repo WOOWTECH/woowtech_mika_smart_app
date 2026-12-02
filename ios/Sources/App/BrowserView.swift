@@ -102,6 +102,11 @@ struct BrowserView: View {
             if let error = workspace.errorText {
                 Text(localizer.text(error)).font(.caption).foregroundStyle(.red).accessibilityIdentifier("browser.workspace.error")
             }
+            if !workspace.available {
+                Button(localizer.text(.drawerRecentReload)) { workspace.reloadLibrary() }
+                    .disabled(!workspace.canReloadLibrary)
+                    .accessibilityIdentifier("browser.workspace.reload")
+            }
             // Q12: not on the start page; on a page until 問這一頁 (b6) takes its place.
             if !isStartPage && !pageAskActive { HStack(spacing: 12) {
                 Button(localizer.text(isStartPage ? .browserChromeResearch : .browserChromeResearchSite)) { addressFocused = false; showResearch = true }

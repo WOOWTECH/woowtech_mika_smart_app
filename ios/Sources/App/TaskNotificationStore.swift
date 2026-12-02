@@ -103,6 +103,12 @@ import UIKit
 @MainActor final class TaskNotificationAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        #if DEBUG && targetEnvironment(simulator) && WOOWTECHBOT
+        // This closed harness never uses notifications or push. Incomplete
+        // fixture arguments must reach its disabled screen, without touching
+        // a production notification suite or resolving an invalid namespace.
+        if BotMobileCapabilityFixture.requested(ProcessInfo.processInfo.arguments) { return true }
+        #endif
         TaskNotificationStore.shared.installDelegate()
         Task { await TaskNotificationStore.shared.service.refresh() }
         #if WOOWTECHBOT

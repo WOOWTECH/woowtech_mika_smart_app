@@ -2691,8 +2691,8 @@
       "key": "browser.save.error",
       "parameters": [],
       "translations": {
-        "zh-Hant": "瀏覽資料未變更，請解鎖裝置後重試。",
-        "en": "Browsing data was not changed. Unlock the device and try again."
+        "zh-Hant": "無法確認瀏覽資料的儲存結果。請重新讀取並檢視後，再決定下一步。",
+        "en": "The browsing data save result could not be confirmed. Reload and review the saved data before deciding what to do next."
       }
     },
     {

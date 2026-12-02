@@ -178,10 +178,23 @@ import XCTest
         invalidArguments.append(["-UITestMode", "-UITestNamespace", "invalid", "-UITestNativePairDiagnostics", flag])
         invalidArguments.append(args + ["-LiveModelUITest"])
         invalidArguments.append(args + ["-UITestLegacyServicesFixture"])
+        let chat = BotNativePairingUITestFixture.chatFlag
+        let history = BotNativePairingUITestFixture.historyFlag
+        let manual = BotNativePairingUITestFixture.manualReplyFlag
+        let manualArgs = args + [chat, history, manual]
+        invalidArguments.append([manual])
+        invalidArguments.append(args + [manual])
+        invalidArguments.append(args + [chat, manual])
+        invalidArguments.append(manualArgs + [manual])
+        invalidArguments.append(manualArgs + [manual + "=true"])
+        invalidArguments.append(manualArgs + ["-LiveModelUITest"])
         for invalid in invalidArguments {
             XCTAssertThrowsError(try BotNativePairingUITestFixture.http(arguments: invalid, origin: origin))
             XCTAssertThrowsError(try BotNativePairingUITestFixture.keychainService(arguments: invalid))
         }
+        let manualBinding = try XCTUnwrap(BotNativePairingUITestFixture.chatBinding(arguments: manualArgs, origin: origin))
+        XCTAssertTrue(manualBinding.hasManualReply)
+        withExtendedLifetime(manualBinding) { }
         let other = try BotServiceOrigin("https://other.example.invalid")
         XCTAssertThrowsError(try BotNativePairingUITestFixture.http(arguments: args, origin: other))
         let http = try XCTUnwrap(BotNativePairingUITestFixture.http(arguments: args, origin: origin))
