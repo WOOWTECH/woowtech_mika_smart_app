@@ -33,7 +33,17 @@ final class BotWebEntryUITests: XCTestCase {
             XCTAssertTrue(app.buttons["bot.add.cancel"].waitForExistence(timeout: 10))
             app.buttons["bot.add.cancel"].tap()
             XCTAssertTrue(app.buttons["bot.add.manualPair"].waitForNonExistence(timeout: 10))
-            app.buttons["bot.services.add"].tap()
+            if fromNewPopover {
+                // Reproduce the initial startAdding=true presentation too:
+                // enter manual pairing directly from a newly presented sheet.
+                app.buttons["bot.services.done"].tap()
+                XCTAssertTrue(app.buttons["bot.history.new"].waitForExistence(timeout: 10))
+                app.buttons["bot.history.new"].tap()
+                XCTAssertTrue(app.buttons["bot.popover.addService"].waitForExistence(timeout: 10))
+                app.buttons["bot.popover.addService"].tap()
+            } else {
+                app.buttons["bot.services.add"].tap()
+            }
             XCTAssertTrue(app.buttons["bot.add.manualPair"].waitForExistence(timeout: 10))
             app.buttons["bot.add.manualPair"].tap()
             let address = app.textFields["bot.webPair.address"]
