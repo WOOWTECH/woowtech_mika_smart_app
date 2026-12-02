@@ -1,6 +1,12 @@
 package com.wangzan101.mika.woowbot
 
+import android.app.Activity
+import android.app.Application
 import android.content.Intent
+import android.os.Bundle
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -30,16 +36,30 @@ class BotNativeLegacyEntryDeviceTest {
         val record = store.add("https://legacy-entry-fixture.invalid", BotPairingSession("synthetic-token", """{"id":"synthetic-session"}"""))
         val before = store.allForPairingEntry()
         assertTrue(before.contains(record))
-        val monitor = instrumentation.addMonitor(BotNativeActivity::class.java.name, null, false)
+        val created = CountDownLatch(1)
+        val launched = AtomicReference<Activity>()
+        val application = context.applicationContext as Application
+        val callbacks = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, state: Bundle?) {
+                if (activity is BotNativeActivity) { launched.set(activity); created.countDown() }
+            }
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        }
+        instrumentation.runOnMainSync { application.registerActivityLifecycleCallbacks(callbacks) }
         try {
-            context.startActivity(BotNativeActivity.intent(context, connectionId = record.id, botId = "bot", threadId = "thread", tapIdentity = "identity", deliveryKey = "delivery").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            val activity = monitor.waitForActivityWithTimeout(10000)
-            assertNotNull("legacy activity did not launch", activity)
+            context.startActivity(BotNativeActivity.intent(context, connectionId = record.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            assertTrue("legacy activity did not launch", created.await(10, TimeUnit.SECONDS))
             instrumentation.waitForIdleSync()
-            assertTrue("legacy target must finish before showing native chat", activity!!.isFinishing || activity.isDestroyed)
-            assertEquals(before, BotNativeStore(context).allForPairingEntry())
+            val activity = launched.get()
+            assertTrue("legacy target must finish before showing native chat", activity.isFinishing || activity.isDestroyed)
+            assertEquals(before, store.allForPairingEntry())
         } finally {
-            instrumentation.removeMonitor(monitor)
+            instrumentation.runOnMainSync { application.unregisterActivityLifecycleCallbacks(callbacks) }
             store.retire(record.id)
             store.forgetRetired(record.id)
         }

@@ -31,7 +31,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: tools/joint-release-v1/generate-test-tls.sh app/src/androidTest/assets/woowbot/joint-tls
       - name: Build app and instrumented tests
-        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest :app:compileApporoDebugKotlin :app:compileUpstreamDebugKotlin -PwoowtechbotTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - uses: actions/upload-artifact@v7
         with:
           name: synthetic-web-files-apks-${{ github.sha }}
