@@ -10,7 +10,15 @@ final class BotNativePairingUITests: XCTestCase {
         executionTimeAllowance = 180
     }
 
-    override func tearDownWithError() throws { app.terminate() }
+    override func tearDownWithError() throws {
+        if testRun?.hasSucceeded == false {
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "synthetic-chat-hierarchy"; hierarchy.lifetime = .keepAlways; add(hierarchy)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "synthetic-chat-failure"; screenshot.lifetime = .keepAlways; add(screenshot)
+        }
+        app.terminate()
+    }
 
     func testManualConfirmationCancelDoesNotAddService() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",

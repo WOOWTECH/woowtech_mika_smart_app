@@ -4,13 +4,13 @@ import AssistantPersistence
 import SwiftUI
 import UniformTypeIdentifiers
 
-private struct NativeBot: Identifiable {
+struct NativeBot: Identifiable {
     let id: String
     let name: String
     let threadID: String
 }
 
-private enum NativeChatError {
+enum NativeChatError {
     case connection, refresh, sentRefresh, sendUnconfirmed
     func text(english: Bool) -> String {
         switch (self, english) {
@@ -27,7 +27,7 @@ private enum NativeChatError {
 }
 
 /// A native text client with read-only activity details.
-@MainActor private final class NativeChatModel: ObservableObject {
+@MainActor final class NativeChatModel: ObservableObject {
     @Published var bots: [NativeBot] = []
     @Published var selected: String?
     @Published var messages: [BotNativeMessage] = []
@@ -42,6 +42,11 @@ private enum NativeChatError {
     #if DEBUG && targetEnvironment(simulator)
     private let fixtureBinding: BotNativeChatFixtureBinding?
     private let fixtureConfigurationInvalid: Bool
+    @Published private(set) var fixtureStage = "created"
+    var fixtureDiagnostic: String {
+        guard fixtureBinding != nil || fixtureConfigurationInvalid else { return "" }
+        return "stage=\(fixtureStage) active=\(active) verified=\(credential != nil) bots=\(bots.count) selected=\(selected != nil) messages=\(messages.count)"
+    }
     #endif
     private var credential: BotNativeCredential?
     private var cursor: String?
@@ -54,18 +59,32 @@ private enum NativeChatError {
     private var active = false
 
     func run() async {
+        guard !Task.isCancelled else { fixtureTrace("run-already-cancelled"); return }
+        fixtureTrace("run")
         stop()
         active = true
         let generation = lifetime
-        await start(generation: generation)
-        guard active, lifetime == generation, !Task.isCancelled else { return }
-        await stream(generation: generation)
+        await withTaskCancellationHandler(operation: {
+            await start(generation: generation)
+            guard active, lifetime == generation, !Task.isCancelled else { return }
+            await stream(generation: generation)
+        }, onCancel: {
+            Task { @MainActor [weak self] in self?.stop(generation: generation) }
+        })
+        stop(generation: generation)
+    }
+
+    private func stop(generation: UUID) {
+        guard lifetime == generation else { return }
+        stop()
     }
 
     func stop() {
+        fixtureTrace("stop")
         active = false; lifetime = UUID(); conversationGeneration = UUID()
         refreshPending = false; refreshTask?.cancel(); refreshTask = nil
-        sendTask?.cancel(); sendTask = nil; sendIdentity = nil; sending = false
+        sendTask?.cancel(); sendTask = nil; sendIdentity = nil
+        if sending { sending = false }
         credential = nil; connected = false
     }
 
@@ -108,6 +127,14 @@ private enum NativeChatError {
         #endif
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    /// Explicit, instance-scoped transport for deterministic lifecycle regression tests.
+    init(service: BotServiceRecord, workspace: BotWorkspaceStore, httpForTesting: BotNativeHTTP) {
+        self.service = service; self.workspace = workspace; http = httpForTesting
+        fixtureBinding = nil; fixtureConfigurationInvalid = false
+    }
+    #endif
+
     private func safeID(_ value: String) -> Bool {
         !value.isEmpty && value.utf8.count <= 128 && value.utf8.allSatisfy {
             (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
@@ -120,24 +147,38 @@ private enum NativeChatError {
     }
 
     private func start(generation: UUID) async {
+        fixtureTrace("start")
         let conversation = conversationGeneration
         #if DEBUG && targetEnvironment(simulator)
         guard !fixtureConfigurationInvalid else { error = .connection; return }
         #endif
         do {
             let saved = try workspace.nativeCredential(service)
+            fixtureTrace("session")
             let checked = try await BotNativeVerification.session(origin: service.policy, credential: saved, http: http)
             try Task.checkCancellation()
             guard active, lifetime == generation else { return }
             guard let environmentID = checked.environmentID else { throw BotNativeError.rejected }
             credential = try workspace.bindNativeEnvironment(service, credential: checked, environmentID: environmentID)
+            fixtureTrace("verified")
             try await refresh()
+            fixtureTrace("ready")
             if active, lifetime == generation, conversationGeneration == conversation { error = nil }
         } catch is CancellationError {
+            fixtureTrace("start-cancelled")
             return
         } catch {
+            fixtureTrace(Task.isCancelled ? "start-error-cancelled" : "start-error")
             if active, lifetime == generation, conversationGeneration == conversation, !Task.isCancelled { self.error = .connection }
         }
+    }
+
+    private func fixtureTrace(_ stage: String) {
+        #if DEBUG && targetEnvironment(simulator)
+        guard fixtureBinding != nil || fixtureConfigurationInvalid else { return }
+        fixtureStage = stage
+        print("NativeChatFixture \(fixtureDiagnostic)")
+        #endif
     }
 
     func refresh() async throws {
@@ -311,6 +352,9 @@ struct BotNativeServiceScreen: View {
                                      newMessagesLabel: t("有新訊息", "New messages")) { message in
                     nativeBubble(message, palette: palette)
                 }
+                #if DEBUG && targetEnvironment(simulator)
+                .accessibilityValue(model.fixtureDiagnostic)
+                #endif
             }.background(palette.background)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     HStack(alignment: .bottom, spacing: 10) {
@@ -360,8 +404,8 @@ struct BotNativeServiceScreen: View {
                     screenActive = true
                     if workspace.manageOnOpen { workspace.manageOnOpen = false; showManagement = true }
                 }
-                .task(id: retryGeneration) { await model.run() }
         }
+        .task(id: retryGeneration) { await model.run() }
         .sheet(item: $attachments.shared, onDismiss: { attachments.shareDismissed() }) { item in
             NativeAttachmentActivity(payload: item.payload)
                 .onAppear { attachments.sharePresented(item.id) }
@@ -394,7 +438,7 @@ struct BotNativeServiceScreen: View {
             if let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                raw == AVAudioSession.InterruptionType.began.rawValue { attachments.enteredBackground() }
         }
-        .onDisappear { screenActive = false; localPickerRequest = nil; attachments.stopAndDismiss(); model.stop() }
+        .onDisappear { screenActive = false; localPickerRequest = nil; attachments.stopAndDismiss() }
     }
 
     @ViewBuilder private func nativeBubble(_ message: BotNativeMessage, palette: MikaVisualPalette) -> some View {

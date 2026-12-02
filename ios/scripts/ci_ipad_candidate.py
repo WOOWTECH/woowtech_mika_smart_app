@@ -22,7 +22,13 @@ def plan():
     wk += [f'{target}/NativeWorkspaceBootstrapDownloadTests/{method}' for method in (
         'testClassicIIFEWaitsForHelloThenDownloadsCSV',
         'testClassicIIFEWaitsForHelloThenPreserves403WithoutHandle')]
-    wk += ['AssistantSkillsTests/BotNativePairingStoreTests/testConfirmedExchangeVerifiesAndPersistsEncryptedWorkspace']
+    for target, name in (('AssistantPersistenceTests', 'BotNativePairingTests'),
+                         ('AssistantSkillsTests', 'BotNativePairingStoreTests'),
+                         ('AssistantSkillsTests', 'BotNativeStorageRecoveryTests'),
+                         ('AssistantSkillsTests', 'BotNativeChatLifecycleTests')):
+        source = ROOT / 'Tests' / target / (name + '.swift')
+        wk += [f'{target}/{name}/{method}' for method in
+               re.findall(r'^    (?:@MainActor )?func (test\w+)\(', source.read_text(), re.M)]
     wk += ['AssistantBrowserIntegrationTests/ChatStreamingAppTests/testModelFailuresUsePlayWording']
     wk += [f'AssistantModelsTests/ResponsesModelClientTests/{method}' for method in (
         'testMissingMIMEStreamsChunkedEventsAndMetersUsage',
@@ -48,7 +54,7 @@ def plan():
     return {'source_sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
             'scopes': {'wk': wk, 'ui': ui},
             'scope_notes': ['WK uses synthetic native profile and HTTP fixtures.',
-                            'Native pairing/chat UI uses synthetic HTTP; transcript UI uses a separate model fixture.',
+                            'Native pairing/chat UI uses URLProtocol and the real native model with synthetic service responses.',
                             'Known ChatGPT capability errors are tested with synthetic responses, not the owner account.',
                             'Missing-MIME Responses compatibility runs on iPad Simulator with synthetic URLProtocol bodies.',
                             'No physical device, live HA, signing, product profile or release acceptance.',
@@ -84,11 +90,12 @@ def main():
         for name in ('NativeWorkspaceSignedProfileTests', 'NativeWorkspaceProfileJSONTests',
                      'NativeWorkspaceProfileCommitGateTests', 'NativeWorkspaceRequestTransportTests',
                      'NativeWorkspaceEventsTests', 'NativeWorkspaceDownloadTransportTests',
+                     'NativeWorkspaceTransferStoreTests', 'NativeWorkspaceContextTests', 'BotNativePairingTests',
                      'NativeWorkspaceFiles3TLSInteropTests', 'NativeWorkspaceDownloadLoopbackTLSTests',
                      'NativeWorkspaceRequestLoopbackTLSTests'):
             source = ROOT / 'Tests/AssistantPersistenceTests' / (name + '.swift')
             required += [f'AssistantPersistenceTests/{name}/{method}' for method in
-                         re.findall(r'^    func (test\w+)\(', source.read_text(), re.M)]
+                         re.findall(r'^    (?:@MainActor )?func (test\w+)\(', source.read_text(), re.M)]
         name = 'ResponsesModelClientTests'
         source = ROOT / 'Tests/AssistantModelsTests' / (name + '.swift')
         required += [f'AssistantModelsTests/{name}/{method}' for method in
