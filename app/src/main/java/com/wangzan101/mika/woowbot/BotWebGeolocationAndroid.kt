@@ -11,6 +11,7 @@ import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.R
 
 /** All methods, callbacks and the Activity Result must run on the main thread. */
@@ -19,6 +20,9 @@ internal class BotWebGeolocationAndroid(
     private val current: (WebView, BotService, Int) -> Boolean,
     private val launchCoarsePermission: (Long) -> Unit,
 ) {
+    private fun trace(message: String) {
+        if (BuildConfig.DEBUG) android.util.Log.i("BotGeoConsentQA", message)
+    }
     private val handler = Handler(Looper.getMainLooper())
     private val grantedViews = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
     private data class Decision(val profile: String, val generation: Int, val origin: String, val allowed: Boolean)
@@ -47,8 +51,10 @@ internal class BotWebGeolocationAndroid(
                 .setTitle(R.string.bot_web_location_title)
                 .setMessage(activity.getString(R.string.bot_web_location_explain, origin))
                 .setPositiveButton(R.string.bot_web_location_allow) { _, _ ->
-                    answer(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                        dialog.window?.decorView?.hasWindowFocus() == true)
+                    val resumed = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                    val focused = dialog.window?.decorView?.hasWindowFocus() == true
+                    trace("siteChoice resumed=$resumed focused=$focused")
+                    answer(resumed && focused)
                 }
                 .setNegativeButton(R.string.bot_web_location_deny) { _, _ -> answer(false) }
                 .setOnCancelListener { answer(false) }
@@ -80,6 +86,7 @@ internal class BotWebGeolocationAndroid(
                 controller.systemResult(id, false)
             }
             if (sameOrigin && isCurrent()) decisions[view] = Decision(service.profileName, generation, canonical!!.value, allowed)
+            trace("settle allowed=$allowed sameOrigin=$sameOrigin current=${isCurrent()} coarseOnly=${hasCoarseOnly()}")
             if (allowed) grantedViews.add(view)
             // Never persist a site decision in WebView's geolocation permission store.
             callback.invoke(origin, allowed, false)
@@ -88,6 +95,7 @@ internal class BotWebGeolocationAndroid(
 
     fun systemResult(requestId: Long, granted: Boolean) {
         if (awaitingSystemConfirmation != null) return
+        trace("systemResult granted=$granted coarseOnly=${hasCoarseOnly()} current=${controller.canConfirmSystemResult(requestId)}")
         if (!granted || !hasCoarseOnly() || !controller.canConfirmSystemResult(requestId)) {
             controller.systemResult(requestId, false)
             return
@@ -107,8 +115,11 @@ internal class BotWebGeolocationAndroid(
             .setTitle(R.string.bot_web_location_reconfirm_title)
             .setMessage(activity.getString(R.string.bot_web_location_reconfirm_message, origin))
             .setPositiveButton(R.string.bot_web_location_allow) { _, _ ->
-                finishSystemConfirmation(id, activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-                    dialog.window?.decorView?.hasWindowFocus() == true && hasCoarseOnly())
+                val resumed = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                val focused = dialog.window?.decorView?.hasWindowFocus() == true
+                val coarse = hasCoarseOnly()
+                trace("reconfirm resumed=$resumed focused=$focused coarseOnly=$coarse current=${controller.canConfirmSystemResult(id)}")
+                finishSystemConfirmation(id, resumed && focused && coarse)
             }
             .setNegativeButton(R.string.bot_web_location_deny) { _, _ -> finishSystemConfirmation(id, false) }
             .setOnCancelListener { finishSystemConfirmation(id, false) }

@@ -1,7 +1,7 @@
 name: Play synthetic WebView media permissions
 on:
   push:
-    branches: ["codex/play-web-media-fast-return-1202", "codex/play-web-geolocation-integrated-1202"]
+    branches: ["codex/play-web-media-fast-return-1202"]
   workflow_dispatch:
 permissions:
   contents: read

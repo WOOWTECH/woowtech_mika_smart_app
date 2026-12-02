@@ -354,7 +354,9 @@ class BotWebGeolocationSyntheticDeviceTest {
         }
         var id = 0L
         var helper: BotWebGeolocationAndroid? = null
+        var owner: BotServiceActivity? = null
         scenario!!.onActivity { activity ->
+            owner = activity
             val field = BotServiceActivity::class.java.getDeclaredField("locationSystemRequestId")
             field.isAccessible = true
             id = field.get(activity) as Long
@@ -364,7 +366,7 @@ class BotWebGeolocationSyntheticDeviceTest {
         }
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.ACCESS_COARSE_LOCATION)
         instrumentation.runOnMainSync {
-            assertEquals("controlled result must be delivered while paused", Lifecycle.State.STARTED, scenario!!.state)
+            assertEquals("controlled result must be delivered while paused", Lifecycle.State.STARTED, requireNotNull(owner).lifecycle.currentState)
             requireNotNull(helper).systemResult(id, true)
             assertFalse("paused OS result must not grant the WebView", requireNotNull(helper).hasGrantedLocation(web))
         }

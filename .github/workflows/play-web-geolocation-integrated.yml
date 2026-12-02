@@ -1,8 +1,11 @@
 name: Play WebView geolocation integrated synthetic
 on:
-  push:
-    branches: ["codex/play-web-geolocation-integrated-1202"]
   workflow_dispatch:
+    inputs:
+      suites:
+        description: JSON array of geolocation suites
+        required: false
+        default: '["consent","switch","stale","paused","reconfirm","fullscreen"]'
 permissions:
   contents: read
 jobs:
@@ -97,7 +100,7 @@ jobs:
       matrix:
         flavor: [woowtech, apporoplay]
         api: [35, 36]
-        suite: [consent, switch, stale, paused, reconfirm, fullscreen]
+        suite: ${{ fromJSON(inputs.suites) }}
     steps:
       - uses: actions/checkout@v7
       - uses: android-actions/setup-android@v4

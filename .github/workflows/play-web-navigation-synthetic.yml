@@ -35,7 +35,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: bash .github/scripts/generate-play-web-fixture-tls.sh
       - name: Build app and instrumented tests
-        run: ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -PsyntheticWebLoginTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+        run: bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -PsyntheticWebLoginTests -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
       - uses: actions/upload-artifact@v7
         with:
           name: synthetic-web-login-apks-${{ github.sha }}
