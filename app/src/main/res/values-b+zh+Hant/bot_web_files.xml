@@ -1,6 +1,6 @@
 <resources>
     <string name="bot_web_file_after_media_title">選擇檔案前請先保存內容</string>
-    <string name="bot_web_file_after_media_message">這個頁面曾使用相機或麥克風。開啟系統選檔器會重新載入頁面，可能遺失尚未儲存的內容。請先在網站保存草稿，再重新載入頁面並重新選擇檔案。重新載入會停止相機與麥克風。</string>
+    <string name="bot_web_file_after_media_message">這個頁面曾獲准使用相機或麥克風。開啟系統選檔器會重新載入頁面，可能遺失尚未儲存的內容。請先在網站保存草稿，再重新載入頁面並重新選擇檔案。重新載入會停止此頁面的相機與麥克風。</string>
     <string name="bot_web_file_after_media_back">返回頁面</string>
     <string name="bot_web_file_after_media_reload">重新載入頁面</string>
 </resources>
