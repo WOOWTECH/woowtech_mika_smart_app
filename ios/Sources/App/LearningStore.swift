@@ -686,7 +686,16 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
         guard let vault, hasLoadedRevision else { throw LearningFileError.notLoaded }
         return try vault.withExclusiveAccess(nonBlocking: true) {
             guard try vault.diskRevision() == loadedRevision else { throw LearningFileError.conflict }
-            let result = try vault.save(snapshot, rotateKey: rotateKey)
+            let result: Bool
+            do { result = try vault.save(snapshot, rotateKey: rotateKey) }
+            catch {
+                // The vault now requires an explicit successful reload. Expose
+                // that recovery action, keep the published snapshot untouched,
+                // and invalidate old save/clear-all approvals and run references.
+                available = false; hasLoadedRevision = false; loadedRevision = nil
+                revokeRunReferences()
+                throw error
+            }
             loadedRevision = vault.loadedRevision
             return result
         }

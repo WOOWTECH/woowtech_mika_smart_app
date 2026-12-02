@@ -81,7 +81,17 @@ enum UserProfilePersistenceChecks {
         try check(store.profile == beforeFailure && store.error != nil, "Failed save leaves published profile unchanged")
         try check(store.notice == nil, "Failed save cannot leave a previous success notice visible")
         try check(try Data(contentsOf: file) == bytesBeforeFailure, "Failed save leaves existing ciphertext unchanged")
+        let keysAfterFailure = keys.values
+        try check(!store.available, "Failed encrypted save exposes explicit reload instead of a stale retry")
+        store.reload()
+        try check(!store.available && store.profile == beforeFailure, "Unreadable reload preserves published state and stays disabled")
         keys.failReads = false
+        try check(!store.mutateProfile { try $0.add(text: "No retry before reload") }, "Resolving the fault alone does not authorize a retry")
+        try check(!store.clearAll(), "Clear-all cannot bypass the required successful reload")
+        try check(keys.values == keysAfterFailure && Data(contentsOf: file) == bytesBeforeFailure,
+                  "Blocked retry and clear retain exact prior keys and ciphertext")
+        store.reload()
+        try check(store.available && store.profile == beforeFailure, "Explicit reload restores the same store for a new user confirmation")
         try check(LearningStore(vault: vault()).profile == beforeFailure, "Failed write does not appear on relaunch")
         try check(!store.mutateProfile {
             try $0.add(text: "Must roll back first operation")
@@ -157,6 +167,9 @@ enum UserProfilePersistenceChecks {
                   "Failed clear-all preserves profile and sibling states")
         try check(try Data(contentsOf: file) == bytesBeforeClear && Set(keys.values.keys) == keysBeforeClear, "Failed rotation preserves vault/key")
         keys.failInsert = false
+        try check(!store.available && !store.clearAll(), "Failed rotation requires reload before a fresh clear confirmation")
+        store.reload()
+        try check(store.available && store.profile == beforeClear, "Reload after failed rotation preserves the saved profile")
         try check(store.clearAll(), "Confirmed clear-all succeeds")
         try check(store.profile.entries.isEmpty && store.memory.memories.isEmpty && store.skills.installed.isEmpty,
                   "Clear-all removes profile history, memory and skills")

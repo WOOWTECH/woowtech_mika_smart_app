@@ -29,6 +29,7 @@ def plan():
                          ('AssistantSkillsTests', 'BotNativeChatLifecycleTests'),
                          ('AssistantSkillsTests', 'BotWebEntryTests'),
                          ('AssistantSkillsTests', 'BotWebSelectorTests'),
+                         ('AssistantSkillsTests', 'UserProfilePersistenceTests'),
                          ('AssistantPersistenceTests', 'BotServiceTests'),
                          ('AssistantBrowserIntegrationTests', 'BotWebProfileIsolationTests')):
         source = ROOT / 'Tests' / target / (name + '.swift')
