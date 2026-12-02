@@ -5,4 +5,6 @@
     <string name="bot_web_media_both">Allow %1$s to use the camera and microphone while this page is open?</string>
     <string name="bot_web_media_allow">Allow</string>
     <string name="bot_web_media_deny">Deny</string>
+    <string name="bot_web_media_reconfirm_title">Confirm website permission</string>
+    <string name="bot_web_media_reconfirm_message">System permission is available. %1$s</string>
 </resources>
