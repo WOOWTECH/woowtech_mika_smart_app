@@ -39,8 +39,10 @@ class BotWebImeAccessibilityDeviceTest {
         <label for="composer">訊息輸入</label><textarea id="composer" rows="3"></textarea>
         <div id="editor" role="textbox" contenteditable="true" aria-label="富文字輸入" style="min-height:48px;border:1px solid black"></div>
         <button id="send" disabled>傳送訊息</button><div id="status" role="status" aria-live="polite">尚未傳送</div>
+        <button id="plainButton">控制按鈕</button>
         <script>
-        window.events=[]; window.focusTrace=[]; const composer=document.querySelector('#composer');
+        window.events=[]; window.focusTrace=[]; window.submitCount=0; window.buttonCount=0;
+        const composer=document.querySelector('#composer');
         for (const type of ['pointerdown','click','focusin','focusout'])
           document.addEventListener(type, e => window.focusTrace.push({type:type,id:e.target.id || e.target.tagName}), true);
         for (const element of [composer, document.querySelector('#editor')]) {
@@ -49,8 +51,10 @@ class BotWebImeAccessibilityDeviceTest {
               document.querySelector('#send').disabled = !composer.value; });
         }
         document.querySelector('#send').addEventListener('click', () => {
+          window.submitCount++;
           document.querySelector('#status').textContent='已傳送：'+composer.value;
         });
+        document.querySelector('#plainButton').addEventListener('click', () => window.buttonCount++);
         </script></body></html>""".trimIndent()
 
     @Before fun setUp() {
@@ -289,5 +293,76 @@ class BotWebImeAccessibilityDeviceTest {
         assertTrue("accessibility button click failed", node("傳送訊息")!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         waitFor("accessible submit did not reach the website") { jsString(view, "document.querySelector('#status').textContent") == "已傳送：無障礙測試" }
         waitFor("updated status missing from accessibility tree") { node("已傳送：無障礙測試") != null }
+        SystemClock.sleep(750)
+        assertEquals("one accessibility activation must submit once", "1", js(view, "window.submitCount"))
+        assertEquals("send DOM click must not be duplicated", "1",
+            js(view, "window.focusTrace.filter(e=>e.id==='send'&&e.type==='click').length"))
     }
+
+    private fun requireCandidate(view: WebView) {
+        assertTrue("owner must integrate BotAccessibleWebView before running candidate regressions", view is BotAccessibleWebView)
+    }
+
+    /** Still sends ACTION_CLICK from UiAutomation; no focus fallback or JS activation. */
+    internal fun repeatedActivationDuringComposition(label: String, id: String) {
+        val (view, connection) = focusAndConnect(label, id)
+        requireCandidate(view)
+        val value = if (id == "composer") "document.getElementById('$id').value" else "document.getElementById('$id').textContent"
+        ime { connection.setComposingText("ㄋ", 1) }
+        waitFor("initial composition missing") {
+            jsString(view, value) == "ㄋ" && js(view, "window.events.some(e=>e.id==='$id'&&e.type==='compositionstart')") == "true"
+        }
+        waitFor("focused editable not reflected by provider") { node(label, editable = true)?.isFocused == true }
+        val before = focusSnapshot(view, label)
+        val accepted = node(label, editable = true)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        // Allow queued renderer events to arrive; acceptance alone must not pass this test.
+        SystemClock.sleep(750)
+        val after = focusSnapshot(view, label)
+        instrumentation.sendStatus(2, Bundle().apply {
+            putString("repeat_activation_observation", JSONObject().put("field", id).put("accepted", accepted)
+                .put("before", before).put("after", after)
+                .put("imeEvents", jsString(view, "JSON.stringify(window.events)"))
+                .put("value", jsString(view, value)).toString())
+        })
+        assertTrue("repeat ACTION_CLICK rejected: $after", accepted)
+        assertEquals("repeat activation lost DOM focus: $after", id, jsString(view, "document.activeElement.id"))
+        assertEquals("repeat activation changed composing text", "ㄋ", jsString(view, value))
+        assertEquals("repeat activation ended composition", "0",
+            js(view, "window.events.filter(e=>e.id==='$id'&&e.type==='compositionend').length"))
+        assertEquals("repeat activation blurred the editable: $after", "0",
+            js(view, "window.focusTrace.filter(e=>e.id==='$id'&&e.type==='focusout').length"))
+        ime { connection.setComposingText("你好", 1) }
+        ime { connection.commitText("你好", 1) }
+        ime { connection.finishComposingText() }
+        waitFor("composition did not commit exactly once") { jsString(view, value) == "你好" }
+        assertComposition(view, id)
+        assertEquals("duplicate composition start", "1",
+            js(view, "window.events.filter(e=>e.id==='$id'&&e.type==='compositionstart').length"))
+        assertEquals("duplicate composition end", "1",
+            js(view, "window.events.filter(e=>e.id==='$id'&&e.type==='compositionend').length"))
+        assertEquals("composition or activation submitted a message", "0", js(view, "window.submitCount"))
+    }
+
+    internal fun independentButtonActivation(touch: Boolean) {
+        val view = web()!!
+        requireCandidate(view)
+        waitFor("visible enabled plain button missing") { node("控制按鈕")?.let { it.isVisibleToUser && it.isEnabled && it.isClickable } == true }
+        val button = node("控制按鈕")!!
+        assertFalse("button must not match the editable workaround", button.isEditable)
+        assertEquals("button fixture already activated", "0", js(view, "window.buttonCount"))
+        val accepted = if (touch) touchNode(view, button) else button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        val until = SystemClock.elapsedRealtime() + 8_000
+        while (SystemClock.elapsedRealtime() < until && js(view, "window.buttonCount") == "0") SystemClock.sleep(200)
+        SystemClock.sleep(750)
+        val observation = JSONObject().put("method", if (touch) "TOUCH" else "ACTION_CLICK")
+            .put("accepted", accepted).put("buttonCount", js(view, "window.buttonCount"))
+            .put("trace", jsString(view, "JSON.stringify(window.focusTrace)"))
+        instrumentation.sendStatus(2, Bundle().apply { putString("button_activation_observation", observation.toString()) })
+        assertTrue("button activation rejected: $observation", accepted)
+        assertEquals("button must activate exactly once: $observation", "1", js(view, "window.buttonCount"))
+        assertEquals("button DOM click must occur exactly once: $observation", "1",
+            js(view, "window.focusTrace.filter(e=>e.id==='plainButton'&&e.type==='click').length"))
+        assertEquals("plain button must not submit a message", "0", js(view, "window.submitCount"))
+    }
+
 }

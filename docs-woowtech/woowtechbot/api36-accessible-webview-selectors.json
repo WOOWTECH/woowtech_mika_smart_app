@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "base_commit": "92e4c080c3040ee52efe638662dc7ab036c0221c",
+  "product_patch_commit": "2701961e",
+  "device_apis": [
+    35,
+    36
+  ],
+  "groups": [
+    {
+      "id": "original_ime_focus",
+      "selector": "com.wangzan101.mika.woowbot.BotWebImeAccessibilityDeviceTest",
+      "expected_methods": [
+        "contrastTextareaTouch",
+        "contrastTextareaActionFocus",
+        "contrastTextareaActionClick",
+        "contrastEditorTouch",
+        "contrastEditorActionFocus",
+        "contrastEditorActionClick",
+        "chineseCompositionAndReplacementReachTextarea",
+        "chineseCompositionReachesContentEditable",
+        "accessibleControlsExposeStateAndCanSubmitChineseText"
+      ],
+      "note": "Original nine tests; strict ACTION_CLICK, independent ACTION_FOCUS/touch and IME assertions."
+    },
+    {
+      "id": "product_regression",
+      "selector": "com.wangzan101.mika.woowbot.BotAccessibleWebViewRegressionDeviceTest",
+      "expected_methods": [
+        "repeatedTextareaActionClickPreservesComposition",
+        "repeatedEditorActionClickPreservesComposition",
+        "nonEditableButtonActionClickActivatesExactlyOnce",
+        "nonEditableButtonTouchActivatesExactlyOnce"
+      ],
+      "note": "Requires owner integration. Repeated composition, button ACTION_CLICK and touch, exact counts; never skip upstream failures."
+    },
+    {
+      "id": "provider_contract",
+      "selector": "com.wangzan101.mika.woowbot.BotAccessibleWebViewProviderDeviceTest",
+      "expected_methods": [
+        "affectedProviderGateIsExact",
+        "editableClickUsesOneFocusWithoutClickReplay",
+        "focusedEditableClickDoesNotRestartInput",
+        "rejectedFocusIsNotConvertedToSuccessOrRetried",
+        "nonEditableButtonClickIsForwardedExactlyOnceIncludingFailure",
+        "ineligibleNodesAndBackgroundHostKeepOriginalActions",
+        "focusSelectionTextAndAccessibilityFocusAreForwardedUnchanged",
+        "nodeQueriesFocusSearchAndExtraDataAreDelegated"
+      ],
+      "note": "Provider delegation contract; not DOM or real-service evidence."
+    },
+    {
+      "id": "default_host_control",
+      "selector": "com.wangzan101.mika.woowbot.BotWebFocusHostControlDeviceTest",
+      "expected_methods": [
+        "productTextareaActionClick",
+        "productEditorActionClick",
+        "vanillaTextareaActionClick",
+        "vanillaEditorActionClick"
+      ],
+      "note": "Historical control IDs. Vanilla API36 failures remain failures; a product patch is not expected to repair vanilla."
+    },
+    {
+      "id": "screen_reader_like_control",
+      "selector": "com.wangzan101.mika.woowbot.BotWebScreenReaderLikeControlDeviceTest",
+      "expected_methods": [
+        "vanillaTextareaScreenReaderLikeActionClick",
+        "vanillaEditorScreenReaderLikeActionClick"
+      ],
+      "note": "Independent UiAutomation serviceInfo experiment; strict ACTION_CLICK DOM focus/focusin. Does not claim TalkBack or actual Chromium AX-mode change."
+    }
+  ]
+}
