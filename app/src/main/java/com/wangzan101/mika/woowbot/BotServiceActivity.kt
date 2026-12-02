@@ -786,6 +786,7 @@ class BotServiceActivity : ComponentActivity() {
         if (!isFinishing && !isChangingConfigurations) selectedService?.let { BotResumeEntry.left(this, it) }
         sessionHints?.cancel()
         webView?.let { view ->
+            mediaPermissions.activityPaused(view)
             if (mediaPermissions.hasGrantedMedia(view)) {
                 // A parked/background WebView may otherwise keep a media stream alive.
                 destroy(view)
@@ -793,6 +794,11 @@ class BotServiceActivity : ComponentActivity() {
             } else view.onPause()
         }
         super.onPause()
+    }
+    override fun onStop() {
+        // A system permission prompt may pause us, but leaving the task must cancel its pending request.
+        webView?.let { mediaPermissions.invalidate(it) }
+        super.onStop()
     }
     override fun onResume() {
         super.onResume(); webView?.onResume(); webView?.let(::applyAppearance)

@@ -366,13 +366,18 @@ class BotWebMediaSyntheticDeviceTest {
         // Android hides its real prompt when this task is reordered to the front. Exercise the
         // late-result branch deterministically: grant using UiAutomation, then invoke the same
         // product result handler. This is a controlled callback, not an actual OS callback.
-        assertEquals("must still be the pending request", "\"pending\"", js("window.result"))
+        val before = js("window.result").orEmpty()
+        assertTrue("unexpected page result before late callback: $before",
+            before == "\"pending\"" || before.startsWith("\"error:"))
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, permission)
         waitFor("Android permission granted for controlled late result") { hasPermission(permission) }
         scenario!!.onActivity { activity ->
             val field = BotServiceActivity::class.java.getDeclaredField("mediaPermissions\$delegate")
             field.isAccessible = true
             val permissions = (field.get(activity) as Lazy<*>).value as BotWebMediaPermissions
+            val inFlight = BotWebMediaPermissions::class.java.getDeclaredField("systemPromptInFlight")
+            inFlight.isAccessible = true
+            assertTrue("controlled result must belong to the launched system prompt", inFlight.getBoolean(permissions))
             permissions.systemResult()
         }
         waitFor("controlled late result settles page") { js("window.result") != "\"pending\"" }

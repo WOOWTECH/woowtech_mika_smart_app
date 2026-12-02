@@ -97,6 +97,11 @@ internal class BotWebMediaPermissions(
         settle(item, false)
     }
 
+    // The OS permission dialog itself pauses the Activity; do not invalidate that prompt here.
+    fun activityPaused(view: WebView) {
+        if (!systemPromptInFlight) invalidate(view)
+    }
+
     fun hasGrantedMedia(view: WebView): Boolean = view in grantedViews
 
     fun destroyed(view: WebView) {
