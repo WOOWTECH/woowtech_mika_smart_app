@@ -199,6 +199,83 @@ import XCTest
         XCTAssertEqual(answer.values, [.deny]); XCTAssertNil(host.session.mediaConsent)
     }
 
+    func testNativePageSheetCancelsPendingAnswerAndNewConsentWorksAfterDismissal() async throws {
+        let host = try Host.make(); defer { host.close() }
+        try await host.load()
+        let system = SuspendedAuthorization(); defer { system.resolve(true) }
+        host.session.mediaAuthorizationForTesting = { await system.authorize($0) }
+        let answer = host.request(.cameraAndMicrophone)
+        host.session.decideMediaConsent(try XCTUnwrap(host.session.mediaConsent).id, allow: true)
+        try await host.wait { system.pending != nil }
+        let sheet = UIViewController(); sheet.modalPresentationStyle = .pageSheet
+        await present(sheet, from: host.controller)
+        // No scene/visibility injection: the presentation monitor must see it.
+        try await host.wait { !answer.values.isEmpty }
+        XCTAssertEqual(answer.values, [.deny])
+        system.resolve(true)
+        try await host.wait { system.completed == 1 }
+        XCTAssertEqual(system.devices, [.video]); XCTAssertEqual(answer.values, [.deny])
+        await dismiss(sheet)
+        try await host.wait { host.session.mediaReadyForTesting }
+        host.session.mediaAuthorizationForTesting = { _ in true }
+        let next = host.request(.microphone)
+        host.session.decideMediaConsent(try XCTUnwrap(host.session.mediaConsent).id, allow: true)
+        try await host.wait { !next.values.isEmpty }
+        XCTAssertEqual(next.values, [.grant]); XCTAssertEqual(answer.values, [.deny])
+        try await host.assertDraftRetained()
+    }
+
+    func testNativePageSheetBlocksNewConsentWithoutAskingSystem() async throws {
+        let host = try Host.make(); defer { host.close() }
+        try await host.load()
+        var calls = 0
+        host.session.mediaAuthorizationForTesting = { _ in calls += 1; return true }
+        let sheet = UIViewController(); sheet.modalPresentationStyle = .pageSheet
+        await present(sheet, from: host.controller)
+        XCTAssertTrue(BotWebMediaPresentation.isObscured(host.session.webView))
+        XCTAssertEqual(host.request(.microphone).values, [.deny])
+        XCTAssertNil(host.session.mediaConsent); XCTAssertEqual(calls, 0)
+        await dismiss(sheet)
+        XCTAssertFalse(BotWebMediaPresentation.isObscured(host.session.webView))
+        try await host.assertDraftRetained()
+    }
+
+    func testPresentedWebsiteHostIsNotACoverButItsOwnChildSheetIs() async throws {
+        let host = try Host.make(); defer { host.close() }
+        try await host.load()
+        let root = UIViewController()
+        host.window.rootViewController = root
+        host.controller.modalPresentationStyle = .pageSheet
+        await present(host.controller, from: root)
+        XCTAssertFalse(BotWebMediaPresentation.isObscured(host.session.webView))
+        host.session.mediaAuthorizationForTesting = { _ in true }
+        let answer = host.request(.microphone)
+        host.session.decideMediaConsent(try XCTUnwrap(host.session.mediaConsent).id, allow: true)
+        try await host.wait { !answer.values.isEmpty }
+        XCTAssertEqual(answer.values, [.grant])
+        let child = UIViewController(); child.modalPresentationStyle = .pageSheet
+        await present(child, from: host.controller)
+        XCTAssertTrue(BotWebMediaPresentation.isObscured(host.session.webView))
+        XCTAssertEqual(host.request(.camera).values, [.deny])
+        await dismiss(child)
+        XCTAssertFalse(BotWebMediaPresentation.isObscured(host.session.webView))
+        try await host.assertDraftRetained()
+        await dismiss(host.controller)
+        XCTAssertTrue(BotWebMediaPresentation.isObscured(host.session.webView), "Detached pages cannot receive permission")
+    }
+
+    private func present(_ child: UIViewController, from parent: UIViewController) async {
+        await withCheckedContinuation { continuation in
+            parent.present(child, animated: false) { continuation.resume() }
+        }
+    }
+
+    private func dismiss(_ controller: UIViewController) async {
+        await withCheckedContinuation { continuation in
+            controller.dismiss(animated: false) { continuation.resume() }
+        }
+    }
+
     @MainActor private final class SuspendedAuthorization {
         var devices: [AVMediaType] = []
         var pending: CheckedContinuation<Bool, Never>?

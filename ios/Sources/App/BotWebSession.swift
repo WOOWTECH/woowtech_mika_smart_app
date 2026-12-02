@@ -63,6 +63,8 @@ enum BotTransitionText { case list, chat, reload, resume }
     private var mediaNavigation: WKNavigation?
     private var mediaNavigationGeneration: UUID?
     private var mediaObservations: [NSKeyValueObservation] = []
+    private var mediaPresentationMonitor: (id: UUID, task: Task<Void, Never>)?
+    private var lastMediaPresentationObscured = false
     // Only one-way digests are retained in memory, never the invitation.
     private var usedPairingLinks = Set<Data>()
     private var pendingPairingNavigation: Data?
@@ -234,6 +236,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         return result as? String
     }
     func invalidate() {
+        mediaPresentationMonitor?.task.cancel(); mediaPresentationMonitor = nil
         mediaGate.end(); cancelMediaPermission(); stopMediaCapture()
         webView.configuration.websiteDataStore.httpCookieStore.remove(self)
         valid = false; workspaceControlsReady = false; presentationAction = nil
@@ -297,9 +300,42 @@ enum BotTransitionText { case list, chat, reload, resume }
     private func mediaCaptureChanged() {
         guard valid else { return }
         let active = webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none
-        if active && !(mediaGate.ready && cover == nil && isSelected(self) && webView.url.map(service.policy.allows) == true) {
+        let obscured = BotWebMediaPresentation.isObscured(webView)
+        if obscured != lastMediaPresentationObscured {
+            recordMediaEvent(obscured ? "presentation.covered" : "presentation.uncovered")
+            lastMediaPresentationObscured = obscured
+        }
+        if obscured && mediaRequests.hasPending { cancelMediaPermission() }
+        if active && !mediaGate.stopping && !(mediaGate.ready && !obscured && cover == nil && isSelected(self) && webView.url.map(service.policy.allows) == true) {
             stopMediaCapture()
         }
+        if active || mediaRequests.hasPending { watchMediaPresentation() }
+    }
+
+    /// Files/Photos page sheets can leave both ScenePhase and SwiftUI visibility
+    /// unchanged. Observe UIKit's public presentation hierarchy while capture or
+    /// authorization is outstanding; keep WebKit's default picker and the DOM.
+    /// This is eventual detection (100 ms polling, subject to main-actor scheduling),
+    /// not an atomic hook before presentation or a hardware stop-time guarantee.
+    private func watchMediaPresentation() {
+        guard mediaPresentationMonitor == nil else { return }
+        let id = UUID()
+        let task = Task { @MainActor [weak self] in
+            defer {
+                if self?.mediaPresentationMonitor?.id == id { self?.mediaPresentationMonitor = nil }
+            }
+            while !Task.isCancelled {
+                guard self?.pollMediaPresentation() == true else { return }
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+        }
+        mediaPresentationMonitor = (id, task)
+    }
+
+    private func pollMediaPresentation() -> Bool {
+        guard valid, mediaGate.visible, mediaGate.scene != .background else { return false }
+        mediaCaptureChanged()
+        return mediaRequests.hasPending || webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none
     }
 
     private func stopMediaCapture() {
@@ -553,7 +589,8 @@ enum BotTransitionText { case list, chat, reload, resume }
             && mediaOriginMatches(origin) && mediaOriginMatches(frame.securityOrigin)
         requestMediaPermission(type, generation: generation, admission: { [weak self] in
             guard let self else { return false }
-            return valid && cover == nil && mediaGate.permits(generation: generation, selected: isSelected(self),
+            return valid && cover == nil && !BotWebMediaPresentation.isObscured(self.webView)
+                && mediaGate.permits(generation: generation, selected: isSelected(self),
                 correctView: webView === self.webView, mainFrame: frame.isMainFrame,
                 validOrigins: originsMatch && webView.url.map(service.policy.allows) == true, knownType: true)
         }, decisionHandler: decisionHandler)
@@ -576,6 +613,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         recordMediaEvent("permission.pending")
         mediaAdmission = admission
         mediaConsent = .init(id: id, generation: generation, devices: devices)
+        watchMediaPresentation()
         mediaDeadline = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(120)) } catch { return }
             guard let self, mediaRequests.contains(id) else { return }

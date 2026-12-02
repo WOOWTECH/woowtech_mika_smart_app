@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [microphone-files, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
+        options: [capture-presentation, microphone-files, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
 permissions:
   contents: read
 concurrency:
@@ -39,6 +39,13 @@ jobs:
           from pathlib import Path
           import json, os, re
           scopes = {
+              'capture-presentation': [('BotWebMediaLifecycleTests', None, 17),
+                  ('BotMobileCaptureLifecycleUITests', [
+                      'testLiveMicrophoneEndsAcrossActualFilesCancelAndPreservesWebsiteDraft'], 1),
+                  ('BotMobilePermissionUITests', [
+                      'testWebsiteMicrophoneSystemApprovalAcquiresAndStopsTracks'], 1),
+                  ('BotMobileCapabilityUITests', [
+                      'testWebsiteFileSelectionDeliversExactBytesWithoutSubmitting'], 1)],
               'microphone-files': [('BotMobileCaptureLifecycleUITests', [
                   'testLiveMicrophoneEndsAcrossActualFilesCancelAndPreservesWebsiteDraft'], 1),
                   ('BotMobilePermissionUITests', [
@@ -79,7 +86,7 @@ jobs:
               'capture-permission': [('BotMobilePermissionUITests', [
                   'testWebsiteCameraSiteConsentThenActualSystemDenial',
                   'testWebsiteMicrophoneSiteConsentThenActualSystemDenial'], 2),
-                  ('BotWebMediaLifecycleTests', None, 14)],
+                  ('BotWebMediaLifecycleTests', None, 17)],
               'voice-and-composer': [('ChatVoiceUITests', None, 6),
                   ('ChatStreamingUITests', [
                       'testComposerIdleAndBusyControlsForEnglishSystem',

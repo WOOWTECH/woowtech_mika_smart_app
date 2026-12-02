@@ -86,6 +86,11 @@ final class BotMobileCaptureLifecycleUITests: XCTestCase {
     }
 
     private func assertEnded(kind: String, native: String, identity: String) {
+        // Refresh before the assertion as well, so a failed ended wait does not
+        // leave the only native state/trace snapshot from BEFORE the transition.
+        readNative()
+        let after = XCTAttachment(string: app.debugDescription)
+        after.name = "actual-capture-after-transition-before-ended-check"; after.lifetime = .keepAlways; add(after)
         tapWeb("Read held capture tracks")
         XCTAssertTrue(text("HELD_" + kind + "_ENDED").waitForExistence(timeout: 15),
                       "No page stop() call: the actual transition must end every retained track")

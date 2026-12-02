@@ -58,6 +58,7 @@ enum BotWebMediaOrigin {
     private var pending: (id: UUID, generation: UUID, answer: BotWebMediaAnswer<Value>)?
     private let denied: Value
     init(denied: Value) { self.denied = denied }
+    var hasPending: Bool { pending != nil }
 
     func begin(generation: UUID, callback: @escaping (Value) -> Void) -> UUID? {
         let answer = BotWebMediaAnswer(callback)

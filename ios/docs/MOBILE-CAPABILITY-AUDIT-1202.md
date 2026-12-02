@@ -619,3 +619,48 @@ method and unchanged microphone approval control on a fresh disposable Simulator
 without the preceding camera/background method. Product code, HTML, assertions
 and timeouts are unchanged. This isolation attempt is pending and does not erase
 the original failure or establish its cause.
+
+## Confirmed microphone/Files failure and native presentation candidate
+
+Run `46951919580`, exact source `e9bb39723ab63b1ad62834313663c51521e1b9f3`,
+completed 1/2 on iPad A16 / iOS 26.2 Simulator. The original artifact is
+83,909,848 bytes, SHA256
+`d74181d3fce4e768a12b70094fdf219175bb84cfaab80051eac643b521cebbf4`.
+Its complete xcresult, both methods and attachments were independently verified.
+The immediate-stop microphone approval control passed. The Files method now
+reaches real OS approval, nonempty live audio tracks, WebKit active capture,
+the actual system Files picker and Cancel. Its passive post-return JS read still
+reports `HELD_audio_LIVE`; the required ended state fails. The same document and
+exact unsent draft remain in the final AX tree. This is an observed Simulator
+capture-lifecycle failure, separate from the prior blank-startup failure.
+
+The native state label in that failure was last refreshed BEFORE Files, so it
+cannot independently prove WebKit capture state or absence of scene callbacks
+after Files. The next test also refreshes the native state and bounded event trace
+before its ended assertion, keeping that evidence even when the assertion fails.
+
+The candidate uses only public UIKit presentation properties. It checks whether
+a presented controller obscures this particular web view, excluding a presented
+host that contains the view. It rechecks synchronously at each permission admission
+and observes the hierarchy every 100 ms while permission/capture is outstanding.
+An observed cover cancels pending permission and stops WK capture without reload;
+it does not replace WebKit's Files/Photos/camera picker, inspect private classes,
+change requested file types, inject JS stop, or reset stored grants/credentials.
+Polling is eventual and subject to main-actor scheduling, not an atomic
+before-presentation hook or a bounded hardware shutdown guarantee. Other scenes,
+OS permission reuse, iOS 17 and physical hardware still require platform validation.
+
+The iOS SDK declares custom `runOpenPanelWith` at iOS 18.4; implementing it replaces
+the default Safari picker and provides no public continue-default completion.
+It would not by itself cover the owner's iOS 17.6.1 device, so this candidate keeps
+the existing picker. References: [Apple WKUIDelegate](https://developer.apple.com/documentation/webkit/wkuidelegate/webview(_:runopenpanelwith:initiatedbyframe:completionhandler:)),
+[UIKit presented controller](https://developer.apple.com/documentation/uikit/uiviewcontroller/presentedviewcontroller).
+
+New focused `capture-presentation` scope selects 20 methods: 17 real-WK/native
+presentation tests with injected OS answers, the actual microphone/Files lifecycle,
+the actual OS approval control and actual Files exact-byte selection. The three new
+native tests cover pending authorization cancelled by a page sheet, denial while
+covered, a later fresh consent after dismissal, and a web view inside a presented
+host versus another child sheet. These are pending tests, not receipts; iPad 304,
+physical pairing, production services and the unintegrated external-action patch
+are unchanged.
