@@ -11,10 +11,12 @@ final class BotMobileCapabilityUITests: XCTestCase {
         #endif
     }
     override func tearDownWithError() throws {
-        if testRun?.hasSucceeded == false {
+        // XCTest hasSucceeded is false until teardown completes, including a
+        // passing case that intentionally terminates the app between launches.
+        if let run = testRun, run.failureCount > 0 || run.unexpectedExceptionCount > 0 {
             let tree = XCTAttachment(string: app.debugDescription)
             tree.name = "bot-mobile-actual-hierarchy"; tree.lifetime = .keepAlways; add(tree)
-            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             screenshot.name = "bot-mobile-failure"; screenshot.lifetime = .keepAlways; add(screenshot)
         }
         app.terminate(); XCUIDevice.shared.orientation = .portrait
@@ -214,9 +216,16 @@ final class BotMobileCapabilityUITests: XCTestCase {
         // Known local Files destinations only. Each is attempted at most once.
         var used = Set<String>()
         for _ in 0..<7 {
-            let file = app.descendants(matching: .any).matching(NSPredicate(format: "label IN %@", ["BotMobileFixture", "BotMobileFixture.txt"])).firstMatch
+            let file = app.cells.matching(NSPredicate(format: "identifier IN %@", ["BotMobileFixture, txt", "BotMobileFixture.txt"]))
+                .firstMatch
             if file.exists && file.isHittable {
-                file.tap()
+                // iPad Files exposes the filename as a separate StaticText.
+                // In the recorded failure, tapping that label left the picker
+                // open. Select the actual file cell's thumbnail instead.
+                let offset = CGVector(dx: file.frame.width / 2, dy: file.frame.height / 4)
+                let point = CGPoint(x: file.frame.minX + offset.dx, y: file.frame.minY + offset.dy)
+                XCTAssertTrue(app.frame.contains(point))
+                file.coordinate(withNormalizedOffset: .zero).withOffset(offset).tap()
                 if text("FILE_EXACT_BYTES").waitForExistence(timeout: 5) { return }
                 let open = app.buttons.matching(NSPredicate(format: "label IN %@", ["Open", "Done", "開啟", "完成"])).firstMatch
                 if open.exists && open.isHittable { open.tap() }

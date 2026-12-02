@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, keyboard-csv, native-history]
+        options: [bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, keyboard-csv, native-history]
 permissions:
   contents: read
 concurrency:
@@ -40,6 +40,9 @@ jobs:
           import json, os, re
           scopes = {
               'bot-core': [('BotMobileCapabilityUITests', None, 12)],
+              'bot-recovery': [('BotMobileCapabilityUITests', [
+                  'testIncompleteFixtureCannotFallBackToApplication',
+                  'testWebsiteFileSelectionDeliversExactBytesWithoutSubmitting'], 2)],
               'bot-system': [('BotMobileSystemUITests', None, 4)],
               'system-recovery': [('BotMobileSystemUITests', [
                   'testWebsiteShareOpensRealActivitySheetAndCancelKeepsDraft',

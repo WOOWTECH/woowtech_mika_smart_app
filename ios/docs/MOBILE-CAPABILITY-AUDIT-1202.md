@@ -225,3 +225,9 @@ graph as the original iOS18.5 regression cohort; verification checks the graph
 after build. Production/device Firebase13.2.0 remains unchanged. The queued
 native-history run46921068246 was cancelled before repeating that known setup
 failure; its replacement must carry the updated audit workflow source SHA.
+
+### Actual Files selection and teardown follow-up
+
+69b9 / run46912602449 is 10/12, not green. Complete xcresult shows all four invalid-opt-in launches reached `MOBILE_FIXTURE_DISABLED`; the sole failure for that method came from teardown requesting an app screenshot after the test had intentionally terminated the app. Inspect failure counts instead of `hasSucceeded` (which is still false during teardown); use a screen screenshot on an actual failure.
+
+The other failure has actual iPad Files open in the app folder, the exact 24-byte synthetic file visible, and DOM `FILE_NONE`. The action tapped the filename StaticText, not the file thumbnail. The follow-up taps inside the exact file cell's thumbnail; original exact DOM bytes/document/draft assertions stay mandatory. This is a test interaction correction pending execution, not proof that uploads work. Only those two failing methods are rerun.
