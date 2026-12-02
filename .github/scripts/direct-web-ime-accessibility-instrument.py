@@ -43,6 +43,12 @@ expected = {
     'chineseCompositionAndReplacementReachTextarea',
     'chineseCompositionReachesContentEditable',
     'accessibleControlsExposeStateAndCanSubmitChineseText',
+    'contrastTextareaTouch',
+    'contrastTextareaActionFocus',
+    'contrastTextareaActionClick',
+    'contrastEditorTouch',
+    'contrastEditorActionFocus',
+    'contrastEditorActionClick',
 }
 actual = set(observed)
 expected_full = {selector + '#' + name for name in expected}
@@ -52,4 +58,4 @@ if result.returncode:
     problems.append(f'adb instrumentation exit {result.returncode}')
 if problems:
     raise SystemExit('; '.join(problems))
-print('All three website IME and accessibility tests passed')
+print('All nine website IME, accessibility, and focus comparison tests passed')

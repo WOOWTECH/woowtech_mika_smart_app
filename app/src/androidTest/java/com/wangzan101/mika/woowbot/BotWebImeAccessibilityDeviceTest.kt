@@ -1,7 +1,10 @@
 package com.wangzan101.mika.woowbot
 
 import android.graphics.Rect
+import android.os.Bundle
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -13,6 +16,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.R
+import org.json.JSONObject
 import org.json.JSONTokener
 import org.junit.After
 import org.junit.Assert.*
@@ -174,6 +178,88 @@ class BotWebImeAccessibilityDeviceTest {
             js(view, "(()=>{const e=window.events.filter(e=>e.id==='$id').map(e=>e.type);const start=e.indexOf('compositionstart');return start>=0 && e.indexOf('compositionend',start+1)>start && e.includes('input')})()") == "true"
         }
     }
+
+    private enum class FocusMethod { TOUCH, ACTION_FOCUS, ACTION_CLICK }
+
+    private fun focusSnapshot(view: WebView, label: String): JSONObject {
+        val dom = js(view, "JSON.stringify({active:document.activeElement && (document.activeElement.id || document.activeElement.tagName)," +
+            "hasFocus:document.hasFocus(),visibility:document.visibilityState,trace:window.focusTrace})")
+        val field = node(label, editable = true)
+        val bounds = Rect()
+        field?.getBoundsInScreen(bounds)
+        var windowFocus = false
+        var viewFocus = false
+        instrumentation.runOnMainSync { windowFocus = view.hasWindowFocus(); viewFocus = view.hasFocus() }
+        return JSONObject().put("dom", JSONObject(JSONTokener(dom).nextValue() as String))
+            .put("windowFocus", windowFocus).put("viewFocus", viewFocus)
+            .put("nodePresent", field != null).put("nodeVisible", field?.isVisibleToUser)
+            .put("nodeFocused", field?.isFocused).put("nodeClickable", field?.isClickable)
+            .put("nodeBounds", bounds.toShortString())
+    }
+
+    private fun touchNode(view: WebView, field: AccessibilityNodeInfo): Boolean {
+        val target = Rect()
+        field.getBoundsInScreen(target)
+        var visible = Rect()
+        var isVisible = false
+        instrumentation.runOnMainSync { isVisible = view.getGlobalVisibleRect(visible) }
+        assertTrue("editable node has no visible area in WebView: $target / $visible", isVisible && target.intersect(visible) && !target.isEmpty)
+        val now = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, target.exactCenterX(), target.exactCenterY(), 0)
+        val up = MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP, target.exactCenterX(), target.exactCenterY(), 0)
+        down.source = InputDevice.SOURCE_TOUCHSCREEN
+        up.source = InputDevice.SOURCE_TOUCHSCREEN
+        return try {
+            val downAccepted = instrumentation.uiAutomation.injectInputEvent(down, true)
+            val upAccepted = instrumentation.uiAutomation.injectInputEvent(up, true)
+            downAccepted && upAccepted
+        } finally { down.recycle(); up.recycle() }
+    }
+
+    /** Each JUnit method gets a new activity, page and service profile; no focus method is a fallback for another. */
+    private fun compareFocusMethod(label: String, id: String, method: FocusMethod) {
+        waitFor("visible editable node $label or focused host window missing") {
+            webReady() && node(label, editable = true)?.isVisibleToUser == true
+        }
+        val view = web()!!
+        val before = focusSnapshot(view, label)
+        val beforeDom = before.getJSONObject("dom")
+        assertNotEquals("fixture starts with the target focused: $before", id, beforeDom.optString("active"))
+        assertEquals("fixture starts with focus events: $before", 0, beforeDom.getJSONArray("trace").length())
+        val field = node(label, editable = true) ?: throw AssertionError("editable node disappeared: $before")
+        val accepted = when (method) {
+            FocusMethod.TOUCH -> touchNode(view, field)
+            FocusMethod.ACTION_FOCUS -> field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            FocusMethod.ACTION_CLICK -> field.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        val deadline = SystemClock.elapsedRealtime() + 8_000
+        var after = focusSnapshot(view, label)
+        fun hasEvent(snapshot: JSONObject, event: String): Boolean {
+            val events = snapshot.getJSONObject("dom").getJSONArray("trace")
+            return (0 until events.length()).any { events.getJSONObject(it).optString("type") == event && events.getJSONObject(it).optString("id") == id }
+        }
+        val expectedEvents = if (method == FocusMethod.TOUCH) listOf("pointerdown", "click", "focusin")
+            else if (method == FocusMethod.ACTION_CLICK) listOf("click", "focusin") else listOf("focusin")
+        while (SystemClock.elapsedRealtime() < deadline &&
+            (after.getJSONObject("dom").optString("active") != id || expectedEvents.any { !hasEvent(after, it) })) {
+            SystemClock.sleep(200)
+            after = focusSnapshot(view, label)
+        }
+        val observation = JSONObject().put("method", method.name).put("field", id).put("accepted", accepted)
+            .put("before", before).put("after", after)
+        // AndroidJUnitRunner streams this even for passing tests; the CI artifact keeps the comparison evidence.
+        instrumentation.sendStatus(2, Bundle().apply { putString("focus_observation", observation.toString()) })
+        assertTrue("action was rejected: $observation", accepted)
+        assertEquals("target did not receive DOM focus: $observation", id, after.getJSONObject("dom").optString("active"))
+        assertTrue("missing expected DOM events $expectedEvents: $observation", expectedEvents.all { hasEvent(after, it) })
+    }
+
+    @Test fun contrastTextareaTouch() = compareFocusMethod("訊息輸入", "composer", FocusMethod.TOUCH)
+    @Test fun contrastTextareaActionFocus() = compareFocusMethod("訊息輸入", "composer", FocusMethod.ACTION_FOCUS)
+    @Test fun contrastTextareaActionClick() = compareFocusMethod("訊息輸入", "composer", FocusMethod.ACTION_CLICK)
+    @Test fun contrastEditorTouch() = compareFocusMethod("富文字輸入", "editor", FocusMethod.TOUCH)
+    @Test fun contrastEditorActionFocus() = compareFocusMethod("富文字輸入", "editor", FocusMethod.ACTION_FOCUS)
+    @Test fun contrastEditorActionClick() = compareFocusMethod("富文字輸入", "editor", FocusMethod.ACTION_CLICK)
 
     @Test fun chineseCompositionAndReplacementReachTextarea() {
         val (view, connection) = focusAndConnect("訊息輸入", "composer")
