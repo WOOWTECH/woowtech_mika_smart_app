@@ -19,9 +19,11 @@ struct BotServicesSheet: View {
     let onLocal: () -> Void
     let onOpen: (UUID) -> Void
     let onManage: (UUID) -> Void
+    let onWebOpen: (UUID, URL?) -> Void
     let onClose: () -> Void
     @State private var adding: Bool
     @State private var managingSaved = false
+    @State private var webPairing = false
     @State private var nativePairing = false
     @State private var nativePairingStartsWithCamera = false
     @State private var failed = false
@@ -29,9 +31,9 @@ struct BotServicesSheet: View {
     private func t(_ zh: String, _ en: String) -> String { botText(localizer, zh, en) }
 
     init(workspace: BotWorkspaceStore, localizer: AppLocalizer, selectedID: UUID?, startAdding: Bool = false,
-         onLocal: @escaping () -> Void, onOpen: @escaping (UUID) -> Void, onManage: @escaping (UUID) -> Void, onClose: @escaping () -> Void) {
+         onLocal: @escaping () -> Void, onOpen: @escaping (UUID) -> Void, onManage: @escaping (UUID) -> Void, onWebOpen: @escaping (UUID, URL?) -> Void, onClose: @escaping () -> Void) {
         self.workspace = workspace; self.localizer = localizer; self.selectedID = selectedID
-        self.startAdding = startAdding; self.onLocal = onLocal; self.onOpen = onOpen; self.onManage = onManage; self.onClose = onClose
+        self.startAdding = startAdding; self.onLocal = onLocal; self.onOpen = onOpen; self.onManage = onManage; self.onWebOpen = onWebOpen; self.onClose = onClose
         _adding = State(initialValue: startAdding)
     }
 
@@ -114,7 +116,12 @@ struct BotServicesSheet: View {
         .botDialog(isPresented: adding, dismiss: { adding = false }) {
             BotAddServiceDialog(localizer: localizer, pair: { scan in
                 adding = false; nativePairingStartsWithCamera = scan; nativePairing = true
-            }) { adding = false }
+            }, web: { adding = false; webPairing = true }) { adding = false }
+        }
+        .sheet(isPresented: $webPairing) {
+            BotWebConnectView(workspace: workspace, localizer: localizer) { id, url in
+                webPairing = false; onWebOpen(id, url)
+            }
         }
         .sheet(isPresented: $nativePairing) {
             BotNativePairingView(workspace: workspace, localizer: localizer, startWithCamera: nativePairingStartsWithCamera) { id in
@@ -196,6 +203,7 @@ private struct BotSavedServicesSheet: View {
 private struct BotAddServiceDialog: View {
     let localizer: AppLocalizer
     let pair: (Bool) -> Void
+    let web: () -> Void
     let done: () -> Void
     @Environment(\.colorScheme) private var scheme
     private func t(_ zh: String, _ en: String) -> String { botText(localizer, zh, en) }
@@ -205,6 +213,8 @@ private struct BotAddServiceDialog: View {
         BotDialogSurface {
             BotDialogTitle(text: t("新增 woowtechbot 服務", "Add woowtechbot service"), size: 19)
             VStack(alignment: .leading, spacing: 12) {
+                BotPillButton(title: t("網站登入與工作區", "Website sign-in and workspace"), symbol: "globe",
+                              identifier: "bot.add.web", action: web)
                 BotPillButton(title: t("掃描 QR 配對", "Scan pairing QR"), symbol: "camera",
                               identifier: "bot.add.scanPair") { pair(true) }
                 BotPillButton(title: t("輸入伺服器網址與配對碼", "Enter server and pairing code"),

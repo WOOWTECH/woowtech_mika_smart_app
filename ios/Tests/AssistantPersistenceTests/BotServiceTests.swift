@@ -35,10 +35,35 @@ final class BotServiceTests: XCTestCase {
 
     func testBrowsingRecordCannotClaimNativeVerification() throws {
         var service = try BotServiceRecord(name: "Browsing only", address: "https://example.com")
-        XCTAssertFalse(service.isSelectable)
+        XCTAssertTrue(service.isSelectable)
         service.nativeVerified = true
         XCTAssertFalse(service.isSelectable)
         XCTAssertThrowsError(try service.validate())
+    }
+
+    func testWebInvitationDerivesAndValidatesOriginWithoutAcceptingExtraFields() throws {
+        let raw = "openmausbot://pair?address=https%3A%2F%2Fbot.example.com%3A443&code=ABCD-EFGH-IJKL"
+        let invitation = try BotPairingLink.invitation(raw)
+        XCTAssertEqual(invitation.origin.value, "https://bot.example.com")
+        XCTAssertEqual(invitation.url, URL(string: "https://bot.example.com/pair#code=ABCD-EFGH-IJKL"))
+        XCTAssertEqual(try BotPairingLink.invitation("https://bot.example.com/pair#code=ABCDEFGH").origin, invitation.origin)
+        for invalid in ["openmausbot://pair?address=https%3A%2F%2Fbot.example.com&code=ABCDEFGH&token=x",
+                        "openmausbot://pair?address=https%3A%2F%2Fbot.example.com&address=https%3A%2F%2Fevil.test&code=ABCDEFGH",
+                        "openmausbot://pair?address=http%3A%2F%2F192.168.1.2&code=ABCDEFGH",
+                        "https://user@bot.example.com/pair#code=ABCDEFGH",
+                        "https://bot.example.com/pair?code=ABCDEFGH", "https://bot.example.com/pair#code=ABCDEFGH&next=x"] {
+            XCTAssertThrowsError(try BotPairingLink.invitation(invalid))
+        }
+    }
+
+    func testWebAndNativeProfilesAtSameOriginRemainDistinct() throws {
+        let web = try BotServiceRecord(name: "Web", address: "https://bot.example.com")
+        var native = try BotServiceRecord(name: "Native", address: "https://bot.example.com")
+        native.nativePairing = true; native.nativeVerified = true
+        var registry = BotServiceRegistry(); try registry.add(web); try registry.add(native)
+        let decoded = try JSONDecoder().decode(BotServiceRegistry.self, from: JSONEncoder().encode(registry))
+        XCTAssertNotEqual(decoded.services[0].profileID, decoded.services[1].profileID)
+        XCTAssertTrue(decoded.services.allSatisfy(\.isSelectable))
     }
 
     func testPairingRequiresSameHTTPSOriginAndExactFragmentShape() throws {

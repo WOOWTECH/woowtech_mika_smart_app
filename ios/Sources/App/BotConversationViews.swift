@@ -212,6 +212,10 @@ struct BotConversationList: View {
                              onLocal: { servicesRequest = nil },
                              onOpen: { id in switchTo(id, manage: false) },
                              onManage: { id in switchTo(id, manage: true) },
+                             onWebOpen: { id, url in
+                                 servicesRequest = nil
+                                 Task { try? await Task.sleep(for: .milliseconds(350)); workspace.openWebService(id, pairingURL: url) }
+                             },
                              onClose: { servicesRequest = nil })
         }
         .fullScreenCover(isPresented: Binding(get: { editID != nil }, set: { if !$0 { editID = nil } })) {

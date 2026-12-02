@@ -2,6 +2,7 @@
 import AssistantBrowser
 import AssistantPersistence
 import Combine
+import CryptoKit
 import SwiftUI
 import UIKit.UIGestureRecognizerSubclass
 import WebKit
@@ -58,6 +59,10 @@ enum BotTransitionText { case list, chat, reload, resume }
     private var mediaNavigationGeneration: UUID?
     private var mediaObservations: [NSKeyValueObservation] = []
     private var mediaNeedsReload = false
+    // Only one-way digests are retained in memory, never the invitation.
+    private var usedPairingLinks = Set<Data>()
+    private var pendingPairingNavigation: Data?
+    private static func pairingDigest(_ url: URL) -> Data { Data(SHA256.hash(data: Data(url.absoluteString.utf8))) }
     private var downloadUntil = Date.distantPast
     /// A download follows the person's own action: a touch on the page in the last minute (the website first fetches a file
     /// and only then hands over a `blob:` link; owner 2026-11-28, as Android), or a link they tapped, kept 120 s for a slow
@@ -126,7 +131,7 @@ enum BotTransitionText { case list, chat, reload, resume }
 
     func open(_ url: URL) {
         guard valid, service.policy.allows(url) else { return }
-        started = true; lastRequested = url
+        started = true; lastRequested = Self.retrySafeURL(url) ? url : nil
         failed = false; certificateFailed = false; loading = true; workspaceControlsReady = false; downloadUntil = .distantPast
         webView.load(URLRequest(url: url))
     }
@@ -136,11 +141,24 @@ enum BotTransitionText { case list, chat, reload, resume }
     /// Opening the service, switching to it or reconnecting it: its root loads behind the transition page (a kept page
     /// too, which would otherwise show whatever it was left on) and the bot list opens.
     func openList() { begin(.list, list: true); open(service.policy.url) }
+    /// Never keep a pairing fragment in the app's retry state. A failed or
+    /// reloaded page goes to the root; the server decides whether a new code is needed.
+    nonisolated static func retrySafeURL(_ url: URL) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        return parts.fragment == nil && parts.query == nil
+    }
+    func openPairingOnce(_ url: URL) {
+        let digest = Self.pairingDigest(url)
+        guard !usedPairingLinks.contains(digest) else { linkBlocked = true; return }
+        usedPairingLinks.insert(digest); pendingPairingNavigation = digest
+        begin(.list, list: true)
+        open(url)
+    }
     /// A push target keeps the conversation the website opens for it.
     func openTarget(_ url: URL) { begin(.chat, list: false); open(url) }
     func retry() {
         begin(.reload, list: false)
-        if !failed, let shown = webView.url, service.policy.allows(shown) { failed = false; loading = true; webView.reload(); return }
+        if !failed, let shown = webView.url, service.policy.allows(shown), Self.retrySafeURL(shown) { failed = false; loading = true; webView.reload(); return }
         open(lastRequested ?? service.policy.url)
     }
     /// Reopening the app after it was closed while this service was shown: the website shows its last bot (no list).
@@ -331,6 +349,13 @@ enum BotTransitionText { case list, chat, reload, resume }
                 linkActivated: action.navigationType == .linkActivated)
             decisionHandler(.cancel); return
         }
+        if action.targetFrame?.isMainFrame != false {
+            let digest = Self.pairingDigest(url)
+            if usedPairingLinks.contains(digest) {
+                guard pendingPairingNavigation == digest else { linkBlocked = true; decisionHandler(.cancel); return }
+                pendingPairingNavigation = nil
+            }
+        }
         let own = service.policy.allows(url)
         let pageFile = Self.isPageFile(url, policy: service.policy)
         let fromService = action.sourceFrame.request.url.map(service.policy.allows) == true
@@ -378,7 +403,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         }
         if action.shouldPerformDownload {
             decisionHandler(tapAllowsDownload() ? .download : .cancel)
-        } else { lastRequested = url; decisionHandler(.allow) }
+        } else { lastRequested = Self.retrySafeURL(url) ? url : nil; decisionHandler(.allow) }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
@@ -627,7 +652,7 @@ struct BotServiceScreen: View {
     @State private var serviceFollowUp: ServiceFollowUp?
     /// A kept download opened from the status line (開啟).
     @State private var preview: ChatAttachmentPreviewTarget?
-    private enum ServiceFollowUp { case local, service(UUID, manage: Bool), manage, downloads, pairing, share }
+    private enum ServiceFollowUp { case local, service(UUID, manage: Bool), web(UUID, URL?), manage, downloads, pairing, share }
     @State private var sharing = false
     private struct Retirement: Identifiable { let remove: Bool; var id: Bool { remove } }
     @Environment(\.colorScheme) private var colorScheme
@@ -733,6 +758,7 @@ struct BotServiceScreen: View {
                              onLocal: { queue(.local) },
                              onOpen: { id in if id == web.service.id { showsServices = false } else { queue(.service(id, manage: false)) } },
                              onManage: { id in if id == web.service.id { queue(.manage) } else { queue(.service(id, manage: true)) } },
+                             onWebOpen: { id, url in queue(.web(id, url)) },
                              onClose: { showsServices = false })
         }
         .sheet(isPresented: $showsNotifications) {
@@ -750,10 +776,9 @@ struct BotServiceScreen: View {
         }
         .sheet(isPresented: $sharing) { BotShareSheet(text: web.service.origin).presentationDetents([.medium, .large]) }
         .sheet(isPresented: $showsPairing) {
-            BotNativePairingView(workspace: workspace, localizer: localizer, initialOrigin: web.service.origin,
-                                 startWithCamera: true) { id in
+            BotWebConnectView(workspace: workspace, localizer: localizer, existing: web.service, fixedOrigin: web.service.origin) { id, url in
                 showsPairing = false
-                workspace.openService(id)
+                workspace.openWebService(id, pairingURL: url)
             }
         }
         .botDialog(isPresented: retiring != nil || web.externalURL != nil || web.externalDownload != nil,
@@ -839,6 +864,7 @@ struct BotServiceScreen: View {
         switch action {
         case .local: close()
         case .service(let id, let manage): workspace.openService(id, manage: manage)
+        case .web(let id, let url): workspace.openWebService(id, pairingURL: url)
         case .manage: showsManage = true
         case .downloads: showsDownloads = true
         case .pairing: showsPairing = true

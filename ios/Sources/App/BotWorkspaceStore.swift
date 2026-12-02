@@ -271,6 +271,18 @@ struct BotWorkspaceSnapshot: Codable {
         selectedService = id
     }
 
+    /// Explicit web profile choice; a native session is never consulted or converted.
+    func openWebService(_ id: UUID, pairingURL: URL?) {
+        guard let record = selectableServices.first(where: { $0.id == id && $0.enabled && $0.nativePairing != true }),
+              let web = session(id) else { return }
+        manageOnOpen = false
+        if let pairingURL {
+            guard (try? BotPairingLink.validate(pairingURL.absoluteString, for: record.policy)) != nil else { return }
+            web.openPairingOnce(pairingURL)
+        } else { web.openList() }
+        selectedService = id
+    }
+
     /// The service screen went out of sight without the user closing it; it stays recorded while it is open.
     func rememberResume(_ id: UUID) {
         guard state.resume != id else { return }

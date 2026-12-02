@@ -88,7 +88,7 @@ final class PlayVisualAlignmentUITests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    func testLegacySavedServicesRemainHiddenAfterCancelledRemovalAndRelaunch() {
+    func testLegacyWebServiceRemainsSelectableAndUnverifiedNativeRemainsHidden() {
         let namespace = UUID().uuidString
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-WoowSkipOnboarding",
                                "-UITestMode", "-UITestNamespace", namespace, "-UITestResetStorage",
@@ -99,9 +99,11 @@ final class PlayVisualAlignmentUITests: XCTestCase {
             (id: "C8C2FC44-215B-42CD-93A1-3AA5F88850E1", name: "Legacy web fixture", origin: "https://legacy-web.invalid"),
             (id: "C8C2FC44-215B-42CD-93A1-3AA5F88850E2", name: "Legacy native fixture", origin: "https://legacy-native.invalid")
         ]
-        func assertHidden() {
-            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.open'")).count, 0)
-            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.menu'")).count, 0)
+        func assertVisibility() {
+            XCTAssertTrue(app.buttons["bot.service.\(records[0].id).open"].exists)
+            XCTAssertTrue(app.buttons["bot.service.\(records[0].id).menu"].exists)
+            XCTAssertFalse(app.buttons["bot.service.\(records[1].id).open"].exists)
+            XCTAssertFalse(app.buttons["bot.service.\(records[1].id).menu"].exists)
             XCTAssertTrue(app.buttons["bot.serviceTools.local"].isSelected)
             XCTAssertTrue(app.buttons["bot.services.saved"].exists)
         }
@@ -123,7 +125,7 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         }
 
         openSwitcher()
-        assertHidden()
+        assertVisibility()
         tap("bot.services.saved")
         assertSaved()
         for record in records {
@@ -138,14 +140,14 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         }
         tap("bot.savedServices.close")
         XCTAssertTrue(app.buttons["bot.savedServices.close"].waitForNonExistence(timeout: 10))
-        assertHidden()
+        assertVisibility()
 
         app.terminate()
         // Same namespace, with neither seed nor reset: missing persisted data must fail the test.
         app.launchArguments.removeAll { $0 == "-UITestLegacyServicesSeed" || $0 == "-UITestResetStorage" }
         app.launch()
         openSwitcher()
-        assertHidden()
+        assertVisibility()
         tap("bot.services.saved")
         assertSaved()
         capture("legacy-saved-services-after-relaunch")
