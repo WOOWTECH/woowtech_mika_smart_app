@@ -1,0 +1,106 @@
+package com.wangzan101.mika.woowbot
+
+import android.Manifest
+import android.app.AlertDialog
+import android.content.pm.PackageManager
+import android.webkit.PermissionRequest
+import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.core.content.ContextCompat
+import com.wangzan101.mika.R
+
+/** Site consent and OS consent are distinct; no permission carries across documents. */
+internal class BotWebMediaPermissions(
+    private val activity: ComponentActivity,
+    private val current: (WebView, BotService, Int) -> Boolean,
+    private val launch: (Array<String>) -> Unit,
+) {
+    private data class Pending(
+        val view: WebView, val service: BotService, val generation: Int,
+        val request: PermissionRequest, val resources: Array<String>, val permissions: Array<String>,
+    )
+
+    private var pending: Pending? = null
+    private var prompt: AlertDialog? = null
+    // A result belongs to the launch that produced it, even if navigation has invalidated the request.
+    private var systemPromptInFlight = false
+
+    fun request(view: WebView, service: BotService, generation: Int, request: PermissionRequest) {
+        val resources = request.resources
+        val permissions = resources.mapNotNull {
+            when (it) {
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Manifest.permission.CAMERA
+                else -> null
+            }
+        }
+        val origin = request.origin
+        if (pending != null || systemPromptInFlight || resources.isEmpty() ||
+            permissions.size != resources.size || resources.distinct().size != resources.size ||
+            origin.scheme != "https" || !service.policy.allows(origin.toString()) ||
+            !current(view, service, generation)) {
+            request.deny()
+            return
+        }
+        val item = Pending(view, service, generation, request, resources.copyOf(), permissions.toTypedArray())
+        pending = item
+        val description = when {
+            permissions.size == 2 -> R.string.bot_web_media_both
+            permissions.single() == Manifest.permission.CAMERA -> R.string.bot_web_media_camera
+            else -> R.string.bot_web_media_microphone
+        }
+        prompt = AlertDialog.Builder(activity)
+            .setTitle(R.string.bot_web_media_title)
+            .setMessage(activity.getString(description, service.origin))
+            .setPositiveButton(R.string.bot_web_media_allow) { _, _ ->
+                prompt = null
+                if (pending !== item) return@setPositiveButton
+                if (!current(item.view, item.service, item.generation)) { invalidate(item.view); return@setPositiveButton }
+                val missing = item.permissions.filter {
+                    ContextCompat.checkSelfPermission(activity, it) != PackageManager.PERMISSION_GRANTED
+                }
+                if (missing.isEmpty()) settle(item, true)
+                else {
+                    systemPromptInFlight = true
+                    runCatching { launch(missing.toTypedArray()) }.onFailure {
+                        systemPromptInFlight = false
+                        settle(item, false)
+                    }
+                }
+            }
+            .setNegativeButton(R.string.bot_web_media_deny) { _, _ -> settle(item, false) }
+            .setOnCancelListener { settle(item, false) }
+            .create().also { it.show() }
+    }
+
+    fun systemResult() {
+        if (!systemPromptInFlight) return
+        systemPromptInFlight = false
+        val item = pending ?: return
+        val granted = item.permissions.all {
+            ContextCompat.checkSelfPermission(activity, it) == PackageManager.PERMISSION_GRANTED
+        }
+        settle(item, granted)
+    }
+
+    fun cancelled(request: PermissionRequest) {
+        val item = pending ?: return
+        if (item.request !== request) return
+        pending = null
+        prompt?.dismiss(); prompt = null
+    }
+
+    fun invalidate(view: WebView) {
+        val item = pending ?: return
+        if (item.view !== view) return
+        settle(item, false)
+    }
+
+    private fun settle(item: Pending, grant: Boolean) {
+        if (pending !== item) return
+        pending = null
+        prompt?.dismiss(); prompt = null
+        if (grant && current(item.view, item.service, item.generation)) item.request.grant(item.resources)
+        else item.request.deny()
+    }
+}
