@@ -66,8 +66,23 @@ class BotServiceActivity : ComponentActivity() {
     private val destroyed = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
     private val owners = java.util.WeakHashMap<WebView, BotService>()
     private var activeService: BotService? = null
+    private val mediaPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        mediaPermissions.systemResult()
+    }
+    private val mediaPermissions by lazy { BotWebMediaPermissions(this,
+        current = { view, service, generation ->
+            !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                webView === view && selectedService == service.id &&
+                activeService?.profileName == service.profileName && current(service) &&
+                pageStarts == generation && service.policy.allows(view.url.orEmpty())
+        },
+        launch = { permissions -> mediaPermissionLauncher.launch(permissions) },
+    ) }
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var fileOwner: String? = null
+    private var fileView: WebView? = null
+    private var fileGeneration = -1
+    private var filePickerInFlight = false
     /** The download shown above the page: running, saved or failed (owner 2026-11-28: every file type downloads). */
     private var download by mutableStateOf<DownloadState?>(null)
     private var downloadJob: Job? = null
@@ -109,14 +124,18 @@ class BotServiceActivity : ComponentActivity() {
     private class ForeignDownload(val service: BotService, val url: String, val disposition: String?, val type: String?, val name: String, val host: String)
 
     private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        filePickerInFlight = false
         val callback = fileCallback
         fileCallback = null
-        val valid = result.resultCode == RESULT_OK && webView != null && activeService?.profileName == fileOwner &&
+        val valid = result.resultCode == RESULT_OK && webView != null && webView === fileView &&
+            pageStarts == fileGeneration && selectedService == activeService?.id && activeService?.profileName == fileOwner &&
             activeService?.policy?.allows(webView?.url.orEmpty()) == true
         val uris = if (valid) WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
             ?.filter { it.scheme == "content" }?.take(16)?.toTypedArray() else null
         callback?.onReceiveValue(uris)
         fileOwner = null
+        fileView = null
+        fileGeneration = -1
     }
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -257,6 +276,8 @@ class BotServiceActivity : ComponentActivity() {
                         if (view != null) {
                             AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
                             DisposableEffect(view) { onDispose {
+                                mediaPermissions.invalidate(view)
+                                cancelFileSelection(view)
                                 if (current(service) && !isFinishing && !isDestroyed && !destroyed.contains(view)) {
                                     (view.parent as? android.view.ViewGroup)?.removeView(view)
                                     view.onPause()
@@ -619,6 +640,8 @@ class BotServiceActivity : ComponentActivity() {
                 }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                     if (webView === view) {
+                        mediaPermissions.invalidate(view)
+                        cancelFileSelection(view)
                         pageStarts++; loading = true; integrated = false; finishedAt = 0L
                         // A sign-in page was shown; the next page is the workspace, whose list opens behind the transition page.
                         if (revealed && landOnList) {
@@ -665,19 +688,34 @@ class BotServiceActivity : ComponentActivity() {
                 }
             }
             view.webChromeClient = object : WebChromeClient() {
-                override fun onPermissionRequest(request: PermissionRequest) { request.deny() }
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    mediaPermissions.request(view, service, pageStarts, request)
+                }
+                override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                    mediaPermissions.cancelled(request)
+                }
                 override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) { callback.invoke(origin, false, false) }
                 override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                     if (!current(service) || !service.policy.allows(view.url.orEmpty())) return false
+                    if (filePickerInFlight || webView !== view || selectedService != service.id) {
+                        callback.onReceiveValue(null)
+                        return true
+                    }
                     fileCallback?.onReceiveValue(null)
                     fileCallback = callback
                     fileOwner = service.profileName
+                    fileView = view
+                    fileGeneration = pageStarts
                     val types = params.acceptTypes.filter { it.matches(Regex("[A-Za-z0-9.+*-]+/[A-Za-z0-9.+*-]+")) }.take(16)
                     val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType(types.singleOrNull() ?: "*/*")
                         .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
                     if (types.isNotEmpty()) picker.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
-                    runCatching { filePicker.launch(picker) }.onFailure { fileCallback = null; callback.onReceiveValue(null) }
+                    filePickerInFlight = true
+                    runCatching { filePicker.launch(picker) }.onFailure {
+                        filePickerInFlight = false
+                        cancelFileSelection(view)
+                    }
                     return true
                 }
             }
@@ -743,8 +781,16 @@ class BotServiceActivity : ComponentActivity() {
             else view.reload()
         } ?: run { reload++ }
     }
+    private fun cancelFileSelection(view: WebView) {
+        if (fileView !== view) return
+        val callback = fileCallback
+        fileCallback = null; fileOwner = null; fileView = null; fileGeneration = -1
+        callback?.onReceiveValue(null)
+    }
     private fun destroy(view: WebView) {
         if (!destroyed.add(view)) return
+        mediaPermissions.invalidate(view)
+        cancelFileSelection(view)
         parked.entries.removeAll { it.value === view }
         owners.remove(view)?.let { service ->
             if (current(service) && view !in pairedViews) runCatching { BotWebSessions.save(service, view) }
