@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.SystemClock
+import android.os.PatternMatcher
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -170,6 +171,21 @@ class BotWebNavigationSyntheticDeviceTest {
         compose.onNodeWithText(label(R.string.bot_web_external_session_notice)).assertExists()
         compose.onNodeWithText(label(R.string.bot_services_cancel)).performClick()
         assertNoForeignTraffic()
+        // Confirming the option dispatches the selected service root, not the interrupted IdP URL.
+        val filter = IntentFilter(Intent.ACTION_VIEW).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE); addDataScheme("https")
+            addDataAuthority("10.0.2.15", site.port.toString()); addDataPath("", PatternMatcher.PATTERN_LITERAL)
+        }
+        val monitor = Instrumentation.ActivityMonitor(filter, null, true)
+        inst.addMonitor(monitor)
+        try {
+            compose.onNodeWithText(label(R.string.bot_web_open_service_in_browser)).performClick()
+            awaitDialog()
+            compose.onNodeWithText(label(R.string.bot_services_open)).performClick()
+            inst.waitForIdleSync()
+            assertEquals("Service root was not dispatched", 1, monitor.hits)
+            assertNoForeignTraffic()
+        } finally { inst.removeMonitor(monitor) }
     }
     @Test fun gestureWindowOpenDoesNotReachForeignWithoutConfirmation() {
         tap("popup")
