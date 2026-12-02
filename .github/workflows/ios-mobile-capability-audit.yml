@@ -18,7 +18,9 @@ defaults:
     working-directory: ios
 jobs:
   bot-mobile:
-    runs-on: macos-15
+    # The isolated metadata recovery slice can use the standard Intel pool when
+    # arm64 capacity prevents acquisition. Keep its Xcode/runtime/assertions.
+    runs-on: ${{ inputs.scope == 'browser-library-recovery' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 65
     env:
       DEVELOPER_DIR: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history' || inputs.scope == 'archive-diagnosis' || inputs.scope == 'archive-input') && '/Applications/Xcode_16.4.app/Contents/Developer' || '/Applications/Xcode_26.2.app/Contents/Developer' }}
@@ -37,7 +39,16 @@ jobs:
           xcodebuild -version > build/mobile-capabilities/toolchain.txt
           python3 - <<'PY'
           from pathlib import Path
-          import json, os, re
+          import json, os, platform, re
+          Path('build/mobile-capabilities/runner.json').write_text(json.dumps({
+              'architecture': platform.machine(),
+              'runner_arch': os.environ.get('RUNNER_ARCH'),
+              'image_os': os.environ.get('ImageOS'),
+              'image_version': os.environ.get('ImageVersion'),
+              'xcode': os.environ['WOOW_XCODE_VERSION'],
+              'runtime': os.environ['AUDIT_RUNTIME'],
+              'device': os.environ['AUDIT_DEVICE'],
+          }, indent=2))
           scopes = {
               'browser-library-recovery': [('BrowserLibraryRecoveryTests', None, 8),
                   ('BrowserSearchIntegrationTests', None, 2),

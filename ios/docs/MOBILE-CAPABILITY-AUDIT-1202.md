@@ -743,7 +743,22 @@ Run `46969735114` attempt 1 on exact
 assigned: runner ID zero, no steps, no artifacts, and GitHub's annotation reports
 failure to acquire the hosted runner after multiple attempts. No application
 build or test ran. Attempt 1 metadata and annotations were retained separately;
-attempt 2 reruns only the failed job on the same source and is awaiting execution.
+attempt 2 reran only the failed job on the same source, but also ended without a
+runner (job `143794610599`, runner ID zero, no steps or artifacts). Both attempts
+carry the hosted-runner acquisition failure and macOS arm64 capacity notice.
+Neither is a compile or test failure; there is no xcresult to decode.
+
+The subsequent dispatch-only candidate routes just `browser-library-recovery`
+to the standard `macos-15-intel` pool. Xcode 26.2, iOS 26.2, the iPad A16 device,
+17 selected methods and all timeouts/assertions remain the same; application and
+test source bytes are unchanged. Every audit records the actual host architecture,
+runner architecture and image version alongside the toolchain. Any resulting
+Intel Simulator receipt must be reported independently of earlier arm64 receipts;
+this change does not promise capacity or establish runtime acceptance. The
+[GitHub runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+lists this standard runner, and its
+[macOS 15 image inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md)
+lists the selected Xcode and iOS Simulator runtime.
 
 A separate automatic full-regression plan on that head rejected the newly added
 `BotMobileCaptureLifecycleUITests` class because it lacked a shard owner. The
