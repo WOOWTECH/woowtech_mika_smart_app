@@ -1,6 +1,9 @@
 package com.wangzan101.mika.woowbot
 
 import android.Manifest
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.Intent
@@ -60,8 +63,21 @@ class BotWebMediaSyntheticDeviceTest {
     private var generation = 0
     private val permissionCallbacks = AtomicInteger()
     @Volatile private var permissionDetails = "none"
+    private val activityPauses = AtomicInteger()
+    private val lifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+        override fun onActivityStarted(activity: Activity) = Unit
+        override fun onActivityResumed(activity: Activity) = Unit
+        override fun onActivityPaused(activity: Activity) {
+            if (activity is BotServiceActivity) activityPauses.incrementAndGet()
+        }
+        override fun onActivityStopped(activity: Activity) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
+    }
 
     @Before fun setUp() {
+        (context.applicationContext as Application).registerActivityLifecycleCallbacks(lifecycleCallbacks)
         // UiAutomation.windows is empty unless interactive-window retrieval is enabled.
         val automation = instrumentation.uiAutomation
         automation.serviceInfo = automation.serviceInfo.apply {
@@ -125,6 +141,7 @@ class BotWebMediaSyntheticDeviceTest {
 
     @After fun tearDown() {
         scenario?.close()
+        (context.applicationContext as Application).unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
         if (::service.isInitialized) runCatching { BotServices.registry(context).remove(service.id) }
     }
 
@@ -301,10 +318,18 @@ class BotWebMediaSyntheticDeviceTest {
 
     @Test fun c_osDenyThenAllowAndCameraStopsAfterNavigationAndBackground() {
         assertFalse("test requires initially denied camera permission", hasPermission(Manifest.permission.CAMERA))
-        document(); request(); siteDialog(); siteChoice(true); osChoice(false); resultStarts("error:")
+        document(); request(); siteDialog()
+        val beforeDeny = activityPauses.get()
+        siteChoice(true)
+        waitFor("OS denial prompt pauses Activity") { activityPauses.get() > beforeDeny }
+        osChoice(false); resultStarts("error:")
         assertFalse(hasPermission(Manifest.permission.CAMERA))
 
-        document(); request(); siteDialog(); siteChoice(true); osChoice(true)
+        document(); request(); siteDialog()
+        val beforeAllow = activityPauses.get()
+        siteChoice(true)
+        waitFor("OS allow prompt pauses Activity") { activityPauses.get() > beforeAllow }
+        osChoice(true)
         resultStarts("live:video:live")
         assertTrue(hasPermission(Manifest.permission.CAMERA))
         cameraReleasedAfter { document() }
