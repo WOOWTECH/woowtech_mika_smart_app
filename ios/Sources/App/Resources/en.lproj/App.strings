@@ -50,7 +50,7 @@
 "learning.skillTooLong" = "The skill is too long; 4000 characters max";
 "learning.skillCapacity" = "Skills or their version history reached the storage limit. Existing data is kept; this change wasn’t saved.";
 "learning.skillInvalid" = "This skill’s format is wrong, so it wasn’t accepted";
-"learning.saveFailed" = "Couldn’t save memory data, so the change wasn’t applied. Unlock the device and try again.";
+"learning.saveFailed" = "Couldn’t confirm whether the data was saved. Reload and review it before deciding whether to retry.";
 "archive.deleteNotSaved" = "The deletion wasn’t saved and the conversation is still there. Unlock the device and try again.";
 "archive.readFailed" = "Couldn’t read the encrypted conversations. The original file is kept and won’t be overwritten. Unlock the device and reload.";
 "browserTab.new" = "New tab";
@@ -74,7 +74,7 @@
 "skillAuthoring.error.expiredApproval" = "This approval timed out. Review the draft again.";
 "skillAuthoring.error.storageChanged" = "Skill data was updated. Review this change again.";
 "skillAuthoring.error.capabilitiesChanged" = "The available tools changed. Review the draft again before approving.";
-"skillAuthoring.error.persistenceFailed" = "The skill couldn’t be saved. Existing data is kept; review it and try again.";
+"skillAuthoring.error.persistenceFailed" = "Couldn’t confirm whether the skill was saved. Reload and review it before deciding whether to retry.";
 "skillAuthoring.error.resourceLimit" = "You’ve reached this session’s lookup limit. Start writing the skill again.";
 "skillTool.error.invalidLimits" = "The skill session’s limits aren’t valid.";
 "skillTool.error.invalidCommand" = "The model’s skill tool call wasn’t in the right format; nothing was saved.";

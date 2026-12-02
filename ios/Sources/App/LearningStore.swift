@@ -742,7 +742,7 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
             default: return "這份技能的格式不對，沒有收下"
             }
         }
-        return "無法儲存記憶資料，變更未套用。請解鎖裝置後重試。"
+        return "無法確認儲存結果。請重新讀取並檢視資料，再決定是否重試。"
     }
 
     private static func location() throws -> (url: URL, service: String, reset: Bool) {

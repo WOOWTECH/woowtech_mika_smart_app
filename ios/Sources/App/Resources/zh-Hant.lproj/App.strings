@@ -50,7 +50,7 @@
 "learning.skillTooLong" = "技能太長了，最多 4000 字";
 "learning.skillCapacity" = "技能或版本紀錄已達儲存上限；現有資料保留，這次變更未儲存。";
 "learning.skillInvalid" = "這份技能的格式不對，沒有收下";
-"learning.saveFailed" = "無法儲存記憶資料，變更未套用。請解鎖裝置後重試。";
+"learning.saveFailed" = "無法確認儲存結果。請重新讀取並檢視資料，再決定是否重試。";
 "archive.deleteNotSaved" = "刪除未儲存，原對話仍保留。請解鎖後重試。";
 "archive.readFailed" = "無法讀取加密對話，原檔保留且不會被覆寫。請解鎖後重新讀取。";
 "browserTab.new" = "新分頁";
@@ -74,7 +74,7 @@
 "skillAuthoring.error.expiredApproval" = "本次核准已逾時，請重新檢視草稿。";
 "skillAuthoring.error.storageChanged" = "技能資料已更新，請重新檢視本次修改。";
 "skillAuthoring.error.capabilitiesChanged" = "可用工具已變更，請重新檢視草稿後再核准。";
-"skillAuthoring.error.persistenceFailed" = "技能未能儲存；既有資料保留，請重新檢視後再試。";
+"skillAuthoring.error.persistenceFailed" = "無法確認技能儲存結果。請重新讀取並檢視技能，再決定是否重試。";
 "skillAuthoring.error.resourceLimit" = "本次查閱已達上限，請重新開始技能寫作。";
 "skillTool.error.invalidLimits" = "技能協作的執行上限設定無效。";
 "skillTool.error.invalidCommand" = "模型回傳的技能工具格式不符，尚未儲存。";

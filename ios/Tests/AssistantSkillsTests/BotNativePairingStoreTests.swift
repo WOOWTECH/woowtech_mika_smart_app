@@ -168,12 +168,17 @@ import XCTest
         XCTAssertEqual(try BotNativePairingUITestFixture.keychainService(arguments: args),
                        "io.woowtech.assistant.native-pair-fixture." + id)
         let required = [flag, "-UITestMode", "-UITestNamespace", "-UITestNativePairDiagnostics"]
-        let incomplete = required.map { missing in args.filter { $0 != missing } }
-        let duplicate = required.map { args + [$0] }
-        let malformed = required.map { args + [$0 + "=unexpected"] }
-        for invalid in incomplete + duplicate + malformed + [[flag],
-                        ["-UITestMode", "-UITestNamespace", "invalid", "-UITestNativePairDiagnostics", flag],
-                        args + ["-LiveModelUITest"], args + ["-UITestLegacyServicesFixture"]] {
+        var invalidArguments: [[String]] = []
+        for requiredFlag in required {
+            invalidArguments.append(args.filter { $0 != requiredFlag })
+            invalidArguments.append(args + [requiredFlag])
+            invalidArguments.append(args + [requiredFlag + "=unexpected"])
+        }
+        invalidArguments.append([flag])
+        invalidArguments.append(["-UITestMode", "-UITestNamespace", "invalid", "-UITestNativePairDiagnostics", flag])
+        invalidArguments.append(args + ["-LiveModelUITest"])
+        invalidArguments.append(args + ["-UITestLegacyServicesFixture"])
+        for invalid in invalidArguments {
             XCTAssertThrowsError(try BotNativePairingUITestFixture.http(arguments: invalid, origin: origin))
             XCTAssertThrowsError(try BotNativePairingUITestFixture.keychainService(arguments: invalid))
         }
