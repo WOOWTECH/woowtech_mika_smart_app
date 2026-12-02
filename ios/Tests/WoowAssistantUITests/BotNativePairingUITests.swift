@@ -221,15 +221,24 @@ final class BotNativePairingUITests: XCTestCase {
         app.buttons["bot.native.send"].tap()
         assertMessageVisible("Hello native fixture")
         app.buttons["bot.native.keyboardDone"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
         let scroll = app.scrollViews["bot.native.messages"].firstMatch
         scroll.swipeDown()
         let latest = app.buttons["bot.native.latest"].firstMatch
         XCTAssertTrue(latest.waitForExistence(timeout: 10))
-        let older = app.staticTexts.allElementsBoundByIndex.first {
+        let candidate = app.staticTexts.allElementsBoundByIndex.first {
             $0.label.hasPrefix("History message ") && fullyVisible($0, in: scroll)
         }
-        guard let older else { return XCTFail("A real older message must be visible after scrolling") }
+        guard let candidate else { return XCTFail("A real older message must be visible after scrolling") }
+        // The 50-message page drops its first row on arrival. An index-bound
+        // element can then refer to the next message. Bind the observed unique
+        // label before release, and compare the same message after rollover.
+        let olderLabel = candidate.label
+        let matchingOlder = app.staticTexts.matching(NSPredicate(format: "label == %@", olderLabel))
+        XCTAssertEqual(matchingOlder.count, 1)
+        let older = matchingOlder.firstMatch
         let originalY = older.frame.minY
+        print("NATIVE_HISTORY_ANCHOR before label=\(olderLabel) y=\(originalY) viewport=\(scroll.frame)")
         XCTAssertFalse(app.staticTexts["Synthetic reply confirmed"].firstMatch.exists,
                        "The fixture must not publish before the reader is positioned")
         XCTAssertFalse(latest.label.contains("有新訊息"))
@@ -239,6 +248,9 @@ final class BotNativePairingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Synthetic reply confirmed"].firstMatch.waitForExistence(timeout: 30))
         let arrived = expectation(for: NSPredicate(format: "label CONTAINS %@", "有新訊息"), evaluatedWith: latest)
         wait(for: [arrived], timeout: 30)
+        XCTAssertEqual(matchingOlder.count, 1)
+        XCTAssertEqual(older.label, olderLabel)
+        print("NATIVE_HISTORY_ANCHOR after label=\(older.label) y=\(older.frame.minY) viewport=\(scroll.frame)")
         XCTAssertTrue(fullyVisible(older, in: scroll))
         XCTAssertEqual(older.frame.minY, originalY, accuracy: 10, "Incoming reply preserves the reader's position")
         XCTAssertFalse(fullyVisible(app.staticTexts["Synthetic reply confirmed"].firstMatch, in: scroll))

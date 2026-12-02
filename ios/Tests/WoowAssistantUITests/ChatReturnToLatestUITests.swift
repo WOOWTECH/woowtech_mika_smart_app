@@ -360,7 +360,19 @@ final class ChatReturnToLatestUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         let introduction = app.buttons["Continue"].firstMatch
         if introduction.exists { introduction.tap() }
-        ready(app.buttons["chat.dismissKeyboard"].firstMatch)
+        let done = app.buttons["chat.dismissKeyboard"].firstMatch
+        // A single combined predicate exhausted its 10 s budget inside an AX
+        // lookup even though the failure screen contained Done. Observe each
+        // original condition separately so an actual hit/enable failure is named.
+        let exists = done.waitForExistence(timeout: 5)
+        XCTAssertTrue(exists, "The focused composer must expose Done")
+        guard exists else { return }
+        let enabled = done.isEnabled
+        let hittable = done.isHittable
+        observations.append(["phase": "focused-draft-done", "exists": exists,
+            "enabled": enabled, "hittable": hittable, "frame": rect(done.frame)])
+        XCTAssertTrue(enabled, "Done must be enabled")
+        XCTAssertTrue(hittable, "Done must be hittable above the actual keyboard")
     }
 
     private func send(_ text: String) {

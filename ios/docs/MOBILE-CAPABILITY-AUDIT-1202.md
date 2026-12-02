@@ -282,3 +282,24 @@ That supports a service-startup blocker for this run, not a CSV parsing or data
 loss conclusion. The keyboard Done control is present in the captured screen;
 the combined AX readiness query timed out, so the failing property still needs
 an independent observation. Neither failure is converted to a pass.
+
+## Stable observations for history and Files follow-up
+
+The a2e7eb33 native-history run 46924624665 completed: the isolated transport
+unit method and keyboard/relaunch history UI method passed; the incoming-reply
+reading-position UI method failed by 55.33 points. Its `older` XCUI element was
+selected from `allElementsBoundByIndex`, while arrival removes the first message
+from the bounded 50-message page. The follow-up resolves the observed unique
+message label before release and checks that exact identity and the unchanged
+10-point geometry tolerance afterward. It logs label and viewport on both sides,
+and requires keyboard dismissal before the reading gesture. This corrects the
+measurement's unstable selector; only a new runtime result can determine whether
+the product also moves the actual retained message. No transcript behavior changes.
+
+Keyboard Done readiness now observes existence, enabled and hittable separately
+with a recorded frame, preserving all three requirements and subsequent actual
+Done taps. CSV keeps the UUID-only route and exact parsed-cell/share/cleanup
+assertions; it recognizes the current app display name and uses the measured
+thumbnail for actual Files cells instead of their editable filename label. The
+prior blank DocumentManager startup remains a separate retained failure and is
+not claimed to be fixed by route changes.
