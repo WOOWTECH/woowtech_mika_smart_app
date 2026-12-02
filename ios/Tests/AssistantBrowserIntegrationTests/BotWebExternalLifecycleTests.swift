@@ -185,6 +185,94 @@ import XCTest
         try await h.wait { h.session.linkBlocked }
     }
 
+    func testActualAnchorNavigationPreservesDraftAndRecoversOnlyAfterExplicitNewCommit() async throws {
+        try await checkActualFragmentRecovery(anchor: true)
+    }
+
+    func testActualLocationHashPreservesDraftAndRecoversOnlyAfterExplicitNewCommit() async throws {
+        try await checkActualFragmentRecovery(anchor: false)
+    }
+
+    private func checkActualFragmentRecovery(anchor: Bool) async throws {
+        let h = try Host.make(); defer { h.close() }
+        try await h.load()
+        let title = h.session.webView.title
+        let old = try h.startDownload()
+        let pending = try h.offer(.open)
+        _ = try await h.session.webView.evaluateJavaScript(anchor
+            ? "(() => { const a=document.createElement('a'); a.href='#section'; document.body.append(a); a.click(); return true; })()"
+            : "(() => { location.hash='section'; return true; })()")
+        try await h.wait { h.session.webView.url?.fragment == "section" }
+        XCTAssertEqual(h.session.webView.title, title, "A real within-document navigation must retain this DOM")
+        let draft = try await h.session.webView.evaluateJavaScript("document.querySelector('textarea').value")
+        XCTAssertEqual(draft as? String, "FAKE UNSENT DRAFT")
+        XCTAssertNil(h.session.externalAction)
+        XCTAssertFalse(h.session.externalReadyForTesting)
+        h.session.confirmExternalOpen(pending.id) { _, _ in XCTFail("Old fragment confirmation") }
+        var cancelled = 0
+        h.session.finishExternalDownload(old, accept: { XCTFail("Old fragment download") }, cancel: { cancelled += 1 })
+        XCTAssertEqual(cancelled, 1)
+        try await h.refreshFrame()
+        XCTAssertFalse(h.session.offerExternalAction(.open, url: Host.destination,
+            source: try XCTUnwrap(h.mainFrame), in: h.session.webView))
+        let recovery = try XCTUnwrap(h.session.externalRecoveryDocument)
+        h.session.dismissExternalRecovery(recovery)
+        XCTAssertNil(h.session.externalRecoveryDocument)
+        h.session.reloadForExternalActions(recovery)
+        XCTAssertEqual(h.session.webView.title, title, "Dismissing recovery cannot discard the unsent draft")
+        XCTAssertFalse(h.session.offerExternalAction(.open, url: Host.destination,
+            source: try XCTUnwrap(h.mainFrame), in: h.session.webView))
+        try await h.recover()
+        var opens = 0
+        let fresh = try h.offer(.open)
+        h.session.confirmExternalOpen(fresh.id) { _, completion in opens += 1; completion(true) }
+        h.session.confirmExternalOpen(fresh.id) { _, _ in opens += 1 }
+        let download = try h.startDownload()
+        var accepted = 0
+        h.session.finishExternalDownload(download, accept: { accepted += 1 }, cancel: { XCTFail("Fresh handoff") })
+        XCTAssertEqual(opens, 1); XCTAssertEqual(accepted, 1)
+    }
+
+    func testAllowedNavigationWithoutStartOrTerminalNeverAutomaticallyRecovers() async throws {
+        let h = try Host.make(); defer { h.close() }
+        try await h.load()
+        for error in [nil, NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled),
+                      NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)] as [NSError?] {
+            let own = try Action.make(frame: XCTUnwrap(h.mainFrame), destination: h.session.service.policy.url)
+            var policy: WKNavigationActionPolicy?
+            h.session.webView(h.session.webView, decidePolicyFor: own) { policy = $0 }
+            XCTAssertEqual(policy, .allow)
+            if let error { h.session.webView(h.session.webView, didFailProvisionalNavigation: nil, withError: error) }
+            h.session.webView(h.session.webView, didFinish: nil)
+            h.session.mediaSceneChanged(.inactive); h.session.mediaSceneChanged(.active)
+            XCTAssertFalse(h.session.externalReadyForTesting, "No terminal/Cancelled/finish/active is document proof")
+            XCTAssertFalse(h.session.offerExternalAction(.open, url: Host.destination,
+                source: try XCTUnwrap(h.mainFrame), in: h.session.webView))
+            try await h.recover()
+            XCTAssertNotNil(try h.offer(.open))
+        }
+    }
+
+    func testRecoveryFromOldEpochOrDeselectedProfileCannotStartLoad() async throws {
+        let h = try Host.make(); defer { h.close() }
+        try await h.load()
+        let own = try Action.make(frame: XCTUnwrap(h.mainFrame), destination: h.session.service.policy.url)
+        h.session.webView(h.session.webView, decidePolicyFor: own) { XCTAssertEqual($0, .allow) }
+        XCTAssertFalse(h.session.offerExternalAction(.open, url: Host.destination,
+            source: try XCTUnwrap(h.mainFrame), in: h.session.webView))
+        let recovery = try XCTUnwrap(h.session.externalRecoveryDocument)
+        var loads = 0
+        h.session.externalRecoveryLoadForTesting = { _ in loads += 1 }
+        h.selection.selected = false
+        h.session.reloadForExternalActions(recovery)
+        XCTAssertEqual(loads, 0)
+        h.selection.selected = true
+        try await h.load()
+        h.session.reloadForExternalActions(recovery)
+        XCTAssertEqual(loads, 0)
+        XCTAssertTrue(h.session.externalReadyForTesting)
+    }
+
     // Public WK objects supply the frame; only the navigation envelope/response
     // is synthetic. No private API or URL-based fabricated source identity.
     @MainActor private final class Action: WKNavigationAction {
@@ -250,9 +338,31 @@ import XCTest
             try await wait(timeout: loaded ? 20 : 75) {
                 self.session.webView.title == title && !self.session.loading && self.session.externalReadyForTesting
             }
+            try await refreshFrame(); loaded = true
+        }
+        func refreshFrame() async throws {
+            mainFrame = nil
             let posted = try await session.webView.evaluateJavaScript("(() => { webkit.messageHandlers.externalFixture.postMessage('main'); return true; })()")
             XCTAssertEqual(posted as? Bool, true)
-            try await wait { self.mainFrame != nil }; loaded = true
+            try await wait { self.mainFrame != nil }
+        }
+        func recover() async throws {
+            let recovery = try XCTUnwrap(session.externalRecoveryDocument)
+            let title = "RECOVERED_" + UUID().uuidString
+            var loads = 0
+            session.externalRecoveryLoadForTesting = { [weak session] destination in
+                guard let session else { return }
+                loads += 1
+                XCTAssertEqual(destination, session.service.policy.url, "Never replay a query or pairing fragment")
+                session.webView.loadHTMLString("<!doctype html><title>\(title)</title><textarea>NEW DOCUMENT</textarea>", baseURL: destination)
+            }
+            session.reloadForExternalActions(recovery)
+            session.reloadForExternalActions(recovery)
+            XCTAssertEqual(loads, 1); XCTAssertFalse(session.externalReadyForTesting)
+            try await wait(timeout: 20) { self.session.webView.title == title && !self.session.loading && self.session.externalReadyForTesting }
+            session.externalRecoveryLoadForTesting = nil
+            XCTAssertNil(session.externalRecoveryDocument)
+            try await refreshFrame()
         }
         func child() async throws -> WKFrameInfo {
             let posted = try await session.webView.evaluateJavaScript("""
@@ -279,6 +389,7 @@ import XCTest
             session.externalDownloadStartForTesting = { started.append($0) }
             session.downloadExternal(action.id); session.downloadExternal(action.id)
             session.externalDownloadStartForTesting = nil
+            session.externalRecoveryLoadForTesting = nil
             XCTAssertEqual(started.count, 1); XCTAssertNil(session.externalAction)
             return try XCTUnwrap(started.first)
         }

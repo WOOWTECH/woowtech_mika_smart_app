@@ -39,6 +39,7 @@ import Foundation
     }
     var context: Context { Context(binding: binding, document: document) }
     var ready: Bool { !ended && committed && visible && active }
+    var needsReload: Bool { !ended && !committed && visible && active }
 
     func setVisible(_ value: Bool) { visible = value; if !value { cancelAll() } }
     func setActive(_ value: Bool) { active = value; if !value { cancelAll() } }

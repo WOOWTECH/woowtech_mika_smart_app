@@ -23,6 +23,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     /// The main frame's answer was a server error (5xx): the page shows, and the failure row with it.
     private var serverError = false
     @Published private(set) var externalAction: BotWebExternalActions.Action?
+    @Published private(set) var externalRecoveryDocument: UUID?
     var externalURL: URL? { externalAction?.kind == .open ? externalAction?.url : nil }
     var externalDownload: URL? { externalAction?.kind == .download ? externalAction?.url : nil }
     private let externalActions: BotWebExternalActions
@@ -400,6 +401,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
     private func cancelExternalActions() {
         externalActions.cancelAll(); externalAction = nil
+        externalRecoveryDocument = nil
         externalDeadline?.cancel(); externalDeadline = nil
     }
     func cancelExternalAction(_ id: UUID?) {
@@ -427,6 +429,12 @@ enum BotTransitionText { case list, chat, reload, resume }
                              source frame: WKFrameInfo, in sourceView: WKWebView) -> Bool {
         let trusted = sourceView === webView && frame.webView === webView && frame.isMainFrame
             && frame.request.url.map(service.policy.allows) == true && mediaOriginMatches(frame.securityOrigin)
+        if trusted, externalSelected, externalActions.needsReload {
+            // A fragment or an aborted navigation may never receive didCommit.
+            // Do not infer document identity from URL, didFinish or cancellation.
+            // Offer an explicit full load; never silently discard the page draft.
+            externalRecoveryDocument = externalActions.document
+        }
         guard dialog == nil, mediaConsent == nil, mediaAuthorization == nil, !service.policy.allows(url),
               let action = externalActions.offer(kind, url: url, source: externalActions.context,
                                                   trustedMainFrame: trusted, selected: externalSelected) else { return false }
@@ -437,6 +445,27 @@ enum BotTransitionText { case list, chat, reload, resume }
             self?.cancelExternalAction(action.id)
         }
         return true
+    }
+
+    /// Explicit user recovery only. The captured epoch prevents an old recovery
+    /// button from reloading a replacement page or another selected profile.
+    /// Pairing fragments/query parameters are never replayed by this operation.
+    func reloadForExternalActions(_ document: UUID) {
+        guard externalRecoveryDocument == document, externalActions.document == document,
+              externalActions.needsReload, externalSelected else { return }
+        let shown = webView.url
+        let destination = shown.flatMap { service.policy.allows($0) && Self.retrySafeURL($0) ? $0 : nil }
+            ?? service.policy.url
+        externalNavigationStarting()
+#if DEBUG && targetEnvironment(simulator)
+        if let externalRecoveryLoadForTesting { externalRecoveryLoadForTesting(destination); return }
+#endif
+        open(destination)
+    }
+
+    func dismissExternalRecovery(_ document: UUID) {
+        guard externalRecoveryDocument == document else { return }
+        externalRecoveryDocument = nil
     }
 
     private func takeExternalAction(_ id: UUID, kind: BotWebExternalActions.Kind) -> BotWebExternalActions.Action? {
@@ -662,6 +691,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         if let navigation, navigation === externalNavigation, let generation = externalNavigationGeneration,
            webView === self.webView, webView.url.map(service.policy.allows) == true {
             externalActions.navigationCommitted(generation)
+            externalRecoveryDocument = nil
             externalNavigation = nil; externalNavigationGeneration = nil
         }
         if let navigation, navigation === mediaNavigation, let generation = mediaNavigationGeneration,
@@ -778,6 +808,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
 
 #if DEBUG && targetEnvironment(simulator)
+    var externalRecoveryLoadForTesting: ((URL) -> Void)?
     var externalDownloadStartForTesting: ((BotWebExternalActions.Action) -> Void)?
     var externalOpenCompletionForTesting: ((UUID) -> Void)?
     var externalReadyForTesting: Bool { externalActions.ready && externalSelected }
@@ -939,6 +970,22 @@ struct BotServiceScreen: View {
         .background(palette.background)
     }
 
+    private func externalRecoveryRow(_ document: UUID) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(t("頁面導覽尚未完成，外部連結已暫停。請先複製未送出的草稿；重新載入會清除目前網頁內容。",
+                   "External links are paused after an unfinished navigation. Copy any unsent draft first; reloading clears the current page."))
+                .scaledFont(size: 12).foregroundStyle(palette.ink)
+                .accessibilityIdentifier("bot.externalRecovery.message")
+            HStack {
+                Button(t("暫不重新載入", "Keep this page")) { web.dismissExternalRecovery(document) }
+                    .accessibilityIdentifier("bot.externalRecovery.cancel")
+                Spacer()
+                Button(t("重新載入網頁", "Reload page")) { web.reloadForExternalActions(document) }
+                    .accessibilityIdentifier("bot.externalRecovery.reload")
+            }.scaledFont(size: 14, weight: .medium).frame(minHeight: 44)
+        }.padding(.horizontal, 12).background(palette.background)
+    }
+
     var body: some View {
         let external = web.externalAction
         ZStack {
@@ -954,7 +1001,8 @@ struct BotServiceScreen: View {
                     // Android's linear indicator while a page loads.
                     if web.loading { BotLinearProgress().accessibilityIdentifier("bot.loading") }
                     if web.failed { failureRow }
-                    if web.linkBlocked { blockedRow }
+                    if let document = web.externalRecoveryDocument { externalRecoveryRow(document) }
+                    else if web.linkBlocked { blockedRow }
                     // Android's status line for downloads, over the website's own controls too.
                     BotDownloadStatusLine(web: web, downloads: web.downloads, localizer: localizer) { preview = .init(url: $0) }
                 }
