@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
@@ -81,8 +82,12 @@ class BotNativeRecoveryDeviceTest {
             compose.waitUntil(20_000) { credentialInputVisible() }
         }
 
-        ActivityScenario.launch(BotNativeActivity::class.java).use { scenario ->
+        ActivityScenario.launch<BotNativeActivity>(BotServicesActivity.nativeRecoveryIntent(context)).use { scenario ->
             markPhase("first-review")
+            waitText(label(R.string.bot_native_recovery_review))
+            compose.onNodeWithText(label(R.string.bot_services_scan_qr)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(label(R.string.bot_pair_link_placeholder)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(label(R.string.bot_native_code)).assertDoesNotExist()
             review()
             markPhase("recreate")
             scenario.recreate()
@@ -134,6 +139,8 @@ class BotNativeRecoveryDeviceTest {
                 throw AssertionError(diagnostic, failure)
             }
             markPhase("verify-archive")
+            compose.onNodeWithText(label(R.string.bot_services_scan_qr)).assertDoesNotExist()
+            compose.onNodeWithContentDescription(label(R.string.bot_native_code)).assertDoesNotExist()
             assertFalse(stage.exists())
             assertArrayEquals(original, base.readBytes())
             val archived = directory.listFiles()!!.single { it.name.startsWith("woowbot-native-archive-") }

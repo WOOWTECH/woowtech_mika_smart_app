@@ -102,8 +102,9 @@ class BotNativeActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         val focusManager = LocalFocusManager.current
         val store = remember { BotNativeStore(this) }
+        val recoveryOnly = BuildConfig.PLAY_EDITION && intent.getBooleanExtra(BotServicesActivity.EXTRA_NATIVE_RECOVERY_ONLY, false)
         var initial by remember { mutableStateOf(runCatching { store.allForPairingEntry() }) }
-        var selected by remember { mutableStateOf(initial.getOrDefault(emptyList()).firstOrNull { it.id == intent.getStringExtra(EXTRA_CONNECTION_ID) }) }
+        var selected by remember { mutableStateOf(if (recoveryOnly) null else initial.getOrDefault(emptyList()).firstOrNull { it.id == intent.getStringExtra(EXTRA_CONNECTION_ID) }) }
         var invite by remember { mutableStateOf<BotPairingInvite?>(null) }
         var connected by remember { mutableStateOf<BotNativeConnection?>(null) }
         var link by remember { mutableStateOf("") }
@@ -170,7 +171,9 @@ class BotNativeActivity : ComponentActivity() {
         } else {
             Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                PairingHeader { finish() }
+                PairingHeader(title = if (recoveryOnly) R.string.bot_native_recovery_title else R.string.bot_pair_title) { finish() }
+                if (recoveryOnly && initial.isSuccess) Text(stringResource(R.string.bot_native_recovery_no_action), color = c.ink2)
+                if (!recoveryOnly) {
                 Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(24.dp)).background(c.surface)) {
                     if (scanning && invite == null) {
                         val scanner = remember {
@@ -219,6 +222,7 @@ class BotNativeActivity : ComponentActivity() {
                     invite = parsed
                     error = if (invite == null) R.string.bot_native_invalid else null
                 })
+                }
                 (storageNotice ?: error)?.let { Text(stringResource(it), color = c.bad) }
                 recoveryFeedback?.let { Text(stringResource(it), color = c.ink2) }
                 recoverySupportCode?.let { code ->
@@ -371,10 +375,10 @@ class BotNativeActivity : ComponentActivity() {
         NativeStoreFailure.OTHER -> fallback
     }
 
-    @Composable private fun PairingHeader(onClose: () -> Unit) {
+    @Composable private fun PairingHeader(title: Int = R.string.bot_pair_title, onClose: () -> Unit) {
         val c = MikaTheme.colors
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(stringResource(R.string.bot_pair_title), color = c.ink, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+            Text(stringResource(title), color = c.ink, fontSize = 22.sp, fontWeight = FontWeight.Medium)
             Box(Modifier.size(48.dp).clip(CircleShape).background(c.surface).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
                 Icon(MikaIcons.Close, stringResource(R.string.bot_services_cancel), Modifier.size(22.dp), tint = c.ink)
             }

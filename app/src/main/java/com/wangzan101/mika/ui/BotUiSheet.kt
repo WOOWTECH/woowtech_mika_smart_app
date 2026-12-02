@@ -78,6 +78,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -332,6 +333,7 @@ internal fun BotUiTextField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     val c = MikaTheme.colors
     var focused by remember { mutableStateOf(false) }
@@ -342,6 +344,7 @@ internal fun BotUiTextField(
             textStyle = TextStyle(color = c.ink, fontSize = 16.sp, lineHeight = 22.sp),
             cursorBrush = SolidColor(c.accent),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Next),
+            visualTransformation = visualTransformation,
             modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.semantics { contentDescription = label }
                 .clip(RoundedCornerShape(9.dp)).background(c.inset)
                 .border(1.dp, if (focused) c.accent else c.hair, RoundedCornerShape(9.dp))

@@ -321,7 +321,7 @@ class BotServiceActivity : ComponentActivity() {
             }, onNative = { choosing = false; startActivity(if (BuildConfig.PLAY_EDITION) BotServicesActivity.webEntryIntent(this@BotServiceActivity) else BotNativeActivity.intent(this@BotServiceActivity)) },
                 nativeServices = nativeServices.getOrDefault(emptyList()), nativeStorageError = nativeServices.isFailure,
                 onNativeOpen = { id -> choosing = false; startActivity(if (BuildConfig.PLAY_EDITION) BotServicesActivity.webEntryIntent(this@BotServiceActivity, nativeId = id) else BotNativeActivity.intent(this@BotServiceActivity, id)) },
-                onNativeRecovery = { choosing = false; startActivity(BotNativeActivity.intent(this@BotServiceActivity)) })
+                onNativeRecovery = { choosing = false; startActivity(BotServicesActivity.nativeRecoveryIntent(this@BotServiceActivity)) })
         }
         if (managing) Dialog(onDismissRequest = { managing = false }, properties = sheetWindow) {
             NoDialogDim()
