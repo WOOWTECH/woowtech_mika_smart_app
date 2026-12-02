@@ -590,7 +590,32 @@ exit or injected OS response is used. Prior window-query/gesture failures remain
 separate; this successful test interaction does not establish a fixed product
 fullscreen bug. This is not physical audiovisual output or receiving-app delivery.
 
-The new live-capture lifecycle run `46942469682` at `6d96af306e3fe818405e4baea3bfc9faecf5be22`
-is still building at the time of this receipt. It has four required methods,
-including the two actual-approval controls. Neither it nor the physical iPad
-pairing flow is marked passed by the fullscreen result.
+The live-capture lifecycle run is recorded separately below. Neither it nor
+the physical iPad pairing flow is marked passed by the fullscreen result.
+
+## Camera background receipt and microphone startup blocker
+
+Run `46942469682`, exact source `6d96af306e3fe818405e4baea3bfc9faecf5be22`,
+completed with three passes and one failure. The original artifact is 65,818,461
+bytes, SHA256 `06204cc20ac2601b6ef842fb3865ad9fbd76aba43345c03cc4e8159018fa4d45`.
+The complete original xcresult, exact method tree, logs and all attachments were
+independently decoded; there are no missing methods, skips or expected failures.
+
+The camera lifecycle method passed: real OS approval, nonempty live video tracks,
+WebKit camera state active, actual Home/background and return, all retained tracks
+ended, WebKit state none, unchanged DOM identity and exact unsent draft. The before
+and after AX attachments independently show those states and the same document.
+The page does not stop the retained tracks. Both immediate-stop camera and
+microphone approval controls also passed on this head. These are Simulator OS and
+WebKit observations, not physical camera imagery, recorded speech or attribution
+of hardware shutdown to a particular app callback.
+
+The microphone/Files method failed at its first `BOT_MOBILE_READY` query before
+any microphone request or picker action. The query timed out while evaluating
+snapshots; the teardown screenshot and AX tree show native harness controls and
+a blank web view. This is an observed startup blocker, not proof of a microphone
+or Files defect. A new `microphone-files` slice selects the unchanged failing
+method and unchanged microphone approval control on a fresh disposable Simulator,
+without the preceding camera/background method. Product code, HTML, assertions
+and timeouts are unchanged. This isolation attempt is pending and does not erase
+the original failure or establish its cause.
