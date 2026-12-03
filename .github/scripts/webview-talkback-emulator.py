@@ -76,8 +76,16 @@ def stop_qa():
     for _ in range(5):
         try:
             processes = adb('shell', 'ps', '-A', '-o', 'NAME').splitlines()
+            if not processes or processes[0].strip() != 'NAME':
+                raise RuntimeError('Invalid process list')
             process_gone = not any(p == QA or p.startswith(QA + ':') for p in processes)
-            instrument_gone = QA not in adb('shell', 'dumpsys', 'activity', 'instrumentation')
+            state = adb('shell', 'dumpsys', 'activity', 'processes', QA)
+            if not state.startswith('ACTIVITY MANAGER RUNNING PROCESSES (dumpsys activity processes)'):
+                raise RuntimeError('Unknown or incomplete activity dump')
+            # API35 processes <package> includes dumpActiveInstruments filtered by
+            # target or instrumentation package. No section means none, only after
+            # validating the real dump header (unknown commands may exit zero).
+            instrument_gone = '  Active instrumentation:' not in state
             if process_gone and instrument_gone:
                 return {'stopped': True, 'errors': errors}
         except Exception as error:
