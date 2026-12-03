@@ -65,7 +65,7 @@ final class BotWebReadingUITests: XCTestCase {
     func testWebsiteKeyboardDismissAndRefocusPreserveDraftAndReadingPosition() throws {
         let reading = try readCodeWithNativeGesture()
         focusDraft()
-        draft.typeText(unsent)
+        typeExactDraft()
         assertKeyboardGeometry()
         let typing = try snapshot("keyboard-show-exact-multiline-draft")
         assertDocument(typing, equals: reading, draft: unsent)
@@ -100,7 +100,7 @@ final class BotWebReadingUITests: XCTestCase {
     }
 
     func testWebsiteRotationAndBackgroundPreserveReadingPositionAndDocument() throws {
-        focusDraft(); draft.typeText(unsent); dismissKeyboard()
+        focusDraft(); typeExactDraft(); dismissKeyboard()
         let reading = try readCodeWithNativeGesture()
         XCTAssertEqual(reading.draft, unsent)
         let portraitWidth = web.frame.width
@@ -187,6 +187,26 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertTrue(fullyVisible(draft))
         draft.tap()
         expect("Real software keyboard must appear") { self.keyboard.exists && self.keyboard.frame.height > 100 }
+    }
+
+    private func typeExactDraft() {
+        // CI 46997180096 retained all 44 characters but bulk typeText placed
+        // the newline at offset 9/12 instead of 24. Deliver each line and Return
+        // separately, requiring exact native readback before the next event.
+        let field = draft
+        var expected = ""
+        func typeAndReadBack(_ chunk: String) {
+            field.typeText(chunk)
+            expected += chunk
+            let readback = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: field)
+            let result = XCTWaiter.wait(for: [readback], timeout: 10)
+            XCTAssertEqual(result, .completed,
+                           "Native input must equal \(expected.debugDescription); got \((field.value as? String).debugDescription). No retyping repair.")
+        }
+        for (index, line) in unsent.components(separatedBy: "\n").enumerated() {
+            if index > 0 { typeAndReadBack("\n") }
+            typeAndReadBack(line)
+        }
     }
 
     private func dismissKeyboard() {
