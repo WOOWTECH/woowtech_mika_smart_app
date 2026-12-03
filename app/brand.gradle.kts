@@ -147,8 +147,8 @@ extra["apporoplayBrandRes"] = apporoplayBrandRes
 
 extra["woowtechRevision"] = woowtechRevision
 extra["woowtechBrandRes"] = woowtechBrandRes
-extra["woowtechSigning"] = System.getenv("WOOWTECH_SIGNING_PROPERTIES")?.let { file(it) }?.takeIf { it.isFile }
+extra["woowtechSigning"] = System.getenv("WOOWTECH_SIGNING_PROPERTIES")?.takeUnless { it.isBlank() }?.let { file(it) }?.takeIf { it.isFile }
     ?.let { f -> Properties().apply { f.reader(Charsets.UTF_8).use { load(it) } } }
 // apporoplay's Play upload key, same four properties; without it the apporoplay release is unsigned.
-extra["apporoplaySigning"] = System.getenv("APPORO_PLAY_SIGNING_PROPERTIES")?.let { file(it) }?.takeIf { it.isFile }
+extra["apporoplaySigning"] = System.getenv("APPORO_PLAY_SIGNING_PROPERTIES")?.takeUnless { it.isBlank() }?.let { file(it) }?.takeIf { it.isFile }
     ?.let { f -> Properties().apply { f.reader(Charsets.UTF_8).use { load(it) } } }
