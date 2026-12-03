@@ -2,15 +2,22 @@ import Foundation
 import WebKit
 import AssistantPersistence
 
-/// Unwired, version-sensitive experiment. Unlike the separate focusin candidate,
+/// Version-sensitive experiment. Unlike the separate focusin candidate,
 /// this runs during natural focus capture, after DOM focus has been established.
 /// WebKit 26.2 / SDK >= 18.4 can send its refocus IPC before the original focus
 /// notification (Element::dispatchFocusEvent / WebPage::elementDidRefocus).
 /// That advances native input-session timing before later website focus handlers;
 /// it is NOT a guarantee of unchanged keyboard behavior or a general reveal fix.
 enum BotWebFixedEditorFocusCapture {
-    static func script(for origin: BotServiceOrigin) -> WKUserScript? {
-        guard !origin.insecureLAN, origin.url.scheme == "https",
+    /// Limit activation to the source-reviewed 26.2 train used for runtime
+    /// validation. This is not a security gate or proof of a keyboard fix.
+    /// Keep future/older trains disabled until their focus ordering is reviewed.
+    @MainActor static func script(
+        for origin: BotServiceOrigin,
+        systemVersion: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion
+    ) -> WKUserScript? {
+        guard systemVersion.majorVersion == 26, systemVersion.minorVersion == 2,
+              !origin.insecureLAN, origin.url.scheme == "https",
               let data = try? JSONEncoder().encode(origin.value),
               let literal = String(data: data, encoding: .utf8) else { return nil }
         return WKUserScript(source: """

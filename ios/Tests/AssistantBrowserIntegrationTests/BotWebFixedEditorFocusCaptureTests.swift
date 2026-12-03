@@ -12,10 +12,21 @@ import AssistantPersistence
 final class BotWebFixedEditorFocusCaptureTests: XCTestCase {
     @MainActor func testInstalledAdapterRejectsSyntheticAndUnpairedProgrammaticFocus() async throws {
         let origin = try BotServiceOrigin("https://capture-editor.invalid:8443")
-        let script = try XCTUnwrap(BotWebFixedEditorFocusCapture.script(for: origin))
+        let supported = OperatingSystemVersion(majorVersion: 26, minorVersion: 2, patchVersion: 0)
+        let script = try XCTUnwrap(BotWebFixedEditorFocusCapture.script(for: origin, systemVersion: supported))
         XCTAssertTrue(script.isForMainFrameOnly)
         XCTAssertEqual(script.injectionTime, .atDocumentStart)
-        XCTAssertNil(BotWebFixedEditorFocusCapture.script(for: try BotServiceOrigin("http://192.168.1.2", allowHTTPLAN: true)))
+        XCTAssertNotNil(BotWebFixedEditorFocusCapture.script(for: origin, systemVersion:
+            OperatingSystemVersion(majorVersion: 26, minorVersion: 2, patchVersion: 1)))
+        for (major, minor) in [(17, 0), (18, 4), (26, 0), (26, 1), (26, 3), (27, 0)] {
+            XCTAssertNil(BotWebFixedEditorFocusCapture.script(for: origin, systemVersion:
+                OperatingSystemVersion(majorVersion: major, minorVersion: minor, patchVersion: 0)), "\(major).\(minor)")
+        }
+        let current = ProcessInfo.processInfo.operatingSystemVersion
+        XCTAssertEqual(BotWebFixedEditorFocusCapture.script(for: origin) != nil,
+                       current.majorVersion == 26 && current.minorVersion == 2)
+        XCTAssertNil(BotWebFixedEditorFocusCapture.script(
+            for: try BotServiceOrigin("http://192.168.1.2", allowHTTPLAN: true), systemVersion: supported))
         let host = try Host(install: true); defer { host.close() }; try await host.load()
         try await host.check("""
         const before=document.activeElement;
@@ -204,7 +215,10 @@ final class BotWebFixedEditorFocusCaptureTests: XCTestCase {
                     };
                 })();
                 """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
-                configuration.userContentController.addUserScript(BotWebFixedEditorFocusCapture.script(for: Self.origin)!)
+                // Explicit version input tests the closed adapter on the host
+                // runtime; it does NOT claim that runtime has 26.2 IPC behavior.
+                configuration.userContentController.addUserScript(BotWebFixedEditorFocusCapture.script(
+                    for: Self.origin, systemVersion: OperatingSystemVersion(majorVersion: 26, minorVersion: 2, patchVersion: 0))!)
             }
             web = WKWebView(frame: scene.coordinateSpace.bounds, configuration: configuration)
             window = UIWindow(windowScene: scene)
@@ -231,8 +245,8 @@ final class BotWebFixedEditorFocusCaptureTests: XCTestCase {
         private func finish(_ navigation: WKNavigation?, _ value: Result<Void, Error>) {
             if navigation === expected && result == nil { result = value }
         }
-        func js(_ body: String, world: WKContentWorld = .defaultClient) async throws -> Any {
-            try await web.callAsyncJavaScript(body, arguments: [:], in: nil, contentWorld: world)
+        func js(_ body: String, world: WKContentWorld? = nil) async throws -> Any? {
+            try await web.callAsyncJavaScript(body, arguments: [:], in: nil, contentWorld: world ?? .defaultClient)
         }
         func check(_ body: String, file: StaticString = #filePath, line: UInt = #line) async throws {
             let value = try await js("""
