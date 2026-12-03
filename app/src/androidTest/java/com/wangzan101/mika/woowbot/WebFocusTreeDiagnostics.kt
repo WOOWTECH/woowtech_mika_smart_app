@@ -22,6 +22,7 @@ internal object WebFocusTreeDiagnostics {
     fun afterFailure(automation: UiAutomation, web: WebView? = null): JSONObject {
         // A diagnostic must never block the UI thread or replace the caller's original failure.
         if (Looper.myLooper() == Looper.getMainLooper()) return status("skipped_main_thread")
+        val failureUptimeMs = SystemClock.uptimeMillis()
         val result = JSONObject()
         observe(result, "windowIdentity") { windowIdentity(automation, web) }
         observe(result, "beforeCacheClear") { tree(automation) }
@@ -37,6 +38,9 @@ internal object WebFocusTreeDiagnostics {
                 probe.put("status", "diagnostic_only_original_failure_retained")
             }
         }
+        // Read existing logs last; exclude anything published after this failure, including
+        // state updates caused by the preceding probes. Never wait for a new state or retry AX.
+        observe(result, "chromiumServiceState") { collectChromiumServiceState(web, failureUptimeMs) }
         return result
     }
 
@@ -138,6 +142,164 @@ internal object WebFocusTreeDiagnostics {
                 else status("main_thread_timeout")
         } finally { active.set(false) }
     }
+
+    /** Chromium 124 publishes service heuristics BEFORE notifying native/renderer listeners.
+     * This receipt is historical input to AX mode selection, NOT renderer mode/cache evidence.
+     * logcat reconstructs monotonic timestamps from wall-clock records; retain that limitation.
+     * Also callable by the separate fixed-fixture control AFTER the original cases. Missing
+     * logs/errors are unknown, never a control assertion. This does not warm or query live AX.
+     */
+    fun collectChromiumServiceState(web: WebView?, cutoffUptimeMs: Long = SystemClock.uptimeMillis()): JSONObject {
+        if (Looper.myLooper() == Looper.getMainLooper()) return status("unknown").put("reason", "skipped_main_thread")
+        val started = SystemClock.elapsedRealtime()
+        val receipt = try { captureChromiumServiceState(web, cutoffUptimeMs) } catch (failure: Throwable) {
+            if (failure is InterruptedException) Thread.currentThread().interrupt()
+            status("unknown").put("reason", "collector_error").put("errorType", failure.javaClass.simpleName)
+        }
+        return receipt.put("collectionStartElapsedRealtimeMs", started)
+            .put("collectionEndElapsedRealtimeMs", SystemClock.elapsedRealtime())
+    }
+
+    private fun captureChromiumServiceState(web: WebView?, cutoffUptimeMs: Long): JSONObject {
+        val receipt = status("unknown").put("scope", "last_logged_host_service_heuristic_only")
+            .put("logClock", "logcat_reconstructed_monotonic")
+            .put("cutoffUptimeMs", cutoffUptimeMs)
+            .put("currentRendererModeKnown", false).put("cacheHitKnown", false)
+        val host = verifiedLogHost(web)
+        receipt.put("host", host)
+        if (host.optString("status") != "verified_local_synthetic_host") {
+            return receipt.put("reason", "host_not_verified")
+        }
+        val pid = host.getInt("pid")
+        val startUptimeMs = host.getLong("processStartUptimeMs")
+        if (pid <= 0 || startUptimeMs <= 0 || startUptimeMs > cutoffUptimeMs) {
+            return receipt.put("reason", "invalid_process_lifetime")
+        }
+        val done = CountDownLatch(1)
+        val active = AtomicBoolean(true)
+        val child = AtomicReference<java.lang.Process>()
+        val collected = AtomicReference<JSONObject>()
+        val worker = Thread({
+            try {
+                val wallOffsetBefore = System.currentTimeMillis() - SystemClock.uptimeMillis()
+                // Own-UID log access only: no shell identity adoption, permission changes,
+                // service reconnection, buffer clearing, or logging-property changes.
+                val process = ProcessBuilder("/system/bin/logcat", "-b", "main", "-d",
+                    "-v", "threadtime,monotonic,usec", "--pid=$pid", "cr_A11yState:I", "*:S")
+                    .redirectErrorStream(true).start()
+                child.set(process)
+                if (!active.get()) return@Thread
+                val bytes = ByteArray(65_537)
+                var size = 0
+                var eof = false
+                process.inputStream.use { stream ->
+                    while (active.get() && size < bytes.size) {
+                        val read = stream.read(bytes, size, bytes.size - size)
+                        if (read < 0) { eof = true; break }
+                        size += read
+                    }
+                }
+                val capture = status("unknown").put("bytesRead", size)
+                    .put("truncated", !eof).put("tailCompletenessKnown", false)
+                // A successful dump cannot prove that logd retained the entire process history.
+                if (!eof) {
+                    collected.set(capture.put("reason", "capture_limit")); return@Thread
+                }
+                if (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
+                    collected.set(capture.put("reason", "exit_timeout")); return@Thread
+                }
+                capture.put("exitCode", process.exitValue())
+                if (process.exitValue() != 0) {
+                    collected.set(capture.put("reason", "logcat_unavailable")); return@Thread
+                }
+                val offsetDriftMs = (System.currentTimeMillis() - SystemClock.uptimeMillis()) - wallOffsetBefore
+                capture.put("clockOffsetDriftMs", offsetDriftMs)
+                if (offsetDriftMs !in -50L..50L) {
+                    collected.set(capture.put("reason", "clock_changed_during_capture")); return@Thread
+                }
+                var count = 0
+                var latest: LoggedServiceState? = null
+                // Raw lines (including service names/errors) remain transient and are never output.
+                String(bytes, 0, size, Charsets.UTF_8).lineSequence().forEach { line ->
+                    val state = parseServiceState(line, pid, startUptimeMs, cutoffUptimeMs)
+                    if (state != null) {
+                        count++
+                        if (state.uptimeUs >= (latest?.uptimeUs ?: -1)) latest = state
+                    }
+                }
+                capture.put("matchingStateCount", count)
+                latest?.let { state ->
+                    val fields = JSONObject()
+                    SERVICE_STATE_FIELDS.forEachIndexed { index, key -> fields.put(key, state.values[index]) }
+                    capture.put("latestAtOrBeforeCutoff", JSONObject().put("fields", fields)
+                        .put("loggedUptimeUs", state.uptimeUs)
+                        .put("ageAtCutoffMs", cutoffUptimeMs - state.uptimeUs / 1000))
+                }
+                capture.put("status", if (latest == null) "unknown" else "observed_history")
+                    .put("reason", if (latest == null) "no_matching_state_in_retained_buffer" else "not_a_current_state_query")
+                collected.set(capture)
+            } catch (failure: Throwable) {
+                collected.set(status("unknown").put("reason", "capture_error")
+                    .put("errorType", failure.javaClass.simpleName))
+            } finally {
+                child.get()?.let { process -> runCatching { process.destroyForcibly() } }
+                done.countDown()
+            }
+        }, "synthetic-ax-state-log").apply { isDaemon = true }
+        try {
+            worker.start()
+            if (!done.await(1_500, TimeUnit.MILLISECONDS)) return receipt.put("reason", "capture_timeout")
+            val capture = collected.get() ?: return receipt.put("reason", "missing_capture")
+            receipt.put("capture", capture).put("status", capture.getString("status"))
+            return receipt
+        } finally {
+            active.set(false)
+            // Also covers a process which started just as the bounded wait expired.
+            child.get()?.let { process -> runCatching { process.destroyForcibly() } }
+        }
+    }
+
+    private fun verifiedLogHost(web: WebView?): JSONObject {
+        if (web == null) return status("web_not_supplied")
+        val done = CountDownLatch(1)
+        val active = AtomicBoolean(true)
+        val result = AtomicReference<JSONObject>()
+        try {
+            if (!Handler(Looper.getMainLooper()).post {
+                if (!active.get()) return@post
+                try {
+                    result.set(if (!syntheticHost(web)) status("synthetic_host_required") else
+                        status("verified_local_synthetic_host")
+                            .put("pid", android.os.Process.myPid())
+                            .put("processStartUptimeMs", android.os.Process.getStartUptimeMillis())
+                            .put("processStartElapsedRealtimeMs", android.os.Process.getStartElapsedRealtime())
+                            .put("sampledAtElapsedRealtimeMs", SystemClock.elapsedRealtime()))
+                } catch (failure: Throwable) { result.set(error(failure)) }
+                finally { done.countDown() }
+            }) return status("main_handler_rejected")
+            return if (done.await(1_000, TimeUnit.MILLISECONDS)) result.get() ?: status("missing_host_receipt")
+                else status("main_thread_timeout")
+        } finally { active.set(false) }
+    }
+
+    private data class LoggedServiceState(val uptimeUs: Long, val values: List<Boolean>)
+
+    private fun parseServiceState(line: String, pid: Int, startMs: Long, failureMs: Long): LoggedServiceState? {
+        val match = SERVICE_STATE_LINE.matchEntire(line) ?: return null
+        if (match.groupValues[3].toIntOrNull() != pid) return null
+        val uptimeUs = match.groupValues[1].toLong() * 1_000_000 + match.groupValues[2].toLong()
+        // Reject PID reuse, other instrumentation lifetimes, renderer PIDs and post-probe updates.
+        if (uptimeUs < startMs * 1000 || uptimeUs > failureMs * 1000) return null
+        return LoggedServiceState(uptimeUs, (5..12).map { match.groupValues[it] == "true" })
+    }
+
+    // Exact Chromium 124 AccessibilityState.State.toString() contract. Unknown fields, partial
+    // records, non-booleans and extra text cannot become observations. No raw values escape.
+    private val SERVICE_STATE_FIELDS = listOf("isScreenReaderEnabled", "isTouchExplorationEnabled",
+        "isPerformGesturesEnabled", "isAnyAccessibilityServiceEnabled", "isAccessibilityToolPresent",
+        "isSpokenFeedbackServicePresent", "isTextShowPasswordEnabled", "isOnlyPasswordManagersEnabled")
+    private val SERVICE_STATE_LINE = Regex("""\s*([0-9]{1,12})\.([0-9]{6})\s+([0-9]{1,10})\s+([0-9]{1,10})\s+I\s+cr_A11yState: New AccessibilityState: State\{""" +
+        SERVICE_STATE_FIELDS.joinToString(", ") { "$it=(true|false)" } + "\\}")
 
     private fun syntheticHost(web: WebView): Boolean {
         if (BotServiceActivity.debugWebFixture == null || !web.isAttachedToWindow) return false
