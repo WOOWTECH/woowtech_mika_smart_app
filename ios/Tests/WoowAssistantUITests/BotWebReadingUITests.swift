@@ -19,7 +19,7 @@ final class BotWebReadingUITests: XCTestCase {
         app.launchEnvironment = [:]
         app.launch()
         XCTAssertTrue(web.waitForExistence(timeout: 60))
-        ready(pageButton("Read code middle"))
+        ready(pageButton("Read code middle"), named: "Read code middle")
         XCTAssertTrue(app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.surface.'")).firstMatch.exists,
                       "Require the product BotWebSurface container")
     }
@@ -144,7 +144,7 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10), "Must actually leave the foreground")
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
-        ready(pageButton("Read code middle"))
+        ready(pageButton("Read code middle"), named: "Read code middle")
         let resumed = try snapshot("actual-background-return-held")
         assertDocument(resumed, equals: reading, draft: unsent)
         assertHeld(resumed, against: portrait)
@@ -198,7 +198,7 @@ final class BotWebReadingUITests: XCTestCase {
     }
 
     private func focusDraft(_ phase: String) throws {
-        ready(draft)
+        ready(draft, named: "Website reading draft")
         _ = try snapshot(phase + "-before-focus")
         XCTAssertTrue(draft.isHittable)
         let geometry = try XCTUnwrap(nativeGeometry())
@@ -255,8 +255,8 @@ final class BotWebReadingUITests: XCTestCase {
     }
 
     private func assertKeyboardGeometry() {
-        expect("Draft and latest control must be fully visible above the real keyboard and its accessory row") {
-            guard let geometry = self.nativeGeometry(), let keyboardFrame = geometry.keyboard?.frame,
+        let result = waitForNativeGeometry("keyboard-geometry") { geometry in
+            guard let keyboardFrame = geometry.keyboard?.frame,
                   let viewport = geometry.visibleWebFrame, let obscured = geometry.keyboardObscuredFrame else { return false }
             return keyboardFrame.height > 100 && geometry.appFrame.intersects(keyboardFrame)
                 && viewport.height > 0 && viewport.maxY <= obscured.minY + 2
@@ -264,15 +264,18 @@ final class BotWebReadingUITests: XCTestCase {
                 && geometry.fullyVisible(.button, "Return to latest")
                 && self.pageButton("Return to latest").isHittable
         }
+        XCTAssertEqual(result, .completed,
+                       "Draft and latest control must be fully visible above the real keyboard and its accessory row")
     }
 
     private func assertLatestVisible(_ label: String) {
         let tail = pageButton(label)
-        expect("Latest item must be wholly visible above the editor and any keyboard") {
-            guard let geometry = self.nativeGeometry(), let tailFrame = geometry.element(.button, label)?.frame,
+        let result = waitForNativeGeometry("latest-visible-" + label) { geometry in
+            guard let tailFrame = geometry.element(.button, label)?.frame,
                   let draftFrame = geometry.element(.textView, "Website reading draft")?.frame else { return false }
             return geometry.fullyVisible(.button, label) && tail.isHittable && tailFrame.maxY <= draftFrame.minY - 4
         }
+        XCTAssertEqual(result, .completed, "Latest item must be wholly visible above the editor and any keyboard")
     }
 
     private func fullyVisible(_ type: XCUIElement.ElementType, _ label: String) -> Bool {
@@ -288,8 +291,16 @@ final class BotWebReadingUITests: XCTestCase {
         let started = Date()
         var samples: [String] = []
         var count = 0
+        var readErrors = 0
+        var lastReadError: String?
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            guard let geometry = self.nativeGeometry() else { return false }
+            // CI 47053914315: the line-2 snapshot was interrupted at the
+            // waiter's deadline. Keep that failed observation in the receipt;
+            // do not abort inside the predicate before its result is attached.
+            guard let geometry = self.nativeGeometry(onReadError: { error in
+                readErrors += 1
+                lastReadError = "t=\(Date().timeIntervalSince(started)); \(error)"
+            }) else { return false }
             count += 1
             if samples.count < 16 {
                 let value = geometry.element(.textView, "Website reading draft")?.value as? String
@@ -299,19 +310,25 @@ final class BotWebReadingUITests: XCTestCase {
             return condition(geometry)
         }, object: nil)
         let result = XCTWaiter.wait(for: [expectation], timeout: 10)
-        let attachment = XCTAttachment(string: "result=\(result); observations=\(count); omitted=\(count - samples.count)\n"
+        let attachment = XCTAttachment(string: "result=\(result); observations=\(count); omitted=\(count - samples.count); "
+            + "readErrors=\(readErrors); lastReadError=\(lastReadError ?? "none")\n"
             + samples.joined(separator: "\n"))
         attachment.name = "reading-native-" + phase; attachment.lifetime = .keepAlways; add(attachment)
         return result
     }
 
-    private func nativeGeometry() -> NativeGeometry? {
+    private func nativeGeometry(onReadError: ((Error) -> Void)? = nil) -> NativeGeometry? {
         // CI 47005336896: repeated remote frame/exists queries exhausted the
         // 10s geometry waiter. Read one AX tree per observation, never reuse it
         // across an action. Hittability still uses the real XCUIElement above.
         do { return NativeGeometry(try app.snapshot()) }
         catch {
-            XCTFail("Unable to read native AX geometry: \(error)")
+            if let onReadError {
+                onReadError(error)
+            } else {
+                // Outside a bounded observation, retain the immediate failure.
+                XCTFail("Unable to read native AX geometry: \(error)")
+            }
             return nil
         }
     }
@@ -417,17 +434,20 @@ final class BotWebReadingUITests: XCTestCase {
 
     private func tapPage(_ label: String) {
         let button = pageButton(label)
-        ready(button)
+        ready(button, named: label)
         XCTAssertTrue(fullyVisible(.button, label), "Never let XCUI auto-scroll an offscreen page control")
         button.tap()
     }
 
-    private func ready(_ element: XCUIElement) {
-        expect("Expected visible, enabled control: \(element)") { element.exists && element.isEnabled && element.isHittable }
+    private func ready(_ element: XCUIElement, named label: String) {
+        // A diagnostic name must not resolve a live remote element before the wait.
+        expect("Expected visible, enabled control: \(label)") { element.exists && element.isEnabled && element.isHittable }
     }
 
     private func expect(_ message: String, condition: @escaping () -> Bool) {
-        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: app)
+        // The closure captures its queries. A live app predicate object adds
+        // remote debug-description work on unsuccessful observations.
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 10), .completed, message)
     }
 
