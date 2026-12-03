@@ -921,16 +921,20 @@ struct BotWebSurface: View {
     }
 }
 
-/// Keep the native viewport stable while WebKit handles keyboard occlusion.
-/// CI 47031132303 still moved the page by 622.5pt when the WK frame was shrunk
-/// to a keyboard layout guide. Do not combine that resize with WebKit's own
-/// keyboard inset/reveal processing. The surrounding SwiftUI view ignores only
-/// the keyboard safe area; system safe areas and ordinary rotation still apply.
-/// No page focus, selection, content or scroll offsets are rewritten.
+/// Keep the SwiftUI host stable and let UIKit size only WK above the docked
+/// keyboard. A full-height WK view with prevented focus reveal can leave a
+/// fixed editor obscured (CI 47053914315). The separately gated focus policy
+/// addresses reveal; this layout supplies the shorter document viewport.
+/// Their combined offset and keyboard behavior still require UI validation.
+/// No page focus, selection, content, scroll offsets or insets are rewritten here.
 private struct BotWebSurfaceView: UIViewRepresentable {
     let session: BotWebSession
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
+        container.keyboardLayoutGuide.followsUndockedKeyboard = false
+        // Restore the enclosing host's full bounds when the keyboard dismisses;
+        // the host already respects the system (non-keyboard) safe areas.
+        container.keyboardLayoutGuide.usesBottomSafeArea = false
         let recorder = BotTouchRecorder(target: nil, action: nil)
         recorder.cancelsTouchesInView = false; recorder.delaysTouchesBegan = false; recorder.delaysTouchesEnded = false
         container.addGestureRecognizer(recorder)
@@ -948,10 +952,17 @@ private struct BotWebSurfaceView: UIViewRepresentable {
         web.scrollView.backgroundColor = BotWebSession.prePaintColor
         guard container.subviews.first !== web else { return }
         container.subviews.forEach { $0.removeFromSuperview() }
+        // Detaching also removes constraints to the previous container, so a
+        // cached WK view can move here without retaining its old guide anchors.
         web.removeFromSuperview()
-        web.frame = container.bounds
-        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        web.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(web)
+        NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo: container.topAnchor),
+            web.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            web.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            web.bottomAnchor.constraint(equalTo: container.keyboardLayoutGuide.topAnchor),
+        ])
     }
     static func dismantleUIView(_ container: UIView, coordinator: ()) {
         // Remove only children still owned by THIS presentation. A cached WKWebView
