@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Stock arm remains the completed/pending d306 run; do not rerun failed trials.
+        # Validate the new candidate against the completed baa5 snapshot baseline.
         engine: [snapshot161]
     steps:
       - uses: actions/checkout@v7
@@ -32,15 +32,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          git diff --exit-code 66217a90f76974e4b6cc75ba64b1f1681a9f3e5c -- app .github/scripts/web-share-focus-instrument.py .github/scripts/web-share-results.py .github/scripts/web-share-focus-cases.json .github/scripts/web-share-focus-diagnostics.json
-          gh api repos/WOOWTECH/woowtech_mika_smart_app/actions/runs/47083419891 > fixed-build.json
-          python3 -c 'import json; r=json.load(open("fixed-build.json")); assert r["head_sha"] == "66217a90f76974e4b6cc75ba64b1f1681a9f3e5c" and r["status"] == "completed"'
+          git diff --exit-code 802c92729bccf26f0a4977098931e9dba8740409 -- app .github/scripts/web-share-focus-instrument.py .github/scripts/web-share-results.py .github/scripts/web-share-focus-cases.json .github/scripts/web-share-focus-diagnostics.json
+          python3 - <<'PYBUILD'
+          import json, subprocess, time
+          from pathlib import Path
+          endpoint = 'repos/WOOWTECH/woowtech_mika_smart_app/actions/runs/47093000736'
+          deadline = time.monotonic() + 1200
+          while True:
+              run = json.loads(subprocess.check_output(['gh', 'api', endpoint]))
+              assert run['head_sha'] == '802c92729bccf26f0a4977098931e9dba8740409'
+              assert run['path'] == '.github/workflows/direct-web-share-focus.yml'
+              jobs = json.loads(subprocess.check_output(['gh', 'api', endpoint + '/jobs?per_page=100']))['jobs']
+              builds = [job for job in jobs if job['name'] == 'build']
+              assert len(builds) == 1
+              Path('fixed-build.json').write_text(json.dumps({'run': run, 'build': builds[0]}, indent=2))
+              if builds[0]['status'] == 'completed':
+                  assert builds[0]['conclusion'] == 'success', 'Pinned APK build failed; no retry'
+                  break
+              assert time.monotonic() < deadline, 'Pinned APK build wait expired'
+              time.sleep(20)
+          PYBUILD
       - uses: actions/download-artifact@v8
         with:
           repository: WOOWTECH/woowtech_mika_smart_app
-          run-id: 47083419891
+          run-id: 47093000736
           github-token: ${{ github.token }}
-          name: web-share-focus-apks-66217a90f76974e4b6cc75ba64b1f1681a9f3e5c
+          name: web-share-focus-apks-802c92729bccf26f0a4977098931e9dba8740409
           path: device-apks
       - name: Obtain pinned public Chromium provider
         if: matrix.engine == 'snapshot161'

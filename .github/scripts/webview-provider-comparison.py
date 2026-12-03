@@ -16,7 +16,7 @@ import time
 import urllib.request
 import zipfile
 
-SOURCE = '66217a90f76974e4b6cc75ba64b1f1681a9f3e5c'
+SOURCE = '802c92729bccf26f0a4977098931e9dba8740409'
 URL = 'https://storage.googleapis.com/chromium-browser-snapshots/AndroidDesktop_x64/1761334/chrome-android-desktop.zip'
 ENTRY = 'chrome-android-desktop/apks/SystemWebView.apk'
 APK_SHA = '915f94683f1f3fdf9e626bc95615dc98491d7707eeb3e24f3de90a0558033f86'
@@ -63,7 +63,7 @@ def main(mode):
     receipt = {'workflowHead': os.environ['GITHUB_SHA'], 'apkSourceHead': SOURCE,
                'engineArm': mode, 'scope': 'synthetic OS reader, fixed emulator input trials; not TalkBack',
                'providerUrl': URL, 'providerSha256': APK_SHA, 'providerVersion': VERSION,
-               'productChanged': False, 'setupComplete': False}
+               'productChanged': True, 'baselineSourceHead': '66217a90f76974e4b6cc75ba64b1f1681a9f3e5c', 'setupComplete': False}
     RECEIPT.write_text(json.dumps(receipt, indent=2) + '\n')
     try:
         provider = Path('SystemWebView.apk')
@@ -154,7 +154,7 @@ def main(mode):
         # Scope this experiment to input. Preserve the exact compiled methods/assertions.
         # The original 48-case release gate is untouched on the product branches.
         wanted = {
-            'cases': {'BotWebRealServiceProductDeviceTest', 'BotWebRealServiceVanillaDeviceTest'},
+            'cases': {'BotWebRealServiceProductDeviceTest', 'BotWebRealServiceVanillaDeviceTest', 'WebFocusNodeLabelsDeviceTest', 'BotInputPreservingWebViewProviderDeviceTest'},
             'diagnostics': {'BotWebDefaultAutomationVanillaDeviceTest', 'BotWebRealServiceVanillaRepeatDeviceTest', 'BotWebNavigationComparisonDeviceTest'},
         }
         receipt['selectors'] = {}
