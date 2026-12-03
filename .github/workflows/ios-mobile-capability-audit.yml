@@ -7,6 +7,11 @@ on:
         type: choice
         default: bot-core
         options: [team-thirty, team-reading, browser-library-recovery, capture-presentation, microphone-files, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
+      team_runner_pool:
+        description: Hosted Mac pool for team scopes; toolchain and test selection stay fixed
+        type: choice
+        default: intel
+        options: [intel, arm64]
 permissions:
   contents: read
 concurrency:
@@ -18,9 +23,9 @@ defaults:
     working-directory: ios
 jobs:
   bot-mobile:
-    # The isolated metadata recovery slice can use the standard Intel pool when
-    # arm64 capacity prevents acquisition. Keep its Xcode/runtime/assertions.
-    runs-on: ${{ (inputs.scope == 'browser-library-recovery' || inputs.scope == 'team-thirty' || inputs.scope == 'team-reading') && 'macos-15-intel' || 'macos-15' }}
+    # Select another hosted pool only after the preceding team run has ended.
+    # Xcode/runtime/device/assertions remain fixed; runner.json records the architecture.
+    runs-on: ${{ (inputs.scope == 'browser-library-recovery' || ((inputs.scope == 'team-thirty' || inputs.scope == 'team-reading') && inputs.team_runner_pool != 'arm64')) && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 65
     env:
       DEVELOPER_DIR: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history' || inputs.scope == 'archive-diagnosis' || inputs.scope == 'archive-input') && '/Applications/Xcode_16.4.app/Contents/Developer' || '/Applications/Xcode_26.2.app/Contents/Developer' }}
