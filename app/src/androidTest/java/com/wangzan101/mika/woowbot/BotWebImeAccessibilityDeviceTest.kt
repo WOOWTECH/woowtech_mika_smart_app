@@ -45,6 +45,7 @@ class BotWebImeAccessibilityDeviceTest {
     private val context = instrumentation.targetContext
     private val services = mutableListOf<BotService>()
     private var scenario: ActivityScenario<BotServiceActivity>? = null
+    private val failedEditableDomChildProbe = FailedEditableDomChildProbe()
     private val page = """<!doctype html><html lang="zh-Hant"><head>
         <meta name="viewport" content="width=device-width,initial-scale=1"><title>輸入測試</title></head><body>
         <label for="composer">訊息輸入</label><textarea id="composer" rows="3"></textarea>
@@ -169,10 +170,14 @@ class BotWebImeAccessibilityDeviceTest {
                 webReady() && node(label, editable = true)?.isVisibleToUser == true
             }
         } catch (failure: AssertionError) {
+            var failedWeb: WebView? = null
             val observation = JSONObject().put("label", label)
-                .put("state", runCatching { web()?.let { focusDiagnostics(it, label) } }.getOrElse { it.toString() })
+                .put("state", runCatching { web()?.also { failedWeb = it }?.let { focusDiagnostics(it, label) } }.getOrElse { it.toString() })
                 .put("tree", runCatching { WebFocusTreeDiagnostics.afterFailure(automation, web()) }.getOrElse { it.toString() })
             instrumentation.sendStatus(2, Bundle().apply { putString("editable_readiness_failure", observation.toString()) })
+            // Opt-in mutation only AFTER the original timeout and all existing observations.
+            // Its receipt cannot repair, retry, or replace the original failed assertion.
+            runCatching { failedEditableDomChildProbe.recordAfterFailure(automation, failedWeb, label) }
             throw AssertionError("${failure.message}; $observation", failure)
         }
     }

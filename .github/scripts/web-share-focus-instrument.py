@@ -62,9 +62,11 @@ def main():
         output = ''
         code = None
         try:
+            failure_probe = (['-e', 'enableFailedEditableDomChildProbe', 'true']
+                             if short_name == 'BotWebNavigationComparisonDeviceTest' else [])
             result = subprocess.run([*adb, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selector,
                                      '-e', 'enableReaderLikeService', 'true', '-e', 'expectedProductWebView', 'preserving',
-                                     f'{package}/{runner}'], text=True, capture_output=True, timeout=1800 if short_name == "BotWebNavigationComparisonDeviceTest" else 900)
+                                     *failure_probe, f'{package}/{runner}'], text=True, capture_output=True, timeout=1800 if short_name == "BotWebNavigationComparisonDeviceTest" else 900)
             output = result.stdout + result.stderr
             code = result.returncode
         except subprocess.TimeoutExpired as error:
@@ -100,6 +102,13 @@ def main():
                     if failed_trial and observed.get(selector + '#' + method) != 'failed':
                         problems.append('Failed navigation trial was not retained by JUnit: ' + method)
                 receipt['navigationTrials'] = trials
+                receipt['navigationFailureDiagnostic'] = {
+                    'optIn': 'failure-only-dom-child',
+                    'originalFailuresRetained': True,
+                    'scope': 'post-timeout structural probe; mutations can affect later trials; not a baseline A/B causal comparison',
+                    'probes': [json.loads(line) for line in re.findall(
+                        r'^INSTRUMENTATION_STATUS: failed_editable_dom_child_probe=(.+)$', output, re.MULTILINE)],
+                }
             except (ValueError, KeyError, TypeError):
                 problems.append('Malformed navigation trial records')
         cohort = 'diagnostics' if short_name in diagnostics else 'suites'
