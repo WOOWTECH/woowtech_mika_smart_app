@@ -72,8 +72,15 @@ def main(apk_dir):
             raise RuntimeError('Official Play emulator has no preinstalled TalkBack; no tests executed')
         info = adb('shell', 'dumpsys', 'package', PACKAGE)
         receipt['talkBackVersion'] = re.findall(r'^\s*versionName=(.+)$', info, re.M)
-        if COMPONENT not in info:
-            raise RuntimeError('Expected official TalkBack service component not found')
+        declared = adb('shell', 'cmd', 'package', 'query-services', '--brief', '--components',
+                       '-a', 'android.accessibilityservice.AccessibilityService', '-p', PACKAGE).splitlines()
+        # PackageManager flattens a same-package service as package/.Class.
+        # Normalize only that documented component form, then require exact identity.
+        components = [package + '/' + (package + service if service.startswith('.') else service)
+                      for line in declared if '/' in line for package, service in [line.split('/', 1)]]
+        receipt['declaredServices'] = components
+        if components.count(COMPONENT) != 1:
+            raise RuntimeError('Expected exactly one official TalkBack service component')
         apks = list(Path(apk_dir).rglob('*.apk'))
         apps = [p for p in apks if p.name.endswith('-debug.apk')]
         tests = [p for p in apks if p.name.endswith('-androidTest.apk')]
