@@ -55,7 +55,7 @@ jobs:
                   ('BotWebProfileIsolationTests', None, 1),
                   ('BotWebMediaLifecycleTests', None, 17),
                   ('BotWebReadingFixtureContractTests', None, 2),
-                  ('BotWebProfileRestartFixtureContractTests', None, 2),
+                  ('BotWebProfileRestartFixtureContractTests', None, 4),
                   ('BotWebReadingUITests', None, 3),
                   ('BotWebProfileRestartUITests', None, 2)],
               'browser-library-recovery': [('BrowserLibraryRecoveryTests', None, 8),

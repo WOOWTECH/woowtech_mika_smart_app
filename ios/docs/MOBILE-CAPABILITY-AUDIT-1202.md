@@ -846,3 +846,40 @@ Both profile switching/relaunch UI cases passed in that failed run; they remain
 part of the required full rerun. The separate source review confirmed that the
 relaunch path does not reseed cookies/storage, and independently checks exact
 native credential bytes and prior vault identity. It is not server-login proof.
+
+
+The second combined run `47005336896`, fixed
+`60feb85dd4730e78e49853174ff1c6180f260f01`, returned all 53 methods exactly once:
+50 passed, 3 failed, zero skips. Its original 119,029,227-byte artifact has SHA256
+`9a4b7849c7206ff7f838e77bedc72a04cff7229f011eb4c398885fe2a4efe9f2`;
+full xcresult, per-method results, attachments and system diagnostics were
+independently decoded. All 48 hosted/integration methods passed; UI was 2/5.
+This is still a failed combined acceptance, not a partial green substitute.
+
+- The process-relaunch case failed on the initial A-to-B-to-A switch before
+  relaunch. System diagnostics show profile A's old WebContent terminated with
+  `GPUProcessCrashedTooManyTimes`; the fixture consumed the replayed old failure
+  before the new navigation's later didStart/didCommit. The revised fixture
+  discards only subscription initial values, requires a new loading cycle and
+  unique document marker, and synchronously rejects every newly emitted failure.
+  It does not retry navigation, reseed website state or suppress product errors.
+- Exact multiline typing now succeeds. Passive before/after focus observations
+  independently show document offset 3566.5 to 4189.5 and code line 103 to 132,
+  before typing. The keyboard case's reported failure was a remote AX query;
+  the visible reading displacement is a separate unresolved product behavior.
+  The next UI observation uses an actual coordinate tap inside a freshly
+  verified, wholly visible and hittable textarea. It avoids XCTest element
+  targeting that may add scrolling. This is a test-input distinction, not a
+  claimed product fix. All original reading-position assertions remain.
+  A proposed pre-focus script was rejected before integration because capture
+  focus can precede a website handler that cancels the mouse event.
+- The rotation case's official failure is its unchanged 180-second execution
+  allowance. Its body continued through the functional assertions; later app
+  termination also failed. Repeated geometry reads now use one public AX tree
+  snapshot per observation, retaining real hittability, original position/draft
+  assertions, lifecycle actions and time allowance. Passive focus event traces
+  are bounded to 32 records and never change layout, focus or scroll.
+
+The next combined scope retains the original 53 and adds two navigation-watcher
+contracts (55 total). These added contracts are not trusted-tap, OS-permission,
+physical-device or server proof.
