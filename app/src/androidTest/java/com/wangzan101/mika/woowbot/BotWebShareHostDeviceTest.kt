@@ -1,12 +1,15 @@
 package com.wangzan101.mika.woowbot
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.SystemClock
+import android.os.Parcel
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -29,6 +32,7 @@ import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Requires the PRODUCT host lifecycle wiring; never installs a test bridge or replaces WebViewClient.
  * Fixture is local, but native consent, system chooser, proxy and cross-test-APK URI grants are real.
@@ -43,6 +47,7 @@ class BotWebShareHostDeviceTest {
     private lateinit var view: WebView
     private val receipts = LinkedBlockingQueue<Intent>()
     private var registered = false
+    private var originalServiceInfo: AccessibilityServiceInfo? = null
     private val leases = mutableSetOf<String>()
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) { receipts.offer(intent) }
@@ -53,10 +58,10 @@ class BotWebShareHostDeviceTest {
         <title>Website share fixture</title>
         <button id="share" style="margin:24px;width:220px;height:80px">Share fixture</button>
         <script>
-        window.shareResult='idle'; window.shareInput={text:'Synthetic text',url:'https://example.invalid/shared'};
+        window.shareResult='idle'; window.choosingCount=0; window.shareInput={text:'Synthetic text',url:'https://example.invalid/shared'};
         const native = window.__pocoWebShareNative;
         if (native) {
-          native.addEventListener('message',e=>{try {const m=JSON.parse(e.data);if(m.op==='bound')window.epoch=m.epoch;}catch(_){}});
+          native.addEventListener('message',e=>{try {const m=JSON.parse(e.data);if(m.op==='bound')window.epoch=m.epoch;if(m.op==='choosing')window.choosingCount++;}catch(_){}});
         }
         document.querySelector('#share').onclick=()=>{
           window.shareResult='pending'; navigator.share(window.shareInput).then(()=>window.shareResult='resolved',e=>window.shareResult=e.name);
@@ -65,6 +70,18 @@ class BotWebShareHostDeviceTest {
         </script>""".trimIndent()
 
     @Before fun setup() {
+        val automation = inst.uiAutomation
+        val info = automation.serviceInfo
+        // API35/36 default to REPORT_VIEW_IDS; explicitly retain it even if another test changed flags.
+        // Copy before mutation so teardown restores all original service metadata, including on failure.
+        val parcel = Parcel.obtain()
+        try {
+            info.writeToParcel(parcel,0); parcel.setDataPosition(0)
+            originalServiceInfo = AccessibilityServiceInfo.CREATOR.createFromParcel(parcel)
+        } finally { parcel.recycle() }
+        info.flags = info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        automation.serviceInfo = info
+        assertTrue("native resource IDs enabled",automation.serviceInfo.flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS != 0)
         assertEquals("io.woowtech.agent.pocomediaqa",ctx.packageName)
         assertEquals(ctx.packageName + ".test",inst.context.packageName)
         assertNotEquals("receiver APK must have a separate UID",ctx.applicationInfo.uid,inst.context.applicationInfo.uid)
@@ -86,6 +103,10 @@ class BotWebShareHostDeviceTest {
         ready() // waits for host revealed/eligible + actual document-start handshake
     }
     @After fun cleanup() {
+        try { cleanupResources() }
+        finally { originalServiceInfo?.let { inst.uiAutomation.serviceInfo = it }; originalServiceInfo = null }
+    }
+    private fun cleanupResources() {
         inst.runOnMainSync { BotWebShareChooser.entries.values.mapNotNull { it.owner }.toList().forEach { it.finishChoice(false) } }
         scenario?.close()
         BotServiceActivity.debugWebFixture = null
@@ -124,8 +145,9 @@ class BotWebShareHostDeviceTest {
         inst.runOnMainSync { view.getLocationOnScreen(xy); scale=view.resources.displayMetrics.density }
         val x=xy[0]+rect.getDouble(0).toFloat()*scale; val y=xy[1]+rect.getDouble(1).toFloat()*scale
         val at=SystemClock.uptimeMillis()
-        val down=MotionEvent.obtain(at,at,MotionEvent.ACTION_DOWN,x,y,0)
-        val up=MotionEvent.obtain(at,at+80,MotionEvent.ACTION_UP,x,y,0)
+        // Short obtain() defaults to SOURCE_CLASS_POINTER; declare a touchscreen for this fixture.
+        val down=MotionEvent.obtain(at,at,MotionEvent.ACTION_DOWN,x,y,0).apply { source=InputDevice.SOURCE_TOUCHSCREEN }
+        val up=MotionEvent.obtain(at,at+80,MotionEvent.ACTION_UP,x,y,0).apply { source=InputDevice.SOURCE_TOUCHSCREEN }
         try { assertTrue(inst.uiAutomation.injectInputEvent(down,true)); assertTrue(inst.uiAutomation.injectInputEvent(up,true)) }
         finally { down.recycle(); up.recycle() }
     }
@@ -226,6 +248,48 @@ class BotWebShareHostDeviceTest {
         clickNode("system Copy action") {
             it.text?.toString()?.equals("Copy",true)==true || it.contentDescription?.toString()?.contains("Copy",true)==true
         }
+        result("resolved")
+    }
+
+    @Test fun sameDocumentBackRetiresApprovedPublishAndAllowsFreshShare() {
+        val oldEpoch=js("window.epoch")
+        js("history.replaceState({},'', '/route-a'); history.pushState({},'', '/route-b')")
+        waitFor("SPA history rebind without document commit") {
+            js("location.pathname")=="\"/route-b\"" && js("window.epoch")!=oldEpoch &&
+                js("navigator.canShare({text:'ready'})")=="true"
+        }
+        files(false); tapShare()
+        waitFor("native CSV preview") { nodes().any { it.viewIdResourceName=="android:id/button1" } }
+        assertEquals(csv.size.toLong(),BotWebShareFiles.store(ctx).reservedBytes())
+
+        val entered=CountDownLatch(1); val release=CountDownLatch(1)
+        val timedOut=AtomicBoolean(false)
+        BotWebShareFiles.worker.execute {
+            entered.countDown()
+            if (!release.await(90,TimeUnit.SECONDS)) timedOut.set(true)
+        }
+        try {
+            assertTrue("worker held before native approval",entered.await(10,TimeUnit.SECONDS))
+            confirm(true) // actual native approval queues publish behind the bounded worker latch
+            waitFor("consent dismissed with publication still queued",10_000) {
+                nodes().none { it.viewIdResourceName=="android:id/button1" }
+            }
+            assertEquals("\"pending\"",js("window.shareResult"))
+            assertTrue(inst.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            waitFor("native Back traversed B to A",10_000) { js("location.pathname")=="\"/route-a\"" }
+            result("AbortError")
+            assertEquals("no chooser handoff while worker blocked","0",js("window.choosingCount"))
+            assertFalse("worker must remain blocked until cancellation",timedOut.get())
+        } finally { release.countDown() } // also release on any assertion failure, before @After drains it
+
+        waitFor("late publication retired and quota cleared") { BotWebShareFiles.store(ctx).reservedBytes()==0L }
+        inst.runOnMainSync { assertTrue("no stale chooser launched",BotWebShareChooser.entries.isEmpty()) }
+        assertEquals("no late chooser handoff","0",js("window.choosingCount"))
+        assertNull("no unsolicited receiver",receipts.poll())
+        ready()
+        js("window.shareInput={text:'Fresh share after SPA Back'}")
+        tapShare(); confirm(true)
+        assertEquals("Fresh share after SPA Back",selectReceiver().getStringExtra("text"))
         result("resolved")
     }
 }

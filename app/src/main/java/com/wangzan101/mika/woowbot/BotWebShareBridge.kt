@@ -56,6 +56,16 @@ class BotWebShareBridge private constructor(
     fun beforeNavigation() {
         main(); committed = null; retireHandoff(); invalidate()
     }
+    /** Before native goBack/goForward and from doUpdateVisitedHistory, including SPA history.
+     * Retire the old route's approval even when WebView produces no new document commit.
+     * Early load callbacks cannot establish a commitment or authorize a new origin.
+     */
+    fun historyNavigation() {
+        main()
+        if (closed || committed == null) return
+        retireHandoff()
+        rebind() // preserves committed; invalidates pending generation before queuing the handshake
+    }
     fun bind(url: String?) {
         main()
         if (closed) return
