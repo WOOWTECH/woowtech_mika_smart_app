@@ -76,7 +76,7 @@ def main():
         cohort = 'diagnostics' if short_name in diagnostics else 'suites'
         receipt[cohort][short_name] = {'expected': sorted(expected), 'observed': observed, 'problems': problems}
         if cohort == 'diagnostics':
-            # These new, unmodified platform comparisons deliberately retain their strict
+            # Independent platform and initialization-timing comparisons retain their strict
             # assertions. A product subclass cannot repair another Activity's raw WebView.
             # Preserve assertion failures as failures; missing/duplicate/skipped/error runs
             # still block completion. Existing six vanilla acceptance controls stay required.

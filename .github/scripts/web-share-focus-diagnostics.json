@@ -33,5 +33,13 @@
     "focusedEditorActionClickReopensIme",
     "committedTextareaDraftSurvivesImeReopen",
     "committedEditorDraftSurvivesImeReopen"
+  ],
+  "BotWebAttachedNavigationDeviceTest": [
+    "textareaActionClickFocuses",
+    "editorActionClickFocuses",
+    "textareaChineseCompositionAndReplacement",
+    "editorChineseComposition",
+    "textareaDraftSurvivesKeyboardReopen",
+    "editorDraftSurvivesKeyboardReopen"
   ]
 }

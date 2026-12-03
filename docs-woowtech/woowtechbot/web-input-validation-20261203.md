@@ -1,0 +1,55 @@
+# Website input follow-up, 2026-12-03
+
+This investigation has not established a general first-click fix or full TalkBack
+support. The existing repeat-click workaround remains limited to its two reproduced
+emulator provider versions; Google WebView 158 on POCO still uses the original provider.
+
+## Fixed baseline results
+
+Direct `2bac41cc2da0c892bcd8c6d1af4e749515a39b67`, run `47062048808`:
+API 35 required 45/48, API 36 required 48/48.
+Play `98a295c888d4d2547af7e97dc125195c655ece60`, run `47062045321`:
+API 35 required 47/48, API 36 required 48/48.
+All four sharing subsets passed 10/10. The failed API 35 input cases timed out
+waiting for editable accessibility nodes. Independent plain-WebView comparisons
+also retained failures and are not included in the required pass counts.
+
+POCO at Direct `2bac41cc` (Android 15, Google WebView 158.0.8127.46):
+two touch-first Chinese composition/replacement/emoji methods passed. A separate
+plain-WebView control had both touch methods pass and both ACTION_CLICK methods
+fail to focus the editable. These calls used ordinary UiAutomation, which suppresses
+other accessibility services. They do not establish actual TalkBack behavior.
+Native InputConnection composition is not the full Chinese keyboard candidate UI.
+The owner app/data were retained; only a separate QA package was exercised.
+
+## Independent initialization experiment
+
+`BotWebAttachedNavigationDeviceTest` adds six strict diagnostic methods while the
+original 48 required selectors remain unchanged. It defers the first unrestored
+synthetic page until the WebView is attached and has nonzero size. Profile selection
+remains the first WebView operation. The callback checks current selection and host
+ownership before loading; detach and teardown remove pending callbacks/listeners.
+The hook requires DEBUG, the exact QA package, the reserved invalid fixture origin,
+an installed fixture and no pairing request. Real-site/release navigation is unchanged.
+
+The recorded invocation count belongs to the scheduled callback; document readiness
+is separately asserted. This is a controlled experiment, not evidence that calling
+loadUrl before attachment violates Android's API contract or caused the failure.
+New runtime results must be recorded against the new source head.
+
+## Existing TalkBack, manually selected physical cohort
+
+`BotWebExistingTalkBackDeviceTest` contains nine methods and is deliberately absent
+from automatic CI selectors. The owner first enables TalkBack through normal device
+controls. Run only the isolated QA package with `-e observeExistingTalkBack true`.
+The test uses `FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES` throughout and requires
+the exact Google TalkBack service, spoken feedback, window-content capability and
+touch exploration before and after the WebView, including cleanup. Missing service
+is a failure, never a skip or a switch to an emulator test service.
+
+The fixture only reads accessibility/keyboard settings and checks they are unchanged.
+It does not enable, disable, replace or restore a user service; the owner returns
+TalkBack to their preferred state after testing. Logs contain booleans rather than
+other enabled service names or settings. Even a passing run establishes native
+accessibility actions with TalkBack running, not spoken output, TalkBack gestures,
+or end-to-end website login/hardware behavior.
