@@ -367,3 +367,14 @@ and a separate-UID receiver; it does not establish live account login, hardware
 media, POCO, TalkBack speech, or a complete Chinese keyboard interface. These
 heads are not all-green release candidates. Exact method receipts, failure
 observations and 22 source/runner hashes are retained separately.
+
+The next test-only observation captures retained Chromium service-heuristic INFO
+logs after an original readiness failure, correlated to the synthetic host PID,
+process lifetime and a cutoff before the existing failure probes. It emits only
+the exact eight boolean fields and numeric metadata, with bounded time/bytes.
+Missing, rejected or truncated data stays unknown. The original 43 required
+methods remain unchanged. The existing independent Assist control records the
+same observation only after its assertions complete. A logged heuristic is
+historical input to native AX mode selection, not an acknowledgement that the
+renderer applied that mode or proof of a cache fault. Dynamic results for this
+new observer are pending; production code and acceptance assertions are unchanged.

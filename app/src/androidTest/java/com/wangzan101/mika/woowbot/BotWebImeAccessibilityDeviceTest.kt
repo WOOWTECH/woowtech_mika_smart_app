@@ -193,6 +193,12 @@ class BotWebImeAccessibilityDeviceTest {
         val controls = snapshot.getJSONObject("controls")
         assertTrue("Assist omitted the two editable controls: $observation", controls.getInt("editable") >= 2)
         assertTrue("Assist omitted the two buttons: $observation", controls.getInt("button") >= 2)
+        // Observe retained Chromium service-state logs only after the independent Assist
+        // assertions. Unknown/missing logs are not an assertion pass or renderer-mode proof.
+        val serviceState = WebFocusTreeDiagnostics.collectChromiumServiceState(web())
+        instrumentation.sendStatus(2, Bundle().apply {
+            putString("synthetic_chromium_service_state", serviceState.toString())
+        })
     }
 
     private fun focusAndConnect(label: String, id: String): Pair<WebView, InputConnection> {

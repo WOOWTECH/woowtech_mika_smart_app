@@ -1,0 +1,92 @@
+{
+  "providerVersion": "124.0.6367.219",
+  "sourceOnlyNotRuntimeRootCause": true,
+  "sources": [
+    {
+      "url": "https://chromium.googlesource.com/chromium/src/+/refs/tags/124.0.6367.219/content/browser/accessibility/browser_accessibility_manager_android.cc",
+      "sha256": "d1f202b847c194eb8061a87d15259a47b315b884eb2c097ff68d3f8d951dc5b3",
+      "lines": [
+        39,
+        42,
+        67,
+        75,
+        518,
+        530,
+        572,
+        599
+      ]
+    },
+    {
+      "url": "https://chromium.googlesource.com/chromium/src/+/refs/tags/124.0.6367.219/content/browser/accessibility/browser_accessibility_android.cc",
+      "sha256": "d0b14ca327e6701f8b369291367e640ce467021e06293fa431b0d80f17c8629d",
+      "lines": [
+        1988,
+        2001
+      ]
+    },
+    {
+      "url": "https://chromium.googlesource.com/chromium/src/+/refs/tags/124.0.6367.219/content/browser/accessibility/browser_accessibility_manager.cc",
+      "sha256": "30f55243c0107b051089511a749a78840259a88be38f7e34966e82e8d6ab1889",
+      "lines": [
+        1565,
+        1575
+      ]
+    },
+    {
+      "url": "https://chromium.googlesource.com/chromium/src/+/refs/tags/124.0.6367.219/content/browser/accessibility/web_contents_accessibility_android.cc",
+      "sha256": "b68c807237937a6cf51292cd67cc4d744b2d321fc82f1eec1d175db03116a701",
+      "lines": [
+        739,
+        759,
+        783,
+        793
+      ]
+    },
+    {
+      "url": "https://chromium.googlesource.com/chromium/src/+/refs/tags/124.0.6367.219/content/public/android/java/src/org/chromium/content/browser/accessibility/WebContentsAccessibilityImpl.java",
+      "sha256": "f98d7098fefd8b068c7f38608a375e404b497c76eda6756abafe4fbde6b2546e",
+      "lines": [
+        893,
+        897,
+        923,
+        967,
+        1881,
+        1886
+      ]
+    }
+  ],
+  "findings": [
+    "Manager creation without initial AX update uses GetEmptyDocument with childless RootWebArea.",
+    "createAccessibilityNodeInfo caches successful population; cache-hit native update refreshes bounds, not children.",
+    "Normal atomic updates invoke OnDataChanged for created/reparented/changed nodes; Android OnDataChanged invalidates that unique id in the Java node cache through the manager/native bridge.",
+    "A changed root separately calls HandleNavigate to replace mCurrentRootId and notify host hierarchy change.",
+    "Therefore early empty-root caching alone is insufficient to explain persistent emptiness after normal live updates; failed receipts do not identify whether live updates, root change, or invalidation were delivered.",
+    "No supported safe product correction is established; no reload, force-refresh, or timing extension proposed."
+  ],
+  "artifactReview": {
+    "95b5c768": {
+      "api35EmptyRootCases": [
+        "BotWebRealServiceProductDeviceTest#repeatedTextareaActionClickPreservesComposition",
+        "BotWebSameHostVanillaDeviceTest#chineseCompositionAndReplacementReachTextarea"
+      ],
+      "windowIds": [
+        147,
+        275
+      ]
+    },
+    "5caf8afd": {
+      "api35EmptyRootCases": [
+        "BotWebRealServiceProductDeviceTest#contrastTextareaActionClick"
+      ],
+      "windowIds": [
+        131
+      ]
+    },
+    "allObservedWindowIdsMatch": true,
+    "allAssistCompletedPending0Controls2And2": true,
+    "allLiveRootsStillChildlessAfterAssist": true,
+    "cr_A11yStateInDeviceArtifacts": false,
+    "searchedDeviceFiles": 42
+  },
+  "newCollector": "WebFocusTreeDiagnostics.collectChromiumServiceState(web): historical fixed 8 boolean fields only, PID/process lifetime/cutoff correlation; never renderer-mode or cache-hit proof"
+}
