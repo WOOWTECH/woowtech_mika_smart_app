@@ -11,10 +11,6 @@
     "vanillaFocusedTextareaActionClickReopensIme",
     "vanillaFocusedEditorActionClickReopensIme"
   ],
-  "BotNativeEditTextImeLifecycleDeviceTest": [
-    "hiddenExternalCompositionSurvivesNativeImeReopen",
-    "committedDraftSurvivesNativeImeReopen"
-  ],
   "BotWebSameHostVanillaDeviceTest": [
     "contrastTextareaTouch",
     "contrastTextareaActionFocus",

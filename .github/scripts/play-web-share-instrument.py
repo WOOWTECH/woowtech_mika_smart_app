@@ -46,6 +46,11 @@ def main():
     spec.loader.exec_module(parser)
     suites = json.loads(Path('.github/scripts/play-web-share-cases.json').read_text())
     diagnostics = json.loads(Path('.github/scripts/play-web-share-diagnostics.json').read_text())
+    # Fail before instrumentation if a cross-variant selector was copied without its source.
+    source_root = Path('app/src/androidTest/java/com/wangzan101/mika/woowbot')
+    for short_name in {**suites, **diagnostics}:
+        if not any((source_root / (short_name + extension)).is_file() for extension in ('.kt', '.java')):
+            raise SystemExit('Selected test source is absent from this variant: ' + short_name)
     if set(suites) & set(diagnostics):
         raise SystemExit('Acceptance and platform diagnostic selectors overlap')
     receipt = {'head': os.environ.get('GITHUB_SHA'), 'environment': metadata, 'suites': {}, 'diagnostics': {}}
