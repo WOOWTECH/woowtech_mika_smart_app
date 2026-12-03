@@ -1,0 +1,73 @@
+{
+  "head": "eda272b733b0137adcad33dd8807f83d2c442895",
+  "files": {
+    "app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebAssistSnapshotDeviceTest.kt": {
+      "bytes": 1258,
+      "sha256": "5e58d373cf18b7237569001877bd096b94b59cdab3cc6d5a6e4a70941616ccdf"
+    },
+    "app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt": {
+      "bytes": 34871,
+      "sha256": "2b01bfe29416ed442299bd942c038b9763dd295de670bda408e6e55b494498ff"
+    },
+    "app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebRealServiceProductDeviceTest.kt": {
+      "bytes": 3626,
+      "sha256": "b86e9dcc92289a47ef01bb761891be3c3ab177106bac3956e47ee99203532f48"
+    },
+    "app/src/androidTest/java/com/wangzan101/mika/woowbot/ReaderLikeClassBinding.kt": {
+      "bytes": 1785,
+      "sha256": "14bd03b6b68f7577fae0159c574c2b329068559a49c216c845a93d12217392a0"
+    },
+    "app/src/androidTest/java/com/wangzan101/mika/woowbot/SyntheticAssistRecordingStructure.java": {
+      "bytes": 13598,
+      "sha256": "e39d1a16dbd9ca429ea8608178aae593fb679960f91ae05f992e4851d4558a5f"
+    },
+    "app/src/androidTest/java/com/wangzan101/mika/woowbot/WebFocusTreeDiagnostics.kt": {
+      "bytes": 9833,
+      "sha256": "69866bf3cf1376fd4879470edc0b2253697d264bca3ee8d19420c718eb336b07"
+    },
+    "app/src/main/assets/woowtechbot/web-share.js": {
+      "bytes": 7527,
+      "sha256": "2611addff6cf7cea55ce89b2dd458d266df2fa53a33cc15cdd2bda50e71d5159"
+    },
+    "app/src/main/java/com/wangzan101/mika/woowbot/BotInputPreservingWebView.kt": {
+      "bytes": 4889,
+      "sha256": "145eef33a1933af744815a338c25fbcdd90cb4e6582daf12c2a9fde401cde45d"
+    },
+    "app/src/main/java/com/wangzan101/mika/woowbot/BotServiceActivity.kt": {
+      "bytes": 70767,
+      "sha256": "f7e703e1549ab75491bd9b4d9954de9ed05b91f0fdb0d43e1a17274028126546"
+    },
+    "app/src/main/java/com/wangzan101/mika/woowbot/BotWebShareBridge.kt": {
+      "bytes": 17455,
+      "sha256": "af683ba07333d8e572bb15d3ee92beecc6f71a7184a15484fb4903f78b9241f1"
+    },
+    "app/src/main/java/com/wangzan101/mika/woowbot/BotWebShareChooserActivity.kt": {
+      "bytes": 4878,
+      "sha256": "bd3ae8cee119053b06c71001ead011c291753399b09342bb9caa3459b25a2797"
+    },
+    "app/src/main/java/com/wangzan101/mika/woowbot/BotWebShareOwnership.kt": {
+      "bytes": 1899,
+      "sha256": "99243d5b94f858e910d4410e4f49b048749669456f27d72f959552a363da371a"
+    },
+    "app/src/main/java/com/wangzan101/mika/woowbot/BotWebSharePolicy.kt": {
+      "bytes": 3598,
+      "sha256": "9f10ee826c0cae214f00bbff9542c1a1f04fa3b8c1f48f99cee34f15edc54f59"
+    },
+    "app/src/main/java/com/wangzan101/mika/woowbot/BotWebShareProvider.kt": {
+      "bytes": 6222,
+      "sha256": "34e9c977ab575132dc9c7a0282d8a45091a7bcf34813acce6b2275f110fd0c9e"
+    },
+    "app/src/main/java/com/wangzan101/mika/woowbot/BotWebShareSession.kt": {
+      "bytes": 1191,
+      "sha256": "14a6d190782839202d52855fc12dc5bfa534b70897635079ebc86414756ae578"
+    },
+    "app/src/main/java/com/wangzan101/mika/woowbot/BotWebShareStore.kt": {
+      "bytes": 6240,
+      "sha256": "59cdbb8b1b5e806e816cb0451ff2430c5be5de9ff7c9c420ea42c62f804ee782"
+    },
+    "app/src/main/java/com/wangzan101/mika/woowbot/BotWebShareWire.kt": {
+      "bytes": 1772,
+      "sha256": "15b1317e2dc926700a9f0afa4af92ff193c23a781eb61336caf153da251c895e"
+    }
+  }
+}

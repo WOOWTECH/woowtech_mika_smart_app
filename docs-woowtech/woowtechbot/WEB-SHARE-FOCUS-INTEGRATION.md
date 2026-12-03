@@ -314,3 +314,23 @@ initial touch/focus/click assertions run as separately identified diagnostics,
 each with a fresh Activity/profile; they do not replace any of the 43 required
 methods. Teardown clears the override even if setup or Activity close fails.
 No pass is claimed for this new cohort until its own instrumentation results.
+
+## Same-host initial comparison on Direct 77138d93
+
+Direct `77138d9354326dc2cf39a3cbc0c24a1502986d79`
+([47027461579](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47027461579))
+passed API 36 43/43 and API 35 42/43 required methods. API 35 failed the initial
+editable-readiness precondition of `committedTextareaDraftSurvivesImeReopen`;
+Assist again completed with two editable controls/two buttons, while the live
+root stayed empty. Both APIs passed all ten sharing methods and the separate
+six same-host platform WebView initial-action diagnostics. Sharing JVM tests
+passed 27/27. A six-method initial-action sample does not match the product's
+17-method composition/keyboard workload and does not prove wrapper causation.
+
+The next comparison keeps the product's original 43 required methods unchanged
+and expands the separate same-host platform cohort to all 17 matching methods.
+Platform repeat-click/composition failures remain failed diagnostic outcomes;
+no expected failure is converted to a pass. An additional post-timeout window
+identity observation is intended to distinguish another active window from
+current-view data, without retrying the failed query or modifying the page.
+Its interpretation must exclude unknown IDs and recognize non-atomic snapshots.
