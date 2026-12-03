@@ -5,10 +5,12 @@ import org.junit.runners.model.MultipleFailureException
 /** One OS service binding per test class; Activity/WebView fixtures remain per method. */
 internal class ReaderLikeClassBinding(private val owner: String) {
     private var fixture: ReaderLikeServiceFixture? = null
+    private var cleanupFailed = false
     val service: ReaderLikeServiceFixture
         get() = checkNotNull(fixture) { "$owner reader class fixture has not been created" }
 
     fun setUp() {
+        cleanupFailed = false
         check(fixture == null) { "$owner reader class fixture is already bound" }
         // Save before setUp: JUnit's @AfterClass must restore even a partially failed setup.
         val created = ReaderLikeServiceFixture()
@@ -16,7 +18,10 @@ internal class ReaderLikeClassBinding(private val owner: String) {
         created.setUp()
     }
 
-    fun beforeMethod() = service.assertVisible("$owner-before-method")
+    fun beforeMethod() {
+        check(!cleanupFailed) { "$owner previous method did not clean up; refusing another host" }
+        service.assertVisible("$owner-before-method")
+    }
 
     fun afterMethod(vararg cleanup: Pair<String, () -> Unit>) {
         val failures = mutableListOf<Throwable>()
@@ -32,6 +37,7 @@ internal class ReaderLikeClassBinding(private val owner: String) {
         attempt("service visibility after method") {
             service.assertVisible("$owner-after-method")
         }
+        if (failures.isNotEmpty()) cleanupFailed = true
         MultipleFailureException.assertEmpty(failures)
     }
 

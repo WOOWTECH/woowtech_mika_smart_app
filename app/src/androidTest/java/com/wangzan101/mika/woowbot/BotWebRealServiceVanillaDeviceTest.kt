@@ -2,6 +2,9 @@ package com.wangzan101.mika.woowbot
 
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.ResultReceiver
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -16,6 +19,10 @@ import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /** Real service mode, pure framework WebView, native InputConnection, strict ACTION_CLICK. */
 @RunWith(AndroidJUnit4::class)
@@ -27,16 +34,31 @@ class BotWebRealServiceVanillaDeviceTest {
     private val nonce = UUID.randomUUID().toString()
     private var sequence = 0
     private var launched = false
+    private val closeRequestId = UUID.randomUUID().toString()
+    private var instance: String? = null
+    private val closed = CountDownLatch(1)
+    private val closeReplyCount = AtomicInteger()
+    private val closeReply = AtomicReference<Bundle?>()
+    private val onClosed = object : ResultReceiver(Handler(Looper.getMainLooper())) {
+        override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+            closeReplyCount.incrementAndGet()
+            // Keep the first reply, including an unexpected destruction. A later valid
+            // close must not overwrite a configuration-change/early-destruction failure.
+            closeReply.compareAndSet(null, (resultData ?: Bundle()).apply { putInt("resultCode", resultCode) })
+            closed.countDown()
+        }
+    }
 
     @Before fun setUp() {
         readerBinding.beforeMethod()
         inst.context.startActivity(Intent().setClassName(inst.context.packageName, ReaderLikeWebViewControlActivity::class.java.name)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("nonce", nonce))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("nonce", nonce).putExtra("closedReply", onClosed))
         launched = true
         await("vanilla fixture not ready", 35_000) {
             it.optString("nonce") == nonce && it.optBoolean("windowFocus") && it.optJSONObject("dom")?.optBoolean("ready") == true
         }
         val ready = snapshot()
+        instance = ready.getString("instance")
         assertEquals("control must be plain WebView", "android.webkit.WebView", ready.getString("webViewClass"))
         assertServiceVisibleInVanilla(ready)
         service.assertVisible("vanilla-ready")
@@ -47,7 +69,26 @@ class BotWebRealServiceVanillaDeviceTest {
             "vanilla process service visibility" to {
                 if (launched) assertServiceVisibleInVanilla(snapshot())
             },
-            "close vanilla activity" to { if (launched) send("close") }
+            "close vanilla activity" to {
+                if (launched) {
+                    check(Looper.myLooper() != Looper.getMainLooper()) { "Never wait for destruction on main" }
+                    inst.context.sendBroadcast(Intent(ReaderLikeWebViewControlActivity.COMMAND)
+                        .setPackage(inst.context.packageName).putExtra("nonce", nonce).putExtra("operation", "close")
+                        .putExtra("instance", instance ?: snapshot().optString("instance"))
+                        .putExtra("closeRequestId", closeRequestId))
+                    assertTrue("vanilla onDestroy acknowledgement missing", closed.await(15, TimeUnit.SECONDS))
+                    val reply = closeReply.get()
+                    assertEquals("vanilla destruction reply must match this host", nonce, reply?.getString("nonce"))
+                    assertEquals("destruction was not requested by this close", closeRequestId, reply?.getString("closeRequestId"))
+                    if (instance != null) assertEquals("destruction belongs to an older Activity instance", instance, reply?.getString("instance"))
+                    assertEquals("vanilla destruction reported a cleanup failure", 0, reply?.getInt("resultCode"))
+                    for (step in listOf("callbacksRemoved", "receiverRemoved", "viewDetached", "webDestroyed", "superDestroyed")) {
+                        assertTrue("vanilla cleanup did not complete: $step", reply?.getBoolean(step) == true)
+                    }
+                    assertEquals("vanilla destruction reply duplicated", 1, closeReplyCount.get())
+                    inst.sendStatus(2, Bundle().apply { putBoolean("vanilla_destroy_acknowledged", true) })
+                }
+            }
         )
     }
 

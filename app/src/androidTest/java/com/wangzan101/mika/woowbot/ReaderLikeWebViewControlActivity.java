@@ -11,6 +11,7 @@ import android.graphics.Insets;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ResultReceiver;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityManager;
@@ -27,6 +28,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.UUID;
 
 /** Plain WebView in the test APK process: no Kotlin or product subclass dependencies.
  * The nonce-scoped bridge only drives real InputConnection operations after external AX focus.
@@ -46,12 +48,20 @@ public final class ReaderLikeWebViewControlActivity extends Activity {
     private String error = "";
     private boolean registered;
     private boolean destroyed;
+    private ResultReceiver closedReply;
+    private final String instance = UUID.randomUUID().toString();
+    private String closeRequestId;
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (!COMMAND.equals(intent.getAction()) || !nonce.equals(intent.getStringExtra("nonce"))) return;
             String operation = intent.getStringExtra("operation");
-            if ("close".equals(operation)) { finish(); return; }
+            if ("close".equals(operation)) {
+                String requestId = intent.getStringExtra("closeRequestId");
+                if (!instance.equals(intent.getStringExtra("instance")) || requestId == null || requestId.isEmpty()) return;
+                if (closeRequestId == null) { closeRequestId = requestId; finish(); }
+                return;
+            }
             sequence = intent.getIntExtra("sequence", -1);
             accepted = false;
             error = "";
@@ -75,6 +85,7 @@ public final class ReaderLikeWebViewControlActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         nonce = getIntent().getStringExtra("nonce");
+        closedReply = getIntent().getParcelableExtra("closedReply", ResultReceiver.class);
         if (nonce == null || nonce.isEmpty()) throw new IllegalArgumentException("Missing test nonce");
         try (InputStream input = getAssets().open("web-focus-control/reader-like-ime.html");
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -128,7 +139,7 @@ public final class ReaderLikeWebViewControlActivity extends Activity {
                                 .put("feedbackType", info.feedbackType).put("capabilities", info.getCapabilities()));
                     }
                     JSONObject observation = new JSONObject().put("dom", new JSONObject((String) decoded))
-                            .put("nonce", nonce).put("sequence", sequence).put("accepted", accepted).put("error", error)
+                            .put("nonce", nonce).put("instance", instance).put("sequence", sequence).put("accepted", accepted).put("error", error)
                             .put("webViewClass", web.getClass().getName()).put("fixtureSha256", fixtureHash)
                             .put("windowFocus", web.hasWindowFocus()).put("viewFocus", web.hasFocus())
                             .put("managerEnabled", manager.isEnabled()).put("enabledServicesVisibleToApp", services)
@@ -145,12 +156,42 @@ public final class ReaderLikeWebViewControlActivity extends Activity {
 
     @Override public void onDestroy() {
         destroyed = true;
-        handler.removeCallbacksAndMessages(null);
-        if (registered) unregisterReceiver(receiver);
-        if (web != null) {
-            if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
-            web.destroy();
-        }
-        super.onDestroy();
+        Bundle closed = new Bundle();
+        closed.putString("nonce", nonce);
+        closed.putString("instance", instance);
+        closed.putString("closeRequestId", closeRequestId);
+        // Do not let an earlier cleanup failure prevent later resources being released.
+        // This is a test-only Activity: return the exact failed stage instead of crashing
+        // its main looper before the instrumentation receives a failure acknowledgement.
+        try {
+            handler.removeCallbacksAndMessages(null);
+            closed.putBoolean("callbacksRemoved", true);
+        } catch (RuntimeException failure) { closed.putString("callbacksError", failure.getClass().getName()); }
+        try {
+            if (registered) unregisterReceiver(receiver);
+            registered = false;
+            closed.putBoolean("receiverRemoved", true);
+        } catch (RuntimeException failure) { closed.putString("receiverError", failure.getClass().getName()); }
+        try {
+            if (web != null && web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
+            closed.putBoolean("viewDetached", true);
+        } catch (RuntimeException failure) { closed.putString("detachError", failure.getClass().getName()); }
+        try {
+            if (web != null) web.destroy();
+            web = null;
+            connection = null;
+            closed.putBoolean("webDestroyed", true);
+        } catch (RuntimeException failure) { closed.putString("webError", failure.getClass().getName()); }
+        try {
+            super.onDestroy();
+            closed.putBoolean("superDestroyed", true);
+        } catch (RuntimeException failure) { closed.putString("superError", failure.getClass().getName()); }
+        ResultReceiver reply = closedReply;
+        closedReply = null;
+        boolean complete = closed.getBoolean("callbacksRemoved") && closed.getBoolean("receiverRemoved")
+                && closed.getBoolean("viewDetached") && closed.getBoolean("webDestroyed") && closed.getBoolean("superDestroyed");
+        // Post after destruction returns to the main looper. A queued close broadcast
+        // or an empty accessibility root is not proof that the preceding host is gone.
+        if (reply != null) handler.post(() -> reply.send(complete ? 0 : 1, closed));
     }
 }
