@@ -1,0 +1,74 @@
+name: Isolated WebView engine comparison
+on:
+  push:
+    branches: ["codex/android-webview-provider-check-1203"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [stock, snapshot161]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools build-tools;35.0.0'
+      - name: Verify fixed APK source and completed build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git diff --exit-code 66217a90f76974e4b6cc75ba64b1f1681a9f3e5c -- app .github/scripts/web-share-focus-instrument.py .github/scripts/web-share-results.py .github/scripts/web-share-focus-cases.json .github/scripts/web-share-focus-diagnostics.json
+          gh api repos/WOOWTECH/woowtech_mika_smart_app/actions/runs/47083419891 > fixed-build.json
+          python3 -c 'import json; r=json.load(open("fixed-build.json")); assert r["head_sha"] == "66217a90f76974e4b6cc75ba64b1f1681a9f3e5c" and r["status"] == "completed"'
+      - uses: actions/download-artifact@v8
+        with:
+          repository: WOOWTECH/woowtech_mika_smart_app
+          run-id: 47083419891
+          github-token: ${{ github.token }}
+          name: web-share-focus-apks-66217a90f76974e4b6cc75ba64b1f1681a9f3e5c
+          path: device-apks
+      - name: Obtain pinned public Chromium provider
+        if: matrix.engine == 'snapshot161'
+        run: python3 .github/scripts/webview-provider-comparison.py download
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Fixed input trials on a disposable API 35 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -writable-system -camera-back none -camera-front none
+          script: python3 .github/scripts/webview-provider-comparison.py ${{ matrix.engine }}
+      - name: Preserve all outcomes including assertion and setup failures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: provider-comparison-${{ matrix.engine }}-${{ github.sha }}
+          path: |
+            provider-comparison.json
+            fixed-build.json
+            web-share-focus-*.txt
+            web-share-focus-receipt.json
+          if-no-files-found: error
+          retention-days: 7
