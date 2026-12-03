@@ -83,3 +83,21 @@ The provider class stages its lease directly and uses target UID provider access
 Text-only chooser results now release their empty staging directory immediately; file results retain their lease. JS preserves an outstanding chooser result across a resume handshake that arrives ahead of its old-proxy result, and settles that old request only by its matching reply/timeout; this is covered by the ninth Node test.
 
 The SPA history regression is newly written and requires the owner to wire `historyNavigation()` before native Back and in `doUpdateVisitedHistory`; it was not in run 46999421092. The fixture preserves/restores UiAutomation service info, explicitly enables native view IDs, and sends touchscreen-source MotionEvents. Android 15/16 UiAutomationConnection already defaults to FLAG_REPORT_VIEW_IDS; MotionEvent short obtain defaults to SOURCE_CLASS_POINTER. These explicit settings make the dependency reproducible, without changing native-ID assertions or substituting JavaScript clicks.
+
+## Integrated CI evidence: run 46999421092
+
+[GitHub run](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/46999421092) tested product head `1175f17e24e098fba76d629f48d82357c569d519`. Product and androidTest APK builds passed, JavaScript 9/9, Candidate unit 9/9 and Core unit 18/18 passed. Each API had **4/5 share device methods passed, 1 failed**:
+
+| Method | API35 | API36 |
+|---|---|---|
+| nativeChooserCopyActionResolvesOnApi35And36 | passed | passed |
+| nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain | passed | passed |
+| multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause | passed | passed |
+| expiredOpenDescriptorsRejectReadsAndReleaseQuotaBeforeReceiverCloses | passed (121.512s class) | passed (121.527s class) |
+| iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch | failed at original line 219 | failed at original line 219 |
+
+API35 used WebView 124.0.6367.219; API36 used WebView 133.0.6943.137. The cross-UID receiver case asserts actual CSV/PNG bytes and read-only access, beyond chooser selection alone. Provider expiry is a separate target-UID FD test. Native button ID selection and original pointer-source input worked for the passed cases; missing flags/source are not the observed failure.
+
+The failed assertion checked native dialog absence immediately after loadUrl and ready(). The latter could still be satisfied by the old document before navigation starts. The fix now waits for destination pathname /next plus a new nonempty native binding epoch, then readiness, native dialog disappearance, zero pending quota and no chooser entries. Assertions are retained; native accessibility dismissal may complete asynchronously. This fix and the new SPA-history race case are SDK36-compiled, **not yet executed by CI**; do not count them as passed or presume there is no additional host defect. The SPA case waits for the observed /route-b binding and native Back to /route-a.
+
+Raw logs, original receipts, per-method JSON and hashes are preserved outside tracked source under `build/web-share-ci-evidence/46999421092/`. Focus-suite failures in the same combined run belong to the other owner and are not analyzed here.

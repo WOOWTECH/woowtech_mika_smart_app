@@ -236,10 +236,17 @@ class BotWebShareHostDeviceTest {
         tapShare(); result("DataError")
         files(false); tapShare()
         waitFor("native file preview") { nodes().any { it.viewIdResourceName=="android:id/button1" } }
+        val beforeLoad=js("window.epoch")
         inst.runOnMainSync { view.loadUrl("$origin/next") } // product onPageStarted must retire pending
+        // loadUrl returns before navigation starts; the previous document can still report ready.
+        // Require the destination document and a fresh native binding before checking cancellation.
+        waitFor("destination document committed and rebound") {
+            js("location.pathname")=="\"/next\"" && js("!!window.epoch")=="true" && js("window.epoch")!=beforeLoad
+        }
         ready()
-        assertTrue(nodes().none { it.viewIdResourceName=="android:id/button1" })
+        waitFor("navigation dismissed native consent") { nodes().none { it.viewIdResourceName=="android:id/button1" } }
         waitFor("unpublished quota cleared") { BotWebShareFiles.store(ctx).reservedBytes()==0L }
+        inst.runOnMainSync { assertTrue("navigation must not open a chooser",BotWebShareChooser.entries.isEmpty()) }
         js("window.shareInput={text:'after navigation'}"); tapShare(); confirm(false); result("AbortError")
     }
 
