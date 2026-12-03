@@ -101,3 +101,26 @@ API35 used WebView 124.0.6367.219; API36 used WebView 133.0.6943.137. The cross-
 The failed assertion checked native dialog absence immediately after loadUrl and ready(). The latter could still be satisfied by the old document before navigation starts. The fix now waits for destination pathname /next plus a new nonempty native binding epoch, then readiness, native dialog disappearance, zero pending quota and no chooser entries. Assertions are retained; native accessibility dismissal may complete asynchronously. This fix and the new SPA-history race case are SDK36-compiled, **not yet executed by CI**; do not count them as passed or presume there is no additional host defect. The SPA case waits for the observed /route-b binding and native Back to /route-a.
 
 Raw logs, original receipts, per-method JSON and hashes are preserved outside tracked source under `build/web-share-ci-evidence/46999421092/`. Focus-suite failures in the same combined run belong to the other owner and are not analyzed here.
+
+## Integrated CI evidence: run 47001925187
+
+[GitHub run](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47001925187) tested `6289ad0455af93faf4aa20feb46517f9151b61e5`, including host historyNavigation calls. The APK build passed; JS 9/9, Candidate unit 9/9 and Core unit 18/18 passed. Original instrumentation status codes were checked against receipts and the exact six-method manifest; none were omitted or skipped.
+
+| Method | API35 | API36 |
+|---|---|---|
+| nativeChooserCopyActionResolvesOnApi35And36 | passed | passed |
+| nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain | passed | passed |
+| multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause | passed | passed |
+| iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch | passed | passed |
+| expiredOpenDescriptorsRejectReadsAndReleaseQuotaBeforeReceiverCloses | passed | passed |
+| sameDocumentBackRetiresApprovedPublishAndAllowsFreshShare | passed | failed: timed out waiting for native Back B to A, original line 286 |
+
+Thus API35 is **6/6**, API36 **5/6**, not a complete sharing pass. The earlier destination-document navigation wait fix is now OS-tested on both APIs. API35 also executed the full SPA race assertions including AbortError, zero chooser handoffs, late quota cleanup and a fresh cross-UID text share. API36 stopped before those assertions; its log does not contain activity focus/history snapshots and cannot establish the exact Back failure cause.
+
+The follow-up changes only HostDeviceTest: create A/B history in a trusted touchscreen click, assert the actual native history entries/canGoBack, then wait for the resumed host and WebView windows to regain focus after native consent. Require a nonempty app accessibility root, no consent button and no IME before one OS GLOBAL_ACTION_BACK. Empty accessibility metadata during dialog teardown is no longer accepted as readiness. Retain real Back traversal, AbortError, no chooser, bounded worker/finally release, zero quota and fresh-share assertions. No JavaScript history.back, direct WebView.goBack, repeated Back, manual bridge calls or product policy bypass is used.
+
+Record history URLs/index/canGoBack, Activity state/finishing/destroyed, host/WebView focus, attachment/visibility, IME and accessibility-root state via diagnostic instrumentation status 2 before/after Back and on timeout. It has no class/test result fields; injecting this diagnostic into both saved CI logs preserved all method outcomes in the CI parser, including the API36 failure. Native history from this fixture contains synthetic reserved URLs only.
+
+[Chromium's history intervention](https://chromium.googlesource.com/chromium/src/+/main/docs/history_manipulation_intervention.md) can skip entries inserted without user activation and also clears skip state when the document receives a gesture. Therefore script-only history setup is an avoidable fixture ambiguity, not a proven explanation of this failure (the old test already tapped Share later). The missing host-window focus barrier is another observable synchronization gap. The new checks make both preconditions explicit without changing the host's Back policy; the follow-up has only passed SDK36 focused compilation and needs the owner's next CI run. No new product/host patch is inferred from the API36 timeout.
+
+Evidence is preserved under `build/web-share-ci-evidence/47001925187/`: original raw logs/receipts, method-results.json, environment fingerprints/WebView versions, CI selector manifest, parser diagnostic check, focused compile log and SHA-256 hashes. Focus-suite results remain outside this ownership.

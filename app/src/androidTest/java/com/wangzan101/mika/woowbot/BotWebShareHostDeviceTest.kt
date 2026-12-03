@@ -7,12 +7,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.Bundle
 import android.os.SystemClock
 import android.os.Parcel
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -44,6 +46,7 @@ class BotWebShareHostDeviceTest {
     private val origin = "https://web-entry-fixture.invalid"
     private var service: BotService? = null
     private var scenario: ActivityScenario<BotServiceActivity>? = null
+    private lateinit var host: BotServiceActivity
     private lateinit var view: WebView
     private val receipts = LinkedBlockingQueue<Intent>()
     private var registered = false
@@ -57,6 +60,7 @@ class BotWebShareHostDeviceTest {
     private val page = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>Website share fixture</title>
         <button id="share" style="margin:24px;width:220px;height:80px">Share fixture</button>
+        <button id="route" style="display:none;margin:24px;width:220px;height:80px">Open route B</button>
         <script>
         window.shareResult='idle'; window.choosingCount=0; window.shareInput={text:'Synthetic text',url:'https://example.invalid/shared'};
         const native = window.__pocoWebShareNative;
@@ -65,6 +69,10 @@ class BotWebShareHostDeviceTest {
         }
         document.querySelector('#share').onclick=()=>{
           window.shareResult='pending'; navigator.share(window.shareInput).then(()=>window.shareResult='resolved',e=>window.shareResult=e.name);
+        };
+        document.querySelector('#route').onclick=e=>{
+          window.routeClick={trusted:e.isTrusted,active:navigator.userActivation.isActive};
+          history.replaceState({fixture:'A'},'', '/route-a'); history.pushState({fixture:'B'},'', '/route-b');
         };
         addEventListener('message',e=>{if(e.data && e.data.fixture) window.frameResult=e.data.fixture;});
         </script>""".trimIndent()
@@ -97,7 +105,7 @@ class BotWebShareHostDeviceTest {
         scenario = ActivityScenario.launch(BotServiceActivity.intent(ctx,created.id))
         waitFor("real product WebView") {
             var found: WebView? = null
-            scenario!!.onActivity { found = find(it.window.decorView) }
+            scenario!!.onActivity { host = it; found = find(it.window.decorView) }
             found?.also { view = it } != null
         }
         ready() // waits for host revealed/eligible + actual document-start handshake
@@ -136,9 +144,10 @@ class BotWebShareHostDeviceTest {
     private fun ready() = waitFor("product share bridge visible and bound") {
         js("document.title==='Website share fixture' && typeof __pocoWebShareBind==='function' && navigator.canShare({text:'ready'}) && !!window.epoch") == "true"
     }
-    private fun tapShare() {
+    private fun tapShare() = tapButton("share")
+    private fun tapButton(id: String) {
         ready()
-        val rect=JSONArray(js("JSON.stringify((()=>{const r=document.querySelector('#share').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})())")?.let {
+        val rect=JSONArray(js("JSON.stringify((()=>{const r=document.getElementById(${JSONObject.quote(id)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})())")?.let {
             org.json.JSONTokener(it).nextValue() as String
         })
         val xy=IntArray(2); var scale=1f
@@ -174,6 +183,38 @@ class BotWebShareHostDeviceTest {
             (it.packageName?.toString()?.contains("intentresolver")==true) || it.viewIdResourceName=="android:id/chooser_header" }
     }
     private fun result(value:String) = waitFor("Promise $value") { js("window.shareResult")==JSONObject.quote(value) }
+    private fun historySnapshot(): JSONObject {
+        val snapshot=JSONObject().put("activityState",scenario?.state?.name)
+        inst.runOnMainSync {
+            val history=view.copyBackForwardList()
+            snapshot.put("url",view.url).put("canGoBack",view.canGoBack()).put("historyIndex",history.currentIndex)
+                .put("history",JSONArray().apply { repeat(history.size) { i ->
+                    val item=history.getItemAtIndex(i)
+                    put(JSONObject().put("url",item.url).put("originalUrl",item.originalUrl))
+                } })
+                .put("hostWindowFocus",host.hasWindowFocus()).put("webWindowFocus",view.hasWindowFocus())
+                .put("finishing",host.isFinishing).put("destroyed",host.isDestroyed)
+                .put("attached",view.isAttachedToWindow).put("shown",view.isShown)
+                .put("imeVisible",view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) ?: false)
+        }
+        val tree=nodes()
+        snapshot.put("activeRootPackage",tree.firstOrNull()?.packageName?.toString())
+            .put("nodeCount",tree.size).put("consentVisible",tree.any { it.viewIdResourceName=="android:id/button1" })
+        return snapshot
+    }
+    private fun reportHistory(stage: String, snapshot: JSONObject = historySnapshot()) {
+        // A diagnostic status has no class/test fields; it cannot replace a JUnit method result.
+        inst.sendStatus(2,Bundle().apply { putString("webShareHistory",snapshot.put("stage",stage).toString()) })
+    }
+    private fun awaitHistory(reason: String, condition: (JSONObject)->Boolean) {
+        var last=JSONObject()
+        try { waitFor(reason,10_000) { last=historySnapshot(); condition(last) } }
+        catch (failure: AssertionError) {
+            reportHistory("timeout: $reason",last)
+            throw AssertionError("$reason; last observed native state=$last",failure)
+        }
+        reportHistory(reason,last)
+    }
     private fun files(both:Boolean=true) {
         val csv64=Base64.getEncoder().encodeToString(csv); val png64=Base64.getEncoder().encodeToString(png)
         js("""window.shareInput={title:'Synthetic files',files:[
@@ -260,10 +301,20 @@ class BotWebShareHostDeviceTest {
 
     @Test fun sameDocumentBackRetiresApprovedPublishAndAllowsFreshShare() {
         val oldEpoch=js("window.epoch")
-        js("history.replaceState({},'', '/route-a'); history.pushState({},'', '/route-b')")
+        // Build the SPA history through a real page click, not unactivated script-only entries
+        // that Chromium may skip for native Back. This is fixture setup, never share authorization.
+        js("document.querySelector('#route').style.display='block'")
+        tapButton("route")
+        assertEquals("trusted route click","true",js("!!window.routeClick && routeClick.trusted && routeClick.active"))
         waitFor("SPA history rebind without document commit") {
             js("location.pathname")=="\"/route-b\"" && js("window.epoch")!=oldEpoch &&
                 js("navigator.canShare({text:'ready'})")=="true"
+        }
+        awaitHistory("native history contains traversable A then B") { s ->
+            val history=s.getJSONArray("history"); val index=s.getInt("historyIndex")
+            s.getBoolean("canGoBack") && index>0 &&
+                history.getJSONObject(index-1).getString("url")=="$origin/route-a" &&
+                history.getJSONObject(index).getString("url")=="$origin/route-b"
         }
         files(false); tapShare()
         waitFor("native CSV preview") { nodes().any { it.viewIdResourceName=="android:id/button1" } }
@@ -278,12 +329,21 @@ class BotWebShareHostDeviceTest {
         try {
             assertTrue("worker held before native approval",entered.await(10,TimeUnit.SECONDS))
             confirm(true) // actual native approval queues publish behind the bounded worker latch
-            waitFor("consent dismissed with publication still queued",10_000) {
-                nodes().none { it.viewIdResourceName=="android:id/button1" }
+            // An empty accessibility tree during dialog removal does not mean the host owns Back.
+            // Require the actual resumed activity window to regain focus before the single OS Back.
+            awaitHistory("host regains Back focus while publication stays queued") { s ->
+                s.optString("activityState")=="RESUMED" && s.getBoolean("hostWindowFocus") &&
+                    s.getBoolean("webWindowFocus") && s.getBoolean("attached") && s.getBoolean("shown") &&
+                    !s.getBoolean("finishing") && !s.getBoolean("destroyed") && !s.getBoolean("imeVisible") &&
+                    s.optString("activeRootPackage")==ctx.packageName && s.getInt("nodeCount")>0 &&
+                    !s.getBoolean("consentVisible") && s.getBoolean("canGoBack") && s.optString("url")=="$origin/route-b"
             }
             assertEquals("\"pending\"",js("window.shareResult"))
             assertTrue(inst.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
-            waitFor("native Back traversed B to A",10_000) { js("location.pathname")=="\"/route-a\"" }
+            awaitHistory("native Back traversed B to A") { s ->
+                !s.getBoolean("finishing") && !s.getBoolean("destroyed") && s.optString("url")=="$origin/route-a" &&
+                    js("location.pathname")=="\"/route-a\""
+            }
             result("AbortError")
             assertEquals("no chooser handoff while worker blocked","0",js("window.choosingCount"))
             assertFalse("worker must remain blocked until cancellation",timedOut.get())
