@@ -39,7 +39,7 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertEqual(initial.messages, 28)
         XCTAssertEqual(initial.codeLines, 200)
         XCTAssertGreaterThan(initial.nativeContentHeight, initial.nativeHeight * 5)
-        XCTAssertTrue(fullyVisible(.staticText, "SYNTHETIC_MESSAGE_001"))
+        XCTAssertTrue(try XCTUnwrap(initial.native).fullyVisible(.staticText, "SYNTHETIC_MESSAGE_001"))
         let reading = try readCodeWithNativeGesture()
         assertDocument(reading, equals: initial, draft: "")
 
@@ -49,7 +49,7 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertEqual(appended.messages, 29)
         assertHeld(appended, against: reading)
         assertDocument(appended, equals: initial, draft: "")
-        XCTAssertFalse(fullyVisible(.button, "READING_LATEST_029"))
+        XCTAssertFalse(try XCTUnwrap(appended.native).fullyVisible(.button, "READING_LATEST_029"))
 
         tapPage("Return to latest")
         assertLatestVisible("READING_LATEST_029")
@@ -64,7 +64,7 @@ final class BotWebReadingUITests: XCTestCase {
 
     func testWebsiteKeyboardDismissAndRefocusPreserveDraftAndReadingPosition() throws {
         let reading = try readCodeWithNativeGesture()
-        let readingViewportHeight = try XCTUnwrap(nativeGeometry()?.visibleWebFrame).height
+        let readingViewportHeight = try XCTUnwrap(reading.native?.visibleWebFrame).height
         try focusDraft("keyboard-initial")
         try typeExactDraft()
         assertKeyboardGeometry()
@@ -72,7 +72,7 @@ final class BotWebReadingUITests: XCTestCase {
         assertDocument(typing, equals: reading, draft: unsent)
         assertHeld(typing, against: reading)
         XCTAssertTrue(typing.focused)
-        XCTAssertLessThan(try XCTUnwrap(nativeGeometry()?.visibleWebFrame).height, readingViewportHeight - 40,
+        XCTAssertLessThan(try XCTUnwrap(typing.native?.visibleWebFrame).height, readingViewportHeight - 40,
                           "The actual readable viewport must shrink above the keyboard and its accessory row")
 
         dismissKeyboard()
@@ -81,7 +81,7 @@ final class BotWebReadingUITests: XCTestCase {
         assertHeld(dismissed, against: reading)
         XCTAssertFalse(dismissed.focused)
         XCTAssertEqual(dismissed.nativeHeight, reading.nativeHeight, accuracy: 2)
-        XCTAssertEqual(try XCTUnwrap(nativeGeometry()?.visibleWebFrame).height, readingViewportHeight, accuracy: 2)
+        XCTAssertEqual(try XCTUnwrap(dismissed.native?.visibleWebFrame).height, readingViewportHeight, accuracy: 2)
 
         try focusDraft("keyboard-refocus")
         assertKeyboardGeometry()
@@ -107,7 +107,7 @@ final class BotWebReadingUITests: XCTestCase {
         dismissKeyboard()
         let reading = try readCodeWithNativeGesture()
         XCTAssertEqual(reading.draft, unsent)
-        let portraitWidth = try XCTUnwrap(nativeGeometry()?.web).frame.width
+        let portraitWidth = try XCTUnwrap(reading.native?.web).frame.width
         XCUIDevice.shared.orientation = .landscapeLeft
         // The packaged product permits iPad rotation; iPhone is portrait only.
         // Never treat a device-orientation assignment as proof the WK view rotated.
@@ -168,7 +168,7 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertEqual(before.firstCodeLine, 100)
         // This line stays inside the viewport on both sides of the bounded drag.
         let marker = "CODE_108 let sample = 108;"
-        let beforeGeometry = try XCTUnwrap(nativeGeometry())
+        let beforeGeometry = try XCTUnwrap(before.native)
         XCTAssertTrue(beforeGeometry.fullyVisible(.staticText, marker))
         let markerY = try XCTUnwrap(beforeGeometry.element(.staticText, marker)).frame.minY
         let frame = try XCTUnwrap(beforeGeometry.web).frame
@@ -188,7 +188,7 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertGreaterThan(after.scrollY, before.scrollY + 32)
         XCTAssertGreaterThan(after.firstCodeLine, before.firstCodeLine)
         XCTAssertLessThan(after.firstCodeLine, 190)
-        let afterGeometry = try XCTUnwrap(nativeGeometry())
+        let afterGeometry = try XCTUnwrap(after.native)
         XCTAssertTrue(afterGeometry.fullyVisible(.staticText, marker))
         XCTAssertLessThan(try XCTUnwrap(afterGeometry.element(.staticText, marker)).frame.minY,
                           markerY - 32, "Native AX geometry must move with the document")
@@ -199,9 +199,9 @@ final class BotWebReadingUITests: XCTestCase {
 
     private func focusDraft(_ phase: String) throws {
         ready(draft, named: "Website reading draft")
-        _ = try snapshot(phase + "-before-focus")
+        let before = try snapshot(phase + "-before-focus")
         XCTAssertTrue(draft.isHittable)
-        let geometry = try XCTUnwrap(nativeGeometry())
+        let geometry = try XCTUnwrap(before.native)
         let field = try XCTUnwrap(geometry.element(.textView, "Website reading draft"))
         let webFrame = try XCTUnwrap(geometry.web).frame
         XCTAssertTrue(field.isEnabled)
@@ -237,9 +237,11 @@ final class BotWebReadingUITests: XCTestCase {
                 observed = geometry.element(.textView, "Website reading draft")?.value as? String
                 return observed == expected
             }
-            // Attach the passive DOM/native state even if native readback failed;
-            // never lose the first bad input stage to continueAfterFailure=false.
-            _ = try snapshot(phase)
+            // The waiter already attaches each exact native readback. CI
+            // 47061599927 spent about 8s on each additional Read state action.
+            // Capture DOM diagnostics on the first bad stage, before failing;
+            // the final typing observation still asserts exact DOM and AX text.
+            if result != .completed { _ = try snapshot(phase) }
             XCTAssertEqual(result, .completed,
                            "Native input must equal \(expected.debugDescription); last waiter value \(observed.debugDescription). No retyping repair.")
         }
@@ -335,12 +337,16 @@ final class BotWebReadingUITests: XCTestCase {
 
     private struct NativeGeometry {
         let appFrame: CGRect
+        let receiptValue: String?
         let web: XCUIElementSnapshot?
         let keyboard: XCUIElementSnapshot?
         let keyboardObscuredFrame: CGRect?
 
         init(_ root: XCUIElementSnapshot) {
             appFrame = root.frame
+            receiptValue = Self.first(in: root) {
+                $0.elementType == .staticText && $0.identifier == "reading.snapshot"
+            }?.value as? String
             web = Self.first(in: root) { $0.elementType == .webView && $0.identifier == "bot.webview" }
             keyboard = Self.first(in: root) { $0.elementType == .keyboard }
             // One coherent native AX tree. The key grid alone omits the iPad
@@ -401,7 +407,8 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertEqual(current.documentIdentity, previous.documentIdentity, "No DOM reconstruction or reload")
         XCTAssertEqual(current.webIdentity, previous.webIdentity, "Keep the same actual WKWebView")
         XCTAssertEqual(current.draft, expected)
-        XCTAssertEqual(draft.value as? String, expected, "Also read the actual native AX textarea value")
+        XCTAssertEqual(current.native?.element(.textView, "Website reading draft")?.value as? String,
+                       expected, "Also read the actual native AX textarea value")
         XCTAssertEqual(current.codeLines, 200)
     }
 
@@ -409,12 +416,15 @@ final class BotWebReadingUITests: XCTestCase {
         let receipt = app.staticTexts["reading.snapshot"].firstMatch
         let previous = receipt.value as? String
         app.buttons["reading.readState"].tap()
-        expect("A fresh passive native/DOM snapshot is required") {
-            guard let value = receipt.value as? String else { return false }
-            return value != previous && value.hasPrefix("{")
+        var observation: NativeGeometry?
+        let completed = waitForNativeGeometry("snapshot-" + phase) { native in
+            guard let value = native.receiptValue, value != previous && value.hasPrefix("{") else { return false }
+            observation = native
+            return true
         }
-        let value = try XCTUnwrap(receipt.value as? String)
-        let native = try XCTUnwrap(nativeGeometry())
+        XCTAssertEqual(completed, .completed, "A fresh passive native/DOM snapshot is required")
+        let native = try XCTUnwrap(observation)
+        let value = try XCTUnwrap(native.receiptValue)
         let webFrame = try XCTUnwrap(native.web).frame
         let draftFrame = try XCTUnwrap(native.element(.textView, "Website reading draft")).frame
         let latestFrame = try XCTUnwrap(native.element(.button, "Return to latest")).frame
@@ -423,7 +433,8 @@ final class BotWebReadingUITests: XCTestCase {
             + "; keyboardOcclusion=\(String(describing: native.keyboardObscuredFrame)); readableViewport=\(String(describing: native.visibleWebFrame))"
         let attachment = XCTAttachment(string: value + geometry)
         attachment.name = "reading-" + phase; attachment.lifetime = .keepAlways; add(attachment)
-        let result = try JSONDecoder().decode(Snapshot.self, from: Data(value.utf8))
+        var result = try JSONDecoder().decode(Snapshot.self, from: Data(value.utf8))
+        result.native = native
         XCTAssertTrue(result.attached)
         XCTAssertFalse(result.persistent)
         XCTAssertEqual(result.origin, "https://reading-" + namespace.uuidString.lowercased() + ".example.invalid")
@@ -462,5 +473,15 @@ final class BotWebReadingUITests: XCTestCase {
         let hiddenEvents: Int, visibleEvents: Int, sequence: Int
         let nativeOffsetY: Double, nativeContentHeight: Double, nativeWidth: Double, nativeHeight: Double, scrollY: Double
         let focused: Bool, attached: Bool, persistent: Bool, isPad: Bool
+        // Independent native AX evidence from this observation only. Never
+        // decoded from fixture JSON or reused to prove state after an action.
+        var native: NativeGeometry? = nil
+
+        private enum CodingKeys: String, CodingKey {
+            case documentIdentity, webIdentity, origin, draft
+            case messages, codeLines, firstCodeLine, tailTaps, hiddenEvents, visibleEvents, sequence
+            case nativeOffsetY, nativeContentHeight, nativeWidth, nativeHeight, scrollY
+            case focused, attached, persistent, isPad
+        }
     }
 }
