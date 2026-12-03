@@ -25,6 +25,7 @@ class BotWebNavigationComparisonDeviceTest {
     @Test fun textareaFirstFocus() = compare("textarea_focus") { contrastTextareaActionFocus() }
 
     private fun compare(actionName: String, action: BotWebImeAccessibilityDeviceTest.() -> Unit) {
+        check(!cleanupInvalidated) { "A prior navigation trial did not clean up; no further hosts may start" }
         val inst = InstrumentationRegistry.getInstrumentation()
         val failures = mutableListOf<Throwable>()
         // Four pairs per action, AB/BA/AB/BA. Record all eight attempts even after an
@@ -68,6 +69,7 @@ class BotWebNavigationComparisonDeviceTest {
                             "close paired host" to { fixture.tearDown() },
                         )
                     } catch (failure: Throwable) {
+                        cleanupInvalidated = true
                         cleanupFailure = failure
                         failures += failure
                     }
@@ -86,7 +88,11 @@ class BotWebNavigationComparisonDeviceTest {
 
     companion object {
         private val binding = ReaderLikeClassBinding("paired-navigation")
-        @BeforeClass @JvmStatic fun bind() = binding.setUp()
+        private var cleanupInvalidated = false
+        @BeforeClass @JvmStatic fun bind() {
+            cleanupInvalidated = false
+            binding.setUp()
+        }
         @AfterClass @JvmStatic fun restore() = binding.tearDown()
     }
 }
