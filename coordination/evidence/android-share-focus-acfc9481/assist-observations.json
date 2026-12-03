@@ -1,0 +1,1775 @@
+{
+  "head": "acfc9481fd507e285db9c30783c08ea301b21884",
+  "scope": "Synthetic fixture only; original failures remain failures",
+  "analysisScriptSha256": "4dd239ff58f4e5de286ede9587b42094b55806027357353d88a6841d17278052",
+  "device": {
+    "35": {
+      "receiptSha256": "2d96e8b0734364d653f6102d91aba210b838c40551cd8dc6a14006722d99b853",
+      "totals": {
+        "passed": 41,
+        "failed": 2
+      },
+      "missing": [],
+      "complete": false,
+      "failed": [
+        "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#chineseCompositionAndReplacementReachTextarea",
+        "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#committedTextareaDraftSurvivesImeReopen"
+      ],
+      "failureProbes": [
+        {
+          "logFile": "web-share-focus-BotWebSameHostVanillaDeviceTest.txt",
+          "method": "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#chineseCompositionAndReplacementReachTextarea",
+          "cohort": "independent_diagnostic",
+          "logSha256": "47efd3c1e19ae874b088510da5977ce26ae895219e0126e5ab2f5c2af2413ed9",
+          "windowIdentity": {
+            "status": "observed",
+            "comparisonScope": "window_only_non_atomic",
+            "native": {
+              "status": "observed",
+              "windowId": 275,
+              "attached": true,
+              "shown": true,
+              "windowFocus": true,
+              "displayId": 0,
+              "sampledAtElapsedRealtimeMs": 454582
+            },
+            "elapsedRealtimeMs": {
+              "native": {
+                "start": 454582,
+                "end": 454582
+              },
+              "activeRoot": {
+                "start": 454582,
+                "end": 454583
+              },
+              "windows": {
+                "start": 454583,
+                "end": 454585
+              }
+            },
+            "activeRoot": {
+              "status": "observed",
+              "windowId": 275,
+              "sampledAtElapsedRealtimeMs": 454583
+            },
+            "windows": {
+              "status": "observed",
+              "count": 3,
+              "truncated": false,
+              "items": [
+                {
+                  "id": 214,
+                  "displayId": 0,
+                  "type": 3,
+                  "layer": 2,
+                  "active": false,
+                  "focused": false,
+                  "accessibilityFocused": false,
+                  "bounds": "[0,592][320,640]",
+                  "sampledAtElapsedRealtimeMs": 454585
+                },
+                {
+                  "id": 219,
+                  "displayId": 0,
+                  "type": 3,
+                  "layer": 1,
+                  "active": false,
+                  "focused": false,
+                  "accessibilityFocused": false,
+                  "bounds": "[0,0][320,24]",
+                  "sampledAtElapsedRealtimeMs": 454585
+                },
+                {
+                  "id": 275,
+                  "displayId": 0,
+                  "type": 1,
+                  "layer": 0,
+                  "active": true,
+                  "focused": true,
+                  "accessibilityFocused": false,
+                  "bounds": "[0,0][320,640]",
+                  "sampledAtElapsedRealtimeMs": 454585
+                }
+              ]
+            },
+            "nativeVsActiveRoot": "same_window_id"
+          },
+          "chromiumServiceState": {
+            "status": "observed_history",
+            "scope": "last_logged_host_service_heuristic_only",
+            "logClock": "logcat_reconstructed_monotonic",
+            "cutoffUptimeMs": 454582,
+            "currentRendererModeKnown": false,
+            "cacheHitKnown": false,
+            "host": {
+              "status": "verified_local_synthetic_host",
+              "pid": 4288,
+              "processStartUptimeMs": 356046,
+              "processStartElapsedRealtimeMs": 356046,
+              "sampledAtElapsedRealtimeMs": 454597
+            },
+            "capture": {
+              "status": "observed_history",
+              "bytesRead": 533,
+              "truncated": false,
+              "tailCompletenessKnown": false,
+              "exitCode": 0,
+              "clockOffsetDriftMs": 0,
+              "matchingStateCount": 1,
+              "latestAtOrBeforeCutoff": {
+                "fields": {
+                  "isScreenReaderEnabled": true,
+                  "isTouchExplorationEnabled": false,
+                  "isPerformGesturesEnabled": false,
+                  "isAnyAccessibilityServiceEnabled": true,
+                  "isAccessibilityToolPresent": false,
+                  "isSpokenFeedbackServicePresent": true,
+                  "isTextShowPasswordEnabled": true,
+                  "isOnlyPasswordManagersEnabled": false
+                },
+                "loggedUptimeUs": 358013795,
+                "ageAtCutoffMs": 96569
+              },
+              "reason": "not_a_current_state_query"
+            },
+            "collectionStartElapsedRealtimeMs": 454596,
+            "collectionEndElapsedRealtimeMs": 454749
+          },
+          "boundReaderRoot": {
+            "status": "observed",
+            "windowId": 275,
+            "sameNativeWindowBeforeAfter": true,
+            "sampledAtElapsedRealtimeMs": 454757,
+            "scope": "bound_synthetic_service_non_atomic_read_only_counts",
+            "nodes": 13,
+            "webNodes": 2,
+            "webEditables": 0,
+            "webButtons": 0,
+            "truncated": false
+          },
+          "afterBoundReader": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 275
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 275
+            }
+          ],
+          "beforeCacheClear": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 275
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 275
+            }
+          ],
+          "afterCacheClear": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 275
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 275
+            }
+          ],
+          "beforeAssist": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 275
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 275
+            }
+          ],
+          "collection": {
+            "status": "completed",
+            "completed": true,
+            "pendingAsync": 0,
+            "truncated": false,
+            "nodeCount": 13,
+            "controls": {
+              "editable": 2,
+              "button": 2
+            },
+            "syntheticIds": [
+              "composer",
+              "editor",
+              "send",
+              "status",
+              "plainButton"
+            ],
+            "dom": {
+              "status": "synthetic_fixture_matched",
+              "readyState": "complete",
+              "visibility": "visible",
+              "controls": [
+                {
+                  "id": "composer",
+                  "exists": true,
+                  "node": {
+                    "tag": "TEXTAREA",
+                    "rect": [
+                      72,
+                      8,
+                      170,
+                      51
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "editor",
+                  "exists": true,
+                  "node": {
+                    "tag": "DIV",
+                    "rect": [
+                      8,
+                      64,
+                      304,
+                      50
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "plainButton",
+                  "exists": true,
+                  "node": {
+                    "tag": "BUTTON",
+                    "rect": [
+                      8,
+                      165,
+                      69,
+                      25
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "send",
+                  "exists": true,
+                  "node": {
+                    "tag": "BUTTON",
+                    "rect": [
+                      8,
+                      115,
+                      69,
+                      25
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "afterAssist": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 275
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 275
+            }
+          ]
+        },
+        {
+          "logFile": "web-share-focus-BotWebRealServiceProductDeviceTest.txt",
+          "method": "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#chineseCompositionAndReplacementReachTextarea",
+          "cohort": "required",
+          "logSha256": "ae2c5b35ff8bc64269aeb991c56838af0cea7e2726fa57a1b214ca756ea47966",
+          "windowIdentity": {
+            "status": "observed",
+            "comparisonScope": "window_only_non_atomic",
+            "native": {
+              "status": "observed",
+              "windowId": 139,
+              "attached": true,
+              "shown": true,
+              "windowFocus": true,
+              "displayId": 0,
+              "sampledAtElapsedRealtimeMs": 266659
+            },
+            "elapsedRealtimeMs": {
+              "native": {
+                "start": 266659,
+                "end": 266659
+              },
+              "activeRoot": {
+                "start": 266659,
+                "end": 266659
+              },
+              "windows": {
+                "start": 266659,
+                "end": 266661
+              }
+            },
+            "activeRoot": {
+              "status": "observed",
+              "windowId": 139,
+              "sampledAtElapsedRealtimeMs": 266659
+            },
+            "windows": {
+              "status": "observed",
+              "count": 3,
+              "truncated": false,
+              "items": [
+                {
+                  "id": 78,
+                  "displayId": 0,
+                  "type": 3,
+                  "layer": 2,
+                  "active": false,
+                  "focused": false,
+                  "accessibilityFocused": false,
+                  "bounds": "[0,592][320,640]",
+                  "sampledAtElapsedRealtimeMs": 266661
+                },
+                {
+                  "id": 81,
+                  "displayId": 0,
+                  "type": 3,
+                  "layer": 1,
+                  "active": false,
+                  "focused": false,
+                  "accessibilityFocused": false,
+                  "bounds": "[0,0][320,24]",
+                  "sampledAtElapsedRealtimeMs": 266661
+                },
+                {
+                  "id": 139,
+                  "displayId": 0,
+                  "type": 1,
+                  "layer": 0,
+                  "active": true,
+                  "focused": true,
+                  "accessibilityFocused": false,
+                  "bounds": "[0,0][320,640]",
+                  "sampledAtElapsedRealtimeMs": 266661
+                }
+              ]
+            },
+            "nativeVsActiveRoot": "same_window_id"
+          },
+          "chromiumServiceState": {
+            "status": "observed_history",
+            "scope": "last_logged_host_service_heuristic_only",
+            "logClock": "logcat_reconstructed_monotonic",
+            "cutoffUptimeMs": 266659,
+            "currentRendererModeKnown": false,
+            "cacheHitKnown": false,
+            "host": {
+              "status": "verified_local_synthetic_host",
+              "pid": 2849,
+              "processStartUptimeMs": 210454,
+              "processStartElapsedRealtimeMs": 210454,
+              "sampledAtElapsedRealtimeMs": 266671
+            },
+            "capture": {
+              "status": "observed_history",
+              "bytesRead": 533,
+              "truncated": false,
+              "tailCompletenessKnown": false,
+              "exitCode": 0,
+              "clockOffsetDriftMs": 0,
+              "matchingStateCount": 1,
+              "latestAtOrBeforeCutoff": {
+                "fields": {
+                  "isScreenReaderEnabled": true,
+                  "isTouchExplorationEnabled": false,
+                  "isPerformGesturesEnabled": false,
+                  "isAnyAccessibilityServiceEnabled": true,
+                  "isAccessibilityToolPresent": false,
+                  "isSpokenFeedbackServicePresent": true,
+                  "isTextShowPasswordEnabled": true,
+                  "isOnlyPasswordManagersEnabled": false
+                },
+                "loggedUptimeUs": 212645917,
+                "ageAtCutoffMs": 54014
+              },
+              "reason": "not_a_current_state_query"
+            },
+            "collectionStartElapsedRealtimeMs": 266671,
+            "collectionEndElapsedRealtimeMs": 266824
+          },
+          "boundReaderRoot": {
+            "status": "observed",
+            "windowId": 139,
+            "sameNativeWindowBeforeAfter": true,
+            "sampledAtElapsedRealtimeMs": 266838,
+            "scope": "bound_synthetic_service_non_atomic_read_only_counts",
+            "nodes": 13,
+            "webNodes": 2,
+            "webEditables": 0,
+            "webButtons": 0,
+            "truncated": false
+          },
+          "afterBoundReader": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 139
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 139
+            }
+          ],
+          "beforeCacheClear": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 139
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 139
+            }
+          ],
+          "afterCacheClear": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 139
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 139
+            }
+          ],
+          "beforeAssist": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 139
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 139
+            }
+          ],
+          "collection": {
+            "status": "completed",
+            "completed": true,
+            "pendingAsync": 0,
+            "truncated": false,
+            "nodeCount": 13,
+            "controls": {
+              "editable": 2,
+              "button": 2
+            },
+            "syntheticIds": [
+              "composer",
+              "editor",
+              "send",
+              "status",
+              "plainButton"
+            ],
+            "dom": {
+              "status": "synthetic_fixture_matched",
+              "readyState": "complete",
+              "visibility": "visible",
+              "controls": [
+                {
+                  "id": "composer",
+                  "exists": true,
+                  "node": {
+                    "tag": "TEXTAREA",
+                    "rect": [
+                      72,
+                      8,
+                      170,
+                      51
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "editor",
+                  "exists": true,
+                  "node": {
+                    "tag": "DIV",
+                    "rect": [
+                      8,
+                      64,
+                      304,
+                      50
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "plainButton",
+                  "exists": true,
+                  "node": {
+                    "tag": "BUTTON",
+                    "rect": [
+                      8,
+                      165,
+                      69,
+                      25
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "send",
+                  "exists": true,
+                  "node": {
+                    "tag": "BUTTON",
+                    "rect": [
+                      8,
+                      115,
+                      69,
+                      25
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "afterAssist": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 139
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 139
+            }
+          ]
+        },
+        {
+          "logFile": "web-share-focus-BotWebRealServiceProductDeviceTest.txt",
+          "method": "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#committedTextareaDraftSurvivesImeReopen",
+          "cohort": "required",
+          "logSha256": "ae2c5b35ff8bc64269aeb991c56838af0cea7e2726fa57a1b214ca756ea47966",
+          "windowIdentity": {
+            "status": "observed",
+            "comparisonScope": "window_only_non_atomic",
+            "native": {
+              "status": "observed",
+              "windowId": 143,
+              "attached": true,
+              "shown": true,
+              "windowFocus": true,
+              "displayId": 0,
+              "sampledAtElapsedRealtimeMs": 302679
+            },
+            "elapsedRealtimeMs": {
+              "native": {
+                "start": 302679,
+                "end": 302680
+              },
+              "activeRoot": {
+                "start": 302680,
+                "end": 302680
+              },
+              "windows": {
+                "start": 302680,
+                "end": 302681
+              }
+            },
+            "activeRoot": {
+              "status": "observed",
+              "windowId": 143,
+              "sampledAtElapsedRealtimeMs": 302680
+            },
+            "windows": {
+              "status": "observed",
+              "count": 3,
+              "truncated": false,
+              "items": [
+                {
+                  "id": 78,
+                  "displayId": 0,
+                  "type": 3,
+                  "layer": 2,
+                  "active": false,
+                  "focused": false,
+                  "accessibilityFocused": false,
+                  "bounds": "[0,592][320,640]",
+                  "sampledAtElapsedRealtimeMs": 302681
+                },
+                {
+                  "id": 81,
+                  "displayId": 0,
+                  "type": 3,
+                  "layer": 1,
+                  "active": false,
+                  "focused": false,
+                  "accessibilityFocused": false,
+                  "bounds": "[0,0][320,24]",
+                  "sampledAtElapsedRealtimeMs": 302681
+                },
+                {
+                  "id": 143,
+                  "displayId": 0,
+                  "type": 1,
+                  "layer": 0,
+                  "active": true,
+                  "focused": true,
+                  "accessibilityFocused": false,
+                  "bounds": "[0,0][320,640]",
+                  "sampledAtElapsedRealtimeMs": 302681
+                }
+              ]
+            },
+            "nativeVsActiveRoot": "same_window_id"
+          },
+          "chromiumServiceState": {
+            "status": "observed_history",
+            "scope": "last_logged_host_service_heuristic_only",
+            "logClock": "logcat_reconstructed_monotonic",
+            "cutoffUptimeMs": 302679,
+            "currentRendererModeKnown": false,
+            "cacheHitKnown": false,
+            "host": {
+              "status": "verified_local_synthetic_host",
+              "pid": 2849,
+              "processStartUptimeMs": 210454,
+              "processStartElapsedRealtimeMs": 210454,
+              "sampledAtElapsedRealtimeMs": 302690
+            },
+            "capture": {
+              "status": "observed_history",
+              "bytesRead": 533,
+              "truncated": false,
+              "tailCompletenessKnown": false,
+              "exitCode": 0,
+              "clockOffsetDriftMs": 0,
+              "matchingStateCount": 1,
+              "latestAtOrBeforeCutoff": {
+                "fields": {
+                  "isScreenReaderEnabled": true,
+                  "isTouchExplorationEnabled": false,
+                  "isPerformGesturesEnabled": false,
+                  "isAnyAccessibilityServiceEnabled": true,
+                  "isAccessibilityToolPresent": false,
+                  "isSpokenFeedbackServicePresent": true,
+                  "isTextShowPasswordEnabled": true,
+                  "isOnlyPasswordManagersEnabled": false
+                },
+                "loggedUptimeUs": 212645917,
+                "ageAtCutoffMs": 90034
+              },
+              "reason": "not_a_current_state_query"
+            },
+            "collectionStartElapsedRealtimeMs": 302689,
+            "collectionEndElapsedRealtimeMs": 302744
+          },
+          "boundReaderRoot": {
+            "status": "observed",
+            "windowId": 143,
+            "sameNativeWindowBeforeAfter": true,
+            "sampledAtElapsedRealtimeMs": 302749,
+            "scope": "bound_synthetic_service_non_atomic_read_only_counts",
+            "nodes": 13,
+            "webNodes": 2,
+            "webEditables": 0,
+            "webButtons": 0,
+            "truncated": false
+          },
+          "afterBoundReader": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 143
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 143
+            }
+          ],
+          "beforeCacheClear": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 143
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 143
+            }
+          ],
+          "afterCacheClear": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 143
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 143
+            }
+          ],
+          "beforeAssist": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 143
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 143
+            }
+          ],
+          "collection": {
+            "status": "completed",
+            "completed": true,
+            "pendingAsync": 0,
+            "truncated": false,
+            "nodeCount": 13,
+            "controls": {
+              "editable": 2,
+              "button": 2
+            },
+            "syntheticIds": [
+              "composer",
+              "editor",
+              "send",
+              "status",
+              "plainButton"
+            ],
+            "dom": {
+              "status": "synthetic_fixture_matched",
+              "readyState": "complete",
+              "visibility": "visible",
+              "controls": [
+                {
+                  "id": "composer",
+                  "exists": true,
+                  "node": {
+                    "tag": "TEXTAREA",
+                    "rect": [
+                      72,
+                      8,
+                      170,
+                      51
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "editor",
+                  "exists": true,
+                  "node": {
+                    "tag": "DIV",
+                    "rect": [
+                      8,
+                      64,
+                      304,
+                      50
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "plainButton",
+                  "exists": true,
+                  "node": {
+                    "tag": "BUTTON",
+                    "rect": [
+                      8,
+                      165,
+                      69,
+                      25
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "send",
+                  "exists": true,
+                  "node": {
+                    "tag": "BUTTON",
+                    "rect": [
+                      8,
+                      115,
+                      69,
+                      25
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "afterAssist": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 143
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]",
+              "windowId": 143
+            }
+          ]
+        }
+      ],
+      "positiveControls": [
+        {
+          "status": "completed",
+          "completed": true,
+          "pendingAsync": 0,
+          "truncated": false,
+          "nodeCount": 13,
+          "controls": {
+            "editable": 2,
+            "button": 2
+          },
+          "syntheticIds": [
+            "composer",
+            "editor",
+            "send",
+            "status",
+            "plainButton"
+          ],
+          "dom": {
+            "status": "synthetic_fixture_matched",
+            "readyState": "complete",
+            "visibility": "visible",
+            "controls": [
+              {
+                "id": "composer",
+                "exists": true,
+                "node": {
+                  "tag": "TEXTAREA",
+                  "rect": [
+                    72,
+                    8,
+                    170,
+                    51
+                  ],
+                  "display": "inline-block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              },
+              {
+                "id": "editor",
+                "exists": true,
+                "node": {
+                  "tag": "DIV",
+                  "rect": [
+                    8,
+                    64,
+                    304,
+                    50
+                  ],
+                  "display": "block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              },
+              {
+                "id": "plainButton",
+                "exists": true,
+                "node": {
+                  "tag": "BUTTON",
+                  "rect": [
+                    8,
+                    165,
+                    69,
+                    25
+                  ],
+                  "display": "inline-block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              },
+              {
+                "id": "send",
+                "exists": true,
+                "node": {
+                  "tag": "BUTTON",
+                  "rect": [
+                    8,
+                    115,
+                    69,
+                    25
+                  ],
+                  "display": "inline-block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "stateLogObservations": [
+        {
+          "status": "observed_history",
+          "scope": "last_logged_host_service_heuristic_only",
+          "logClock": "logcat_reconstructed_monotonic",
+          "cutoffUptimeMs": 319170,
+          "currentRendererModeKnown": false,
+          "cacheHitKnown": false,
+          "host": {
+            "status": "verified_local_synthetic_host",
+            "pid": 3825,
+            "processStartUptimeMs": 316047,
+            "processStartElapsedRealtimeMs": 316047,
+            "sampledAtElapsedRealtimeMs": 319170
+          },
+          "capture": {
+            "status": "observed_history",
+            "bytesRead": 533,
+            "truncated": false,
+            "tailCompletenessKnown": false,
+            "exitCode": 0,
+            "clockOffsetDriftMs": 0,
+            "matchingStateCount": 1,
+            "latestAtOrBeforeCutoff": {
+              "fields": {
+                "isScreenReaderEnabled": true,
+                "isTouchExplorationEnabled": false,
+                "isPerformGesturesEnabled": false,
+                "isAnyAccessibilityServiceEnabled": true,
+                "isAccessibilityToolPresent": false,
+                "isSpokenFeedbackServicePresent": true,
+                "isTextShowPasswordEnabled": true,
+                "isOnlyPasswordManagersEnabled": false
+              },
+              "loggedUptimeUs": 318035691,
+              "ageAtCutoffMs": 1135
+            },
+            "reason": "not_a_current_state_query"
+          },
+          "collectionStartElapsedRealtimeMs": 319170,
+          "collectionEndElapsedRealtimeMs": 319322
+        }
+      ],
+      "readerControls": [
+        {
+          "status": "observed",
+          "windowId": 183,
+          "sameNativeWindowBeforeAfter": true,
+          "sampledAtElapsedRealtimeMs": 319334,
+          "scope": "bound_synthetic_service_non_atomic_read_only_counts",
+          "nodes": 19,
+          "webNodes": 8,
+          "webEditables": 2,
+          "webButtons": 2,
+          "truncated": false
+        }
+      ]
+    },
+    "36": {
+      "receiptSha256": "b7b2f70957e5853b01b125f4a3150eb6fe56da2516933cb08eeece51ef66be02",
+      "totals": {
+        "passed": 43
+      },
+      "missing": [],
+      "complete": true,
+      "failed": [],
+      "failureProbes": [],
+      "positiveControls": [
+        {
+          "status": "completed",
+          "completed": true,
+          "pendingAsync": 0,
+          "truncated": false,
+          "nodeCount": 13,
+          "controls": {
+            "editable": 2,
+            "button": 2
+          },
+          "syntheticIds": [],
+          "dom": {
+            "status": "synthetic_fixture_matched",
+            "readyState": "complete",
+            "visibility": "visible",
+            "controls": [
+              {
+                "id": "composer",
+                "exists": true,
+                "node": {
+                  "tag": "TEXTAREA",
+                  "rect": [
+                    72,
+                    8,
+                    170,
+                    51
+                  ],
+                  "display": "inline-block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              },
+              {
+                "id": "editor",
+                "exists": true,
+                "node": {
+                  "tag": "DIV",
+                  "rect": [
+                    8,
+                    64,
+                    304,
+                    50
+                  ],
+                  "display": "block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              },
+              {
+                "id": "plainButton",
+                "exists": true,
+                "node": {
+                  "tag": "BUTTON",
+                  "rect": [
+                    8,
+                    165,
+                    69,
+                    25
+                  ],
+                  "display": "inline-block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              },
+              {
+                "id": "send",
+                "exists": true,
+                "node": {
+                  "tag": "BUTTON",
+                  "rect": [
+                    8,
+                    115,
+                    69,
+                    25
+                  ],
+                  "display": "inline-block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "stateLogObservations": [
+        {
+          "status": "observed_history",
+          "scope": "last_logged_host_service_heuristic_only",
+          "logClock": "logcat_reconstructed_monotonic",
+          "cutoffUptimeMs": 258332,
+          "currentRendererModeKnown": false,
+          "cacheHitKnown": false,
+          "host": {
+            "status": "verified_local_synthetic_host",
+            "pid": 3873,
+            "processStartUptimeMs": 255200,
+            "processStartElapsedRealtimeMs": 255200,
+            "sampledAtElapsedRealtimeMs": 258332
+          },
+          "capture": {
+            "status": "observed_history",
+            "bytesRead": 629,
+            "truncated": false,
+            "tailCompletenessKnown": false,
+            "exitCode": 0,
+            "clockOffsetDriftMs": 0,
+            "matchingStateCount": 1,
+            "latestAtOrBeforeCutoff": {
+              "fields": {
+                "isScreenReaderEnabled": true,
+                "isTouchExplorationEnabled": false,
+                "isPerformGesturesEnabled": false,
+                "isAnyAccessibilityServiceEnabled": true,
+                "isAccessibilityToolPresent": false,
+                "isSpokenFeedbackServicePresent": true,
+                "isTextShowPasswordEnabled": true,
+                "isOnlyPasswordManagersEnabled": false
+              },
+              "loggedUptimeUs": 257113713,
+              "ageAtCutoffMs": 1219
+            },
+            "reason": "not_a_current_state_query"
+          },
+          "collectionStartElapsedRealtimeMs": 258332,
+          "collectionEndElapsedRealtimeMs": 258490
+        }
+      ],
+      "readerControls": [
+        {
+          "status": "observed",
+          "windowId": 184,
+          "sameNativeWindowBeforeAfter": true,
+          "sampledAtElapsedRealtimeMs": 258513,
+          "scope": "bound_synthetic_service_non_atomic_read_only_counts",
+          "nodes": 19,
+          "webNodes": 8,
+          "webEditables": 2,
+          "webButtons": 2,
+          "truncated": false
+        }
+      ]
+    }
+  }
+}

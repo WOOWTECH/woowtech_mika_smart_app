@@ -410,3 +410,12 @@ Original product assertions are unchanged. SDK36 Java/Kotlin helper compilation
 passed using cached dependencies and a host signature stub; that is not an OS
 result. The retained-log process-exit allowance is500ms within the unchanged
 1500ms overall capture bound; unavailable history still remains unknown.
+
+
+## Bound-reader results: acfc9481
+
+Exact `acfc9481fd507e285db9c30783c08ea301b21884`, [run47037615243](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47037615243): build passed; API35 **41/43**, API36 **43/43**, with no missing required methods. Sharing passed **10/10 on each API**; JVM sharing passed27/27 (18 current core plus9 earlier-candidate methods). Product input passed15/17 on API35 and17/17 on API36. The strengthened independent Assist/bound-reader positive control passed on both APIs.
+
+The two API35 product failures were `chineseCompositionAndReplacementReachTextarea` and `committedTextareaDraftSurvivesImeReopen`, before input. Same-host vanilla also failed readiness in its Chinese composition case. For all three, the actual bound service returned a complete, same-window count with two WebView nodes but zero editable/button descendants; UiAutomation stayed empty after that query. Assist separately found both editables and both buttons. This establishes that the observation is not restricted to UiAutomation, but not whether Chromium mode, tree delivery, caching or another component caused it. Historical reader-enabled log records are not a current renderer acknowledgement.
+
+Exact receipts, positive controls and24 source/runner hashes are retained under `coordination/evidence/android-share-focus-acfc9481/`. All older failures remain recorded. This is synthetic emulator evidence, not TalkBack speech, POCO or a release approval. No product code or permissions were changed for this observer.
