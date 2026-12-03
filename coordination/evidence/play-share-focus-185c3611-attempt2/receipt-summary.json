@@ -1,0 +1,505 @@
+{
+  "head": "185c3611179822096d26a284ab798683435bc5b5",
+  "run": 47037619465,
+  "url": "https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47037619465",
+  "scope": "Disposable GitHub emulators; synthetic website, real Android chooser/cross-UID receiver and LatinIME; bound synthetic accessibility service. Assist snapshot is a separate positive control after the unchanged 42 original methods. Not POCO, TalkBack speech, a Chinese keyboard candidate UI or live website login. The separate final control additionally queries the bound synthetic accessibility service and requires same-window editable/button counts. Failure-time service queries remain non-atomic diagnostics, never action fallbacks.",
+  "device": {
+    "35": {
+      "environment": {
+        "fingerprint": "Android/sdk_phone64_x86_64/emu64x:15/AE3A.240806.019/12368160:userdebug/test-keys",
+        "webview": "Current WebView Update Service state\n  Current WebView package (name, version): (com.android.webview, 124.0.6367.219)\n  Minimum targetSdkVersion: 33\n  Minimum WebView version code: 636771907\n  Number of relros started: 1\n  Number of relros finished: 1\n  WebView package dirty: false\n  Any WebView package installed: true\n  Preferred WebView package (name, version): (com.android.webview, 124.0.6367.219)\n  WebView packages:\n    Valid package com.android.webview (versionName: 124.0.6367.219, versionCode: 636771907, targetSdkVersion: 34) is  installed/enabled for all users",
+        "sdk": "35"
+      },
+      "required": {
+        "BotWebShareHostDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#chooserHandoffRejectsSyntheticMediaRequestBeforeHostPause",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#mediaGrantDuringConsentAndPublishQueueRejectsNativePrecondition",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#nativeChooserCopyActionResolvesOnApi35And36",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#pendingSyntheticMediaConsentWhilePublishQueuedRejectsHandoff",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#priorMediaGrantRejectsBeforeAllocationAndKeepsDraftNativePrecondition",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#sameDocumentBackRetiresApprovedPublishAndAllowsFreshShare"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#nativeChooserCopyActionResolvesOnApi35And36": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#mediaGrantDuringConsentAndPublishQueueRejectsNativePrecondition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#sameDocumentBackRetiresApprovedPublishAndAllowsFreshShare": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#pendingSyntheticMediaConsentWhilePublishQueuedRejectsHandoff": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#priorMediaGrantRejectsBeforeAllocationAndKeepsDraftNativePrecondition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#chooserHandoffRejectsSyntheticMediaRequestBeforeHostPause": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause": "passed"
+          },
+          "problems": []
+        },
+        "BotWebShareProviderDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebShareProviderDeviceTest#expiredOpenDescriptorsRejectReadsAndReleaseQuotaBeforeReceiverCloses"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebShareProviderDeviceTest#expiredOpenDescriptorsRejectReadsAndReleaseQuotaBeforeReceiverCloses": "passed"
+          },
+          "problems": []
+        },
+        "BotWebRealServiceProductDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#accessibleControlsExposeStateAndCanSubmitChineseText",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#chineseCompositionAndReplacementReachTextarea",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#chineseCompositionReachesContentEditable",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#committedEditorDraftSurvivesImeReopen",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#committedTextareaDraftSurvivesImeReopen",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastEditorActionClick",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastEditorActionFocus",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastEditorTouch",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaActionClick",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaActionFocus",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaTouch",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#focusedEditorActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#focusedTextareaActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#nonEditableButtonActionClickActivatesExactlyOnce",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#nonEditableButtonTouchActivatesExactlyOnce",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#repeatedEditorActionClickPreservesComposition",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#repeatedTextareaActionClickPreservesComposition"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#focusedTextareaActionClickReopensIme": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#nonEditableButtonActionClickActivatesExactlyOnce": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#committedEditorDraftSurvivesImeReopen": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaTouch": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastEditorActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastEditorActionFocus": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#nonEditableButtonTouchActivatesExactlyOnce": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#accessibleControlsExposeStateAndCanSubmitChineseText": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#repeatedEditorActionClickPreservesComposition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#chineseCompositionReachesContentEditable": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastEditorTouch": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaActionFocus": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#chineseCompositionAndReplacementReachTextarea": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#committedTextareaDraftSurvivesImeReopen": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#repeatedTextareaActionClickPreservesComposition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#focusedEditorActionClickReopensIme": "passed"
+          },
+          "problems": []
+        },
+        "BotWebRealServiceVanillaDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaChineseSubmitActionClickExactlyOnce",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaEditorActionClick",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaEditorChineseComposition",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaNonEditableButtonActionClick",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaTextareaActionClick",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaTextareaChineseComposition"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaTextareaChineseComposition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaEditorActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaNonEditableButtonActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaChineseSubmitActionClickExactlyOnce": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaTextareaActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaEditorChineseComposition": "passed"
+          },
+          "problems": []
+        },
+        "BotInputPreservingWebViewProviderDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#firstClickIsDelegatedExactlyIncludingFailure",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusSelectionTextAndAccessibilityActionsRemainDelegated",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusedClickWithHiddenImeRequestsShowOnceWithoutFocusAction",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusedClickWithVisibleImeDoesNotRestartOrReplay",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusedNoneditableButtonClickIsDelegatedExactlyOnce",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#missingIneligibleBackgroundAndHostNodesRemainDelegated",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#queriesAndExtraDataAreDelegatedUnchanged",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#rejectedImeRequestStaysFalseWithoutProviderFallback",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#reproducedProviderPairsOnly"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#reproducedProviderPairsOnly": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusedClickWithVisibleImeDoesNotRestartOrReplay": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusSelectionTextAndAccessibilityActionsRemainDelegated": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusedClickWithHiddenImeRequestsShowOnceWithoutFocusAction": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#queriesAndExtraDataAreDelegatedUnchanged": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#rejectedImeRequestStaysFalseWithoutProviderFallback": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#missingIneligibleBackgroundAndHostNodesRemainDelegated": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#firstClickIsDelegatedExactlyIncludingFailure": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusedNoneditableButtonClickIsDelegatedExactlyOnce": "passed"
+          },
+          "problems": []
+        },
+        "BotWebAssistSnapshotDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebAssistSnapshotDeviceTest#syntheticAssistSnapshotContainsEditableControlsAndButtons"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebAssistSnapshotDeviceTest#syntheticAssistSnapshotContainsEditableControlsAndButtons": "passed"
+          },
+          "problems": []
+        }
+      },
+      "independentDiagnostics": {
+        "BotWebRealServiceVanillaRepeatDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedEditorActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedTextareaActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedEditorActionClickPreservesComposition",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedTextareaActionClickPreservesComposition"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedTextareaActionClickReopensIme": "failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedEditorActionClickPreservesComposition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedEditorActionClickReopensIme": "failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedTextareaActionClickPreservesComposition": "passed"
+          },
+          "problems": [
+            "JUnit reported assertion failures",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedTextareaActionClickReopensIme: failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedEditorActionClickReopensIme: failed"
+          ]
+        },
+        "BotWebSameHostVanillaDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#accessibleControlsExposeStateAndCanSubmitChineseText",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#chineseCompositionAndReplacementReachTextarea",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#chineseCompositionReachesContentEditable",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#committedEditorDraftSurvivesImeReopen",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#committedTextareaDraftSurvivesImeReopen",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastEditorActionClick",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastEditorActionFocus",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastEditorTouch",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastTextareaActionClick",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastTextareaActionFocus",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastTextareaTouch",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#focusedEditorActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#focusedTextareaActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#nonEditableButtonActionClickActivatesExactlyOnce",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#nonEditableButtonTouchActivatesExactlyOnce",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#repeatedEditorActionClickPreservesComposition",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#repeatedTextareaActionClickPreservesComposition"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#focusedTextareaActionClickReopensIme": "failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#nonEditableButtonActionClickActivatesExactlyOnce": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#committedEditorDraftSurvivesImeReopen": "failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastTextareaTouch": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastEditorActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastEditorActionFocus": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#nonEditableButtonTouchActivatesExactlyOnce": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#accessibleControlsExposeStateAndCanSubmitChineseText": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#repeatedEditorActionClickPreservesComposition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#chineseCompositionReachesContentEditable": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastEditorTouch": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastTextareaActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastTextareaActionFocus": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#chineseCompositionAndReplacementReachTextarea": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#committedTextareaDraftSurvivesImeReopen": "failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#repeatedTextareaActionClickPreservesComposition": "failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#focusedEditorActionClickReopensIme": "failed"
+          },
+          "problems": [
+            "JUnit reported assertion failures",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#focusedTextareaActionClickReopensIme: failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#committedEditorDraftSurvivesImeReopen: failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#committedTextareaDraftSurvivesImeReopen: failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#repeatedTextareaActionClickPreservesComposition: failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#focusedEditorActionClickReopensIme: failed"
+          ]
+        }
+      },
+      "receiptSha256": "dbb18905ab6d899aa6cbd6d1e0e02b3ebaa1486323bb0bd79a1c05c4a6fff794",
+      "totals": {
+        "passed": 43
+      },
+      "missing": [],
+      "complete": true
+    },
+    "36": {
+      "environment": {
+        "fingerprint": "Android/sdk_phone64_x86_64/emu64x:16/BE2A.250530.026.D1/13818094:userdebug/test-keys",
+        "webview": "Current WebView Update Service state\n  Current WebView package (name, version): (com.android.webview, 133.0.6943.137)\n  Minimum targetSdkVersion: 33\n  Minimum WebView version code: 694313707\n  Number of relros started: 1\n  Number of relros finished: 1\n  WebView package dirty: false\n  Any WebView package installed: true\n  Preferred WebView package (name, version): (com.android.webview, 133.0.6943.137)\n  WebView packages:\n    Valid package com.android.webview (versionName: 133.0.6943.137, versionCode: 694313707, targetSdkVersion: 34) is  installed/enabled for all users",
+        "sdk": "36"
+      },
+      "required": {
+        "BotWebShareHostDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#chooserHandoffRejectsSyntheticMediaRequestBeforeHostPause",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#mediaGrantDuringConsentAndPublishQueueRejectsNativePrecondition",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#nativeChooserCopyActionResolvesOnApi35And36",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#pendingSyntheticMediaConsentWhilePublishQueuedRejectsHandoff",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#priorMediaGrantRejectsBeforeAllocationAndKeepsDraftNativePrecondition",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#sameDocumentBackRetiresApprovedPublishAndAllowsFreshShare"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#nativeChooserCopyActionResolvesOnApi35And36": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#mediaGrantDuringConsentAndPublishQueueRejectsNativePrecondition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#sameDocumentBackRetiresApprovedPublishAndAllowsFreshShare": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#pendingSyntheticMediaConsentWhilePublishQueuedRejectsHandoff": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#priorMediaGrantRejectsBeforeAllocationAndKeepsDraftNativePrecondition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#chooserHandoffRejectsSyntheticMediaRequestBeforeHostPause": "passed",
+            "com.wangzan101.mika.woowbot.BotWebShareHostDeviceTest#multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause": "passed"
+          },
+          "problems": []
+        },
+        "BotWebShareProviderDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebShareProviderDeviceTest#expiredOpenDescriptorsRejectReadsAndReleaseQuotaBeforeReceiverCloses"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebShareProviderDeviceTest#expiredOpenDescriptorsRejectReadsAndReleaseQuotaBeforeReceiverCloses": "passed"
+          },
+          "problems": []
+        },
+        "BotWebRealServiceProductDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#accessibleControlsExposeStateAndCanSubmitChineseText",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#chineseCompositionAndReplacementReachTextarea",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#chineseCompositionReachesContentEditable",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#committedEditorDraftSurvivesImeReopen",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#committedTextareaDraftSurvivesImeReopen",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastEditorActionClick",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastEditorActionFocus",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastEditorTouch",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaActionClick",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaActionFocus",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaTouch",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#focusedEditorActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#focusedTextareaActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#nonEditableButtonActionClickActivatesExactlyOnce",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#nonEditableButtonTouchActivatesExactlyOnce",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#repeatedEditorActionClickPreservesComposition",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#repeatedTextareaActionClickPreservesComposition"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#focusedTextareaActionClickReopensIme": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#nonEditableButtonActionClickActivatesExactlyOnce": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#committedEditorDraftSurvivesImeReopen": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaTouch": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastEditorActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastEditorActionFocus": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#nonEditableButtonTouchActivatesExactlyOnce": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#accessibleControlsExposeStateAndCanSubmitChineseText": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#repeatedEditorActionClickPreservesComposition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#chineseCompositionReachesContentEditable": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastEditorTouch": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaActionFocus": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#chineseCompositionAndReplacementReachTextarea": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#committedTextareaDraftSurvivesImeReopen": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#repeatedTextareaActionClickPreservesComposition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#focusedEditorActionClickReopensIme": "passed"
+          },
+          "problems": []
+        },
+        "BotWebRealServiceVanillaDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaChineseSubmitActionClickExactlyOnce",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaEditorActionClick",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaEditorChineseComposition",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaNonEditableButtonActionClick",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaTextareaActionClick",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaTextareaChineseComposition"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaTextareaChineseComposition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaEditorActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaNonEditableButtonActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaChineseSubmitActionClickExactlyOnce": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaTextareaActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest#vanillaEditorChineseComposition": "passed"
+          },
+          "problems": []
+        },
+        "BotInputPreservingWebViewProviderDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#firstClickIsDelegatedExactlyIncludingFailure",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusSelectionTextAndAccessibilityActionsRemainDelegated",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusedClickWithHiddenImeRequestsShowOnceWithoutFocusAction",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusedClickWithVisibleImeDoesNotRestartOrReplay",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusedNoneditableButtonClickIsDelegatedExactlyOnce",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#missingIneligibleBackgroundAndHostNodesRemainDelegated",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#queriesAndExtraDataAreDelegatedUnchanged",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#rejectedImeRequestStaysFalseWithoutProviderFallback",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#reproducedProviderPairsOnly"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#reproducedProviderPairsOnly": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusedClickWithVisibleImeDoesNotRestartOrReplay": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusSelectionTextAndAccessibilityActionsRemainDelegated": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusedClickWithHiddenImeRequestsShowOnceWithoutFocusAction": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#queriesAndExtraDataAreDelegatedUnchanged": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#rejectedImeRequestStaysFalseWithoutProviderFallback": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#missingIneligibleBackgroundAndHostNodesRemainDelegated": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#firstClickIsDelegatedExactlyIncludingFailure": "passed",
+            "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest#focusedNoneditableButtonClickIsDelegatedExactlyOnce": "passed"
+          },
+          "problems": []
+        },
+        "BotWebAssistSnapshotDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebAssistSnapshotDeviceTest#syntheticAssistSnapshotContainsEditableControlsAndButtons"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebAssistSnapshotDeviceTest#syntheticAssistSnapshotContainsEditableControlsAndButtons": "passed"
+          },
+          "problems": []
+        }
+      },
+      "independentDiagnostics": {
+        "BotWebRealServiceVanillaRepeatDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedEditorActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedTextareaActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedEditorActionClickPreservesComposition",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedTextareaActionClickPreservesComposition"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedTextareaActionClickReopensIme": "failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedEditorActionClickPreservesComposition": "failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedEditorActionClickReopensIme": "failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedTextareaActionClickPreservesComposition": "failed"
+          },
+          "problems": [
+            "JUnit reported assertion failures",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedTextareaActionClickReopensIme: failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedEditorActionClickPreservesComposition: failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedEditorActionClickReopensIme: failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedTextareaActionClickPreservesComposition: failed"
+          ]
+        },
+        "BotWebSameHostVanillaDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#accessibleControlsExposeStateAndCanSubmitChineseText",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#chineseCompositionAndReplacementReachTextarea",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#chineseCompositionReachesContentEditable",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#committedEditorDraftSurvivesImeReopen",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#committedTextareaDraftSurvivesImeReopen",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastEditorActionClick",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastEditorActionFocus",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastEditorTouch",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastTextareaActionClick",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastTextareaActionFocus",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastTextareaTouch",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#focusedEditorActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#focusedTextareaActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#nonEditableButtonActionClickActivatesExactlyOnce",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#nonEditableButtonTouchActivatesExactlyOnce",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#repeatedEditorActionClickPreservesComposition",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#repeatedTextareaActionClickPreservesComposition"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#focusedTextareaActionClickReopensIme": "failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#nonEditableButtonActionClickActivatesExactlyOnce": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#committedEditorDraftSurvivesImeReopen": "failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastTextareaTouch": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastEditorActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastEditorActionFocus": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#nonEditableButtonTouchActivatesExactlyOnce": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#accessibleControlsExposeStateAndCanSubmitChineseText": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#repeatedEditorActionClickPreservesComposition": "failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#chineseCompositionReachesContentEditable": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastEditorTouch": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastTextareaActionClick": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#contrastTextareaActionFocus": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#chineseCompositionAndReplacementReachTextarea": "passed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#committedTextareaDraftSurvivesImeReopen": "failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#repeatedTextareaActionClickPreservesComposition": "failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#focusedEditorActionClickReopensIme": "failed"
+          },
+          "problems": [
+            "JUnit reported assertion failures",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#focusedTextareaActionClickReopensIme: failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#committedEditorDraftSurvivesImeReopen: failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#repeatedEditorActionClickPreservesComposition: failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#committedTextareaDraftSurvivesImeReopen: failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#repeatedTextareaActionClickPreservesComposition: failed",
+            "com.wangzan101.mika.woowbot.BotWebSameHostVanillaDeviceTest#focusedEditorActionClickReopensIme: failed"
+          ]
+        }
+      },
+      "receiptSha256": "b63517e38af5771640319b223feb5b379aa32283da4f3898f303585e3f4cf669",
+      "totals": {
+        "passed": 43
+      },
+      "missing": [],
+      "complete": true
+    }
+  },
+  "unit": {
+    "com.wangzan101.mika.woowbot.BotWebShareCoreTest": {
+      "counts": {
+        "name": "com.wangzan101.mika.woowbot.BotWebShareCoreTest",
+        "tests": "18",
+        "skipped": "0",
+        "failures": "0",
+        "errors": "0",
+        "timestamp": "2026-12-03T04:51:12",
+        "hostname": "ip-10-0-133-217",
+        "time": "0.183"
+      },
+      "methods": [
+        "cancelStormCannotAdmitAnotherTaskBeforeLateCleanupCompletes",
+        "chunksRejectReplayOverflowWrongIndexIncompleteAndInvalidContent",
+        "deletionFailureRetiresCapabilityAndReadersBeforeDiskRetryWithoutReleasingQuota",
+        "actualChooserResultIncludesCopyEditAndRedactedCrossProfileButMissingCallbackFails",
+        "expiredReadersReturnQuotaExactlyOnceEvenWhenNeverClosed",
+        "leaseSurvivesUnrelatedCancellationButReadAndMetadataFailAtExactDeadline",
+        "scheduleSweepDeletesWithoutReadAndClockRollbackFailsClosed",
+        "sequentialChunksProduceExactBytesOnlyAfterSealAndPublish",
+        "csvAndTextRejectMalformedUtf8AndNul",
+        "policyAcceptsNamedCsvAndFourConservativeTypes",
+        "cancellationDeletesUnpublishedBytesAndReclaimsQuota",
+        "wireRejectsUnknownFieldsWrongTypesHugeInputAndSnapshotsMetadata",
+        "processRestartClearsOldPublishedAndPartialFiles",
+        "chooserSuccessRequiresSelectionAndCancellationSettlesOnce",
+        "quotaIncludesPublishedLeasesAndReleasesOnlyOnDiscardOrExpiry",
+        "metadataBoundsAreExactAndDoNotAcceptUnknownMime",
+        "sessionRejectsIframesWrongOriginWrongViewProxyAndRetiredEpoch",
+        "policyRejectsUnsafeNamesUrlsBidiAndInvalidUnicode"
+      ],
+      "sha256": "cecf2193e2ca0c243e524514a7038e9dcfad56e111fa36630d03db782500a8a3"
+    }
+  },
+  "boundReaderPositiveControlEnabled": true,
+  "attemptProvenance": {
+    "head": "185c3611179822096d26a284ab798683435bc5b5",
+    "run": 47037619465,
+    "retriedApi": 35,
+    "api35": {
+      "attempt": 2,
+      "job": 144023301155,
+      "artifactId": 15687772392,
+      "createdAt": "2026-12-03T05:08:10Z",
+      "files": {
+        "play-web-share-BotWebAssistSnapshotDeviceTest.txt": "9e97e93f4d4d7f8ecab3cef1b864d591d60d14ad14213f34a38747a13f41adce",
+        "play-web-share-BotWebShareHostDeviceTest.txt": "e4434e842e84afb4e1a7a1c3370fe954f05ffefa0daa5d9acf4e0511755c3111",
+        "play-web-share-BotWebRealServiceVanillaDeviceTest.txt": "1c6c289e59d2175b1d2fabcc7272a34ee5ed1db34c58a54fe4296850b9f1fe60",
+        "play-web-share-BotWebShareProviderDeviceTest.txt": "942544cd1f61602e6d501df60adb2c7c9223508cff1355558490766b607af34d",
+        "play-web-share-environment.txt": "e9a7d13aaf44018c6c889a391dbc00ee7c6d1a7cdd68f65b5328ee35ef9428ee",
+        "play-web-share-BotWebRealServiceProductDeviceTest.txt": "76797125b8cbb0a4159c14d7fef592ea877f5226d0414b6e8e522a18c3f03935",
+        "play-web-share-BotWebRealServiceVanillaRepeatDeviceTest.txt": "faacf9542a165998f9baac984a664c6aedf0d16038e0e60f5a5f4d92a5823482",
+        "play-web-share-receipt.json": "dbb18905ab6d899aa6cbd6d1e0e02b3ebaa1486323bb0bd79a1c05c4a6fff794",
+        "play-web-share-BotInputPreservingWebViewProviderDeviceTest.txt": "ecc2c4521e6545f9fca4b2f5d02a56b54492b39ee0a8dc19c6d29648e581faf1",
+        "play-web-share-BotWebSameHostVanillaDeviceTest.txt": "fa0605b929b6e60c4b39bb699464afb8e7e88001395ff7ee9e16e5505791be2a"
+      }
+    },
+    "api36": {
+      "attempt": 1,
+      "job": 144019948728,
+      "artifactId": 15686397711
+    },
+    "unit": {
+      "attempt": 1,
+      "artifactId": 15687940927
+    },
+    "previousAttemptRetained": "../185c3611/attempt1-retained.json",
+    "notACorrection": "No source change between attempts; a successful retry does not resolve the intermittent accessibility root failure."
+  }
+}

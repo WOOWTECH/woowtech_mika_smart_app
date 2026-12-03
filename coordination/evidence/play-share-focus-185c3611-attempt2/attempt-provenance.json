@@ -1,0 +1,34 @@
+{
+  "head": "185c3611179822096d26a284ab798683435bc5b5",
+  "run": 47037619465,
+  "retriedApi": 35,
+  "api35": {
+    "attempt": 2,
+    "job": 144023301155,
+    "artifactId": 15687772392,
+    "createdAt": "2026-12-03T05:08:10Z",
+    "files": {
+      "play-web-share-BotWebAssistSnapshotDeviceTest.txt": "9e97e93f4d4d7f8ecab3cef1b864d591d60d14ad14213f34a38747a13f41adce",
+      "play-web-share-BotWebShareHostDeviceTest.txt": "e4434e842e84afb4e1a7a1c3370fe954f05ffefa0daa5d9acf4e0511755c3111",
+      "play-web-share-BotWebRealServiceVanillaDeviceTest.txt": "1c6c289e59d2175b1d2fabcc7272a34ee5ed1db34c58a54fe4296850b9f1fe60",
+      "play-web-share-BotWebShareProviderDeviceTest.txt": "942544cd1f61602e6d501df60adb2c7c9223508cff1355558490766b607af34d",
+      "play-web-share-environment.txt": "e9a7d13aaf44018c6c889a391dbc00ee7c6d1a7cdd68f65b5328ee35ef9428ee",
+      "play-web-share-BotWebRealServiceProductDeviceTest.txt": "76797125b8cbb0a4159c14d7fef592ea877f5226d0414b6e8e522a18c3f03935",
+      "play-web-share-BotWebRealServiceVanillaRepeatDeviceTest.txt": "faacf9542a165998f9baac984a664c6aedf0d16038e0e60f5a5f4d92a5823482",
+      "play-web-share-receipt.json": "dbb18905ab6d899aa6cbd6d1e0e02b3ebaa1486323bb0bd79a1c05c4a6fff794",
+      "play-web-share-BotInputPreservingWebViewProviderDeviceTest.txt": "ecc2c4521e6545f9fca4b2f5d02a56b54492b39ee0a8dc19c6d29648e581faf1",
+      "play-web-share-BotWebSameHostVanillaDeviceTest.txt": "fa0605b929b6e60c4b39bb699464afb8e7e88001395ff7ee9e16e5505791be2a"
+    }
+  },
+  "api36": {
+    "attempt": 1,
+    "job": 144019948728,
+    "artifactId": 15686397711
+  },
+  "unit": {
+    "attempt": 1,
+    "artifactId": 15687940927
+  },
+  "previousAttemptRetained": "../185c3611/attempt1-retained.json",
+  "notACorrection": "No source change between attempts; a successful retry does not resolve the intermittent accessibility root failure."
+}

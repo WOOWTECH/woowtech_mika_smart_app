@@ -421,3 +421,14 @@ Original product assertions are unchanged. SDK36 Java/Kotlin helper compilation
 passed using cached dependencies and a host signature stub; that is not an OS
 result. The retained-log process-exit allowance is500ms within the unchanged
 1500ms overall capture bound; unavailable history still remains unknown.
+
+
+## Bound-reader results: 185c3611, attempts kept separate
+
+Exact `185c3611179822096d26a284ab798683435bc5b5`, [run47037619465](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47037619465): full build passed. Attempt1 API36 passed **43/43**, including product17/17 and the strengthened independent Assist/bound-reader control. Attempt1 API35 completed **23 passes/1 failure/19 missing** before adb reported the emulator offline. Its completed `contrastTextareaActionClick` failure and interrupted `committedTextareaDraftSurvivesImeReopen` both exposed empty live roots; the interrupted method is not counted as a completed failed method.
+
+One failed-job-only rerun recovered API35 coverage: attempt2 job144023301155 passed **43/43**, including product17/17 and the strengthened control. Successful API36 and sharing JVM18/18 remain attributed to attempt1, not re-executed results. Sharing passed **10/10 on each API**. Artifact names repeat across attempts, so the retry was downloaded by unique artifact15687772392, created2026-12-03T05:08:10Z; `attempt-provenance.json` retains job/artifact origins and file hashes.
+
+The same-source retry is not a product correction. Its independent same-host plain WebView diagnostic still reproduced a childless live document root in `repeatedTextareaActionClickPreservesComposition` (window270), with actual bound service observing zero editable/button descendants and separate Assist observing2/2. Earlier required failures remain unresolved; no claim of stable API35 accessibility or release readiness follows from the green retry. The positive control demonstrated two editables/two buttons through the actual bound service on each API.
+
+Exact receipts and24 source/runner hashes are retained in `coordination/evidence/play-share-focus-185c3611-attempt1/` and `coordination/evidence/play-share-focus-185c3611-attempt2/`. Tests use synthetic emulator documents, OS chooser/cross-UID receiver, LatinIME and a synthetic bound accessibility service. They do not establish POCO, TalkBack speech, a complete Chinese keyboard UI, live login or hardware media. No product or permission changes were made for this observer.
