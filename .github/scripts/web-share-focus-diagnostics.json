@@ -1,0 +1,8 @@
+{
+  "BotWebRealServiceVanillaRepeatDeviceTest": [
+    "vanillaRepeatedTextareaActionClickPreservesComposition",
+    "vanillaRepeatedEditorActionClickPreservesComposition",
+    "vanillaFocusedTextareaActionClickReopensIme",
+    "vanillaFocusedEditorActionClickReopensIme"
+  ]
+}

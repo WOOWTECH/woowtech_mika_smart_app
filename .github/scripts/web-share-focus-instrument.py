@@ -41,13 +41,16 @@ def main():
     }.items():
         metadata[name] = run('shell', *command, capture_output=True).stdout.strip()
     Path('web-share-focus-environment.txt').write_text(json.dumps(metadata, indent=2))
-    spec = importlib.util.spec_from_file_location('device_parser', 'woowtech/tools/woowtechbot-device-test.py')
+    spec = importlib.util.spec_from_file_location('device_parser', '.github/scripts/web-share-results.py')
     parser = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(parser)
     suites = json.loads(Path('.github/scripts/web-share-focus-cases.json').read_text())
-    receipt = {'head': os.environ.get('GITHUB_SHA'), 'environment': metadata, 'suites': {}}
+    diagnostics = json.loads(Path('.github/scripts/web-share-focus-diagnostics.json').read_text())
+    if set(suites) & set(diagnostics):
+        raise SystemExit('Acceptance and platform diagnostic selectors overlap')
+    receipt = {'head': os.environ.get('GITHUB_SHA'), 'environment': metadata, 'suites': {}, 'diagnostics': {}}
     failures = []
-    for short_name, methods in suites.items():
+    for short_name, methods in {**suites, **diagnostics}.items():
         selector = 'com.wangzan101.mika.woowbot.' + short_name
         expected = {selector + '#' + method for method in methods}
         if not expected or len(expected) != len(methods):
@@ -56,7 +59,7 @@ def main():
         code = None
         try:
             result = subprocess.run([*adb, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selector,
-                                     '-e', 'enableReaderLikeService', 'true', '-e', 'expectedProductWebView', 'platform',
+                                     '-e', 'enableReaderLikeService', 'true', '-e', 'expectedProductWebView', 'preserving',
                                      f'{package}/{runner}'], text=True, capture_output=True, timeout=900)
             output = result.stdout + result.stderr
             code = result.returncode
@@ -65,17 +68,32 @@ def main():
             failures.append(short_name + ': instrumentation timed out')
         Path(f'web-share-focus-{short_name}.txt').write_text(output)
         print(output)
-        observed, problems = parser.parse_instrumentation(output, [selector])
+        observed, problems = parser.parse_results(output, expected)
         if set(observed) != expected:
             problems.append(f'Method mismatch: expected={sorted(expected)}, observed={sorted(observed)}')
         if code != 0:
             problems.append(f'Instrumentation exit={code}')
-        receipt['suites'][short_name] = {'expected': sorted(expected), 'observed': observed, 'problems': problems}
-        failures.extend(short_name + ': ' + problem for problem in problems)
+        cohort = 'diagnostics' if short_name in diagnostics else 'suites'
+        receipt[cohort][short_name] = {'expected': sorted(expected), 'observed': observed, 'problems': problems}
+        if cohort == 'diagnostics':
+            # These new, unmodified platform comparisons deliberately retain their strict
+            # assertions. A product subclass cannot repair another Activity's raw WebView.
+            # Preserve assertion failures as failures; missing/duplicate/skipped/error runs
+            # still block completion. Existing six vanilla acceptance controls stay required.
+            normal_exit = re.findall(r'^INSTRUMENTATION_CODE: (-?\d+)$', output, re.MULTILINE) == ['-1']
+            complete = code == 0 and normal_exit and set(observed) == expected and all(
+                state in ('passed', 'failed') for state in observed.values())
+            expected_failures = {method + ': failed' for method, state in observed.items() if state == 'failed'}
+            if expected_failures:
+                expected_failures.add('JUnit reported assertion failures')
+            if not complete or any(problem not in expected_failures for problem in problems):
+                failures.append(short_name + ': incomplete platform diagnostic run: ' + repr(problems))
+        else:
+            failures.extend(short_name + ': ' + problem for problem in problems)
         Path('web-share-focus-receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2))
     if failures:
         raise SystemExit('\n'.join(failures))
-    print('All selected product-host sharing and focus regression methods passed')
+    print('All required sharing/focus methods passed; raw-platform repeat comparisons are recorded separately, including failures')
 
 
 if __name__ == '__main__':

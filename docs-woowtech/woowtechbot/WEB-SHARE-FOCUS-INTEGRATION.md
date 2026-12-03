@@ -1,7 +1,8 @@
 # Website sharing and editable accessibility focus
 
-This slice implements website sharing through Android's chooser and investigates
-editable accessibility focus against the product's original platform WebView.
+This slice implements website sharing through Android's chooser and preserves
+focused input during repeated accessibility clicks on two reproduced WebView
+provider versions, with independent unmodified platform controls.
 The integration branch starts at `92e4c080c3040ee52efe638662dc7ab036c0221c`.
 
 ## Acceptance
@@ -80,7 +81,36 @@ approved share waiting to publish. The host now retires pending work before
 Back and on history updates, preserving the committed document so a new share
 can bind. A separate device method blocks the publication worker, presses native
 Back, and requires cancellation, cleanup, no late chooser and a fresh share.
-Its first dynamic result is pending.
+Run `47001925187`, source
+`6289ad0455af93faf4aa20feb46517f9151b61e5`, passed all six sharing methods on
+API 35. API 36 passed five; the new SPA method timed out waiting for native Back
+to reach the previous history entry. The other navigation/negative-input method
+passed on both. Nine JS and 27 JVM methods passed again on this source.
+
+The reader-like service was successfully bound and visible to both processes on
+this run. Product focus methods passed 12/15 on API 35 and 11/15 on API 36;
+plain-WebView controls passed 5/6 and 6/6 respectively. On API 36, first editable
+clicks and ordinary buttons worked, but repeating an editable click produced
+blur/refocus and ended composition. Both IME reopen cases reached a visible IME
+but failed the composition-preservation assertions. API 35 had an IME reopen
+failure and three missing-visible-node failures across the two hosts. These
+observations are being investigated; they are not passing accessibility results.
+
+The next source uses `BotInputPreservingWebView` for API 35/com.android.webview
+124.0.6367.219 and API 36/com.android.webview 133.0.6943.137. It intercepts only
+repeat ACTION_CLICK on an enabled, visible, already input-focused editable,
+keeping composition and requesting the native IME when hidden. First clicks,
+noneditable nodes and other actions are delegated. The intercepted repeat does
+not dispatch the underlying DOM click; arbitrary click-handler side effects are
+not promised. All other provider versions use their original behavior.
+
+The next run requires 40 device methods per API: sharing 10, product input 15,
+provider delegation 9 and the existing plain-WebView controls 6. Four additional
+plain-WebView repeat controls retain their strict assertions as diagnostics;
+their failures are recorded separately, never changed into passes. Missing,
+duplicate, skipped, malformed or incomplete diagnostic runs still block the
+receipt. New JS boundaries pass 10/10 locally, the strict result parser passes
+11/11, and the native location pending-query fake-host tests pass 14/14.
 
 ## Product and test boundaries
 
@@ -90,6 +120,14 @@ payloads after a native consent dialog. A chosen receiver and actual receiver
 read are recorded separately. Temporary files have a 120-second lease, with
 read-only URI access and checks on every proxy-descriptor read. It is not an
 arbitrary-file sharing API or a claim that every receiver supports each type.
+
+A page with prior camera/microphone permission (or Direct location permission)
+must save its work and explicitly reload before sharing: the existing capture
+cleanup would otherwise destroy its document when the chooser pauses the host.
+The guard checks before allocation, before publication and before handoff, denies
+overlapping pending permissions, and blocks new permission grants during handoff.
+Four added native-precondition/callback methods verify this interaction; their
+synthetic permission state is not camera or microphone hardware evidence.
 
 The CI host uses local synthetic HTTPS-identity HTML. Its cross-UID test receiver
 and system chooser are real Android components; its website session is not a

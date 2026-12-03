@@ -1,5 +1,9 @@
 {
   "BotWebShareHostDeviceTest": [
+    "priorMediaGrantRejectsBeforeAllocationAndKeepsDraftNativePrecondition",
+    "mediaGrantDuringConsentAndPublishQueueRejectsNativePrecondition",
+    "chooserHandoffRejectsSyntheticMediaRequestBeforeHostPause",
+    "pendingSyntheticMediaConsentWhilePublishQueuedRejectsHandoff",
     "nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain",
     "multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause",
     "iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch",
@@ -33,5 +37,16 @@
     "vanillaEditorChineseComposition",
     "vanillaNonEditableButtonActionClick",
     "vanillaChineseSubmitActionClickExactlyOnce"
+  ],
+  "BotInputPreservingWebViewProviderDeviceTest": [
+    "reproducedProviderPairsOnly",
+    "firstClickIsDelegatedExactlyIncludingFailure",
+    "focusedClickWithVisibleImeDoesNotRestartOrReplay",
+    "focusedClickWithHiddenImeRequestsShowOnceWithoutFocusAction",
+    "rejectedImeRequestStaysFalseWithoutProviderFallback",
+    "focusedNoneditableButtonClickIsDelegatedExactlyOnce",
+    "missingIneligibleBackgroundAndHostNodesRemainDelegated",
+    "focusSelectionTextAndAccessibilityActionsRemainDelegated",
+    "queriesAndExtraDataAreDelegatedUnchanged"
   ]
 }

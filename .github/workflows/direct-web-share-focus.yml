@@ -41,6 +41,8 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.agent.pocomediaqa'"
       - name: Run website share JavaScript boundary tests
         run: node tools/web-share-candidate/test-js.cjs
+      - name: Verify exact instrumentation receipt parser
+        run: python3 .github/scripts/test-web-share-results.py
       - name: Run sharing policy, transfer and lifetime unit tests
         run: |
           bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:testWoowtechDebugUnitTest --tests 'com.wangzan101.mika.woowbot.BotWebShare*' -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$RUNNER_TEMP/woowtech-ci-debug.keystore" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace

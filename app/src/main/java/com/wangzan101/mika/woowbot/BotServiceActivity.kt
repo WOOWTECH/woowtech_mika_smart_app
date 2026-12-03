@@ -81,7 +81,8 @@ class BotServiceActivity : ComponentActivity() {
         current = { view, service, generation ->
             !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
                 webView === view && selectedService == service.id && activeService?.profileName == service.profileName &&
-                current(service) && pageStarts == generation && service.policy.allows(view.url.orEmpty())
+                current(service) && pageStarts == generation && service.policy.allows(view.url.orEmpty()) &&
+                shareBridges[view]?.hasHandoff != true
         },
         launchCoarsePermission = { id ->
             check(locationSystemRequestId == null)
@@ -98,7 +99,8 @@ class BotServiceActivity : ComponentActivity() {
             !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
                 webView === view && selectedService == service.id &&
                 activeService?.profileName == service.profileName && current(service) &&
-                pageStarts == generation && service.policy.allows(view.url.orEmpty())
+                pageStarts == generation && service.policy.allows(view.url.orEmpty()) &&
+                shareBridges[view]?.hasHandoff != true
         },
         launch = { permissions -> mediaPermissionLauncher.launch(permissions) },
         diagnostics = { view, service, generation ->
@@ -634,7 +636,7 @@ class BotServiceActivity : ComponentActivity() {
         check(BotServices.supportsIsolation())
         val requestedBot = intent.getStringExtra(EXTRA_BOT)
         val requestedThread = intent.getStringExtra(EXTRA_THREAD)
-        val view = WebView(this)
+        val view = BotInputPreservingWebView(this)
         try {
             // Must be the first call on this WebView. Never fall back to the default cookie profile.
             WebViewCompat.setProfile(view, service.profileName)
@@ -670,7 +672,8 @@ class BotServiceActivity : ComponentActivity() {
             }
             WebViewCompat.getProfile(view).cookieManager.setAcceptThirdPartyCookies(view, false)
             BotWebShareBridge.install(this, view, service.id, service.profileName, service.origin,
-                isSelected = { shareEligible(view, service) })?.let { shareBridges[view] = it }
+                isSelected = { shareEligible(view, service) },
+                canOpenChooser = { allowShareChooser(view, service) })?.let { shareBridges[view] = it }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
                 WebViewCompat.addDocumentStartJavaScript(view, BotWorkspaceDownloads.script(this), setOf(service.origin))
             }
@@ -923,6 +926,32 @@ class BotServiceActivity : ComponentActivity() {
             service.policy.allows(view.url.orEmpty()) && !choosing && !managing && !pairingSetup &&
             !confirmLogout && !confirmRemove && pendingExternal == null && foreignDownload == null &&
             !filePickerInFlight && fileMediaWarning?.isShowing != true
+    /** Preserve the current document instead of silently destroying it when a chooser pauses us. */
+    private fun allowShareChooser(view: WebView, service: BotService): Boolean {
+        if (!shareEligible(view, service)) return false
+        if (mediaPermissions.hasPendingPermission() || locationPermissions.hasPendingPermission()) return false
+        if (!(mediaPermissions.hasGrantedMedia(view) || locationPermissions.hasGrantedLocation(view))) return true
+        if (fileMediaWarning?.isShowing != true) {
+            val generation = pageStarts
+            val target = view.url
+            val warning = AlertDialog.Builder(this)
+                .setTitle(R.string.bot_web_share_after_permission_title)
+                .setMessage(R.string.bot_web_share_after_permission_message)
+                .setNegativeButton(R.string.bot_web_file_after_media_back, null)
+                .setPositiveButton(R.string.bot_web_file_after_media_reload) { _, _ ->
+                    if (webView === view && view !in destroyed && selectedService == service.id &&
+                        activeService?.profileName == service.profileName && pageStarts == generation &&
+                        view.url == target && current(service)) {
+                        destroy(view)
+                        reload++
+                    }
+                }.create()
+            fileMediaWarning = warning
+            warning.setOnDismissListener { if (fileMediaWarning === warning) fileMediaWarning = null }
+            warning.show()
+        }
+        return false
+    }
     private fun refreshShareAdmission(view: WebView) {
         val bridge = shareBridges[view] ?: return
         val allowed = activeService?.let { shareEligible(view, it) } == true
