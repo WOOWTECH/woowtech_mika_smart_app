@@ -1,4 +1,10 @@
 {
+  "BotWebDefaultAutomationVanillaDeviceTest": [
+    "contrastTextareaTouch",
+    "contrastTextareaActionClick",
+    "contrastEditorTouch",
+    "contrastEditorActionClick"
+  ],
   "BotWebRealServiceVanillaRepeatDeviceTest": [
     "vanillaRepeatedTextareaActionClickPreservesComposition",
     "vanillaRepeatedEditorActionClickPreservesComposition",
