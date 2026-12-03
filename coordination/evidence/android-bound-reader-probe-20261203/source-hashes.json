@@ -1,11 +1,11 @@
 {
   "app/src/androidTest/java/com/wangzan101/mika/woowbot/ReaderLikeAccessibilityService.java": {
-    "bytes": 8700,
-    "sha256": "dcb3ba6bab27bed8da0bf8c7da11a5e58ea82dc6be4c1b31d78cc7af515c14e8"
+    "bytes": 9031,
+    "sha256": "05b8573a2f8a537f1f1f0b439974b6872e2c85575ba8ee30ef4fb7b712d61e5b"
   },
   "app/src/androidTest/java/com/wangzan101/mika/woowbot/ReaderLikeRootProbe.kt": {
-    "bytes": 5386,
-    "sha256": "624e1da7e53afafd8f81f833b07aa6070555d8d60e6e05bf8a5f60897fed09f8"
+    "bytes": 5783,
+    "sha256": "2c91ad0b8585a449f117cdf6c33e4245ea27f9fdf459182eb39d41c4a67d50db"
   },
   "app/src/androidTest/java/com/wangzan101/mika/woowbot/WebFocusTreeDiagnostics.kt": {
     "bytes": 25197,

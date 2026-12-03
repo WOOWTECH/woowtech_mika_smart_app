@@ -159,10 +159,23 @@ public final class ReaderLikeAccessibilityService extends AccessibilityService {
         }
     }
 
-    @Override public void onDestroy() {
+    private void disconnectProbe() {
+        if (!connected && !registered) return;
         connected = false;
         generation++;
-        if (registered) { unregisterReceiver(query); registered = false; }
+        if (registered) {
+            registered = false;
+            try { unregisterReceiver(query); } catch (IllegalArgumentException ignored) { }
+        }
+    }
+
+    @Override public boolean onUnbind(Intent intent) {
+        disconnectProbe();
+        return super.onUnbind(intent);
+    }
+
+    @Override public void onDestroy() {
+        disconnectProbe();
         super.onDestroy();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
