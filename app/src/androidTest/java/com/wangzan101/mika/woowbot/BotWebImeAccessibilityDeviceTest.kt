@@ -138,7 +138,7 @@ class BotWebImeAccessibilityDeviceTest {
         js(view, script)?.let { JSONTokener(it).nextValue() as? String }
     private fun findNode(root: AccessibilityNodeInfo?, label: String, editable: Boolean): AccessibilityNodeInfo? {
         if (root == null) return null
-        if ((!editable || root.isEditable) && (root.text?.toString() == label || root.contentDescription?.toString() == label || root.hintText?.toString() == label)) return root
+        if ((!editable || root.isEditable) && WebFocusNodeLabels.matches(root, label)) return root
         for (i in 0 until root.childCount) findNode(root.getChild(i), label, editable)?.let { return it }
         return null
     }

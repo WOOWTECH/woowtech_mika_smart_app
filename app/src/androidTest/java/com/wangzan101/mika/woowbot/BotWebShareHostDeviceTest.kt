@@ -229,6 +229,21 @@ class BotWebShareHostDeviceTest {
     }
     private fun selectReceiver(): Intent {
         chooser()
+        // MIUI groups the two SEND targets in the test APK under its application label.
+        // Only expand our own disposable test package, never a real destination.
+        val testLabel=inst.context.applicationInfo.loadLabel(inst.context.packageManager).toString()
+        var groupOpened=false
+        waitFor("test receiver or its own application group") {
+            val tree=nodes()
+            if (tree.any { it.isVisibleToUser && it.text?.toString()=="Website share test receiver" }) true
+            else {
+                if (!groupOpened && tree.any { it.isVisibleToUser && it.text?.toString()==testLabel }) {
+                    clickNode("test application group") { it.isVisibleToUser && it.text?.toString()==testLabel }
+                    groupOpened=true
+                }
+                false
+            }
+        }
         clickNode("cross UID test receiver") { it.text?.toString()=="Website share test receiver" }
         val receipt=receipts.poll(20,TimeUnit.SECONDS) ?: throw AssertionError("No cross UID receipt")
         assertNull(receipt.getStringExtra("error"))
@@ -507,7 +522,8 @@ class BotWebShareHostDeviceTest {
     @Test fun nativeChooserCopyActionResolvesOnApi35And36() {
         tapShare(); confirm(true); chooser()
         clickNode("system Copy action") {
-            it.text?.toString()?.equals("Copy",true)==true || it.contentDescription?.toString()?.contains("Copy",true)==true
+            it.isVisibleToUser && listOf(it.text?.toString(),it.contentDescription?.toString())
+                .any { label -> label in setOf("Copy","COPY","複製","复制") }
         }
         result("resolved")
     }

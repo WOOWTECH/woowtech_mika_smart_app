@@ -1,4 +1,9 @@
 {
+  "WebFocusNodeLabelsDeviceTest": [
+    "supplementalLabelUsesPlatformOrCompatField",
+    "textDescriptionAndHintRemainExact",
+    "unrelatedExtrasAndAbsentLabelsDoNotMatch"
+  ],
   "BotWebShareHostDeviceTest": [
     "priorMediaGrantRejectsBeforeAllocationAndKeepsDraftNativePrecondition",
     "mediaGrantDuringConsentAndPublishQueueRejectsNativePrecondition",

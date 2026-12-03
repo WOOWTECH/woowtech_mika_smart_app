@@ -400,6 +400,7 @@ internal object WebFocusTreeDiagnostics {
                     .put("windowId", node.windowId)
                     .put("text", SyntheticAssistRecordingStructure.safeText(node.text))
                     .put("description", SyntheticAssistRecordingStructure.safeText(node.contentDescription))
+                    .put("supplemental", SyntheticAssistRecordingStructure.safeText(WebFocusNodeLabels.supplemental(node)))
                     .put("hint", SyntheticAssistRecordingStructure.safeText(node.hintText)).put("bounds", bounds.toShortString())
                     .put("visible", node.isVisibleToUser).put("editable", node.isEditable)
                     .put("inputFocused", node.isFocused).put("clickable", node.isClickable)
