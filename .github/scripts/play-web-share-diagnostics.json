@@ -4,5 +4,13 @@
     "vanillaRepeatedEditorActionClickPreservesComposition",
     "vanillaFocusedTextareaActionClickReopensIme",
     "vanillaFocusedEditorActionClickReopensIme"
+  ],
+  "BotWebSameHostVanillaDeviceTest": [
+    "contrastTextareaTouch",
+    "contrastTextareaActionFocus",
+    "contrastTextareaActionClick",
+    "contrastEditorTouch",
+    "contrastEditorActionFocus",
+    "contrastEditorActionClick"
   ]
 }

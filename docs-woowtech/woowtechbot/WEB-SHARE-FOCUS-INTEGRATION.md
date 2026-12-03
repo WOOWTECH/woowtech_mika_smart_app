@@ -282,3 +282,37 @@ Assist result itself, never the DOM counts. This adds one required method (43
 total) without removing an existing assertion or warming the input methods'
 WebView. The new probe and its positive control require fresh dynamic results
 before their observations can be treated as validated evidence.
+
+## Validated Assist observations on Play 99a1f393
+
+Play `99a1f3935e994d0fedb2276eb88e1b7e9e6b2238`
+([47024220029](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47024220029))
+passed API 36 43/43 and API 35 41/43. The two API 35 failures were
+`contrastTextareaActionClick` and `chineseCompositionAndReplacementReachTextarea`,
+both before the requested input action. All ten sharing methods and the
+18 sharing JVM methods passed.
+
+The separate Assist positive control passed on both APIs. At both failed API 35
+readiness checks, the DOM and its ancestors were visible without `aria-hidden`
+or `inert`; the completed Assist snapshot contained two editable controls and
+two buttons (13 nodes, zero pending async children, no truncation). The live
+accessibility document root still had zero children before/after UiAutomation
+cache clearing and after Assist collection. This establishes that the controls
+existed in the rendered document while the live accessibility query omitted
+them. It does not identify which host/provider/cache lifecycle caused the
+omission, and collecting Assist did not repair these failures.
+
+Direct `eda272b733b0137adcad33dd8807f83d2c442895` attempt 1 failed during Maven
+HTTP 429 dependency resolution, before application compilation; its emulator
+jobs were skipped. A same-head attempt 2 is separate and pending. The Play
+result does not count as Direct execution.
+
+The next differential cohort uses an unmodified platform WebView inside the
+same BotServiceActivity, Compose layout, synthetic document and isolated profile
+setup. The constructor choice requires DEBUG, the exact isolated test package,
+the reserved fixture origin, an installed in-memory fixture and explicit native
+test opt-in. Profile selection remains the first WebView call. Six original
+initial touch/focus/click assertions run as separately identified diagnostics,
+each with a fresh Activity/profile; they do not replace any of the 43 required
+methods. Teardown clears the override even if setup or Activity close fails.
+No pass is claimed for this new cohort until its own instrumentation results.

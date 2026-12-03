@@ -615,7 +615,7 @@ class BotServiceActivity : ComponentActivity() {
         val requestedBot = intent.getStringExtra(EXTRA_BOT)
         val requestedThread = intent.getStringExtra(EXTRA_THREAD)
         // Same-host instrumentation control only; all normal hosts retain the product subclass.
-        val usePlatformFixture = BuildConfig.DEBUG && packageName == "io.woowtech.agent.pocomediaqa" &&
+        val usePlatformFixture = BuildConfig.DEBUG && packageName == "io.woowtech.assistant.dev" &&
             service.origin == "https://web-entry-fixture.invalid" && debugWebFixture != null &&
             debugUsePlatformWebViewForFixture
         val view = if (usePlatformFixture) WebView(this) else BotInputPreservingWebView(this)
