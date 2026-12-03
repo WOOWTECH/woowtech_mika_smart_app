@@ -85,23 +85,43 @@ internal class ReaderLikeServiceFixture {
     }
 
     fun tearDown() {
-        try {
+        val failures = mutableListOf<Throwable>()
+        fun attempt(step: String, action: () -> Unit) {
+            try { action() } catch (failure: Throwable) {
+                failures += AssertionError("reader-like cleanup failed: $step").apply { initCause(failure) }
+            }
+        }
+        attempt("service visibility before restore") {
             if (enabled) assertVisible("after-test-before-restore")
-        } finally {
-            try {
-                // Restore even when setup, activity startup, or an assertion failed.
-                for ((key, value) in saved) writeSetting(key, value)
-                for ((key, value) in saved) assertEquals("secure setting not restored: $key", value,
+        }
+        // Each write and verification is independent: one failed shell operation or
+        // readback must not prevent restoring the other key or UiAutomation serviceInfo.
+        for ((key, value) in saved) {
+            attempt("restore $key") { writeSetting(key, value) }
+        }
+        for ((key, value) in saved) {
+            attempt("verify $key") {
+                assertEquals("secure setting not restored: $key", value,
                     Settings.Secure.getString(context.contentResolver, key))
-                if (enabled && saved[Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES].orEmpty()
-                        .split(':').none { ComponentName.unflattenFromString(it) == component }) {
-                    val deadline = SystemClock.elapsedRealtime() + 10_000
-                    while (isVisible() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
-                    assertFalse("test service still bound after restore", isVisible())
-                }
-                if (saved.isNotEmpty()) report("restored")
-            } finally {
-                serviceInfo?.let { automation.serviceInfo = it }
+            }
+        }
+        attempt("test service unbound") {
+            if (enabled && saved[Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES].orEmpty()
+                    .split(':').none { ComponentName.unflattenFromString(it) == component }) {
+                val deadline = SystemClock.elapsedRealtime() + 10_000
+                while (isVisible() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
+                assertFalse("test service still bound after restore", isVisible())
+            }
+        }
+        attempt("report restored state") {
+            if (saved.isNotEmpty()) report("restored")
+        }
+        attempt("restore UiAutomation serviceInfo") {
+            serviceInfo?.let { automation.serviceInfo = it }
+        }
+        if (failures.isNotEmpty()) {
+            throw AssertionError("reader-like cleanup failed in ${failures.size} step(s)").apply {
+                failures.forEach { addSuppressed(it) }
             }
         }
     }
