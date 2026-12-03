@@ -84,6 +84,7 @@ import WebKit
       traceReadingEvent('pointerdown');
     },{capture:true,passive:true});
     document.addEventListener('focusin',()=>traceReadingEvent('focusin'),{capture:true,passive:true});
+    document.addEventListener('focusout',()=>traceReadingEvent('focusout'),{capture:true,passive:true});
     window.addEventListener('resize',()=>traceReadingEvent('window.resize'),{passive:true});
     window.addEventListener('scroll',()=>traceReadingEvent('window.scroll'),{passive:true});
     window.visualViewport?.addEventListener('resize',()=>traceReadingEvent('visualViewport.resize'),{passive:true});
@@ -162,6 +163,26 @@ import WebKit
         session.webView.loadHTMLString(BotWebReadingFixture.html, baseURL: URL(string: record.origin + "/local-reading"))
     }
 
+    /// Explicit closed-page user action: end DOM editing as well as dismissing
+    /// the native keyboard. UIView.endEditing alone can preserve DOM focus on
+    /// iPad (CI 47061599927); it is not a positive control for blur/refocus.
+    func dismissKeyboardAndBlurDraft() async {
+        do {
+            let blurred = try await session.webView.callAsyncJavaScript("""
+            if (window !== window.top || location.origin !== expectedOrigin)
+                throw new Error('Unexpected reading document');
+            const draft = document.getElementById('draft');
+            if (!(draft instanceof HTMLTextAreaElement))
+                throw new Error('Missing reading draft');
+            if (document.activeElement === draft)
+                Reflect.apply(HTMLElement.prototype.blur, draft, []);
+            return document.activeElement !== draft;
+            """, arguments: ["expectedOrigin": session.service.origin], in: nil, contentWorld: .defaultClient)
+            guard blurred as? Bool == true else { snapshot = "READING_DISMISS_FAILED"; return }
+            session.webView.endEditing(true)
+        } catch { snapshot = "READING_DISMISS_FAILED" }
+    }
+
     /// Read-only evidence from the actual UIScrollView and document. Never
     /// focuses, scrolls, restores offsets or changes the native delegate.
     func readSnapshot() async {
@@ -215,7 +236,7 @@ import WebKit
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Button("Dismiss keyboard") { session.webView.endEditing(true) }
+                Button("Dismiss keyboard") { Task { await model.dismissKeyboardAndBlurDraft() } }
                     .accessibilityIdentifier("reading.keyboardDone")
                 Button("Read state") { Task { await model.readSnapshot() } }
                     .accessibilityIdentifier("reading.readState")
