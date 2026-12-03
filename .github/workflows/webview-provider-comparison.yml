@@ -13,7 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [stock, snapshot161]
+        # Stock arm remains the completed/pending d306 run; do not rerun failed trials.
+        engine: [snapshot161]
     steps:
       - uses: actions/checkout@v7
         with:

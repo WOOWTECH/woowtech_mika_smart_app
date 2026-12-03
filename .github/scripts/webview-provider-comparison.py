@@ -41,10 +41,11 @@ def adb(*args, check=True):
 
 
 def reboot():
+    old_boot = adb('shell', 'cat', '/proc/sys/kernel/random/boot_id').strip()
     adb('reboot')
-    adb('wait-for-device')
     for _ in range(90):
-        if adb('shell', 'getprop', 'sys.boot_completed', check=False).strip() == '1':
+        boot = adb('shell', 'cat', '/proc/sys/kernel/random/boot_id', check=False).strip()
+        if re.fullmatch(r'[a-f0-9-]{36}', boot) and boot != old_boot and adb('shell', 'getprop', 'sys.boot_completed', check=False).strip() == '1':
             return
         time.sleep(2)
     raise RuntimeError('Emulator did not reboot')
@@ -76,6 +77,7 @@ def main(mode):
         if adb('shell', 'getprop', 'ro.kernel.qemu').strip() != '1' or adb('shell', 'getprop', 'ro.build.version.sdk').strip() != '35':
             raise RuntimeError('Refusing any device except the API 35 emulator')
         receipt['fingerprint'] = adb('shell', 'getprop', 'ro.build.fingerprint').strip()
+        receipt['initialStorage'] = adb('shell', 'df', '-h')
         receipt['providerBefore'] = adb('shell', 'dumpsys', 'webviewupdate')
         if 'Current WebView package (name, version): (com.android.webview, 124.0.6367.219)' not in receipt['providerBefore']:
             raise RuntimeError('Stock provider differs from the original reproduction')
