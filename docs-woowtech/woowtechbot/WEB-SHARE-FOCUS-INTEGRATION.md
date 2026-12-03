@@ -378,3 +378,12 @@ same observation only after its assertions complete. A logged heuristic is
 historical input to native AX mode selection, not an acknowledgement that the
 renderer applied that mode or proof of a cache fault. Dynamic results for this
 new observer are pending; production code and acceptance assertions are unchanged.
+
+
+## Fixed service-state observation results: a301de33
+
+Exact `a301de338cb01aa0f3f71069e173cfa3f4ab089d`, [run 47033946218](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47033946218): API35 42/43; API36 42/43. API35 repeatedTextareaActionClickPreservesComposition failed before its input action. API36 product methods passed17/17; the separate required vanillaNonEditableButtonActionClick failed because the visible/enabled/clickable button readiness check did not pass.
+
+Sharing passed10/10 on each API. Unit counts remain27/27 for Direct (18 current core plus9 earlier candidate) and18/18 for Play, each independently executed. Same-host unmodified WebView again reproduced an empty accessibility document root on API35; completed Assist snapshots still contained the two editables/two buttons. No cache or wrapper root cause is established. The Direct retained-log probes returned unknown with exit_timeout; no heuristic inference is made.
+
+All original failures are retained. The new observer did not change product code, signing, versions or acceptance assertions. Exact receipts, state observations and source hashes are stored in `coordination/evidence/android-share-focus-a301de33/`. No live login, hardware media, POCO or TalkBack speech is claimed.
