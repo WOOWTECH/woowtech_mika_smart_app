@@ -821,3 +821,28 @@ That is generic BrowserWorkspace encrypted metadata/local WK recovery and is not
 substituted for any of the new Bot tests. All new team work requires a fixed-head
 complete receipt before acceptance; syntax checks and source reviews are not
 runtime results.
+
+The first combined run `46997180096`, fixed `b5cbe1e62740f272e86bef4d8994a4195561c4b5`,
+built successfully and returned 53 cases: 49 passed, 4 failed, no skips. The full
+original artifact SHA256 was independently checked and the complete xcresult,
+per-method tree, attachments and diagnostics decoded. It is not accepted:
+
+- Recovery URL assertions rejected WebKit's canonical trailing root slash; the
+  assertion now normalizes only an empty path and still compares the full URL,
+  requiring absent query and fragment.
+- The child/response test crashed in `WKNavigationResponse dealloc` / `CFRetain`.
+  Its hand-created response subclass was invalid. The real delegate now unwraps
+  response metadata into the same policy body; the negative test supplies that
+  metadata without constructing a framework-owned response object. Policy and
+  main-frame/source rejection assertions remain unchanged.
+- Two reading cases retained every character but batch XCUI typing placed the
+  newline early. Line/Return events now require exact native readback before
+  continuing, without retyping or injecting DOM values. Passive before-focus,
+  after-focus and per-input observations separate focus/viewport movement from
+  typing. The original scroll-position and draft assertions are unchanged; a
+  previously observed reading displacement is unresolved until the new run.
+
+Both profile switching/relaunch UI cases passed in that failed run; they remain
+part of the required full rerun. The separate source review confirmed that the
+relaunch path does not reseed cookies/storage, and independently checks exact
+native credential bytes and prior vault identity. It is not server-login proof.
