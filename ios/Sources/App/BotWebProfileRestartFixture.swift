@@ -40,7 +40,10 @@ private final class ProfileRestartNativeKeys: BotNativeKeyStore {
 }
 
 @MainActor private final class ProfileRestartModel: ObservableObject {
-    enum Failure: String, Error { case arguments, storage, identity, native, navigation, website, cleanup }
+    enum Failure: String, Error {
+        case arguments, storage, identity, native, navigation, website, cleanup
+        case navigationRejected, navigationFailed, navigationDeadline
+    }
     let namespace: UUID
     let process = "pid=\(ProcessInfo.processInfo.processIdentifier);boot=\(UUID().uuidString)"
     let origin: String
@@ -59,6 +62,7 @@ private final class ProfileRestartNativeKeys: BotNativeKeyStore {
     @Published private(set) var identity = "UNSEEDED"
     @Published private(set) var website = "UNREAD"
     @Published private(set) var audit = "UNREAD"
+    @Published private(set) var navigation = "UNREAD"
     @Published private(set) var busy = false
     @Published private(set) var seeded = false
     private var started = false
@@ -183,7 +187,9 @@ private final class ProfileRestartNativeKeys: BotNativeKeyStore {
             <title>\(marker)</title></head><body>Local website profile \(role)</body></html>
             """
             guard let url = URL(string: self.origin + "/fixture") else { throw Failure.navigation }
-            try await ProfileRestartDocumentLoad().load(session, html: html, url: url, title: marker)
+            try await ProfileRestartDocumentLoad().load(session, html: html, url: url, title: marker) {
+                self.navigation = $0
+            }
             try await self.readWebsite(role)
             try self.checkNativeAndRegistry()
             self.status = "SELECTED_" + role
@@ -344,38 +350,97 @@ private final class ProfileRestartNativeKeys: BotNativeKeyStore {
     }
 }
 
+/// Shared by the real loader and pure observer contracts. Subscribe immediately
+/// before issuing one local load; never mutate the product's published state.
+@MainActor final class BotWebProfileRestartLoadState {
+    enum Phase: String { case awaitingStart, loading, loadingEnded }
+    private(set) var phase: Phase = .awaitingStart
+    private(set) var emittedFailure = false
+    private var subscriptions = Set<AnyCancellable>()
+
+    init(loading: Published<Bool>.Publisher, failed: Published<Bool>.Publisher,
+         onFailure: @escaping () -> Void) {
+        // Initial @Published replays describe the previous load. Require a new
+        // start/end pair before accepting this request's unique document marker.
+        loading.dropFirst().sink { [weak self] value in
+            guard let self, !self.emittedFailure else { return }
+            if value { self.phase = .loading }
+            else if self.phase == .loading { self.phase = .loadingEnded }
+        }.store(in: &subscriptions)
+        // Consume new failure emissions synchronously, including true -> true
+        // before didStart. A later Task/property read must not erase a failure.
+        failed.dropFirst().filter { $0 }.sink { [weak self] _ in
+            guard let self, !self.emittedFailure else { return }
+            self.emittedFailure = true
+            onFailure()
+        }.store(in: &subscriptions)
+    }
+
+    func isReady(failed: Bool, loading: Bool, webLoading: Bool, urlMatches: Bool, titleMatches: Bool) -> Bool {
+        !emittedFailure && phase == .loadingEnded && !failed && !loading && !webLoading && urlMatches && titleMatches
+    }
+}
+
 /// Observe product navigation completion without replacing its navigation or UI
 /// delegates. The timeout only fails a load; it never declares persistence ready.
 @MainActor private final class ProfileRestartDocumentLoad {
     private var continuation: CheckedContinuation<Void, Error>?
     private var observation: AnyCancellable?
+    private var state: BotWebProfileRestartLoadState?
     private var deadline: Task<Void, Never>?
-    func load(_ session: BotWebSession, html: String, url: URL, title: String) async throws {
+    private var diagnose: ((String) -> Void)?
+    func load(_ session: BotWebSession, html: String, url: URL, title: String,
+              receipt: @escaping (String) -> Void) async throws {
         try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
+            let began = ProcessInfo.processInfo.systemUptime
+            let initialFailed = session.failed
+            // Passive, credential-free evidence survives in the existing UI
+            // hierarchy attachment, including failures before website readback.
+            // emittedFailure is authoritative during @Published's willSet;
+            // failedProperty can still contain the preceding value at that point.
+            diagnose = { [weak self, weak session] outcome in
+                guard let session else { return }
+                receipt("request=\(title);profile=\(session.service.profileID.uuidString);initialFailed=\(initialFailed)"
+                    + ";outcome=\(outcome);elapsedMS=\(Int((ProcessInfo.processInfo.systemUptime - began) * 1000))"
+                    + ";phase=\(self?.state?.phase.rawValue ?? "awaitingStart");emittedFailure=\(self?.state?.emittedFailure ?? false)"
+                    + ";failedProperty=\(session.failed);loading=\(session.loading);webLoading=\(session.webView.isLoading)"
+                    + ";urlMatches=\(session.webView.url == url);titleMatches=\(session.webView.title == title)")
+            }
+            state = BotWebProfileRestartLoadState(loading: session.$loading, failed: session.$failed) { [weak self] in
+                self?.finish(.failure(ProfileRestartModel.Failure.navigationFailed))
+            }
+            diagnose?("requested")
             observation = Publishers.CombineLatest4(session.$loading, session.$failed,
                 session.webView.publisher(for: \.title), session.webView.publisher(for: \.isLoading))
                 .sink { [weak self, weak session] _ in
                     Task { @MainActor [weak self, weak session] in
                         guard let self, let session else { return }
-                        if session.failed { self.finish(.failure(ProfileRestartModel.Failure.navigation)) }
-                        else if !session.loading, !session.webView.isLoading, session.webView.url == url, session.webView.title == title {
+                        if self.state?.isReady(failed: session.failed, loading: session.loading,
+                            webLoading: session.webView.isLoading, urlMatches: session.webView.url == url,
+                            titleMatches: session.webView.title == title) == true {
                             self.finish(.success(()))
                         }
                     }
                 }
             deadline = Task { @MainActor [weak self] in
                 do { try await Task.sleep(for: .seconds(45)) } catch { return }
-                self?.finish(.failure(ProfileRestartModel.Failure.navigation))
+                self?.finish(.failure(ProfileRestartModel.Failure.navigationDeadline))
             }
             if session.webView.loadHTMLString(html, baseURL: url) == nil {
-                finish(.failure(ProfileRestartModel.Failure.navigation))
+                finish(.failure(ProfileRestartModel.Failure.navigationRejected))
             }
         }
     }
     private func finish(_ result: Result<Void, Error>) {
         guard let continuation else { return }
-        self.continuation = nil; observation = nil; deadline?.cancel(); deadline = nil
+        switch result {
+        case .success: diagnose?("ready")
+        case .failure(let error): diagnose?((error as? ProfileRestartModel.Failure)?.rawValue ?? "error")
+        }
+        diagnose = nil
+        self.continuation = nil; observation = nil; state = nil
+        deadline?.cancel(); deadline = nil
         continuation.resume(with: result)
     }
 }
@@ -415,6 +480,7 @@ private final class ProfileRestartNativeKeys: BotNativeKeyStore {
             Text("Process").accessibilityLabel(model.process).accessibilityIdentifier("profile.restart.process")
             Text("Service and profile identity").accessibilityLabel(model.identity).accessibilityIdentifier("profile.restart.identity")
             Text("Native storage audit").accessibilityLabel(model.audit).accessibilityIdentifier("profile.restart.audit")
+            Text("Navigation receipt").accessibilityLabel(model.navigation).accessibilityIdentifier("profile.restart.navigation")
             Text("Measured website state").accessibilityLabel(model.website).accessibilityIdentifier("profile.restart.website")
             ProfileRestartWebContainer(model: model).frame(minHeight: 120)
         }
