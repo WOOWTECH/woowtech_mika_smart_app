@@ -212,3 +212,11 @@ failures even when selected methods report success (13 local Python tests).
 Sanitized exact-head receipts are checked in under
 `coordination/evidence/android-share-focus-e746701a/` and
 `coordination/evidence/play-share-focus-adee9884/` respectively.
+
+The three reader-like WebView cohorts now bind the OS service once per class,
+with fresh Activity/WebView/profile per method and service visibility checks
+before and after each. Class teardown restores all saved settings even when
+setup partially fails; cleanup errors remain failures. This removes repeated
+service enable/disable transitions within a cohort without changing node/focus
+assertions. The old missing-node failures remain recorded; this fixture change
+is not yet a proven explanation or a passing device result.
