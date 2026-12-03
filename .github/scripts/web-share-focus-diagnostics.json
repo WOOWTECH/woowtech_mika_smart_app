@@ -8,5 +8,13 @@
   "BotNativeEditTextImeLifecycleDeviceTest": [
     "hiddenExternalCompositionSurvivesNativeImeReopen",
     "committedDraftSurvivesNativeImeReopen"
+  ],
+  "BotWebSameHostVanillaDeviceTest": [
+    "contrastTextareaTouch",
+    "contrastTextareaActionFocus",
+    "contrastTextareaActionClick",
+    "contrastEditorTouch",
+    "contrastEditorActionFocus",
+    "contrastEditorActionClick"
   ]
 }
