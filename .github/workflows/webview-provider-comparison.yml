@@ -82,7 +82,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: provider-comparison-${{ matrix.engine }}-${{ github.sha }}
+          name: provider-comparison-${{ matrix.engine }}-${{ github.sha }}-attempt${{ github.run_attempt }}
           path: |
             provider-comparison.json
             fixed-build.json
