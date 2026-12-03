@@ -1,7 +1,7 @@
 # Website input follow-up, 2026-12-03
 
 This investigation has not established a general first-click fix or full TalkBack
-support. The existing repeat-click workaround remains limited to its two reproduced
+support. The existing repeat-click workaround remains limited to explicitly reproduced
 emulator provider versions; Google WebView 158 on POCO still uses the original provider.
 
 ## Fixed baseline results
@@ -61,3 +61,34 @@ The six attached-layout cases passed on each API/variant at Direct `16d5754e` an
 ## Independent vanilla host teardown correction (runtime pending)
 
 The plain WebView control previously sent a close broadcast without waiting for destruction. Its new test-only protocol waits for a posted acknowledgement after callback removal, receiver removal, detachment, WebView destruction and Activity destruction. The reply is bound to the launch nonce, actual Activity instance and a fresh close request ID. Early/configuration-change destruction is retained as failure and cannot be overwritten by a later reply. Each cleanup stage is attempted independently; a failed cleanup prevents more hosts in the same class. SDK Java compilation passes; this is not yet Android runtime evidence or an empty-accessibility-tree fix. The separate first-navigation experiment remains fixed at Direct `e7812795` / Play `4458bbbf`.
+
+## Completed teardown and engine comparison
+
+Direct `66217a90` run `47083419891`: API35 required46/48, API36 48/48;
+Play `2f77de18` run `47083424694`: API35 45/48, API36 48/48.
+All six basic/four repeat plain-host destruction acknowledgements completed per
+API/variant. API35 fixed navigation trials were Direct20/24 and Play18/24;
+both API36 arms24/24. Waiting for destruction did not eliminate missing subtrees.
+
+The same Direct662 app/test APK hashes and API35 system fingerprint were independently
+verified for stock124 (run47088430020) and public Chromium snapshot161.0.8199.0
+(run47090839581). Snapshot setup verified the original APK hash/signature and every
+non-signature payload entry before re-signing with the disposable emulator's public
+AOSP development certificate. No physical device/provider was changed.
+Stock: product17/19, vanilla5/6, first-navigation21/24. Snapshot: product13/19,
+vanilla1/6, first-navigation24/24. Independent diagnostics retain all failures.
+This is evidence of provider-dependent behavior, not proof of the suspected native
+leaf-cache cause. Snapshot161 is not a production WebView or POCO158 result.
+
+Snapshot vanilla failures contain visible editable nodes whose exact labels are in
+SUPPLEMENTAL_DESCRIPTION_KEY. The control's legacy locator read only text/description/
+hint. It now shares WebFocusNodeLabels with the product tests; no action or focus,
+composition, IME, timeout, cleanup, or DOM assertions are relaxed.
+
+Snapshot's six product failures separately reproduce repeated activation ending
+composition/blur-refocus and keyboard/draft restoration failures. The compatibility
+gate now includes only this exact API35/com.android.webview/161.0.8199.0 pair.
+Adjacent versions, API36 with161, and Google158 remain excluded. The documented
+tradeoff (intercepted repeat does not dispatch a DOM click) remains. This does not
+change first activation or establish full TalkBack support. New-source runtime
+results are pending; old failures are not replaced by a later passing run.

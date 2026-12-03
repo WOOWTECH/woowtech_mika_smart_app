@@ -47,6 +47,7 @@ class BotInputPreservingWebViewProviderDeviceTest {
     @Test fun reproducedProviderPairsOnly() {
         assertTrue(BotInputPreservingWebView.needsRepeatedClickRepair(35, "com.android.webview", "124.0.6367.219"))
         assertTrue(BotInputPreservingWebView.needsRepeatedClickRepair(36, "com.android.webview", "133.0.6943.137"))
+        assertTrue(BotInputPreservingWebView.needsRepeatedClickRepair(35, "com.android.webview", "161.0.8199.0"))
         for ((api, pkg, version) in listOf(
             Triple(35, "com.android.webview", "133.0.6943.137"),
             Triple(36, "com.android.webview", "124.0.6367.219"),
@@ -54,6 +55,10 @@ class BotInputPreservingWebViewProviderDeviceTest {
             Triple(36, "com.google.android.webview", "133.0.6943.137"),
             Triple(35, "com.android.webview", "124.0.6367.220"),
             Triple(36, "com.android.webview", "133.0.6943.138"),
+            Triple(36, "com.android.webview", "161.0.8199.0"),
+            Triple(35, "com.android.webview", "161.0.8199.1"),
+            Triple(35, "com.google.android.webview", "161.0.8199.0"),
+            Triple(35, "com.google.android.webview", "158.0.8127.46"),
             Triple(36, null, null),
         )) assertFalse("unexpected gate $api/$pkg/$version", BotInputPreservingWebView.needsRepeatedClickRepair(api, pkg, version))
     }
