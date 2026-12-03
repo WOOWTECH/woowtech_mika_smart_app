@@ -42,7 +42,7 @@ def digest(path):
 def adb(*args, check=True):
     result = subprocess.run([*ADB, *args], capture_output=True, text=True, timeout=180)
     if check and result.returncode:
-        raise RuntimeError('ADB ' + repr(args) + ': ' + result.stdout + result.stderr)
+        raise RuntimeError('ADB ' + repr(args) + ' exit=' + str(result.returncode) + ': ' + result.stdout + result.stderr)
     return result.stdout + result.stderr
 
 
@@ -101,7 +101,17 @@ def main(mode):
             paths = adb('shell', 'pm', 'path', 'com.android.webview').strip().splitlines()
             if len(paths) != 1 or not re.fullmatch(r'package:/[A-Za-z0-9_./-]+\.apk', paths[0]):
                 raise RuntimeError('Unexpected installed provider path')
-            adb('pull', paths[0][8:], 'StockWebView.apk')
+            # Avoid the host adb sync/compression path, which exited silently on this runner.
+            # Stream only the public installed provider APK; never a user-data path.
+            if not paths[0].startswith(('package:/product/app/', 'package:/system/app/', 'package:/system/product/app/')):
+                raise RuntimeError('Provider is not the fresh system-image prebuilt')
+            with Path('StockWebView.apk').open('wb') as output:
+                copied = subprocess.run([*ADB, 'exec-out', 'cat', paths[0][8:]], stdout=output,
+                                        stderr=subprocess.PIPE, timeout=180)
+            receipt['stockProviderCopy'] = {'exitCode': copied.returncode,
+                                           'bytes': Path('StockWebView.apk').stat().st_size}
+            if copied.returncode or not Path('StockWebView.apk').stat().st_size:
+                raise RuntimeError('Provider stream failed: ' + repr(copied.stderr))
             stock_signature = subprocess.check_output([str(build_tools / 'apksigner'), 'verify', '--print-certs', 'StockWebView.apk'], text=True)
             receipt['stockProviderSignature'] = stock_signature
             if 'Signer #1 certificate SHA-256 digest: ' + AOSP_CERT not in stock_signature:
