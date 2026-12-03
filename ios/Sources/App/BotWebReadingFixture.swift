@@ -93,6 +93,9 @@ import WebKit
       if(document.hidden)hiddenEvents++;else visibleEvents++;
     });
     window.readingSnapshot=()=>{
+      // Passive focus/typing diagnostics: document scroll versus visual viewport
+      // movement and the textarea's own caret/scroll. No focus or offset writes.
+      const viewport=window.visualViewport, draftRect=draft.getBoundingClientRect();
       const first=Array.from(document.querySelectorAll('.codeLine')).find(row=>{
         const rect=row.getBoundingClientRect();
         return rect.top>=tools.getBoundingClientRect().bottom && rect.bottom<=editor.getBoundingClientRect().top;
@@ -100,6 +103,11 @@ import WebKit
       return {documentIdentity,origin:location.origin,messages:historyNode.children.length,
         codeLines:document.querySelectorAll('.codeLine').length,draft:draft.value,
         focused:document.activeElement===draft,scrollY:window.scrollY,
+        innerHeight:window.innerHeight,clientHeight:document.documentElement.clientHeight,
+        visualViewportHeight:viewport?.height??null,visualViewportOffsetTop:viewport?.offsetTop??null,
+        visualViewportPageTop:viewport?.pageTop??null,visualViewportScale:viewport?.scale??null,
+        draftTop:draftRect.top,draftBottom:draftRect.bottom,draftScrollTop:draft.scrollTop,
+        selectionStart:draft.selectionStart,selectionEnd:draft.selectionEnd,
         firstCodeLine:first?Number(first.id.slice(5)):0,tailTaps,hiddenEvents,visibleEvents};
     };
     </script></body></html>
@@ -135,6 +143,11 @@ import WebKit
             result["nativeContentHeight"] = Double(scroll.contentSize.height)
             result["nativeWidth"] = Double(web.bounds.width)
             result["nativeHeight"] = Double(web.bounds.height)
+            result["nativeInsetTop"] = Double(scroll.contentInset.top)
+            result["nativeInsetBottom"] = Double(scroll.contentInset.bottom)
+            result["nativeAdjustedInsetTop"] = Double(scroll.adjustedContentInset.top)
+            result["nativeAdjustedInsetBottom"] = Double(scroll.adjustedContentInset.bottom)
+            result["nativeZoomScale"] = Double(scroll.zoomScale)
             result["isPad"] = web.traitCollection.userInterfaceIdiom == .pad
             result["attached"] = web.window != nil
             let data = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])

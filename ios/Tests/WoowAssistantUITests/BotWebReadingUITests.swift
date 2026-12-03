@@ -64,8 +64,8 @@ final class BotWebReadingUITests: XCTestCase {
 
     func testWebsiteKeyboardDismissAndRefocusPreserveDraftAndReadingPosition() throws {
         let reading = try readCodeWithNativeGesture()
-        focusDraft()
-        typeExactDraft()
+        try focusDraft("keyboard-initial")
+        try typeExactDraft()
         assertKeyboardGeometry()
         let typing = try snapshot("keyboard-show-exact-multiline-draft")
         assertDocument(typing, equals: reading, draft: unsent)
@@ -81,7 +81,7 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertFalse(dismissed.focused)
         XCTAssertEqual(dismissed.nativeHeight, reading.nativeHeight, accuracy: 2)
 
-        focusDraft()
+        try focusDraft("keyboard-refocus")
         assertKeyboardGeometry()
         let refocused = try snapshot("keyboard-refocus-held")
         assertDocument(refocused, equals: reading, draft: unsent)
@@ -100,7 +100,9 @@ final class BotWebReadingUITests: XCTestCase {
     }
 
     func testWebsiteRotationAndBackgroundPreserveReadingPositionAndDocument() throws {
-        focusDraft(); typeExactDraft(); dismissKeyboard()
+        try focusDraft("rotation-setup")
+        try typeExactDraft()
+        dismissKeyboard()
         let reading = try readCodeWithNativeGesture()
         XCTAssertEqual(reading.draft, unsent)
         let portraitWidth = web.frame.width
@@ -182,30 +184,35 @@ final class BotWebReadingUITests: XCTestCase {
         return after
     }
 
-    private func focusDraft() {
+    private func focusDraft(_ phase: String) throws {
         ready(draft)
         XCTAssertTrue(fullyVisible(draft))
+        _ = try snapshot(phase + "-before-focus")
         draft.tap()
         expect("Real software keyboard must appear") { self.keyboard.exists && self.keyboard.frame.height > 100 }
+        _ = try snapshot(phase + "-after-focus-before-input")
     }
 
-    private func typeExactDraft() {
+    private func typeExactDraft() throws {
         // CI 46997180096 retained all 44 characters but bulk typeText placed
         // the newline at offset 9/12 instead of 24. Deliver each line and Return
         // separately, requiring exact native readback before the next event.
         let field = draft
         var expected = ""
-        func typeAndReadBack(_ chunk: String) {
+        func typeAndReadBack(_ chunk: String, phase: String) throws {
             field.typeText(chunk)
             expected += chunk
             let readback = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: field)
             let result = XCTWaiter.wait(for: [readback], timeout: 10)
+            // Attach the passive DOM/native state even if native readback failed;
+            // never lose the first bad input stage to continueAfterFailure=false.
+            _ = try snapshot(phase)
             XCTAssertEqual(result, .completed,
                            "Native input must equal \(expected.debugDescription); got \((field.value as? String).debugDescription). No retyping repair.")
         }
         for (index, line) in unsent.components(separatedBy: "\n").enumerated() {
-            if index > 0 { typeAndReadBack("\n") }
-            typeAndReadBack(line)
+            if index > 0 { try typeAndReadBack("\n", phase: "input-newline-after-line-\(index)") }
+            try typeAndReadBack(line, phase: "input-line-\(index + 1)")
         }
     }
 
