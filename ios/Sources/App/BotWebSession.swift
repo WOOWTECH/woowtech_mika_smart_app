@@ -915,17 +915,16 @@ struct BotWebSurface: View {
     }
 }
 
-/// UIKit owns the keyboard-dependent WK frame. Resizing the SwiftUI host and
-/// letting WebKit reveal a focused field independently can use different
-/// viewport geometries during the same keyboard transition. Keep the host
-/// stable and constrain the web view to UIKit's actual docked keyboard guide;
-/// no page focus, selection, content or scroll offsets are rewritten.
+/// Keep the native viewport stable while WebKit handles keyboard occlusion.
+/// CI 47031132303 still moved the page by 622.5pt when the WK frame was shrunk
+/// to a keyboard layout guide. Do not combine that resize with WebKit's own
+/// keyboard inset/reveal processing. The surrounding SwiftUI view ignores only
+/// the keyboard safe area; system safe areas and ordinary rotation still apply.
+/// No page focus, selection, content or scroll offsets are rewritten.
 private struct BotWebSurfaceView: UIViewRepresentable {
     let session: BotWebSession
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
-        container.keyboardLayoutGuide.followsUndockedKeyboard = false
-        container.keyboardLayoutGuide.usesBottomSafeArea = false
         let recorder = BotTouchRecorder(target: nil, action: nil)
         recorder.cancelsTouchesInView = false; recorder.delaysTouchesBegan = false; recorder.delaysTouchesEnded = false
         container.addGestureRecognizer(recorder)
@@ -944,14 +943,9 @@ private struct BotWebSurfaceView: UIViewRepresentable {
         guard container.subviews.first !== web else { return }
         container.subviews.forEach { $0.removeFromSuperview() }
         web.removeFromSuperview()
-        web.translatesAutoresizingMaskIntoConstraints = false
+        web.frame = container.bounds
+        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(web)
-        NSLayoutConstraint.activate([
-            web.topAnchor.constraint(equalTo: container.topAnchor),
-            web.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            web.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            web.bottomAnchor.constraint(equalTo: container.keyboardLayoutGuide.topAnchor),
-        ])
     }
     static func dismantleUIView(_ container: UIView, coordinator: ()) {
         // Remove only children still owned by THIS presentation. A cached WKWebView
