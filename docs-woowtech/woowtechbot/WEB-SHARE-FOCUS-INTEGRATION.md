@@ -389,3 +389,12 @@ same observation only after its assertions complete. A logged heuristic is
 historical input to native AX mode selection, not an acknowledgement that the
 renderer applied that mode or proof of a cache fault. Dynamic results for this
 new observer are pending; production code and acceptance assertions are unchanged.
+
+
+## Fixed service-state observation results: 676ac6a5
+
+Exact `676ac6a5605c96da8e90ef274c7cc14f940e8f18`, [run 47033976042](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47033976042): API35 41/43; API36 43/43. API35 chineseCompositionAndReplacementReachTextarea and repeatedTextareaActionClickPreservesComposition failed before their input actions. API36 product methods passed17/17.
+
+Sharing passed10/10 on each API. Unit counts remain27/27 for Direct (18 current core plus9 earlier candidate) and18/18 for Play, each independently executed. Same-host unmodified WebView again reproduced an empty accessibility document root on API35; completed Assist snapshots still contained the two editables/two buttons. No cache or wrapper root cause is established. Play observed historical screenReader=true/anyService=true/onlyPasswordManagers=false in both separate controls and one same-host failure, but the latter state was134661ms old. Other failure probes returned unknown exit_timeout. A retained historical state does not establish the current renderer mode.
+
+All original failures are retained. The new observer did not change product code, signing, versions or acceptance assertions. Exact receipts, state observations and source hashes are stored in `coordination/evidence/play-share-focus-676ac6a5/`. No live login, hardware media, POCO or TalkBack speech is claimed.
