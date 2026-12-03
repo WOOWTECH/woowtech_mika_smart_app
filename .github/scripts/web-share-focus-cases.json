@@ -3,7 +3,8 @@
     "nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain",
     "multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause",
     "iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch",
-    "nativeChooserCopyActionResolvesOnApi35And36"
+    "nativeChooserCopyActionResolvesOnApi35And36",
+    "sameDocumentBackRetiresApprovedPublishAndAllowsFreshShare"
   ],
   "BotWebShareProviderDeviceTest": [
     "expiredOpenDescriptorsRejectReadsAndReleaseQuotaBeforeReceiverCloses"

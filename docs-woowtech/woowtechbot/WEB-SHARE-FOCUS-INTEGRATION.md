@@ -1,7 +1,7 @@
 # Website sharing and editable accessibility focus
 
-This slice implements two Android website-host follow-ups to the `.37` source:
-sharing through Android's chooser and editable focus after an accessibility click.
+This slice implements website sharing through Android's chooser and investigates
+editable accessibility focus against the product's original platform WebView.
 The integration branch starts at `92e4c080c3040ee52efe638662dc7ab036c0221c`.
 
 ## Acceptance
@@ -40,4 +40,59 @@ product and plain WebView. A successful new run will not erase those records.
 No old simulator result, unrelated iOS result, or POCO result applies to this
 new integration until it is executed on that source.
 
-Current status: implementation in progress; no passing integrated run yet.
+## Fixed observations before the combined run
+
+Focus-only run `46996224435`, source
+`d4a04e09bb58728887e543361512e3e44df0a34f`, passed 23 methods on API 35.
+API 36 passed 19 and failed four: Chinese send-button exposure, non-editable
+button activation, and two plain-WebView editable click controls. The app's
+enabled accessibility-service list was empty despite UiAutomation reporting
+spoken feedback. These results do not establish a TalkBack product failure.
+The experimental editable-click shim remains in androidTest only; it is not
+installed in the product WebView.
+
+The next comparison explicitly enables a reader-like AccessibilityService in
+the separate test APK, verifies Android reports that service to the app before
+creating the WebView, and restores the previous settings afterward. Both the
+product host and a separate plain-WebView activity retain the original DOM
+focus, composition and button assertions. Two product methods also require the
+real IME window to reappear after hiding it without blurring the editable node.
+The service does not implement spoken output and is not TalkBack.
+
+First sharing run `46997843196`, source
+`21f5df27e24e4180a20f71278b9e56a646205670`, built both isolated APKs and passed
+nine JavaScript tests, but stopped while compiling an older JVM fixture's
+`Files.readString` call against Android stubs. Neither emulator suite executed.
+The fixture now reads bytes explicitly without changing its assertion.
+
+Combined run `46999421092`, source
+`1175f17e24e098fba76d629f48d82357c569d519`, selects five sharing methods and
+21 real-service focus methods independently on API 35 and 36. Build, nine JS
+tests and 27 JVM tests passed. Each emulator passed four sharing methods
+(copy, cancel/background, cross-UID CSV/PNG and descriptor expiry); the navigation
+method failed an immediate post-load dialog assertion. All 21 focus methods
+failed while writing the accessibility-service setting during setup, before
+their WebView assertions. These are not focus results. The fixtures are being
+corrected without weakening the assertions.
+
+Independent review found that native Back through SPA history could leave an
+approved share waiting to publish. The host now retires pending work before
+Back and on history updates, preserving the committed document so a new share
+can bind. A separate device method blocks the publication worker, presses native
+Back, and requires cancellation, cleanup, no late chooser and a fresh share.
+Its first dynamic result is pending.
+
+## Product and test boundaries
+
+The sharing adapter is a product registration in the selected website's
+isolated profile. It accepts bounded text/URL, PNG, JPEG, PDF, TXT and CSV
+payloads after a native consent dialog. A chosen receiver and actual receiver
+read are recorded separately. Temporary files have a 120-second lease, with
+read-only URI access and checks on every proxy-descriptor read. It is not an
+arbitrary-file sharing API or a claim that every receiver supports each type.
+
+The CI host uses local synthetic HTTPS-identity HTML. Its cross-UID test receiver
+and system chooser are real Android components; its website session is not a
+real service login. These isolated test APKs are not a signed user release.
+No result applies to POCO, iOS, or the Play branch without separate integration
+and execution on that source.

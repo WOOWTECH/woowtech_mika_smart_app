@@ -224,7 +224,11 @@ class BotServiceActivity : ComponentActivity() {
         BackHandler {
             if (!fullscreen.back()) {
                 val view = webView
-                if (revealed && view != null && view !in pairedViews && !BotWebSessions.hasPairingHistory(view) && view.canGoBack()) view.goBack() else finish()
+                if (revealed && view != null && view !in pairedViews && !BotWebSessions.hasPairingHistory(view) && view.canGoBack()) {
+                    // Same-document Back does not necessarily produce onPageStarted.
+                    shareBridges[view]?.historyNavigation()
+                    view.goBack()
+                } else finish()
             }
         }
         // While the transition page is up the page is asked every 0.2 s what it shows (structure only). It goes when the bot list
@@ -703,6 +707,7 @@ class BotServiceActivity : ComponentActivity() {
                 // Same-document history/fragment navigation need not call onPageStarted.
                 override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                     super.doUpdateVisitedHistory(view, url, isReload)
+                    shareBridges[view]?.historyNavigation()
                     if (webView === view && pendingExternal?.view === view) pendingExternal = null
                 }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
