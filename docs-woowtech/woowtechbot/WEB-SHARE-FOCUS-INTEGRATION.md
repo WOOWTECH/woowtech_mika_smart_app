@@ -334,3 +334,36 @@ no expected failure is converted to a pass. An additional post-timeout window
 identity observation is intended to distinguish another active window from
 current-view data, without retrying the failed query or modifying the page.
 Its interpretation must exclude unknown IDs and recognize non-atomic snapshots.
+
+
+## Fixed matched-workload results: Direct 95b5c768 / Play 5caf8afd
+
+Direct `95b5c76856e0ee80e843e1fe54c011905f0b7595`
+([47030445304](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47030445304))
+and Play `5caf8afd9fbb00df1b547a78ee4b9f12c89e45fa`
+([47030448263](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47030448263))
+were executed independently. Both passed API 36 **43/43** required methods and
+API 35 **42/43**. Direct failed readiness before
+`repeatedTextareaActionClickPreservesComposition`; Play failed readiness before
+`contrastTextareaActionClick`. Both retained an empty live accessibility document
+root after UiAutomation cache clearing and separate Assist collection. Assist
+completed with two editable controls and two buttons. At these observations the
+attached, shown native WebView and active accessibility root had the same window
+ID and focused host window. This excludes the wrong active window at the recorded
+observation, not all possible lifecycle races.
+
+The separate 17-method plain WebView cohort in the same host passed **12/17**
+on Direct API 35 and **13/17** on Play API 35; API 36 passed **11/17** in each.
+Direct's plain WebView independently reproduced empty-tree readiness failure in
+`chineseCompositionAndReplacementReachTextarea`. The other plain-WebView failures
+were the strict repeated-activation/IME lifecycle checks; they are retained as
+failed diagnostics and never added to required passes. The empty-tree issue is
+therefore not exclusive to the product provider wrapper. Its cause remains open.
+
+Sharing passed **10/10 on each API in each branch**. Direct's sharing JVM run
+passed **27/27** (18 current sharing core plus nine earlier-candidate methods),
+and Play's passed **18/18**. This scope is synthetic pages, real Android chooser
+and a separate-UID receiver; it does not establish live account login, hardware
+media, POCO, TalkBack speech, or a complete Chinese keyboard interface. These
+heads are not all-green release candidates. Exact method receipts, failure
+observations and 22 source/runner hashes are retained separately.
