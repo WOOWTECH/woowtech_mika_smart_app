@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bot_web_share_title">分享來自 %1$s 的內容？</string>
+    <string name="bot_web_share_confirm">選擇應用程式</string>
+    <string name="bot_web_share_cancel">取消</string>
+</resources>

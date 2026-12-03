@@ -10,6 +10,15 @@
         </intent>
     </queries>
     <application>
+        <activity android:name="com.wangzan101.mika.woowbot.BotWebShareReceiverActivity"
+            android:exported="true" android:label="Website share test receiver">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
         <activity android:name="com.wangzan101.mika.ui.viewer.DocumentShareReceiverActivity"
             android:exported="true" android:label="Document test receiver">
             <intent-filter>
