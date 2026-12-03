@@ -39,7 +39,7 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertEqual(initial.messages, 28)
         XCTAssertEqual(initial.codeLines, 200)
         XCTAssertGreaterThan(initial.nativeContentHeight, initial.nativeHeight * 5)
-        XCTAssertTrue(fullyVisible(web.staticTexts["SYNTHETIC_MESSAGE_001"].firstMatch))
+        XCTAssertTrue(fullyVisible(.staticText, "SYNTHETIC_MESSAGE_001"))
         let reading = try readCodeWithNativeGesture()
         assertDocument(reading, equals: initial, draft: "")
 
@@ -49,7 +49,7 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertEqual(appended.messages, 29)
         assertHeld(appended, against: reading)
         assertDocument(appended, equals: initial, draft: "")
-        XCTAssertFalse(fullyVisible(pageButton("READING_LATEST_029")))
+        XCTAssertFalse(fullyVisible(.button, "READING_LATEST_029"))
 
         tapPage("Return to latest")
         assertLatestVisible("READING_LATEST_029")
@@ -157,12 +157,13 @@ final class BotWebReadingUITests: XCTestCase {
         let before = try snapshot("code-before-native-drag")
         XCTAssertEqual(before.firstCodeLine, 100)
         // This line stays inside the viewport on both sides of the bounded drag.
-        let marker = web.staticTexts["CODE_108 let sample = 108;"].firstMatch
-        XCTAssertTrue(fullyVisible(marker))
-        let markerY = marker.frame.minY
-        let frame = web.frame
-        let top = pageButton("Read code middle").frame.maxY + 20
-        let bottom = draft.frame.minY - 20
+        let marker = "CODE_108 let sample = 108;"
+        let beforeGeometry = try XCTUnwrap(nativeGeometry())
+        XCTAssertTrue(beforeGeometry.fullyVisible(.staticText, marker))
+        let markerY = try XCTUnwrap(beforeGeometry.element(.staticText, marker)).frame.minY
+        let frame = try XCTUnwrap(beforeGeometry.web).frame
+        let top = try XCTUnwrap(beforeGeometry.element(.button, "Read code middle")).frame.maxY + 20
+        let bottom = try XCTUnwrap(beforeGeometry.element(.textView, "Website reading draft")).frame.minY - 20
         XCTAssertGreaterThan(bottom - top, 140)
         let endY = top + 16, startY = endY + 96
         let start = web.coordinate(withNormalizedOffset: .zero)
@@ -177,16 +178,18 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertGreaterThan(after.scrollY, before.scrollY + 32)
         XCTAssertGreaterThan(after.firstCodeLine, before.firstCodeLine)
         XCTAssertLessThan(after.firstCodeLine, 190)
-        XCTAssertTrue(fullyVisible(marker))
-        XCTAssertLessThan(marker.frame.minY, markerY - 32, "Native AX geometry must move with the document")
+        let afterGeometry = try XCTUnwrap(nativeGeometry())
+        XCTAssertTrue(afterGeometry.fullyVisible(.staticText, marker))
+        XCTAssertLessThan(try XCTUnwrap(afterGeometry.element(.staticText, marker)).frame.minY,
+                          markerY - 32, "Native AX geometry must move with the document")
         let label = String(format: "CODE_%03d let sample = %d;", after.firstCodeLine, after.firstCodeLine)
-        XCTAssertTrue(fullyVisible(web.staticTexts[label].firstMatch))
+        XCTAssertTrue(afterGeometry.fullyVisible(.staticText, label))
         return after
     }
 
     private func focusDraft(_ phase: String) throws {
         ready(draft)
-        XCTAssertTrue(fullyVisible(draft))
+        XCTAssertTrue(fullyVisible(.textView, "Website reading draft"))
         _ = try snapshot(phase + "-before-focus")
         draft.tap()
         expect("Real software keyboard must appear") { self.keyboard.exists && self.keyboard.frame.height > 100 }
@@ -223,12 +226,12 @@ final class BotWebReadingUITests: XCTestCase {
 
     private func assertKeyboardGeometry() {
         expect("WK surface, draft and latest control must be visible above the real keyboard") {
-            guard self.keyboard.exists else { return false }
-            let keyboardFrame = self.keyboard.frame
-            return keyboardFrame.height > 100 && self.app.frame.intersects(keyboardFrame)
-                && self.web.frame.maxY <= keyboardFrame.minY + 2
-                && self.fullyVisible(self.draft) && self.draft.isHittable
-                && self.fullyVisible(self.pageButton("Return to latest"))
+            guard let geometry = self.nativeGeometry(), let keyboardFrame = geometry.keyboard?.frame,
+                  let webFrame = geometry.web?.frame else { return false }
+            return keyboardFrame.height > 100 && geometry.appFrame.intersects(keyboardFrame)
+                && webFrame.maxY <= keyboardFrame.minY + 2
+                && geometry.fullyVisible(.textView, "Website reading draft") && self.draft.isHittable
+                && geometry.fullyVisible(.button, "Return to latest")
                 && self.pageButton("Return to latest").isHittable
         }
     }
@@ -236,15 +239,59 @@ final class BotWebReadingUITests: XCTestCase {
     private func assertLatestVisible(_ label: String) {
         let tail = pageButton(label)
         expect("Latest item must be wholly visible above the editor and any keyboard") {
-            self.fullyVisible(tail) && tail.isHittable && tail.frame.maxY <= self.draft.frame.minY - 4
+            guard let geometry = self.nativeGeometry(), let tailFrame = geometry.element(.button, label)?.frame,
+                  let draftFrame = geometry.element(.textView, "Website reading draft")?.frame else { return false }
+            return geometry.fullyVisible(.button, label) && tail.isHittable && tailFrame.maxY <= draftFrame.minY - 4
         }
     }
 
-    private func fullyVisible(_ element: XCUIElement) -> Bool {
-        guard element.exists else { return false }
-        let frame = element.frame, viewport = web.frame.intersection(app.frame)
-        return frame.width > 0 && frame.height > 0 && viewport.insetBy(dx: -2, dy: -2).contains(frame)
-            && (!keyboard.exists || frame.maxY <= keyboard.frame.minY + 2)
+    private func fullyVisible(_ type: XCUIElement.ElementType, _ label: String) -> Bool {
+        nativeGeometry()?.fullyVisible(type, label) ?? false
+    }
+
+    private func nativeGeometry() -> NativeGeometry? {
+        // CI 47005336896: repeated remote frame/exists queries exhausted the
+        // 10s geometry waiter. Read one AX tree per observation, never reuse it
+        // across an action. Hittability still uses the real XCUIElement above.
+        do { return NativeGeometry(try app.snapshot()) }
+        catch {
+            XCTFail("Unable to read native AX geometry: \(error)")
+            return nil
+        }
+    }
+
+    private struct NativeGeometry {
+        let appFrame: CGRect
+        let web: XCUIElementSnapshot?
+        let keyboard: XCUIElementSnapshot?
+
+        init(_ root: XCUIElementSnapshot) {
+            appFrame = root.frame
+            web = Self.first(in: root) { $0.elementType == .webView && $0.identifier == "bot.webview" }
+            keyboard = Self.first(in: root) { $0.elementType == .keyboard }
+        }
+
+        func element(_ type: XCUIElement.ElementType, _ label: String) -> XCUIElementSnapshot? {
+            guard let web else { return nil }
+            return Self.first(in: web) { $0.elementType == type && $0.label == label }
+        }
+
+        func fullyVisible(_ type: XCUIElement.ElementType, _ label: String) -> Bool {
+            guard let web, let element = element(type, label) else { return false }
+            let frame = element.frame, viewport = web.frame.intersection(appFrame)
+            let aboveKeyboard = keyboard.map { frame.maxY <= $0.frame.minY + 2 } ?? true
+            return frame.width > 0 && frame.height > 0 && viewport.insetBy(dx: -2, dy: -2).contains(frame)
+                && aboveKeyboard
+        }
+
+        private static func first(in root: XCUIElementSnapshot,
+                                  matching predicate: (XCUIElementSnapshot) -> Bool) -> XCUIElementSnapshot? {
+            if predicate(root) { return root }
+            for child in root.children {
+                if let found = first(in: child, matching: predicate) { return found }
+            }
+            return nil
+        }
     }
 
     private func assertHeld(_ current: Snapshot, against previous: Snapshot, tolerance: Double = 4) {
@@ -273,8 +320,12 @@ final class BotWebReadingUITests: XCTestCase {
             return value != previous && value.hasPrefix("{")
         }
         let value = try XCTUnwrap(receipt.value as? String)
-        let geometry = "\nWK=\(web.frame); draft=\(draft.frame); latestControl=\(pageButton("Return to latest").frame)"
-            + "; keyboardVisible=\(keyboard.exists); keyboard=\(keyboard.exists ? keyboard.frame : .zero)"
+        let native = try XCTUnwrap(nativeGeometry())
+        let webFrame = try XCTUnwrap(native.web).frame
+        let draftFrame = try XCTUnwrap(native.element(.textView, "Website reading draft")).frame
+        let latestFrame = try XCTUnwrap(native.element(.button, "Return to latest")).frame
+        let geometry = "\nWK=\(webFrame); draft=\(draftFrame); latestControl=\(latestFrame)"
+            + "; keyboardVisible=\(native.keyboard != nil); keyboard=\(native.keyboard?.frame ?? .zero)"
         let attachment = XCTAttachment(string: value + geometry)
         attachment.name = "reading-" + phase; attachment.lifetime = .keepAlways; add(attachment)
         let result = try JSONDecoder().decode(Snapshot.self, from: Data(value.utf8))
@@ -289,7 +340,7 @@ final class BotWebReadingUITests: XCTestCase {
     private func tapPage(_ label: String) {
         let button = pageButton(label)
         ready(button)
-        XCTAssertTrue(fullyVisible(button), "Never let XCUI auto-scroll an offscreen page control")
+        XCTAssertTrue(fullyVisible(.button, label), "Never let XCUI auto-scroll an offscreen page control")
         button.tap()
     }
 

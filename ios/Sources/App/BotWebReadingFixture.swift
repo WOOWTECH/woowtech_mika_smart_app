@@ -55,6 +55,39 @@ import WebKit
     const tail=document.getElementById('tail'), latest=document.getElementById('latest');
     const documentIdentity=crypto.randomUUID();
     let count=0, tailTaps=0, hiddenEvents=0, visibleEvents=0;
+    // Keep the first 32 events from each actual draft pointerdown so animation
+    // scrolls cannot evict the focus boundary. Only this diagnostic buffer is
+    // written; the snapshot reader and all layout/scroll observations are passive.
+    const focusTrace=[];
+    let focusTraceEpoch=0, focusTraceCount=0;
+    function traceReadingEvent(kind){
+      if(!focusTraceEpoch)return;
+      const sequence=++focusTraceCount;
+      if(focusTrace.length>=32)return;
+      const rectOf=node=>{
+        const rect=node.getBoundingClientRect();
+        return {x:rect.x,y:rect.y,width:rect.width,height:rect.height};
+      };
+      let fixed=draft.parentElement;
+      while(fixed&&getComputedStyle(fixed).position!=='fixed')fixed=fixed.parentElement;
+      const viewport=window.visualViewport, active=document.activeElement;
+      focusTrace.push({sequence,kind,ms:performance.now(),scrollY:window.scrollY,
+        innerHeight:window.innerHeight,clientHeight:document.documentElement.clientHeight,
+        viewport:viewport?{height:viewport.height,offsetTop:viewport.offsetTop,
+          pageTop:viewport.pageTop,scale:viewport.scale}:null,
+        activeElement:active?.id||active?.tagName||null,draftScrollTop:draft.scrollTop,
+        draftRect:rectOf(draft),fixedAncestor:fixed?{id:fixed.id,rect:rectOf(fixed)}:null});
+    }
+    document.addEventListener('pointerdown',event=>{
+      if(event.target!==draft)return;
+      focusTrace.length=0;focusTraceCount=0;focusTraceEpoch++;
+      traceReadingEvent('pointerdown');
+    },{capture:true,passive:true});
+    document.addEventListener('focusin',()=>traceReadingEvent('focusin'),{capture:true,passive:true});
+    window.addEventListener('resize',()=>traceReadingEvent('window.resize'),{passive:true});
+    window.addEventListener('scroll',()=>traceReadingEvent('window.scroll'),{passive:true});
+    window.visualViewport?.addEventListener('resize',()=>traceReadingEvent('visualViewport.resize'),{passive:true});
+    window.visualViewport?.addEventListener('scroll',()=>traceReadingEvent('visualViewport.scroll'),{passive:true});
     function addSyntheticItem(withCode=false){
       count++;
       const article=document.createElement('article');
@@ -108,7 +141,9 @@ import WebKit
         visualViewportPageTop:viewport?.pageTop??null,visualViewportScale:viewport?.scale??null,
         draftTop:draftRect.top,draftBottom:draftRect.bottom,draftScrollTop:draft.scrollTop,
         selectionStart:draft.selectionStart,selectionEnd:draft.selectionEnd,
-        firstCodeLine:first?Number(first.id.slice(5)):0,tailTaps,hiddenEvents,visibleEvents};
+        firstCodeLine:first?Number(first.id.slice(5)):0,tailTaps,hiddenEvents,visibleEvents,
+        focusTrace:{epoch:focusTraceEpoch,total:focusTraceCount,
+          omitted:focusTraceCount-focusTrace.length,events:focusTrace}};
     };
     </script></body></html>
     """#
