@@ -3,10 +3,9 @@ package com.wangzan101.mika.woowbot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -16,29 +15,45 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.R
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Emulator-only cancellation coverage; this does not substitute for a real camera or HA server. */
+/** Website entry cancellation; the historical class name preserves existing CI selectors.
+ * Synthetic invitations only. Native pairing/chat admission remains closed in production.
+ */
 @RunWith(AndroidJUnit4::class)
 class NativeServiceCancelDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
+    private val context get() = com.wangzan101.mika.i18n.AppLanguage.wrap(
+        InstrumentationRegistry.getInstrumentation().targetContext)
 
-    @Test fun pairingScreenDoesNotShowOrDeleteSavedServices() {
-        assumeTrue(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)
-        val context = com.wangzan101.mika.i18n.AppLanguage.wrap(InstrumentationRegistry.getInstrumentation().targetContext)
+    private fun label(id: Int) = context.getString(id)
+    private fun setupVisible() = compose.waitUntil(15_000) {
+        compose.onAllNodesWithText(label(R.string.bot_web_setup_title)).fetchSemanticsNodes().isNotEmpty()
+    }
+    private fun confirmationVisible() = compose.waitUntil(15_000) {
+        runCatching { compose.onNodeWithText(label(R.string.bot_services_pair_confirm)).isDisplayed() }.getOrDefault(false)
+    }
+    private fun launchSetup() = ActivityScenario.launch<BotServicesActivity>(
+        BotServicesActivity.intent(context).putExtra(BotServicesActivity.EXTRA_ADD, true)).also { setupVisible() }
+
+    @Test fun websiteSetupCancellationPreservesNativeCredentialsAndProfiles() {
+        check(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)
         val store = BotNativeStore(context)
         val saved = store.add("https://saved-pairing-fixture.example", BotPairingSession("fixture-token", "{}"))
         try {
-            ActivityScenario.launch(BotNativeActivity::class.java).use {
-                compose.waitUntil(10_000) {
-                    compose.onAllNodesWithText(context.getString(R.string.bot_pair_title)).fetchSemanticsNodes().isNotEmpty()
-                }
-                assertTrue(compose.onAllNodesWithText(saved.origin).fetchSemanticsNodes().isEmpty())
-                assertTrue(store.all().any { it.id == saved.id })
+            val nativeBefore = store.all()
+            val profilesBefore = BotServices.registry(context).state.value
+            PairingExchangeAudit.reset()
+            launchSetup().use {
+                compose.onNodeWithContentDescription(label(R.string.bot_web_pair_link)).assertIsDisplayed()
+                compose.onNodeWithContentDescription(label(R.string.bot_native_code)).assertDoesNotExist()
+                compose.onNodeWithText(label(R.string.bot_services_cancel)).performClick()
+                compose.onNodeWithText(label(R.string.bot_web_setup_title)).assertDoesNotExist()
+                assertEquals(nativeBefore, store.all())
+                assertEquals(profilesBefore, BotServices.registry(context).state.value)
+                assertEquals(0 to 0, PairingExchangeAudit.counts())
             }
         } finally {
             store.retire(saved.id)
@@ -46,50 +61,47 @@ class NativeServiceCancelDeviceTest {
         }
     }
 
-    @Test fun manualConfirmationCanBeCancelledWithoutAnExchangeOrNewConnection() {
-        assumeTrue(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)
-        val context = com.wangzan101.mika.i18n.AppLanguage.wrap(InstrumentationRegistry.getInstrumentation().targetContext)
+    @Test fun emailWebsiteConfirmationCanBeCancelledWithoutExchangeOrProfile() {
+        check(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)
         val store = BotNativeStore(context)
-        val before = store.all().map { it.id }.toSet()
+        val nativeBefore = store.all()
+        val profilesBefore = BotServices.registry(context).state.value
         PairingExchangeAudit.reset()
-        ActivityScenario.launch(BotNativeActivity::class.java).use {
-            compose.waitUntil(10_000) {
-                compose.onAllNodes(androidx.compose.ui.test.hasText(context.getString(R.string.bot_native_continue)))
-                    .fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText(context.getString(R.string.bot_services_scan_qr)).assertIsDisplayed()
-            compose.onNodeWithContentDescription(context.getString(R.string.bot_services_address)).performScrollTo().performTextInput("https://bot.example")
-            compose.onNodeWithContentDescription(context.getString(R.string.bot_native_code)).performScrollTo().performTextInput("7KQ2M9XDH4TP")
-            compose.onNodeWithText(context.getString(R.string.bot_native_continue)).performScrollTo().performClick()
-            compose.waitUntil(10_000) {
-                runCatching { compose.onNodeWithText(context.getString(R.string.bot_services_pair_confirm)).isDisplayed() }.getOrDefault(false)
-            }
-            compose.onNodeWithText(context.getString(R.string.bot_services_pair_confirm)).assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
+        launchSetup().use {
+            compose.onNodeWithContentDescription(label(R.string.bot_services_address)).performScrollTo()
+                .performTextInput("https://email-entry.example")
+            compose.onNodeWithText(label(R.string.bot_web_email_open)).performScrollTo().performClick()
+            confirmationVisible()
+            compose.onNodeWithText(label(R.string.bot_services_cancel)).performClick()
+            setupVisible()
+            compose.onNodeWithText(label(R.string.bot_services_cancel)).performClick()
             compose.waitForIdle()
             assertEquals(0 to 0, PairingExchangeAudit.counts())
-            assertEquals(before, store.all().map { entry -> entry.id }.toSet())
+            assertEquals(nativeBefore, store.all())
+            assertEquals(profilesBefore, BotServices.registry(context).state.value)
         }
     }
 
-    @Test fun pastedLinkAlsoRequiresConfirmationAndCanBeCancelled() {
-        assumeTrue(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+    @Test fun pastedWebsiteInvitationRequiresConfirmationAndCanBeCancelled() {
+        check(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)
         val store = BotNativeStore(context)
-        val before = store.all().map { it.id }.toSet()
+        val nativeBefore = store.all()
+        val profilesBefore = BotServices.registry(context).state.value
         PairingExchangeAudit.reset()
-        ActivityScenario.launch(BotNativeActivity::class.java).use {
-            compose.onNodeWithContentDescription(context.getString(R.string.bot_pair_link_placeholder)).performScrollTo()
+        launchSetup().use {
+            compose.onNodeWithContentDescription(label(R.string.bot_web_pair_link)).performScrollTo()
                 .performTextInput("https://bot.example/pair#code=7KQ2M9XDH4TP")
-            compose.onNodeWithText(context.getString(R.string.bot_pair_link_continue)).performScrollTo().performClick()
-            compose.waitUntil(10_000) {
-                runCatching { compose.onNodeWithText(context.getString(R.string.bot_services_pair_confirm)).isDisplayed() }.getOrDefault(false)
-            }
-            compose.onNodeWithText(context.getString(R.string.bot_services_pair_confirm)).assertIsDisplayed()
-            compose.onNodeWithText(context.getString(R.string.bot_services_cancel)).performClick()
+            compose.onNodeWithText(label(R.string.bot_web_pair_continue)).performScrollTo().performClick()
+            confirmationVisible()
+            compose.onNodeWithText("7KQ2M9XDH4TP", substring = true).assertDoesNotExist()
+            compose.onNodeWithText(label(R.string.bot_services_cancel)).performClick()
+            setupVisible()
+            compose.onNodeWithContentDescription(label(R.string.bot_web_pair_link)).assertIsDisplayed()
+            compose.onNodeWithText(label(R.string.bot_services_cancel)).performClick()
             compose.waitForIdle()
             assertEquals(0 to 0, PairingExchangeAudit.counts())
-            assertEquals(before, store.all().map { entry -> entry.id }.toSet())
+            assertEquals(nativeBefore, store.all())
+            assertEquals(profilesBefore, BotServices.registry(context).state.value)
         }
     }
 }

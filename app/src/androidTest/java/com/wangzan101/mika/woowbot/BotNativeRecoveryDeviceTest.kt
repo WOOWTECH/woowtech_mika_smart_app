@@ -87,7 +87,7 @@ class BotNativeRecoveryDeviceTest {
             }
         }
 
-        ActivityScenario.launch(BotNativeActivity::class.java).use { scenario ->
+        ActivityScenario.launch<BotNativeActivity>(BotNativeActivity.recoveryIntent(context)).use { scenario ->
             review()
             scenario.recreate()
             assertTrue(stage.exists())

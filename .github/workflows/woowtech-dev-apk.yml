@@ -1,4 +1,4 @@
-name: WOOWTECH pairing and chat test APK
+name: WOOWTECH website and recovery test APK
 
 on:
   pull_request:
@@ -11,8 +11,8 @@ permissions:
 
 jobs:
   test-apk:
-    # Full workspace integration is not yet connected; test native pairing and existing chat.
-    name: Build and verify pairing and chat test APK
+    # Website entry is the product path. Native transport remains a separate candidate.
+    name: Build and verify website and recovery test APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -24,8 +24,8 @@ jobs:
         run: |
           {
             echo '### Test APK scope'
-            echo 'Intended for native pairing and existing chat testing with the selected service.'
-            echo 'Full workspace integration is not yet connected; workspace availability is not established.'
+            echo 'Intended for website entry and isolated encrypted-store recovery testing.'
+            echo 'Native session/profile transport candidates are not enabled as product workspace capabilities.'
             echo 'Product server settings are unchanged; Firebase configuration is absent.'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Require public source and a trusted branch
@@ -139,10 +139,10 @@ jobs:
       matrix:
         include:
           - api: 35
-            suite: pairing-store
+            suite: website-store
             tests: com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest
           - api: 36
-            suite: pairing-store
+            suite: website-store
             tests: com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest,com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest
           - api: 35
             suite: recovery
@@ -191,7 +191,7 @@ jobs:
             sleep 1
           done
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Test synthetic pairing, encrypted store, recovery or key setup
+      - name: Test website cancellation, encrypted store, recovery or key setup
         env:
           DEVICE_TESTS: ${{ matrix.tests }}
         run: >-
