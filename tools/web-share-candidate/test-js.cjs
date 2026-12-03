@@ -104,3 +104,26 @@ test('chooser result survives resume rebind delivered ahead of its old-proxy rep
   await f.bind('after'); assert.equal(settled,false);
   f.send({op:'result',epoch:'before',id:start.id}); await p; assert.equal(settled,true);
 });
+test('host chooser guard NotAllowedError is preserved before begin ACK and after finish',async()=>{
+  for (const beforeAck of [true,false]) {
+    const f=fixture({auto:!beforeAck});
+    if(beforeAck) { f.ctx.__pocoWebShareBind('guard'); f.send({op:'bound',epoch:'guard'}); }
+    else await f.bind('guard');
+    const p=f.run(`navigator.share({files:[new File(['name,value\\nrow,42\\n'],'rows.csv',{type:'text/csv'})]})`);
+    const denied=assert.rejects(p,{name:'NotAllowedError'});
+    if(!beforeAck) {
+      for(let i=0;i<30&&!f.sent.some(x=>x.op==='finish');i++) await flush();
+      assert.equal(f.sent.at(-1).op,'finish');
+    }
+    const start=f.sent.find(x=>x.op==='begin');
+    f.send({op:'result',epoch:start.epoch,id:start.id,error:'NotAllowedError'});
+    await denied; await flush();
+    assert.equal(f.timers.size,0);
+    if(beforeAck) assert.equal(f.sent.some(x=>x.op==='chunk'||x.op==='finish'),false);
+    // A late successful result cannot resurrect a denied request or block a later request.
+    f.send({op:'result',epoch:start.epoch,id:start.id});
+    const retry=f.ctx.navigator.share({text:'retry'}); const cancelled=assert.rejects(retry,{name:'AbortError'});
+    assert.equal(f.sent.filter(x=>x.op==='begin').length,2);
+    f.events.pagehide(); await cancelled;
+  }
+});

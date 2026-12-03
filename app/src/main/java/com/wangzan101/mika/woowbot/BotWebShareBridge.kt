@@ -29,6 +29,7 @@ class BotWebShareBridge private constructor(
     private val activity: Activity, private val view: WebView,
     val serviceId: String, val profileName: String, private val origin: String,
     private val isSelected: () -> Boolean,
+    private val canOpenChooser: () -> Boolean,
 ) : AutoCloseable {
     private val policy = BotOrigin.parse(origin)
     private val handler = Handler(Looper.getMainLooper())
@@ -39,6 +40,8 @@ class BotWebShareBridge private constructor(
     private var closed = false
     private var pending: Pending? = null
     private var handoff: Pending? = null
+    /** Main-thread read: the chooser owns the request/result, including across host pause. */
+    val hasHandoff: Boolean get() = handoff != null
     private val workGate = BotWebShareWorkGate()
     private var bindingProxy: JavaScriptReplyProxy? = null
     private var epoch: String? = null
@@ -143,6 +146,7 @@ class BotWebShareBridge private constructor(
             }
             val p = Pending(id, token, session.generation, proxy, payload, SystemClock.elapsedRealtime())
             pending = p
+            if (!chooserAllowed(p)) return // host warning/denial BEFORE any file worker allocation
             p.timer = Runnable { fail(p, "AbortError") }.also { handler.postDelayed(it, BotWebSharePolicy.REQUEST_MS) }
             work(p, { store -> store.begin(payload) }) { lease -> p.lease = lease; ack(p, 0) }
             return
@@ -218,8 +222,9 @@ class BotWebShareBridge private constructor(
     private fun approve(p: Pending) {
         if (!current(p) || p.busy) { fail(p, "AbortError"); return }
         p.dialog?.dismiss(); p.dialog = null
+        if (!chooserAllowed(p)) return // grants may have changed while native consent was visible
         work(p, { store -> store.publish(requireNotNull(p.lease)); "" }) {
-            if (!current(p)) { fail(p, "AbortError"); return@work }
+            if (!chooserAllowed(p)) return@work // recheck after publication, immediately before handoff
             val lease = requireNotNull(p.lease)
             // Consume before launch: chooser pause cannot discard the chooser-owned lease/result.
             pending = null; p.timer?.let(handler::removeCallbacks)
@@ -236,6 +241,16 @@ class BotWebShareBridge private constructor(
                 handoff = null; discard(lease); result(p, "NotAllowedError")
             }
         }
+    }
+    /** UI-thread, at most three calls per admitted request. Never part of passive isSelected/canShare.
+     * Only a current request may cause the host's save/reload warning; denial never opens a chooser.
+     */
+    private fun chooserAllowed(p: Pending): Boolean {
+        if (!current(p)) { fail(p, "AbortError"); return false }
+        if (!runCatching(canOpenChooser).getOrDefault(false)) { fail(p, "NotAllowedError"); return false }
+        // The callback may show UI; it must not authorize a request it synchronously invalidated.
+        if (!current(p)) { fail(p, "AbortError"); return false }
+        return true
     }
     private fun sendIntent(payload: BotWebSharePolicy.Payload, lease: String): Intent {
         val uris = payload.files.indices.map { BotWebShareFiles.uri(activity, lease, it) }
@@ -288,13 +303,14 @@ class BotWebShareBridge private constructor(
         private const val OBJECT = "__pocoWebShareNative"
         private const val BIND = "__pocoWebShareBind"
         @JvmStatic fun install(activity: Activity, view: WebView, serviceId: String, profileName: String,
-                               origin: String, isSelected: () -> Boolean): BotWebShareBridge? {
+                               origin: String, isSelected: () -> Boolean,
+                               canOpenChooser: () -> Boolean = { true }): BotWebShareBridge? {
             check(Looper.myLooper() == Looper.getMainLooper())
             val normalized = runCatching { BotOrigin.parse(origin).value }.getOrNull() ?: return null
             if (serviceId.isBlank() || profileName.isBlank() ||
                 !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
                 !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return null
-            val bridge = BotWebShareBridge(activity, view, serviceId, profileName, normalized, isSelected)
+            val bridge = BotWebShareBridge(activity, view, serviceId, profileName, normalized, isSelected, canOpenChooser)
             return try {
                 val js = activity.assets.open("woowtechbot/web-share.js").bufferedReader().use { it.readText() }
                 WebViewCompat.addWebMessageListener(view, OBJECT, setOf(normalized), bridge::receive)

@@ -2,6 +2,8 @@ package com.wangzan101.mika.woowbot
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
+import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -17,6 +19,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebResourceResponse
+import android.webkit.PermissionRequest
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -35,6 +38,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Requires the PRODUCT host lifecycle wiring; never installs a test bridge or replaces WebViewClient.
  * Fixture is local, but native consent, system chooser, proxy and cross-test-APK URI grants are real.
@@ -52,6 +56,7 @@ class BotWebShareHostDeviceTest {
     private var registered = false
     private var originalServiceInfo: AccessibilityServiceInfo? = null
     private val leases = mutableSetOf<String>()
+    private val injectedMediaGrants = mutableListOf<Pair<MutableSet<WebView>,WebView>>()
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) { receipts.offer(intent) }
     }
@@ -115,6 +120,7 @@ class BotWebShareHostDeviceTest {
         finally { originalServiceInfo?.let { inst.uiAutomation.serviceInfo = it }; originalServiceInfo = null }
     }
     private fun cleanupResources() {
+        clearNativeMediaPrecondition()
         inst.runOnMainSync { BotWebShareChooser.entries.values.mapNotNull { it.owner }.toList().forEach { it.finishChoice(false) } }
         scenario?.close()
         BotServiceActivity.debugWebFixture = null
@@ -231,6 +237,213 @@ class BotWebShareHostDeviceTest {
         assertEquals(inst.context.packageName,receipt.getStringExtra("receiverPackage"))
         repeat(receipt.getIntExtra("count",0)) { i -> leases.add(Uri.parse(receipt.getStringExtra("uri$i")).pathSegments[0]) }
         return receipt
+    }
+    /** Native host precondition only: no Android permission or WebView media request is granted.
+     * Mutate the actual host-owned controller's set, not the bridge or canOpenChooser callback.
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun injectNativeMediaPrecondition() {
+        inst.runOnMainSync {
+            val controller=mediaController()
+            val grants=controller.javaClass.getDeclaredField("grantedViews").apply { isAccessible=true }
+                .get(controller) as MutableSet<WebView>
+            assertTrue("fresh synthetic grant precondition",grants.add(view))
+            injectedMediaGrants.add(grants to view)
+            val granted=controller.javaClass.getDeclaredMethod("hasGrantedMedia",WebView::class.java).apply { isAccessible=true }
+            assertEquals("actual host media predicate sees precondition",true,granted.invoke(controller,view))
+        }
+    }
+    private fun mediaController(): Any {
+        val delegate=host.javaClass.getDeclaredField("mediaPermissions\$delegate").apply { isAccessible=true }.get(host) as Lazy<*>
+        return requireNotNull(delegate.value)
+    }
+    private fun hostShareBridge(): BotWebShareBridge {
+        val bridges=host.javaClass.getDeclaredField("shareBridges").apply { isAccessible=true }.get(host) as Map<*,*>
+        return bridges[view] as BotWebShareBridge
+    }
+    /** Counts native callbacks only; never requests audio hardware or Android runtime permission. */
+    private class SyntheticAudioRequest(private val source: Uri) : PermissionRequest() {
+        val grants=AtomicInteger(); val denies=AtomicInteger()
+        override fun getOrigin(): Uri = source
+        override fun getResources(): Array<String> = arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+        override fun grant(resources: Array<out String>) { grants.incrementAndGet() }
+        override fun deny() { denies.incrementAndGet() }
+    }
+    private fun clearNativeMediaPrecondition() {
+        inst.runOnMainSync {
+            injectedMediaGrants.forEach { (grants,web) -> grants.remove(web) }; injectedMediaGrants.clear()
+        }
+    }
+    private fun whileShareWorkerHeld(block: () -> Unit) {
+        val entered=CountDownLatch(1); val release=CountDownLatch(1); val timedOut=AtomicBoolean(false)
+        BotWebShareFiles.worker.execute {
+            entered.countDown()
+            if (!release.await(90,TimeUnit.SECONDS)) timedOut.set(true)
+        }
+        try {
+            assertTrue("bounded share worker hold",entered.await(10,TimeUnit.SECONDS))
+            block()
+            assertFalse("worker did not release itself before assertions",timedOut.get())
+        } finally { release.countDown() }
+    }
+    private fun assertDraftAndNoHandoff() {
+        assertEquals("unsaved draft retained","\"UNSAVED synthetic draft\"",js("window.unsavedDraft"))
+        assertEquals("no chooser authorization sent","0",js("window.choosingCount"))
+        assertNull("no unsolicited receiver",receipts.poll())
+        inst.runOnMainSync {
+            assertSame("host retains original WebView",view,find(host.window.decorView))
+            assertTrue(view.isAttachedToWindow)
+            assertFalse(host.isFinishing || host.isDestroyed)
+            assertTrue("no chooser intermediary",BotWebShareChooser.entries.isEmpty())
+        }
+    }
+    private fun dismissShareSaveWarning() {
+        val titleId=ctx.resources.getIdentifier("bot_web_share_after_permission_title","string",ctx.packageName)
+        assertNotEquals("host share save/reload warning resource",0,titleId)
+        val title=host.getString(titleId)
+        waitFor("actual host save/reload warning") { nodes().any { it.text?.toString()==title } }
+        clickNode("keep unsaved draft, do not reload") { it.viewIdResourceName=="android:id/button2" }
+        clearNativeMediaPrecondition()
+        ready()
+    }
+
+    @Test fun priorMediaGrantRejectsBeforeAllocationAndKeepsDraftNativePrecondition() {
+        js("window.unsavedDraft='UNSAVED synthetic draft'"); files(false)
+        injectNativeMediaPrecondition()
+        whileShareWorkerHeld {
+            tapShare(); result("NotAllowedError") // must settle without waiting for begin/store allocation
+            assertEquals(0L,BotWebShareFiles.store(ctx).reservedBytes())
+            assertEquals(0,BotWebShareFiles.store(ctx).count())
+            assertDraftAndNoHandoff()
+        }
+        dismissShareSaveWarning()
+        tapShare(); confirm(false); result("AbortError")
+        waitFor("fresh request cleanup") { BotWebShareFiles.store(ctx).reservedBytes()==0L }
+    }
+
+    @Test fun mediaGrantDuringConsentAndPublishQueueRejectsNativePrecondition() {
+        js("window.unsavedDraft='UNSAVED synthetic draft'"); files(false); tapShare()
+        waitFor("native CSV consent before injected media precondition") { nodes().any { it.viewIdResourceName=="android:id/button1" } }
+        whileShareWorkerHeld {
+            injectNativeMediaPrecondition()
+            confirm(true); result("NotAllowedError") // approve guard must settle BEFORE blocked publication
+            assertDraftAndNoHandoff()
+        }
+        waitFor("approval denial cleans staged quota") { BotWebShareFiles.store(ctx).reservedBytes()==0L }
+        dismissShareSaveWarning()
+
+        tapShare()
+        waitFor("second native CSV consent") { nodes().any { it.viewIdResourceName=="android:id/button1" } }
+        assertEquals(csv.size.toLong(),BotWebShareFiles.store(ctx).reservedBytes())
+        whileShareWorkerHeld {
+            confirm(true) // begin and approve guards see no grant; publish remains queued
+            awaitHistory("approval queued before injected media grant") { s ->
+                s.getBoolean("hostWindowFocus") && s.getBoolean("webWindowFocus") &&
+                    s.optString("activeRootPackage")==ctx.packageName && s.getInt("nodeCount")>0 && !s.getBoolean("consentVisible")
+            }
+            assertEquals("\"pending\"",js("window.shareResult"))
+            injectNativeMediaPrecondition()
+        }
+        result("NotAllowedError") // post-publication guard must prevent chooser-induced destruction
+        waitFor("published but undelivered quota retired") {
+            BotWebShareFiles.store(ctx).reservedBytes()==0L && BotWebShareFiles.store(ctx).count()==0
+        }
+        assertDraftAndNoHandoff()
+        dismissShareSaveWarning()
+        tapShare(); confirm(true)
+        assertArrayEquals("fresh sharing after denied handoff",csv,selectReceiver().getByteArrayExtra("bytes0"))
+        result("resolved")
+    }
+
+    @Test fun chooserHandoffRejectsSyntheticMediaRequestBeforeHostPause() {
+        val request=SyntheticAudioRequest(Uri.parse(origin))
+        val grants=request.grants; val denies=request.denies; val observed=CountDownLatch(1)
+        val invoked=AtomicBoolean(false); var callbackFailure: Throwable?=null
+        val app=ctx.applicationContext as Application
+        val lifecycle=object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityPrePaused(activity: Activity) {
+                if (activity !== host || !invoked.compareAndSet(false,true)) return
+                try {
+                    // Application pre-pause precedes Activity's lifecycle callbacks. Assert this
+                    // explicitly: an already-paused host would deny even without the handoff gate.
+                    val ownerLifecycle=host.javaClass.getMethod("getLifecycle").invoke(host) as androidx.lifecycle.Lifecycle
+                    assertEquals("permission injected before lifecycle pause",androidx.lifecycle.Lifecycle.State.RESUMED,ownerLifecycle.currentState)
+                    assertTrue(hostShareBridge().hasHandoff)
+                    requireNotNull(view.webChromeClient).onPermissionRequest(request)
+                    assertEquals("handoff denies synchronously exactly once",1,denies.get())
+                    assertEquals("never grants even synthetic audio",0,grants.get())
+                    val controller=mediaController()
+                    for (name in listOf("pending","prompt")) {
+                        assertNull("handoff created no media $name",controller.javaClass.getDeclaredField(name).apply { isAccessible=true }.get(controller))
+                    }
+                    inst.sendStatus(2,Bundle().apply {
+                        putString("webSharePermission","synthetic AUDIO_CAPTURE denied once with hasHandoff=true and host RESUMED; no hardware grant")
+                    })
+                } catch (failure: Throwable) { callbackFailure=failure }
+                finally { observed.countDown() }
+            }
+            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        }
+        app.registerActivityLifecycleCallbacks(lifecycle)
+        try {
+            tapShare(); confirm(true); chooser()
+            assertTrue("actual chooser triggered pre-pause probe",observed.await(10,TimeUnit.SECONDS))
+            callbackFailure?.let { throw AssertionError("handoff permission probe failed",it) }
+            assertTrue(inst.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            result("AbortError"); ready()
+            assertEquals("no late duplicate deny",1,denies.get()); assertEquals(0,grants.get())
+            inst.runOnMainSync { assertFalse("chooser cancellation releases handoff",hostShareBridge().hasHandoff) }
+        } finally { app.unregisterActivityLifecycleCallbacks(lifecycle) }
+    }
+
+    @Test fun pendingSyntheticMediaConsentWhilePublishQueuedRejectsHandoff() {
+        js("window.unsavedDraft='UNSAVED synthetic draft'"); files(false); tapShare()
+        waitFor("native share consent before pending permission race") { nodes().any { it.viewIdResourceName=="android:id/button1" } }
+        val request=SyntheticAudioRequest(Uri.parse(origin))
+        try {
+            whileShareWorkerHeld {
+                confirm(true)
+                awaitHistory("publication queued before synthetic permission consent") { s ->
+                    s.getBoolean("hostWindowFocus") && s.getBoolean("webWindowFocus") &&
+                        s.optString("activeRootPackage")==ctx.packageName && s.getInt("nodeCount")>0 && !s.getBoolean("consentVisible")
+                }
+                inst.runOnMainSync {
+                    assertFalse(hostShareBridge().hasHandoff)
+                    // Actual product callback creates its native consent; never click Allow.
+                    requireNotNull(view.webChromeClient).onPermissionRequest(request)
+                    val controller=mediaController()
+                    assertNotNull("real controller has a pending native permission",controller.javaClass.getDeclaredField("pending").apply { isAccessible=true }.get(controller))
+                    val prompt=controller.javaClass.getDeclaredField("prompt").apply { isAccessible=true }.get(controller) as android.app.AlertDialog
+                    assertTrue("real native media consent showing",prompt.isShowing)
+                    assertEquals(0,request.denies.get()); assertEquals(0,request.grants.get())
+                }
+            }
+            result("NotAllowedError")
+            waitFor("pending permission blocks handoff and releases quota") {
+                BotWebShareFiles.store(ctx).reservedBytes()==0L && BotWebShareFiles.store(ctx).count()==0
+            }
+            assertDraftAndNoHandoff()
+            assertEquals("no media grant",0,request.grants.get())
+        } finally {
+            // End this synthetic renderer request through the actual product cancellation callback.
+            inst.runOnMainSync { view.webChromeClient?.onPermissionRequestCanceled(request) }
+        }
+        // Renderer cancellation removes pending state without delivering a second native response.
+        assertEquals("no unsolicited response to a renderer-cancelled request",0,request.denies.get())
+        assertEquals(0,request.grants.get())
+        inst.runOnMainSync {
+            val controller=mediaController()
+            for (name in listOf("pending","prompt")) {
+                assertNull("renderer cancellation clears $name",controller.javaClass.getDeclaredField(name).apply { isAccessible=true }.get(controller))
+            }
+            assertFalse(hostShareBridge().hasHandoff)
+        }
     }
 
     @Test fun nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain() {
