@@ -46,6 +46,8 @@ class BotWebRealServiceProductDeviceTest {
     @Test fun repeatedEditorActionClickPreservesComposition() = fixture.repeatedActivationDuringComposition("富文字輸入", "editor")
     @Test fun nonEditableButtonActionClickActivatesExactlyOnce() = fixture.independentButtonActivation(false)
     @Test fun nonEditableButtonTouchActivatesExactlyOnce() = fixture.independentButtonActivation(true)
+    @Test fun committedTextareaDraftSurvivesImeReopen() = fixture.committedDraftSurvivesImeReopen("訊息輸入", "composer")
+    @Test fun committedEditorDraftSurvivesImeReopen() = fixture.committedDraftSurvivesImeReopen("富文字輸入", "editor")
     @Test fun focusedTextareaActionClickReopensIme() = fixture.focusedActionClickReopensIme("訊息輸入", "composer")
     @Test fun focusedEditorActionClickReopensIme() = fixture.focusedActionClickReopensIme("富文字輸入", "editor")
 }

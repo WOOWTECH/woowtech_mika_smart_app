@@ -4,5 +4,9 @@
     "vanillaRepeatedEditorActionClickPreservesComposition",
     "vanillaFocusedTextareaActionClickReopensIme",
     "vanillaFocusedEditorActionClickReopensIme"
+  ],
+  "BotNativeEditTextImeLifecycleDeviceTest": [
+    "hiddenExternalCompositionSurvivesNativeImeReopen",
+    "committedDraftSurvivesNativeImeReopen"
   ]
 }

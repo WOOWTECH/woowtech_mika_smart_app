@@ -47,7 +47,7 @@ def main():
     suites = json.loads(Path('.github/scripts/web-share-focus-cases.json').read_text())
     diagnostics = json.loads(Path('.github/scripts/web-share-focus-diagnostics.json').read_text())
     if set(suites) & set(diagnostics):
-        raise SystemExit('Acceptance and platform diagnostic selectors overlap')
+        raise SystemExit('Acceptance and independent diagnostic selectors overlap')
     receipt = {'head': os.environ.get('GITHUB_SHA'), 'environment': metadata, 'suites': {}, 'diagnostics': {}}
     failures = []
     for short_name, methods in {**suites, **diagnostics}.items():
@@ -87,13 +87,13 @@ def main():
             if expected_failures:
                 expected_failures.add('JUnit reported assertion failures')
             if not complete or any(problem not in expected_failures for problem in problems):
-                failures.append(short_name + ': incomplete platform diagnostic run: ' + repr(problems))
+                failures.append(short_name + ': incomplete independent diagnostic run: ' + repr(problems))
         else:
             failures.extend(short_name + ': ' + problem for problem in problems)
         Path('web-share-focus-receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2))
     if failures:
         raise SystemExit('\n'.join(failures))
-    print('All required sharing/focus methods passed; raw-platform repeat comparisons are recorded separately, including failures')
+    print('All required sharing/focus methods passed; independent platform/native comparisons are recorded separately, including failures')
 
 
 if __name__ == '__main__':

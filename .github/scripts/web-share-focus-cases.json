@@ -28,7 +28,9 @@
     "nonEditableButtonActionClickActivatesExactlyOnce",
     "nonEditableButtonTouchActivatesExactlyOnce",
     "focusedTextareaActionClickReopensIme",
-    "focusedEditorActionClickReopensIme"
+    "focusedEditorActionClickReopensIme",
+    "committedTextareaDraftSurvivesImeReopen",
+    "committedEditorDraftSurvivesImeReopen"
   ],
   "BotWebRealServiceVanillaDeviceTest": [
     "vanillaTextareaActionClick",

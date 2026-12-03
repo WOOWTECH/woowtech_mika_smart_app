@@ -382,6 +382,47 @@ class BotWebImeAccessibilityDeviceTest {
         assertEquals("plain button must not submit a message", "0", js(view, "window.submitCount"))
     }
 
+    /** Real LatinIME hide/show with a committed draft, followed by a new composition.
+     * Kept separate from the stricter hidden externally-injected composition stress case.
+     */
+    internal fun committedDraftSurvivesImeReopen(label: String, id: String) {
+        val (view, connection) = focusAndConnect(label, id)
+        requireExpectedHost(view)
+        val value = if (id == "composer") "document.getElementById('$id').value" else "document.getElementById('$id').textContent"
+        fun visible(): Boolean {
+            var result = false
+            instrumentation.runOnMainSync { result = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
+            return result
+        }
+        waitFor("initial IME not visible") { visible() }
+        ime { connection.commitText("保留草稿", 1) }
+        waitFor("committed draft missing") { jsString(view, value) == "保留草稿" }
+        instrumentation.runOnMainSync {
+            context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+        }
+        waitFor("IME did not hide") { !visible() }
+        assertEquals(id, jsString(view, "document.activeElement.id"))
+        val trace = jsString(view, "JSON.stringify(window.focusTrace)")
+        assertTrue("repeat AX click rejected", node(label, editable = true)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        waitFor("IME did not reopen") { visible() }
+        // Wait for the real IME's show callbacks before a new externally-driven composition.
+        SystemClock.sleep(750)
+        assertEquals("draft changed across hide/show", "保留草稿", jsString(view, value))
+        assertEquals("hide/show blurred or refocused", trace, jsString(view, "JSON.stringify(window.focusTrace)"))
+        var resumed: InputConnection? = null
+        instrumentation.runOnMainSync { resumed = view.onCreateInputConnection(EditorInfo()) }
+        val current = requireNotNull(resumed) { "No input connection after IME reopening" }
+        ime { current.setSelection(0, 4) }
+        composeChinese(current)
+        waitFor("post-reopen Chinese replacement missing") { jsString(view, value) == "你好" }
+        assertComposition(view, id)
+        assertEquals("reopening submitted a message", "0", js(view, "window.submitCount"))
+        instrumentation.sendStatus(2, Bundle().apply {
+            putString("committed_draft_reopen", focusSnapshot(view, label).put("imeVisible", visible())
+                .put("value", jsString(view, value)).put("events", jsString(view, "JSON.stringify(window.events)")).toString())
+        })
+    }
+
     /** Reopen by the SAME AX click, without blur, focus fallback, or test-side showSoftInput. */
     internal fun focusedActionClickReopensIme(label: String, id: String) {
         val (view, connection) = focusAndConnect(label, id)
@@ -425,7 +466,14 @@ class BotWebImeAccessibilityDeviceTest {
         ime { connection.setComposingText("你好", 1) }
         ime { connection.commitText("你好", 1) }
         ime { connection.finishComposingText() }
-        waitFor("reopened IME did not commit exactly once") { jsString(view, value) == "你好" }
+        try {
+            waitFor("reopened IME did not commit exactly once") { jsString(view, value) == "你好" }
+        } finally {
+            instrumentation.sendStatus(2, Bundle().apply {
+                putString("hidden_composition_commit", focusSnapshot(view, label).put("value", jsString(view, value))
+                    .put("events", jsString(view, "JSON.stringify(window.events)")).toString())
+            })
+        }
         assertComposition(view, id)
         assertEquals("reopening submitted a message", "0", js(view, "window.submitCount"))
     }

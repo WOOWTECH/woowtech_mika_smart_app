@@ -112,6 +112,37 @@ duplicate, skipped, malformed or incomplete diagnostic runs still block the
 receipt. New JS boundaries pass 10/10 locally, the strict result parser passes
 11/11, and the native location pending-query fake-host tests pass 14/14.
 
+## Resumed run: exact 63cda0f1
+
+[Run 47005980797](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47005980797),
+source `63cda0f1a6d4e6f2ff084de5ce1b522ebce57430`, finished with API 35
+**40/40 required methods passed** and API 36 **38 passed / 2 failed**.
+Both APIs passed all nine share-host methods, the real descriptor-expiry method,
+all nine provider contracts and all six initial plain-WebView controls.
+Product input passed 15/15 on API 35, 13/15 on API 36.
+The separate raw-WebView repeat comparisons passed 2/4 and 0/4 respectively;
+their failures remain visible in the receipt and are not product passes.
+
+API 36's two failing product methods are `focusedTextareaActionClickReopensIme`
+and `focusedEditorActionClickReopensIme`. Both report the real IME visible after
+the second click and unchanged DOM focus. An externally driven composition,
+started while LatinIME was hidden, ends; the textarea then fails exact commit
+and the editor fails the unchanged composition-boundary assertion. The visible
+keyboard repeat-composition cases pass. This is **not yet a resolved failure**.
+Do not claim all input checks passed or attribute the cause solely to WebView.
+
+Two additional required methods now cover committed-draft hide/show followed by
+new Chinese input. The original two hidden-composition stress methods and their
+assertions remain required. No product behavior is changed in this diagnostic
+increment. API 36 LatinIME primary source was saved for comparison; source
+inspection alone does not establish which input callback caused the failure.
+The new methods require a fresh CI execution; none inherit the old result.
+
+Sanitized receipts and raw instrumentation are on the shared external disk at
+`woow-android-build/evidence/share-focus-1203/63cda0f1/`. They include exact methods,
+Android/WebView builds, service enable/restore observations and failure traces.
+The Play port is a separate candidate and must run on its own head.
+
 ## Product and test boundaries
 
 The sharing adapter is a product registration in the selected website's
@@ -134,3 +165,12 @@ and system chooser are real Android components; its website session is not a
 real service login. These isolated test APKs are not a signed user release.
 No result applies to POCO, iOS, or the Play branch without separate integration
 and execution on that source.
+
+The diagnostic increment also includes a separate native EditText Activity with
+the real configured LatinIME. Its passive InputConnection wrappers record
+finish/commit/create timing, composing spans, selection and window visibility.
+It tests the same retained external-connection hidden-composition ordering and
+a committed-draft positive comparison. Both assertions stay strict and actual
+failures remain recorded as independent diagnostics; neither replaces the 42
+required product/share/provider/original-control methods. This diagnostic is
+Direct-only until separately ported and executed.

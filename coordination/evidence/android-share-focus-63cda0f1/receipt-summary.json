@@ -1,0 +1,171 @@
+{
+  "head": "63cda0f1a6d4e6f2ff084de5ce1b522ebce57430",
+  "run": 47005980797,
+  "device": {
+    "35": {
+      "required": {
+        "BotWebShareHostDeviceTest": {
+          "pass": 9,
+          "fail": 0,
+          "count": 9,
+          "problems": []
+        },
+        "BotWebShareProviderDeviceTest": {
+          "pass": 1,
+          "fail": 0,
+          "count": 1,
+          "problems": []
+        },
+        "BotWebRealServiceProductDeviceTest": {
+          "pass": 15,
+          "fail": 0,
+          "count": 15,
+          "problems": []
+        },
+        "BotWebRealServiceVanillaDeviceTest": {
+          "pass": 6,
+          "fail": 0,
+          "count": 6,
+          "problems": []
+        },
+        "BotInputPreservingWebViewProviderDeviceTest": {
+          "pass": 9,
+          "fail": 0,
+          "count": 9,
+          "problems": []
+        }
+      },
+      "rawPlatformDiagnostics": {
+        "BotWebRealServiceVanillaRepeatDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedEditorActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedTextareaActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedEditorActionClickPreservesComposition",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedTextareaActionClickPreservesComposition"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedTextareaActionClickReopensIme": "failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedEditorActionClickPreservesComposition": "passed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedEditorActionClickReopensIme": "failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedTextareaActionClickPreservesComposition": "passed"
+          },
+          "problems": [
+            "JUnit reported assertion failures",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedTextareaActionClickReopensIme: failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedEditorActionClickReopensIme: failed"
+          ]
+        }
+      },
+      "receiptSha256": "e6565228c681f80c49703d2eb3be3f2fa9aeb6ceca032f4c475fa4a00ebc2f84"
+    },
+    "36": {
+      "required": {
+        "BotWebShareHostDeviceTest": {
+          "pass": 9,
+          "fail": 0,
+          "count": 9,
+          "problems": []
+        },
+        "BotWebShareProviderDeviceTest": {
+          "pass": 1,
+          "fail": 0,
+          "count": 1,
+          "problems": []
+        },
+        "BotWebRealServiceProductDeviceTest": {
+          "pass": 13,
+          "fail": 2,
+          "count": 15,
+          "problems": [
+            "JUnit reported assertion failures",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#focusedTextareaActionClickReopensIme: failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#focusedEditorActionClickReopensIme: failed"
+          ]
+        },
+        "BotWebRealServiceVanillaDeviceTest": {
+          "pass": 6,
+          "fail": 0,
+          "count": 6,
+          "problems": []
+        },
+        "BotInputPreservingWebViewProviderDeviceTest": {
+          "pass": 9,
+          "fail": 0,
+          "count": 9,
+          "problems": []
+        }
+      },
+      "rawPlatformDiagnostics": {
+        "BotWebRealServiceVanillaRepeatDeviceTest": {
+          "expected": [
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedEditorActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedTextareaActionClickReopensIme",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedEditorActionClickPreservesComposition",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedTextareaActionClickPreservesComposition"
+          ],
+          "observed": {
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedTextareaActionClickReopensIme": "failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedEditorActionClickPreservesComposition": "failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedEditorActionClickReopensIme": "failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedTextareaActionClickPreservesComposition": "failed"
+          },
+          "problems": [
+            "JUnit reported assertion failures",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedTextareaActionClickReopensIme: failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedEditorActionClickPreservesComposition: failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaFocusedEditorActionClickReopensIme: failed",
+            "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest#vanillaRepeatedTextareaActionClickPreservesComposition: failed"
+          ]
+        }
+      },
+      "receiptSha256": "c0a54f46f2766742c6560b397de42cf994de62849cca338f364583ddbafba781"
+    }
+  },
+  "scope": "disposable emulator; synthetic website; real Android chooser/URI receiver and bound synthetic accessibility service; not POCO/TalkBack/live login",
+  "url": "https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47005980797",
+  "unit": {
+    "com.wangzan101.mika.woowbot.BotWebShareCandidateTest": {
+      "tests": "9",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "methods": [
+        "fileSnapshotIsStagedOnlyAfterApprovalAndRemovedOnCancellation",
+        "explicitApprovalIsOneShotAndRechecksTheNativeDocument",
+        "navigationAndTimeoutRemoveStagedFilesAndRejectStaleTickets",
+        "stagingFailureReleasesTheRequestWithoutLeavingFiles",
+        "cancellationDuringStagingWaitsAndRemovesTheCompletedFile",
+        "onlyCurrentMainFrameAtSelectedOriginCanOffer",
+        "validationRejectsUnsafeSchemesOversizeAndBadFileTypes",
+        "staleCancellationCannotDeleteANewerRequest",
+        "supportedTypesAndStaleClockAreHandled"
+      ]
+    },
+    "com.wangzan101.mika.woowbot.BotWebShareCoreTest": {
+      "tests": "18",
+      "failures": "0",
+      "errors": "0",
+      "skipped": "0",
+      "methods": [
+        "cancelStormCannotAdmitAnotherTaskBeforeLateCleanupCompletes",
+        "chunksRejectReplayOverflowWrongIndexIncompleteAndInvalidContent",
+        "deletionFailureRetiresCapabilityAndReadersBeforeDiskRetryWithoutReleasingQuota",
+        "actualChooserResultIncludesCopyEditAndRedactedCrossProfileButMissingCallbackFails",
+        "expiredReadersReturnQuotaExactlyOnceEvenWhenNeverClosed",
+        "leaseSurvivesUnrelatedCancellationButReadAndMetadataFailAtExactDeadline",
+        "scheduleSweepDeletesWithoutReadAndClockRollbackFailsClosed",
+        "sequentialChunksProduceExactBytesOnlyAfterSealAndPublish",
+        "csvAndTextRejectMalformedUtf8AndNul",
+        "policyAcceptsNamedCsvAndFourConservativeTypes",
+        "cancellationDeletesUnpublishedBytesAndReclaimsQuota",
+        "wireRejectsUnknownFieldsWrongTypesHugeInputAndSnapshotsMetadata",
+        "processRestartClearsOldPublishedAndPartialFiles",
+        "chooserSuccessRequiresSelectionAndCancellationSettlesOnce",
+        "quotaIncludesPublishedLeasesAndReleasesOnlyOnDiscardOrExpiry",
+        "metadataBoundsAreExactAndDoNotAcceptUnknownMime",
+        "sessionRejectsIframesWrongOriginWrongViewProxyAndRetiredEpoch",
+        "policyRejectsUnsafeNamesUrlsBidiAndInvalidUnicode"
+      ]
+    }
+  }
+}
