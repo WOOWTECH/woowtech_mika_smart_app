@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebView
 import org.json.JSONArray
@@ -22,6 +23,7 @@ internal object WebFocusTreeDiagnostics {
         // A diagnostic must never block the UI thread or replace the caller's original failure.
         if (Looper.myLooper() == Looper.getMainLooper()) return status("skipped_main_thread")
         val result = JSONObject()
+        observe(result, "windowIdentity") { windowIdentity(automation, web) }
         observe(result, "beforeCacheClear") { tree(automation) }
         // API 35 sometimes exposes the native probe but no visible editable node. Compare
         // cached/fresh queries without retroactively converting the timed-out case to pass.
@@ -41,11 +43,100 @@ internal object WebFocusTreeDiagnostics {
     private fun status(value: String) = JSONObject().put("status", value)
     private fun error(failure: Throwable) = status("error").put("errorType", failure.javaClass.simpleName)
     private fun observe(target: JSONObject, key: String, action: () -> Any) {
+        val started = SystemClock.elapsedRealtime()
         try { target.put(key, action()) } catch (failure: Throwable) {
             if (failure is InterruptedException) Thread.currentThread().interrupt()
             // Exception messages/stacks can contain URLs or page data; emit only the type.
             target.put(key, error(failure))
+        } finally {
+            val timings = target.optJSONObject("elapsedRealtimeMs") ?: JSONObject().also {
+                target.put("elapsedRealtimeMs", it)
+            }
+            timings.put(key, JSONObject().put("start", started).put("end", SystemClock.elapsedRealtime()))
         }
+    }
+
+    /** Window identity only: no activation, cache clearing, alternate-window roots or page data. */
+    private fun windowIdentity(automation: UiAutomation, web: WebView?): JSONObject {
+        val result = status("observed").put("comparisonScope", "window_only_non_atomic")
+        observe(result, "native") {
+            if (web == null) status("web_not_supplied") else nativeWindowIdentity(web)
+        }
+        observe(result, "activeRoot") {
+            val root = automation.rootInActiveWindow
+            if (root == null) status("root_unavailable") else try {
+                status("observed").put("windowId", root.windowId)
+                    .put("sampledAtElapsedRealtimeMs", SystemClock.elapsedRealtime())
+            } finally {
+                @Suppress("DEPRECATION")
+                root.recycle()
+            }
+        }
+        observe(result, "windows") {
+            val windows = automation.windows
+            try {
+                val items = JSONArray()
+                // getWindows() is display-scoped and lists interactive windows only.
+                // Never access window.title, window.root or any node/page text here.
+                windows.take(32).forEach { window ->
+                    val bounds = Rect().also(window::getBoundsInScreen)
+                    items.put(JSONObject().put("id", window.id).put("displayId", window.displayId)
+                        .put("type", window.type).put("layer", window.layer)
+                        .put("active", window.isActive).put("focused", window.isFocused)
+                        .put("accessibilityFocused", window.isAccessibilityFocused)
+                        .put("bounds", bounds.toShortString())
+                        .put("sampledAtElapsedRealtimeMs", SystemClock.elapsedRealtime()))
+                }
+                status("observed").put("count", windows.size).put("truncated", windows.size > 32)
+                    .put("items", items)
+            } finally {
+                windows.forEach { window ->
+                    @Suppress("DEPRECATION")
+                    window.recycle()
+                }
+            }
+        }
+        val native = result.optJSONObject("native")
+        val root = result.optJSONObject("activeRoot")
+        val nativeId = native?.optInt("windowId", -1) ?: -1
+        val rootId = root?.optInt("windowId", -1) ?: -1
+        // Unavailable/detached sources and negative IDs never establish an identity match.
+        val comparable = native?.optString("status") == "observed" && native.optBoolean("attached") &&
+            root?.optString("status") == "observed" && nativeId >= 0 && rootId >= 0
+        return result.put("nativeVsActiveRoot", when {
+            !comparable -> "unavailable"
+            nativeId == rootId -> "same_window_id"
+            else -> "different_window_id"
+        })
+    }
+
+    private fun nativeWindowIdentity(web: WebView): JSONObject {
+        val done = CountDownLatch(1)
+        val active = AtomicBoolean(true)
+        val result = AtomicReference<JSONObject>()
+        try {
+            if (!Handler(Looper.getMainLooper()).post {
+                if (!active.get()) return@post
+                try {
+                    // Public source-only constructor; unlike web.createAccessibilityNodeInfo(),
+                    // it does not ask the WebView/provider to initialize or populate its AX node.
+                    val source = AccessibilityNodeInfo(web)
+                    try {
+                        result.set(status("observed").put("windowId", source.windowId)
+                            .put("attached", web.isAttachedToWindow).put("shown", web.isShown)
+                            .put("windowFocus", web.hasWindowFocus())
+                            .put("displayId", web.display?.displayId ?: JSONObject.NULL)
+                            .put("sampledAtElapsedRealtimeMs", SystemClock.elapsedRealtime()))
+                    } finally {
+                        @Suppress("DEPRECATION")
+                        source.recycle()
+                    }
+                } catch (failure: Throwable) { result.set(error(failure)) }
+                finally { done.countDown() }
+            }) return status("main_handler_rejected")
+            return if (done.await(1_000, TimeUnit.MILLISECONDS)) result.get() ?: status("missing_native_receipt")
+                else status("main_thread_timeout")
+        } finally { active.set(false) }
     }
 
     private fun syntheticHost(web: WebView): Boolean {
@@ -137,6 +228,7 @@ internal object WebFocusTreeDiagnostics {
                 if (result.length() >= 100 || depth > 20) return
                 val bounds = Rect().also(node::getBoundsInScreen)
                 result.put(JSONObject().put("depth", depth).put("class", SyntheticAssistRecordingStructure.safeClass(node.className))
+                    .put("windowId", node.windowId)
                     .put("text", SyntheticAssistRecordingStructure.safeText(node.text))
                     .put("description", SyntheticAssistRecordingStructure.safeText(node.contentDescription))
                     .put("hint", SyntheticAssistRecordingStructure.safeText(node.hintText)).put("bounds", bounds.toShortString())
