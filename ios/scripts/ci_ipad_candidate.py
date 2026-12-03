@@ -9,9 +9,70 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = ROOT / 'build/ipad-candidate'
+SIMULATOR_ONLY = ('AssistantPersistenceTests/NativeWorkspaceTransferStoreTests/'
+                  'testSimulatorFixtureDoesNotChangeDefaultProtectionRequirement')
+SIMULATOR_GUARD = ('DEBUG && targetEnvironment(simulator)',)
+# Exact declaration contexts currently compiled by the macOS Debug core job.
+# This is a reviewed inventory, not a general Swift conditional evaluator.
+CORE_GUARDS = {(), ('canImport(Darwin)',), ('DEBUG',), ('DEBUG && os(macOS)',),
+               ('!SKILLS_CORE_SMOKE', 'else:SKILL_AUTHORING_SMOKE')}
+
+
+def method_guards(source):
+    stack, found = [], {}
+    for line in source.splitlines():
+        directive = re.match(r'^\s*#(if|elseif|else|endif)\b(.*)', line)
+        if directive:
+            kind, condition = directive.groups()
+            if kind == 'if':
+                stack.append(condition.strip())
+            elif not stack:
+                raise ValueError('Unbalanced test declaration guard')
+            elif kind == 'endif':
+                stack.pop()
+            else:
+                stack[-1] = kind + ':' + (condition.strip() if kind == 'elseif' else stack[-1])
+        method = re.match(r'^    (?:@MainActor )?func (test\w+)\(', line)
+        if method:
+            name = method.group(1)
+            if name in found:
+                raise ValueError('Duplicate test declaration: ' + name)
+            found[name] = tuple(stack)
+    if stack:
+        raise ValueError('Unclosed test declaration guard')
+    return found
+
+
+def core_method_slices():
+    sources = [('AssistantPersistenceTests', name) for name in (
+        'NativeWorkspaceSignedProfileTests', 'NativeWorkspaceProfileJSONTests',
+        'NativeWorkspaceProfileCommitGateTests', 'NativeWorkspaceRequestTransportTests',
+        'NativeWorkspaceEventsTests', 'NativeWorkspaceDownloadTransportTests',
+        'NativeWorkspaceTransferStoreTests', 'NativeWorkspaceContextTests', 'BotNativePairingTests',
+        'EncryptedLearningFileTests', 'NativeWorkspaceFiles3TLSInteropTests',
+        'NativeWorkspaceDownloadLoopbackTLSTests', 'NativeWorkspaceRequestLoopbackTLSTests')]
+    sources += [('AssistantModelsTests', 'ResponsesModelClientTests'),
+                ('AssistantSkillsTests', 'SkillAuthoringBridgeTests')]
+    slices = {'macos': [], 'simulator': []}
+    for target, name in sources:
+        source = ROOT / 'Tests' / target / (name + '.swift')
+        for method, guards in method_guards(source.read_text()).items():
+            selector = f'{target}/{name}/{method}'
+            if selector == SIMULATOR_ONLY:
+                if guards != SIMULATOR_GUARD:
+                    raise ValueError('Simulator-only method guard changed: ' + selector)
+                slices['simulator'].append(selector)
+            elif guards in CORE_GUARDS:
+                slices['macos'].append(selector)
+            else:
+                raise ValueError('Unreviewed test declaration guard: ' + selector + ' ' + repr(guards))
+    if slices['simulator'] != [SIMULATOR_ONLY]:
+        raise ValueError('Missing required Simulator-only protection test')
+    return slices
 
 
 def plan():
+    platform_slices = core_method_slices()
     target = 'AssistantBrowserIntegrationTests'
     name = 'NativeWorkspaceWebKitAdapterTests'
     source = ROOT / 'Tests' / target / (name + '.swift')
@@ -45,6 +106,7 @@ def plan():
         'testMissingMIMEStillRequiresTerminalEvent',
         'testExplicitUnsupportedMIMEDoesNotSniffEvenValidEvents',
         'testMissingMIMEDoesNotOverrideHTTPFailure')]
+    wk += platform_slices['simulator']
     ui = [f'WoowAssistantUITests/BotNativePairingUITests/{method}' for method in (
         'testDiagnosticsWithoutSyntheticDisablesNativePairingAndStorage',
         'testManualConfirmationCancelDoesNotAddService',
@@ -79,6 +141,7 @@ def plan():
     return {'source_sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
             'scopes': {'wk': wk, 'ui': ui},
             'scope_notes': ['WK uses synthetic native profile and HTTP fixtures.',
+                            'Simulator-only transfer protection regression is required on Simulator; the remaining core methods stay required on macOS.',
                             'Website profile isolation uses actual WK local HTML with HTTPS identity, synthetic keys and object reconstruction; no TLS/server login proof.',
                             'Media lifecycle uses actual WK local HTML and native frame metadata with injected system authorization; no OS prompt, real picker, TLS or hardware capture proof.',
                             'Delayed model setup tests use the real setup/probe with a closed manually released client; no network, saved provider or live model proof.',
@@ -115,22 +178,7 @@ def main():
     args = parser.parse_args()
     current = plan()
     if args.command == 'core-verify':
-        required = []
-        for name in ('NativeWorkspaceSignedProfileTests', 'NativeWorkspaceProfileJSONTests',
-                     'NativeWorkspaceProfileCommitGateTests', 'NativeWorkspaceRequestTransportTests',
-                     'NativeWorkspaceEventsTests', 'NativeWorkspaceDownloadTransportTests',
-                     'NativeWorkspaceTransferStoreTests', 'NativeWorkspaceContextTests', 'BotNativePairingTests',
-                     'EncryptedLearningFileTests',
-                     'NativeWorkspaceFiles3TLSInteropTests', 'NativeWorkspaceDownloadLoopbackTLSTests',
-                     'NativeWorkspaceRequestLoopbackTLSTests'):
-            source = ROOT / 'Tests/AssistantPersistenceTests' / (name + '.swift')
-            required += [f'AssistantPersistenceTests/{name}/{method}' for method in
-                         re.findall(r'^    (?:@MainActor )?func (test\w+)\(', source.read_text(), re.M)]
-        for target, name in (('AssistantModelsTests', 'ResponsesModelClientTests'),
-                             ('AssistantSkillsTests', 'SkillAuthoringBridgeTests')):
-            source = ROOT / 'Tests' / target / (name + '.swift')
-            required += [f'{target}/{name}/{method}' for method in
-                         re.findall(r'^    (?:@MainActor )?func (test\w+)\(', source.read_text(), re.M)]
+        required = core_method_slices()['macos']
         text = (EVIDENCE / 'swift-tests.log').read_text(errors='replace')
         found = {}
         pattern = re.compile(r"Test Case '-\[(\w+)\.(\w+) (test\w+)\]' (passed|failed|skipped) \(")

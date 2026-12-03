@@ -1,8 +1,12 @@
 """Pure Python delivery gates; no Xcode, Simulator, device or network calls."""
 import copy
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
+import re
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -44,14 +48,14 @@ class TeamDeliveryTests(unittest.TestCase):
     def test_source_union_preserves_all_team_and_candidate_methods_once(self):
         plan = self.source_plan()
         self.assertEqual(set(plan['scopes']), set(ci.SCOPES))
-        self.assertEqual([len(plan['scopes'][s]) for s in ci.SCOPES], [9, 159, 21])
+        self.assertEqual([len(plan['scopes'][s]) for s in ci.SCOPES], [9, 160, 21])
         actual = [s for scope in ci.SCOPES for s in plan['scopes'][scope]]
         team = {s for name, count in ci.TEAM.items() for s in ci.methods(name, count)}
         candidate = ci.candidate.plan()['scopes']
         expected = team | set(candidate['wk']) | set(candidate['ui']) | set(plan['scopes']['focused'])
         self.assertEqual(set(actual), expected)
         self.assertEqual(len(actual), len(set(actual)))
-        self.assertEqual(plan['expected_count'], 189)
+        self.assertEqual(plan['expected_count'], 190)
         self.assertEqual(len(team & (set(candidate['wk']) | set(candidate['ui']))), 18)
 
     def test_missing_duplicate_or_wrong_count_source_fails_before_build(self):
@@ -159,6 +163,101 @@ class TeamDeliveryTests(unittest.TestCase):
             self.assertEqual(cmd[cmd.index('-maximum-test-execution-time-allowance') + 1],
                              '240' if scope == 'remaining-wk' else '300')
             self.assertFalse(any('retry' in arg or 'iterations' in arg for arg in cmd))
+
+
+class CandidatePlatformSliceTests(unittest.TestCase):
+    def test_only_simulator_guarded_method_moves_out_of_mac_core(self):
+        candidate = ci.candidate
+        slices = candidate.core_method_slices()
+        self.assertEqual(len(slices['macos']), 168)
+        self.assertEqual(slices['simulator'], [candidate.SIMULATOR_ONLY])
+        self.assertNotIn(candidate.SIMULATOR_ONLY, slices['macos'])
+        # Reconstruct the previous platform-blind inventory from the same
+        # source files: exactly one declaration moves, none disappears.
+        files = {tuple(s.split('/')[:2]) for group in slices.values() for s in group}
+        previous = set()
+        for target, name in files:
+            source = (candidate.ROOT / 'Tests' / target / (name + '.swift')).read_text()
+            previous.update(f'{target}/{name}/{method}' for method in
+                            re.findall(r'^    (?:@MainActor )?func (test\w+)\(', source, re.M))
+        self.assertEqual(len(previous), 169)
+        self.assertEqual(previous - set(slices['macos']), {candidate.SIMULATOR_ONLY})
+        self.assertEqual(set(slices['macos']) | set(slices['simulator']), previous)
+        plan = ci.make_plan()
+        self.assertEqual(plan['scopes']['remaining-wk'].count(candidate.SIMULATOR_ONLY), 1)
+        self.assertEqual(plan['candidate_counts'], {'wk': 130, 'ui': 19})
+        self.assertEqual(plan['expected_count'], 190)
+
+    def test_missing_changed_nested_and_unknown_declaration_guards_fail_closed(self):
+        candidate = ci.candidate
+        target, name, method = candidate.SIMULATOR_ONLY.split('/')
+        path = candidate.ROOT / 'Tests' / target / (name + '.swift')
+        source = path.read_text()
+        prefix = '    #if DEBUG && targetEnvironment(simulator)\n    func ' + method
+        self.assertEqual(source.count(prefix), 1)
+        variants = [source.replace(prefix, '    #if ' + guard + '\n    func ' + method)
+                    for guard in ('DEBUG', 'DEBUG && os(macOS)', 'targetEnvironment(simulator)',
+                                  'DEBUG && targetEnvironment(simulator) && NEW_FLAG')]
+        variants += [source.replace(method, 'testRenamedProtectionRequirement'),
+                     '#if NEW_FLAG\n' + source + '\n#endif\n',
+                     source.replace(prefix, '    #if DEBUG && targetEnvironment(simulator)\n'
+                                            '    #else\n    func ' + method),
+                     source + '\n#if UNKNOWN_PLATFORM\n    func testNewGuardedMethod() {}\n#endif\n',
+                     source + '\n#if DEBUG && targetEnvironment(simulator)\n'
+                              '    func testNewSimulatorOnlyMethod() {}\n#endif\n',
+                     source + '\n#if UNFINISHED\n']
+        original = Path.read_text
+        for changed in variants:
+            def read(p, *args, **kwargs):
+                return changed if p == path else original(p, *args, **kwargs)
+            with self.subTest(changed=changed[-80:]), mock.patch.object(Path, 'read_text', read):
+                with self.assertRaises(ValueError):
+                    candidate.core_method_slices()
+                with self.assertRaises(ValueError):
+                    candidate.plan()
+
+    def test_core_verifier_requires_all_other_methods_and_rejects_skips_repeats(self):
+        candidate = ci.candidate
+        required = candidate.core_method_slices()['macos']
+
+        def event(selector, status='passed'):
+            target, name, method = selector.split('/')
+            return f"Test Case '-[{target}.{name} {method}]' {status} (0.1 seconds).\n"
+
+        passed = ''.join(event(s) for s in required)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            output = root / 'core-receipt.json'
+            with mock.patch.object(candidate, 'EVIDENCE', root), \
+                    mock.patch.object(candidate, 'plan', return_value={'source_sha': 'a' * 40}), \
+                    mock.patch.object(sys, 'argv', ['candidate', 'core-verify', '--output', str(output)]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                for log, valid in ((passed, True),
+                                   (passed.replace(event(required[0]), ''), False),
+                                   (passed.replace(event(required[0]), event(required[0], 'skipped')), False),
+                                   (passed + event(required[0]), False)):
+                    (root / 'swift-tests.log').write_text(log)
+                    if valid:
+                        candidate.main()
+                    else:
+                        with self.assertRaises(SystemExit):
+                            candidate.main()
+                    report = json.loads(output.read_text())
+                    self.assertEqual(report['required_count'], 168)
+                    self.assertEqual(report['verified'], valid)
+
+    def test_simulator_verifier_rejects_absent_protection_method(self):
+        expected = ci.make_plan()['scopes']['remaining-wk']
+        observed = [s for s in expected if s != ci.candidate.SIMULATOR_ONLY]
+        log = ''
+        for selector in observed:
+            target, name, method = selector.split('/')
+            log += f"Test Case '-[{target}.{name} {method}]' passed (0.1 seconds).\n"
+        summary = {'result': 'Passed', 'totalTestCount': len(observed), 'passedTests': len(observed),
+                   'failedTests': 0, 'skippedTests': 0, 'expectedFailures': 0}
+        report = ci.candidate.completion(expected, summary, log)
+        self.assertFalse(report['verified'])
+        self.assertEqual(report['missing'], [ci.candidate.SIMULATOR_ONLY])
 
 
 if __name__ == '__main__':
