@@ -840,7 +840,21 @@ class BotServiceActivity : ComponentActivity() {
             val restored = !pairingRequested && !explicitTarget && !landOnList && BotWebSessions.restore(service, view)
             if (BuildConfig.BOT_VIEWPORT_DIAGNOSTICS) android.util.Log.i("BotRouteQA",
                 "initial explicitTarget=$explicitTarget restored=$restored threadPresent=" + (requestedThread != null))
-            if (!restored) view.loadUrl(pairTarget ?: url)
+            if (!restored) {
+                // Isolated initialization-order experiment. Release and real sites retain
+                // their original navigation; the test hook never receives a pairing URL.
+                val schedule = debugInitialNavigationForFixture.takeIf {
+                    BuildConfig.DEBUG && packageName == "io.woowtech.assistant.dev" &&
+                        service.origin == "https://web-entry-fixture.invalid" && debugWebFixture != null && !pairingRequested
+                }
+                if (schedule == null) view.loadUrl(pairTarget ?: url)
+                else schedule(view) {
+                    if (webView === view && view !in destroyed && !isFinishing && !isDestroyed &&
+                        selectedService == service.id && activeService?.profileName == service.profileName && current(service)) {
+                        view.loadUrl(url)
+                    }
+                }
+            }
             // Consume only after choosing the initial page so later recreation restores the current route.
             intent.removeExtra(EXTRA_BOT); intent.removeExtra(EXTRA_THREAD)
             return view
@@ -1010,6 +1024,7 @@ class BotServiceActivity : ComponentActivity() {
         /** Debug instrumentation only: intercepted solely for the exact synthetic HTTPS service origin above. */
         @Volatile internal var debugWebFixture: ((String) -> WebResourceResponse?)? = null
         @Volatile internal var debugUsePlatformWebViewForFixture: Boolean = false
+        @Volatile internal var debugInitialNavigationForFixture: ((WebView, () -> Unit) -> Unit)? = null
         private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         const val EXTRA_MANAGE = "woowbot.manage"
         internal const val EXTRA_WEB_PAIR = "woowbot.webPair"

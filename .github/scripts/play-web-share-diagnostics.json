@@ -11,6 +11,10 @@
     "vanillaFocusedTextareaActionClickReopensIme",
     "vanillaFocusedEditorActionClickReopensIme"
   ],
+  "BotNativeEditTextImeLifecycleDeviceTest": [
+    "hiddenExternalCompositionSurvivesNativeImeReopen",
+    "committedDraftSurvivesNativeImeReopen"
+  ],
   "BotWebSameHostVanillaDeviceTest": [
     "contrastTextareaTouch",
     "contrastTextareaActionFocus",
@@ -29,5 +33,13 @@
     "focusedEditorActionClickReopensIme",
     "committedTextareaDraftSurvivesImeReopen",
     "committedEditorDraftSurvivesImeReopen"
+  ],
+  "BotWebAttachedNavigationDeviceTest": [
+    "textareaActionClickFocuses",
+    "editorActionClickFocuses",
+    "textareaChineseCompositionAndReplacement",
+    "editorChineseComposition",
+    "textareaDraftSurvivesKeyboardReopen",
+    "editorDraftSurvivesKeyboardReopen"
   ]
 }
