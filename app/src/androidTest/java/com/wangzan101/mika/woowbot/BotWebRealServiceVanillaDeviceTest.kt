@@ -9,8 +9,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.After
+import org.junit.AfterClass
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
@@ -19,13 +21,15 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class BotWebRealServiceVanillaDeviceTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
-    private val service = ReaderLikeServiceFixture()
+    // The repeat wrapper supplies its own class binding; it does not run this class's hooks.
+    internal var readerBinding = classBinding
+    private val service get() = readerBinding.service
     private val nonce = UUID.randomUUID().toString()
     private var sequence = 0
     private var launched = false
 
     @Before fun setUp() {
-        service.setUp()
+        readerBinding.beforeMethod()
         inst.context.startActivity(Intent().setClassName(inst.context.packageName, ReaderLikeWebViewControlActivity::class.java.name)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("nonce", nonce))
         launched = true
@@ -39,11 +43,18 @@ class BotWebRealServiceVanillaDeviceTest {
     }
 
     @After fun tearDown() {
-        try {
-            if (launched) {
-                try { assertServiceVisibleInVanilla(snapshot()) } finally { send("close") }
-            }
-        } finally { service.tearDown() }
+        readerBinding.afterMethod(
+            "vanilla process service visibility" to {
+                if (launched) assertServiceVisibleInVanilla(snapshot())
+            },
+            "close vanilla activity" to { if (launched) send("close") }
+        )
+    }
+
+    companion object {
+        private val classBinding = ReaderLikeClassBinding("vanilla")
+        @BeforeClass @JvmStatic fun bindReaderForClass() = classBinding.setUp()
+        @AfterClass @JvmStatic fun restoreReaderAfterClass() = classBinding.tearDown()
     }
 
     private fun find(root: AccessibilityNodeInfo?, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {

@@ -5,18 +5,21 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.After
+import org.junit.AfterClass
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Identical strict assertions, new service mode and independent JUnit IDs. */
 @RunWith(AndroidJUnit4::class)
 class BotWebRealServiceProductDeviceTest {
-    private val service = ReaderLikeServiceFixture()
+    private val service get() = classBinding.service
     private val fixture = BotWebImeAccessibilityDeviceTest().apply {
         automationFlags = ReaderLikeServiceFixture.AUTOMATION_FLAGS
     }
     @Before fun setUp() {
+        classBinding.beforeMethod()
         val host = InstrumentationRegistry.getArguments().getString("expectedProductWebView", "platform")
         assertTrue("expectedProductWebView must be platform, candidate, or preserving",
             host in listOf("platform", "candidate", "preserving"))
@@ -25,13 +28,17 @@ class BotWebRealServiceProductDeviceTest {
             "preserving" -> BotInputPreservingWebView::class.java
             else -> BotAccessibleWebView::class.java // Historical first-click experiment only.
         }
-        service.setUp()
         fixture.setUp()
         fixture.requireExpectedHost()
         service.assertVisible("product-ready")
     }
     @After fun tearDown() {
-        try { fixture.tearDown() } finally { service.tearDown() }
+        classBinding.afterMethod("close product fixture" to { fixture.tearDown() })
+    }
+    companion object {
+        private val classBinding = ReaderLikeClassBinding("product")
+        @BeforeClass @JvmStatic fun bindReaderForClass() = classBinding.setUp()
+        @AfterClass @JvmStatic fun restoreReaderAfterClass() = classBinding.tearDown()
     }
     @Test fun contrastTextareaTouch() = fixture.contrastTextareaTouch()
     @Test fun contrastTextareaActionFocus() = fixture.contrastTextareaActionFocus()
