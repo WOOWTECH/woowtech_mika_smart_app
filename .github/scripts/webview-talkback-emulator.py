@@ -15,10 +15,11 @@ import subprocess
 import sys
 import time
 
-SOURCE = '802c92729bccf26f0a4977098931e9dba8740409'
+SOURCE = '1ed8f5fbbe88d599ae1f48366da7d2325b05ada3'
 PACKAGE = 'com.google.android.marvin.talkback'
 COMPONENT = PACKAGE + '/' + PACKAGE + '.TalkBackService'
 ADB = ['adb', '-s', 'emulator-5554']
+QA = 'io.woowtech.agent.pocomediaqa'
 SETTINGS = ('enabled_accessibility_services', 'accessibility_enabled', 'touch_exploration_enabled')
 CLASS = 'com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest'
 METHODS = ('textareaActionClickFocuses', 'editorActionClickFocuses',
@@ -54,6 +55,37 @@ def restore(before):
     return errors
 
 
+
+def parse_output(output):
+    spec = importlib.util.spec_from_file_location('results', '.github/scripts/web-share-results.py')
+    parser = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(parser)
+    expected = {CLASS + '#' + method for method in METHODS}
+    observed, problems = parser.parse_results(output, expected)
+    return {'expected': sorted(expected), 'observed': observed,
+            'missingMethods': sorted(expected - set(observed)), 'problems': problems}
+
+
+def stop_qa():
+    # Only the disposable QA package. Stopping host adb alone leaves am instrument alive.
+    errors = []
+    try:
+        adb('shell', 'am', 'force-stop', QA)
+    except Exception as error:
+        errors.append(type(error).__name__ + ': stop QA')
+    for _ in range(5):
+        try:
+            processes = adb('shell', 'ps', '-A', '-o', 'NAME').splitlines()
+            process_gone = not any(p == QA or p.startswith(QA + ':') for p in processes)
+            instrument_gone = QA not in adb('shell', 'dumpsys', 'activity', 'instrumentation')
+            if process_gone and instrument_gone:
+                return {'stopped': True, 'errors': errors}
+        except Exception as error:
+            errors.append(type(error).__name__ + ': verify QA stop')
+        time.sleep(1)
+    return {'stopped': False, 'errors': errors}
+
+
 def main(apk_dir):
     if os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('GitHub disposable emulator required; refusing local/physical execution')
@@ -61,6 +93,7 @@ def main(apk_dir):
                'scope': 'real TalkBack present during UiAutomation actions on synthetic HTML; not gestures/speech/POCO',
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     before = None
+    phase = 'emulator_admission'
     exit_code = 1
     try:
         if adb('shell', 'getprop', 'ro.kernel.qemu') != '1' or adb('shell', 'getprop', 'ro.build.version.sdk') != '35':
@@ -70,6 +103,7 @@ def main(apk_dir):
         receipt['talkBackInstalled'] = ('package:' + PACKAGE) in adb('shell', 'pm', 'list', 'packages', PACKAGE).splitlines()
         if not receipt['talkBackInstalled']:
             raise RuntimeError('Official Play emulator has no preinstalled TalkBack; no tests executed')
+        phase = 'service_identity'
         info = adb('shell', 'dumpsys', 'package', PACKAGE)
         receipt['talkBackVersion'] = re.findall(r'^\s*versionName=(.+)$', info, re.M)
         declared = adb('shell', 'cmd', 'package', 'query-services', '--brief', '--components',
@@ -87,6 +121,7 @@ def main(apk_dir):
         if len(apps) != 1 or len(tests) != 1:
             raise RuntimeError('Expected exactly one fixed app and test APK')
         receipt['apkHashes'] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in apks}
+        phase = 'qa_install'
         for apk in (apps[0], tests[0]):
             if 'Success' not in adb('install', '-r', '-t', str(apk), timeout=180):
                 raise RuntimeError('QA APK installation failed')
@@ -97,6 +132,7 @@ def main(apk_dir):
         before = {key: adb('shell', 'settings', 'get', 'secure', key) for key in SETTINGS}
         if before['enabled_accessibility_services'] not in ('null', '') or before['accessibility_enabled'] not in ('null', '0'):
             raise RuntimeError('Fresh emulator unexpectedly has an enabled service; refusing to replace it')
+        phase = 'service_enable'
         receipt['settingsWritten'] = True
         adb('shell', 'settings', 'put', 'secure', 'enabled_accessibility_services', COMPONENT)
         adb('shell', 'settings', 'put', 'secure', 'accessibility_enabled', '1')
@@ -112,28 +148,33 @@ def main(apk_dir):
         # Instrumentation independently verifies bound service identity, spoken-feedback
         # capability, touch exploration, and unchanged settings before/after each method.
         receipt['setupComplete'] = True
+        phase = 'instrumentation'
         receipt['testsStarted'] = True
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', CLASS,
                               '-e', 'observeExistingTalkBack', 'true', '-e', 'expectedProductWebView', 'preserving',
                               '/'.join(matches[0])], capture_output=True, text=True, timeout=900)
         output = run.stdout + run.stderr
         Path('talkback-instrumentation.txt').write_text(output)
-        spec = importlib.util.spec_from_file_location('results', '.github/scripts/web-share-results.py')
-        parser = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(parser)
-        expected = {CLASS + '#' + method for method in METHODS}
-        observed, problems = parser.parse_results(output, expected)
+        phase = 'result_validation'
+        receipt.update(parse_output(output))
         if run.returncode != 0:
-            problems.append('Instrumentation process exit=' + str(run.returncode))
-        receipt.update(expected=sorted(expected), observed=observed, problems=problems)
-        exit_code = int(bool(problems))
+            receipt['problems'].append('Instrumentation process exit=' + str(run.returncode))
+        exit_code = int(bool(receipt['problems']))
     except subprocess.TimeoutExpired as error:
-        partial = error.stdout or b''
-        Path('talkback-instrumentation-timeout.txt').write_text(partial.decode(errors='replace') if isinstance(partial, bytes) else partial)
+        def text(data): return data.decode(errors='replace') if isinstance(data, bytes) else (data or '')
+        partial = text(error.stdout) + text(error.stderr)
+        Path('talkback-timeout-' + phase + '.txt').write_text(partial)
+        receipt['timeoutPhase'] = phase
+        if phase == 'instrumentation':
+            receipt.update(parse_output(partial))
         receipt['error'] = 'Bounded emulator command or instrumentation timeout; no retry'
     except Exception as error:
         receipt['error'] = str(error)
     finally:
+        if receipt['testsStarted']:
+            receipt['qaCleanup'] = stop_qa()
+            if not receipt['qaCleanup']['stopped'] or receipt['qaCleanup']['errors']:
+                exit_code = 1
         if before is not None and receipt['settingsWritten']:
             receipt['restorationErrors'] = restore(before)
             receipt['settingsRestored'] = not receipt['restorationErrors']
