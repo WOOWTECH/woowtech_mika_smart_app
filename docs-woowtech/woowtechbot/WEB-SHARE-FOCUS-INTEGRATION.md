@@ -1,0 +1,178 @@
+# Website sharing and editable accessibility focus
+
+This slice implements website sharing through Android's chooser and preserves
+focused input during repeated accessibility clicks on two reproduced WebView
+provider versions, with independent unmodified platform controls.
+The integration branch starts at `92e4c080c3040ee52efe638662dc7ab036c0221c`.
+
+## Acceptance
+
+Sharing must start through the product `BotServiceActivity`, with a registered
+service's isolated profile and a real WebView message callback. The selected,
+visible top-level website and an explicit native confirmation authorize sharing.
+Page-provided origins, generation numbers, or gesture flags are not native proof.
+An old confirmation cannot launch after navigation, service selection changes,
+backgrounding, or destruction. The chooser may pause the host; files already
+offered to the chooser must remain readable for their bounded lease.
+
+Test text/URL, image, and document payloads, cancellation followed by another
+request, invalid iframe/oversize input, navigation/background invalidation, and
+file expiry/cleanup. File grants are read-only. Opening the chooser is distinct
+from selecting a receiver and from the receiver actually reading identical bytes.
+
+Editable accessibility tests must call `ACTION_CLICK` on the original virtual
+node and observe the corresponding DOM input focus. A test that uses
+`ACTION_FOCUS` or JavaScript `focus()` instead cannot replace that assertion.
+Keep independent touch and `ACTION_FOCUS` controls, textarea/contenteditable
+composition, and non-editable button activation. InputConnection composition
+does not validate a particular Chinese IME candidate UI or TalkBack speech.
+
+## Reproduction and evidence
+
+`.github/workflows/direct-web-share-focus.yml` builds the app and test APK from
+one exact commit, then runs API 35 and 36 independently. The runner requires a
+disposable GitHub emulator and the isolated package. The checked-in method list
+must match executed methods; missing, duplicate, skipped, or failed tests cannot
+produce a passing receipt. Each result records the commit, system image,
+WebView version, individual methods, and problems.
+
+Record new results separately from the earlier API 36 failures on both the
+product and plain WebView. A successful new run will not erase those records.
+No old simulator result, unrelated iOS result, or POCO result applies to this
+new integration until it is executed on that source.
+
+## Fixed observations before the combined run
+
+Focus-only run `46996224435`, source
+`d4a04e09bb58728887e543361512e3e44df0a34f`, passed 23 methods on API 35.
+API 36 passed 19 and failed four: Chinese send-button exposure, non-editable
+button activation, and two plain-WebView editable click controls. The app's
+enabled accessibility-service list was empty despite UiAutomation reporting
+spoken feedback. These results do not establish a TalkBack product failure.
+The experimental editable-click shim remains in androidTest only; it is not
+installed in the product WebView.
+
+The next comparison explicitly enables a reader-like AccessibilityService in
+the separate test APK, verifies Android reports that service to the app before
+creating the WebView, and restores the previous settings afterward. Both the
+product host and a separate plain-WebView activity retain the original DOM
+focus, composition and button assertions. Two product methods also require the
+real IME window to reappear after hiding it without blurring the editable node.
+The service does not implement spoken output and is not TalkBack.
+
+First sharing run `46997843196`, source
+`21f5df27e24e4180a20f71278b9e56a646205670`, built both isolated APKs and passed
+nine JavaScript tests, but stopped while compiling an older JVM fixture's
+`Files.readString` call against Android stubs. Neither emulator suite executed.
+The fixture now reads bytes explicitly without changing its assertion.
+
+Combined run `46999421092`, source
+`1175f17e24e098fba76d629f48d82357c569d519`, selects five sharing methods and
+21 real-service focus methods independently on API 35 and 36. Build, nine JS
+tests and 27 JVM tests passed. Each emulator passed four sharing methods
+(copy, cancel/background, cross-UID CSV/PNG and descriptor expiry); the navigation
+method failed an immediate post-load dialog assertion. All 21 focus methods
+failed while writing the accessibility-service setting during setup, before
+their WebView assertions. These are not focus results. The fixtures are being
+corrected without weakening the assertions.
+
+Independent review found that native Back through SPA history could leave an
+approved share waiting to publish. The host now retires pending work before
+Back and on history updates, preserving the committed document so a new share
+can bind. A separate device method blocks the publication worker, presses native
+Back, and requires cancellation, cleanup, no late chooser and a fresh share.
+Run `47001925187`, source
+`6289ad0455af93faf4aa20feb46517f9151b61e5`, passed all six sharing methods on
+API 35. API 36 passed five; the new SPA method timed out waiting for native Back
+to reach the previous history entry. The other navigation/negative-input method
+passed on both. Nine JS and 27 JVM methods passed again on this source.
+
+The reader-like service was successfully bound and visible to both processes on
+this run. Product focus methods passed 12/15 on API 35 and 11/15 on API 36;
+plain-WebView controls passed 5/6 and 6/6 respectively. On API 36, first editable
+clicks and ordinary buttons worked, but repeating an editable click produced
+blur/refocus and ended composition. Both IME reopen cases reached a visible IME
+but failed the composition-preservation assertions. API 35 had an IME reopen
+failure and three missing-visible-node failures across the two hosts. These
+observations are being investigated; they are not passing accessibility results.
+
+The next source uses `BotInputPreservingWebView` for API 35/com.android.webview
+124.0.6367.219 and API 36/com.android.webview 133.0.6943.137. It intercepts only
+repeat ACTION_CLICK on an enabled, visible, already input-focused editable,
+keeping composition and requesting the native IME when hidden. First clicks,
+noneditable nodes and other actions are delegated. The intercepted repeat does
+not dispatch the underlying DOM click; arbitrary click-handler side effects are
+not promised. All other provider versions use their original behavior.
+
+The next run requires 40 device methods per API: sharing 10, product input 15,
+provider delegation 9 and the existing plain-WebView controls 6. Four additional
+plain-WebView repeat controls retain their strict assertions as diagnostics;
+their failures are recorded separately, never changed into passes. Missing,
+duplicate, skipped, malformed or incomplete diagnostic runs still block the
+receipt. New JS boundaries pass 10/10 locally, the strict result parser passes
+11/11, and the native location pending-query fake-host tests pass 14/14.
+
+## Resumed run: exact 63cda0f1
+
+[Run 47005980797](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47005980797),
+source `63cda0f1a6d4e6f2ff084de5ce1b522ebce57430`, finished with API 35
+**40/40 required methods passed** and API 36 **38 passed / 2 failed**.
+Both APIs passed all nine share-host methods, the real descriptor-expiry method,
+all nine provider contracts and all six initial plain-WebView controls.
+Product input passed 15/15 on API 35, 13/15 on API 36.
+The separate raw-WebView repeat comparisons passed 2/4 and 0/4 respectively;
+their failures remain visible in the receipt and are not product passes.
+
+API 36's two failing product methods are `focusedTextareaActionClickReopensIme`
+and `focusedEditorActionClickReopensIme`. Both report the real IME visible after
+the second click and unchanged DOM focus. An externally driven composition,
+started while LatinIME was hidden, ends; the textarea then fails exact commit
+and the editor fails the unchanged composition-boundary assertion. The visible
+keyboard repeat-composition cases pass. This is **not yet a resolved failure**.
+Do not claim all input checks passed or attribute the cause solely to WebView.
+
+Two additional required methods now cover committed-draft hide/show followed by
+new Chinese input. The original two hidden-composition stress methods and their
+assertions remain required. No product behavior is changed in this diagnostic
+increment. API 36 LatinIME primary source was saved for comparison; source
+inspection alone does not establish which input callback caused the failure.
+The new methods require a fresh CI execution; none inherit the old result.
+
+Sanitized receipts and raw instrumentation are on the shared external disk at
+`woow-android-build/evidence/share-focus-1203/63cda0f1/`. They include exact methods,
+Android/WebView builds, service enable/restore observations and failure traces.
+The Play port is a separate candidate and must run on its own head.
+
+## Product and test boundaries
+
+The sharing adapter is a product registration in the selected website's
+isolated profile. It accepts bounded text/URL, PNG, JPEG, PDF, TXT and CSV
+payloads after a native consent dialog. A chosen receiver and actual receiver
+read are recorded separately. Temporary files have a 120-second lease, with
+read-only URI access and checks on every proxy-descriptor read. It is not an
+arbitrary-file sharing API or a claim that every receiver supports each type.
+
+A page with prior camera/microphone permission (or Direct location permission)
+must save its work and explicitly reload before sharing: the existing capture
+cleanup would otherwise destroy its document when the chooser pauses the host.
+The guard checks before allocation, before publication and before handoff, denies
+overlapping pending permissions, and blocks new permission grants during handoff.
+Four added native-precondition/callback methods verify this interaction; their
+synthetic permission state is not camera or microphone hardware evidence.
+
+The CI host uses local synthetic HTTPS-identity HTML. Its cross-UID test receiver
+and system chooser are real Android components; its website session is not a
+real service login. These isolated test APKs are not a signed user release.
+No result applies to POCO, iOS, or the Play branch without separate integration
+and execution on that source.
+
+## Play port
+
+The Play branch starts at `d56508987cb2bfc7a917a374ff7f011370cfc32b`.
+Its isolated package is `io.woowtech.assistant.dev`; workflow
+`.github/workflows/play-web-share.yml` uses Play/document test build switches,
+10 JavaScript boundaries and 18 actual sharing-core JVM methods. Play preserves
+its existing media lifecycle and geolocation rejection policy; Direct's media
+permission reconfirmation is not silently ported by this slice. Source parity
+checks and small SDK signature compilation are not APK or runtime evidence.
+The first complete Play build and device results remain pending.

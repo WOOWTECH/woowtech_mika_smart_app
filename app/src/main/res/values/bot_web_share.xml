@@ -3,4 +3,6 @@
     <string name="bot_web_share_title">Share from %1$s?</string>
     <string name="bot_web_share_confirm">Choose app</string>
     <string name="bot_web_share_cancel">Cancel</string>
+    <string name="bot_web_share_after_permission_title">Save your work before sharing</string>
+    <string name="bot_web_share_after_permission_message">This page was granted camera, microphone, or location access. Opening the system share panel would reload the page and could discard unsaved work. Return to the website to save your content first. Reloading stops this page’s access; you can then prepare your share again.</string>
 </resources>

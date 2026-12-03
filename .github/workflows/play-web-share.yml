@@ -1,0 +1,108 @@
+name: Play website share and focus integration
+on:
+  push:
+    branches: ["codex/play-web-share-focus-1203"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare verified compiler
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Build isolated test APKs
+        run: |
+          set -euo pipefail
+          unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES APPORO_PLAY_SIGNING_PROPERTIES APPORO_PLAY_FIREBASE_PROPERTIES
+          bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -PplayTransportTests -PdevInstall -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.assistant.dev'"
+      - name: Run website share JavaScript boundary tests
+        run: node tools/web-share-candidate/test-js.cjs
+      - name: Verify exact instrumentation receipt parser
+        run: python3 .github/scripts/test-web-share-results.py
+      - name: Run sharing policy, transfer and lifetime unit tests
+        run: |
+          bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:testWoowtechDebugUnitTest --tests 'com.wangzan101.mika.woowbot.BotWebShareCoreTest' -PdocumentAcceptanceTests -PplayTransportTests -PdevInstall -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+      - name: Preserve unit test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: play-web-share-unit-${{ github.sha }}
+          path: app/build/test-results/testWoowtechDebugUnitTest/*.xml
+          retention-days: 7
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v7
+        with:
+          name: play-web-share-apks-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk
+            app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk
+          if-no-files-found: error
+          retention-days: 7
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - uses: actions/download-artifact@v8
+        with:
+          name: play-web-share-apks-${{ github.sha }}
+          path: device-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          for attempt in {1..10}; do
+            if test -r /dev/kvm && test -w /dev/kvm; then break; fi
+            sleep 1
+          done
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Run website sharing, URI expiry and OS service focus tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: python3 .github/scripts/play-web-share-instrument.py device-apks
+      - name: Preserve instrumentation results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: play-web-share-api${{ matrix.api }}-${{ github.sha }}
+          path: |
+            play-web-share-*.txt
+            play-web-share-receipt.json
+          retention-days: 7
+          if-no-files-found: ignore

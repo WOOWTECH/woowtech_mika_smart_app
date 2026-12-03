@@ -2,19 +2,24 @@ package com.wangzan101.mika.woowbot
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
+import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.Bundle
 import android.os.SystemClock
 import android.os.Parcel
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebResourceResponse
+import android.webkit.PermissionRequest
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -33,6 +38,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Requires the PRODUCT host lifecycle wiring; never installs a test bridge or replaces WebViewClient.
  * Fixture is local, but native consent, system chooser, proxy and cross-test-APK URI grants are real.
@@ -44,11 +50,13 @@ class BotWebShareHostDeviceTest {
     private val origin = "https://web-entry-fixture.invalid"
     private var service: BotService? = null
     private var scenario: ActivityScenario<BotServiceActivity>? = null
+    private lateinit var host: BotServiceActivity
     private lateinit var view: WebView
     private val receipts = LinkedBlockingQueue<Intent>()
     private var registered = false
     private var originalServiceInfo: AccessibilityServiceInfo? = null
     private val leases = mutableSetOf<String>()
+    private val injectedMediaGrants = mutableListOf<Pair<MutableSet<WebView>,WebView>>()
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) { receipts.offer(intent) }
     }
@@ -57,6 +65,7 @@ class BotWebShareHostDeviceTest {
     private val page = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>Website share fixture</title>
         <button id="share" style="margin:24px;width:220px;height:80px">Share fixture</button>
+        <button id="route" style="display:none;margin:24px;width:220px;height:80px">Open route B</button>
         <script>
         window.shareResult='idle'; window.choosingCount=0; window.shareInput={text:'Synthetic text',url:'https://example.invalid/shared'};
         const native = window.__pocoWebShareNative;
@@ -65,6 +74,10 @@ class BotWebShareHostDeviceTest {
         }
         document.querySelector('#share').onclick=()=>{
           window.shareResult='pending'; navigator.share(window.shareInput).then(()=>window.shareResult='resolved',e=>window.shareResult=e.name);
+        };
+        document.querySelector('#route').onclick=e=>{
+          window.routeClick={trusted:e.isTrusted,active:navigator.userActivation.isActive};
+          history.replaceState({fixture:'A'},'', '/route-a'); history.pushState({fixture:'B'},'', '/route-b');
         };
         addEventListener('message',e=>{if(e.data && e.data.fixture) window.frameResult=e.data.fixture;});
         </script>""".trimIndent()
@@ -97,7 +110,7 @@ class BotWebShareHostDeviceTest {
         scenario = ActivityScenario.launch(BotServiceActivity.intent(ctx,created.id))
         waitFor("real product WebView") {
             var found: WebView? = null
-            scenario!!.onActivity { found = find(it.window.decorView) }
+            scenario!!.onActivity { host = it; found = find(it.window.decorView) }
             found?.also { view = it } != null
         }
         ready() // waits for host revealed/eligible + actual document-start handshake
@@ -107,6 +120,7 @@ class BotWebShareHostDeviceTest {
         finally { originalServiceInfo?.let { inst.uiAutomation.serviceInfo = it }; originalServiceInfo = null }
     }
     private fun cleanupResources() {
+        clearNativeMediaPrecondition()
         inst.runOnMainSync { BotWebShareChooser.entries.values.mapNotNull { it.owner }.toList().forEach { it.finishChoice(false) } }
         scenario?.close()
         BotServiceActivity.debugWebFixture = null
@@ -136,9 +150,10 @@ class BotWebShareHostDeviceTest {
     private fun ready() = waitFor("product share bridge visible and bound") {
         js("document.title==='Website share fixture' && typeof __pocoWebShareBind==='function' && navigator.canShare({text:'ready'}) && !!window.epoch") == "true"
     }
-    private fun tapShare() {
+    private fun tapShare() = tapButton("share")
+    private fun tapButton(id: String) {
         ready()
-        val rect=JSONArray(js("JSON.stringify((()=>{const r=document.querySelector('#share').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})())")?.let {
+        val rect=JSONArray(js("JSON.stringify((()=>{const r=document.getElementById(${JSONObject.quote(id)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})())")?.let {
             org.json.JSONTokener(it).nextValue() as String
         })
         val xy=IntArray(2); var scale=1f
@@ -174,6 +189,38 @@ class BotWebShareHostDeviceTest {
             (it.packageName?.toString()?.contains("intentresolver")==true) || it.viewIdResourceName=="android:id/chooser_header" }
     }
     private fun result(value:String) = waitFor("Promise $value") { js("window.shareResult")==JSONObject.quote(value) }
+    private fun historySnapshot(): JSONObject {
+        val snapshot=JSONObject().put("activityState",scenario?.state?.name)
+        inst.runOnMainSync {
+            val history=view.copyBackForwardList()
+            snapshot.put("url",view.url).put("canGoBack",view.canGoBack()).put("historyIndex",history.currentIndex)
+                .put("history",JSONArray().apply { repeat(history.size) { i ->
+                    val item=history.getItemAtIndex(i)
+                    put(JSONObject().put("url",item.url).put("originalUrl",item.originalUrl))
+                } })
+                .put("hostWindowFocus",host.hasWindowFocus()).put("webWindowFocus",view.hasWindowFocus())
+                .put("finishing",host.isFinishing).put("destroyed",host.isDestroyed)
+                .put("attached",view.isAttachedToWindow).put("shown",view.isShown)
+                .put("imeVisible",view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) ?: false)
+        }
+        val tree=nodes()
+        snapshot.put("activeRootPackage",tree.firstOrNull()?.packageName?.toString())
+            .put("nodeCount",tree.size).put("consentVisible",tree.any { it.viewIdResourceName=="android:id/button1" })
+        return snapshot
+    }
+    private fun reportHistory(stage: String, snapshot: JSONObject = historySnapshot()) {
+        // A diagnostic status has no class/test fields; it cannot replace a JUnit method result.
+        inst.sendStatus(2,Bundle().apply { putString("webShareHistory",snapshot.put("stage",stage).toString()) })
+    }
+    private fun awaitHistory(reason: String, condition: (JSONObject)->Boolean) {
+        var last=JSONObject()
+        try { waitFor(reason,10_000) { last=historySnapshot(); condition(last) } }
+        catch (failure: AssertionError) {
+            reportHistory("timeout: $reason",last)
+            throw AssertionError("$reason; last observed native state=$last",failure)
+        }
+        reportHistory(reason,last)
+    }
     private fun files(both:Boolean=true) {
         val csv64=Base64.getEncoder().encodeToString(csv); val png64=Base64.getEncoder().encodeToString(png)
         js("""window.shareInput={title:'Synthetic files',files:[
@@ -190,6 +237,213 @@ class BotWebShareHostDeviceTest {
         assertEquals(inst.context.packageName,receipt.getStringExtra("receiverPackage"))
         repeat(receipt.getIntExtra("count",0)) { i -> leases.add(Uri.parse(receipt.getStringExtra("uri$i")).pathSegments[0]) }
         return receipt
+    }
+    /** Native host precondition only: no Android permission or WebView media request is granted.
+     * Mutate the actual host-owned controller's set, not the bridge or canOpenChooser callback.
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun injectNativeMediaPrecondition() {
+        inst.runOnMainSync {
+            val controller=mediaController()
+            val grants=controller.javaClass.getDeclaredField("grantedViews").apply { isAccessible=true }
+                .get(controller) as MutableSet<WebView>
+            assertTrue("fresh synthetic grant precondition",grants.add(view))
+            injectedMediaGrants.add(grants to view)
+            val granted=controller.javaClass.getDeclaredMethod("hasGrantedMedia",WebView::class.java).apply { isAccessible=true }
+            assertEquals("actual host media predicate sees precondition",true,granted.invoke(controller,view))
+        }
+    }
+    private fun mediaController(): Any {
+        val delegate=host.javaClass.getDeclaredField("mediaPermissions\$delegate").apply { isAccessible=true }.get(host) as Lazy<*>
+        return requireNotNull(delegate.value)
+    }
+    private fun hostShareBridge(): BotWebShareBridge {
+        val bridges=host.javaClass.getDeclaredField("shareBridges").apply { isAccessible=true }.get(host) as Map<*,*>
+        return bridges[view] as BotWebShareBridge
+    }
+    /** Counts native callbacks only; never requests audio hardware or Android runtime permission. */
+    private class SyntheticAudioRequest(private val source: Uri) : PermissionRequest() {
+        val grants=AtomicInteger(); val denies=AtomicInteger()
+        override fun getOrigin(): Uri = source
+        override fun getResources(): Array<String> = arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+        override fun grant(resources: Array<out String>) { grants.incrementAndGet() }
+        override fun deny() { denies.incrementAndGet() }
+    }
+    private fun clearNativeMediaPrecondition() {
+        inst.runOnMainSync {
+            injectedMediaGrants.forEach { (grants,web) -> grants.remove(web) }; injectedMediaGrants.clear()
+        }
+    }
+    private fun whileShareWorkerHeld(block: () -> Unit) {
+        val entered=CountDownLatch(1); val release=CountDownLatch(1); val timedOut=AtomicBoolean(false)
+        BotWebShareFiles.worker.execute {
+            entered.countDown()
+            if (!release.await(90,TimeUnit.SECONDS)) timedOut.set(true)
+        }
+        try {
+            assertTrue("bounded share worker hold",entered.await(10,TimeUnit.SECONDS))
+            block()
+            assertFalse("worker did not release itself before assertions",timedOut.get())
+        } finally { release.countDown() }
+    }
+    private fun assertDraftAndNoHandoff() {
+        assertEquals("unsaved draft retained","\"UNSAVED synthetic draft\"",js("window.unsavedDraft"))
+        assertEquals("no chooser authorization sent","0",js("window.choosingCount"))
+        assertNull("no unsolicited receiver",receipts.poll())
+        inst.runOnMainSync {
+            assertSame("host retains original WebView",view,find(host.window.decorView))
+            assertTrue(view.isAttachedToWindow)
+            assertFalse(host.isFinishing || host.isDestroyed)
+            assertTrue("no chooser intermediary",BotWebShareChooser.entries.isEmpty())
+        }
+    }
+    private fun dismissShareSaveWarning() {
+        val titleId=ctx.resources.getIdentifier("bot_web_share_after_permission_title","string",ctx.packageName)
+        assertNotEquals("host share save/reload warning resource",0,titleId)
+        val title=host.getString(titleId)
+        waitFor("actual host save/reload warning") { nodes().any { it.text?.toString()==title } }
+        clickNode("keep unsaved draft, do not reload") { it.viewIdResourceName=="android:id/button2" }
+        clearNativeMediaPrecondition()
+        ready()
+    }
+
+    @Test fun priorMediaGrantRejectsBeforeAllocationAndKeepsDraftNativePrecondition() {
+        js("window.unsavedDraft='UNSAVED synthetic draft'"); files(false)
+        injectNativeMediaPrecondition()
+        whileShareWorkerHeld {
+            tapShare(); result("NotAllowedError") // must settle without waiting for begin/store allocation
+            assertEquals(0L,BotWebShareFiles.store(ctx).reservedBytes())
+            assertEquals(0,BotWebShareFiles.store(ctx).count())
+            assertDraftAndNoHandoff()
+        }
+        dismissShareSaveWarning()
+        tapShare(); confirm(false); result("AbortError")
+        waitFor("fresh request cleanup") { BotWebShareFiles.store(ctx).reservedBytes()==0L }
+    }
+
+    @Test fun mediaGrantDuringConsentAndPublishQueueRejectsNativePrecondition() {
+        js("window.unsavedDraft='UNSAVED synthetic draft'"); files(false); tapShare()
+        waitFor("native CSV consent before injected media precondition") { nodes().any { it.viewIdResourceName=="android:id/button1" } }
+        whileShareWorkerHeld {
+            injectNativeMediaPrecondition()
+            confirm(true); result("NotAllowedError") // approve guard must settle BEFORE blocked publication
+            assertDraftAndNoHandoff()
+        }
+        waitFor("approval denial cleans staged quota") { BotWebShareFiles.store(ctx).reservedBytes()==0L }
+        dismissShareSaveWarning()
+
+        tapShare()
+        waitFor("second native CSV consent") { nodes().any { it.viewIdResourceName=="android:id/button1" } }
+        assertEquals(csv.size.toLong(),BotWebShareFiles.store(ctx).reservedBytes())
+        whileShareWorkerHeld {
+            confirm(true) // begin and approve guards see no grant; publish remains queued
+            awaitHistory("approval queued before injected media grant") { s ->
+                s.getBoolean("hostWindowFocus") && s.getBoolean("webWindowFocus") &&
+                    s.optString("activeRootPackage")==ctx.packageName && s.getInt("nodeCount")>0 && !s.getBoolean("consentVisible")
+            }
+            assertEquals("\"pending\"",js("window.shareResult"))
+            injectNativeMediaPrecondition()
+        }
+        result("NotAllowedError") // post-publication guard must prevent chooser-induced destruction
+        waitFor("published but undelivered quota retired") {
+            BotWebShareFiles.store(ctx).reservedBytes()==0L && BotWebShareFiles.store(ctx).count()==0
+        }
+        assertDraftAndNoHandoff()
+        dismissShareSaveWarning()
+        tapShare(); confirm(true)
+        assertArrayEquals("fresh sharing after denied handoff",csv,selectReceiver().getByteArrayExtra("bytes0"))
+        result("resolved")
+    }
+
+    @Test fun chooserHandoffRejectsSyntheticMediaRequestBeforeHostPause() {
+        val request=SyntheticAudioRequest(Uri.parse(origin))
+        val grants=request.grants; val denies=request.denies; val observed=CountDownLatch(1)
+        val invoked=AtomicBoolean(false); var callbackFailure: Throwable?=null
+        val app=ctx.applicationContext as Application
+        val lifecycle=object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityPrePaused(activity: Activity) {
+                if (activity !== host || !invoked.compareAndSet(false,true)) return
+                try {
+                    // Application pre-pause precedes Activity's lifecycle callbacks. Assert this
+                    // explicitly: an already-paused host would deny even without the handoff gate.
+                    val ownerLifecycle=host.javaClass.getMethod("getLifecycle").invoke(host) as androidx.lifecycle.Lifecycle
+                    assertEquals("permission injected before lifecycle pause",androidx.lifecycle.Lifecycle.State.RESUMED,ownerLifecycle.currentState)
+                    assertTrue(hostShareBridge().hasHandoff)
+                    requireNotNull(view.webChromeClient).onPermissionRequest(request)
+                    assertEquals("handoff denies synchronously exactly once",1,denies.get())
+                    assertEquals("never grants even synthetic audio",0,grants.get())
+                    val controller=mediaController()
+                    for (name in listOf("pending","prompt")) {
+                        assertNull("handoff created no media $name",controller.javaClass.getDeclaredField(name).apply { isAccessible=true }.get(controller))
+                    }
+                    inst.sendStatus(2,Bundle().apply {
+                        putString("webSharePermission","synthetic AUDIO_CAPTURE denied once with hasHandoff=true and host RESUMED; no hardware grant")
+                    })
+                } catch (failure: Throwable) { callbackFailure=failure }
+                finally { observed.countDown() }
+            }
+            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        }
+        app.registerActivityLifecycleCallbacks(lifecycle)
+        try {
+            tapShare(); confirm(true); chooser()
+            assertTrue("actual chooser triggered pre-pause probe",observed.await(10,TimeUnit.SECONDS))
+            callbackFailure?.let { throw AssertionError("handoff permission probe failed",it) }
+            assertTrue(inst.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            result("AbortError"); ready()
+            assertEquals("no late duplicate deny",1,denies.get()); assertEquals(0,grants.get())
+            inst.runOnMainSync { assertFalse("chooser cancellation releases handoff",hostShareBridge().hasHandoff) }
+        } finally { app.unregisterActivityLifecycleCallbacks(lifecycle) }
+    }
+
+    @Test fun pendingSyntheticMediaConsentWhilePublishQueuedRejectsHandoff() {
+        js("window.unsavedDraft='UNSAVED synthetic draft'"); files(false); tapShare()
+        waitFor("native share consent before pending permission race") { nodes().any { it.viewIdResourceName=="android:id/button1" } }
+        val request=SyntheticAudioRequest(Uri.parse(origin))
+        try {
+            whileShareWorkerHeld {
+                confirm(true)
+                awaitHistory("publication queued before synthetic permission consent") { s ->
+                    s.getBoolean("hostWindowFocus") && s.getBoolean("webWindowFocus") &&
+                        s.optString("activeRootPackage")==ctx.packageName && s.getInt("nodeCount")>0 && !s.getBoolean("consentVisible")
+                }
+                inst.runOnMainSync {
+                    assertFalse(hostShareBridge().hasHandoff)
+                    // Actual product callback creates its native consent; never click Allow.
+                    requireNotNull(view.webChromeClient).onPermissionRequest(request)
+                    val controller=mediaController()
+                    assertNotNull("real controller has a pending native permission",controller.javaClass.getDeclaredField("pending").apply { isAccessible=true }.get(controller))
+                    val prompt=controller.javaClass.getDeclaredField("prompt").apply { isAccessible=true }.get(controller) as android.app.AlertDialog
+                    assertTrue("real native media consent showing",prompt.isShowing)
+                    assertEquals(0,request.denies.get()); assertEquals(0,request.grants.get())
+                }
+            }
+            result("NotAllowedError")
+            waitFor("pending permission blocks handoff and releases quota") {
+                BotWebShareFiles.store(ctx).reservedBytes()==0L && BotWebShareFiles.store(ctx).count()==0
+            }
+            assertDraftAndNoHandoff()
+            assertEquals("no media grant",0,request.grants.get())
+        } finally {
+            // End this synthetic renderer request through the actual product cancellation callback.
+            inst.runOnMainSync { view.webChromeClient?.onPermissionRequestCanceled(request) }
+        }
+        // Renderer cancellation removes pending state without delivering a second native response.
+        assertEquals("no unsolicited response to a renderer-cancelled request",0,request.denies.get())
+        assertEquals(0,request.grants.get())
+        inst.runOnMainSync {
+            val controller=mediaController()
+            for (name in listOf("pending","prompt")) {
+                assertNull("renderer cancellation clears $name",controller.javaClass.getDeclaredField(name).apply { isAccessible=true }.get(controller))
+            }
+            assertFalse(hostShareBridge().hasHandoff)
+        }
     }
 
     @Test fun nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain() {
@@ -260,10 +514,20 @@ class BotWebShareHostDeviceTest {
 
     @Test fun sameDocumentBackRetiresApprovedPublishAndAllowsFreshShare() {
         val oldEpoch=js("window.epoch")
-        js("history.replaceState({},'', '/route-a'); history.pushState({},'', '/route-b')")
+        // Build the SPA history through a real page click, not unactivated script-only entries
+        // that Chromium may skip for native Back. This is fixture setup, never share authorization.
+        js("document.querySelector('#route').style.display='block'")
+        tapButton("route")
+        assertEquals("trusted route click","true",js("!!window.routeClick && routeClick.trusted && routeClick.active"))
         waitFor("SPA history rebind without document commit") {
             js("location.pathname")=="\"/route-b\"" && js("window.epoch")!=oldEpoch &&
                 js("navigator.canShare({text:'ready'})")=="true"
+        }
+        awaitHistory("native history contains traversable A then B") { s ->
+            val history=s.getJSONArray("history"); val index=s.getInt("historyIndex")
+            s.getBoolean("canGoBack") && index>0 &&
+                history.getJSONObject(index-1).getString("url")=="$origin/route-a" &&
+                history.getJSONObject(index).getString("url")=="$origin/route-b"
         }
         files(false); tapShare()
         waitFor("native CSV preview") { nodes().any { it.viewIdResourceName=="android:id/button1" } }
@@ -278,12 +542,21 @@ class BotWebShareHostDeviceTest {
         try {
             assertTrue("worker held before native approval",entered.await(10,TimeUnit.SECONDS))
             confirm(true) // actual native approval queues publish behind the bounded worker latch
-            waitFor("consent dismissed with publication still queued",10_000) {
-                nodes().none { it.viewIdResourceName=="android:id/button1" }
+            // An empty accessibility tree during dialog removal does not mean the host owns Back.
+            // Require the actual resumed activity window to regain focus before the single OS Back.
+            awaitHistory("host regains Back focus while publication stays queued") { s ->
+                s.optString("activityState")=="RESUMED" && s.getBoolean("hostWindowFocus") &&
+                    s.getBoolean("webWindowFocus") && s.getBoolean("attached") && s.getBoolean("shown") &&
+                    !s.getBoolean("finishing") && !s.getBoolean("destroyed") && !s.getBoolean("imeVisible") &&
+                    s.optString("activeRootPackage")==ctx.packageName && s.getInt("nodeCount")>0 &&
+                    !s.getBoolean("consentVisible") && s.getBoolean("canGoBack") && s.optString("url")=="$origin/route-b"
             }
             assertEquals("\"pending\"",js("window.shareResult"))
             assertTrue(inst.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
-            waitFor("native Back traversed B to A",10_000) { js("location.pathname")=="\"/route-a\"" }
+            awaitHistory("native Back traversed B to A") { s ->
+                !s.getBoolean("finishing") && !s.getBoolean("destroyed") && s.optString("url")=="$origin/route-a" &&
+                    js("location.pathname")=="\"/route-a\""
+            }
             result("AbortError")
             assertEquals("no chooser handoff while worker blocked","0",js("window.choosingCount"))
             assertFalse("worker must remain blocked until cancellation",timedOut.get())
