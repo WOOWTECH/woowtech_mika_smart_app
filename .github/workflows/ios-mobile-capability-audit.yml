@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [team-thirty, team-reading, browser-library-recovery, capture-presentation, microphone-files, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
+        options: [team-delivery, team-thirty, team-reading, browser-library-recovery, capture-presentation, microphone-files, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
       team_runner_pool:
         description: Hosted Mac pool for team scopes; toolchain and test selection stay fixed
         type: choice
@@ -23,6 +23,7 @@ defaults:
     working-directory: ios
 jobs:
   bot-mobile:
+    if: ${{ inputs.scope != 'team-delivery' }}
     # Select another hosted pool only after the preceding team run has ended.
     # Xcode/runtime/device/assertions remain fixed; runner.json records the architecture.
     runs-on: ${{ (inputs.scope == 'browser-library-recovery' || ((inputs.scope == 'team-thirty' || inputs.scope == 'team-reading') && inputs.team_runner_pool != 'arm64')) && 'macos-15-intel' || 'macos-15' }}
@@ -236,3 +237,161 @@ jobs:
           path: ios/build/mobile-capabilities/
           retention-days: 14
           if-no-files-found: error
+
+  team-delivery-simulator:
+    if: ${{ inputs.scope == 'team-delivery' }}
+    runs-on: macos-15-intel
+    # Sum of existing build/setup/stage bounds, not a larger per-test allowance.
+    timeout-minutes: 145
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      WOOW_XCODE_VERSION: '26.2'
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Record exact source, plan and fixed Intel toolchain
+        run: |
+          mkdir -p build/team-delivery
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          xcodebuild -version | tee build/team-delivery/toolchain.txt
+          test "$(head -n 1 build/team-delivery/toolchain.txt)" = 'Xcode 26.2'
+          python3 scripts/sync_monorepo_workflows.py --check
+          python3 scripts/check_ui_test_language.py
+          python3 -m unittest discover -s scripts -p test_ci_team_thirty_delivery.py -v
+          python3 scripts/ci_team_thirty_delivery.py plan
+      - name: Install pinned XcodeGen
+        run: bash scripts/release_install_xcodegen.sh
+      - name: Verify single app after installing XcodeGen
+        run: python3 scripts/check_single_app.py > build/team-delivery/single-app.json
+      - name: Build Simulator app and tests exactly once
+        timeout-minutes: 35
+        run: |
+          bash scripts/ci_simulator_project.sh prepare
+          xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData \
+            build-for-testing CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
+            2>&1 | tee build/team-delivery/build.log
+          bash scripts/ci_simulator_project.sh verify
+          python3 - <<'PY'
+          import json, plistlib
+          from pathlib import Path
+          info = plistlib.loads(Path('build/DerivedData/Build/Products/Debug-iphonesimulator/WoowAssistant.app/Info.plist').read_bytes())
+          assert info['CFBundleIdentifier'] == 'io.woowtech.assistant'
+          assert info.get('UIFileSharingEnabled') is True
+          assert info.get('LSSupportsOpeningDocumentsInPlace') is True
+          Path('build/team-delivery/app.json').write_text(json.dumps({k: info.get(k) for k in ('CFBundleIdentifier', 'CFBundleShortVersionString', 'CFBundleVersion')}, indent=2))
+          PY
+          python3 scripts/ci_team_thirty_delivery.py bind-build
+      - name: Prepare this job's disposable iPad A16 on iOS 26.2
+        timeout-minutes: 10
+        run: |
+          device_id="$(python3 scripts/prepare_test_simulator.py prepare --runtime iOS-26-2 --device 'iPad (A16)' --fresh --state build/team-delivery/simulator.json)"
+          printf '%s\n' "$device_id" > build/team-delivery/simulator-id.txt
+          xcrun simctl bootstatus "$device_id" -b 2>&1 | tee build/team-delivery/boot.log
+          xcrun simctl list runtimes -j | python3 scripts/prepare_simulator_webkit.py \
+            --runtime iOS-26-2 --products build/DerivedData/Build/Products/Debug-iphonesimulator
+      - name: Gate on reading5 and focus capture4
+        run: python3 scripts/ci_team_thirty_delivery.py run --scope focused
+      - name: Run remaining team and candidate WK union once
+        run: python3 scripts/ci_team_thirty_delivery.py run --scope remaining-wk
+      - name: Run remaining profile and candidate UI union once
+        run: python3 scripts/ci_team_thirty_delivery.py run --scope remaining-ui
+      - name: Verify exact source, once-only raw events and complete xcresults
+        if: always()
+        run: python3 scripts/ci_team_thirty_delivery.py verify
+      - name: Delete only the owned simulator
+        if: always()
+        timeout-minutes: 4
+        run: python3 scripts/prepare_test_simulator.py cleanup --state build/team-delivery/simulator.json
+      - name: Preserve complete Simulator evidence including failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-team-thirty-simulator-${{ github.run_id }}
+          path: ios/build/team-delivery/
+          if-no-files-found: error
+          retention-days: 14
+
+  team-delivery-core:
+    if: ${{ inputs.scope == 'team-delivery' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Check website media admission state
+        run: bash scripts/check_bot_web_media.sh
+      - name: Check delayed connection fixture and Release exclusion
+        run: |
+          mkdir -p build/ipad-candidate
+          python3 scripts/check_model_connection_delayed_fixture.py 2>&1 | tee build/ipad-candidate/model-connection-delayed.log
+      - name: Run existing candidate core checks at the dispatched SHA
+        run: |
+          mkdir -p build/ipad-candidate
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -m)" = x86_64
+          git rev-parse HEAD > build/ipad-candidate/source-sha.txt
+          python3 scripts/sync_monorepo_workflows.py --check
+          xcodebuild -version | tee build/ipad-candidate/toolchain.log
+          test "$(head -n 1 build/ipad-candidate/toolchain.log)" = 'Xcode 26.2'
+          export WOOW_NODE_BINARY="$(command -v node)"
+          swift test --filter '(NativeWorkspace|BotNative|EncryptedLearningFileTests|ResponsesModelClientTests|SkillAuthoringBridgeTests)' 2>&1 | tee build/ipad-candidate/swift-tests.log
+      - name: Verify required Swift methods without skips or repeats
+        if: always()
+        run: python3 scripts/ci_ipad_candidate.py core-verify --output build/ipad-candidate/core-receipt.json
+      - name: Preserve existing core evidence schema
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ios-ipad-candidate-macos-${{ github.run_id }}
+          path: ios/build/ipad-candidate/
+          if-no-files-found: error
+          retention-days: 14
+
+  team-delivery-unsigned-device:
+    if: ${{ inputs.scope == 'team-delivery' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Verify exact source and Intel toolchain
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -m)" = x86_64
+          test "$(xcodebuild -version | head -n 1)" = 'Xcode 26.2'
+      - name: Install pinned XcodeGen
+        run: bash scripts/release_install_xcodegen.sh
+      - name: Build and verify unsigned iPhoneOS App
+        run: python3 scripts/release_ios.py build --output build/unsigned-device
+      - name: Preserve unsigned build diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-device-diagnostics-${{ github.run_id }}
+          path: ios/build/unsigned-device/device-build.log
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Package unsigned App with source checksum
+        run: |
+          mkdir -p build/unsigned-delivery
+          ditto -c -k --keepParent build/unsigned-device/DerivedData/Build/Products/Release-iphoneos/WoowAssistant.app build/unsigned-delivery/WoowAssistant-unsigned.zip
+          cp build/unsigned-device/report.json build/unsigned-delivery/report.json
+          git rev-parse HEAD > build/unsigned-delivery/source-commit.txt
+          (cd build/unsigned-delivery && shasum -a 256 WoowAssistant-unsigned.zip report.json source-commit.txt > SHA256SUMS.txt)
+      - name: Preserve existing unsigned device artifact schema
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-device-app-${{ github.run_id }}
+          path: ios/build/unsigned-delivery/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
