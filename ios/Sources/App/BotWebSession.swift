@@ -589,26 +589,36 @@ enum BotTransitionText { case list, chat, reload, resume }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        decideResponsePolicy(in: webView, response: response.response,
+                             isForMainFrame: response.isForMainFrame,
+                             canShowMIMEType: response.canShowMIMEType, decisionHandler: decisionHandler)
+    }
+
+    // WKNavigationResponse is created and owned by WebKit. Keep the response
+    // policy testable with values rather than partially initialized subclasses.
+    func decideResponsePolicy(in webView: WKWebView, response: URLResponse,
+                              isForMainFrame: Bool, canShowMIMEType: Bool,
+                              decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         guard valid, webView === self.webView else { decisionHandler(.cancel); return }
-        guard let url = response.response.url else { decisionHandler(.allow); return }
-        let http = response.response as? HTTPURLResponse
+        guard let url = response.url else { decisionHandler(.allow); return }
+        let http = response as? HTTPURLResponse
         // Android: a 5xx page is shown, with the failure row's 重試 above it.
-        if response.isForMainFrame, let code = http?.statusCode, code >= 500 { serverError = true }
+        if isForMainFrame, let code = http?.statusCode, code >= 500 { serverError = true }
         let answered = http.map { (200...299).contains($0.statusCode) && ![204, 205].contains($0.statusCode) } ?? true
         let attachment = http?.value(forHTTPHeaderField: "Content-Disposition")?
             .trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("attachment") == true
-        let mime = response.response.mimeType?.lowercased() ?? ""
+        let mime = response.mimeType?.lowercased() ?? ""
         let page = mime == "text/html" || mime == "application/xhtml+xml"
         // A file, not a page: an attachment, a type iOS cannot show, or anything but a page in place of the website
         // (a PDF, a picture, a video, a recording, an Office file, an archive...). It is downloaded, not shown.
-        let file = answered && (attachment || !response.canShowMIMEType || (response.isForMainFrame && !page && !mime.isEmpty))
+        let file = answered && (attachment || !canShowMIMEType || (isForMainFrame && !page && !mime.isEmpty))
         guard file else {
-            decisionHandler(response.isForMainFrame && !response.canShowMIMEType ? .cancel : .allow); return
+            decisionHandler(isForMainFrame && !canShowMIMEType ? .cancel : .allow); return
         }
         if service.policy.allows(url) || Self.isPageFile(url, policy: service.policy) {
             if userActedRecently { decisionHandler(.download) }
             // A file shown inside a frame of the website stays there, as before; one in place of the website is refused.
-            else if !response.isForMainFrame, response.canShowMIMEType, !attachment { decisionHandler(.allow) }
+            else if !isForMainFrame, canShowMIMEType, !attachment { decisionHandler(.allow) }
             else { downloadNotice = .untapped; decisionHandler(.cancel) }
         } else {
             // Supported WK versions expose neither sourceFrame nor an action

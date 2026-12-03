@@ -156,9 +156,11 @@ import XCTest
         XCTAssertEqual(actionPolicy, .cancel); XCTAssertNil(h.session.externalAction)
         // Same destination and a recent tap cannot bind a response to its source.
         for main in [false, true] {
-            let response = try FileResponse.make(main: main)
+            let response = try XCTUnwrap(HTTPURLResponse(url: Host.destination, statusCode: 200,
+                httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/csv", "Content-Disposition": "attachment"]))
             var policy: WKNavigationResponsePolicy?
-            h.session.webView(h.session.webView, decidePolicyFor: response) { policy = $0 }
+            h.session.decideResponsePolicy(in: h.session.webView, response: response,
+                isForMainFrame: main, canShowMIMEType: false) { policy = $0 }
             XCTAssertEqual(policy, .cancel); XCTAssertNil(h.session.externalAction)
         }
         XCTAssertTrue(h.session.downloads.items.isEmpty)
@@ -317,18 +319,6 @@ import XCTest
         override var navigationType: WKNavigationType { .linkActivated }
         override var shouldPerformDownload: Bool { download }
     }
-    @MainActor private final class FileResponse: WKNavigationResponse {
-        let main: Bool, value: URLResponse
-        static func make(main: Bool) throws -> FileResponse {
-            let value = try XCTUnwrap(HTTPURLResponse(url: Host.destination, statusCode: 200, httpVersion: "HTTP/1.1",
-                                                    headerFields: ["Content-Type": "text/csv", "Content-Disposition": "attachment"]))
-            return FileResponse(main: main, value: value)
-        }
-        private init(main: Bool, value: URLResponse) { self.main = main; self.value = value; super.init() }
-        override var isForMainFrame: Bool { main }
-        override var response: URLResponse { value }
-        override var canShowMIMEType: Bool { false }
-    }
     @MainActor private final class Selection { var selected = true }
     @MainActor private final class Host: NSObject, WKScriptMessageHandler {
         static let destination = URL(string: "https://files.example.invalid/synthetic.csv")!
@@ -380,7 +370,17 @@ import XCTest
             session.externalRecoveryLoadForTesting = { [weak session] destination in
                 guard let session else { return }
                 loads += 1
-                XCTAssertEqual(destination, session.service.policy.url, "Never replay a query or pairing fragment")
+                // WebKit canonicalizes an empty root path to "/" after a real
+                // load. Compare the complete URL with only that normalization;
+                // a query, fragment, credentials or another path still fails.
+                guard var observed = URLComponents(url: destination, resolvingAgainstBaseURL: false),
+                      var expected = URLComponents(url: session.service.policy.url, resolvingAgainstBaseURL: false) else {
+                    XCTFail("Recovery must have a valid root URL"); return
+                }
+                if observed.path.isEmpty { observed.path = "/" }
+                if expected.path.isEmpty { expected.path = "/" }
+                XCTAssertEqual(observed, expected, "Never replay a query or pairing fragment")
+                XCTAssertNil(observed.query); XCTAssertNil(observed.fragment)
                 session.webView.loadHTMLString("<!doctype html><title>\(title)</title><textarea>NEW DOCUMENT</textarea>", baseURL: destination)
             }
             session.reloadForExternalActions(recovery)
