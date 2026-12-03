@@ -228,3 +228,55 @@ prove that every cross-process callback has drained. A late finish still fails
 the live precondition or the unchanged-boundaries assertion; it is never repaired
 or retried into success. The snapshot and subsequent accessibility action are
 also not claimed to be atomic.
+
+## Exact 25033c44 / Play f86e18f3 results
+
+Direct [run 47018987602](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47018987602)
+on `25033c44cdca5546985f8b4ed129ee18fe1b2dfd` passed API 36 42/42 required
+methods and API 35 40/42. The API 35 failures were `contrastTextareaActionClick`
+and `repeatedTextareaActionClickPreservesComposition`, both before activation:
+the native WebView was visible but its virtual document root had zero children.
+Direct's sharing JVM tests passed 27/27; its native EditText diagnostics passed
+2/2 independently on each API.
+
+Play [run 47018990719](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47018990719)
+on `f86e18f3323996f721ef19196c230cec1757546b` independently passed API 36
+42/42 and API 35 41/42. Its API 35 failure was the same empty-root condition
+before `repeatedTextareaActionClickPreservesComposition`. Play's sharing JVM
+tests passed 18/18. Class-scoped binding did not eliminate the missing tree.
+
+On both APIs in both branches, all sharing 10/10, provider contracts 9/9,
+initial vanilla controls 6/6 and both hidden-composition/keyboard reopening
+methods passed. Raw WebView repeat diagnostics still have separate failures;
+no diagnostic is added to the required pass count. Exact method receipts and
+13 source-file hashes are retained in the branch's corresponding coordination
+evidence directory. None of these results establishes a fully passing release.
+
+## Strict precondition results and the next empty-tree probe
+
+Direct `2617fbaa3cff05a6a0eb9237c82257fa80ff8507`
+([47020638275](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47020638275))
+passed API 36 42/42 and API 35 40/42. Play
+`f1f61e3187711b7d41b64d4cfb39909b960a2afa`
+([47020706534](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47020706534))
+passed API 36 42/42 and API 35 41/42. All three API 35 failures occurred before
+the requested action, with a visible native WebView but an empty virtual
+document root. All ten sharing methods passed on each API for each branch;
+Direct's 27 and Play's 18 sharing JVM methods passed. Source hashes and exact
+per-method receipts are retained separately for both heads. No missing-node
+root cause or full release success is claimed.
+
+The next test-only probe compares the failed live accessibility tree with a
+separate public `WebView.onProvideVirtualStructure` Assist snapshot. It runs
+only after the original readiness timeout and always leaves that timeout as a
+failure. DOM layout is read once without URL, storage, text values or network;
+only fixed fixture markers and bounded geometry/style enums are retained.
+Async Assist children are awaited off the UI thread with a deadline and bounds.
+Any nodes appearing after the probe are observational side effects, not a pass.
+
+A separate positive-control cohort follows the original 42 required methods;
+it requires Assist completion and both editable/button controls from the
+Assist result itself, never the DOM counts. This adds one required method (43
+total) without removing an existing assertion or warming the input methods'
+WebView. The new probe and its positive control require fresh dynamic results
+before their observations can be treated as validated evidence.

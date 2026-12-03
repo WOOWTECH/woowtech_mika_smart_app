@@ -163,10 +163,28 @@ class BotWebImeAccessibilityDeviceTest {
         } catch (failure: AssertionError) {
             val observation = JSONObject().put("label", label)
                 .put("state", runCatching { web()?.let { focusDiagnostics(it, label) } }.getOrElse { it.toString() })
-                .put("tree", runCatching { WebFocusTreeDiagnostics.afterFailure(automation) }.getOrElse { it.toString() })
+                .put("tree", runCatching { WebFocusTreeDiagnostics.afterFailure(automation, web()) }.getOrElse { it.toString() })
             instrumentation.sendStatus(2, Bundle().apply { putString("editable_readiness_failure", observation.toString()) })
             throw AssertionError("${failure.message}; $observation", failure)
         }
+    }
+
+    /** Independent positive control for the failure-only Assist probe, never an input fallback. */
+    internal fun assertSyntheticAssistSnapshot() {
+        awaitEditable("訊息輸入")
+        val observation = WebFocusTreeDiagnostics.collectSyntheticAssist(web()!!)
+        instrumentation.sendStatus(2, Bundle().apply {
+            putString("synthetic_assist_positive_control", observation.toString())
+        })
+        assertEquals("Assist did not complete: $observation", "completed", observation.getString("status"))
+        val snapshot = observation.getJSONObject("snapshot")
+        assertTrue("Assist callbacks did not finish: $observation", snapshot.getBoolean("completed"))
+        assertEquals("Assist has pending callbacks", 0, snapshot.getInt("pendingAsync"))
+        assertFalse("Assist exceeded the diagnostic bound", snapshot.getBoolean("truncated"))
+        assertTrue("Assist has no virtual children: $observation", snapshot.getInt("nodeCount") > 1)
+        val controls = snapshot.getJSONObject("controls")
+        assertTrue("Assist omitted the two editable controls: $observation", controls.getInt("editable") >= 2)
+        assertTrue("Assist omitted the two buttons: $observation", controls.getInt("button") >= 2)
     }
 
     private fun focusAndConnect(label: String, id: String): Pair<WebView, InputConnection> {
