@@ -209,10 +209,12 @@ class BotWebImeAccessibilityDeviceTest {
         assertTrue("Bound reader omitted WebView buttons: $reader", reader.getInt("webButtons") >= 2)
     }
 
-    private fun focusAndConnect(label: String, id: String): Pair<WebView, InputConnection> {
+    private fun focusAndConnect(label: String, id: String, touch: Boolean = false): Pair<WebView, InputConnection> {
         awaitEditable(label)
         val view = web()!!
-        val accepted = node(label, editable = true)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        val field = node(label, editable = true)!!
+        // Independent touch cases never replace a failed accessibility click.
+        val accepted = if (touch) touchNode(view, field) else field.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         if (!accepted) throw AssertionError("accessibility click failed for $label; ${focusDiagnostics(view, label)}")
         val deadline = SystemClock.elapsedRealtime() + 35_000
         while (SystemClock.elapsedRealtime() < deadline && jsString(view, "document.activeElement.id") != id) {
@@ -327,8 +329,10 @@ class BotWebImeAccessibilityDeviceTest {
     @Test fun contrastEditorActionFocus() = compareFocusMethod("富文字輸入", "editor", FocusMethod.ACTION_FOCUS)
     @Test fun contrastEditorActionClick() = compareFocusMethod("富文字輸入", "editor", FocusMethod.ACTION_CLICK)
 
-    @Test fun chineseCompositionAndReplacementReachTextarea() {
-        val (view, connection) = focusAndConnect("訊息輸入", "composer")
+    @Test fun chineseCompositionAndReplacementReachTextarea() = checkChineseTextarea(false)
+    @Test fun touchChineseCompositionAndReplacementReachTextarea() = checkChineseTextarea(true)
+    private fun checkChineseTextarea(touch: Boolean) {
+        val (view, connection) = focusAndConnect("訊息輸入", "composer", touch)
         composeChinese(connection)
         waitFor("committed Chinese text missing") { jsString(view, "document.querySelector('#composer').value") == "你好" }
         assertComposition(view, "composer")
@@ -338,8 +342,10 @@ class BotWebImeAccessibilityDeviceTest {
         assertEquals("false", js(view, "document.querySelector('#send').disabled"))
     }
 
-    @Test fun chineseCompositionReachesContentEditable() {
-        val (view, connection) = focusAndConnect("富文字輸入", "editor")
+    @Test fun chineseCompositionReachesContentEditable() = checkChineseEditor(false)
+    @Test fun touchChineseCompositionReachesContentEditable() = checkChineseEditor(true)
+    private fun checkChineseEditor(touch: Boolean) {
+        val (view, connection) = focusAndConnect("富文字輸入", "editor", touch)
         composeChinese(connection)
         waitFor("contenteditable lost committed text") { jsString(view, "document.querySelector('#editor').textContent") == "你好" }
         assertComposition(view, "editor")

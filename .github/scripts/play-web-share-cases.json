@@ -27,6 +27,8 @@
     "contrastEditorActionClick",
     "chineseCompositionAndReplacementReachTextarea",
     "chineseCompositionReachesContentEditable",
+    "touchChineseCompositionAndReplacementReachTextarea",
+    "touchChineseCompositionReachesContentEditable",
     "accessibleControlsExposeStateAndCanSubmitChineseText",
     "repeatedTextareaActionClickPreservesComposition",
     "repeatedEditorActionClickPreservesComposition",

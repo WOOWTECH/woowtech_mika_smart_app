@@ -522,8 +522,11 @@ class BotWebShareHostDeviceTest {
     @Test fun nativeChooserCopyActionResolvesOnApi35And36() {
         tapShare(); confirm(true); chooser()
         clickNode("system Copy action") {
-            it.isVisibleToUser && listOf(it.text?.toString(),it.contentDescription?.toString())
-                .any { label -> label in setOf("Copy","COPY","複製","复制") }
+            // Retain the original English content-description locator (some system
+            // choosers include the copied preview), alongside exact Chinese labels.
+            it.isVisibleToUser && (it.text?.toString()?.equals("Copy",true)==true ||
+                it.contentDescription?.toString()?.contains("Copy",true)==true ||
+                listOf(it.text?.toString(),it.contentDescription?.toString()).any { label -> label in setOf("複製","复制") })
         }
         result("resolved")
     }

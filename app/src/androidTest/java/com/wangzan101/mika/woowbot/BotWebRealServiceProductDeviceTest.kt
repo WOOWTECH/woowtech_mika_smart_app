@@ -48,6 +48,8 @@ class BotWebRealServiceProductDeviceTest {
     @Test fun contrastEditorActionClick() = fixture.contrastEditorActionClick()
     @Test fun chineseCompositionAndReplacementReachTextarea() = fixture.chineseCompositionAndReplacementReachTextarea()
     @Test fun chineseCompositionReachesContentEditable() = fixture.chineseCompositionReachesContentEditable()
+    @Test fun touchChineseCompositionAndReplacementReachTextarea() = fixture.touchChineseCompositionAndReplacementReachTextarea()
+    @Test fun touchChineseCompositionReachesContentEditable() = fixture.touchChineseCompositionReachesContentEditable()
     @Test fun accessibleControlsExposeStateAndCanSubmitChineseText() = fixture.accessibleControlsExposeStateAndCanSubmitChineseText()
     @Test fun repeatedTextareaActionClickPreservesComposition() = fixture.repeatedActivationDuringComposition("訊息輸入", "composer")
     @Test fun repeatedEditorActionClickPreservesComposition() = fixture.repeatedActivationDuringComposition("富文字輸入", "editor")
