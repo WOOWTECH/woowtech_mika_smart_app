@@ -614,7 +614,11 @@ class BotServiceActivity : ComponentActivity() {
         check(BotServices.supportsIsolation())
         val requestedBot = intent.getStringExtra(EXTRA_BOT)
         val requestedThread = intent.getStringExtra(EXTRA_THREAD)
-        val view = BotInputPreservingWebView(this)
+        // Same-host instrumentation control only; all normal hosts retain the product subclass.
+        val usePlatformFixture = BuildConfig.DEBUG && packageName == "io.woowtech.agent.pocomediaqa" &&
+            service.origin == "https://web-entry-fixture.invalid" && debugWebFixture != null &&
+            debugUsePlatformWebViewForFixture
+        val view = if (usePlatformFixture) WebView(this) else BotInputPreservingWebView(this)
         try {
             // Must be the first call on this WebView. Never fall back to the default cookie profile.
             WebViewCompat.setProfile(view, service.profileName)
@@ -1005,6 +1009,7 @@ class BotServiceActivity : ComponentActivity() {
     companion object {
         /** Debug instrumentation only: intercepted solely for the exact synthetic HTTPS service origin above. */
         @Volatile internal var debugWebFixture: ((String) -> WebResourceResponse?)? = null
+        @Volatile internal var debugUsePlatformWebViewForFixture: Boolean = false
         private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         const val EXTRA_MANAGE = "woowbot.manage"
         internal const val EXTRA_WEB_PAIR = "woowbot.webPair"

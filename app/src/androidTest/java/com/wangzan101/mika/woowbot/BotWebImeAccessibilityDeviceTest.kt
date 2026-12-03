@@ -40,6 +40,7 @@ class BotWebImeAccessibilityDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     internal var automationFlags: Int = 0 // Historical tests retain default suppression.
     internal var expectedWebViewClass: Class<out WebView> = BotAccessibleWebView::class.java
+    internal var usePlatformWebViewForFixture: Boolean = false
     private val automation get() = instrumentation.getUiAutomation(automationFlags)
     private val context = instrumentation.targetContext
     private val services = mutableListOf<BotService>()
@@ -68,6 +69,8 @@ class BotWebImeAccessibilityDeviceTest {
         </script></body></html>""".trimIndent()
 
     @Before fun setUp() {
+        // Explicit opt-in for the separate same-host control; ordinary cases keep the product host.
+        BotServiceActivity.debugUsePlatformWebViewForFixture = usePlatformWebViewForFixture
         // Connect UiAutomation before WebView creation so Chromium enables its accessibility tree.
         automation
         var supported = false
@@ -86,9 +89,14 @@ class BotWebImeAccessibilityDeviceTest {
     }
 
     @After fun tearDown() {
-        scenario?.close()
-        BotServiceActivity.debugWebFixture = null
-        services.forEach { runCatching { BotServices.registry(context).remove(it.id) } }
+        try {
+            scenario?.close()
+        } finally {
+            // JUnit also runs this after a failed @Before; a close failure must not leak the override.
+            BotServiceActivity.debugUsePlatformWebViewForFixture = false
+            BotServiceActivity.debugWebFixture = null
+            services.forEach { runCatching { BotServices.registry(context).remove(it.id) } }
+        }
     }
 
     private fun waitFor(message: String, condition: () -> Boolean) {
