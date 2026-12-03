@@ -19,7 +19,7 @@ final class BotWebReadingUITests: XCTestCase {
         app.launchEnvironment = [:]
         app.launch()
         XCTAssertTrue(web.waitForExistence(timeout: 60))
-        ready(pageButton("Read code middle"), named: "Read code middle")
+        try ready(.button, named: "Read code middle")
         XCTAssertTrue(app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.surface.'")).firstMatch.exists,
                       "Require the product BotWebSurface container")
     }
@@ -44,19 +44,19 @@ final class BotWebReadingUITests: XCTestCase {
         assertDocument(reading, equals: initial, draft: "")
 
         // This is an explicit local DOM append, not a received service reply.
-        tapPage("Append synthetic item")
+        try tapPage("Append synthetic item")
         let appended = try snapshot("synthetic-append-while-reading")
         XCTAssertEqual(appended.messages, 29)
         assertHeld(appended, against: reading)
         assertDocument(appended, equals: initial, draft: "")
         XCTAssertFalse(try XCTUnwrap(appended.native).fullyVisible(.button, "READING_LATEST_029"))
 
-        tapPage("Return to latest")
+        try tapPage("Return to latest")
         assertLatestVisible("READING_LATEST_029")
         let latest = try snapshot("latest-after-long-code")
         XCTAssertGreaterThan(latest.nativeOffsetY, reading.nativeOffsetY + 1_000)
         assertDocument(latest, equals: initial, draft: "")
-        tapPage("READING_LATEST_029")
+        try tapPage("READING_LATEST_029")
         XCTAssertEqual(try snapshot("latest-real-tap").tailTaps, 1,
                        "The visible tail must receive a real XCUI tap")
         capture("long-website-latest-visible")
@@ -90,7 +90,7 @@ final class BotWebReadingUITests: XCTestCase {
         assertHeld(refocused, against: reading)
         XCTAssertTrue(refocused.focused)
 
-        tapPage("Return to latest")
+        try tapPage("Return to latest")
         assertLatestVisible("READING_LATEST_028")
         assertKeyboardGeometry()
         let latest = try snapshot("latest-above-real-keyboard")
@@ -144,26 +144,26 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10), "Must actually leave the foreground")
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
-        ready(pageButton("Read code middle"), named: "Read code middle")
+        try ready(.button, named: "Read code middle")
         let resumed = try snapshot("actual-background-return-held")
         assertDocument(resumed, equals: reading, draft: unsent)
         assertHeld(resumed, against: portrait)
         XCTAssertGreaterThan(resumed.hiddenEvents, reading.hiddenEvents)
         XCTAssertGreaterThan(resumed.visibleEvents, reading.visibleEvents)
         XCTAssertFalse(keyboard.exists)
-        tapPage("Return to latest")
+        try tapPage("Return to latest")
         assertLatestVisible("READING_LATEST_028")
         assertDocument(try snapshot("resumed-latest"), equals: reading, draft: unsent)
         capture("website-background-return-latest")
     }
 
     private var web: XCUIElement { app.webViews["bot.webview"].firstMatch }
-    private var draft: XCUIElement { web.textViews["Website reading draft"].firstMatch }
+    private var draft: XCUIElement { app.textViews["Website reading draft"].firstMatch }
     private var keyboard: XCUIElement { app.keyboards.firstMatch }
-    private func pageButton(_ label: String) -> XCUIElement { web.buttons[label].firstMatch }
+    private func pageButton(_ label: String) -> XCUIElement { app.buttons[label].firstMatch }
 
     private func readCodeWithNativeGesture() throws -> Snapshot {
-        tapPage("Read code middle") // Deterministic starting point, not gesture evidence.
+        try tapPage("Read code middle") // Deterministic starting point, not gesture evidence.
         let before = try snapshot("code-before-native-drag")
         XCTAssertEqual(before.firstCodeLine, 100)
         // This line stays inside the viewport on both sides of the bounded drag.
@@ -198,7 +198,7 @@ final class BotWebReadingUITests: XCTestCase {
     }
 
     private func focusDraft(_ phase: String) throws {
-        ready(draft, named: "Website reading draft")
+        try ready(.textView, named: "Website reading draft")
         let before = try snapshot(phase + "-before-focus")
         XCTAssertTrue(draft.isHittable)
         let geometry = try XCTUnwrap(before.native)
@@ -280,11 +280,8 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertEqual(result, .completed, "Latest item must be wholly visible above the editor and any keyboard")
     }
 
-    private func fullyVisible(_ type: XCUIElement.ElementType, _ label: String) -> Bool {
-        nativeGeometry()?.fullyVisible(type, label) ?? false
-    }
-
     private func waitForNativeGeometry(_ phase: String,
+                                       beforeRead: (() -> Bool)? = nil,
                                        matching condition: @escaping (NativeGeometry) -> Bool) -> XCTWaiter.Result {
         // CI 47017217984: a partial AX draft and a transitional WK frame each
         // triggered expensive live-element debug descriptions inside a 10s wait.
@@ -296,6 +293,7 @@ final class BotWebReadingUITests: XCTestCase {
         var readErrors = 0
         var lastReadError: String?
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            if let beforeRead, !beforeRead() { return false }
             // CI 47053914315: the line-2 snapshot was interrupted at the
             // waiter's deadline. Keep that failed observation in the receipt;
             // do not abort inside the predicate before its result is attached.
@@ -337,14 +335,16 @@ final class BotWebReadingUITests: XCTestCase {
 
     private struct NativeGeometry {
         let appFrame: CGRect
-        let receiptValue: String?
+        let receiptPrefix: String?
         let web: XCUIElementSnapshot?
         let keyboard: XCUIElementSnapshot?
         let keyboardObscuredFrame: CGRect?
 
         init(_ root: XCUIElementSnapshot) {
             appFrame = root.frame
-            receiptValue = Self.first(in: root) {
+            // CI 47070911612 returned only 512 characters here. This is a
+            // correlation prefix, never a complete receipt or freshness proof.
+            receiptPrefix = Self.first(in: root) {
                 $0.elementType == .staticText && $0.identifier == "reading.snapshot"
             }?.value as? String
             web = Self.first(in: root) { $0.elementType == .webView && $0.identifier == "bot.webview" }
@@ -414,17 +414,48 @@ final class BotWebReadingUITests: XCTestCase {
 
     private func snapshot(_ phase: String) throws -> Snapshot {
         let receipt = app.staticTexts["reading.snapshot"].firstMatch
-        let previous = receipt.value as? String
+        let previous = try XCTUnwrap(receipt.value as? String)
+        let previousSequence = previous == "READING_UNREAD" ? 0
+            : try JSONDecoder().decode(Snapshot.self, from: Data(previous.utf8)).sequence
         app.buttons["reading.readState"].tap()
         var observation: NativeGeometry?
-        let completed = waitForNativeGeometry("snapshot-" + phase) { native in
-            guard let value = native.receiptValue, value != previous && value.hasPrefix("{") else { return false }
+        var fullValue: String?
+        var decoded: Snapshot?
+        var receiptStatus = "No complete fresh receipt observed"
+        let completed = waitForNativeGeometry("snapshot-" + phase, beforeRead: {
+            fullValue = nil; decoded = nil
+            guard let value = receipt.value as? String, value != previous else {
+                receiptStatus = "Live receipt has not changed"; return false
+            }
+            do {
+                let candidate = try JSONDecoder().decode(Snapshot.self, from: Data(value.utf8))
+                guard candidate.sequence > previousSequence else {
+                    receiptStatus = "Sequence \(candidate.sequence) is not newer than \(previousSequence)"; return false
+                }
+                fullValue = value; decoded = candidate
+                return true
+            } catch {
+                receiptStatus = "Incomplete/invalid live receipt (\(value.count) chars): \(error)\n\(value)"
+                return false
+            }
+        }) { native in
+            // Full live reads bracket this tree. A changing receipt is only
+            // re-observed inside the same 10s wait; Read state is never re-tapped.
+            guard let value = fullValue, let prefix = native.receiptPrefix,
+                  !prefix.isEmpty, value.hasPrefix(prefix), receipt.value as? String == value else {
+                receiptStatus = "Live receipt changed across the native tree, or its AX prefix disagrees"
+                return false
+            }
             observation = native
+            receiptStatus = "Stable full receipt: sequence \(decoded?.sequence ?? 0), previous \(previousSequence), "
+                + "chars \(value.count), native prefix chars \(prefix.count)"
             return true
         }
-        XCTAssertEqual(completed, .completed, "A fresh passive native/DOM snapshot is required")
+        let correlation = XCTAttachment(string: receiptStatus)
+        correlation.name = "reading-receipt-" + phase; correlation.lifetime = .keepAlways; add(correlation)
+        XCTAssertEqual(completed, .completed, "A fresh passive native/DOM snapshot is required: \(receiptStatus)")
         let native = try XCTUnwrap(observation)
-        let value = try XCTUnwrap(native.receiptValue)
+        let value = try XCTUnwrap(fullValue)
         let webFrame = try XCTUnwrap(native.web).frame
         let draftFrame = try XCTUnwrap(native.element(.textView, "Website reading draft")).frame
         let latestFrame = try XCTUnwrap(native.element(.button, "Return to latest")).frame
@@ -433,7 +464,7 @@ final class BotWebReadingUITests: XCTestCase {
             + "; keyboardOcclusion=\(String(describing: native.keyboardObscuredFrame)); readableViewport=\(String(describing: native.visibleWebFrame))"
         let attachment = XCTAttachment(string: value + geometry)
         attachment.name = "reading-" + phase; attachment.lifetime = .keepAlways; add(attachment)
-        var result = try JSONDecoder().decode(Snapshot.self, from: Data(value.utf8))
+        var result = try XCTUnwrap(decoded)
         result.native = native
         XCTAssertTrue(result.attached)
         XCTAssertFalse(result.persistent)
@@ -443,16 +474,34 @@ final class BotWebReadingUITests: XCTestCase {
         return result
     }
 
-    private func tapPage(_ label: String) {
-        let button = pageButton(label)
-        ready(button, named: label)
-        XCTAssertTrue(fullyVisible(.button, label), "Never let XCUI auto-scroll an offscreen page control")
-        button.tap()
+    private func tapPage(_ label: String) throws {
+        let geometry = try ready(.button, named: label)
+        XCTAssertTrue(geometry.fullyVisible(.button, label), "Never let XCUI auto-scroll an offscreen page control")
+        let frame = try XCTUnwrap(geometry.element(.button, label)).frame
+        let touch = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: frame.midX - geometry.appFrame.minX, dy: frame.midY - geometry.appFrame.minY))
+        let point = touch.screenPoint
+        XCTAssertTrue(frame.insetBy(dx: 1, dy: 1).contains(point)
+                      && geometry.visibleWebFrame?.contains(point) == true,
+                      "The actual page touch must stay inside the fully visible, hittable control")
+        touch.tap()
     }
 
-    private func ready(_ element: XCUIElement, named label: String) {
-        // A diagnostic name must not resolve a live remote element before the wait.
-        expect("Expected visible, enabled control: \(label)") { element.exists && element.isEnabled && element.isHittable }
+    @discardableResult
+    private func ready(_ type: XCUIElement.ElementType, named label: String) throws -> NativeGeometry {
+        var observation: NativeGeometry?
+        let result = waitForNativeGeometry("ready-" + label) { geometry in
+            guard let element = geometry.element(type, label), element.isEnabled,
+                  geometry.fullyVisible(type, label) else { return false }
+            // CI 47070911612 failed resolving a nested web.buttons handle while
+            // the control was onscreen. First establish WK membership/geometry,
+            // then resolve a fresh app-root query for real native hittability.
+            guard self.app.descendants(matching: type)[label].firstMatch.isHittable else { return false }
+            observation = geometry
+            return true
+        }
+        XCTAssertEqual(result, .completed, "Expected visible, enabled control: \(label)")
+        return try XCTUnwrap(observation)
     }
 
     private func expect(_ message: String, condition: @escaping () -> Bool) {
