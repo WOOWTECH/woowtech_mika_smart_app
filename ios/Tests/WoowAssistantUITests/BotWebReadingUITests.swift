@@ -64,6 +64,7 @@ final class BotWebReadingUITests: XCTestCase {
 
     func testWebsiteKeyboardDismissAndRefocusPreserveDraftAndReadingPosition() throws {
         let reading = try readCodeWithNativeGesture()
+        let readingViewportHeight = try XCTUnwrap(nativeGeometry()?.visibleWebFrame).height
         try focusDraft("keyboard-initial")
         try typeExactDraft()
         assertKeyboardGeometry()
@@ -71,8 +72,8 @@ final class BotWebReadingUITests: XCTestCase {
         assertDocument(typing, equals: reading, draft: unsent)
         assertHeld(typing, against: reading)
         XCTAssertTrue(typing.focused)
-        XCTAssertLessThan(typing.nativeHeight, reading.nativeHeight - 40,
-                          "The actual WK surface must resize above the software keyboard")
+        XCTAssertLessThan(try XCTUnwrap(nativeGeometry()?.visibleWebFrame).height, readingViewportHeight - 40,
+                          "The actual readable viewport must shrink above the keyboard and its accessory row")
 
         dismissKeyboard()
         let dismissed = try snapshot("keyboard-dismiss-held")
@@ -80,6 +81,7 @@ final class BotWebReadingUITests: XCTestCase {
         assertHeld(dismissed, against: reading)
         XCTAssertFalse(dismissed.focused)
         XCTAssertEqual(dismissed.nativeHeight, reading.nativeHeight, accuracy: 2)
+        XCTAssertEqual(try XCTUnwrap(nativeGeometry()?.visibleWebFrame).height, readingViewportHeight, accuracy: 2)
 
         try focusDraft("keyboard-refocus")
         assertKeyboardGeometry()
@@ -253,11 +255,11 @@ final class BotWebReadingUITests: XCTestCase {
     }
 
     private func assertKeyboardGeometry() {
-        expect("WK surface, draft and latest control must be visible above the real keyboard") {
+        expect("Draft and latest control must be fully visible above the real keyboard and its accessory row") {
             guard let geometry = self.nativeGeometry(), let keyboardFrame = geometry.keyboard?.frame,
-                  let webFrame = geometry.web?.frame else { return false }
+                  let viewport = geometry.visibleWebFrame, let obscured = geometry.keyboardObscuredFrame else { return false }
             return keyboardFrame.height > 100 && geometry.appFrame.intersects(keyboardFrame)
-                && webFrame.maxY <= keyboardFrame.minY + 2
+                && viewport.height > 0 && viewport.maxY <= obscured.minY + 2
                 && geometry.fullyVisible(.textView, "Website reading draft") && self.draft.isHittable
                 && geometry.fullyVisible(.button, "Return to latest")
                 && self.pageButton("Return to latest").isHittable
@@ -318,11 +320,27 @@ final class BotWebReadingUITests: XCTestCase {
         let appFrame: CGRect
         let web: XCUIElementSnapshot?
         let keyboard: XCUIElementSnapshot?
+        let keyboardObscuredFrame: CGRect?
 
         init(_ root: XCUIElementSnapshot) {
             appFrame = root.frame
             web = Self.first(in: root) { $0.elementType == .webView && $0.identifier == "bot.webview" }
             keyboard = Self.first(in: root) { $0.elementType == .keyboard }
+            // One coherent native AX tree. The key grid alone omits the iPad
+            // SystemInputAssistantView (55pt in CI 47031132303). Exclude website
+            // nodes so a DOM identifier cannot stand in for system occlusion.
+            let frames = Self.keyboardFrames(in: root).filter { !$0.isEmpty && $0.intersects(root.frame) }
+            keyboardObscuredFrame = frames.isEmpty ? nil : frames.reduce(CGRect.null) { $0.union($1) }.intersection(root.frame)
+        }
+
+        var visibleWebFrame: CGRect? {
+            guard let web else { return nil }
+            let viewport = web.frame.intersection(appFrame)
+            guard let obscured = keyboardObscuredFrame, !obscured.isNull else { return viewport }
+            // These cases use a docked software keyboard. Conservatively exclude
+            // its entire vertical band, including the native accessory toolbar.
+            return viewport.intersection(CGRect(x: appFrame.minX, y: appFrame.minY, width: appFrame.width,
+                height: max(0, obscured.minY - appFrame.minY)))
         }
 
         func element(_ type: XCUIElement.ElementType, _ label: String) -> XCUIElementSnapshot? {
@@ -331,11 +349,16 @@ final class BotWebReadingUITests: XCTestCase {
         }
 
         func fullyVisible(_ type: XCUIElement.ElementType, _ label: String) -> Bool {
-            guard let web, let element = element(type, label) else { return false }
-            let frame = element.frame, viewport = web.frame.intersection(appFrame)
-            let aboveKeyboard = keyboard.map { frame.maxY <= $0.frame.minY + 2 } ?? true
-            return frame.width > 0 && frame.height > 0 && viewport.insetBy(dx: -2, dy: -2).contains(frame)
-                && aboveKeyboard
+            guard let viewport = visibleWebFrame, let element = element(type, label) else { return false }
+            let frame = element.frame
+            return frame.width > 0 && frame.height > 0 && !viewport.isEmpty
+                && viewport.insetBy(dx: -2, dy: -2).contains(frame)
+        }
+
+        private static func keyboardFrames(in root: XCUIElementSnapshot) -> [CGRect] {
+            guard root.elementType != .webView else { return [] }
+            let own = root.elementType == .keyboard || ["inputView", "SystemInputAssistantView"].contains(root.identifier)
+            return (own ? [root.frame] : []) + root.children.flatMap { keyboardFrames(in: $0) }
         }
 
         private static func first(in root: XCUIElementSnapshot,
@@ -380,6 +403,7 @@ final class BotWebReadingUITests: XCTestCase {
         let latestFrame = try XCTUnwrap(native.element(.button, "Return to latest")).frame
         let geometry = "\nWK=\(webFrame); draft=\(draftFrame); latestControl=\(latestFrame)"
             + "; keyboardVisible=\(native.keyboard != nil); keyboard=\(native.keyboard?.frame ?? .zero)"
+            + "; keyboardOcclusion=\(String(describing: native.keyboardObscuredFrame)); readableViewport=\(String(describing: native.visibleWebFrame))"
         let attachment = XCTAttachment(string: value + geometry)
         attachment.name = "reading-" + phase; attachment.lifetime = .keepAlways; add(attachment)
         let result = try JSONDecoder().decode(Snapshot.self, from: Data(value.utf8))
