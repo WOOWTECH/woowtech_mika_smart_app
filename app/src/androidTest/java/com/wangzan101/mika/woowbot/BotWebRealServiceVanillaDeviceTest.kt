@@ -105,8 +105,7 @@ class BotWebRealServiceVanillaDeviceTest {
         return null
     }
     private fun node(label: String, editable: Boolean = false) = find(service.automation.rootInActiveWindow) {
-        (!editable || it.isEditable) &&
-            (it.text?.toString() == label || it.contentDescription?.toString() == label || it.hintText?.toString() == label)
+        (!editable || it.isEditable) && WebFocusNodeLabels.matches(it, label)
     }
     private fun snapshot(): JSONObject {
         val prefix = ReaderLikeWebViewControlActivity.PROBE
