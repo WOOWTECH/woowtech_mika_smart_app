@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [team-thirty, browser-library-recovery, capture-presentation, microphone-files, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
+        options: [team-thirty, team-reading, browser-library-recovery, capture-presentation, microphone-files, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
 permissions:
   contents: read
 concurrency:
@@ -20,7 +20,7 @@ jobs:
   bot-mobile:
     # The isolated metadata recovery slice can use the standard Intel pool when
     # arm64 capacity prevents acquisition. Keep its Xcode/runtime/assertions.
-    runs-on: ${{ (inputs.scope == 'browser-library-recovery' || inputs.scope == 'team-thirty') && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ (inputs.scope == 'browser-library-recovery' || inputs.scope == 'team-thirty' || inputs.scope == 'team-reading') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 65
     env:
       DEVELOPER_DIR: ${{ (inputs.scope == 'keyboard-csv' || inputs.scope == 'native-history' || inputs.scope == 'archive-diagnosis' || inputs.scope == 'archive-input') && '/Applications/Xcode_16.4.app/Contents/Developer' || '/Applications/Xcode_26.2.app/Contents/Developer' }}
@@ -50,6 +50,8 @@ jobs:
               'device': os.environ['AUDIT_DEVICE'],
           }, indent=2))
           scopes = {
+              'team-reading': [('BotWebReadingFixtureContractTests', None, 2),
+                  ('BotWebReadingUITests', None, 3)],
               'team-thirty': [('BotWebExternalActionsTests', None, 12),
                   ('BotWebExternalLifecycleTests', None, 14),
                   ('BotWebProfileIsolationTests', None, 1),
