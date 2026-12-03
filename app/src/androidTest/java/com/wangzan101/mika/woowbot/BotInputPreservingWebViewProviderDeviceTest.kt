@@ -48,7 +48,10 @@ class BotInputPreservingWebViewProviderDeviceTest {
         assertTrue(BotInputPreservingWebView.needsRepeatedClickRepair(35, "com.android.webview", "124.0.6367.219"))
         assertTrue(BotInputPreservingWebView.needsRepeatedClickRepair(36, "com.android.webview", "133.0.6943.137"))
         assertTrue(BotInputPreservingWebView.needsRepeatedClickRepair(35, "com.android.webview", "161.0.8199.0"))
+        assertTrue(BotInputPreservingWebView.needsRepeatedClickRepair(35, "com.google.android.webview", "124.0.6367.219"))
         for ((api, pkg, version) in listOf(
+            Triple(36, "com.google.android.webview", "124.0.6367.219"),
+            Triple(35, "com.google.android.webview", "124.0.6367.220"),
             Triple(35, "com.android.webview", "133.0.6943.137"),
             Triple(36, "com.android.webview", "124.0.6367.219"),
             Triple(37, "com.android.webview", "133.0.6943.137"),

@@ -15,7 +15,9 @@ import android.webkit.WebView
  *
  * CI reproduced a hidden IME staying hidden on API 35 / WebView 124, and unnecessary
  * blur/refocus on API 36 / WebView 133 and API 35 / snapshot 161. Blink's Android
- * focus action clears the focused element. Only reproduced provider builds are intercepted.
+ * focus action clears the focused element. Stock Google 124 with TalkBack 15 also ends
+ * composition on repeat activation and fails to reopen the IME. Only reproduced builds
+ * are intercepted.
  * First activation and every noneditable/other action still belong to the provider.
  *
  * Tradeoff: intercepted repeat clicks do not invoke the provider's default action or
@@ -47,9 +49,10 @@ class BotInputPreservingWebView @JvmOverloads constructor(
 
     companion object {
         internal fun needsRepeatedClickRepair(api: Int, packageName: String?, version: String?): Boolean =
-            packageName == "com.android.webview" &&
+            (packageName == "com.android.webview" &&
                 ((api == 35 && version in setOf("124.0.6367.219", "161.0.8199.0")) ||
-                    (api == 36 && version == "133.0.6943.137"))
+                    (api == 36 && version == "133.0.6943.137"))) ||
+                (packageName == "com.google.android.webview" && api == 35 && version == "124.0.6367.219")
     }
 }
 
