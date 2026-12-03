@@ -111,6 +111,12 @@ enum BotTransitionText { case list, chat, reload, resume }
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = .all
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        // For the supported WebKit version, retain a visible fixed editor's
+        // natural focus without asking WebKit to reveal the reading position.
+        // The isolated script neither creates focus nor repairs later site edits.
+        if let script = BotWebFixedEditorFocusCapture.script(for: service.policy) {
+            config.userContentController.addUserScript(script)
+        }
         webView = WKWebView(frame: .zero, configuration: config)
         externalActions = BotWebExternalActions(binding: .init(service: service.id, profile: service.profileID,
                                                                webView: ObjectIdentifier(webView)))
