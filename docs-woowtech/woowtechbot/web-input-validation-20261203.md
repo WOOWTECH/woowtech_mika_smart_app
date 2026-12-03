@@ -53,3 +53,7 @@ TalkBack to their preferred state after testing. Logs contain booleans rather th
 other enabled service names or settings. Even a passing run establishes native
 accessibility actions with TalkBack running, not spoken output, TalkBack gestures,
 or end-to-end website login/hardware behavior.
+
+## Fixed-count first-navigation comparison (pending runtime)
+
+The six attached-layout cases passed on each API/variant at Direct `16d5754e` and Play `00998bf7`, but the ordinary API 35 suites still failed one case per variant. This does not establish a first-navigation cause. `BotWebNavigationComparisonDeviceTest` now runs four fixed pairs for each of textarea ACTION_CLICK, contenteditable ACTION_CLICK and textarea ACTION_FOCUS: 24 trials per device, AB/BA/AB/BA order, fresh Activity/profile each time, one OS reader binding for the class. Both arms use the same guarded first-load callback; only waiting for attachment/nonzero layout differs. Original action/DOM assertions remain unchanged. Every failed trial stays failed, all trial records are emitted, cleanup failure stops the experiment. The 3 JUnit methods are independent diagnostics, not 24 independent product scenarios. No first-click repair or product navigation behavior is enabled by this experiment.

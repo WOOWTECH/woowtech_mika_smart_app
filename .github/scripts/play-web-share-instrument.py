@@ -65,7 +65,7 @@ def main():
         try:
             result = subprocess.run([*adb, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selector,
                                      '-e', 'enableReaderLikeService', 'true', '-e', 'expectedProductWebView', 'preserving',
-                                     f'{package}/{runner}'], text=True, capture_output=True, timeout=900)
+                                     f'{package}/{runner}'], text=True, capture_output=True, timeout=1800 if short_name == "BotWebNavigationComparisonDeviceTest" else 900)
             output = result.stdout + result.stderr
             code = result.returncode
         except subprocess.TimeoutExpired as error:
@@ -78,6 +78,31 @@ def main():
             problems.append(f'Method mismatch: expected={sorted(expected)}, observed={sorted(observed)}')
         if code != 0:
             problems.append(f'Instrumentation exit={code}')
+        if short_name == 'BotWebNavigationComparisonDeviceTest':
+            # Fixed trials, never retry-until-green. Missing/truncated trials are infrastructure
+            # failures even when JUnit already reports an assertion failure for the method.
+            trial_lines = re.findall(r'^INSTRUMENTATION_STATUS: navigation_trial=(.+)$', output, re.MULTILINE)
+            try:
+                trials = [json.loads(line) for line in trial_lines]
+                keys = [(t['action'], t['pair'], t['arm']) for t in trials]
+                expected_trials = {(action, pair, arm)
+                                   for action in ('editor_click', 'textarea_click', 'textarea_focus')
+                                   for pair in range(4) for arm in ('immediate', 'attached_layout')}
+                valid = len(keys) == 24 and set(keys) == expected_trials and all(
+                    type(t.get('passed')) is bool and t.get('cleanupPassed') is True and
+                    t.get('position') == (int(t['arm'] == 'attached_layout') ^ (t['pair'] % 2))
+                    for t in trials)
+                if not valid:
+                    problems.append('Missing/invalid fixed navigation trial records')
+                for action, method in [('editor_click', 'editorFirstClick'),
+                                       ('textarea_click', 'textareaFirstClick'),
+                                       ('textarea_focus', 'textareaFirstFocus')]:
+                    failed_trial = any(not t['passed'] for t in trials if t['action'] == action)
+                    if failed_trial and observed.get(selector + '#' + method) != 'failed':
+                        problems.append('Failed navigation trial was not retained by JUnit: ' + method)
+                receipt['navigationTrials'] = trials
+            except (ValueError, KeyError, TypeError):
+                problems.append('Malformed navigation trial records')
         cohort = 'diagnostics' if short_name in diagnostics else 'suites'
         receipt[cohort][short_name] = {'expected': sorted(expected), 'observed': observed, 'problems': problems}
         if cohort == 'diagnostics':
