@@ -92,9 +92,16 @@ internal object ReaderLikeRootProbe {
                     if (!host) return@post
                     val node = AccessibilityNodeInfo(web)
                     try { result = node.windowId } finally { @Suppress("DEPRECATION") node.recycle() }
+                } catch (_: Throwable) {
+                    // This runnable executes outside collect()'s stack. A diagnostic
+                    // must not crash the host main thread and replace the original failure.
+                    result = -1
                 } finally { done.countDown() }
             }
             return if (done.await(1_000, TimeUnit.MILLISECONDS)) result else -1
+        } catch (failure: Throwable) {
+            if (failure is InterruptedException) Thread.currentThread().interrupt()
+            return -1
         } finally { active.set(false) }
     }
 }

@@ -1,5 +1,9 @@
 {
   "javaExit": 0,
   "kotlinExit": 0,
+  "reviewFixes": [
+    "main-thread diagnostic exception isolation",
+    "unbind generation invalidation"
+  ],
   "scope": "SDK36 helper compile with cached dependencies and host signature stub; not Android runtime"
 }
