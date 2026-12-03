@@ -4,10 +4,11 @@
 Uses existing, unchanged assertions and parser. A failed trial remains failed. Snapshot
 161 is an upstream diagnostic, not a shipped app/provider or physical TalkBack result.
 """
+import base64
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -21,6 +22,11 @@ ENTRY = 'chrome-android-desktop/apks/SystemWebView.apk'
 APK_SHA = '915f94683f1f3fdf9e626bc95615dc98491d7707eeb3e24f3de90a0558033f86'
 CERT_SHA = '32a2fc74d731105859e5a85df16d95f102d85b22099b8064c5d8915c61dad1e0'
 VERSION = '161.0.8199.0'
+AOSP_CERT = 'a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc'
+PUBLIC_TEST_FILES = {
+    'testkey.pk8': '495675d32e89a149d5abe191f4e9c0e218b9068714e9b53a7c91e164a0741a23',
+    'testkey.x509.pem': 'a4384ba815b9499a5ce349b4e33c1755278873fe2eac150a068823f526e6dbde',
+}
 ADB = ['adb', '-s', 'emulator-5554']
 RECEIPT = Path('provider-comparison.json')
 
@@ -89,39 +95,44 @@ def main(mode):
             if 'Signer #1 certificate SHA-256 digest: ' + CERT_SHA not in signature:
                 raise RuntimeError('Provider certificate pin mismatch')
             receipt['providerSignature'] = signature
-            install = adb('install', '-r', str(provider), check=False)
-            receipt['initialProviderInstall'] = install
-            if 'Success' not in install:
-                if 'INSTALL_FAILED_UPDATE_INCOMPATIBLE' not in install:
-                    raise RuntimeError('Unexpected provider installation failure: ' + install)
-                # Official Chromium procedure, confined to this fresh disposable AOSP emulator.
-                # No device wildcard, package enumeration deletion, data clear, or owner package.
-                paths = adb('shell', 'pm', 'path', 'com.android.webview').strip().splitlines()
-                if len(paths) != 1 or not paths[0].startswith('package:'):
-                    raise RuntimeError('Unexpected preinstalled provider paths')
-                path = PurePosixPath(paths[0][8:])
-                if path.suffix != '.apk' or '..' in path.parts or not re.fullmatch(r'/(?:system/app|system/product/app|product/app)/[A-Za-z0-9_./-]+\.apk', str(path)):
-                    raise RuntimeError('Refusing non-system provider path')
-                adb('root')
-                adb('wait-for-device')
-                receipt['disableVerity'] = adb('disable-verity')
-                reboot()
-                adb('root')
-                adb('wait-for-device')
-                first_remount = adb('remount', check=False)
-                receipt['firstRemount'] = first_remount
-                if 'reboot' in first_remount.lower():
-                    reboot()
-                    adb('root')
-                    adb('wait-for-device')
-                receipt['remount'] = adb('remount')
-                adb('shell', 'stop')
-                adb('shell', 'rm', str(path))
-                adb('shell', 'start')
-                reboot()
-                receipt['providerInstallAfterRemoval'] = adb('install', str(provider))
-                if 'Success' not in receipt['providerInstallAfterRemoval']:
-                    raise RuntimeError('Replacement provider installation failed')
+            # AOSP normally re-signs prebuilts with its public development certificate.
+            # Match that certificate first, then change ONLY the upstream APK signature.
+            # No writable partition, root, package removal, or production key is involved.
+            paths = adb('shell', 'pm', 'path', 'com.android.webview').strip().splitlines()
+            if len(paths) != 1 or not re.fullmatch(r'package:/[A-Za-z0-9_./-]+\.apk', paths[0]):
+                raise RuntimeError('Unexpected installed provider path')
+            adb('pull', paths[0][8:], 'StockWebView.apk')
+            stock_signature = subprocess.check_output([str(build_tools / 'apksigner'), 'verify', '--print-certs', 'StockWebView.apk'], text=True)
+            receipt['stockProviderSignature'] = stock_signature
+            if 'Signer #1 certificate SHA-256 digest: ' + AOSP_CERT not in stock_signature:
+                raise RuntimeError('Emulator provider is not signed with the pinned public AOSP test key')
+            for name, pin in PUBLIC_TEST_FILES.items():
+                url = 'https://android.googlesource.com/platform/build/+/refs/tags/android-15.0.0_r1/target/product/security/' + name + '?format=TEXT'
+                data = base64.b64decode(urllib.request.urlopen(url, timeout=60).read(), validate=True)
+                if hashlib.sha256(data).hexdigest() != pin:
+                    raise RuntimeError('Public AOSP test material pin mismatch')
+                Path(name).write_bytes(data)
+            signed = Path('EmulatorWebView.apk')
+            subprocess.run([str(build_tools / 'apksigner'), 'sign', '--key', 'testkey.pk8', '--cert', 'testkey.x509.pem', '--out', str(signed), str(provider)], check=True, timeout=180)
+            def payload(path):
+                with zipfile.ZipFile(path) as archive:
+                    names = archive.namelist()
+                    if len(names) != len(set(names)):
+                        raise RuntimeError('Duplicate APK entry')
+                    # Ignore only JAR signing metadata, not arbitrary META-INF resources.
+                    signature_entry = re.compile(r'META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))', re.I)
+                    return {name: hashlib.sha256(archive.read(name)).hexdigest() for name in names if not signature_entry.fullmatch(name)}
+            before, after = payload(provider), payload(signed)
+            if before != after:
+                raise RuntimeError('Provider payload changed while signing')
+            signed_certificate = subprocess.check_output([str(build_tools / 'apksigner'), 'verify', '--print-certs', str(signed)], text=True)
+            if 'Signer #1 certificate SHA-256 digest: ' + AOSP_CERT not in signed_certificate:
+                raise RuntimeError('Re-signed provider certificate mismatch')
+            receipt['providerPackaging'] = {'originalSha256': APK_SHA, 'signedSha256': digest(signed),
+                'publicAospTestCertificate': AOSP_CERT, 'payloadEntriesCompared': len(before), 'payloadUnchanged': True}
+            receipt['providerInstall'] = adb('install', '-r', str(signed))
+            if 'Success' not in receipt['providerInstall']:
+                raise RuntimeError('Re-signed provider installation failed')
             receipt['selectProvider'] = adb('shell', 'cmd', 'webviewupdate', 'set-webview-implementation', 'com.android.webview')
         # Both arms reboot before the same tests, with no app host started yet.
         reboot()
