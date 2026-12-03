@@ -2,7 +2,12 @@ package com.wangzan101.mika.woowbot
 
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.content.ComponentName
+import android.provider.Settings
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
@@ -446,6 +451,7 @@ class BotWebImeAccessibilityDeviceTest {
             context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
         }
         awaitVisibility(false, "hidden-without-blur")
+        awaitLatinImeInputViewStopped(connection)
         // Begin composition while hidden so the repeat click, not keyboard dismissal, is
         // what must preserve it. Existing regressions separately cover repeat clicks while shown.
         val value = if (id == "composer") "document.getElementById('$id').value" else "document.getElementById('$id').textContent"
@@ -457,6 +463,16 @@ class BotWebImeAccessibilityDeviceTest {
         val focusBoundaries = "JSON.stringify(window.focusTrace.filter(e=>e.id==='$id'&&['focusin','focusout'].includes(e.type)))"
         val eventsBefore = jsString(view, compositionBoundaries)
         val traceBefore = jsString(view, focusBoundaries)
+        instrumentation.sendStatus(2, Bundle().apply {
+            putString("hidden_composition_before_activation", focusSnapshot(view, label)
+                .put("value", jsString(view, value)).put("boundaries", eventsBefore).toString())
+        })
+        // Value alone is insufficient: a late keyboard-dismiss callback can already have
+        // committed it. Never attribute that earlier finish to the upcoming AX click.
+        assertEquals("hidden composition must still be active before ACTION_CLICK", "1",
+            js(view, "window.events.filter(e=>e.id==='$id'&&e.type==='compositionstart').length"))
+        assertEquals("composition already ended before ACTION_CLICK", "0",
+            js(view, "window.events.filter(e=>e.id==='$id'&&e.type==='compositionend').length"))
         assertTrue("repeat ACTION_CLICK rejected", node(label, editable = true)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         awaitVisibility(true, "same-field-action-click")
         SystemClock.sleep(750)
@@ -476,5 +492,39 @@ class BotWebImeAccessibilityDeviceTest {
         }
         assertComposition(view, id)
         assertEquals("reopening submitted a message", "0", js(view, "window.submitCount"))
+    }
+
+    private fun awaitLatinImeInputViewStopped(connection: InputConnection) {
+        // WindowInsets=false is a visibility observation, not completion of the IME's
+        // onFinishInputView. AOSP's callback sends finishComposingText. Wait for that
+        // lifecycle boundary before injecting a NEW hidden composition. No test retry,
+        // replacement IME, JS focus, composition repair or product change is involved.
+        val selected = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        assertEquals("requires actual AOSP LatinIME lifecycle",
+            ComponentName("com.android.inputmethod.latin", "com.android.inputmethod.latin.LatinIME"),
+            ComponentName.unflattenFromString(selected.orEmpty()))
+        var states = emptyList<String>()
+        waitFor("LatinIME input-view finish not observed") {
+            val dump = ParcelFileDescriptor.AutoCloseInputStream(
+                automation.executeShellCommand("dumpsys input_method")
+            ).bufferedReader().use { it.readText() }
+            states = Regex("\\bmInputViewStarted=(true|false)\\b").findAll(dump).map { it.groupValues[1] }.toList()
+            states == listOf("false")
+        }
+        // Drain pending app input operations on the connection's own handler and request
+        // the renderer's current text state. This does not finish or rewrite composition.
+        val done = CountDownLatch(1)
+        var failure: Throwable? = null
+        val handler = connection.handler ?: Handler(Looper.getMainLooper())
+        assertTrue("input handler rejected lifecycle barrier", handler.post {
+            try { connection.getTextBeforeCursor(32, 0) } catch (error: Throwable) { failure = error }
+            finally { done.countDown() }
+        })
+        assertTrue("input lifecycle barrier timed out", done.await(15, TimeUnit.SECONDS))
+        failure?.let { throw AssertionError("input lifecycle barrier failed", it) }
+        instrumentation.sendStatus(2, Bundle().apply {
+            putString("hidden_ime_lifecycle", JSONObject().put("inputViewStarted", states.single())
+                .put("connectionHandler", handler.looper.thread.name).toString())
+        })
     }
 }

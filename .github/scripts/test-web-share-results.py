@@ -69,6 +69,24 @@ class ReceiptTests(unittest.TestCase):
         self.assertIn('JUnit reported assertion failures', problems)
         self.assertIn('Instrumentation infrastructure failure', problems)
 
+    def test_class_teardown_failure_after_passed_methods_blocks_receipt(self):
+        valid = event(1) + event(0)
+        for cleanup in (
+            'INSTRUMENTATION_STATUS: class=Suite\nINSTRUMENTATION_STATUS_CODE: -2\n',
+            event(1, 'null') + event(-2, 'null'),
+            'INSTRUMENTATION_RESULT: stream=\nFAILURES!!!\nTests run: 1, Failures: 1\n',
+        ):
+            with self.subTest(cleanup=cleanup):
+                observed, problems = self.parse(valid + cleanup + 'INSTRUMENTATION_CODE: -1\n')
+                self.assertEqual(observed['Suite#test'], 'passed')
+                self.assertTrue(problems)
+
+    def test_class_setup_failure_cannot_substitute_for_selected_methods(self):
+        text = event(1, 'initializationError') + event(-2, 'initializationError')
+        observed, problems = self.parse(text + 'INSTRUMENTATION_CODE: -1\n')
+        self.assertNotIn('Suite#test', observed)
+        self.assertTrue(problems)
+
 
 if __name__ == "__main__":
     unittest.main()

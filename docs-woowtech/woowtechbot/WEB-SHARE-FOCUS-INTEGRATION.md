@@ -174,3 +174,41 @@ a committed-draft positive comparison. Both assertions stay strict and actual
 failures remain recorded as independent diagnostics; neither replaces the 42
 required product/share/provider/original-control methods. This diagnostic is
 Direct-only until separately ported and executed.
+
+## Exact e746701a / Play adee9884 follow-up
+
+Direct [run 47015742742](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47015742742)
+on `e746701a6d88c1a2b398b3bdac49c53c2c633575` passed 41/42 required
+methods on each API. Sharing 10/10, provider contracts 9/9, the original six
+vanilla controls, both committed-draft reopen methods and both independent
+native EditText diagnostics passed on each API. API 35 failed before
+`contrastTextareaActionFocus` could act: the virtual document root had zero
+children. API 36 failed the editor hidden-composition exact-commit assertion,
+with final text `ㄋ你好`. Its composition had already ended before the pre-click
+snapshot, so the unchanged-boundaries assertion did not establish a live
+composition. This remains a failed test, not a demonstrated product root cause.
+
+Play [run 47015173046](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47015173046)
+on `adee98841bb886e76f9c1d1bdaf3d264175c8fd8` passed 42/42 required
+methods on API 36 and 41/42 on API 35, with the same missing virtual textarea
+before ACTION_FOCUS on API 35. All ten sharing methods passed on both. Play's
+18 sharing JVM methods passed independently. These are separate Play results;
+the Direct native EditText probe was not ported or counted as Play execution.
+Both branches retain raw vanilla repeat failures in separate diagnostics.
+
+The next fixture requires a live composition immediately before the click. It
+waits for actual LatinIME `mInputViewStarted=false`, then drains the connection
+handler and requests current renderer text state before injecting hidden text.
+Insets visibility alone does not establish completion of keyboard dismissal.
+[AOSP InputMethodService](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r1/core/java/android/inputmethodservice/InputMethodService.java#2682)
+normally finishes composition when the input view ends; this source supports
+the synchronization choice, not a claim about the cause of the recorded failure.
+No composition is retried or repaired by the fixture. All original 42 required
+methods and assertions remain; the precondition is stronger. SDK compilation
+passes, but the new lifecycle condition still needs execution on the emulator.
+
+The receipt-parser regression now also rejects class-level setup/cleanup
+failures even when selected methods report success (13 local Python tests).
+Sanitized exact-head receipts are checked in under
+`coordination/evidence/android-share-focus-e746701a/` and
+`coordination/evidence/play-share-focus-adee9884/` respectively.
