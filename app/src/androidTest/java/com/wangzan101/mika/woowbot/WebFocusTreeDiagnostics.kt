@@ -41,6 +41,13 @@ internal object WebFocusTreeDiagnostics {
         // Read existing logs last; exclude anything published after this failure, including
         // state updates caused by the preceding probes. Never wait for a new state or retry AX.
         observe(result, "chromiumServiceState") { collectChromiumServiceState(web, failureUptimeMs) }
+        // A second OS accessibility connection, queried only after the original failure
+        // and existing observations. Its query may warm provider state; it never repairs
+        // the failed assertion. Count-only data, no page text or activation.
+        observe(result, "boundReaderRoot") {
+            if (web == null) status("web_not_supplied") else ReaderLikeRootProbe.collect(web)
+        }
+        observe(result, "afterBoundReader") { tree(automation) }
         return result
     }
 
@@ -205,7 +212,7 @@ internal object WebFocusTreeDiagnostics {
                 if (!eof) {
                     collected.set(capture.put("reason", "capture_limit")); return@Thread
                 }
-                if (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
+                if (!process.waitFor(500, TimeUnit.MILLISECONDS)) {
                     collected.set(capture.put("reason", "exit_timeout")); return@Thread
                 }
                 capture.put("exitCode", process.exitValue())

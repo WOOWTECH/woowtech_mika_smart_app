@@ -398,3 +398,26 @@ Exact `676ac6a5605c96da8e90ef274c7cc14f940e8f18`, [run 47033976042](https://gith
 Sharing passed10/10 on each API. Unit counts remain27/27 for Direct (18 current core plus9 earlier candidate) and18/18 for Play, each independently executed. Same-host unmodified WebView again reproduced an empty accessibility document root on API35; completed Assist snapshots still contained the two editables/two buttons. No cache or wrapper root cause is established. Play observed historical screenReader=true/anyService=true/onlyPasswordManagers=false in both separate controls and one same-host failure, but the latter state was134661ms old. Other failure probes returned unknown exit_timeout. A retained historical state does not establish the current renderer mode.
 
 All original failures are retained. The new observer did not change product code, signing, versions or acceptance assertions. Exact receipts, state observations and source hashes are stored in `coordination/evidence/play-share-focus-676ac6a5/`. No live login, hardware media, POCO or TalkBack speech is claimed.
+
+Additional Direct API36 log inspection: the standalone vanilla button failure also exposed an empty live virtual document root (window168), unchanged after UiAutomation cache clearing. No button action ran. This is separate from the product17/17 result and from the API35 same-host observations.
+
+
+## Bounded actual-service root comparison (dynamic result pending)
+
+The next test-only probe queries the existing OS-bound reader service after an
+original failure and all earlier diagnostics. It records only counts within the
+expected app/window, then reads UiAutomation again. The non-atomic order is
+explicit: the service query may warm provider state, so it cannot repair the
+original failed assertion or alone identify the faulty component.
+
+The test-APK service accepts only the API35+ disposable emulator's exact QA app
+package/UID using public broadcast sender identity. Each request has a fresh
+nonce, fixed native window and1200ms deadline; one worker remains occupied until
+a pending Binder call actually returns, even after client timeout. No text, URL,
+node actions, refresh, hidden API or extra permissions are used. The positive
+control after the original42 methods now also requires the actual bound service
+to observe both web editables and both buttons in the same native window.
+Original product assertions are unchanged. SDK36 Java/Kotlin helper compilation
+passed using cached dependencies and a host signature stub; that is not an OS
+result. The retained-log process-exit allowance is500ms within the unchanged
+1500ms overall capture bound; unavailable history still remains unknown.

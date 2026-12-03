@@ -199,6 +199,14 @@ class BotWebImeAccessibilityDeviceTest {
         instrumentation.sendStatus(2, Bundle().apply {
             putString("synthetic_chromium_service_state", serviceState.toString())
         })
+        val reader = ReaderLikeRootProbe.collect(web()!!)
+        instrumentation.sendStatus(2, Bundle().apply {
+            putString("synthetic_bound_reader_control", reader.toString())
+        })
+        assertEquals("Bound reader did not return a complete root: $reader", "observed", reader.getString("status"))
+        assertFalse("Bound reader was truncated: $reader", reader.getBoolean("truncated"))
+        assertTrue("Bound reader omitted WebView editables: $reader", reader.getInt("webEditables") >= 2)
+        assertTrue("Bound reader omitted WebView buttons: $reader", reader.getInt("webButtons") >= 2)
     }
 
     private fun focusAndConnect(label: String, id: String): Pair<WebView, InputConnection> {
