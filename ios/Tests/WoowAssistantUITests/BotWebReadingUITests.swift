@@ -105,12 +105,16 @@ final class BotWebReadingUITests: XCTestCase {
         dismissKeyboard()
         let reading = try readCodeWithNativeGesture()
         XCTAssertEqual(reading.draft, unsent)
-        let portraitWidth = web.frame.width
+        let portraitWidth = try XCTUnwrap(nativeGeometry()?.web).frame.width
         XCUIDevice.shared.orientation = .landscapeLeft
         // The packaged product permits iPad rotation; iPhone is portrait only.
         // Never treat a device-orientation assignment as proof the WK view rotated.
         if reading.isPad {
-            expect("Actual iPad WK bounds must rotate") { self.web.frame.width > portraitWidth + 40 }
+            let rotated = waitForNativeGeometry("landscape-width") { geometry in
+                guard let frame = geometry.web?.frame else { return false }
+                return frame.width > portraitWidth + 40
+            }
+            XCTAssertEqual(rotated, .completed, "Actual iPad WK bounds must rotate")
         }
         let landscape = try snapshot(reading.isPad ? "ipad-landscape-held" : "iphone-portrait-lock-held")
         assertDocument(landscape, equals: reading, draft: unsent)
@@ -125,7 +129,11 @@ final class BotWebReadingUITests: XCTestCase {
         capture(reading.isPad ? "website-ipad-landscape-reading" : "website-iphone-portrait-lock")
 
         XCUIDevice.shared.orientation = .portrait
-        expect("Actual WK bounds must return to portrait") { abs(self.web.frame.width - portraitWidth) <= 2 }
+        let returned = waitForNativeGeometry("portrait-width") { geometry in
+            guard let frame = geometry.web?.frame else { return false }
+            return abs(frame.width - portraitWidth) <= 2
+        }
+        XCTAssertEqual(returned, .completed, "Actual WK bounds must return to portrait")
         let portrait = try snapshot("portrait-held")
         assertDocument(portrait, equals: reading, draft: unsent)
         assertHeld(portrait, against: reading, tolerance: 24)
@@ -222,13 +230,16 @@ final class BotWebReadingUITests: XCTestCase {
         func typeAndReadBack(_ chunk: String, phase: String) throws {
             field.typeText(chunk)
             expected += chunk
-            let readback = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: field)
-            let result = XCTWaiter.wait(for: [readback], timeout: 10)
+            var observed: String?
+            let result = waitForNativeGeometry(phase) { geometry in
+                observed = geometry.element(.textView, "Website reading draft")?.value as? String
+                return observed == expected
+            }
             // Attach the passive DOM/native state even if native readback failed;
             // never lose the first bad input stage to continueAfterFailure=false.
             _ = try snapshot(phase)
             XCTAssertEqual(result, .completed,
-                           "Native input must equal \(expected.debugDescription); got \((field.value as? String).debugDescription). No retyping repair.")
+                           "Native input must equal \(expected.debugDescription); last waiter value \(observed.debugDescription). No retyping repair.")
         }
         for (index, line) in unsent.components(separatedBy: "\n").enumerated() {
             if index > 0 { try typeAndReadBack("\n", phase: "input-newline-after-line-\(index)") }
@@ -264,6 +275,32 @@ final class BotWebReadingUITests: XCTestCase {
 
     private func fullyVisible(_ type: XCUIElement.ElementType, _ label: String) -> Bool {
         nativeGeometry()?.fullyVisible(type, label) ?? false
+    }
+
+    private func waitForNativeGeometry(_ phase: String,
+                                       matching condition: @escaping (NativeGeometry) -> Bool) -> XCTWaiter.Result {
+        // CI 47017217984: a partial AX draft and a transitional WK frame each
+        // triggered expensive live-element debug descriptions inside a 10s wait.
+        // Poll one fresh tree with no live predicate object; keep the same deadline
+        // and record only values actually observed by this waiter, without repair.
+        let started = Date()
+        var samples: [String] = []
+        var count = 0
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let geometry = self.nativeGeometry() else { return false }
+            count += 1
+            if samples.count < 16 {
+                let value = geometry.element(.textView, "Website reading draft")?.value as? String
+                samples.append("t=\(Date().timeIntervalSince(started)); app=\(geometry.appFrame); "
+                    + "WK=\(String(describing: geometry.web?.frame)); draft=\(value.debugDescription)")
+            }
+            return condition(geometry)
+        }, object: nil)
+        let result = XCTWaiter.wait(for: [expectation], timeout: 10)
+        let attachment = XCTAttachment(string: "result=\(result); observations=\(count); omitted=\(count - samples.count)\n"
+            + samples.joined(separator: "\n"))
+        attachment.name = "reading-native-" + phase; attachment.lifetime = .keepAlways; add(attachment)
+        return result
     }
 
     private func nativeGeometry() -> NativeGeometry? {
