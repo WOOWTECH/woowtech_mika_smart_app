@@ -189,9 +189,26 @@ final class BotWebReadingUITests: XCTestCase {
 
     private func focusDraft(_ phase: String) throws {
         ready(draft)
-        XCTAssertTrue(fullyVisible(.textView, "Website reading draft"))
         _ = try snapshot(phase + "-before-focus")
-        draft.tap()
+        XCTAssertTrue(draft.isHittable)
+        let geometry = try XCTUnwrap(nativeGeometry())
+        let field = try XCTUnwrap(geometry.element(.textView, "Website reading draft"))
+        let webFrame = try XCTUnwrap(geometry.web).frame
+        XCTAssertTrue(field.isEnabled)
+        XCTAssertTrue(geometry.fullyVisible(.textView, "Website reading draft"))
+        let frame = field.frame
+        XCTAssertTrue(webFrame.intersection(geometry.appFrame).contains(frame),
+                      "Coordinate focus requires the entire original textarea to be visible")
+        // A real screen touch avoids resolving the textarea again for tap().
+        // CI 47005336896 logged no explicit auto-scroll; this isolates that
+        // targeting path without assuming it caused the observed focus jump.
+        let touch = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+            dx: frame.midX - geometry.appFrame.minX, dy: frame.midY - geometry.appFrame.minY))
+        let point = touch.screenPoint
+        XCTAssertTrue(frame.insetBy(dx: 1, dy: 1).contains(point)
+                      && webFrame.contains(point) && geometry.appFrame.contains(point),
+                      "The actual touch must stay inside the textarea, WK surface and app")
+        touch.tap()
         expect("Real software keyboard must appear") { self.keyboard.exists && self.keyboard.frame.height > 100 }
         _ = try snapshot(phase + "-after-focus-before-input")
     }
