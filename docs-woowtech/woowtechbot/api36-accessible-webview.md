@@ -289,3 +289,166 @@ round trips, absent-key delete argv, and stderr/nonzero status capture. Probe so
 and output are in `real-service-run-46999421092/shell-transport/`. These tests do not
 claim Android settings/service binding or WebView runtime success; that still
 requires the owner's next CI run.
+
+
+## Run 47001925187: real-service platform baseline and repeat-only candidate
+
+Exact built head `6289ad0455af93faf4aa20feb46517f9151b61e5`, platform product
+constructor `WebView(this)`. API 35: product **12/15**, vanilla **5/6**. API 36:
+product **11/15**, vanilla **6/6**. Every one of the 42 focus methods sees the real
+test service at its required phases, records restored settings/service visibility,
+and has no reported cleanup error. Sharing is a separate owner's scope.
+The sanitized per-method receipts, full observations, source manifests and restoration
+audits are retained at
+`/Volumes/RustDeskBuild/woow-android-build/evidence/real-service-run-47001925187/`.
+These are actual failures, not expected-pass overrides.
+
+| Suite | Method | API 35 | API 36 |
+| --- | --- | --- | --- |
+| product | `accessibleControlsExposeStateAndCanSubmitChineseText` | passed | passed |
+| product | `chineseCompositionAndReplacementReachTextarea` | passed | passed |
+| product | `chineseCompositionReachesContentEditable` | passed | passed |
+| product | `contrastEditorActionClick` | passed | passed |
+| product | `contrastEditorActionFocus` | passed | passed |
+| product | `contrastEditorTouch` | passed | passed |
+| product | `contrastTextareaActionClick` | failed | passed |
+| product | `contrastTextareaActionFocus` | passed | passed |
+| product | `contrastTextareaTouch` | passed | passed |
+| product | `focusedEditorActionClickReopensIme` | failed | failed |
+| product | `focusedTextareaActionClickReopensIme` | failed | failed |
+| product | `nonEditableButtonActionClickActivatesExactlyOnce` | passed | passed |
+| product | `nonEditableButtonTouchActivatesExactlyOnce` | passed | passed |
+| product | `repeatedEditorActionClickPreservesComposition` | passed | failed |
+| product | `repeatedTextareaActionClickPreservesComposition` | passed | failed |
+| vanilla | `vanillaChineseSubmitActionClickExactlyOnce` | passed | passed |
+| vanilla | `vanillaEditorActionClick` | passed | passed |
+| vanilla | `vanillaEditorChineseComposition` | passed | passed |
+| vanilla | `vanillaNonEditableButtonActionClick` | passed | passed |
+| vanilla | `vanillaTextareaActionClick` | failed | passed |
+| vanilla | `vanillaTextareaChineseComposition` | passed | passed |
+
+API 35 failure classification matters:
+
+- `contrastTextareaActionClick`, `focusedEditorActionClickReopensIme`, and
+  `vanillaTextareaActionClick` fail waiting for a visible editable node **before
+  the first ACTION_CLICK**. Vanilla's DOM is loaded, active element BODY,
+  `hasFocus=false`, native window focused/view unfocused, real service visible.
+  Existing receipts do not contain enough tree detail to distinguish missing,
+  invisible, stale-cached or differently exposed nodes. These are unresolved
+  readiness failures, not evidence that an accepted click failed to focus.
+- `focusedTextareaActionClickReopensIme` executes both clicks: initial actual IME
+  visible, hidden without blur, repeated click accepted but actual IME stays
+  hidden. DOM/input focus and composition are preserved. This is a real repeat
+  activation/IME failure, distinct from the API 36 behavior.
+
+API 36's repeated textarea/editor composition tests and both IME reopen tests
+fail on an extra focusout/focusin pair. Both IME reopen tests show **actual IME
+visible again**. The editor reopen observation also contains compositionend;
+not every captured failure snapshot contains compositionend, so blur/refocus is
+the common observed fact. No keyboard setting is changed: hardware configuration
+cannot explain these API 36 failures, and API 35's initial IME was already visible.
+
+The first-click no-op and noneditable button failures from the older default
+UiAutomation run are not reproduced on API 36 with the OS-visible service. This
+supports removing the old first-click shim for this fixture/provider combination;
+it does not prove all Android providers or actual screen readers behave identically.
+
+### Primary source and semantic boundary
+
+Pinned Chromium
+[124 AXObject::OnNativeClickAction](https://chromium.googlesource.com/chromium/src/+/refs/tags/124.0.6367.219/third_party/blink/renderer/modules/accessibility/ax_object.cc#7016)
+and
+[133 AXObject::OnNativeClickAction](https://chromium.googlesource.com/chromium/src/+/refs/tags/133.0.6943.137/third_party/blink/renderer/modules/accessibility/ax_object.cc#7349)
+route text-field activation to the native focus action. In
+[124 AXNodeObject::OnNativeFocusAction](https://chromium.googlesource.com/chromium/src/+/refs/tags/124.0.6367.219/third_party/blink/renderer/modules/accessibility/ax_node_object.cc)
+that action calls Focus directly. In
+[133's Android branch](https://chromium.googlesource.com/chromium/src/+/refs/tags/133.0.6943.137/third_party/blink/renderer/modules/accessibility/ax_node_object.cc#6314),
+it first clears an already-focused element, then focuses it. The source difference
+matches the CI focus traces; attribution of the remaining API 35 tree readiness
+failures is still open. Downloaded pinned sources are kept under external evidence
+`api36-focus-source-1203/`.
+
+A repeated provider ACTION_CLICK or ACTION_FOCUS cannot avoid that 133 branch.
+The reviewed public provider API exposes no verified alternate action that both
+preserves this activation path's DOM events and prevents its blur. A host-level
+click does not target the virtual editable; fabricated JavaScript clicks and touch
+substitution are excluded. This is not a claim that no upstream Chromium fix could
+exist. The standalone plain WebView repeated controls below provide the next
+host-independent experiment.
+
+### Candidate interface and tradeoff
+
+New product class (separate from historical `BotAccessibleWebView`):
+`com.wangzan101.mika.woowbot.BotInputPreservingWebView`.
+The owner integrates `BotInputPreservingWebView(this)` at the existing constructor,
+then sets `-e enableReaderLikeService true -e expectedProductWebView preserving`.
+No constructor, profile setup, manifest, sharing test, runner or workflow is changed
+in this patch. No WebView calls occur in the subclass constructor, preserving the
+host's ability to choose its isolated profile first.
+
+Only the reproduced combinations are enabled: API 35 / `com.android.webview`
+`124.0.6367.219`, API 36 / `com.android.webview` `133.0.6943.137`. Other combinations
+return the original provider. Within that gate, only an attached, shown, window-
+and view-focused host's visible/enabled/clickable/focusable editable virtual node
+with **input focus** and ACTION_CLICK capability is intercepted on ACTION_CLICK.
+First activation, noneditable nodes and all other actions/queries are delegated
+unchanged, with original arguments and return values.
+
+If the IME is visible, the repeated activation is already satisfied. Otherwise,
+[InputMethodManager.showSoftInput(view, 0)](https://developer.android.com/reference/android/view/inputmethod/InputMethodManager#showSoftInput(android.view.View,%20int))
+makes an explicit native IME request. The subclass does not call requestFocus,
+ACTION_FOCUS, restartInput or JavaScript, and does not replace the InputConnection. Its boolean is only
+request acceptance, **not proof of visibility**. False remains false with no
+provider click/focus fallback. Existing tests still require the real WindowInsets
+IME window to become visible, unchanged composition/focus boundaries, exact Chinese
+commit and no submission; accepting a native request alone never passes those tests.
+
+**Semantic tradeoff:** the intercepted repeat does not invoke the underlying
+provider default action or forward/synthesize its DOM click. IME display may still
+affect window/layout events. The intercepted repeat therefore does not promise
+to preserve arbitrary HTML editable click handlers, user-activation notifications,
+autofill triggers, or other provider activation side effects. The patch preserves
+input/composition for this narrow state; it is not a general HTML activation shim.
+First-click and noneditable delegation are explicitly tested. No safe event-
+preserving alternative has been demonstrated for these provider builds.
+
+### Fixed selectors and remaining verification
+
+`api36-accessible-webview-selectors.json` schema 3 contains exact method lists and
+arguments. `real_service_product` retains all 15 strict methods; its candidate
+argument is now `preserving`. The raw product host remains runnable with the exact
+platform constructor and `expectedProductWebView=platform` (also recorded in
+`raw_platform_product_args`). The historical `candidate` value still denotes only
+the obsolete first-click experiment.
+
+- `repeat_click_provider_contract`: 9 new contracts cover the two exact gates,
+  first/noneditable clicks and false propagation, visible/hidden IME handling,
+  rejected native requests without replay, host/node eligibility, unrelated actions,
+  and all provider queries/extra data. These are not runtime DOM proof.
+- `real_service_vanilla`: original 6 plain framework WebView controls, unchanged
+  functional assertions and fixture HTML bytes.
+- `real_service_vanilla_repeat`: 4 new independent controls for repeated composition
+  and IME reopen on textarea/contenteditable, using the same native InputConnection
+  bridge and real WindowInsets. These stay plain WebView regardless of product
+  constructor and retain strict failures; a product patch cannot repair them.
+
+Product acceptance and raw-platform diagnostics are separately enumerated in the
+JSON. Run each class in its own instrumentation invocation. Preserve raw failures
+as diagnostic evidence, rather than declaring them passing or replacing AX_CLICK.
+All existing nine original assertions and 50 historical selector methods remain.
+
+For API 35's readiness failures, extra diagnostics record native/DOM state plus
+AX tree labels, classes, visibility, input focus, actions and bounds. After a timeout
+is already fixed as failure, a cache-clear comparison queries a fresh tree; it
+cannot turn that case into a pass and performs no activation/retry. This distinguishes
+possible cache issues in a later run without silently changing readiness behavior.
+
+Small verification: SDK 36 javac (two Java test components) and Kotlin 2.1.20 compile
+(14 product/test sources) passed against cached SDK/dependencies; only the existing
+TYPE_ANNOUNCEMENT deprecation warning. Final selector equality, unchanged original
+assertions/HTML bytes, forbidden activation checks and git diff checks are recorded
+under external `api36-focus-source-1203/compile/repeat-click/`. This is not a full
+Gradle APK/manifest/DEX build or device proof. The candidate's actual native IME and
+composition behavior still needs the owner's CI; API 35 missing-node attribution,
+other providers/versions, real TalkBack and real Chinese keyboard UI remain unverified.
+No local emulator/phone, push, dispatch, CI rerun, or large local build was used.

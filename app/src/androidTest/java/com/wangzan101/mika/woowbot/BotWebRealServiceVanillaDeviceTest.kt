@@ -74,7 +74,12 @@ class BotWebRealServiceVanillaDeviceTest {
             state = snapshot()
         }
         report(message, state)
-        assertTrue("$message: $state", condition(state))
+        val passed = condition(state)
+        if (!passed) {
+            val diagnostics = runCatching { WebFocusTreeDiagnostics.afterFailure(service.automation) }.getOrElse { it.toString() }
+            report("failed-query-tree", JSONObject().put("message", message).put("tree", diagnostics))
+        }
+        assertTrue("$message: $state", passed)
         return state
     }
     private fun assertServiceVisibleInVanilla(state: JSONObject) {
@@ -136,6 +141,53 @@ class BotWebRealServiceVanillaDeviceTest {
         report("button-after-settle", after)
         assertEquals("button activation duplicated", 1, after.getJSONObject("dom").getInt(counter))
         assertEquals("button must dispatch exactly one DOM click", 1, eventCount(after, "trace", id, "click"))
+    }
+
+    /** Independent raw-platform controls; never use a product subclass or activation fallback. */
+    internal fun repeatedActivation(label: String, id: String, reopenIme: Boolean) {
+        focus(label, id)
+        if (reopenIme) {
+            await("initial IME must actually be visible") { it.optBoolean("imeVisible") }
+            send("hideIme")
+            // hideSoftInput's return is not a visibility result. Assert the real window instead.
+            val hidden = await("IME must hide without blur") {
+                it.optInt("sequence") == sequence && !it.optBoolean("imeVisible") &&
+                    it.optJSONObject("dom")?.optString("active") == id
+            }
+            assertEquals("native hide error", "", hidden.optString("error"))
+            assertEquals("hiding IME blurred field", 0, eventCount(hidden, "trace", id, "focusout"))
+        }
+        ime("compose", "ㄋ")
+        await("composition not ready before repeat click") {
+            it.optJSONObject("dom")?.optString(id) == "ㄋ" &&
+                eventCount(it, "events", id, "compositionstart") == 1 && node(label, true)?.isFocused == true
+        }
+        val before = snapshot()
+        assertEquals("composition already ended", 0, eventCount(before, "events", id, "compositionend"))
+        assertEquals("field already blurred", 0, eventCount(before, "trace", id, "focusout"))
+        if (reopenIme) assertFalse("composing unexpectedly reopened IME", before.getBoolean("imeVisible"))
+        report("before-repeated-action-click", before)
+        assertTrue("repeated vanilla ACTION_CLICK rejected", node(label, true)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        if (reopenIme) await("same-field ACTION_CLICK must reopen actual IME") { it.optBoolean("imeVisible") }
+        SystemClock.sleep(750)
+        val after = snapshot()
+        report("after-repeated-action-click", after)
+        assertEquals("repeat click lost focus", id, after.getJSONObject("dom").getString("active"))
+        assertEquals("repeat click lost composing text", "ㄋ", after.getJSONObject("dom").getString(id))
+        assertEquals("repeat click ended composition", 0, eventCount(after, "events", id, "compositionend"))
+        assertEquals("repeat click restarted composition", 1, eventCount(after, "events", id, "compositionstart"))
+        assertEquals("repeat click blurred field", 0, eventCount(after, "trace", id, "focusout"))
+        assertEquals("repeat click refocused field", 1, eventCount(after, "trace", id, "focusin"))
+        ime("compose", "你好")
+        ime("commit", "你好")
+        ime("finish")
+        val committed = await("repeat activation Chinese commit missing") {
+            it.optJSONObject("dom")?.optString(id) == "你好" && eventCount(it, "events", id, "compositionend") == 1
+        }
+        assertEquals("composition must start once", 1, eventCount(committed, "events", id, "compositionstart"))
+        assertEquals("composition must not submit", 0, committed.getJSONObject("dom").getInt("submitCount"))
+        assertEquals("composition lost focus", id, committed.getJSONObject("dom").getString("active"))
+        assertServiceVisibleInVanilla(committed)
     }
     @Test fun vanillaTextareaActionClick() = focus("訊息輸入", "composer")
     @Test fun vanillaEditorActionClick() = focus("富文字輸入", "editor")

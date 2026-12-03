@@ -16,6 +16,7 @@ import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.WebView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -55,6 +56,10 @@ public final class ReaderLikeWebViewControlActivity extends Activity {
             accepted = false;
             error = "";
             try {
+                if ("hideIme".equals(operation)) {
+                    accepted = getSystemService(InputMethodManager.class).hideSoftInputFromWindow(web.getWindowToken(), 0);
+                    return; // Keep the current InputConnection and DOM focus untouched.
+                }
                 if (connection == null) connection = web.onCreateInputConnection(new EditorInfo());
                 if (connection == null) throw new IllegalStateException("No input connection after AX click");
                 String text = intent.getStringExtra("text");

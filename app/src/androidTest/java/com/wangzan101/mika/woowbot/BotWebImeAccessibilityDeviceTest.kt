@@ -150,10 +150,22 @@ class BotWebImeAccessibilityDeviceTest {
         return "native=[$nativeState], node=[$nodeState], dom=$dom"
     }
 
-    private fun focusAndConnect(label: String, id: String): Pair<WebView, InputConnection> {
-        waitFor("visible editable node $label or focused host window missing") {
-            webReady() && node(label, editable = true)?.isVisibleToUser == true
+    private fun awaitEditable(label: String) {
+        try {
+            waitFor("visible editable node $label or focused host window missing") {
+                webReady() && node(label, editable = true)?.isVisibleToUser == true
+            }
+        } catch (failure: AssertionError) {
+            val observation = JSONObject().put("label", label)
+                .put("state", runCatching { web()?.let { focusDiagnostics(it, label) } }.getOrElse { it.toString() })
+                .put("tree", runCatching { WebFocusTreeDiagnostics.afterFailure(automation) }.getOrElse { it.toString() })
+            instrumentation.sendStatus(2, Bundle().apply { putString("editable_readiness_failure", observation.toString()) })
+            throw AssertionError("${failure.message}; $observation", failure)
         }
+    }
+
+    private fun focusAndConnect(label: String, id: String): Pair<WebView, InputConnection> {
+        awaitEditable(label)
         val view = web()!!
         val accepted = node(label, editable = true)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         if (!accepted) throw AssertionError("accessibility click failed for $label; ${focusDiagnostics(view, label)}")
@@ -227,9 +239,7 @@ class BotWebImeAccessibilityDeviceTest {
 
     /** Each JUnit method gets a new activity, page and service profile; no focus method is a fallback for another. */
     private fun compareFocusMethod(label: String, id: String, method: FocusMethod) {
-        waitFor("visible editable node $label or focused host window missing") {
-            webReady() && node(label, editable = true)?.isVisibleToUser == true
-        }
+        awaitEditable(label)
         val view = web()!!
         val before = focusSnapshot(view, label)
         val beforeDom = before.getJSONObject("dom")

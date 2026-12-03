@@ -1,7 +1,6 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "base_commit": "92e4c080c3040ee52efe638662dc7ab036c0221c",
-  "product_patch_commit": "2701961e",
   "device_apis": [
     35,
     36
@@ -101,9 +100,9 @@
       ],
       "instrumentation_args": {
         "enableReaderLikeService": "true",
-        "expectedProductWebView": "platform"
+        "expectedProductWebView": "preserving"
       },
-      "note": "15 cases: original 9 + existing 4 regression assertions + 2 IME reopen cases. Requires exact platform WebView by default; use expectedProductWebView=candidate only for a separately labelled candidate run."
+      "note": "Same strict 15 cases. New repeat-only subclass requires expectedProductWebView=preserving. Raw product-host comparison remains runnable with expectedProductWebView=platform and a platform constructor; candidate denotes historical 270 first-click shim only."
     },
     {
       "id": "real_service_vanilla",
@@ -120,11 +119,75 @@
         "enableReaderLikeService": "true"
       },
       "note": "6 cases: textarea/editor AX_CLICK, native Chinese composition for both, independent noneditable button, Chinese send exactly once. Plain framework WebView and same HTML bytes as product fixture. Both app and vanilla process must see the OS-bound test service."
+    },
+    {
+      "id": "repeat_click_provider_contract",
+      "selector": "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest",
+      "expected_methods": [
+        "reproducedProviderPairsOnly",
+        "firstClickIsDelegatedExactlyIncludingFailure",
+        "focusedClickWithVisibleImeDoesNotRestartOrReplay",
+        "focusedClickWithHiddenImeRequestsShowOnceWithoutFocusAction",
+        "rejectedImeRequestStaysFalseWithoutProviderFallback",
+        "focusedNoneditableButtonClickIsDelegatedExactlyOnce",
+        "missingIneligibleBackgroundAndHostNodesRemainDelegated",
+        "focusSelectionTextAndAccessibilityActionsRemainDelegated",
+        "queriesAndExtraDataAreDelegatedUnchanged"
+      ],
+      "instrumentation_args": {},
+      "note": "9 delegation contracts for the new repeated-click subclass; not real DOM/IME evidence."
+    },
+    {
+      "id": "real_service_vanilla_repeat",
+      "selector": "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest",
+      "expected_methods": [
+        "vanillaRepeatedTextareaActionClickPreservesComposition",
+        "vanillaRepeatedEditorActionClickPreservesComposition",
+        "vanillaFocusedTextareaActionClickReopensIme",
+        "vanillaFocusedEditorActionClickReopensIme"
+      ],
+      "instrumentation_args": {
+        "enableReaderLikeService": "true"
+      },
+      "note": "4 strict raw platform repeated-click controls. Report actual failures independently; product repair cannot make these pass. No alternate action, touch, JS, or test-side IME show fallback."
     }
   ],
   "next_ci_group_ids": [
     "real_service_product",
-    "real_service_vanilla"
+    "repeat_click_provider_contract",
+    "real_service_vanilla",
+    "real_service_vanilla_repeat"
   ],
-  "next_ci_note": "Run each selected class in a separate instrumentation invocation with its instrumentation_args. Both use an OS-bound synthetic reader-like service, not TalkBack. Keep all failures; default-automation groups remain separate historical controls."
+  "next_ci_note": "Run separate instrumentation invocations and retain all results. Product host integration: BotInputPreservingWebView(context), expectedProductWebView=preserving. Preserve plain WebView vanilla controls and their strict failures as separate diagnostics. OS-bound synthetic reader-like service is not TalkBack. No workflow edit supplied.",
+  "repeat_click_product_class": "com.wangzan101.mika.woowbot.BotInputPreservingWebView",
+  "raw_platform_product_args": {
+    "enableReaderLikeService": "true",
+    "expectedProductWebView": "platform"
+  },
+  "baseline_run": {
+    "id": 47001925187,
+    "head": "6289ad0455af93faf4aa20feb46517f9151b61e5",
+    "product_host": "android.webkit.WebView",
+    "api35": {
+      "product_passed": 12,
+      "product_failed": 3,
+      "vanilla_passed": 5,
+      "vanilla_failed": 1
+    },
+    "api36": {
+      "product_passed": 11,
+      "product_failed": 4,
+      "vanilla_passed": 6,
+      "vanilla_failed": 0
+    }
+  },
+  "next_ci_acceptance_group_ids": [
+    "real_service_product",
+    "repeat_click_provider_contract"
+  ],
+  "next_ci_diagnostic_group_ids": [
+    "real_service_vanilla",
+    "real_service_vanilla_repeat"
+  ],
+  "historical_first_click_patch_commit": "2701961e"
 }

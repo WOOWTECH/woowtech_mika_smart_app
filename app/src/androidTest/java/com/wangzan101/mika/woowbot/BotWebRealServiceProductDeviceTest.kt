@@ -18,8 +18,13 @@ class BotWebRealServiceProductDeviceTest {
     }
     @Before fun setUp() {
         val host = InstrumentationRegistry.getArguments().getString("expectedProductWebView", "platform")
-        assertTrue("expectedProductWebView must be platform or candidate", host == "platform" || host == "candidate")
-        fixture.expectedWebViewClass = if (host == "platform") WebView::class.java else BotAccessibleWebView::class.java
+        assertTrue("expectedProductWebView must be platform, candidate, or preserving",
+            host in listOf("platform", "candidate", "preserving"))
+        fixture.expectedWebViewClass = when (host) {
+            "platform" -> WebView::class.java
+            "preserving" -> BotInputPreservingWebView::class.java
+            else -> BotAccessibleWebView::class.java // Historical first-click experiment only.
+        }
         service.setUp()
         fixture.setUp()
         fixture.requireExpectedHost()
