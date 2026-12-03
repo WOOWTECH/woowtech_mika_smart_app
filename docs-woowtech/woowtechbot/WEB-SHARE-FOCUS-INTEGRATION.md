@@ -220,3 +220,11 @@ setup partially fails; cleanup errors remain failures. This removes repeated
 service enable/disable transitions within a cohort without changing node/focus
 assertions. The old missing-node failures remain recorded; this fixture change
 is not yet a proven explanation or a passing device result.
+
+Follow-up review requires the input-state query to return non-null (an empty
+string is valid), and captures pre-click value/composition counts/boundaries in
+one JavaScript snapshot. The lifecycle observation and handler query do not
+prove that every cross-process callback has drained. A late finish still fails
+the live precondition or the unchanged-boundaries assertion; it is never repaired
+or retried into success. The snapshot and subsequent accessibility action are
+also not claimed to be atomic.

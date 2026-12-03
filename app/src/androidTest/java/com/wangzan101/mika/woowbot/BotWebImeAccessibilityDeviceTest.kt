@@ -461,18 +461,21 @@ class BotWebImeAccessibilityDeviceTest {
         waitFor("focused editable not reflected by provider") { node(label, editable = true)?.isFocused == true }
         val compositionBoundaries = "JSON.stringify(window.events.filter(e=>e.id==='$id'&&['compositionstart','compositionend'].includes(e.type)))"
         val focusBoundaries = "JSON.stringify(window.focusTrace.filter(e=>e.id==='$id'&&['focusin','focusout'].includes(e.type)))"
-        val eventsBefore = jsString(view, compositionBoundaries)
-        val traceBefore = jsString(view, focusBoundaries)
+        val before = JSONObject(requireNotNull(jsString(view,
+            "JSON.stringify({value:$value,boundaries:window.events.filter(e=>e.id==='$id'&&['compositionstart','compositionend'].includes(e.type))," +
+                "focus:window.focusTrace.filter(e=>e.id==='$id'&&['focusin','focusout'].includes(e.type))," +
+                "starts:window.events.filter(e=>e.id==='$id'&&e.type==='compositionstart').length," +
+                "ends:window.events.filter(e=>e.id==='$id'&&e.type==='compositionend').length})")))
+        val eventsBefore = before.getJSONArray("boundaries").toString()
+        val traceBefore = before.getJSONArray("focus").toString()
         instrumentation.sendStatus(2, Bundle().apply {
-            putString("hidden_composition_before_activation", focusSnapshot(view, label)
-                .put("value", jsString(view, value)).put("boundaries", eventsBefore).toString())
+            putString("hidden_composition_before_activation", before.put("field", id).toString())
         })
         // Value alone is insufficient: a late keyboard-dismiss callback can already have
         // committed it. Never attribute that earlier finish to the upcoming AX click.
-        assertEquals("hidden composition must still be active before ACTION_CLICK", "1",
-            js(view, "window.events.filter(e=>e.id==='$id'&&e.type==='compositionstart').length"))
-        assertEquals("composition already ended before ACTION_CLICK", "0",
-            js(view, "window.events.filter(e=>e.id==='$id'&&e.type==='compositionend').length"))
+        assertEquals("hidden composition text before ACTION_CLICK", "ㄋ", before.getString("value"))
+        assertEquals("hidden composition must still be active before ACTION_CLICK", 1, before.getInt("starts"))
+        assertEquals("composition already ended before ACTION_CLICK", 0, before.getInt("ends"))
         assertTrue("repeat ACTION_CLICK rejected", node(label, editable = true)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         awaitVisibility(true, "same-field-action-click")
         SystemClock.sleep(750)
@@ -515,13 +518,15 @@ class BotWebImeAccessibilityDeviceTest {
         // the renderer's current text state. This does not finish or rewrite composition.
         val done = CountDownLatch(1)
         var failure: Throwable? = null
+        var currentText: String? = null
         val handler = connection.handler ?: Handler(Looper.getMainLooper())
         assertTrue("input handler rejected lifecycle barrier", handler.post {
-            try { connection.getTextBeforeCursor(32, 0) } catch (error: Throwable) { failure = error }
+            try { currentText = connection.getTextBeforeCursor(32, 0)?.toString() } catch (error: Throwable) { failure = error }
             finally { done.countDown() }
         })
         assertTrue("input lifecycle barrier timed out", done.await(15, TimeUnit.SECONDS))
         failure?.let { throw AssertionError("input lifecycle barrier failed", it) }
+        assertNotNull("input lifecycle query failed or was cancelled", currentText)
         instrumentation.sendStatus(2, Bundle().apply {
             putString("hidden_ime_lifecycle", JSONObject().put("inputViewStarted", states.single())
                 .put("connectionHandler", handler.looper.thread.name).toString())
