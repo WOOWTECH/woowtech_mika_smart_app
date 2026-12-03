@@ -244,3 +244,48 @@ Logs: `evidence/api36-focus-source-1203/compile/real-service/` on the external d
 This is not a full Gradle APK/manifest-merge/DEX build or runtime proof. No local
 emulator, phone, push, dispatch, or CI rerun was used. Forced process termination
 cannot run finally; only use these opt-in classes on disposable CI emulators.
+
+
+## Run 46999421092: service setup transport failure
+
+Built head `1175f17e24e098fba76d629f48d82357c569d519` compiled successfully. On
+**each** API, all product 15 and vanilla 6 cases failed in setup at the first
+`enabled_accessibility_services` write: expected the test component, read back
+null. There are zero focus, IME-reopen, button-activation or vanilla DOM observation
+records. Thus these are 42 retained setup failures, not evidence about platform
+WebView ACTION_CLICK, the reader-mode hypothesis, or IME-window behavior.
+The per-method receipts, redacted logs and observation summaries are preserved at
+`/Volumes/RustDeskBuild/woow-android-build/evidence/real-service-run-46999421092/`.
+Sharing results remain the sharing owner's scope.
+
+The shell transport is wrong in the initial fixture. Android 16
+[UiAutomationConnection.java, line 551](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r1/core/java/android/app/UiAutomationConnection.java#551)
+passes the string directly to `Runtime.getRuntime().exec(command)`, without a
+shell parser. Consequently shell-style single quotes around our settings key and
+component are literal argument bytes, so the unquoted Settings.Secure lookup reads
+a different key. The downloaded pinned primary source is in the evidence folder.
+An isolated JVM reproduction confirms literal quotes in the old argv.
+
+The repair starts only `/system/bin/sh` using
+[executeShellCommandRw](https://developer.android.com/reference/android/app/UiAutomation#executeShellCommandRw(java.lang.String))
+and sends the complete quoted script through its stdin descriptor. It captures
+stderr in stdout, requires an explicit zero exit marker, closes both descriptors,
+and polls exact Settings.Secure readback for up to five seconds. This preserves
+empty values as empty arguments and restores absent values with delete. App-visible
+OS-bound service and all functional assertions remain strict. The previous
+`c3cddd71` cleanup commit independently attempts every restore/verification step
+and aggregates errors after serviceInfo restoration; keep that change too.
+
+Read-only service diagnostics now include API/hardware, Configuration keyboard,
+keyboardHidden/hardKeyboardHidden, default IME and show_ime_with_hard_keyboard.
+No keyboard setting was changed: the failed run never reached an IME test.
+Selectors and required runner arguments are unchanged. No main source, production
+permission, constructor, workflow, sharing fixture, push, dispatch or emulator was
+changed or executed by this repair.
+
+Validation: SDK Kotlin compilation; a host JVM/real-shell transport probe checks
+old literal-quote reproduction, new component/empty/apostrophe/space argument
+round trips, absent-key delete argv, and stderr/nonzero status capture. Probe source
+and output are in `real-service-run-46999421092/shell-transport/`. These tests do not
+claim Android settings/service binding or WebView runtime success; that still
+requires the owner's next CI run.

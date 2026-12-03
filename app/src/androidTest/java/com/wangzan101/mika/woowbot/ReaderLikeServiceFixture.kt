@@ -80,6 +80,14 @@ internal class ReaderLikeServiceFixture {
         val result = JSONObject().put("phase", phase).put("requiredComponent", component.flattenToString())
             .put("automationFlags", AUTOMATION_FLAGS).put("managerEnabled", manager.isEnabled)
             .put("enabledServicesVisibleToApp", services)
+            .put("keyboardEnvironment", JSONObject().put("api", Build.VERSION.SDK_INT).put("hardware", Build.HARDWARE)
+                .put("keyboard", context.resources.configuration.keyboard)
+                .put("keyboardHidden", context.resources.configuration.keyboardHidden)
+                .put("hardKeyboardHidden", context.resources.configuration.hardKeyboardHidden)
+                .put("showImeWithHardKeyboard", Settings.Secure.getString(context.contentResolver,
+                    "show_ime_with_hard_keyboard") ?: JSONObject.NULL)
+                .put("defaultInputMethod", Settings.Secure.getString(context.contentResolver,
+                    Settings.Secure.DEFAULT_INPUT_METHOD) ?: JSONObject.NULL))
         inst.sendStatus(2, Bundle().apply { putString("real_service_configuration", result.toString()) })
         return result
     }
@@ -126,15 +134,38 @@ internal class ReaderLikeServiceFixture {
         }
     }
 
-    fun shell(command: String): String = ParcelFileDescriptor.AutoCloseInputStream(
-        automation.executeShellCommand(command)).bufferedReader().use { it.readText() }
+    private fun shellScript(command: String): String {
+        // UiAutomationConnection passes the command to Runtime.exec(String), without a
+        // shell parser. Start a fixed executable and send the quoted script via stdin;
+        // quoting the arguments of executeShellCommand itself writes literal quote bytes.
+        val pipes = automation.executeShellCommandRw("/system/bin/sh")
+        val marker = "READER_LIKE_EXIT="
+        try {
+            ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).bufferedWriter().use {
+                it.write("$command 2>&1\nreader_status=${'$'}?\nprintf '\\n$marker%s\\n' \"${'$'}reader_status\"\nexit \"${'$'}reader_status\"\n")
+            }
+            val output = ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).bufferedReader().use { it.readText() }
+            val status = output.trimEnd().lineSequence().lastOrNull()?.takeIf { it.startsWith(marker) }
+                ?.removePrefix(marker)?.toIntOrNull()
+            assertEquals("settings shell command failed (missing/nonzero exit marker): $output", 0, status)
+            return output.substringBeforeLast(marker).trimEnd()
+        } finally {
+            pipes.forEach { runCatching { it.close() } }
+        }
+    }
 
     private fun writeSetting(key: String, value: String?) {
         fun quote(s: String) = "'" + s.replace("'", "'\"'\"'") + "'"
         val command = if (value == null) "settings --user current delete secure ${quote(key)}"
             else "settings --user current put secure ${quote(key)} ${quote(value)}"
-        shell(command)
-        assertEquals("secure setting write failed: $key", value, Settings.Secure.getString(context.contentResolver, key))
+        val output = shellScript(command)
+        val deadline = SystemClock.elapsedRealtime() + 5_000
+        var actual = Settings.Secure.getString(context.contentResolver, key)
+        while (actual != value && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(100)
+            actual = Settings.Secure.getString(context.contentResolver, key)
+        }
+        assertEquals("secure setting write failed: $key; shell output=$output", value, actual)
     }
 
     private fun copyInfo(info: AccessibilityServiceInfo): AccessibilityServiceInfo {
