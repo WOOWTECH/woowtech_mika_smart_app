@@ -7,7 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 
 /** A single-variable QA experiment, never a product focus or accessibility workaround. */
-internal class AttachedLayoutNavigationFixture {
+internal class AttachedLayoutNavigationFixture(private val waitForLayout: Boolean = true) {
     private var view: WebView? = null
     private var load: (() -> Unit)? = null
     private var pending = false
@@ -41,9 +41,18 @@ internal class AttachedLayoutNavigationFixture {
             view = host
             load = action
             scheduled++
-            host.addOnAttachStateChangeListener(attach)
-            host.addOnLayoutChangeListener(layout)
-            maybeSchedule()
+            if (waitForLayout) {
+                host.addOnAttachStateChangeListener(attach)
+                host.addOnLayoutChangeListener(layout)
+                maybeSchedule()
+            } else {
+                // Matched baseline: invoke the same guarded host callback immediately.
+                load = null
+                loads++
+                loadedAttached = host.isAttachedToWindow
+                loadedWithSize = host.width > 0 && host.height > 0
+                action()
+            }
         }
     }
 
@@ -61,13 +70,16 @@ internal class AttachedLayoutNavigationFixture {
             inst.sendStatus(2, Bundle().apply {
                 putInt("attached_navigation_scheduled", scheduled)
                 putInt("attached_navigation_loads", loads)
+                putBoolean("navigation_wait_for_layout", waitForLayout)
                 putBoolean("loaded_attached", loadedAttached)
                 putBoolean("loaded_with_size", loadedWithSize)
             })
             assertEquals("experiment hook must execute once", 1, scheduled)
             assertEquals("initial navigation must execute once", 1, loads)
-            assertTrue("initial navigation ran before attach", loadedAttached)
-            assertTrue("initial navigation ran before layout", loadedWithSize)
+            if (waitForLayout) {
+                assertTrue("initial navigation ran before attach", loadedAttached)
+                assertTrue("initial navigation ran before layout", loadedWithSize)
+            }
         }
     }
 

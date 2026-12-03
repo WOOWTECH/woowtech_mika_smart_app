@@ -41,5 +41,10 @@
     "editorChineseComposition",
     "textareaDraftSurvivesKeyboardReopen",
     "editorDraftSurvivesKeyboardReopen"
+  ],
+  "BotWebNavigationComparisonDeviceTest": [
+    "editorFirstClick",
+    "textareaFirstClick",
+    "textareaFirstFocus"
   ]
 }
