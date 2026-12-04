@@ -36,7 +36,8 @@ def audit(raw):
     def integer(value, low=0):
         return type(value) is int and low <= value <= 2**53 - 1
 
-    for key, value in dict(schema=1, scenario='notice-interruption', fieldId='composer', fieldKind='textarea',
+    for key, value in dict(schema=2, scenario='notice-interruption', fieldId='composer', fieldKind='textarea',
+                           pickerControl='custom-upload-button', nativeFileInputLabelVerified=False,
                            orientation='portrait', status='passed', phase='complete',
                            draftSeedMethod='synthetic_document_seed', webTextInjection=True,
                            keyboardTypingVerified=False, manualConnections=0, selectedFiles=0,
@@ -113,6 +114,10 @@ def audit(raw):
         for key in ('fileCount', 'fileChangeCount'):
             expect(dom, key, 0, name)
         expect(dom, 'fileCancelCount', 1 if name in ('pickerCancelled', 'homeReturned') else 0, name)
+        after_picker = name in ('pickerCancelled', 'homeReturned')
+        expect(dom, 'uploadClicks', 1 if after_picker else 0, name)
+        expect(dom, 'trustedUploadClick', after_picker, name)
+        expect(dom, 'activeUploadGesture', after_picker, name)
         if name == 'initial':
             expect(dom, 'emptyFields', True, name)
             expect(dom, 'fixturePresent', False, name)
@@ -160,11 +165,26 @@ def audit(raw):
         else:
             expect(last, 'valid', True, 'cancelBoundary.last')
             expect(last, 'count', 1, 'cancelBoundary.last')
+    target = p.get('uploadButtonTarget')
+    if not isinstance(target, dict):
+        errors.append('Exact upload button target missing')
+    else:
+        for key, value in dict(windowId=host, packageMatches=True, visible=True, enabled=True,
+                               actionSupported=True, ownLabelMatches=True).items():
+            expect(target, key, value, 'target')
+        expect(target, 'class', 'android.widget.Button', 'target')
+        index, count = target.get('actionIndex'), target.get('nodeCount')
+        if not integer(index) or not integer(count, 1) or not index < count <= 256:
+            errors.append('Upload target indices invalid')
+        expect(target, 'sourceIndices', [index], 'target')
+        indices = target.get('sourceIndices')
+        if not isinstance(indices, list) or len(indices) != 1 or not integer(indices[0]):
+            errors.append('Upload source index must be one integer')
     actions = p.get('actions')
     if not isinstance(actions, list) or len(actions) != 4 or any(not isinstance(a, dict) for a in actions):
         errors.append('Exactly one file click, Back, Home and return required')
     else:
-        for i, (name, action_id) in enumerate((('fileInputClick', 16), ('pickerBack', 1), ('home', 2), ('returnToHost', None))):
+        for i, (name, action_id) in enumerate((('uploadButtonClick', 16), ('pickerBack', 1), ('home', 2), ('returnToHost', None))):
             a = actions[i]
             expect(a, 'name', name, 'action')
             expect(a, 'attempts', 1, name)

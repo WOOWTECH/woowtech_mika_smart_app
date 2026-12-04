@@ -25,10 +25,16 @@ def payload():
             row['dom'] = dict(synthetic=True, timeOrigin=1000, eventCount=0, submitCount=0, buttonCount=0,
                 emptyFields=i==0, fixturePresent=i!=0, nonceMatches=i!=0, draftMatches=i!=0,
                 otherFieldEmpty=True, fileCount=0, fileChangeCount=0,
+                uploadClicks=1 if name in ('pickerCancelled','homeReturned') else 0,
+                trustedUploadClick=name in ('pickerCancelled','homeReturned'),
+                activeUploadGesture=name in ('pickerCancelled','homeReturned'),
                 fileCancelCount=1 if name in ('pickerCancelled','homeReturned') else 0,
                 activeField=True, documentFocused=True)
         states.append(row)
-    return dict(schema=1, scenario='notice-interruption', fieldId='composer', fieldKind='textarea',
+    return dict(schema=2, scenario='notice-interruption', fieldId='composer', fieldKind='textarea',
+        pickerControl='custom-upload-button', nativeFileInputLabelVerified=False,
+        uploadButtonTarget=dict(windowId=5,packageMatches=True,visible=True,enabled=True,actionSupported=True,
+            ownLabelMatches=True,actionIndex=21,nodeCount=30,sourceIndices=[21],**{'class':'android.widget.Button'}),
         orientation='portrait', status='passed', phase='complete', draftSeedMethod='synthetic_document_seed',
         webTextInjection=True, keyboardTypingVerified=False, manualConnections=0, selectedFiles=0,
         mediaGrantActions=0, captureGrantedPathTested=False,
@@ -41,7 +47,7 @@ def payload():
             windowId=5,helpCount=1,tailCount=1,browserCount=1,labelsVisible=True,
             native=copy.deepcopy(states[i*2]['native'])) for i,name in enumerate(('initial','imeShown'))],
         states=states, actions=[dict(name=name,actionId=kind,attempts=1,accepted=True,elapsedRealtime=125+i*10)
-            for i,(name,kind) in enumerate((('fileInputClick',16),('pickerBack',1),('home',2)))] +
+            for i,(name,kind) in enumerate((('uploadButtonClick',16),('pickerBack',1),('home',2)))] +
             [dict(name='returnToHost',attempts=1,returned=True,elapsedRealtime=155)])
 
 
@@ -64,6 +70,20 @@ class InterruptionTests(unittest.TestCase):
 
     def test_complete_bounded_observation(self):
         self.assertEqual(audit.audit(raw(payload())), {'valid':True,'errors':[]})
+
+    def test_button_activation_requires_real_single_gesture_and_exact_target(self):
+        for path,value in [(('pickerControl',),'native-file-input'),(('schema',),1),
+                (('nativeFileInputLabelVerified',),True),(('uploadButtonTarget','class'),'android.view.View'),
+                (('uploadButtonTarget','ownLabelMatches'),False),(('uploadButtonTarget','sourceIndices'),[20,21]),
+                (('uploadButtonTarget','sourceIndices'),[21.0]),
+                (('uploadButtonTarget','actionIndex'),30), (('uploadButtonTarget','visible'),False),
+                (('states',4,'dom','uploadClicks'),2),(('states',4,'dom','uploadClicks'),0),
+                (('states',4,'dom','trustedUploadClick'),False),(('states',6,'dom','activeUploadGesture'),False),
+                (('states',2,'dom','uploadClicks'),1),(('actions',0,'name'),'fileInputClick')]:
+            p=payload();o=p
+            for k in path[:-1]:o=o[k]
+            o[path[-1]]=value
+            with self.subTest(path=path,value=value):self.reject(p)
 
     def test_return_without_picker_or_callback_not_success(self):
         for path, value in [(('states',3,'activeWindow','pickerPackage'),False),
@@ -115,7 +135,7 @@ class InterruptionTests(unittest.TestCase):
         p=payload();good=raw(p)
         for text in ('',None,good.replace(event(0),event(-2)),good.replace(audit.METHOD,'otherMethod'),
                      good.replace(diagnostic(p),diagnostic(p)*2),good+diagnostic(p),
-                     good.replace('"schema": 1','"schema": 1, "schema": 1'),
+                     good.replace('"schema": 2','"schema": 2, "schema": 2'),
                      good.replace('INSTRUMENTATION_CODE: -1\n',''), '\ud800', 'x'*(8*1024*1024+1)):
             with self.subTest(kind=str(type(text))):self.assertFalse(audit.audit(text)['valid'])
 

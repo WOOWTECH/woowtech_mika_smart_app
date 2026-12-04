@@ -39,6 +39,7 @@ internal class PlayNoticeInterruptionProbe(
     private val pkg = "io.woowtech.assistant.dev"
     private val origin = "https://web-entry-fixture.invalid"
     private val fileId = "__playNoticeFile"
+    private val buttonId = "__playNoticeUploadButton"
     private val fileLabel = "合成選檔"
     private val nonce = UUID.randomUUID().toString()
     private val draft = "notice-interruption-草稿"
@@ -49,7 +50,8 @@ internal class PlayNoticeInterruptionProbe(
     private val fileGeometry = JSONArray()
     private val cleanup = JSONObject().put("monitorRemoved", false).put("fixtureRemoved", false)
         .put("pickerAbsentAtExit", false).put("hostResumedAtExit", false)
-    private val evidence = JSONObject().put("schema", 1).put("scenario", "notice-interruption")
+    private val evidence = JSONObject().put("schema", 2).put("scenario", "notice-interruption")
+        .put("pickerControl", "custom-upload-button").put("nativeFileInputLabelVerified", false)
         .put("fieldId", "composer").put("fieldKind", "textarea").put("orientation", "portrait")
         .put("status", "failed").put("phase", "admission").put("states", states).put("actions", actions)
         .put("noticeObservations", noticeObservations).put("fileGeometry", fileGeometry)
@@ -111,13 +113,20 @@ internal class PlayNoticeInterruptionProbe(
             fixtureAttempted = true
             check(evaluate("""(()=>{if(location.origin!==${JSONObject.quote(origin)}||document.title!=='輸入測試'||
                 document.querySelector('#composer').value!==''||document.querySelector('#editor').textContent!==''||
-                window.__playNoticeInterruption!==undefined||document.getElementById('$fileId'))return false;
-                const s={nonce:${JSONObject.quote(nonce)},changes:0,cancels:0};window.__playNoticeInterruption=s;
+                window.__playNoticeInterruption!==undefined||document.getElementById('$fileId')||
+                document.getElementById('$buttonId'))return false;
+                const s={nonce:${JSONObject.quote(nonce)},changes:0,cancels:0,uploadClicks:0,
+                    trustedUploadClick:false,activeUploadGesture:false};window.__playNoticeInterruption=s;
                 const f=document.createElement('input');f.id='$fileId';f.type='file';f.accept='text/plain';
-                f.setAttribute('aria-label',${JSONObject.quote(fileLabel)});
-                f.style.cssText='position:fixed;right:4px;bottom:4px;width:120px;height:40px;z-index:10';
+                f.hidden=true;
+                const b=document.createElement('button');b.id='$buttonId';b.type='button';
+                b.textContent=${JSONObject.quote(fileLabel)};
+                b.style.cssText='position:fixed;right:4px;bottom:4px;width:120px;height:40px;z-index:10';
+                b.onclick=e=>{s.uploadClicks++;s.trustedUploadClick=e.isTrusted;
+                    s.activeUploadGesture=navigator.userActivation.isActive;
+                    if(s.uploadClicks===1&&s.trustedUploadClick&&s.activeUploadGesture)f.click();};
                 f.addEventListener('change',()=>s.changes++);f.addEventListener('cancel',()=>s.cancels++);
-                document.body.appendChild(f);document.querySelector('#composer').value=${JSONObject.quote(draft)};return true})()""".trimIndent()) == "true")
+                document.body.append(f,b);document.querySelector('#composer').value=${JSONObject.quote(draft)};return true})()""".trimIndent()) == "true")
             checkedState("seeded")
             observeFileGeometry("seeded")
             evidence.put("phase", "ime-admission")
@@ -132,21 +141,20 @@ internal class PlayNoticeInterruptionProbe(
 
             evidence.put("phase", "picker-open")
             observeFileGeometry("beforePicker")
-            withHostTree(includeDocument = true, ready = { nodes -> matches(nodes, fileLabel).isNotEmpty() }) { nodes, parents ->
+            withHostTree(includeDocument = true, ready = { nodes -> matches(nodes, fileLabel).isNotEmpty() }) { nodes, _ ->
                 val sources = matches(nodes, fileLabel)
-                val targets = sources.map { source ->
-                    var i = source
-                    while (i >= 0 && nodes[i].actionList.none { it.id == AccessibilityNodeInfo.ACTION_CLICK }) i = parents[i]
-                    check(i >= 0); i
-                }.distinct()
-                check(targets.size == 1) { "Ambiguous synthetic file input" }
-                val target = nodes[targets.single()]
+                check(sources.size == 1) { "Ambiguous synthetic upload button" }
+                val target = nodes[sources.single()]
+                check(target.className?.toString() == "android.widget.Button" &&
+                    WebFocusNodeLabels.ownLabel(target, fileLabel) &&
+                    target.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
                 check(target.isEnabled && target.isVisibleToUser && target.windowId == hostWindow && target.packageName?.toString() == pkg)
-                evidence.put("fileInputTarget", JSONObject().put("windowId", target.windowId)
-                    .put("packageMatches", true).put("actionIndex", targets.single()).put("sourceIndices", JSONArray(sources))
+                evidence.put("uploadButtonTarget", JSONObject().put("windowId", target.windowId)
+                    .put("packageMatches", true).put("actionIndex", sources.single()).put("sourceIndices", JSONArray(sources))
+                    .put("class", "android.widget.Button").put("ownLabelMatches", true)
                     .put("nodeCount", nodes.size).put("visible", target.isVisibleToUser).put("enabled", target.isEnabled)
                     .put("actionSupported", target.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }))
-                action("fileInputClick", AccessibilityNodeInfo.ACTION_CLICK) { target.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                action("uploadButtonClick", AccessibilityNodeInfo.ACTION_CLICK) { target.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
             }
             await("Actual system picker not observed") {
                 val active = activeWindow()
@@ -223,10 +231,12 @@ internal class PlayNoticeInterruptionProbe(
             }
             if (fixtureAttempted) attempt("synthetic-fixture") {
                 check(cleanup.getBoolean("hostResumedAtExit"))
-                check(evaluate("""(()=>{const s=window.__playNoticeInterruption,f=document.getElementById('$fileId');
+                check(evaluate("""(()=>{const s=window.__playNoticeInterruption,f=document.getElementById('$fileId'),
+                    b=document.getElementById('$buttonId');
                     if(location.origin!==${JSONObject.quote(origin)}||performance.timeOrigin!==$timeOrigin||
-                    !s||s.nonce!==${JSONObject.quote(nonce)}||!f||f.type!=='file'||f.files.length!==0)return false;
-                    f.remove();delete window.__playNoticeInterruption;return !document.getElementById('$fileId')&&
+                    !s||s.nonce!==${JSONObject.quote(nonce)}||!f||f.type!=='file'||f.files.length!==0||!b)return false;
+                    b.onclick=null;b.remove();f.remove();delete window.__playNoticeInterruption;
+                    return !document.getElementById('$fileId')&&!document.getElementById('$buttonId')&&
                     window.__playNoticeInterruption===undefined})()""".trimIndent()) == "true")
                 cleanup.put("fixtureRemoved", true)
             }
@@ -247,13 +257,13 @@ internal class PlayNoticeInterruptionProbe(
 
     private fun observeFileGeometry(phase: String) {
         check(nativeState().getBoolean("resumed"))
-        val encoded = evaluate("""JSON.stringify((()=>{const f=document.getElementById('$fileId'),
+        val encoded = evaluate("""JSON.stringify((()=>{const f=document.getElementById('$buttonId'),
             s=window.__playNoticeInterruption;if(location.origin!==${JSONObject.quote(origin)}||
             performance.timeOrigin!==$timeOrigin||!f||!s||s.nonce!==${JSONObject.quote(nonce)})return {valid:false};
             const r=f.getBoundingClientRect(),v=window.visualViewport,c=getComputedStyle(f),
             x=(r.left+r.right)/2,y=(r.top+r.bottom)/2,h=document.elementFromPoint(x,y);
-            return {valid:true,phase:${JSONObject.quote(phase)},typeIsFile:f.type==='file',
-            labelMatches:f.getAttribute('aria-label')===${JSONObject.quote(fileLabel)},
+            return {valid:true,phase:${JSONObject.quote(phase)},typeIsButton:f.type==='button',
+            labelMatches:f.textContent===${JSONObject.quote(fileLabel)},
             connected:f.isConnected,hidden:f.hidden,disabled:f.disabled,display:c.display,visibility:c.visibility,
             rect:{left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height},
             visual:v?{left:v.offsetLeft,top:v.offsetTop,width:v.width,height:v.height,scale:v.scale}:null,
@@ -304,14 +314,16 @@ internal class PlayNoticeInterruptionProbe(
         if (withDom) {
             check(native.getBoolean("resumed"))
             val encoded = evaluate("""JSON.stringify((()=>{const a=document.querySelector('#composer'),b=document.querySelector('#editor'),
-                s=window.__playNoticeInterruption,f=document.getElementById('$fileId');return {
+                s=window.__playNoticeInterruption,f=document.getElementById('$fileId'),upload=document.getElementById('$buttonId');return {
                 synthetic:location.origin===${JSONObject.quote(origin)}&&document.title==='輸入測試',timeOrigin:performance.timeOrigin,
-                fixturePresent:!!s&&!!f,fixtureAbsent:s===undefined&&f===null,nonceMatches:!!s&&s.nonce===${JSONObject.quote(nonce)},
+                fixturePresent:!!s&&!!f&&!!upload,fixtureAbsent:s===undefined&&f===null&&upload===null,nonceMatches:!!s&&s.nonce===${JSONObject.quote(nonce)},
                 emptyFields:a.value===''&&b.textContent==='',draftMatches:a.value===${JSONObject.quote(draft)},
                 otherFieldEmpty:b.textContent==='',eventCount:window.events.length,submitCount:window.submitCount,buttonCount:window.buttonCount,
                 selectionStart:a.selectionStart,selectionEnd:a.selectionEnd,activeField:document.activeElement===a,documentFocused:document.hasFocus(),
                 fileCount:f?f.files.length:${if (name == "initial") "0" else "null"},
                 fileChangeCount:s?s.changes:${if (name == "initial") "0" else "null"},
+                uploadClicks:s?s.uploadClicks:0,trustedUploadClick:!!s&&s.trustedUploadClick,
+                activeUploadGesture:!!s&&s.activeUploadGesture,
                 fileCancelCount:s?s.cancels:${if (name == "initial") "0" else "null"}}})())""".trimIndent())
             row.put("dom", JSONObject(JSONTokener(checkNotNull(encoded)).nextValue() as String))
         }
@@ -327,6 +339,9 @@ internal class PlayNoticeInterruptionProbe(
         check(dom.getInt("eventCount") == 0 && dom.getInt("submitCount") == 0 && dom.getInt("buttonCount") == 0 &&
             dom.getInt("fileCount") == 0 && dom.getInt("fileChangeCount") == 0 &&
             dom.getInt("fileCancelCount") == if (name in setOf("pickerCancelled", "homeReturned")) 1 else 0)
+        val afterPicker = name in setOf("pickerCancelled", "homeReturned")
+        check(dom.getInt("uploadClicks") == if (afterPicker) 1 else 0)
+        check(dom.getBoolean("trustedUploadClick") == afterPicker && dom.getBoolean("activeUploadGesture") == afterPicker)
         return row
     }
 
