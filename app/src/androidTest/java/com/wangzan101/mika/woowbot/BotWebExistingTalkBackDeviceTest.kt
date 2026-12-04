@@ -65,4 +65,9 @@ class BotWebExistingTalkBackDeviceTest {
     @Test fun actualGboardTextareaEmojiPanel() = fixture.gboardPanelInput(true,
         BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA)
 
+    // Separate App draft flow; no claim that Gboard's private history was removed.
+    @Test fun actualGboardEditorClipboardDraft() = fixture.gboardPanelInput(false, verifyOwnedHistory = false)
+    @Test fun actualGboardTextareaClipboardDraft() = fixture.gboardPanelInput(false,
+        BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA, verifyOwnedHistory = false)
+
 }

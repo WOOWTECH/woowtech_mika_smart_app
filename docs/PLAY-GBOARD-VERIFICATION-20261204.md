@@ -4,7 +4,7 @@ This branch keeps Play product source at `f76f3e722bad1f9ce66b74bcde251ae89d825e
 
 The workflow builds the Play `woowtech` variant with `documentAcceptanceTests` and `devInstall`. The test APK requires `BuildConfig.PLAY_EDITION` and the runner admits only `io.woowtech.assistant.dev` on a disposable API 35 emulator. These APKs are emulator QA artifacts, not releases or POCO installation candidates.
 
-`editing-and-emoji` selects four independent methods: traditional Chinese editing and the actual Gboard emoji panel, each in contenteditable and textarea. Each method uses a fresh AVD and the installed Gboard and TalkBack. The three Gboard helper files match Direct experiment `e4c1d36370cc752d5e82803e5a98de3bfcd40ff1`. The Play fixture contains only the required Gboard support; it does not import that branch's native focus or host lifecycle experiments.
+`editing-and-emoji` selects four independent methods: traditional Chinese editing and the actual Gboard emoji panel, each in contenteditable and textarea. Each method uses a fresh AVD and the installed Gboard and TalkBack. The initial three Gboard helper files matched Direct experiment `e4c1d36370cc752d5e82803e5a98de3bfcd40ff1`; later diagnostic changes are recorded below. The Play fixture contains only the required Gboard support; it does not import that branch's native focus or host lifecycle experiments.
 
 Clipboard is a separate, explicit cohort. Direct e4c1d363 run 47317251287 failed both clipboard cases: editor stopped at enable activation, while textarea reached history cleanup after delivery. Neither is a completed clipboard pass. Play clipboard has not been executed; no Direct result substitutes for it.
 
@@ -30,3 +30,30 @@ The textarea failure occurred at the first phonetic key: Gboard accepted one cli
 The next diagnostic records DOM and native focus, IME visibility, interactive and keyguard state after language-quiet admission and immediately before the first key action. These sequential reads are not atomic and do not change focus, power settings or the existing assertions. Only textarea editing is selected with `field=textarea`; the three completed methods are not repeated. A later pass alone will not establish a fix for the earlier failure.
 
 Local receipt: `~/.local/share/woowtech-mika/evidence/poco-share-input-20261203/play-gboard-ca6abe9a-summary.json`.
+
+## Independent clipboard draft coverage
+
+`clipboard-draft` selects two new methods, `actualGboardEditorClipboardDraft` and
+`actualGboardTextareaClipboardDraft`. They require actual Gboard panel delivery
+exactly once, five DOM observations, unchanged text/selection/input counters while
+hiding and reopening the keyboard, the same WebView/document, owned Android
+primary clipboard cleanup, and the existing TalkBack/QA/settings gates.
+
+The new methods explicitly record `historyCleanupRequested=false`. They do not
+operate Gboard history selection/deletion, cannot substitute for either original
+clipboard method, and reject receipts that claim history cleanup. The old history
+methods and their assertions are retained. Direct's unsuccessful history probes
+remain unsuccessful; Android primary clipboard clearing does not establish that
+Gboard's private history was removed. These synthetic cases require disposable
+AVDs and are not intended for physical user devices.
+
+The shared panel auditor now has 52 passing local tests, including method identity,
+missing hide/reopen observations, refused/stale/repeated actions and forged history
+claims. Play selection/admission 6, editing auditor 16 and instrumentation parser
+13 passed separately. Runtime outcomes are pending until exact-head receipts arrive.
+
+Play diagnostic source `64f068271ae08484785abacd729b4b3130ffc630`, run
+`47322804245`, attempt 1 failed before Android test execution because Maven Central
+returned HTTP 429. One retry of the failed build was requested; it does not replace
+the failure or establish a passing runtime case. No product source or release
+signing/version configuration changed.

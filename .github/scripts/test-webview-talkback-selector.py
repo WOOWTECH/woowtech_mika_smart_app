@@ -18,13 +18,14 @@ def raw(method, completion=0):
 
 
 class PlaySelectionTests(unittest.TestCase):
-    def test_six_exact_methods(self):
+    def test_eight_exact_methods(self):
         observed = {runner.selected_method(field, scenario)
                     for field in ('editor', 'textarea') for scenario in runner.SCENARIOS}
         self.assertEqual(observed, {
             'actualGboardTraditionalChineseEditorEditing', 'actualGboardTraditionalChineseTextareaEditing',
             'actualGboardEditorEmojiPanel', 'actualGboardTextareaEmojiPanel',
-            'actualGboardEditorClipboardPanel', 'actualGboardTextareaClipboardPanel'})
+            'actualGboardEditorClipboardPanel', 'actualGboardTextareaClipboardPanel',
+            'actualGboardEditorClipboardDraft', 'actualGboardTextareaClipboardDraft'})
 
     def test_unknown_or_old_scenarios_fail_before_device_admission(self):
         for scenario in ('basic', 'unknown', '', None):

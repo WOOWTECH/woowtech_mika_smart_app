@@ -5,7 +5,7 @@ on:
       cohort:
         description: Each field uses a fresh AVD; clipboard is explicit until its flow is verified
         type: choice
-        options: [editing-and-emoji, editing, emoji, clipboard]
+        options: [editing-and-emoji, editing, emoji, clipboard, clipboard-draft]
         default: editing-and-emoji
         required: true
       field:
