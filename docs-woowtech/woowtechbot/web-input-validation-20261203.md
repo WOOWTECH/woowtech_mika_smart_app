@@ -184,3 +184,15 @@ would not identify a cache, Dialog, profile-deletion or product lifecycle root c
 Passing both arms would mean only that this controlled sequence did not reproduce
 the failure. New-source compilation and OS receipts are required before reporting
 any dynamic result.
+
+At `457e26eb831e8cb3b12edd09cfba719402be3fad`, run `47276370237`, attempt1
+again stopped on Maven HTTP429 before compilation or OS cases. Attempt2 compiled,
+but the single Chinese method failed at the first phonetic-key lookup, with zero
+typing attempts. Its one `Next language` action exposed the real Zhuyin keyboard.
+The complete runtime tree used spoken descriptions `讷`, `衣`, `三聲` at resources
+`key_pos_2_1`, `key_pos_1_6`, `key_pos_0_2`, rather than the phonetic glyphs. All four
+TalkBack phases, QA stop and secure-setting restoration passed. The next test-only
+locator accepts these observed description/resource pairs and still requires
+three single key actions, the actual `你` candidate, DOM delivery, repeat-activation
+preservation and committed-draft reopen. This does not turn the failed run into
+Chinese-input evidence or establish TalkBack gesture/speech support.

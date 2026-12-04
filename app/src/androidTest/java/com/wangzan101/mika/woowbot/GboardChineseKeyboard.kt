@@ -150,10 +150,22 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
 
     fun key(symbol: String) {
         check(symbol in setOf("ㄋ", "ㄧ", "ˇ"))
-        fun matches(value: String) = value == symbol || value.startsWith("$symbol,") || value.startsWith("$symbol，")
+        // 457e26/run47276370237 exposed spoken names instead of the Zhuyin glyphs.
+        // Bind each observed name to its exact resource; never click an arbitrary text
+        // match or a coordinate. The later candidate/DOM assertions prove key delivery.
+        val (spoken, resource) = when (symbol) {
+            "ㄋ" -> "讷" to "com.google.android.inputmethod.latin:id/key_pos_2_1"
+            "ㄧ" -> "衣" to "com.google.android.inputmethod.latin:id/key_pos_1_6"
+            else -> "三聲" to "com.google.android.inputmethod.latin:id/key_pos_0_2"
+        }
+        fun matches(node: AccessibilityNodeInfo) = node.isVisibleToUser &&
+            (labels(node).any { it == symbol || it.startsWith("$symbol,") || it.startsWith("$symbol，") } ||
+                (node.viewIdResourceName == resource && labels(node).any { it == spoken }))
         stage("phonetic_key_$symbol", ime = true,
-            accept = { n -> visible(n, ::matches).isNotEmpty() }) { screen ->
-            click(screen, visible(screen.nodes, ::matches), symbol, "phoneticKey")
+            accept = { n -> n.any(::matches) }) { screen ->
+            screen.receipt.put("requestedSymbol", symbol).put("expectedSpokenLabel", spoken)
+                .put("expectedKeyResource", resource)
+            click(screen, screen.nodes.indices.filter { matches(screen.nodes[it]) }, symbol, "phoneticKey")
             evidence.put("phoneticKeyActions", evidence.optInt("phoneticKeyActions") + 1)
         }
     }
