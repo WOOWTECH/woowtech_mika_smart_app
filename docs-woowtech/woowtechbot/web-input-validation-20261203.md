@@ -129,3 +129,20 @@ language preferences. Setup search ACTION_SET_TEXT is explicitly separated from
 keyboard actions in the WebView. Every accepted navigation/key action is single,
 bounded, runtime-label matched; unknown/ambiguous controls fail with evidence.
 Candidate tests do not establish support until their exact new-head receipts pass.
+
+At `4eb1a4e5ec2e9fc3cb96ecd1f4d3d3cc337d0536`, run `47271282111`, the
+separate textarea diagnostic also passed all eight trials, with zero eligible
+failures. The Chinese candidate failed before any input: the settings search
+returned the native label `中文 (繁體)`, not its English translation. Single
+Search and setup SET_TEXT actions succeeded; no language was selected, no key was
+typed. The original document returned unchanged, all four TalkBack phases passed,
+and QA/six secure settings cleanup succeeded. This is retained as a failed method.
+
+The next order-context contrast selects the original failing textarea method
+alone versus the exact original first fourteen methods, in fresh independent
+API35/default AVDs with the same APK. Default JUnit ordering is preserved and
+validated from raw method starts. Predecessor failures or cleanup failures make
+the comparison ineligible, never successful recovery. This checks execution
+history as one factor; it does not isolate a particular predecessor or prove the
+native leaf-cache hypothesis. The Chinese candidate separately accepts the
+observed native Traditional label and still requires real key/candidate outcomes.

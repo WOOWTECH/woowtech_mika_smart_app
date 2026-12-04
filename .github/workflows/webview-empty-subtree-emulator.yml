@@ -1,4 +1,4 @@
-name: Isolated empty accessibility subtree diagnostic
+name: Isolated accessibility and Gboard diagnostics
 on:
   push:
     branches: ["codex/android-talkback-emulator-1204"]
@@ -54,7 +54,11 @@ jobs:
             app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk
           if-no-files-found: error
           retention-days: 7
-  empty-subtree:
+  order-context:
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [isolated, prefix]
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -81,7 +85,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle --timeout=10
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Observe textarea sham versus title-only updates after original failures
+      - name: Compare original target with or without its original thirteen predecessors
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -89,15 +93,15 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
-          script: python3 .github/scripts/webview-empty-subtree-emulator.py device-apks
+          script: python3 .github/scripts/webview-order-context-emulator.py device-apks ${{ matrix.arm }}
       - name: Preserve setup, every method, and restoration outcome
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: empty-subtree-${{ github.sha }}-attempt${{ github.run_attempt }}
+          name: order-context-${{ matrix.arm }}-${{ github.sha }}-attempt${{ github.run_attempt }}
           path: |
-            empty-subtree-*.json
-            empty-subtree-*.txt
+            order-context-*.json
+            order-context-*.txt
           if-no-files-found: error
           retention-days: 7
   gboard-catalog:

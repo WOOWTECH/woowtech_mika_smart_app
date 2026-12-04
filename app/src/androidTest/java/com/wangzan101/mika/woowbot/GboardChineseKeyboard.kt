@@ -20,6 +20,8 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
         listOfNotNull(node.text?.toString(), node.contentDescription?.toString()).distinct()
     private fun exact(node: AccessibilityNodeInfo, label: String) =
         node.isVisibleToUser && labels(node).any { it.equals(label, true) }
+    private fun zhuyin(node: AccessibilityNodeInfo) =
+        listOf("Zhuyin", "注音", "注音符號").any { exact(node, it) }
     private fun visible(nodes: List<AccessibilityNodeInfo>, predicate: (String) -> Boolean) =
         nodes.indices.filter { nodes[it].isVisibleToUser && labels(nodes[it]).any(predicate) }
     private fun targets(screen: GboardLanguageInventory.Screen, matches: List<Int>): List<Int> =
@@ -103,23 +105,24 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
             screen.receipt.put("setTextAccepted", accepted)
             check(accepted)
         }
-        fun traditional(value: String) = value.contains("Chinese", true) && value.contains("Traditional", true) &&
-            !value.contains("Simplified", true)
+        // Native language names are retained even in the English settings UI.
+        // The first exact Chinese label was observed at 4eb1a4 / run47271282111.
+        fun traditional(value: String) = value in setOf("中文 (繁體)", "中文（繁體）", "Chinese (Traditional)")
         stage("traditional_language", accept = { n -> visible(n, ::traditional).isNotEmpty() }) { screen ->
             click(screen, visible(screen.nodes, ::traditional), "Chinese Traditional")
             evidence.put("languageChangeActions", 1)
         }
         // Regional labels are validated on the runtime tree. Only Taiwan is eligible;
         // an unknown screen/layout fails and preserves its bounded public UI snapshot.
-        stage("taiwan_or_layout", accept = { n -> n.any { exact(it, "Zhuyin") } ||
-            visible(n) { it.contains("Taiwan", true) || it == "台灣" || it == "臺灣" }.isNotEmpty() }) { screen ->
-            if (screen.nodes.none { exact(it, "Zhuyin") }) {
-                click(screen, visible(screen.nodes) { it.contains("Taiwan", true) || it == "台灣" || it == "臺灣" }, "Taiwan")
+        stage("taiwan_or_layout", accept = { n -> n.any(::zhuyin) ||
+            visible(n) { it.contains("Taiwan", true) || it.contains("台灣") || it.contains("臺灣") }.isNotEmpty() }) { screen ->
+            if (screen.nodes.none(::zhuyin)) {
+                click(screen, visible(screen.nodes) { it.contains("Taiwan", true) || it.contains("台灣") || it.contains("臺灣") }, "Taiwan")
                 evidence.put("languageChangeActions", 2)
             }
         }
-        stage("zhuyin_layout", accept = { n -> n.any { exact(it, "Zhuyin") } && n.any { exact(it, "Done") } }) { screen ->
-            val matches = screen.nodes.indices.filter { exact(screen.nodes[it], "Zhuyin") }
+        stage("zhuyin_layout", accept = { n -> n.any(::zhuyin) && n.any { exact(it, "Done") } }) { screen ->
+            val matches = screen.nodes.indices.filter { zhuyin(screen.nodes[it]) }
             val selected = matches.any { source ->
                 var index = source
                 var value = false
@@ -132,14 +135,14 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
             screen.receipt.put("layoutAlreadySelected", selected)
             if (!selected) click(screen, matches, "Zhuyin")
         }
-        stage("save_zhuyin", accept = { n -> n.any { exact(it, "Zhuyin") } && n.any { exact(it, "Done") } }) { screen ->
+        stage("save_zhuyin", accept = { n -> n.any(::zhuyin) && n.any { exact(it, "Done") } }) { screen ->
             // If selected state is not exposed, the actual phonetic key and commit checks
             // below remain required; never infer a Chinese layout merely from Done.
             click(screen, screen.nodes.indices.filter { exact(screen.nodes[it], "Done") }, "Done")
             evidence.put("saveLanguageActions", 1)
         }
         stage("configured_zhuyin", accept = { n -> n.any { exact(it, "Add keyboard") } &&
-            visible(n) { it.contains("Zhuyin", true) }.isNotEmpty() })
+            visible(n) { it.contains("Zhuyin", true) || it.contains("注音") }.isNotEmpty() })
         evidence.put("configuredLanguageUiVerified", true)
     }
 
