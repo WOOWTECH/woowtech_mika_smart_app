@@ -21,6 +21,7 @@ TEAM = {
     'BotWebReadingUITests': 3, 'BotWebProfileRestartUITests': 2,
     'BotWebRequestCompatibilityTests': 4,
 }
+RELEASE_UI = 'WoowAssistantUITests/WoowAssistantUITests/testSettingsAboutShowsInstalledVersionAndReturnsToSettings'
 MAXIMUM = {'focused': 300, 'remaining-wk': 240, 'remaining-ui': 300}
 # Keep existing per-stage bounds; these are not individual case allowances.
 BUDGET = {'focused': 37 * 60, 'remaining-wk': 15 * 60, 'remaining-ui': 36 * 60}
@@ -54,11 +55,16 @@ def make_plan():
     if os.environ.get('GITHUB_SHA', sha) != sha:
         raise ValueError('Checkout differs from dispatched SHA')
     team = [s for name, count in TEAM.items() for s in methods(name, count)]
+    about_source = ROOT / 'Tests/WoowAssistantUITests/WoowAssistantUITests.swift'
+    about_method = RELEASE_UI.rsplit('/', 1)[1]
+    if len(re.findall(r'^    func ' + re.escape(about_method) + r'\(', about_source.read_text(), re.M)) != 1:
+        raise ValueError('Missing or repeated release About/license UI check')
+    team.append(RELEASE_UI)
     focused = [s for s in team if '/BotWebReading' in s]
     focused += methods('BotWebFixedEditorFocusCaptureTests', 4)
     focused += methods('BotWebRequestCompatibilityTests', 4)
     wk, ui = existing['scopes']['wk'], existing['scopes']['ui']
-    if len(focused) != 13 or len(team) != 59 or any(len(s) != len(set(s)) for s in (wk, ui)):
+    if len(focused) != 13 or len(team) != 60 or any(len(s) != len(set(s)) for s in (wk, ui)):
         raise ValueError('Invalid or duplicate source inventory')
     remaining = (set(team) | set(wk) | set(ui)) - set(focused)
     scopes = {'focused': sorted(focused),

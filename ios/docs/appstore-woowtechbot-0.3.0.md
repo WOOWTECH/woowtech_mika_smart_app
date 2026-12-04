@@ -113,3 +113,12 @@ context API，內容可保存在 HA SQLite，並在合資格的後續對話轉�
 Apple 對內嵌網站流量與開放網頁瀏覽的資料揭露範圍另有說明，須按實際服務及保存
 行為判定，不把所有 WebView 一律視為免申報；本輪沒有更改既有 ASC 隱私回答。
 [Apple App Privacy 說明](https://developer.apple.com/app-store/app-privacy-details/)
+
+## 下一個候選 308（未安裝／未發布）
+
+授權頁已加入五個固定來源的 SDK 聲明，並由原生 Swift loader 及發行產物檢查
+核對資源雜湊；原 Mika 文字仍保留。這不將先前 307 的打包結果轉算到 308。
+新測試選擇保留原有 194 項，再加現有 About／授權頁案例，共 195 項；核心仍為
+168 項。原生配對 UI 的 AX 查詢已減量，限時與斷言保留，是否解決逾時仍待新 CI。
+本輪本機 144 個發行 Python、真 Swift loader 與 About 各一組、11 個收件 gate
+測試通過；不代表 Simulator、實機、distribution 或上架通過。

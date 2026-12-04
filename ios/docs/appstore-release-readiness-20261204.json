@@ -377,12 +377,47 @@
     {
       "id": "final-archive-SDK-privacy-and-notices",
       "status": "development_package_inventory_complete_final_archive_pending",
-      "detail": "17 manifests, 3 purpose localizations and Mika notice/license are checked in App307; five vendor license sources are snapshotted at pinned commits. Final distribution privacy report, linked SDK revisions/signatures and complete notice delivery remain to verify."
+      "detail": "17 manifests, 3 purpose localizations and Mika notice/license are checked in App307; five vendor license sources are snapshotted at pinned commits. Final distribution privacy report, linked SDK revisions/signatures and complete notice delivery remain to verify. New candidate308 adds bundled SDK notices and requires fresh same-source archive checks."
     }
   ],
   "official_references": {
     "SDK_requirements": "https://developer.apple.com/support/upcoming-requirements/",
     "Xcode": "https://developer.apple.com/xcode/system-requirements",
     "privacy": "https://developer.apple.com/app-store/app-privacy-details/"
+  },
+  "next_candidate": {
+    "version": "0.3.0",
+    "build": "308",
+    "product_changes_commit": "ff46c248",
+    "UI_optimization_commit": "6ae64086",
+    "installed_on_iPad": false,
+    "distribution_exported": false,
+    "third_party_license_page": "Mika remains present plus five pinned vendor notice panels; resource integrity checked by the production Swift loader and all canonical release verify_app paths.",
+    "local_validation": {
+      "release_Python": {
+        "passed": 144,
+        "skipped": 0
+      },
+      "production_notice_loader_host_test": {
+        "passed": 1,
+        "scope": "actual Swift on macOS with private bundle/tamper/size/missing cases"
+      },
+      "About_host_test": {
+        "passed": 1
+      },
+      "delivery_gate_Python": {
+        "passed": 11
+      }
+    },
+    "required_new_head_plan": {
+      "focused": 13,
+      "remaining_wk": 160,
+      "remaining_ui": 22,
+      "union": 195,
+      "core_required": 168,
+      "added_selector": "WoowAssistantUITests/WoowAssistantUITests/testSettingsAboutShowsInstalledVersionAndReturnsToSettings"
+    },
+    "UI_timing_improved_verified": false,
+    "App_Store_ready": false
   }
 }
