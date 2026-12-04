@@ -40,10 +40,17 @@ jobs:
             echo "$HOME/.gradle/wrapper"
             echo 'CACHE_PATHS'
           } >> "$GITHUB_OUTPUT"
-      - name: Restore existing default-branch dependency cache
+      - name: Restore complete branch dependency cache
         id: dependency-cache
-        # Read-only reuse of the existing setup-java cache, observed on main.
-        # Do not cache compiler credentials, configuration or newly built APKs.
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.dependency-cache-path.outputs.path }}
+          key: woow-direct-android-dependencies-v1-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'core/build.gradle.kts', 'gradle.properties', 'app/brand.gradle.kts', '.github/scripts/verified-compiler.init.gradle') }}
+      - name: Restore original dependency seed when complete cache is absent
+        id: dependency-seed
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        # Original trusted main cache lacks nine Android coordinates. Only a normal
+        # successful build can produce the complete cache; no new repository or mirror.
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ steps.dependency-cache-path.outputs.path }}
@@ -51,10 +58,11 @@ jobs:
           fail-on-cache-miss: true
       - name: Record dependency cache lookup
         env:
-          CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
+          COMPLETE_CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
+          SEED_CACHE_HIT: ${{ steps.dependency-seed.outputs.cache-hit }}
         run: |
-          echo "Existing dependency cache exact hit=${CACHE_HIT:-false}; compiler pins and product guards still required."
-          test "$CACHE_HIT" = true
+          echo "Complete dependency cache=${COMPLETE_CACHE_HIT:-false}; original seed=${SEED_CACHE_HIT:-false}"
+          test "$COMPLETE_CACHE_HIT" = true || test "$SEED_CACHE_HIT" = true
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
@@ -70,6 +78,8 @@ jobs:
         run: |
           git diff --exit-code 1ed8f5fbbe88d599ae1f48366da7d2325b05ada3 -- app .github/scripts/web-share-results.py ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebExistingTalkBackDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/TestCompositionInputMethodService.java' ':!app/src/androidTest/AndroidManifest.xml' ':!app/src/androidTest/res/xml/test_composition_input_method.xml' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardLanguageInventory.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardChineseKeyboard.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardPanelControls.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardPanelEventTrace.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/FailedEditableTitleProbe.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/FailedEditableNativeFocusProbe.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebEmptySubtreeUpdateDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebHostLifecycleDeviceTest.kt'
       - name: Build isolated test APKs
+        env:
+          COMPLETE_CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           export CI_DEBUG_KEYSTORE="$RUNNER_TEMP/woowtech-ci-debug.keystore"
@@ -78,7 +88,13 @@ jobs:
             -storepass android -keypass android -alias androiddebugkey \
             -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1
           unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
-          bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+          build_args=(--init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace)
+          if [[ "$COMPLETE_CACHE_HIT" == true ]]; then
+            # Strict offline build; missing dependency remains a failure, no online fallback.
+            ./gradlew --offline "${build_args[@]}"
+          else
+            bash .github/scripts/retry-maven-429.sh ./gradlew "${build_args[@]}"
+          fi
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.agent.pocomediaqa'"
       - name: Verify exact instrumentation receipt parser
         run: |
@@ -89,6 +105,14 @@ jobs:
           python3 .github/scripts/test-gboard-editing-results.py
           python3 .github/scripts/test-gboard-panel-results.py
           python3 .github/scripts/test-gboard-panel-event-results.py
+      - name: Save dependencies after a verified successful build
+        if: success() && steps.dependency-cache.outputs.cache-hit != 'true'
+        # Only Gradle caches/wrapper, never the temporary compiler repository,
+        # CI signing key, token configuration or APK artifacts.
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.dependency-cache-path.outputs.path }}
+          key: ${{ steps.dependency-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v7
         with:
           name: empty-subtree-apks-${{ github.sha }}
