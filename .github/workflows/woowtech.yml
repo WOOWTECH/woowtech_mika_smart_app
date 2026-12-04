@@ -13,6 +13,10 @@ on:
         description: Build only the WOOWTECH Play edition
         type: boolean
         default: false
+      sources_only:
+        description: Audit corresponding source only, without building APKs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +27,7 @@ concurrency:
 
 jobs:
   brand:
+    if: ${{ !inputs.sources_only }}
     name: brand checks (sources)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -199,6 +204,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Verify runtime manifest path before collecting sources
+        run: python3 .github/scripts/test_gpl_runtime_manifest_path.py -v
       - name: Build mika-<version>-gpl-sources.tar.gz
         run: |
           set -eu
