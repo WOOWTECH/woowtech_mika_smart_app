@@ -227,6 +227,24 @@ internal class PlayNoticeViewportProbe(
             check(containers.size <= 1) { "Ambiguous notice scroll container" }
             return containers.singleOrNull() ?: -1
         }
+        fun diagnostic(): JSONObject = JSONObject().put("scope", "native_metadata_no_document_text")
+            .put("complete", nodes.size <= 32).put("nodeCount", nodes.size)
+            .put("windowId", windowId).put("nodes", JSONArray().also { rows ->
+                nodes.take(32).forEachIndexed { index, node ->
+                    val rect = bounds(node)
+                    rows.put(JSONObject().put("index", index).put("parent", parents[index])
+                        .put("class", node.className?.toString()?.take(96))
+                        .put("packageMatches", node.packageName?.toString() == pkg)
+                        .put("visible", node.isVisibleToUser).put("enabled", node.isEnabled)
+                        .put("scrollable", node.isScrollable).put("childCount", node.childCount)
+                        .put("actions", JSONArray(node.actionList.take(24).map { it.id }))
+                        .put("bounds", JSONArray(listOf(rect.left, rect.top, rect.right, rect.bottom)))
+                        .put("labelKeys", JSONArray(labels.keys.filter { key ->
+                            node.text?.toString() == labels.getValue(key) ||
+                                node.contentDescription?.toString() == labels.getValue(key)
+                        })))
+                }
+            })
         override fun close() { nodes.forEach { it.recycle() } }
     }
 
@@ -235,12 +253,18 @@ internal class PlayNoticeViewportProbe(
     private class IncompleteTree : RuntimeException()
 
     private fun awaitTree(windowId: Int?, ready: (Tree) -> Boolean): Tree {
+        evidence.remove("lastUnreadyNativeTree")
+        evidence.remove("lastNativeRoot")
         val deadline = SystemClock.elapsedRealtime() + 12_000
         var polls = 0
         var lastCount = 0
         while (SystemClock.elapsedRealtime() < deadline) {
             polls++
             val root = auto.rootInActiveWindow
+            evidence.put("lastNativeRoot", JSONObject().put("elapsedRealtime", SystemClock.elapsedRealtime())
+                .put("present", root != null).put("windowId", root?.windowId ?: -1)
+                .put("packageMatches", root?.packageName?.toString() == pkg)
+                .put("expectedWindowMatches", root != null && (windowId == null || root.windowId == windowId)))
             if (root != null) {
                 val nodes = mutableListOf<AccessibilityNodeInfo>()
                 val parents = mutableListOf<Int>()
@@ -264,6 +288,8 @@ internal class PlayNoticeViewportProbe(
                         lastCount = nodes.size
                         val tree = Tree(nodes, parents)
                         if (ready(tree)) { retained = true; return tree }
+                        evidence.put("lastUnreadyNativeTree", tree.diagnostic()
+                            .put("capturedElapsedRealtime", SystemClock.elapsedRealtime()).put("poll", polls))
                     }
                 } catch (_: IncompleteTree) {
                     // Readiness only: discard the incomplete snapshot, never repeat an action.

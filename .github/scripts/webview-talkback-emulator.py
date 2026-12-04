@@ -288,11 +288,24 @@ def main(apk_dir, chinese_field='editor', scenario='editing'):
                               *ime_args,
                               '/'.join(matches[0])], capture_output=True, text=True, timeout=900)
         output = run.stdout + run.stderr
+        receipt['instrumentationProcess'] = {'returnCode': run.returncode,
+            'stdoutBytes': len(run.stdout.encode()), 'stderrBytes': len(run.stderr.encode())}
         Path('talkback-instrumentation.txt').write_text(output)
         phase = 'result_validation'
         receipt.update(parse_output(output, chinese_field, scenario))
         if run.returncode != 0:
             receipt['problems'].append('Instrumentation process exit=' + str(run.returncode))
+            # Fresh synthetic AVD only. Read bounded crash diagnostics before cleanup;
+            # do not restart, retry, or reinterpret an incomplete method as passed.
+            try:
+                crash = subprocess.run([*ADB, 'logcat', '-d', '-b', 'crash', '-t', '200'],
+                                       capture_output=True, text=True, timeout=15)
+                data = crash.stdout.encode()
+                receipt['crashDiagnostic'] = {'returnCode': crash.returncode,
+                    'bytes': len(data), 'truncated': len(data) > 256 * 1024}
+                Path('talkback-crash.txt').write_bytes(data[:256 * 1024])
+            except Exception as error:
+                receipt['crashDiagnostic'] = {'errorType': type(error).__name__}
         exit_code = int(bool(receipt['problems']))
     except subprocess.TimeoutExpired as error:
         def text(data): return data.decode(errors='replace') if isinstance(data, bytes) else (data or '')

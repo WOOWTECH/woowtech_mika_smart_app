@@ -242,6 +242,19 @@ The explicit `layout-regression` cohort selects six fresh emulator cases once:
 textarea notices; editor editing; both fields' clipboard/draft; both fields'
 emoji. The already passing textarea editing method is excluded. The source guard
 still pins product `c61401664d9b3041e43879a2c1c0fa28050b5431`; added fixture code is
-not a product focus workaround. These six cases are pending dynamic execution;
-Kotlin PSI and offline parser checks are not compilation or device acceptance.
-Landscape, enlarged fonts and physical TalkBack remain separate outstanding work.
+not a product focus workaround. At fixed404993620b1b44ed090d5028be76759c753ab99f,
+[run47344202617](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47344202617)
+build145079539075 passed. Independent exact-source/raw/method receipt review found:
+
+- Editor emoji145082454725, textarea emoji145082454715 and editor clipboard/draft145082454937 passed. Each has four live TalkBack phases, QA stop and six restored settings.
+- Textarea clipboard/draft145082454924 failed at its single paste-tile action returning false, after enabling/reopening the panel. The functional failure and cleanup remain recorded.
+- Notice viewport145082454726 failed before any scroll action: 108 bounded queries did not find the expected scroll ancestor. Its last complete tree had22 nodes, but the original receipt lacks per-node metadata. The cause is unresolved; the selector and assertion have not been relaxed.
+- Editor editing145082454685 stopped after language activation with instrumentation exit255 and no JUnit completion. QA force-stop/verification failed; six settings were restored. This is incomplete evidence, not an asserted product failure or a passing case. Earlier adb-offline boot messages do not establish the cause of this later interruption.
+
+The next two-case `viewport-and-editor-diagnostic` cohort preserves the product and
+functional assertions. Notice readiness adds bounded native node metadata (no
+page/document text) with separate capture times; the runner records process
+exit/byte counts and at most256KiB of crash-buffer output after nonzero exit.
+No input/action retry, restart, focus repair or successful cases are added.
+Diagnostic observation can affect timing. Landscape, enlarged fonts and physical
+TalkBack remain separate outstanding work.
