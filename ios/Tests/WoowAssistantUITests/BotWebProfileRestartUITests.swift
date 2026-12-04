@@ -9,11 +9,16 @@ final class BotWebProfileRestartUITests: XCTestCase {
     private var fixtureLaunched = false
 
     override func setUpWithError() throws {
+        #if targetEnvironment(simulator)
         continueAfterFailure = false
         executionTimeAllowance = 240
+        #else
+        throw XCTSkip("Closed profile restart fixture requires a disposable simulator")
+        #endif
     }
 
     override func tearDownWithError() throws {
+        #if targetEnvironment(simulator)
         // Capture the proof/failure before cleanup. No blanket reset flag, global
         // cookie deletion, or cleanup outside this test's namespace is available.
         if fixtureLaunched {
@@ -30,6 +35,7 @@ final class BotWebProfileRestartUITests: XCTestCase {
             } else { XCTFail("Fixture cleanup unavailable; namespace retained for diagnosis: \(namespace)") }
         }
         app.terminate()
+        #endif
     }
 
     func testSameOriginSwitchKeepsWebsiteAndNativeStateIsolated() throws {
