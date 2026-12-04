@@ -53,6 +53,151 @@ FIXTURE_PORT = 8766
 SERIAL = 'emulator-5554'
 # am instrument -r status codes per test.
 STATUS = {'0': 'passed', '-1': 'error', '-2': 'failed', '-3': 'ignored', '-4': 'skipped (assumption)'}
+RECOVERY_CLASS = 'com.wangzan101.mika.woowbot.BotNativeRecoveryDeviceTest'
+RECOVERY_METHOD = RECOVERY_CLASS + '#screenLockCancellationRecreationAndAuthenticatedArchive'
+RECOVERY_KEY = 'synthetic_recovery_input_snapshot'
+
+
+def recovery_input_diagnostics(out):
+    """Allowlisted synthetic aggregates only; never copy raw JSON/errors into summary.
+
+    This is observational metadata, independent of parse_instrumentation's outcome.
+    Bind status 2 to the exact active method, including when that method fails.
+    """
+    phases = ['before_input', 'after_enter', 'timeout']
+    booleans = {'syntheticOnly', 'stageExists', 'stateKnown', 'activityResumed', 'activityStarted',
+                'activityDestroyed', 'queryComplete', 'truncated', 'inFlight', 'uncertainWork', 'activeRootSystem'}
+    counts = {'nodeVisits', 'editableNodes', 'visibleEditableNodes', 'enabledEditableNodes',
+              'focusedEditableNodes', 'readyEditableNodes', 'editableWindowMismatchNodes'}
+    arrays = {'windowIds', 'systemWindowIds', 'activeWindowIds', 'focusedWindowIds'}
+    keys = booleans | counts | arrays | {'schema', 'phase', 'elapsedRealtimeMs', 'durationMs',
+                                        'status', 'reason', 'activeRootWindowId'}
+    errors, records, fields, coverage = [], [], {}, set()
+    active, terminal, method_result, starts = None, False, 'unknown', 0
+
+    def reject(code):
+        if code not in errors and len(errors) < 16:
+            errors.append(code)
+
+    def integer(value, minimum=0, maximum=2 ** 53 - 1):
+        return type(value) is int and minimum <= value <= maximum
+
+    def pairs(items):
+        obj = {}
+        for key, value in items:
+            if key in obj:
+                raise ValueError('duplicate')
+            obj[key] = value
+        return obj
+
+    def decode(payload):
+        if len(payload.encode('utf-8')) > 6144:
+            raise ValueError('cap')
+        d = json.loads(payload, object_pairs_hook=pairs,
+                       parse_constant=lambda _: (_ for _ in ()).throw(ValueError('constant')))
+        if type(d) is not dict or set(d) != keys:
+            raise ValueError('fields')
+        if type(d['schema']) is not int or d['schema'] != 1 or d['phase'] not in phases:
+            raise ValueError('schema')
+        if any(type(d[k]) is not bool for k in booleans) or d['syntheticOnly'] is not True:
+            raise ValueError('booleans')
+        if any(not integer(d[k], maximum=96) for k in counts):
+            raise ValueError('counts')
+        if any(not integer(d[k]) for k in ['elapsedRealtimeMs', 'durationMs']):
+            raise ValueError('time')
+        if not integer(d['activeRootWindowId'], -1, 2 ** 31 - 1):
+            raise ValueError('window')
+        for k in arrays:
+            a = d[k]
+            if type(a) is not list or len(a) > (9 if k == 'systemWindowIds' else 8):
+                raise ValueError('windows')
+            if any(not integer(v, maximum=2 ** 31 - 1) for v in a) or len(a) != len(set(a)):
+                raise ValueError('windows')
+        if not set(d['activeWindowIds'] + d['focusedWindowIds']) <= set(d['windowIds']):
+            raise ValueError('window identity')
+        if d['queryComplete'] and not set(d['systemWindowIds']) <= set(d['windowIds'] + [d['activeRootWindowId']]):
+            raise ValueError('system window identity')
+        if not (d['readyEditableNodes'] <= min(d[k] for k in ['visibleEditableNodes', 'enabledEditableNodes', 'focusedEditableNodes'])
+                and all(d[k] <= d['editableNodes'] for k in counts - {'nodeVisits', 'editableNodes'})
+                and d['editableNodes'] <= d['nodeVisits']):
+            raise ValueError('count identity')
+        if (d['activityResumed'] and not d['activityStarted']) or (d['activityDestroyed'] and d['activityStarted']):
+            raise ValueError('state')
+        if not d['stateKnown'] and any(d[k] for k in ['activityResumed', 'activityStarted', 'activityDestroyed']):
+            raise ValueError('unknown state')
+        if d['status'] not in ('observed', 'unknown') or d['reason'] not in ('none', 'incomplete', 'deadline', 'query_exception', 'busy', 'not_eligible'):
+            raise ValueError('status')
+        if d['status'] == 'observed':
+            if d['reason'] != 'none' or not d['queryComplete'] or any(d[k] for k in ['truncated', 'inFlight', 'uncertainWork']):
+                raise ValueError('observed')
+        elif d['queryComplete'] or d['reason'] == 'none':
+            raise ValueError('unknown')
+        return d
+
+    for line in out.splitlines():
+        m = re.fullmatch(r'INSTRUMENTATION_STATUS: (class|test|' + RECOVERY_KEY + r')=(.*)', line)
+        if m:
+            key, value = m.groups()
+            if key in fields:
+                reject('duplicate_field')
+            if terminal and key == RECOVERY_KEY:
+                reject('post_instrumentation')
+            fields[key] = value
+        m = re.fullmatch(r'INSTRUMENTATION_STATUS_CODE: (-?\d+)', line)
+        if m:
+            code = m[1]
+            name = fields.get('class', '') + '#' + fields.get('test', '')
+            payload = fields.get(RECOVERY_KEY)
+            if payload is not None:
+                if terminal or code != '2' or active != RECOVERY_METHOD or 'class' in fields or 'test' in fields:
+                    reject('wrong_binding')
+                else:
+                    try:
+                        d = decode(payload)
+                        coverage.add(d['phase'])
+                        if len(records) >= 3 or d['phase'] != phases[len(records)]:
+                            raise ValueError('phase')
+                        if records and d['elapsedRealtimeMs'] < records[-1]['elapsedRealtimeMs']:
+                            raise ValueError('order')
+                        records.append(d)
+                    except (ValueError, TypeError, RecursionError):
+                        reject('invalid_snapshot')
+            if code == '1':
+                if active is not None:
+                    reject('overlapping_start')
+                active = name
+                if name == RECOVERY_METHOD:
+                    starts += 1
+                    if starts > 1:
+                        reject('duplicate_start')
+            elif code in STATUS:
+                if active == RECOVERY_METHOD:
+                    if name != active:
+                        reject('wrong_terminal')
+                    method_result = STATUS[code]
+                active = None
+            fields = {}
+        if line.startswith('INSTRUMENTATION_CODE:'):
+            if terminal or active is not None or fields:
+                reject('unfinished_framing')
+            terminal = True
+    if fields or (records and (not terminal or active is not None or method_result == 'unknown')):
+        reject('unfinished_framing')
+    if method_result == 'passed' and any(d['phase'] == 'timeout' for d in records):
+        reject('timeout_on_pass')
+    # Timeout is emitted only on that failure path. Coverage does not prove an
+    # absent timeout callback was never reached; do not invent a third sample.
+    expected = phases if 'timeout' in coverage else phases[:2]
+    missing = [phase for phase in expected if phase not in coverage]
+    # Completeness means phase coverage only, not successful/non-truncated AX observations.
+    complete = not errors and [d['phase'] for d in records] == expected
+    status = ('invalid' if errors else 'unavailable' if not records else 'partial' if not complete
+              else 'unknown' if any(d['status'] != 'observed' for d in records) else 'observed')
+    # Invalid input never leaks any original payload or changes functional pass/fail.
+    return {'schema': 1, 'status': status, 'complete': complete, 'completePhaseSet': complete,
+            'phaseCoverage': [phase for phase in phases if phase in coverage],
+            'expectedPhases': expected, 'missingPhases': missing,
+            'methodResult': method_result, 'records': [] if errors else records, 'errors': errors}
 
 
 def source_provenance(expected_source=None):
@@ -224,6 +369,8 @@ def main():
         finally:
             fixture.terminate()
         summary['tests'], summary['problems'] = parse_instrumentation(out, [s.strip() for s in args.tests.split(',') if s.strip()])
+        if any(s.strip() in (RECOVERY_CLASS, RECOVERY_METHOD) for s in args.tests.split(',')):
+            summary['recovery_input_diagnostics'] = recovery_input_diagnostics(out)
         if args.second_tests and not summary['problems']:
             run('force-stop.txt', [adb, '-s', SERIAL, 'shell', 'am', 'force-stop', target])
             second = run('instrument-second.txt', [adb, '-s', SERIAL, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', args.second_tests,
