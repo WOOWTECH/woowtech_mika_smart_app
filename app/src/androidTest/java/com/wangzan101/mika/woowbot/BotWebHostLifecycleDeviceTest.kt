@@ -1,0 +1,343 @@
+package com.wangzan101.mika.woowbot
+
+import android.app.Activity
+import android.app.Application
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.accessibility.AccessibilityWindowInfo
+import android.webkit.WebView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.wangzan101.mika.BuildConfig
+import org.json.JSONObject
+import org.json.JSONTokener
+import org.junit.AfterClass
+import org.junit.BeforeClass
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/** One arm per fresh AVD/process. Idle hosts never activate an editable or create an IC.
+ * This varies host/profile history, not only elapsed time. Boundary IME samples do not
+ * prove absence of internal IME callbacks, and registry absence is not profile deletion.
+ */
+@RunWith(AndroidJUnit4::class)
+class BotWebHostLifecycleDeviceTest {
+    @Test fun coldTextareaActionFocus() = runArm("cold", 0)
+    @Test fun textareaActionFocusAfterTwelveIdleHosts() = runArm("idle12", 12)
+
+    private fun runArm(arm: String, idleCount: Int) {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val method = if (arm == "cold") "coldTextareaActionFocus" else "textareaActionFocusAfterTwelveIdleHosts"
+        check(InstrumentationRegistry.getArguments().getString("class") == javaClass.name + "#" + method)
+        val registry = BotServices.registry(inst.targetContext)
+        val baseline = registry.state.value.services.map { it.id }.toSet()
+        val seenProfiles = mutableSetOf<String>()
+        var idlePassed = 0
+        var attempted = 0
+        var targetInvoked = false
+        var targetStatus = "not_run"
+        var primary: Throwable? = null
+        try {
+            for (index in 0..idleCount) {
+                attempted++
+                val target = index == idleCount
+                val fixture = BotWebImeAccessibilityDeviceTest().apply {
+                    automationFlags = ReaderLikeServiceFixture.AUTOMATION_FLAGS
+                    expectedWebViewClass = BotInputPreservingWebView::class.java
+                }
+                val observer = HostObserver()
+                val record = JSONObject().put("schema", 1).put("arm", arm).put("index", index)
+                    .put("kind", if (target) "target" else "idle_host")
+                    .put("manualConnections", 0).put("inputInjection", false)
+                    .put("targetInvoked", false).put("setupPassed", false).put("freshProfile", false)
+                    .put("registryRestored", false).put("callbacksRemoved", false)
+                val started = SystemClock.elapsedRealtime()
+                var phase = "reader_admission"
+                var failure: Throwable? = null
+                var cleanupPassed = true
+                try {
+                    binding.beforeMethod()
+                    check(BotServiceActivity.debugInitialNavigationForFixture == null)
+                    check(BotServiceActivity.debugWebFixture == null)
+                    phase = "observer_registration"
+                    observer.register()
+                    phase = "host_setup"
+                    fixture.setUp()
+                    fixture.requireExpectedHost()
+                    val added = registry.state.value.services.filter { it.id !in baseline }
+                    check(added.size == 1 && seenProfiles.add(added.single().profileName)) { "Fresh profile required" }
+                    record.put("freshProfile", true)
+                    observer.captureWebView()
+                    phase = "idle_admission"
+                    observer.boundary().also { record.put("before", it); requireIdle(it) }
+                    binding.service.assertVisible("host-lifecycle-ready")
+                    record.put("setupPassed", true)
+                    if (target) {
+                        phase = "original_target"
+                        check(!targetInvoked)
+                        targetInvoked = true
+                        record.put("targetInvoked", true)
+                        try {
+                            // Original readiness wait, action, assertions and failure probes; no retry.
+                            fixture.contrastTextareaActionFocus()
+                            targetStatus = "passed"
+                        } catch (error: Throwable) {
+                            targetStatus = if (error is AssertionError) "failed" else "error"
+                            throw error
+                        }
+                    } else {
+                        phase = "idle_before_close"
+                        observer.boundary().also { record.put("beforeClose", it); requireIdle(it) }
+                    }
+                } catch (error: Throwable) { failure = error }
+                finally {
+                    // Each step is attempted, even after partial setup or failed Activity.close().
+                    try {
+                        binding.afterMethod(
+                            "close fixture" to { fixture.tearDown() },
+                            "registry baseline" to {
+                                check(registry.state.value.services.map { it.id }.toSet() == baseline)
+                                record.put("registryRestored", true)
+                            },
+                            "fixture globals cleared" to {
+                                check(BotServiceActivity.debugWebFixture == null &&
+                                    !BotServiceActivity.debugUsePlatformWebViewForFixture &&
+                                    BotServiceActivity.debugInitialNavigationForFixture == null)
+                            },
+                            "destroy and detach callbacks" to { observer.requireClosed() },
+                            "unregister observers" to {
+                                observer.close()
+                                record.put("callbacksRemoved", true)
+                            },
+                        )
+                    } catch (error: Throwable) {
+                        cleanupPassed = false
+                        record.put("cleanupFailureType", error.javaClass.simpleName)
+                        if (failure == null) failure = error else if (failure !== error) failure!!.addSuppressed(error)
+                    }
+                    record.put("phase", phase).put("cleanupPassed", cleanupPassed)
+                        .put("passed", failure == null).put("targetStatus", if (target) targetStatus else "not_run")
+                        .put("lifecycle", observer.snapshot())
+                        .put("elapsedMs", SystemClock.elapsedRealtime() - started)
+                    failure?.let { record.put("failureType", it.javaClass.simpleName) }
+                    try { emit("host_lifecycle_cycle", record) }
+                    catch (error: Throwable) {
+                        if (failure == null) failure = error else if (failure !== error) failure!!.addSuppressed(error)
+                    }
+                }
+                failure?.let { throw it } // No next host after any admission/cleanup/receipt failure.
+                if (!target) idlePassed++
+            }
+        } catch (error: Throwable) { primary = error }
+        finally {
+            val summary = JSONObject().put("schema", 1).put("arm", arm).put("plannedIdleHosts", idleCount)
+                .put("attemptedCycles", attempted).put("idleHostsPassed", idlePassed)
+                .put("allPredecessorsPassed", idlePassed == idleCount).put("targetInvoked", targetInvoked)
+                .put("targetStatus", targetStatus).put("passed", primary == null)
+                .put("originalTarget", "contrastTextareaActionFocus").put("failureRecovery", false)
+                .put("profileDeletionVerified", false).put("internalImeCallbacksObserved", false)
+                .put("originalJUnitTimingReproduced", false)
+            primary?.let { summary.put("failureType", it.javaClass.simpleName) }
+            try { emit("host_lifecycle_summary", summary) }
+            catch (error: Throwable) {
+                if (primary == null) primary = error else if (primary !== error) primary!!.addSuppressed(error)
+            }
+        }
+        primary?.let { throw it }
+    }
+
+    private fun requireIdle(value: JSONObject) {
+        check(value.getBoolean("attached") && value.getBoolean("shown") && value.getBoolean("windowFocus"))
+        check(!value.getBoolean("imeVisible") && value.getInt("imeWindows") == 0) { "Unexpected visible IME in idle boundary" }
+        val dom = value.getJSONObject("dom")
+        check(dom.getBoolean("synthetic") && dom.getBoolean("bodyActive") && dom.getBoolean("emptyFields"))
+        check(listOf("events", "focusEvents", "submits", "buttons").all { dom.getInt(it) == 0 })
+    }
+
+    /** Public callbacks only. Install before launch; capture the already-attached WebView
+     * after setup, then require its real detach callback before unregistering in finally.
+     */
+    private class HostObserver : Application.ActivityLifecycleCallbacks, View.OnAttachStateChangeListener {
+        private val inst = InstrumentationRegistry.getInstrumentation()
+        private val app = inst.targetContext.applicationContext as Application
+        private val handler = Handler(Looper.getMainLooper())
+        private val observing = AtomicBoolean(true)
+        private var activity: Activity? = null
+        private var web: WebView? = null
+        private var registered = false
+        @Volatile private var created = 0
+        @Volatile private var destroyed = 0
+        @Volatile private var detached = 0
+        @Volatile private var reattached = 0
+        @Volatile private var unexpectedActivities = 0
+        @Volatile private var attachedAtCapture = false
+        private val closed = CountDownLatch(1)
+
+        private fun main(cleanup: Boolean = false, action: () -> Unit) {
+            val pending = AtomicBoolean(true)
+            val error = AtomicReference<Throwable?>()
+            val done = CountDownLatch(1)
+            val task = Runnable {
+                if (pending.compareAndSet(true, false)) {
+                    try { action() } catch (failure: Throwable) { error.set(failure) }
+                    finally { done.countDown() }
+                }
+            }
+            check(handler.post(task))
+            if (!done.await(3, TimeUnit.SECONDS)) {
+                // Cleanup remains queued if main is blocked; this timeout still fails the arm.
+                if (!cleanup && pending.compareAndSet(true, false)) handler.removeCallbacks(task)
+                throw AssertionError("Lifecycle main-thread observation timed out")
+            }
+            error.get()?.let { throw it }
+        }
+
+        fun register() = main { registered = true; app.registerActivityLifecycleCallbacks(this) }
+
+        fun captureWebView() = main {
+            check(created == 1 && unexpectedActivities == 0 && destroyed == 0)
+            var count = 0
+            val found = mutableListOf<WebView>()
+            fun visit(view: View, depth: Int) {
+                check(++count <= 256 && depth <= 32) { "Native view observation truncated" }
+                if (view is WebView) found += view
+                if (view is ViewGroup) for (i in 0 until view.childCount) visit(view.getChildAt(i), depth + 1)
+            }
+            visit(checkNotNull(activity).window.decorView, 0)
+            check(found.size == 1 && found.single().javaClass == BotInputPreservingWebView::class.java)
+            web = found.single()
+            attachedAtCapture = web!!.isAttachedToWindow
+            check(attachedAtCapture)
+            web!!.addOnAttachStateChangeListener(this)
+        }
+
+        fun boundary(): JSONObject {
+            val result = JSONObject().put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+            val domResult = AtomicReference<String?>()
+            val accepting = AtomicBoolean(true)
+            val done = CountDownLatch(1)
+            try {
+                main {
+                    val view = checkNotNull(web)
+                    val insets = checkNotNull(view.rootWindowInsets) { "Missing IME insets" }
+                    result.put("attached", view.isAttachedToWindow).put("shown", view.isShown)
+                        .put("windowFocus", view.hasWindowFocus()).put("imeVisible", insets.isVisible(WindowInsets.Type.ime()))
+                    // Fixed synthetic reads only; no arbitrary text/URL, mutations or focus calls.
+                    view.evaluateJavascript("""(function(){
+                        if(location.origin!=='https://web-entry-fixture.invalid'||document.title!=='輸入測試')
+                            return JSON.stringify({synthetic:false});
+                        return JSON.stringify({synthetic:true,
+                        bodyActive:document.activeElement===document.body,
+                        emptyFields:document.getElementById('composer').value===''&&document.getElementById('editor').textContent==='',
+                        events:window.events.length,focusEvents:window.focusTrace.length,
+                        submits:window.submitCount,buttons:window.buttonCount});})()""".trimIndent()) {
+                        if (accepting.compareAndSet(true, false)) { domResult.set(it); done.countDown() }
+                    }
+                }
+                check(done.await(3, TimeUnit.SECONDS)) { "Idle DOM observation timed out" }
+                result.put("dom", JSONObject(JSONTokener(checkNotNull(domResult.get())).nextValue() as String))
+            } finally { accepting.set(false) }
+            val windows = inst.getUiAutomation(ReaderLikeServiceFixture.AUTOMATION_FLAGS).windows
+            try {
+                check(windows.size <= 32) { "Window metadata observation truncated" }
+                result.put("imeWindows", windows.count { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD })
+                    .put("windowCount", windows.size)
+            } finally { windows.forEach { it.recycle() } }
+            result.put("endElapsedRealtimeMs", SystemClock.elapsedRealtime())
+                .put("selectedImeMatchesStock", Settings.Secure.getString(inst.targetContext.contentResolver,
+                    Settings.Secure.DEFAULT_INPUT_METHOD) == "com.android.inputmethod.latin/.LatinIME")
+            check(result.getBoolean("selectedImeMatchesStock"))
+            return result
+        }
+
+        fun requireClosed() {
+            if (created > 0) check(closed.await(3, TimeUnit.SECONDS)) { "Host destruction/detach not observed" }
+            check(created == 1 && destroyed == 1 && detached == 1 && reattached == 0 &&
+                unexpectedActivities == 0 && attachedAtCapture) { "Incomplete host lifecycle" }
+        }
+
+        fun close() {
+            observing.set(false)
+            main(cleanup = true) {
+                var failure: Throwable? = null
+                try { web?.removeOnAttachStateChangeListener(this) }
+                catch (error: Throwable) { failure = error }
+                try {
+                    if (registered) {
+                        app.unregisterActivityLifecycleCallbacks(this)
+                        registered = false
+                    }
+                } catch (error: Throwable) {
+                    if (failure == null) failure = error else if (failure !== error) failure!!.addSuppressed(error)
+                } finally {
+                    web = null
+                    activity = null
+                }
+                failure?.let { throw it }
+            }
+        }
+
+        fun snapshot() = JSONObject().put("created", created).put("destroyed", destroyed)
+            .put("detached", detached).put("reattached", reattached).put("attachedAtCapture", attachedAtCapture)
+            .put("unexpectedActivities", unexpectedActivities)
+
+        private fun maybeClosed() { if (destroyed == 1 && detached == 1) closed.countDown() }
+        override fun onActivityCreated(value: Activity, state: Bundle?) {
+            if (!observing.get()) return
+            if (value.javaClass == BotServiceActivity::class.java && activity == null) { activity = value; created++ }
+            else unexpectedActivities++
+        }
+        override fun onActivityDestroyed(value: Activity) {
+            if (observing.get() && value === activity) { destroyed++; maybeClosed() }
+        }
+        override fun onViewDetachedFromWindow(value: View) {
+            if (observing.get() && value === web) { detached++; maybeClosed() }
+        }
+        override fun onViewAttachedToWindow(value: View) { if (observing.get() && value === web) reattached++ }
+        override fun onActivityStarted(value: Activity) {}
+        override fun onActivityResumed(value: Activity) {}
+        override fun onActivityPaused(value: Activity) {}
+        override fun onActivityStopped(value: Activity) {}
+        override fun onActivitySaveInstanceState(value: Activity, state: Bundle) {}
+    }
+
+    companion object {
+        private val binding = ReaderLikeClassBinding("host-lifecycle")
+        private fun emit(key: String, value: JSONObject) {
+            val text = value.toString()
+            check(text.toByteArray(Charsets.UTF_8).size <= 32 * 1024)
+            InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply { putString(key, text) })
+        }
+        @BeforeClass @JvmStatic fun bind() {
+            val inst = InstrumentationRegistry.getInstrumentation()
+            val args = InstrumentationRegistry.getArguments()
+            check(BuildConfig.DEBUG && Build.VERSION.SDK_INT == 35 && Build.HARDWARE in setOf("ranchu", "goldfish"))
+            check(inst.targetContext.packageName == "io.woowtech.agent.pocomediaqa")
+            check(args.getString("enableHostLifecycleDiagnostic") == "true" &&
+                args.getString("enableReaderLikeService") == "true" && args.getString("expectedProductWebView") == "preserving")
+            check(args.getString("enableFailedEditableDomChildProbe") != "true" &&
+                args.getString("enableFailedEditableTitleProbe") != "true")
+            binding.setUp()
+        }
+        @AfterClass @JvmStatic fun restore() {
+            var primary: Throwable? = null
+            try { binding.tearDown() } catch (failure: Throwable) { primary = failure }
+            try { emit("host_lifecycle_class_cleanup", JSONObject().put("schema", 1).put("passed", primary == null)) }
+            catch (failure: Throwable) {
+                if (primary == null) primary = failure else if (primary !== failure) primary!!.addSuppressed(failure)
+            }
+            primary?.let { throw it }
+        }
+    }
+}

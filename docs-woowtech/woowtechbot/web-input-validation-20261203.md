@@ -168,3 +168,19 @@ cycle layouts or inject Chinese through SET_TEXT/InputConnection. Configuration
 and typing stage receipts now share one monotonically increasing sequence.
 Fixture registry cleanup now propagates failures rather than discarding them;
 registry absence is not proof that retired WebView profiles were physically deleted.
+
+The next independent host-lifecycle diagnostic compares one fresh host with twelve
+input-free setup/teardown cycles followed by the same original textarea ACTION_FOCUS
+method. Each arm uses a fresh default API35 AVD and the same build artifact. Every
+idle cycle requires an empty synthetic document, no focus/input events, no visible
+IME at sampled boundaries, one created/destroyed Activity and one attached/detached
+WebView, a unique profile, registry restoration and observer removal. A failed
+predecessor stops the arm; the target is never retried or reclassified as passed.
+The original 35-second editable wait and failure diagnostics remain unchanged.
+
+Boundary samples do not observe all internal IME callbacks. This contrast varies
+host/profile history and elapsed time together; a recurrence without prior input
+would not identify a cache, Dialog, profile-deletion or product lifecycle root cause.
+Passing both arms would mean only that this controlled sequence did not reproduce
+the failure. New-source compilation and OS receipts are required before reporting
+any dynamic result.
