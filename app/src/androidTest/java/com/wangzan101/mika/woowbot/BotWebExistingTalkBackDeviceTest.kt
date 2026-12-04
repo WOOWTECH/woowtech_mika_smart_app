@@ -103,6 +103,8 @@ class BotWebExistingTalkBackDeviceTest {
 
     // Separate App draft flow; no claim that Gboard's private history was removed.
     @Test fun actualGboardEditorClipboardDraft() = fixture.gboardPanelInput(false, verifyOwnedHistory = false)
+    @Test fun actualGboardEditorClipboardDraftViaOnboardingButton() =
+        fixture.gboardPanelInput(false, verifyOwnedHistory = false, onboardingButton = true)
     @Test fun actualGboardTextareaClipboardDraft() = fixture.gboardPanelInput(false,
         BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA, verifyOwnedHistory = false)
 }

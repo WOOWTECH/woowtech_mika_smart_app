@@ -29,10 +29,18 @@ class FieldSelectionTests(unittest.TestCase):
     def test_nontrace_selectors_do_not_invoke_trace_auditor(self):
         for field in runner.CHINESE_METHODS:
             for scenario in runner.SCENARIOS:
-                if (field, scenario) == ('editor', 'clipboard-draft'):
+                if (field, scenario) == ('editor', 'clipboard-draft') or (field == 'textarea' and scenario == 'clipboard-onboarding'):
                     continue
                 parsed = runner.parse_output(raw(runner.selected_method(field, scenario)), field, scenario)
                 self.assertNotIn('panelEventTraceAudit', parsed)
+
+    def test_onboarding_control_is_independent_and_editor_only(self):
+        self.assertEqual(runner.selected_method('editor', 'clipboard-onboarding'),
+                         'actualGboardEditorClipboardDraftViaOnboardingButton')
+        with self.assertRaises(KeyError):
+            runner.selected_method('textarea', 'clipboard-onboarding')
+        self.assertTrue(runner.parse_output(raw('actualGboardEditorClipboardDraft'),
+                                          'editor', 'clipboard-onboarding')['problems'])
 
     def test_selected_field_only(self):
         for field, method in runner.CHINESE_METHODS.items():

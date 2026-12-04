@@ -37,9 +37,10 @@ EDITING_METHODS = {
 PANEL_METHODS = {
     'clipboard': {'editor': 'actualGboardEditorClipboardPanel', 'textarea': 'actualGboardTextareaClipboardPanel'},
     'clipboard-draft': {'editor': 'actualGboardEditorClipboardDraft', 'textarea': 'actualGboardTextareaClipboardDraft'},
+    'clipboard-onboarding': {'editor': 'actualGboardEditorClipboardDraftViaOnboardingButton'},
     'emoji': {'editor': 'actualGboardEditorEmojiPanel', 'textarea': 'actualGboardTextareaEmojiPanel'},
 }
-SCENARIOS = ('basic', 'editing', 'clipboard', 'clipboard-draft', 'emoji')
+SCENARIOS = ('basic', 'editing', 'clipboard', 'clipboard-draft', 'clipboard-onboarding', 'emoji')
 
 def panel_event_trace_args(field, scenario):
     # Exclusive fresh single-method listener ownership, never another field/cohort.
@@ -171,8 +172,10 @@ def main(apk_dir, chinese_field='editor', scenario='basic'):
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     if scenario in PANEL_METHODS:
         receipt['scope'] = 'actual stock Gboard ' + scenario + ' panel, single text delivery and draft reopening; not gestures, speech, live login or POCO'
-        if scenario == 'clipboard-draft':
+        if scenario in ('clipboard-draft', 'clipboard-onboarding'):
             receipt['scope'] += '; Android primary clip cleanup only, no Gboard history-management claim'
+        if scenario == 'clipboard-onboarding':
+            receipt['scope'] += '; independent body onboarding button; toolbar refusal remains unresolved'
     before = None
     test_ime = None
     test_package = None
@@ -281,6 +284,8 @@ def main(apk_dir, chinese_field='editor', scenario='basic'):
         if scenario in PANEL_METHODS:
             ime_args.extend(['-e', 'gboardPanelsDisposable', 'true'])
         ime_args.extend(panel_event_trace_args(chinese_field, scenario))
+        if scenario == 'clipboard-onboarding':
+            ime_args.extend(['-e', 'gboardClipboardOnboardingButton', 'true'])
         if scenario == 'editing':
             ime_args.extend(['-e', 'gboardEditingDisposable', 'true'])
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,

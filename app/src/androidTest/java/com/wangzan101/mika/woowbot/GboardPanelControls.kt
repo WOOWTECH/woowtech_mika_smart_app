@@ -259,7 +259,23 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         val postActionInFlight = AtomicBoolean(false)
     }
 
-    fun enableClipboard() {
+    private fun onboardingAction(stage: String, actionId: Int, requireFocus: Boolean) {
+        fun bodyButton(node: AccessibilityNodeInfo) = node.isVisibleToUser && node.isEnabled &&
+            node.className?.toString() == "android.widget.Button" &&
+            node.text?.toString() == "Turn on Clipboard" && node.contentDescription?.toString() == "Turn on Clipboard"
+        observe(stage, { nodes -> nodes.any(::clipboardHeader) &&
+            nodes.any { bodyButton(it) && (!requireFocus || it.isAccessibilityFocused) } }) { screen ->
+            val indices = screen.nodes.indices.filter { bodyButton(screen.nodes[it]) }
+            check(indices.size == 1) { "Onboarding button missing or ambiguous" }
+            val index = indices.single()
+            val node = screen.nodes[index]
+            check(node.actionList.any { it.id == actionId } && (!requireFocus || node.isAccessibilityFocused))
+            // This independent method never activates the toolbar or walks to an ancestor.
+            performRecordedAction(screen, stage, setOf("Turn on Clipboard"), indices, index, actionId)
+        }
+    }
+
+    fun enableClipboard(onboardingButton: Boolean = false) {
         // Fresh Gboard may require public opt-in. This preference belongs to the
         // disposable AVD, not the user's phone; it is not claimed restored.
         var enable = false
@@ -269,17 +285,24 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             optInWindowId = screen.receipt.getInt("windowId")
             evidence.put("clipboardOptInRequired", enable)
         }
-        // Pin the actual native header toggle, not the tutorial's body button.
+        if (onboardingButton) check(enable) { "Independent onboarding case requires fresh opt-in" }
+        // Default methods retain the header toggle; the explicitly selected
+        // onboarding method uses the exact body button as a separate experiment.
         if (enable) {
             // 418274's fresh control refused direct activation in both fields.
             // This is a separately recorded focus-then-activation path, not a retry.
-            val trace = GboardPanelEventTrace.startIfRequested(auto, evidence, optInWindowId)
+            val trace = if (onboardingButton) null else GboardPanelEventTrace.startIfRequested(auto, evidence, optInWindowId)
             optInEventTrace = trace
             var primary: Throwable? = null
             try {
-                action("clipboard_focus_enable", setOf("Turn on clipboard."),
-                    AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
-                action("clipboard_enable", setOf("Turn on clipboard."), requireAccessibilityFocus = true)
+                if (onboardingButton) {
+                    onboardingAction("clipboard_focus_onboarding", AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, false)
+                    onboardingAction("clipboard_enable_onboarding", AccessibilityNodeInfo.ACTION_CLICK, true)
+                } else {
+                    action("clipboard_focus_enable", setOf("Turn on clipboard."),
+                        AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+                    action("clipboard_enable", setOf("Turn on clipboard."), requireAccessibilityFocus = true)
+                }
             } catch (failure: Throwable) {
                 primary = failure
                 throw failure

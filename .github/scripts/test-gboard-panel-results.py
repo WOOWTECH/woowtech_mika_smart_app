@@ -923,5 +923,74 @@ class PanelAuditTests(unittest.TestCase):
         self.assertFalse(panels.audit(output, 'textarea', 'clipboard')['valid'])
 
 
+class OnboardingControlAuditTests(unittest.TestCase):
+    def sample(self):
+        receipt, stages = fixtures(panel='clipboard-draft', opt_in=True)
+        receipt['clipboardEnableControl'] = 'onboarding-button'
+        for stage in stages:
+            if stage['stage'] in ('clipboard_focus_enable', 'clipboard_enable'):
+                enabled = stage['stage'] == 'clipboard_enable'
+                stage['stage'] = 'clipboard_enable_onboarding' if enabled else 'clipboard_focus_onboarding'
+                nodes = [node(0, -1, 0, children=3),
+                         node(1, 0, 1, 'Turn on Clipboard', actions=(64, 16)),
+                         node(2, 0, 1, 'Clipboard'), node(3, 0, 1, 'Turn on clipboard.')]
+                nodes[1].update(description='Turn on Clipboard', accessibilityFocused=enabled)
+                nodes[1]['class'] = 'android.widget.Button'
+                stage['screen'].update(nodes=nodes, nodeCount=4,
+                    action=dict(labels=['Turn on Clipboard'], labelIndices=[1], actionIndex=1,
+                                actionId=16 if enabled else 64, attempts=1, accepted=True,
+                                freshness=dict(refreshedIndices=[1, 2, 3], matched=True)))
+        return receipt, stages
+
+    def output(self, receipt, stages):
+        return raw(receipt, stages, panel='clipboard-draft').replace(
+            'test=actualGboardEditorClipboardDraft\n',
+            'test=actualGboardEditorClipboardDraftViaOnboardingButton\n')
+
+    def check(self, receipt, stages):
+        return panels.audit(self.output(receipt, stages), 'editor', 'clipboard-onboarding')['valid']
+
+    def test_complete_independent_button_path(self):
+        self.assertTrue(self.check(*self.sample()))
+
+    def test_old_method_cannot_supply_new_evidence(self):
+        r, s = self.sample()
+        self.assertFalse(panels.audit(raw(r, s, panel='clipboard-draft'), 'editor', 'clipboard-onboarding')['valid'])
+        self.assertFalse(panels.audit(self.output(r, s), 'editor', 'clipboard-draft')['valid'])
+
+    def test_requires_fresh_opt_in_and_explicit_control(self):
+        for key, value in (('clipboardOptInRequired', False), ('clipboardEnableControl', 'toolbar'),
+                           ('clipboardEnableControl', None)):
+            r, s = self.sample(); r[key] = value
+            self.assertFalse(self.check(r, s))
+
+    def test_toolbar_stage_cannot_replace_body_button(self):
+        r, s = self.sample(); s[2]['stage'] = 'clipboard_focus_enable'
+        self.assertFalse(self.check(r, s))
+
+    def test_exact_button_metadata_and_no_ancestor_fallback(self):
+        for key, value in (('class', 'android.widget.FrameLayout'), ('text', 'Turn on clipboard'),
+                           ('description', None), ('enabled', False), ('visible', False)):
+            r, s = self.sample(); s[3]['screen']['nodes'][1][key] = value
+            self.assertFalse(self.check(r, s))
+        r, s = self.sample(); s[3]['screen']['action']['actionIndex'] = 0
+        self.assertFalse(self.check(r, s))
+
+    def test_duplicate_button_is_ambiguous(self):
+        r, s = self.sample(); screen = s[3]['screen']
+        duplicate = dict(screen['nodes'][1], index=4)
+        screen['nodes'].append(duplicate); screen['nodes'][0]['childCount'] += 1; screen['nodeCount'] += 1
+        self.assertFalse(self.check(r, s))
+
+    def test_false_or_repeated_action_never_passes(self):
+        for key, value in (('accepted', False), ('attempts', 2), ('actionId', 1)):
+            r, s = self.sample(); s[3]['screen']['action'][key] = value
+            self.assertFalse(self.check(r, s))
+
+    def test_body_case_cannot_claim_textarea(self):
+        r, s = self.sample()
+        self.assertFalse(panels.audit(self.output(r, s), 'textarea', 'clipboard-onboarding')['valid'])
+
+
 if __name__ == '__main__':
     unittest.main()
