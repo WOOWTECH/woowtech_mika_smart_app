@@ -55,13 +55,13 @@ final class BotNativePairingUITests: XCTestCase {
 
         let origin = app.textFields["bot.nativePair.origin"]
         XCTAssertTrue(origin.waitForExistence(timeout: 15))
-        reveal(origin)
+        reveal(origin, pairingField: true)
         origin.tap()
         origin.typeText("https://bot.example.com")
         dismissKeyboard()
         let code = app.secureTextFields["bot.nativePair.code"]
         XCTAssertTrue(code.waitForExistence(timeout: 10))
-        reveal(code)
+        reveal(code, pairingField: true)
         code.tap()
         code.typeText("23456789ABCD")
         dismissKeyboard()
@@ -214,7 +214,7 @@ final class BotNativePairingUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["bot.native.error"].exists)
     }
 
-    func testIncomingNativeReplyDoesNotMoveOlderHistoryAndLatestButtonReachesIt() {
+    func testIncomingNativeReplyDoesNotMoveOlderHistoryAndLatestButtonReachesIt() throws {
         launchLongHistory(manualReply: true)
         let draft = app.descendants(matching: .any)["bot.native.draft"].firstMatch
         draft.tap(); draft.typeText("Hello native fixture")
@@ -226,8 +226,17 @@ final class BotNativePairingUITests: XCTestCase {
         scroll.swipeDown()
         let latest = app.buttons["bot.native.latest"].firstMatch
         XCTAssertTrue(latest.waitForExistence(timeout: 10))
-        let candidate = app.staticTexts.allElementsBoundByIndex.first {
-            $0.label.hasPrefix("History message ") && fullyVisible($0, in: scroll)
+        // Inspect one immutable AX tree for this screen, rather than resolving
+        // every history row's label/frame separately through the test runner.
+        // A snapshot has no hittability: keep that check on the real element.
+        let before = snapshotElements(try app.snapshot())
+        let beforeScroll = try XCTUnwrap(before.first {
+            $0.elementType == .scrollView && $0.identifier == "bot.native.messages"
+        })
+        let candidate = before.first {
+            $0.elementType == .staticText && $0.label.hasPrefix("History message ") &&
+                fullyVisible($0.frame, in: beforeScroll.frame) &&
+                app.staticTexts.matching(NSPredicate(format: "label == %@", $0.label)).firstMatch.isHittable
         }
         guard let candidate else { return XCTFail("A real older message must be visible after scrolling") }
         // The 50-message page drops its first row on arrival. An index-bound
@@ -237,8 +246,8 @@ final class BotNativePairingUITests: XCTestCase {
         let matchingOlder = app.staticTexts.matching(NSPredicate(format: "label == %@", olderLabel))
         XCTAssertEqual(matchingOlder.count, 1)
         let older = matchingOlder.firstMatch
-        let originalY = older.frame.minY
-        print("NATIVE_HISTORY_ANCHOR before label=\(olderLabel) y=\(originalY) viewport=\(scroll.frame)")
+        let originalY = candidate.frame.minY
+        print("NATIVE_HISTORY_ANCHOR before label=\(olderLabel) y=\(originalY) viewport=\(beforeScroll.frame)")
         XCTAssertFalse(app.staticTexts["Synthetic reply confirmed"].firstMatch.exists,
                        "The fixture must not publish before the reader is positioned")
         XCTAssertFalse(latest.label.contains("有新訊息"))
@@ -250,10 +259,21 @@ final class BotNativePairingUITests: XCTestCase {
         wait(for: [arrived], timeout: 30)
         XCTAssertEqual(matchingOlder.count, 1)
         XCTAssertEqual(older.label, olderLabel)
-        print("NATIVE_HISTORY_ANCHOR after label=\(older.label) y=\(older.frame.minY) viewport=\(scroll.frame)")
-        XCTAssertTrue(fullyVisible(older, in: scroll))
-        XCTAssertEqual(older.frame.minY, originalY, accuracy: 10, "Incoming reply preserves the reader's position")
-        XCTAssertFalse(fullyVisible(app.staticTexts["Synthetic reply confirmed"].firstMatch, in: scroll))
+        // The release changes the document: take a fresh tree, and find the
+        // same unique label, never an index or geometry cached before arrival.
+        let after = snapshotElements(try app.snapshot())
+        let afterScroll = try XCTUnwrap(after.first {
+            $0.elementType == .scrollView && $0.identifier == "bot.native.messages"
+        })
+        let afterOlder = try XCTUnwrap(after.first { $0.elementType == .staticText && $0.label == olderLabel })
+        let afterReply = try XCTUnwrap(after.first {
+            $0.elementType == .staticText && $0.label == "Synthetic reply confirmed"
+        })
+        print("NATIVE_HISTORY_ANCHOR after label=\(afterOlder.label) y=\(afterOlder.frame.minY) viewport=\(afterScroll.frame)")
+        XCTAssertTrue(fullyVisible(afterOlder.frame, in: afterScroll.frame) && older.isHittable)
+        XCTAssertEqual(afterOlder.frame.minY, originalY, accuracy: 10, "Incoming reply preserves the reader's position")
+        XCTAssertFalse(fullyVisible(afterReply.frame, in: afterScroll.frame) &&
+            app.staticTexts["Synthetic reply confirmed"].firstMatch.isHittable)
         XCTAssertTrue(latest.isHittable)
         latest.tap()
         assertMessageVisible("Synthetic reply confirmed")
@@ -279,8 +299,15 @@ final class BotNativePairingUITests: XCTestCase {
 
     private func fullyVisible(_ element: XCUIElement, in scroll: XCUIElement) -> Bool {
         guard element.exists, element.isHittable, scroll.exists else { return false }
-        return element.frame.height > 0 && element.frame.minY >= scroll.frame.minY - 1 &&
-            element.frame.maxY <= scroll.frame.maxY + 1
+        return fullyVisible(element.frame, in: scroll.frame)
+    }
+
+    private func fullyVisible(_ frame: CGRect, in viewport: CGRect) -> Bool {
+        frame.height > 0 && frame.minY >= viewport.minY - 1 && frame.maxY <= viewport.maxY + 1
+    }
+
+    private func snapshotElements(_ root: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+        [root] + root.children.flatMap { snapshotElements($0) }
     }
 
     private func assertMessageVisible(_ text: String, timeout: TimeInterval = 15) {
@@ -308,10 +335,10 @@ final class BotNativePairingUITests: XCTestCase {
     private func enterSyntheticInvitation(origin: String) {
         let address = app.textFields["bot.nativePair.origin"]
         XCTAssertTrue(address.waitForExistence(timeout: 15))
-        reveal(address); address.tap(); address.typeText(origin); dismissKeyboard()
+        reveal(address, pairingField: true); address.tap(); address.typeText(origin); dismissKeyboard()
         let code = app.secureTextFields["bot.nativePair.code"]
         XCTAssertTrue(code.waitForExistence(timeout: 10))
-        reveal(code); code.tap(); code.typeText("23456789ABCD"); dismissKeyboard()
+        reveal(code, pairingField: true); code.tap(); code.typeText("23456789ABCD"); dismissKeyboard()
         XCTAssertFalse(app.buttons["bot.nativePair.confirm"].exists)
     }
 
@@ -330,7 +357,7 @@ final class BotNativePairingUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["bot.nativePair.scannerCard"].firstMatch.waitForExistence(timeout: 15))
         let link = app.secureTextFields["bot.nativePair.link"].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 15))
-        reveal(link)
+        reveal(link, pairingField: true)
         link.tap()
         // Synthetic, never issued by a server. Typing exercises the same path
         // as the system Paste action without reading the device clipboard.
@@ -347,7 +374,7 @@ final class BotNativePairingUITests: XCTestCase {
         reveal(counts)
         XCTAssertEqual(counts.label, "authPair=0 legacyPair=0")
 
-        reveal(link)
+        reveal(link, pairingField: true)
         link.tap()
         link.typeText("https://bot.example.com/pair#code=23456789ABCD&e2e=unsupported")
         dismissKeyboard()
@@ -360,14 +387,17 @@ final class BotNativePairingUITests: XCTestCase {
         XCTAssertEqual(counts.label, "authPair=0 legacyPair=0")
     }
 
-    private func reveal(_ element: XCUIElement) {
+    private func reveal(_ element: XCUIElement, pairingField: Bool = false) {
+        // Callers already know whether this is a typed field or a button/text.
+        // A reachable non-field needs neither a scroll lookup nor type queries.
+        if !pairingField, element.exists, element.isHittable { return }
         let scroll = app.scrollViews["bot.nativePair.scroll"].firstMatch
         let inPairingPage = scroll.exists
         func reachable() -> Bool {
             guard element.exists, element.isHittable else { return false }
             // On iOS 18 a text field extending below the SE viewport was
             // reported hittable, yet its tap did not give it keyboard focus.
-            guard inPairingPage, element.elementType == .textField || element.elementType == .secureTextField else { return true }
+            guard inPairingPage, pairingField else { return true }
             return pairingFieldFullyVisible(element.frame, scrollFrame: scroll.frame, appFrame: app.frame)
         }
         for attempt in 0..<8 {
@@ -394,8 +424,9 @@ final class BotNativePairingUITests: XCTestCase {
     private func tap(_ identifier: String) {
         let button = app.buttons[identifier].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 15), "Missing \(identifier)")
-        reveal(button)
-        XCTAssertTrue(button.isHittable, "Not hittable: \(identifier)")
+        var hittable = button.isHittable
+        if !hittable { reveal(button); hittable = button.isHittable }
+        XCTAssertTrue(hittable, "Not hittable: \(identifier)")
         button.tap()
     }
 }
