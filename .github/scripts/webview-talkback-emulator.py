@@ -24,8 +24,9 @@ QA = 'io.woowtech.agent.pocomediaqa'
 SETTINGS = ('enabled_accessibility_services', 'accessibility_enabled', 'touch_exploration_enabled',
             'default_input_method', 'enabled_input_methods', 'selected_input_method_subtype')
 CLASS = 'com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest'
-# Previous 17 retain their source and receipts; this run selects only the bound-IC contrast.
-METHODS = ('editorCompositionWithManualConnectionAndTestIme', 'editorCompositionWithCurrentTestImeConnection')
+# Previous 19 retain their source and receipts; this run selects only the bound-IME regressions.
+METHODS = ('boundImeTextareaRepeatPreservesComposition', 'boundImeEditorRepeatPreservesComposition',
+           'boundImeTextareaCommittedDraftReopens', 'boundImeEditorCommittedDraftReopens')
 TEST_IME_CLASS = 'com.wangzan101.mika.woowbot.TestCompositionInputMethodService'
 
 
@@ -103,7 +104,7 @@ def main(apk_dir):
         raise RuntimeError('GitHub disposable emulator required; refusing local/physical execution')
     receipt = {'workflowHead': os.environ['GITHUB_SHA'], 'apkSourceHead': os.environ['GITHUB_SHA'],
                'productSourceBaseline': PRODUCT_BASELINE,
-               'scope': 'real TalkBack with a dedicated synthetic IME on synthetic HTML; manual vs actual bound IC, not Gboard typing/gestures/speech/POCO',
+               'scope': 'real TalkBack with actual-bound synthetic test IME on synthetic HTML; repeat activation and committed draft reopen, not Gboard typing/gestures/speech/POCO',
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     before = None
     test_ime = None

@@ -786,6 +786,207 @@ class BotWebImeAccessibilityDeviceTest {
         }
     }
 
+    /** Independent candidates: all composition commands use the test IME's actual binding.
+     * No manually-created IC, focus fallback, JS mutation or command retry is used here.
+     * Reopen preserves a committed draft, not a hidden live composition across IME finish.
+     */
+    internal fun boundImeActivationRegression(label: String, id: String, reopen: Boolean) {
+        require(id == "composer" || id == "editor")
+        val evidence = JSONObject().put("field", id).put("reopen", reopen)
+            .put("manualConnections", 0).put("phase", "admission")
+        var primaryFailure: Throwable? = null
+        try {
+            assertEquals("explicit disposable test-IME opt-in required", "true",
+                InstrumentationRegistry.getArguments().getString("testCompositionIme"))
+            val component = ComponentName(instrumentation.context.packageName,
+                "com.wangzan101.mika.woowbot.TestCompositionInputMethodService")
+            assertEquals("unexpected selected keyboard", component, ComponentName.unflattenFromString(
+                Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)))
+            val view = focusField(label, id, false) // Deliberately NOT focusAndConnect.
+            requireExpectedHost(view)
+            val value = if (id == "composer") "document.getElementById('$id').value"
+                else "document.getElementById('$id').textContent"
+            fun visible(): Boolean {
+                var result = false
+                instrumentation.runOnMainSync { result = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
+                return result
+            }
+            fun snapshot(): JSONObject = JSONObject(requireNotNull(jsString(view,
+                "JSON.stringify({at:performance.now(),active:document.activeElement.id,value:$value," +
+                    "starts:window.events.filter(e=>e.id==='$id'&&e.type==='compositionstart').length," +
+                    "ends:window.events.filter(e=>e.id==='$id'&&e.type==='compositionend').length," +
+                    "focusout:window.focusTrace.filter(e=>e.id==='$id'&&e.type==='focusout').length," +
+                    "focus:window.focusTrace.filter(e=>e.id==='$id'&&['focusin','focusout'].includes(e.type))," +
+                    "submitCount:window.submitCount,events:window.events.filter(e=>e.id==='$id')})")))
+            fun awaitValue(expected: String) {
+                // Wait for delivery of the ONE issued command; never issue another to recover.
+                waitFor("bound IME command did not deliver expected value") {
+                    val observed = jsString(view, value)
+                    evidence.put("lastValueDelivery", JSONObject().put("expected", expected)
+                        .put("observed", observed ?: JSONObject.NULL))
+                    observed == expected
+                }
+            }
+            var startup = JSONObject()
+            var misses = 0
+            evidence.put("phase", "initial-ime-ready")
+            waitFor("bound IME start-input-view did not complete") {
+                startup = compositionImeCommand("status", allowStarting = true)
+                if (startup.optString("reason") == "receiver_not_ready") misses++
+                evidence.put("startup", startup).put("startupReceiverMisses", misses)
+                startup.optBoolean("ok") && startup.optBoolean("ready") && startup.optBoolean("matchesQa")
+            }
+            val createdAt = startup.getLong("createdAtElapsedMs")
+            val initialGeneration = startup.getInt("generation")
+            fun checkLifetime(state: JSONObject) {
+                assertTrue("test IME operation rejected: $state", state.getBoolean("ok"))
+                assertEquals("test IME service restarted", createdAt, state.getLong("createdAtElapsedMs"))
+            }
+            fun checkSession(state: JSONObject, generation: Int) {
+                checkLifetime(state)
+                assertEquals("test IME generation changed", generation, state.getInt("generation"))
+                assertTrue("test IME is not bound to QA", state.getBoolean("matchesQa"))
+                assertTrue("test IME input is not ready", state.getBoolean("ready"))
+                assertTrue("test IME input is not started", state.getBoolean("started"))
+                assertTrue("test IME input is not bound", state.getBoolean("bound"))
+            }
+            fun command(operation: String, generation: Int, key: String): JSONObject {
+                evidence.put("phase", key)
+                val state = compositionImeCommand(operation, generation)
+                evidence.put(key, state)
+                checkSession(state, generation)
+                return state
+            }
+            waitFor("initial bound IME window not visible") { visible() }
+            val initialIme = command("status", initialGeneration, "initialIme")
+            val initial = snapshot()
+            evidence.put("initial", initial).put("initialImeVisible", visible())
+            val initialFocus = initial.getJSONArray("focus").toString()
+            fun assertDom(state: JSONObject, expected: String, starts: Int, ends: Int) {
+                assertEquals("bound IME lost DOM focus: $state", id, state.getString("active"))
+                assertEquals("bound IME changed draft: $state", expected, state.getString("value"))
+                assertEquals("unexpected composition starts: $state", starts, state.getInt("starts"))
+                assertEquals("unexpected composition ends: $state", ends, state.getInt("ends"))
+                assertEquals("bound IME blurred the field: $state", 0, state.getInt("focusout"))
+                assertEquals("bound IME blurred/refocused the field: $state", initialFocus, state.getJSONArray("focus").toString())
+                assertEquals("bound IME submitted a message: $state", 0, state.getInt("submitCount"))
+            }
+            fun focusedTarget(): AccessibilityNodeInfo {
+                val target = requireNotNull(node(label, editable = true)) { "focused editable missing before ACTION_CLICK" }
+                assertTrue("AX target must remain input focused", target.isFocused)
+                assertTrue("AX target must remain visible", target.isVisibleToUser)
+                return target
+            }
+            assertDom(initial, "", 0, 0)
+            var activeGeneration = initialGeneration
+            val composingValue: String
+            val committedValue: String
+            if (reopen) {
+                // No composition before hiding: finish-view may legitimately finish composition.
+                command("commit", initialGeneration, "draftCommit")
+                awaitValue("你好")
+                val draft = snapshot()
+                evidence.put("draft", draft)
+                assertDom(draft, "你好", 0, 0)
+                evidence.put("phase", "hide-ime")
+                var hideAccepted = false
+                instrumentation.runOnMainSync {
+                    hideAccepted = context.getSystemService(InputMethodManager::class.java)
+                        .hideSoftInputFromWindow(view.windowToken, 0)
+                }
+                evidence.put("hideRequestAccepted", hideAccepted)
+                waitFor("bound IME window did not hide") { !visible() }
+                evidence.put("hiddenImeVisible", visible())
+                var hiddenIme = JSONObject()
+                waitFor("bound IME finish-view not observed") {
+                    hiddenIme = compositionImeCommand("status")
+                    evidence.put("hiddenIme", hiddenIme)
+                    checkLifetime(hiddenIme)
+                    !hiddenIme.getBoolean("ready") && !hiddenIme.getBoolean("viewStarted") &&
+                        hiddenIme.getInt("finishViewCount") > initialIme.getInt("finishViewCount") &&
+                        hiddenIme.getInt("generation") > initialGeneration
+                }
+                val target = focusedTarget()
+                assertFalse("IME became visible before repeat ACTION_CLICK", visible())
+                val hidden = snapshot()
+                evidence.put("hidden", hidden)
+                assertDom(hidden, "你好", 0, 0)
+                evidence.put("phase", "reopen-action-click")
+                val accepted = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                evidence.put("actionAccepted", accepted)
+                assertTrue("same-field ACTION_CLICK rejected", accepted)
+                waitFor("same-field ACTION_CLICK did not reopen IME window") { visible() }
+                evidence.put("reopenedImeVisible", visible())
+                var resumed = JSONObject()
+                waitFor("bound IME did not become ready in a new generation") {
+                    resumed = compositionImeCommand("status")
+                    evidence.put("resumedIme", resumed)
+                    checkLifetime(resumed)
+                    resumed.getBoolean("ready") && resumed.getInt("generation") > initialGeneration &&
+                        resumed.getInt("generation") >= hiddenIme.getInt("generation")
+                }
+                activeGeneration = resumed.getInt("generation")
+                checkSession(resumed, activeGeneration)
+                val reopened = snapshot()
+                evidence.put("reopened", reopened)
+                assertDom(reopened, "你好", 0, 0)
+                composingValue = "你好ㄋ"
+                committedValue = "你好你好"
+            } else {
+                composingValue = "ㄋ"
+                committedValue = "你好"
+            }
+            command("compose", activeGeneration, "composition")
+            awaitValue(composingValue)
+            // Query the target BEFORE the final atomic admission; a pre-action end still fails.
+            val repeatTarget = if (reopen) null else focusedTarget()
+            assertTrue("bound IME window hidden before composition admission", visible())
+            val before = snapshot()
+            evidence.put("beforeCompositionAction", before)
+            assertDom(before, composingValue, 1, 0)
+            if (!reopen) {
+                evidence.put("phase", "live-repeat-action-click")
+                val accepted = requireNotNull(repeatTarget).performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                val start = SystemClock.elapsedRealtime()
+                evidence.put("actionAccepted", accepted)
+                SystemClock.sleep(750)
+                val after = snapshot() // DOM endpoint first; no shell/AX polling during the wait.
+                evidence.put("afterCompositionAction", after).put("intervalElapsedMs", SystemClock.elapsedRealtime() - start)
+                evidence.put("afterImeVisible", visible())
+                command("status", activeGeneration, "afterRepeatIme")
+                assertTrue("repeat ACTION_CLICK rejected", accepted)
+                assertTrue("repeat ACTION_CLICK hid the IME window", visible())
+                assertDom(after, composingValue, 1, 0)
+            }
+            command("commit", activeGeneration, "finalCommit")
+            awaitValue(committedValue)
+            val committed = snapshot()
+            evidence.put("committed", committed)
+            assertDom(committed, committedValue, 1, 1)
+            val finalIme = command("status", activeGeneration, "finalIme")
+            val expectedCommits = if (reopen) 2 else 1
+            assertEquals("bound IME compose must be issued once", initialIme.getInt("composeCount") + 1, finalIme.getInt("composeCount"))
+            assertEquals("bound IME commit count", initialIme.getInt("commitCount") + expectedCommits, finalIme.getInt("commitCount"))
+            assertEquals("one terminal finish per commit", initialIme.getInt("terminalFinishCount") + expectedCommits,
+                finalIme.getInt("terminalFinishCount"))
+            evidence.put("phase", "complete")
+        } catch (failure: Throwable) {
+            primaryFailure = failure
+            try { evidence.put("failureType", failure.javaClass.simpleName) }
+            catch (secondary: Throwable) { failure.addSuppressed(secondary) }
+            throw failure
+        } finally {
+            try {
+                instrumentation.sendStatus(2, Bundle().apply {
+                    putString("bound_ime_activation_regression", evidence.toString())
+                })
+            } catch (failure: Throwable) {
+                val primary = primaryFailure
+                if (primary == null) throw failure else primary.addSuppressed(failure)
+            }
+        }
+    }
+
     internal fun independentButtonActivation(touch: Boolean) {
         val view = web()!!
         requireExpectedHost(view)

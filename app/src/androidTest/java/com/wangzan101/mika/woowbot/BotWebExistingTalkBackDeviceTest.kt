@@ -65,4 +65,10 @@ class BotWebExistingTalkBackDeviceTest {
 
     @Test fun editorCompositionWithManualConnectionAndTestIme() = fixture.editorCompositionTestImeControl(false)
     @Test fun editorCompositionWithCurrentTestImeConnection() = fixture.editorCompositionTestImeControl(true)
+
+    // Additional actual-bound IME cases; the preceding 19 methods remain independent.
+    @Test fun boundImeTextareaRepeatPreservesComposition() = fixture.boundImeActivationRegression("訊息輸入", "composer", false)
+    @Test fun boundImeEditorRepeatPreservesComposition() = fixture.boundImeActivationRegression("富文字輸入", "editor", false)
+    @Test fun boundImeTextareaCommittedDraftReopens() = fixture.boundImeActivationRegression("訊息輸入", "composer", true)
+    @Test fun boundImeEditorCommittedDraftReopens() = fixture.boundImeActivationRegression("富文字輸入", "editor", true)
 }
