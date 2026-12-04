@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 internal class GboardPanelControls(private val auto: UiAutomation, private val evidence: JSONObject) {
     private var clipboardCleanupWindowId: Int? = null
+    private var optInEventTrace: GboardPanelEventTrace? = null
     private fun isClipboardPanel() = evidence.getString("panel") in setOf("clipboard", "clipboard-draft")
     private fun matches(node: AccessibilityNodeInfo, labels: Set<String>) = node.isVisibleToUser &&
         listOfNotNull(node.text?.toString(), node.contentDescription?.toString()).any { value ->
@@ -73,12 +74,14 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             .put("refreshCompletedUptimeMs", JSONObject.NULL)
             .put("timeoutCauseEstablished", false)
         record.put("timing", timing)
+        optInEventTrace?.mark(stage, "query_completed", timing.getLong("queryCompletedUptimeMs"))
         if (isClipboardPanel()) {
             val checked = JSONArray()
             val freshness = JSONObject().put("refreshedIndices", checked).put("matched", false)
             record.put("freshness", freshness)
             val guards = screen.nodes.indices.filter { guard -> clipboardHeader(screen.nodes[guard]) ||
                 matches(screen.nodes[guard], setOf("Turn on clipboard.", "Turn off clipboard")) }
+            optInEventTrace?.mark(stage, "refresh_started", SystemClock.uptimeMillis())
             for (freshIndex in (indices + index + guards).distinct()) {
                 val freshNode = screen.nodes[freshIndex]
                 val before = identity(freshNode)
@@ -89,11 +92,13 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             freshness.put("matched", true)
             timing.put("refreshCompletedElapsedRealtimeMs", SystemClock.elapsedRealtime())
                 .put("refreshCompletedUptimeMs", SystemClock.uptimeMillis())
+            optInEventTrace?.mark(stage, "refresh_completed", timing.getLong("refreshCompletedUptimeMs"))
         }
         record.put("attempts", 1)
         val actionStartedElapsed = SystemClock.elapsedRealtime()
         val actionStartedUptime = SystemClock.uptimeMillis()
         try {
+            optInEventTrace?.mark(stage, "action_started", actionStartedUptime)
             record.put("accepted", node.performAction(action))
         } finally {
             // Record even when IPC throws. Timing cannot identify the public API's
@@ -107,6 +112,7 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
                 .put("queryToActionElapsedMs", actionStartedElapsed - timing.getLong("queryCompletedElapsedRealtimeMs"))
                 .put("actionElapsedMs", actionFinishedElapsed - actionStartedElapsed)
                 .put("actionUptimeMs", actionFinishedUptime - actionStartedUptime)
+            optInEventTrace?.mark(stage, "action_finished", actionFinishedUptime)
         }
         if (!record.getBoolean("accepted")) {
             val failure = IllegalStateException("Panel action refused")
@@ -257,17 +263,31 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         // Fresh Gboard may require public opt-in. This preference belongs to the
         // disposable AVD, not the user's phone; it is not claimed restored.
         var enable = false
+        var optInWindowId = -1
         observe("clipboard_admission", { nodes -> nodes.any(::clipboardHeader) }) { screen ->
             enable = screen.nodes.any { matches(it, setOf("Turn on clipboard.")) }
+            optInWindowId = screen.receipt.getInt("windowId")
             evidence.put("clipboardOptInRequired", enable)
         }
         // Pin the actual native header toggle, not the tutorial's body button.
         if (enable) {
             // 418274's fresh control refused direct activation in both fields.
             // This is a separately recorded focus-then-activation path, not a retry.
-            action("clipboard_focus_enable", setOf("Turn on clipboard."),
-                AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
-            action("clipboard_enable", setOf("Turn on clipboard."), requireAccessibilityFocus = true)
+            val trace = GboardPanelEventTrace.startIfRequested(auto, evidence, optInWindowId)
+            optInEventTrace = trace
+            var primary: Throwable? = null
+            try {
+                action("clipboard_focus_enable", setOf("Turn on clipboard."),
+                    AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+                action("clipboard_enable", setOf("Turn on clipboard."), requireAccessibilityFocus = true)
+            } catch (failure: Throwable) {
+                primary = failure
+                throw failure
+            } finally {
+                optInEventTrace = null
+                // Includes the existing rejection snapshot. Never repeat/replace a refused action.
+                trace?.finish(primary)
+            }
             // da73 returned to letter keys after opt-in. Observe which public
             // screen is now present; never toggle again to force a chosen screen.
             var reopen = false

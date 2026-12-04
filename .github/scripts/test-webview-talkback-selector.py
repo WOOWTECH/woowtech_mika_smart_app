@@ -17,6 +17,23 @@ def raw(method, completion=0):
 
 
 class FieldSelectionTests(unittest.TestCase):
+    def test_event_trace_exclusive_editor_draft_opt_in(self):
+        expected = ['-e', 'gboardPanelEventTrace', 'true',
+                    '-e', 'gboardPanelEventTraceOwnsUiAutomation', 'true']
+        for field in runner.CHINESE_METHODS:
+            for scenario in runner.SCENARIOS:
+                with self.subTest(field=field, scenario=scenario):
+                    self.assertEqual(runner.panel_event_trace_args(field, scenario),
+                                     expected if (field, scenario) == ('editor', 'clipboard-draft') else [])
+
+    def test_nontrace_selectors_do_not_invoke_trace_auditor(self):
+        for field in runner.CHINESE_METHODS:
+            for scenario in runner.SCENARIOS:
+                if (field, scenario) == ('editor', 'clipboard-draft'):
+                    continue
+                parsed = runner.parse_output(raw(runner.selected_method(field, scenario)), field, scenario)
+                self.assertNotIn('panelEventTraceAudit', parsed)
+
     def test_selected_field_only(self):
         for field, method in runner.CHINESE_METHODS.items():
             with self.subTest(field=field):

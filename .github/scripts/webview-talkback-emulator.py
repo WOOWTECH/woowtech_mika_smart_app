@@ -41,6 +41,12 @@ PANEL_METHODS = {
 }
 SCENARIOS = ('basic', 'editing', 'clipboard', 'clipboard-draft', 'emoji')
 
+def panel_event_trace_args(field, scenario):
+    # Exclusive fresh single-method listener ownership, never another field/cohort.
+    return (['-e', 'gboardPanelEventTrace', 'true',
+             '-e', 'gboardPanelEventTraceOwnsUiAutomation', 'true']
+            if (field, scenario) == ('editor', 'clipboard-draft') else [])
+
 def selected_method(field, scenario):
     if scenario not in SCENARIOS:
         raise ValueError('Unknown keyboard scenario')
@@ -109,6 +115,14 @@ def parse_output(output, chinese_field='editor', scenario='basic'):
         result['panelAudit'] = audit.audit(output, chinese_field, scenario)
         if not result['panelAudit']['valid']:
             problems.extend(result['panelAudit']['errors'])
+    if panel_event_trace_args(chinese_field, scenario):
+        spec = importlib.util.spec_from_file_location('panel_event_results', '.github/scripts/gboard-panel-event-results.py')
+        audit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit)
+        result['panelEventTraceAudit'] = audit.audit(output)
+        if not result['panelEventTraceAudit']['valid']:
+            problems.extend(result['panelEventTraceAudit']['errors'])
+        # A valid diagnostic NEVER removes the existing JUnit/panel failure above.
     return result
 
 
@@ -266,6 +280,7 @@ def main(apk_dir, chinese_field='editor', scenario='basic'):
                      '-e', 'expectedGboardCharacter', GBOARD_EXPECTED_CHARACTER])
         if scenario in PANEL_METHODS:
             ime_args.extend(['-e', 'gboardPanelsDisposable', 'true'])
+        ime_args.extend(panel_event_trace_args(chinese_field, scenario))
         if scenario == 'editing':
             ime_args.extend(['-e', 'gboardEditingDisposable', 'true'])
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,

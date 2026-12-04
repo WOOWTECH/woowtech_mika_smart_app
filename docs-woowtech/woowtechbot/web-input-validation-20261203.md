@@ -696,3 +696,21 @@ paste action after successful enable/reopen. The Chinese boundary showed focus
 already lost before the first key, during the interval after `beforeKeys`; the
 cause remains unknown. Every method's TalkBack and cleanup checks passed. See
 the independent Play verification record for exact jobs and raw receipt paths.
+
+## Bounded passive Gboard event trace (runtime pending)
+
+The next editor clipboard/draft case keeps the same product, target matching,
+refresh guards, single action and failure assertions. It records only event
+type, timestamps, content-change flags and the captured Gboard window ID around
+opt-in focus/activation. No event text, source traversal, extra click or retry is
+added. The isolated fresh single-method process explicitly owns the UiAutomation
+listener; Android exposes no previous-listener getter, so ownership remains an
+attestation rather than a runtime comparison. Cleanup removes the callback and
+poisons the lease if removal fails, retaining the original action failure.
+
+The diagnostic is capped at64 events,16 markers and32KiB. Delayed/coalesced events
+and excluded late callbacks do not establish that no transition occurred. Its
+auditor preserves the original JUnit outcome even when diagnostic validity is
+true. Trace13, selector10 and panel52 Python checks pass; OS execution is pending.
+Only editor+clipboard-draft selects the two explicit opt-ins. This does not add a
+product fix or claim spoken TalkBack/gesture or physical-device acceptance.
