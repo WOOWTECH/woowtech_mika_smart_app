@@ -46,6 +46,11 @@ class BotWebImeAccessibilityDeviceTest {
     private val services = mutableListOf<BotService>()
     private var scenario: ActivityScenario<BotServiceActivity>? = null
     private val failedEditableDomChildProbe = FailedEditableDomChildProbe()
+    private companion object {
+        // Process-wide: an unreturned shell Binder call must not accumulate workers
+        // when JUnit creates a new fixture for the following method.
+        val imeProbeInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
     private val page = """<!doctype html><html lang="zh-Hant"><head>
         <meta name="viewport" content="width=device-width,initial-scale=1"><title>輸入測試</title></head><body>
         <label for="composer">訊息輸入</label><textarea id="composer" rows="3"></textarea>
@@ -377,27 +382,140 @@ class BotWebImeAccessibilityDeviceTest {
     }
 
     /** Still sends ACTION_CLICK from UiAutomation; no focus fallback or JS activation. */
-    internal fun repeatedActivationDuringComposition(label: String, id: String) {
+    internal fun repeatedActivationDuringComposition(label: String, id: String) =
+        compositionActivationExperiment(label, id, activate = true, awaitStartedIme = false)
+
+    /** Separate controls, never substituted for the original repeat-click regression. */
+    internal fun compositionActivationExperiment(label: String, id: String, activate: Boolean, awaitStartedIme: Boolean) {
         val (view, connection) = focusAndConnect(label, id)
         requireExpectedHost(view)
         val value = if (id == "composer") "document.getElementById('$id').value" else "document.getElementById('$id').textContent"
+        fun imeVisible(): Boolean {
+            var result = false
+            instrumentation.runOnMainSync { result = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
+            return result
+        }
+        fun compositionState(): JSONObject = JSONObject(requireNotNull(jsString(view,
+            "JSON.stringify({starts:window.events.filter(e=>e.id==='$id'&&e.type==='compositionstart').length," +
+                "updates:window.events.filter(e=>e.id==='$id'&&e.type==='compositionupdate').length," +
+                "ends:window.events.filter(e=>e.id==='$id'&&e.type==='compositionend').length," +
+                "inputs:window.events.filter(e=>e.id==='$id'&&e.type==='input').length," +
+                "focusout:window.focusTrace.filter(e=>e.id==='$id'&&e.type==='focusout').length," +
+                "active:document.activeElement.id,value:$value," +
+                "events:window.events.filter(e=>e.id==='$id')})")))
+        fun inputViewStates(): JSONObject {
+            if (!imeProbeInFlight.compareAndSet(false, true)) return JSONObject().put("status", "busy")
+            val accepting = java.util.concurrent.atomic.AtomicBoolean(true)
+            val descriptor = java.util.concurrent.atomic.AtomicReference<ParcelFileDescriptor>()
+            val result = java.util.concurrent.atomic.AtomicReference<JSONObject>()
+            val done = CountDownLatch(1)
+            val worker = Thread({
+                try {
+                    val pfd = automation.executeShellCommand("dumpsys input_method")
+                    descriptor.set(pfd)
+                    if (!accepting.get()) { pfd.close(); return@Thread }
+                    val dump = ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { reader ->
+                        val text = StringBuilder()
+                        val buffer = CharArray(4096)
+                        while (accepting.get()) {
+                            val n = reader.read(buffer)
+                            if (n < 0) break
+                            check(text.length + n <= 262144) { "bounded dump exceeded" }
+                            text.append(buffer, 0, n)
+                        }
+                        text.toString()
+                    }
+                    val states = Regex("\\bmInputViewStarted=(true|false)\\b").findAll(dump).map { it.groupValues[1] }.toList()
+                    result.set(JSONObject().put("status", if (states.size == 1) "observed" else "unknown")
+                        .put("states", org.json.JSONArray(states)))
+                } catch (failure: Throwable) {
+                    result.set(JSONObject().put("status", "unknown").put("errorType", failure.javaClass.simpleName))
+                } finally { imeProbeInFlight.set(false); done.countDown() }
+            }, "ime-lifecycle-observation").apply { isDaemon = true }
+            try {
+                worker.start()
+                return if (done.await(1200, TimeUnit.MILLISECONDS)) result.get() ?: JSONObject().put("status", "unknown")
+                    else JSONObject().put("status", "timeout")
+            } finally {
+                accepting.set(false)
+                try { descriptor.get()?.close() } catch (_: Exception) { }
+                if (worker.state == Thread.State.NEW) imeProbeInFlight.set(false)
+            }
+        }
+        fun observe(phase: String): JSONObject {
+            val started = SystemClock.elapsedRealtime()
+            val state = try { compositionState().put("status", "observed") }
+                catch (failure: Throwable) { JSONObject().put("status", "unknown").put("errorType", failure.javaClass.simpleName) }
+            val out = JSONObject().put("phase", phase).put("field", id).put("activate", activate)
+                .put("awaitStartedIme", awaitStartedIme).put("startElapsedMs", started)
+                .put("composition", state)
+            try {
+                out.put("imeVisible", imeVisible()).put("inputViewStartedSamples", inputViewStates())
+                    .put("selectedIme", Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD))
+            } catch (failure: Throwable) { out.put("diagnosticErrorType", failure.javaClass.simpleName) }
+            out.put("endElapsedMs", SystemClock.elapsedRealtime())
+            instrumentation.sendStatus(2, Bundle().apply { putString("composition_activation_phase", out.toString()) })
+            return state
+        }
+        if (awaitStartedIme) {
+            // Observe startup; do not show/hide the keyboard or change any service.
+            // Started/visible is NOT proof that every IME/renderer callback has drained.
+            waitFor("initial IME must be visible before controlled composition") { imeVisible() }
+            waitFor("initial input-view lifecycle has not started") {
+                val observation = inputViewStates()
+                observation.optString("status") == "observed" && observation.optJSONArray("states")?.optString(0) == "true"
+            }
+            val done = CountDownLatch(1)
+            var textAvailable = false
+            var inputFailure: Throwable? = null
+            val handler = connection.handler ?: Handler(Looper.getMainLooper())
+            assertTrue("input handler rejected startup observation", handler.post {
+                try { textAvailable = connection.getTextBeforeCursor(32, 0) != null }
+                catch (failure: Throwable) { inputFailure = failure }
+                finally { done.countDown() }
+            })
+            assertTrue("initial input observation timed out", done.await(15, TimeUnit.SECONDS))
+            inputFailure?.let { throw AssertionError("initial input observation failed", it) }
+            assertTrue("initial input observation unavailable", textAvailable)
+        }
+        observe("before-injection")
         ime { connection.setComposingText("ㄋ", 1) }
+        observe("after-injection")
         waitFor("initial composition missing") {
             jsString(view, value) == "ㄋ" && js(view, "window.events.some(e=>e.id==='$id'&&e.type==='compositionstart')") == "true"
         }
         waitFor("focused editable not reflected by provider") { node(label, editable = true)?.isFocused == true }
         val before = focusSnapshot(view, label)
-        val accepted = node(label, editable = true)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        val preComposition = observe("before-action-or-idle")
+        val preVisible = imeVisible()
+        instrumentation.sendStatus(2, Bundle().apply {
+            putString("composition_activation_precondition", JSONObject().put("field", id)
+                .put("activate", activate).put("awaitStartedIme", awaitStartedIme)
+                .put("imeVisible", preVisible).put("composition", preComposition).toString())
+        })
+        // Preserve old acceptance assertions below even if it was already ended here.
+        // That earlier boundary must not be attributed to the subsequent click.
+        if (awaitStartedIme || !activate) {
+            assertEquals("control precondition: composition observation unavailable", "observed", preComposition.optString("status"))
+            assertEquals("control precondition: composition must have started exactly once", 1, preComposition.getInt("starts"))
+            assertEquals("control precondition: composition already ended; no reinjection", 0, preComposition.getInt("ends"))
+        }
+        val repeatTarget = node(label, editable = true)!! // Same query even for NO_ACTION.
+        val accepted = if (activate) repeatTarget.performAction(AccessibilityNodeInfo.ACTION_CLICK) else null
         // Allow queued renderer events to arrive; acceptance alone must not pass this test.
         SystemClock.sleep(750)
+        val postComposition = observe("after-wait")
         val after = focusSnapshot(view, label)
         instrumentation.sendStatus(2, Bundle().apply {
             putString("repeat_activation_observation", JSONObject().put("field", id).put("accepted", accepted)
+                .put("activate", activate).put("awaitStartedIme", awaitStartedIme)
+                .put("beforeComposition", preComposition).put("beforeImeVisible", preVisible)
+                .put("afterComposition", postComposition).put("afterImeVisible", imeVisible())
                 .put("before", before).put("after", after)
                 .put("imeEvents", jsString(view, "JSON.stringify(window.events)"))
                 .put("value", jsString(view, value)).toString())
         })
-        assertTrue("repeat ACTION_CLICK rejected: $after", accepted)
+        if (activate) assertTrue("repeat ACTION_CLICK rejected: $after", accepted == true)
         assertEquals("repeat activation lost DOM focus: $after", id, jsString(view, "document.activeElement.id"))
         assertEquals("repeat activation changed composing text", "ㄋ", jsString(view, value))
         assertEquals("repeat activation ended composition", "0",

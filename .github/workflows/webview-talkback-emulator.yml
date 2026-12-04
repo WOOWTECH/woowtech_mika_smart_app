@@ -7,7 +7,55 @@ permissions:
   contents: read
   actions: read
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare verified compiler
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Verify unchanged product source
+        run: |
+          git diff --exit-code 1ed8f5fbbe88d599ae1f48366da7d2325b05ada3 -- app .github/scripts/web-share-results.py ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebExistingTalkBackDeviceTest.kt'
+      - name: Build isolated test APKs
+        run: |
+          set -euo pipefail
+          export CI_DEBUG_KEYSTORE="$RUNNER_TEMP/woowtech-ci-debug.keystore"
+          umask 077
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$CI_DEBUG_KEYSTORE" \
+            -storepass android -keypass android -alias androiddebugkey \
+            -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1
+          unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
+          bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.agent.pocomediaqa'"
+      - name: Verify exact instrumentation receipt parser
+        run: python3 .github/scripts/test-web-share-results.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: talkback-apks-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk
+            app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk
+          if-no-files-found: error
+          retention-days: 7
   talkback:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -22,38 +70,9 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
-      - name: Verify unchanged fixed APK source and completed build
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          git diff --exit-code 1ed8f5fbbe88d599ae1f48366da7d2325b05ada3 -- app .github/scripts/web-share-results.py
-          python3 - <<'PY'
-          import json, subprocess, time
-          from pathlib import Path
-          endpoint = 'repos/WOOWTECH/woowtech_mika_smart_app/actions/runs/47230443889'
-          deadline = time.monotonic() + 1800
-          while True:
-              run = json.loads(subprocess.check_output(['gh', 'api', endpoint]))
-              jobs = json.loads(subprocess.check_output(['gh', 'api', endpoint + '/jobs?per_page=100']))['jobs']
-              assert run['head_sha'] == '1ed8f5fbbe88d599ae1f48366da7d2325b05ada3'
-              assert run['path'] == '.github/workflows/direct-web-share-focus.yml'
-              build = [j for j in jobs if j['name'] == 'build']
-              assert len(build) <= 1
-              if build:
-                  Path('talkback-fixed-build.json').write_text(json.dumps({'run': run, 'build': build[0]}, indent=2))
-                  if build[0]['status'] == 'completed':
-                      assert build[0]['conclusion'] == 'success', 'Fixed build failed; no retry'
-                      break
-              assert time.monotonic() < deadline, 'Fixed build deadline exceeded'
-              time.sleep(20)
-          PY
       - uses: actions/download-artifact@v8
         with:
-          repository: WOOWTECH/woowtech_mika_smart_app
-          run-id: 47230443889
-          github-token: ${{ github.token }}
-          name: web-share-focus-apks-1ed8f5fbbe88d599ae1f48366da7d2325b05ada3
+          name: talkback-apks-${{ github.sha }}
           path: device-apks
       - name: Enable KVM
         run: |
@@ -62,7 +81,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle --timeout=10
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Inspect stock TalkBack and execute exactly nine methods if present
+      - name: Inspect stock TalkBack and execute original nine methods plus six independent controls
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

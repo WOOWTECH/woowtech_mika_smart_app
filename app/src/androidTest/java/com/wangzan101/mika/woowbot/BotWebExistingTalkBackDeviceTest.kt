@@ -49,4 +49,13 @@ class BotWebExistingTalkBackDeviceTest {
     @Test fun repeatedEditorClickPreservesComposition() = fixture.repeatedActivationDuringComposition("富文字輸入", "editor")
     @Test fun textareaDraftSurvivesKeyboardReopen() = fixture.committedDraftSurvivesImeReopen("訊息輸入", "composer")
     @Test fun editorDraftSurvivesKeyboardReopen() = fixture.committedDraftSurvivesImeReopen("富文字輸入", "editor")
+
+    // Six additional controls: original nine methods/expectations remain intact.
+    // External InputConnection injection plus installed IME is not Gboard typing.
+    @Test fun textareaCompositionWithoutAnotherAction() = fixture.compositionActivationExperiment("訊息輸入", "composer", false, false)
+    @Test fun editorCompositionWithoutAnotherAction() = fixture.compositionActivationExperiment("富文字輸入", "editor", false, false)
+    @Test fun startedImeTextareaCompositionWithoutAnotherAction() = fixture.compositionActivationExperiment("訊息輸入", "composer", false, true)
+    @Test fun startedImeEditorCompositionWithoutAnotherAction() = fixture.compositionActivationExperiment("富文字輸入", "editor", false, true)
+    @Test fun startedImeTextareaRepeatPreservesComposition() = fixture.compositionActivationExperiment("訊息輸入", "composer", true, true)
+    @Test fun startedImeEditorRepeatPreservesComposition() = fixture.compositionActivationExperiment("富文字輸入", "editor", true, true)
 }

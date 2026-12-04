@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 
-SOURCE = '1ed8f5fbbe88d599ae1f48366da7d2325b05ada3'
+PRODUCT_BASELINE = '1ed8f5fbbe88d599ae1f48366da7d2325b05ada3'
 PACKAGE = 'com.google.android.marvin.talkback'
 COMPONENT = PACKAGE + '/' + PACKAGE + '.TalkBackService'
 ADB = ['adb', '-s', 'emulator-5554']
@@ -26,7 +26,10 @@ METHODS = ('textareaActionClickFocuses', 'editorActionClickFocuses',
            'textareaChineseCompositionAndReplacement', 'editorChineseComposition',
            'buttonActivationSubmitsOnce', 'repeatedTextareaClickPreservesComposition',
            'repeatedEditorClickPreservesComposition', 'textareaDraftSurvivesKeyboardReopen',
-           'editorDraftSurvivesKeyboardReopen')
+           'editorDraftSurvivesKeyboardReopen',
+           'textareaCompositionWithoutAnotherAction', 'editorCompositionWithoutAnotherAction',
+           'startedImeTextareaCompositionWithoutAnotherAction', 'startedImeEditorCompositionWithoutAnotherAction',
+           'startedImeTextareaRepeatPreservesComposition', 'startedImeEditorRepeatPreservesComposition')
 
 
 def adb(*args, timeout=90):
@@ -97,7 +100,8 @@ def stop_qa():
 def main(apk_dir):
     if os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('GitHub disposable emulator required; refusing local/physical execution')
-    receipt = {'workflowHead': os.environ['GITHUB_SHA'], 'apkSourceHead': SOURCE,
+    receipt = {'workflowHead': os.environ['GITHUB_SHA'], 'apkSourceHead': os.environ['GITHUB_SHA'],
+               'productSourceBaseline': PRODUCT_BASELINE,
                'scope': 'real TalkBack present during UiAutomation actions on synthetic HTML; not gestures/speech/POCO',
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     before = None
