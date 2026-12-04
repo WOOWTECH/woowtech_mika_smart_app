@@ -15,7 +15,6 @@ import org.json.JSONObject
  * restore Gboard's private preferences. The runner must discard the AVD after this cohort.
  */
 internal class GboardChineseKeyboard(private val auto: UiAutomation, private val evidence: JSONObject) {
-    private var sequence = 0
     private fun labels(node: AccessibilityNodeInfo): List<String> =
         listOfNotNull(node.text?.toString(), node.contentDescription?.toString()).distinct()
     private fun exact(node: AccessibilityNodeInfo, label: String) =
@@ -56,7 +55,10 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
                       accept: (List<AccessibilityNodeInfo>) -> Boolean,
                       action: (GboardLanguageInventory.Screen) -> Unit = {}) {
         evidence.put("phase", name)
-        val last = JSONObject().put("stage", name).put("sequence", sequence++)
+        // Configuration and typing use separate helpers but one method-bound receipt.
+        val sequence = evidence.optInt("chineseStageCount")
+        evidence.put("chineseStageCount", sequence + 1)
+        val last = JSONObject().put("stage", name).put("sequence", sequence)
         var primary: Throwable? = null
         try {
             GboardLanguageInventory.capture(auto, name,
@@ -153,6 +155,18 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
             accept = { n -> visible(n, ::matches).isNotEmpty() }) { screen ->
             click(screen, visible(screen.nodes, ::matches), symbol, "phoneticKey")
             evidence.put("phoneticKeyActions", evidence.optInt("phoneticKeyActions") + 1)
+        }
+    }
+
+    fun activateConfiguredZhuyin() {
+        // 43e7e4's complete runtime tree retained English after saving Zhuyin and
+        // exposed exactly one Next language control. Switch once, never cycle until
+        // an assertion passes; the following phonetic-key admission must prove it.
+        stage("activate_zhuyin", ime = true,
+            accept = { n -> n.any { exact(it, "N") } && n.any { exact(it, "Next language") } }) { screen ->
+            evidence.put("languageSwitchAttempts", 1)
+            click(screen, screen.nodes.indices.filter { exact(screen.nodes[it], "Next language") }, "Next language")
+            evidence.put("languageSwitchActions", 1)
         }
     }
 

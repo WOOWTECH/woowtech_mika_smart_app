@@ -146,3 +146,25 @@ the comparison ineligible, never successful recovery. This checks execution
 history as one factor; it does not isolate a particular predecessor or prove the
 native leaf-cache hypothesis. The Chinese candidate separately accepts the
 observed native Traditional label and still requires real key/candidate outcomes.
+
+At `43e7e4b316471352bd7abcf694a2cd3459b0229c`, run `47272867052`, attempt1
+failed at Maven HTTP429 dependency resolution; no OS methods ran. Attempt2 built
+successfully. The isolated original target passed 1/1; the prefix arm passed12
+and failed2: method13 `contrastTextareaActionFocus` and method14
+`chineseCompositionAndReplacementReachTextarea`. Both failed before first action
+with same-window empty live WebView subtrees; the APK hashes, provider, fingerprint
+and initial keyboard environment matched between arms. All per-method reader
+visibility and final QA/settings cleanup checks passed. The predecessor failure
+makes this comparison ineligible for causal attribution, despite reproducing the
+historical symptom. Additional IME observations in the experiment mean this is
+not a byte-identical replay of the original 1ed/f76 test timing.
+
+The same 43e attempt2 Chinese method configured the real Traditional/Zhuyin
+layout and returned to the same empty document, but the active keyboard remained
+English. No phonetic key was attempted. Its complete runtime tree exposed one
+`Next language` control. The next candidate switches that control exactly once
+and still requires actual phonetic-key and candidate admission; it does not
+cycle layouts or inject Chinese through SET_TEXT/InputConnection. Configuration
+and typing stage receipts now share one monotonically increasing sequence.
+Fixture registry cleanup now propagates failures rather than discarding them;
+registry absence is not proof that retired WebView profiles were physically deleted.

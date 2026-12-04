@@ -1,8 +1,13 @@
 name: Isolated accessibility and Gboard diagnostics
 on:
-  push:
-    branches: ["codex/android-talkback-emulator-1204"]
   workflow_dispatch:
+    inputs:
+      cohort:
+        description: Isolated cohort; never rerun completed controls by default
+        type: choice
+        options: [gboard, order-context, both]
+        default: gboard
+        required: true
 permissions:
   contents: read
   actions: read
@@ -55,6 +60,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   order-context:
+    if: inputs.cohort == 'order-context' || inputs.cohort == 'both'
     strategy:
       fail-fast: false
       matrix:
@@ -105,6 +111,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   gboard-catalog:
+    if: inputs.cohort == 'gboard' || inputs.cohort == 'both'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55

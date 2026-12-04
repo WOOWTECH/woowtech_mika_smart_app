@@ -96,14 +96,27 @@ class BotWebImeAccessibilityDeviceTest {
     }
 
     @After fun tearDown() {
-        try {
-            scenario?.close()
-        } finally {
-            // JUnit also runs this after a failed @Before; a close failure must not leak the override.
-            BotServiceActivity.debugUsePlatformWebViewForFixture = false
-            BotServiceActivity.debugWebFixture = null
-            services.forEach { runCatching { BotServices.registry(context).remove(it.id) } }
+        var primary: Throwable? = null
+        fun attempt(action: () -> Unit) {
+            try { action() } catch (failure: Throwable) {
+                val original = primary
+                if (original == null) primary = failure
+                else if (original !== failure) original.addSuppressed(failure)
+            }
         }
+        // Preserve close's original exception while still attempting every later cleanup.
+        attempt { scenario?.close() }
+        attempt { BotServiceActivity.debugUsePlatformWebViewForFixture = false }
+        attempt { BotServiceActivity.debugWebFixture = null }
+        services.forEach { service ->
+            attempt { BotServices.registry(context).remove(service.id) }
+            attempt {
+                // Registry absence does not prove deletion of the retired WebView profile.
+                assertNull("fixture registry entry retained after cleanup",
+                    BotServices.registry(context).find(service.id))
+            }
+        }
+        primary?.let { throw it }
     }
 
     private fun waitFor(message: String, condition: () -> Boolean) {
@@ -1739,7 +1752,12 @@ class BotWebImeAccessibilityDeviceTest {
             for (key in listOf("value", "valueLength", "starts", "ends", "inputs", "focusout", "submitCount", "buttonCount"))
                 assertEquals("keyboard activation changed $key", before.get(key), after.get(key))
         }
-        assertEquals("must start with an empty document", "", snapshot("beforeKeys").getString("value"))
+        evidence.put("selector", JSONObject().put("phoneticKeys", org.json.JSONArray(listOf("ㄋ", "ㄧ", "ˇ")))
+            .put("candidate", "你"))
+        val beforeLanguageSwitch = snapshot("beforeLanguageSwitch")
+        assertEquals("must start with an empty document", "", beforeLanguageSwitch.getString("value"))
+        keyboard.activateConfiguredZhuyin()
+        unchanged(beforeLanguageSwitch, snapshot("beforeKeys"))
         for (symbol in listOf("ㄋ", "ㄧ", "ˇ")) {
             keyboard.key(symbol)
             snapshot("afterKey_$symbol")
