@@ -615,7 +615,40 @@ rejects cross-method substitution, missing hide/reopen states, history claims,
 non-panel suggestions, repeated/refused actions and missing refreshed identity.
 
 Local validation: panel auditor52, selector/admission8, editing auditor16 and
-existing instrumentation parser13 passed. Runtime compilation and both new cases
-are pending. Play64f06827 run47322804245 attempt1 stopped on Maven Central HTTP429
-dependency resolution before any native method; one failed-job build retry was
-requested without changing source. This is not a new textarea runtime failure.
+existing instrumentation parser13 passed.
+
+Fixed source `efc2c3f32e2ae6268f497c8311ad94e4feb9be90`, run47325348440,
+built successfully and executed both new cases once. Textarea job145017572436
+passed: actual panel paste delivered `面板測試🙂` once; all five DOM states showed
+the expected value, final caret6..6, one input and no blur, with unchanged draft
+and counters after hide/reopen. The exact-source auditor, four bound TalkBack
+phases, owned primary clipboard cleanup, QA shutdown and six-setting restoration
+all passed. This establishes the textarea draft contract, not Gboard history
+management or physical TalkBack gestures.
+
+Editor job145017571820 failed at `clipboard_enable`: the one refreshed and
+AX-focused enable action returned false before synthetic clipboard writes. The
+new bounded post-refusal read completed in900ms and saw ordinary keys. It issued
+no additional action and did not turn the failure into a pass. All four service
+phases and runner cleanup/restoration passed. Overall this source is1pass/1fail;
+the failed editor case was not rerun.
+
+The preceding source4d3917b7/run47323817070 edit-menu diagnostic is also complete
+as an intentional incomplete result. Its one exact menu click returned true;
+the following tree showed152ordinary-key nodes with no owned/checkable/selected
+item. DOM text, caret, counters and focus remained unchanged across that probe.
+No history selection/deletion was issued or verified. The original history
+auditor correctly rejected it. Its full lifecycle and cleanup records are retained.
+
+Play64f06827/run47322804245 attempts1and2 both stopped on Maven Central HTTP429
+before native execution; neither adds a textarea runtime result. The next Play
+sourceeadea88a/run47327194376 reuses one exact existing default-branch dependency
+cache with a restore-only action, builds once, and selects two new clipboard
+draft cases plus the still-unexecuted textarea pre-key diagnostic. It does not
+repeat completed editor-editing/emoji cases, alter dependencies or compiler pins,
+save new caches, or change product source. Runtime results are pending.
+
+Local receipt files: `gboard-draft-efc2c3f3-summary.json`,
+`gboard-clipboard-4d3917b7-inspection.json`, and
+`play-gboard-64f06827-attempt2-build-failure.json` under
+`~/.local/share/woowtech-mika/evidence/poco-share-input-20261203/`.
