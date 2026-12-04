@@ -1068,14 +1068,13 @@ class BotWebImeAccessibilityDeviceTest {
             assertTrue("tree queries cannot run on main thread", Looper.myLooper() != Looper.getMainLooper())
             assertEquals("stock Gboard must already be selected", selected, ComponentName.unflattenFromString(
                 Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)))
-            val testIme = ComponentName(instrumentation.context.packageName,
-                "com.wangzan101.mika.woowbot.TestCompositionInputMethodService")
-            val enabledImes = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_INPUT_METHODS).orEmpty()
-            assertFalse("synthetic test IME must remain disabled", enabledImes.split(':').any {
-                ComponentName.unflattenFromString(it.substringBefore(';')) == testIme
-            })
+            // App-visible enabledInputMethodList is filtered; absence cannot prove disabled.
+            // The runner attests its exact test-component negative check using adb ime list -s.
+            assertEquals("runner must verify synthetic test IME remains disabled", "true",
+                args.getString("gboardProbeSyntheticImeDisabled"))
             evidence.put("selectedIME", selected.flattenToString()).put("freshEmulatorAttested", true)
                 .put("syntheticImeDisabled", true)
+                .put("syntheticImeDisabledVerification", "runner_ime_list_attestation")
             // Package visibility may hide metadata; the runner independently records the version.
             val versionResult = runCatching { context.packageManager.getPackageInfo(gboard, 0) }
             val version = versionResult.getOrNull()

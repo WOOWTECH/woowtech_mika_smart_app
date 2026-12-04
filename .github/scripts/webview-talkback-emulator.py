@@ -175,6 +175,7 @@ def main(apk_dir):
                 raise RuntimeError('Fresh stock Gboard is not selected; no automatic keyboard change')
             if test_ime in adb('shell', 'ime', 'list', '-s').splitlines():
                 raise RuntimeError('Synthetic test IME must remain disabled for Gboard observation')
+            receipt['syntheticImeDisabledVerified'] = True
             receipt['stockGboardSelected'] = True
             info = adb('shell', 'dumpsys', 'package', 'com.google.android.inputmethod.latin')
             receipt['gboardVersion'] = re.findall(r'^\s*versionName=(.+)$', info, re.M)
@@ -200,7 +201,8 @@ def main(apk_dir):
         receipt['testsStarted'] = True
         selectors = ','.join(CLASS + '#' + method for method in METHODS)
         ime_args = (['-e', 'testCompositionIme', 'true'] if USE_TEST_IME else
-                    ['-e', 'observeGboardKeyboard', 'true', '-e', 'gboardProbeFreshEmulator', 'true'])
+                    ['-e', 'observeGboardKeyboard', 'true', '-e', 'gboardProbeFreshEmulator', 'true',
+                     '-e', 'gboardProbeSyntheticImeDisabled', 'true'])
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,
                               '-e', 'observeExistingTalkBack', 'true', '-e', 'expectedProductWebView', 'preserving',
                               *ime_args,
