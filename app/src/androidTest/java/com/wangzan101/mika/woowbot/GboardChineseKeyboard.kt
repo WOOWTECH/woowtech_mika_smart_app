@@ -228,8 +228,14 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
     fun commitNi() {
         // A candidate must actually be published and actionable. Merely typing a search
         // string or committing synthetic text through InputConnection cannot satisfy this.
-        fun candidate(value: String) = value == "你" || value.startsWith("你,") || value.startsWith("你，")
+        // 004364/run47281555376 published this spoken disambiguation label on
+        // its unique actionable candidate, rather than the bare output character.
+        // Exact observed label only; actual WebView output must still equal 你.
+        fun candidate(value: String) = value == "你" || value == "你好的你" ||
+            value.startsWith("你,") || value.startsWith("你，")
         stage("candidate_ni", ime = true, accept = { n -> visible(n, ::candidate).isNotEmpty() }) { screen ->
+            screen.receipt.put("expectedCandidateCharacter", "你")
+                .put("observedSpokenLabelAllowed", "你好的你")
             click(screen, visible(screen.nodes, ::candidate), "你 candidate", "candidate")
             evidence.put("candidateActions", 1)
         }

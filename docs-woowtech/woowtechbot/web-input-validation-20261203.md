@@ -231,3 +231,13 @@ the exact emulator-only reuse method. No loaded profile is explicitly deleted.
 A difference would implicate service/profile creation or retirement history,
 not establish a provider profile limit or cache cause. Old schema1 receipts
 remain interpretable; the new runner requires schema2 for current execution.
+
+At `0043642f54ca9d3ad1c80186b452c38b753f1bc5`, run `47281555376`, the
+public-UI quiet observation completed at22.878seconds with validated Internet.
+Three real phonetic keys exposed Chinese candidates while the WebView remained
+empty (no live DOM composition). The method still failed: the candidate locator
+expected a bare `你`, but the complete keyboard tree exposed the unique actionable
+spoken label `你好的你`. Four TalkBack phases and QA/settings cleanup passed.
+The next locator accepts that exact observed label, still requires one actual
+candidate click producing exactly`你` in the DOM, and preserves all repeat/reopen
+assertions. The old failed method is not credited with candidate delivery.
