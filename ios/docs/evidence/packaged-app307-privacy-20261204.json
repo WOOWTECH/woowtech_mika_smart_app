@@ -1,0 +1,538 @@
+{
+  "utc": "2026-12-04T14:43:45.040874+00:00",
+  "source": "a53b43c7d2b647e6710c2c45b8c71868b025ebff",
+  "artifact_scope": "Existing retained development-signed App307; not a distribution archive or fresh device read",
+  "CI_run": 47291250841,
+  "CI_attempt": 1,
+  "CI_artifact_id": 15821545170,
+  "unsigned_zip_sha256": "f7f75922404326865cffa83d110828e31ec1fb9771a47e9cb96244c66a800866",
+  "signed_executable_sha256": "467307bdd3e076410ba3ac86138f05d7b35ac579c9e8f997358c17a2b08f584c",
+  "deep_signature_verification_exit": 0,
+  "metadata": {
+    "CFBundleIdentifier": "io.woowtech.assistant",
+    "CFBundleShortVersionString": "0.3.0",
+    "CFBundleVersion": "307",
+    "MinimumOSVersion": "17.0",
+    "DTXcode": "2620",
+    "DTXcodeBuild": "17C52",
+    "DTSDKName": "iphoneos26.2",
+    "DTSDKBuild": "23C53",
+    "DTPlatformName": "iphoneos"
+  },
+  "notification_extension_identity_and_version_match": true,
+  "usage_purposes": {
+    "NSCameraUsageDescription": "渥屋助理會在你掃描所選服務的配對 QR、於聊天中拍照附加（例如拍下學校通知單或繳費單，請助理整理重點），或允許網站使用相機時使用相機。",
+    "NSLocationWhenInUseUsageDescription": "渥屋助理只在你允許目前網站使用位置時提供位置，例如網站上的附近地點查詢。",
+    "NSMicrophoneUsageDescription": "渥屋助理會在你用說的輸入訊息（例如用說的列出要買的東西），或允許網站使用麥克風時使用麥克風。",
+    "NSLocalNetworkUsageDescription": "只有在你主動加入區域網路上的 woowtechbot 服務，或把模型服務、MCP 伺服器設成區域網路上的位址時（例如放在家裡電腦上的模型服務），渥屋助理才會連到你區網裡的那台裝置。",
+    "NSPhotoLibraryAddUsageDescription": "只有在你從附件預覽的分享選單選「儲存影像」時（例如把附上的照片存回相簿），渥屋助理才會把照片存到你的相簿。",
+    "NSSpeechRecognitionUsageDescription": "渥屋助理使用裝置上的語音辨識，把你主動說出的內容（例如「幫我排週末行程」）轉成聊天草稿裡的文字。"
+  },
+  "localizations": [
+    {
+      "locale": "en",
+      "path": "en.lproj/InfoPlist.strings",
+      "sha256": "0ad8344e2c7107b94462cdee1fb1bbec62018200d87e4682ad15dca944353b81",
+      "matches_source_values": true,
+      "purpose_keys": [
+        "NSCameraUsageDescription",
+        "NSLocalNetworkUsageDescription",
+        "NSLocationWhenInUseUsageDescription",
+        "NSMicrophoneUsageDescription",
+        "NSPhotoLibraryAddUsageDescription",
+        "NSSpeechRecognitionUsageDescription"
+      ]
+    },
+    {
+      "locale": "zh-Hant",
+      "path": "zh-Hant.lproj/InfoPlist.strings",
+      "sha256": "b0cb43ca1bd5e023f0286c5b22a5dc10f8d9321c1f12e74af4a0ea3023fbceb6",
+      "matches_source_values": true,
+      "purpose_keys": [
+        "NSCameraUsageDescription",
+        "NSLocalNetworkUsageDescription",
+        "NSLocationWhenInUseUsageDescription",
+        "NSMicrophoneUsageDescription",
+        "NSPhotoLibraryAddUsageDescription",
+        "NSSpeechRecognitionUsageDescription"
+      ]
+    },
+    {
+      "locale": "zh-Hans",
+      "path": "zh-Hans.lproj/InfoPlist.strings",
+      "sha256": "b0cb43ca1bd5e023f0286c5b22a5dc10f8d9321c1f12e74af4a0ea3023fbceb6",
+      "matches_source_values": true,
+      "purpose_keys": [
+        "NSCameraUsageDescription",
+        "NSLocalNetworkUsageDescription",
+        "NSLocationWhenInUseUsageDescription",
+        "NSMicrophoneUsageDescription",
+        "NSPhotoLibraryAddUsageDescription",
+        "NSSpeechRecognitionUsageDescription"
+      ]
+    }
+  ],
+  "privacy_manifest_count": 17,
+  "privacy_manifests": [
+    {
+      "path": "Firebase_FirebaseCore.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 855,
+      "sha256": "11e31f5f6b60e80ebd5901549fce5043f9af3e683f874022945000b405306c3f",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "Firebase_FirebaseCoreInternal.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 855,
+      "sha256": "5b7fe979423dede3e08afc29a42f00f6086275dc548a84c29774235863eed3ef",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "1C8F.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "Firebase_FirebaseInstallations.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 1105,
+      "sha256": "cfbb3c4f76a66d53698bae91f7110c00f2148e6e6f13ad7d32592909bc010e51",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherDiagnosticData",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAnalytics"
+            ]
+          }
+        ],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "Firebase_FirebaseMessaging.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 2357,
+      "sha256": "98762096372ac27f5e888c7372d512f0d3f5cf3283c64006070f4cde1a72a071",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeDeviceID",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          },
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherDataTypes",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAnalytics"
+            ]
+          },
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherDiagnosticData",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          }
+        ],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "Frameworks/AssistantModels.framework/PrivacyInfo.xcprivacy",
+      "bytes": 611,
+      "sha256": "03980c92d18cd035a3351a53417b421797fe08b4ee3b81925d3e1e5411295e2f",
+      "matches_unsigned_artifact": true,
+      "source_comparison": "ios/Sources/AssistantModels/PrivacyInfo.xcprivacy",
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "Frameworks/AssistantSkills.framework/PrivacyInfo.xcprivacy",
+      "bytes": 611,
+      "sha256": "03980c92d18cd035a3351a53417b421797fe08b4ee3b81925d3e1e5411295e2f",
+      "matches_unsigned_artifact": true,
+      "source_comparison": "ios/Sources/AssistantSkills/PrivacyInfo.xcprivacy",
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "GoogleDataTransport_GoogleDataTransport.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 1105,
+      "sha256": "cfbb3c4f76a66d53698bae91f7110c00f2148e6e6f13ad7d32592909bc010e51",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherDiagnosticData",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAnalytics"
+            ]
+          }
+        ],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "GoogleUtilities_GoogleUtilities-AppDelegateSwizzler.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 478,
+      "sha256": "1377eccedff8f8320f78040e9c9d3e17ecc0ea569594b56af0ef17be44197c7a",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "GoogleUtilities_GoogleUtilities-Environment.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 855,
+      "sha256": "b08273d687379394792f71c94c1083616a04af8afaa396d8058980f444cfb3d4",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "C56D.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "GoogleUtilities_GoogleUtilities-Logger.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 478,
+      "sha256": "1377eccedff8f8320f78040e9c9d3e17ecc0ea569594b56af0ef17be44197c7a",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "GoogleUtilities_GoogleUtilities-NSData.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 478,
+      "sha256": "1377eccedff8f8320f78040e9c9d3e17ecc0ea569594b56af0ef17be44197c7a",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "GoogleUtilities_GoogleUtilities-Network.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 856,
+      "sha256": "0ac00a0b7eff0079dce252e29ab41d71cf58c6c94fe4e44ea110cef5c62970e1",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "C617.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "GoogleUtilities_GoogleUtilities-Reachability.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 478,
+      "sha256": "1377eccedff8f8320f78040e9c9d3e17ecc0ea569594b56af0ef17be44197c7a",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "GoogleUtilities_GoogleUtilities-UserDefaults.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 911,
+      "sha256": "fac507c510aba7884e805fb5feff1a8a8d0c7f42c01d174f927a2bdfaa7130b4",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "1C8F.1",
+              "C56D.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "PrivacyInfo.xcprivacy",
+      "bytes": 1872,
+      "sha256": "1183e179af51e9986204eafa86d19a88b1f5c35d231b9fbe249a8e1a23869b14",
+      "matches_unsigned_artifact": true,
+      "source_comparison": "ios/Sources/App/PrivacyInfo.xcprivacy",
+      "declarations": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherUserContent",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          }
+        ],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "35F9.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "3B52.1",
+              "C617.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "E174.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "Promises_FBLPromises.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 373,
+      "sha256": "74b0cd72fc23c1ef302f22ee2753f61817cdc5af0ff7a7f2d0632b524fb8acea",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyAccessedAPITypes": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": []
+      }
+    },
+    {
+      "path": "nanopb_nanopb.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 374,
+      "sha256": "729ba3cbd0f458c78cd61edf17350edafe0e34ca86e314ec64c8cb22ccd21b54",
+      "matches_unsigned_artifact": true,
+      "source_comparison": null,
+      "declarations": {
+        "NSPrivacyAccessedAPITypes": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": []
+      }
+    }
+  ],
+  "feature_and_Firebase_flags": {
+    "FirebaseAnalyticsCollectionEnabled": false,
+    "FirebaseAppDelegateProxyEnabled": false,
+    "FirebaseMessagingAutoInitEnabled": false,
+    "FirebaseMessagingInstallationIdEnabled": false,
+    "WoowFeatureAskThisPage": false,
+    "WoowFeatureBotPush": false,
+    "WoowFeatureDenyPageMedia": false,
+    "WoowFeatureProviderSpeech": false
+  },
+  "Mika_LICENSE_and_NOTICE_verified": [
+    {
+      "kind": "license",
+      "archive_path": "Frameworks/AssistantSkills.framework/MikaBundledSkills.json",
+      "document_path": "LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "kind": "notice",
+      "archive_path": "Frameworks/AssistantSkills.framework/MikaBundledSkills.json",
+      "document_path": "NOTICE",
+      "sha256": "7d49ef5ff477ad1a79db8050c7242498a03874e9ac70e7c8f741baeea6a33f24"
+    }
+  ],
+  "packaged_checks_verified": true,
+  "App_Store_ready": false,
+  "limitations": [
+    "No new build, Simulator, device, service, provider turn, or Apple upload",
+    "Source/run binding uses the retained, previously reviewed producer and local signing receipts; not independent source attestation",
+    "SDK manifest declarations are not proof of actual SDK collection or inactivity",
+    "Exact linked SDK revisions, vendor SDK signatures and complete third-party license obligations are not proved by resource bundle names",
+    "Mika archive checks prove packaged bytes, not runtime navigation to the license page",
+    "A final distribution archive and its privacy report must be checked again before submission"
+  ],
+  "license_source_snapshots": {
+    "source": "a53b43c7d2b647e6710c2c45b8c71868b025ebff",
+    "source_lock_sha256": "ed08c3eabbe84a4d9100e2f3246412fdd81b41c18bdb37ff102a574bc73e61e0",
+    "scope": "Source-pinned license snapshots for packages whose resource bundles appear in retained App307; not complete link or legal-compliance proof",
+    "results": [
+      {
+        "identity": "firebase-ios-sdk",
+        "pinned_version": "13.2.0",
+        "pinned_revision": "efad2b784dfae43404dc1fcfdf272981b235e71f",
+        "url": "https://raw.githubusercontent.com/firebase/firebase-ios-sdk/efad2b784dfae43404dc1fcfdf272981b235e71f/LICENSE",
+        "exit": 0,
+        "http_status": "200",
+        "no_latest_fallback": true,
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      {
+        "identity": "googleutilities",
+        "pinned_version": "8.1.5",
+        "pinned_revision": "5459ee5603def3db0fe14ca522185f42c48d978e",
+        "url": "https://raw.githubusercontent.com/google/GoogleUtilities/5459ee5603def3db0fe14ca522185f42c48d978e/LICENSE",
+        "exit": 0,
+        "http_status": "200",
+        "no_latest_fallback": true,
+        "bytes": 12543,
+        "sha256": "ad6d036b9a78f0e1700d68039c06058033fea063172ce2dc68e382a24b4d1928"
+      },
+      {
+        "identity": "googledatatransport",
+        "pinned_version": "10.1.1",
+        "pinned_revision": "ba3358d3c3dbae8ef230b58a46b97ad65e84e974",
+        "url": "https://raw.githubusercontent.com/google/GoogleDataTransport/ba3358d3c3dbae8ef230b58a46b97ad65e84e974/LICENSE",
+        "exit": 0,
+        "http_status": "200",
+        "no_latest_fallback": true,
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      {
+        "identity": "promises",
+        "pinned_version": "2.4.1",
+        "pinned_revision": "f4a19a3c313dc2616c70bb49d29a799fb16be837",
+        "url": "https://raw.githubusercontent.com/google/promises/f4a19a3c313dc2616c70bb49d29a799fb16be837/LICENSE",
+        "exit": 0,
+        "http_status": "200",
+        "no_latest_fallback": true,
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      {
+        "identity": "nanopb",
+        "pinned_version": "2.30910.1",
+        "pinned_revision": "3851d94a41890dea16dc3db34caf60e585cb4163",
+        "url": "https://raw.githubusercontent.com/firebase/nanopb/3851d94a41890dea16dc3db34caf60e585cb4163/LICENSE.txt",
+        "exit": 0,
+        "http_status": "200",
+        "no_latest_fallback": true,
+        "bytes": 898,
+        "sha256": "e2f2fc8fe3faa7dcb09dbe995db48c6ec5c1f72705db915101e4a83fed44f66d"
+      }
+    ]
+  },
+  "source_lock_is_not_a_complete_linked_SDK_inventory": true,
+  "license_notices_installed_into_the_App_this_round": false,
+  "official_requirements_checked": {
+    "checked_date": "2026-12-04",
+    "SDK": {
+      "source": "https://developer.apple.com/support/upcoming-requirements/",
+      "required_since": "2026-04-28",
+      "minimum_Xcode": "26",
+      "minimum_iOS_SDK": "26",
+      "existing_package_metadata_meets_these_version_numbers": true,
+      "not_an_Apple_validation_result": true
+    },
+    "screenshots": {
+      "source": "https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/",
+      "required": "iPhone Dynamic Island medium and iPad 13-inch for supported platforms",
+      "actual_final_candidate_captures_still_required": true
+    }
+  }
+}

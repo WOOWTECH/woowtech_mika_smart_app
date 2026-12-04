@@ -138,6 +138,22 @@
       "change": "The non-Simulator setup throws XCTSkip; teardown has no App actions outside Simulator.",
       "validation": "Simulator/device conditional frontend parse exit 0 only; no typecheck or execution.",
       "review_basis": "Independent source review found that this one fixture class lacked its own non-Simulator skip."
+    },
+    "existing_development_package_audit": {
+      "source": "a53b43c7d2b647e6710c2c45b8c71868b025ebff",
+      "build": "307",
+      "CI_run": 47291250841,
+      "CI_attempt": 1,
+      "evidence": "evidence/packaged-app307-privacy-20261204.json",
+      "evidence_sha256": "e1cf7e76672dd3fc2143596c8846f4e15a89295f758abf2e99ccc2f7f2abf157",
+      "deep_signature_verified": true,
+      "privacy_manifests": 17,
+      "source_owned_manifests_matching": 3,
+      "permission_localizations_matching": 3,
+      "Mika_license_and_notice_hashes_verified": true,
+      "source_pinned_vendor_license_snapshots": 5,
+      "runtime_or_Apple_acceptance": false,
+      "distribution_archive_checked": false
     }
   },
   "privacy_review": {
@@ -266,6 +282,21 @@
         "Review the actual App Privacy answers for the integrated service traffic, media and location.",
         "Check the final release authorization and withdrawal flows on device."
       ]
+    },
+    "packaged_SDK_declarations": {
+      "scope": "Manifest declarations in the retained development App307, not evidence of actual collection",
+      "types_declared_in_vendor_manifests": [
+        "NSPrivacyCollectedDataTypeDeviceID",
+        "NSPrivacyCollectedDataTypeOtherDataTypes",
+        "NSPrivacyCollectedDataTypeOtherDiagnosticData"
+      ],
+      "packaged_configuration": {
+        "WoowFeatureBotPush": false,
+        "FirebaseMessagingAutoInitEnabled": false,
+        "FirebaseAnalyticsCollectionEnabled": false,
+        "FirebaseAppID_empty": true
+      },
+      "remaining": "Verify actual configured SDK behavior, final archive privacy report, exact linked dependency graph and third-party notices. Do not equate source lock entries or manifest declarations with active collection."
     }
   },
   "screenshot_plan": {
@@ -342,6 +373,11 @@
     {
       "id": "screenshots",
       "status": "plan_ready_captures_pending"
+    },
+    {
+      "id": "final-archive-SDK-privacy-and-notices",
+      "status": "development_package_inventory_complete_final_archive_pending",
+      "detail": "17 manifests, 3 purpose localizations and Mika notice/license are checked in App307; five vendor license sources are snapshotted at pinned commits. Final distribution privacy report, linked SDK revisions/signatures and complete notice delivery remain to verify."
     }
   ],
   "official_references": {

@@ -92,6 +92,16 @@
   版本為 0.3.0，正式 build／ASC record 尚未選定。真實審查資料只由私密欄位交付。
 - [來源、權限、隱私資料流及截圖規格核對](appstore-release-readiness-20261204.json)：
   列明已核對事項、現有 CI 失敗、政策落差、審查環境與截圖待辦，不作自動提交依據。
+- [既有 307 開發包的實際資源核對](evidence/packaged-app307-privacy-20261204.json)：
+  原始未簽章 ZIP 與保留的開發簽章包資源相符，簽章完整性檢查通過；包內有 17 份
+  隱私宣告、三語權限說明及雜湊相符的 Mika LICENSE／NOTICE。另取得 5 個套件
+  固定版本的授權原文雜湊。這不是 distribution archive 或 Apple 審查結果，也沒有
+  在本輪把新增的第三方聲明裝進 App。
+
+Firebase／Google 元件的包內宣告包含裝置識別與診斷等資料類型；同包的遠端推播、
+Firebase auto-init 與 analytics 設定為停用，Firebase App ID 為空。宣告不等於實際
+蒐集證據，停用設定也不代替最終 archive 的 SDK／資料流核對。正式打包後仍須核對
+實際連結的依賴、隱私報告與第三方聲明；不能只看 App 自有的三份 manifest。
 
 HA 固定 rc.31 來源的協作核對指出：外部 app 若明確經過允許的 bridge 提交內容到
 context API，內容可保存在 HA SQLite，並在合資格的後續對話轉送所選模型；
