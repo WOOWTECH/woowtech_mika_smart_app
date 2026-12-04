@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: woowtech-${{ github.event.pull_request.number || github.ref }}-${{ inputs.woowtech_only && 'woowtech-only' || 'all-products' }}
+  group: woowtech-${{ github.event.pull_request.number || github.ref }}-${{ inputs.sources_only && 'sources-only' || inputs.woowtech_only && 'woowtech-only' || 'all-products' }}
   cancel-in-progress: true
 
 jobs:
