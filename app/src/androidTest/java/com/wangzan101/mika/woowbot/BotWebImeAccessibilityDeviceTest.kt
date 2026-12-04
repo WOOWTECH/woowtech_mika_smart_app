@@ -1689,7 +1689,7 @@ class BotWebImeAccessibilityDeviceTest {
 
     /** Fresh emulator only; the optional Chinese flow changes disposable Gboard preferences. */
     internal fun gboardLanguageSettingsInventory(chinese: Boolean = false,
-        target: GboardChineseTarget = GboardChineseTarget.EDITOR) {
+        target: GboardChineseTarget = GboardChineseTarget.EDITOR, editing: Boolean = false) {
         val evidence = JSONObject().put("schema", 1).put("phase", "admission")
             .put("typingAttempts", 0).put("manualConnections", 0)
             .put("settingsKeyActions", 0).put("languageChangeActions", 0)
@@ -1697,6 +1697,8 @@ class BotWebImeAccessibilityDeviceTest {
         var primary: Throwable? = null
         try {
             require(chinese || target == GboardChineseTarget.EDITOR)
+            require(!editing || (chinese && InstrumentationRegistry.getArguments()
+                .getString("gboardEditingDisposable") == "true"))
             if (chinese) evidence.put("fieldId", target.id).put("fieldKind", target.kind)
             requireGboardKeyInputAdmission(evidence)
             assertEquals("explicit settings-only probe required", "true",
@@ -1763,6 +1765,7 @@ class BotWebImeAccessibilityDeviceTest {
                     }
                 }
                 if (chinese) actualTraditionalChineseKeys(auto, view, evidence, target)
+                if (editing) actualTraditionalChineseEditing(auto, view, evidence, target)
             }
         } catch (failure: Throwable) {
             primary = failure
@@ -1848,6 +1851,140 @@ class BotWebImeAccessibilityDeviceTest {
         evidence.put("committedDraftReopenVerified", true).put("phase", "complete")
     }
 
+    /** Fresh disposable emulator only. Paste is an AX action, replacement uses real Gboard keys.
+     * No JS text writes, manual InputConnection, key injection, menu/coordinate guesses or retries.
+     */
+    private fun actualTraditionalChineseEditing(auto: android.app.UiAutomation, view: WebView,
+        evidence: JSONObject, target: GboardChineseTarget) {
+        val edit = JSONObject().put("schema", 1).put("fieldId", target.id).put("fieldKind", target.kind)
+            .put("status", "started").put("clipboardWritten", false).put("clipboardCleared", false)
+        evidence.put("editing", edit).put("phase", "chinese-selection-paste-replacement")
+        val states = org.json.JSONArray()
+        val selections = org.json.JSONArray()
+        edit.put("states", states).put("selectionActions", selections)
+        val manager = context.getSystemService(android.content.ClipboardManager::class.java)
+        val originalDocument = js(view, "performance.timeOrigin")
+        assertNotNull(originalDocument)
+        val clipboardLabel = "WOOW synthetic editing"
+        val pastedText = "您好🙂"
+        var wroteClipboard = false
+        var primary: Throwable? = null
+        fun state(name: String): JSONObject {
+            val dom = gboardChineseSnapshot(view, target)
+            states.put(JSONObject().put("name", name).put("dom", dom))
+            assertGboardChineseField(dom)
+            assertSame("editing recreated WebView", view, web())
+            assertEquals("editing reloaded document", originalDocument, js(view, "performance.timeOrigin"))
+            return dom
+        }
+        fun equalEvents(before: JSONObject, after: JSONObject) {
+            for (key in listOf("value", "valueLength", "starts", "updates", "ends", "inputs", "focusout",
+                "documentFocusout", "submitCount", "buttonCount", "selectionStart", "selectionEnd"))
+                assertEquals("editing changed $key unexpectedly", before.get(key), after.get(key))
+        }
+        fun selectFirstCharacter() {
+            val record = JSONObject().put("start", 0).put("end", 1).put("attempts", 1)
+            selections.put(record)
+            withFocusedGboardChineseField(auto, view, evidence, target) { field ->
+                assertTrue("selection action unavailable", field.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_SELECTION })
+                val accepted = field.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, 1)
+                })
+                record.put("accepted", accepted)
+                assertTrue("single selection refused", accepted)
+            }
+            waitFor("selection did not reach selected DOM field") {
+                val s = gboardChineseSnapshot(view, target)
+                s.getInt("selectionStart") == 0 && s.getInt("selectionEnd") == 1
+            }
+            val s = gboardChineseSnapshot(view, target)
+            record.put("domStart", s.getInt("selectionStart")).put("domEnd", s.getInt("selectionEnd"))
+        }
+        try {
+            instrumentation.runOnMainSync {
+                edit.put("clipboardInitiallyEmpty", !manager.hasPrimaryClip())
+            }
+            assertTrue("fresh emulator clipboard must be empty; leave unknown content untouched", edit.getBoolean("clipboardInitiallyEmpty"))
+            assertEquals("actual Gboard starting draft missing", "你", gboardChineseSnapshot(view, target).getString("value"))
+            selectFirstCharacter()
+            val before = state("beforePaste")
+            instrumentation.runOnMainSync {
+                // Mark ownership before the system call, so cleanup runs even after partial failure.
+                wroteClipboard = true
+                manager.setPrimaryClip(android.content.ClipData.newPlainText(clipboardLabel, pastedText))
+                edit.put("clipboardWritten", true)
+            }
+            withFocusedGboardChineseField(auto, view, evidence, target) { field ->
+                assertTrue("paste action unavailable", field.actionList.any { it.id == AccessibilityNodeInfo.ACTION_PASTE })
+                edit.put("pasteActions", 1)
+                val accepted = field.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                edit.put("pasteAccepted", accepted)
+                assertTrue("single paste refused", accepted)
+            }
+            waitFor("paste did not reach WebView") {
+                jsString(view, "document.getElementById('${target.id}').${target.valueProperty}") == pastedText
+            }
+            val pasted = state("pasted")
+            assertEquals("UTF16 emoji boundary", 4, pasted.getInt("valueLength"))
+            assertEquals(4, pasted.getInt("selectionStart")); assertEquals(4, pasted.getInt("selectionEnd"))
+            assertTrue("paste delivered no input event", pasted.getInt("inputs") > before.getInt("inputs"))
+            assertEquals(pasted.getInt("starts"), pasted.getInt("ends"))
+            selectFirstCharacter()
+            val selected = state("selectedForReplacement")
+            // Selection changes range only, never text or input/composition counters.
+            equalEvents(JSONObject(pasted.toString()).put("selectionStart", 0).put("selectionEnd", 1), selected)
+            val phoneticBefore = evidence.getInt("phoneticKeyActions")
+            val candidateBefore = evidence.getInt("candidateActions")
+            val keyboard = GboardChineseKeyboard(auto, evidence)
+            for (symbol in listOf("ㄋ", "ㄧ", "ˇ")) keyboard.key(symbol)
+            keyboard.commitNi()
+            edit.put("replacementPhoneticActions", evidence.getInt("phoneticKeyActions") - phoneticBefore)
+                .put("replacementCandidateActions", evidence.getInt("candidateActions") - candidateBefore)
+            waitFor("real Gboard did not replace selected Chinese character") {
+                jsString(view, "document.getElementById('${target.id}').${target.valueProperty}") == "你好🙂"
+            }
+            val replaced = state("replaced")
+            assertEquals(4, replaced.getInt("valueLength"))
+            assertEquals(1, replaced.getInt("selectionStart")); assertEquals(1, replaced.getInt("selectionEnd"))
+            assertTrue("replacement delivered no input event", replaced.getInt("inputs") > selected.getInt("inputs"))
+            assertEquals("replacement left composition open", replaced.getInt("starts"), replaced.getInt("ends"))
+            for (key in listOf("focusout", "documentFocusout"))
+                assertEquals("replacement blurred field", before.getInt(key), replaced.getInt(key))
+            instrumentation.runOnMainSync {
+                context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+            }
+            waitFor("editing keyboard did not hide") { !gboardKeyImeVisible(view) }
+            equalEvents(replaced, state("hidden"))
+            withFocusedGboardChineseField(auto, view, evidence, target) { field ->
+                assertTrue("editing reopen click refused", field.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                waitFor("editing keyboard did not reopen") { gboardKeyImeVisible(view) }
+            }
+            equalEvents(replaced, state("reopened"))
+            edit.put("sameDocument", true).put("status", "passed")
+        } catch (failure: Throwable) {
+            primary = failure
+            edit.put("status", "failed").put("failureType", failure.javaClass.simpleName)
+        } finally {
+            if (wroteClipboard) try {
+                instrumentation.runOnMainSync {
+                    val clip = manager.primaryClip
+                    // Never erase an unrecognized concurrent clipboard change or record its contents.
+                    check(clip == null || (clip.itemCount == 1 && clip.description.label?.toString() == clipboardLabel &&
+                        clip.getItemAt(0).text?.toString() == pastedText)) { "Synthetic clipboard ownership changed" }
+                    manager.clearPrimaryClip()
+                    edit.put("clipboardCleared", true).put("clipboardEmptyAfter", !manager.hasPrimaryClip())
+                    check(edit.getBoolean("clipboardEmptyAfter")) { "Synthetic clipboard not cleared" }
+                }
+            } catch (failure: Throwable) {
+                edit.put("status", "failed").put("cleanupFailureType", failure.javaClass.simpleName)
+                if (primary == null) primary = failure else primary!!.addSuppressed(failure)
+            }
+        }
+        primary?.let { throw it }
+        evidence.put("phase", "complete")
+    }
+
     /** Read only; field counts are scoped by id; documentFocusout retains the legacy whole-page guard. */
     private fun gboardChineseSnapshot(view: WebView, target: GboardChineseTarget): JSONObject {
         val state = JSONObject(requireNotNull(jsString(view, """
@@ -1855,7 +1992,13 @@ class BotWebImeAccessibilityDeviceTest {
             const e=window.events.filter(e=>e.id==='${target.id}'), c=t=>e.filter(x=>x.type===t).length;
             const input=e.filter(x=>x.type==='input').slice(-1)[0],
             boundary=e.filter(x=>x.type==='compositionstart'||x.type==='compositionend').slice(-1)[0];
+            const sel=window.getSelection();
+            const offset=(node,offset)=>{if(!node||!field.contains(node))return -1;
+              const r=document.createRange();r.selectNodeContents(field);r.setEnd(node,offset);return r.toString().length;};
+            const range=sel&&sel.rangeCount===1?sel.getRangeAt(0):null;
             return JSON.stringify({fieldId:'${target.id}',fieldKind:'${target.kind}',
+            selectionStart:field.tagName==='TEXTAREA'?field.selectionStart:range?offset(range.startContainer,range.startOffset):-1,
+            selectionEnd:field.tagName==='TEXTAREA'?field.selectionEnd:range?offset(range.endContainer,range.endOffset):-1,
             activeField:document.activeElement===field,documentFocused:document.hasFocus(),
             value:value.slice(0,32),valueLength:value.length,valueTruncated:value.length>32,
             otherFieldEmpty:document.getElementById('${target.otherId}').${target.otherValueProperty}==='',

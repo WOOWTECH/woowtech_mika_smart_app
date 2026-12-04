@@ -370,3 +370,44 @@ the keyboard admission check and no setting override are permitted. Each pair
 requires matching APK/environment and eligible original failures before a title
 contrast can be reported; other results remain individually visible and cannot
 be selectively pooled into a successful pair.
+
+At `e3d9f48754a9ac0c1b1e93afd15071e9ba8a41b8`, run `47296744981`, all
+four predeclared jobs completed without extra functional retries. Replica1 sham
+144920722100 and title144920721939 both passed the original target, all12
+predecessors and all13 cleanup cycles, using matching APK/environment. Replica2
+sham144920721902 also passed; title144920722038 stopped at keyboard admission
+(`show_ime_with_hard_keyboard=0`, required1) before instrumentation. All started
+QA packages stopped and their settings restored; the admission failure restored
+settings without starting QA. No failure-only title probe ran in any job. Thus
+there are **zero eligible title contrasts**, not evidence of a title repair.
+The failed workflow and individual outcomes remain retained.
+
+Independent upstream source review found Chromium commit
+[`267c77ae086a81a106f28bbda243ac83de6b533e`](https://github.com/chromium/chromium/commit/267c77ae086a81a106f28bbda243ac83de6b533e)
+adds `GetLeafMap().erase(this)` to the Android accessibility-node destructor.
+The tested124 source lacks this erase and consults its pointer-keyed leaf cache
+before its document-root exception. Teardown/initialization do not guarantee a
+cache reset, while delivered children-changed events can reset it. Reuse of a
+pointer containing an old cached-true value without an intervening reset is a
+source-level hypothesis only: no native address, cached value or reset trace has
+been observed in these OS receipts. That upstream commit also changes pruning;
+a whole-provider upgrade would not isolate this patch. No shipped binary fix,
+first fixed release or root cause is claimed, and no product DOM/focus workaround
+has been added based on this hypothesis.
+
+The separate `gboard-editing` cohort adds two new methods on fresh disposable
+Play images, one for contenteditable and one for textarea, sharing one APK build.
+After real Zhuyin keys/candidate commit `你` and the existing draft-reopen check,
+one accessibility selection/paste replaces it with synthetic `您好🙂`. A second
+selection covers only the first Chinese character; three real Gboard phonetic
+keys and its candidate must produce exactly `你好🙂`, preserving the surrogate
+pair and the unselected suffix. The test then hides/reopens the IME and requires
+the draft, selection and input/composition counters to remain unchanged.
+Read-only DOM observations check same-document identity and the other field's
+zero events. The clipboard must start empty and its owned synthetic entry must
+be cleared in finally, without recording or deleting unknown clipboard content.
+Distinct selectors and strict editing-receipt validation prevent an old basic
+keyboard pass or JUnit-only pass from substituting for these new checks. This
+is AX selection/paste with real IME replacement, not a Gboard clipboard menu,
+emoji-picker, TalkBack gesture/speech, or physical POCO test. No product source
+changes or new title-probe retries are part of this cohort.

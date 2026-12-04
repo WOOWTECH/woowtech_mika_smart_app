@@ -86,4 +86,10 @@ class BotWebExistingTalkBackDeviceTest {
     @Test fun actualGboardTraditionalChineseAndDraftReopen() = fixture.gboardLanguageSettingsInventory(chinese = true)
     @Test fun actualGboardTraditionalChineseTextareaAndDraftReopen() = fixture.gboardLanguageSettingsInventory(
         chinese = true, target = BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA)
+
+    // Distinct new cases: AX selection/paste plus real Gboard replacement; no gesture claim.
+    @Test fun actualGboardTraditionalChineseEditorEditing() = fixture.gboardLanguageSettingsInventory(
+        chinese = true, editing = true)
+    @Test fun actualGboardTraditionalChineseTextareaEditing() = fixture.gboardLanguageSettingsInventory(
+        chinese = true, target = BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA, editing = true)
 }

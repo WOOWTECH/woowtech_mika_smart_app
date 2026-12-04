@@ -5,7 +5,7 @@ on:
       cohort:
         description: Isolated cohort; never rerun completed controls by default
         type: choice
-        options: [gboard, gboard-fields, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle, native-focus, title-lifecycle, title-replication]
+        options: [gboard, gboard-fields, gboard-editing, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle, native-focus, title-lifecycle, title-replication]
         default: gboard
         required: true
 permissions:
@@ -55,6 +55,7 @@ jobs:
           python3 .github/scripts/test-webview-talkback-selector.py
           python3 .github/scripts/test-native-focus-probe-results.py
           python3 .github/scripts/test-title-probe-results.py
+          python3 .github/scripts/test-gboard-editing-results.py
       - uses: actions/upload-artifact@v7
         with:
           name: empty-subtree-apks-${{ github.sha }}
@@ -115,11 +116,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   gboard-catalog:
-    if: inputs.cohort == 'gboard' || inputs.cohort == 'gboard-fields' || inputs.cohort == 'both'
+    name: ${{ inputs.cohort == 'gboard-editing' && format('gboard-editing ({0})', matrix.field) || format('gboard-catalog ({0})', matrix.field) }}
+    if: inputs.cohort == 'gboard' || inputs.cohort == 'gboard-fields' || inputs.cohort == 'gboard-editing' || inputs.cohort == 'both'
     strategy:
       fail-fast: false
       matrix:
-        field: ${{ fromJSON(inputs.cohort == 'gboard-fields' && '["editor","textarea"]' || '["editor"]') }}
+        field: ${{ fromJSON((inputs.cohort == 'gboard-fields' || inputs.cohort == 'gboard-editing') && '["editor","textarea"]' || '["editor"]') }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -155,12 +157,12 @@ jobs:
           profile: pixel_7
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
-          script: python3 .github/scripts/webview-talkback-emulator.py device-apks --chinese-field ${{ matrix.field }}
+          script: python3 .github/scripts/webview-talkback-emulator.py device-apks --chinese-field ${{ matrix.field }} --scenario ${{ inputs.cohort == 'gboard-editing' && 'editing' || 'basic' }}
       - name: Preserve setup, every method, and restoration outcome
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: real-talkback-${{ matrix.field }}-${{ github.sha }}-attempt${{ github.run_attempt }}
+          name: real-talkback-${{ inputs.cohort == 'gboard-editing' && 'editing-' || '' }}${{ matrix.field }}-${{ github.sha }}-attempt${{ github.run_attempt }}
           path: |
             talkback-*.json
             talkback-*.txt

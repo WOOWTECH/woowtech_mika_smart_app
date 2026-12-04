@@ -155,7 +155,7 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
 
     fun key(symbol: String) {
         check(symbol in setOf("ㄋ", "ㄧ", "ˇ"))
-        if (symbol == "ㄋ") awaitLanguageDownloadQuiet()
+        if (symbol == "ㄋ" && evidence.optInt("typingAttempts") == 0) awaitLanguageDownloadQuiet()
         // 457e26/run47276370237 exposed spoken names instead of the Zhuyin glyphs.
         // Bind each observed name to its exact resource; never click an arbitrary text
         // match or a coordinate. The later candidate/DOM assertions prove key delivery.
@@ -237,7 +237,7 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
             screen.receipt.put("expectedCandidateCharacter", "你")
                 .put("observedSpokenLabelAllowed", "你好的你")
             click(screen, visible(screen.nodes, ::candidate), "你 candidate", "candidate")
-            evidence.put("candidateActions", 1)
+            evidence.put("candidateActions", evidence.optInt("candidateActions") + 1)
         }
     }
 }

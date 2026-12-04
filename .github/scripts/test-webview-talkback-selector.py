@@ -38,6 +38,22 @@ class FieldSelectionTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             runner.main('unused', 'unknown')
 
+    def test_old_pass_cannot_substitute_for_editing_receipt(self):
+        for field, method in runner.CHINESE_METHODS.items():
+            with self.subTest(field=field):
+                result = runner.parse_output(raw(method), field, 'editing')
+                self.assertTrue(result['problems'])
+                self.assertFalse(result['editingAudit']['valid'])
+
+    def test_editing_junit_pass_without_runtime_receipt_fails(self):
+        for field, method in runner.EDITING_METHODS.items():
+            with self.subTest(field=field):
+                self.assertTrue(runner.parse_output(raw(method), field, 'editing')['problems'])
+
+    def test_unknown_scenario_fails_before_device_admission(self):
+        with self.assertRaises(ValueError):
+            runner.main('unused', 'editor', 'unknown')
+
 
 if __name__ == '__main__':
     unittest.main()

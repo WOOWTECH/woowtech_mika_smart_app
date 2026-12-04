@@ -30,6 +30,10 @@ CHINESE_METHODS = {
     'editor': 'actualGboardTraditionalChineseAndDraftReopen',
     'textarea': 'actualGboardTraditionalChineseTextareaAndDraftReopen',
 }
+EDITING_METHODS = {
+    'editor': 'actualGboardTraditionalChineseEditorEditing',
+    'textarea': 'actualGboardTraditionalChineseTextareaEditing',
+}
 GBOARD_INVENTORY_VERSION = '14.2.09.629370537-preload-x86_64'
 GBOARD_KEY_DESCRIPTION = 'N'
 GBOARD_EXPECTED_CHARACTER = 'N'
@@ -69,14 +73,24 @@ def restore(before):
 
 
 
-def parse_output(output, chinese_field='editor'):
+def parse_output(output, chinese_field='editor', scenario='basic'):
+    if scenario not in ('basic', 'editing'):
+        raise ValueError('Unknown keyboard scenario')
     spec = importlib.util.spec_from_file_location('results', '.github/scripts/web-share-results.py')
     parser = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(parser)
-    expected = {CLASS + '#' + CHINESE_METHODS[chinese_field]}
+    expected = {CLASS + '#' + (EDITING_METHODS if scenario == 'editing' else CHINESE_METHODS)[chinese_field]}
     observed, problems = parser.parse_results(output, expected)
-    return {'expected': sorted(expected), 'observed': observed,
-            'missingMethods': sorted(expected - set(observed)), 'problems': problems}
+    result = {'expected': sorted(expected), 'observed': observed,
+              'missingMethods': sorted(expected - set(observed)), 'problems': problems}
+    if scenario == 'editing':
+        spec = importlib.util.spec_from_file_location('editing_results', '.github/scripts/gboard-editing-results.py')
+        audit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit)
+        result['editingAudit'] = audit.audit(output, chinese_field)
+        if not result['editingAudit']['valid']:
+            problems.extend(result['editingAudit']['errors'])
+    return result
 
 
 def stop_qa():
@@ -107,15 +121,20 @@ def stop_qa():
     return {'stopped': False, 'errors': errors}
 
 
-def main(apk_dir, chinese_field='editor'):
-    method = CHINESE_METHODS[chinese_field]  # Validate before any emulator operation.
+def main(apk_dir, chinese_field='editor', scenario='basic'):
+    if scenario not in ('basic', 'editing'):
+        raise ValueError('Unknown keyboard scenario')
+    method = (EDITING_METHODS if scenario == 'editing' else CHINESE_METHODS)[chinese_field]
     if os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('GitHub disposable emulator required; refusing local/physical execution')
     receipt = {'workflowHead': os.environ['GITHUB_SHA'], 'apkSourceHead': os.environ['GITHUB_SHA'],
                'productSourceBaseline': PRODUCT_BASELINE,
-               'scope': 'real TalkBack service plus stock Gboard Traditional Chinese configuration and semantic key/candidate/reopen candidate; not gestures, speech or POCO',
+               'scope': ('real TalkBack service plus stock Gboard Traditional Chinese, AX selection/paste, '
+                         'real-key replacement and draft reopening; not clipboard menu, emoji picker, gestures, speech or POCO'
+                         if scenario == 'editing' else
+                         'real TalkBack service plus stock Gboard Traditional Chinese configuration and semantic key/candidate/reopen candidate; not gestures, speech or POCO'),
                'gboardPrivatePreferencesRestored': False, 'disposableAvdRequired': True,
-               'chineseField': chinese_field, 'selectedMethod': CLASS + '#' + method,
+               'chineseField': chinese_field, 'scenario': scenario, 'selectedMethod': CLASS + '#' + method,
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     before = None
     test_ime = None
@@ -222,6 +241,8 @@ def main(apk_dir, chinese_field='editor'):
                      '-e', 'gboardLanguageInventory', 'true', '-e', 'gboardChineseDisposable', 'true',
                      '-e', 'expectedGboardKeyDescription', GBOARD_KEY_DESCRIPTION,
                      '-e', 'expectedGboardCharacter', GBOARD_EXPECTED_CHARACTER])
+        if scenario == 'editing':
+            ime_args.extend(['-e', 'gboardEditingDisposable', 'true'])
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,
                               '-e', 'observeExistingTalkBack', 'true', '-e', 'expectedProductWebView', 'preserving',
                               *ime_args,
@@ -229,7 +250,7 @@ def main(apk_dir, chinese_field='editor'):
         output = run.stdout + run.stderr
         Path('talkback-instrumentation.txt').write_text(output)
         phase = 'result_validation'
-        receipt.update(parse_output(output, chinese_field))
+        receipt.update(parse_output(output, chinese_field, scenario))
         if run.returncode != 0:
             receipt['problems'].append('Instrumentation process exit=' + str(run.returncode))
         exit_code = int(bool(receipt['problems']))
@@ -239,7 +260,7 @@ def main(apk_dir, chinese_field='editor'):
         Path('talkback-timeout-' + phase + '.txt').write_text(partial)
         receipt['timeoutPhase'] = phase
         if phase == 'instrumentation':
-            receipt.update(parse_output(partial, chinese_field))
+            receipt.update(parse_output(partial, chinese_field, scenario))
         receipt['error'] = 'Bounded emulator command or instrumentation timeout; no retry'
     except Exception as error:
         receipt['error'] = str(error)
@@ -284,5 +305,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk_dir')
     parser.add_argument('--chinese-field', choices=tuple(CHINESE_METHODS), default='editor')
+    parser.add_argument('--scenario', choices=('basic', 'editing'), default='basic')
     args = parser.parse_args()
-    raise SystemExit(main(args.apk_dir, args.chinese_field))
+    raise SystemExit(main(args.apk_dir, args.chinese_field, args.scenario))
