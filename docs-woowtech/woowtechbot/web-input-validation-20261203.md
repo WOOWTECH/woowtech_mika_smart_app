@@ -488,3 +488,14 @@ toggle state in their pre-action tree; a regular-keyboard suggestion is rejected
 Cleanup first observes the actual location and reopens through the public menu
 only if the panel has returned to keys. Unknown labels/states fail, and every
 action remains single-attempt. Earlier failures are retained.
+
+The clipboard-only `da73b9ebbb085898825ce9fc29d7846c3f0fff55` run `47309703273`
+compiled successfully, but both selected methods failed before clipboard writes
+(editor144965504647, textarea144965774743). The single native header-toggle action
+returned true; the next bounded tree showed regular letter keys and the Clipboard
+toolbar, so enabled-panel observation failed. Four service phases, QA stop and
+settings restoration passed for each method. This does not establish that opt-in
+was applied. The next source adds one explicit toolbar reopen after optional
+opt-in, requiring the prior panel header to be absent before clicking. The enabled
+panel assertion remains mandatory; neither the toggle nor the failed assertion
+is retried. Passed emoji methods remain unselected.

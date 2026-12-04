@@ -34,6 +34,7 @@ ACTIONS = {
     'insert_emoji': (('grinning face', '😀'), 16),
     'open_clipboard_panel': (('Clipboard',), 16),
     'clipboard_enable': (('Turn on clipboard.',), 16),
+    'clipboard_reopen_after_enable': (('Clipboard',), 16),
     'paste_clipboard_tile': ((TEXT['clipboard'],), 16),
     'reopen_features_menu': (('Open features menu',), 16),
     'reopen_clipboard_panel': (('Clipboard',), 16),
@@ -256,7 +257,7 @@ def audit(raw, field, panel):
             errors.append('cleanupReopenRequired boolean missing')
         names = ['open_clipboard_panel', 'clipboard_admission']
         if receipt.get('clipboardOptInRequired') is True:
-            names.append('clipboard_enable')
+            names += ['clipboard_enable', 'clipboard_reopen_after_enable']
         names += ['clipboard_enabled', 'paste_clipboard_tile', 'clipboard_cleanup_location']
         if receipt.get('cleanupReopenRequired') is True:
             names += ['reopen_features_menu', 'reopen_clipboard_panel']
@@ -285,6 +286,8 @@ def audit(raw, field, panel):
         if name in ACTIONS:
             if not _action(screen, *ACTIONS[name]):
                 errors.append(name + ' action/label lineage invalid')
+            if name == 'clipboard_reopen_after_enable' and _clipboard_header(screen['nodes']):
+                errors.append('Post-enable reopen must start outside the clipboard panel')
             if name in ('paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip') and not _clipboard_enabled(screen['nodes']):
                 errors.append(name + ' requires the enabled clipboard panel in the same pre-action tree')
         else:

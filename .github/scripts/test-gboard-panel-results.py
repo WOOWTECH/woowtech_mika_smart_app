@@ -25,6 +25,9 @@ def screen(name, opt_in=False, cleanup_reopen=True):
                  node(2, 1, 2, labels[0])]
         action = dict(labels=list(labels), labelIndices=[2], actionIndex=1,
                       actionId=action_id, attempts=1, accepted=True)
+        if name == 'clipboard_reopen_after_enable':
+            # Actual outside-panel toolbar: description, not the text header.
+            nodes[2]['text'], nodes[2]['description'] = None, 'Clipboard'
         if name in ('paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip'):
             nodes[0]['childCount'] += 2
             nodes += [node(3, 0, 1, 'Clipboard'), node(4, 0, 1, 'Turn off clipboard.')]
@@ -53,7 +56,8 @@ def screen(name, opt_in=False, cleanup_reopen=True):
 def fixtures(field='editor', panel='emoji', opt_in=False, composed=False, cleanup_reopen=True):
     identity = dict(zip(('fieldId', 'fieldKind'), panels.FIELDS[field]))
     names = (['open_emoji_panel', 'emoji_panel_ready', 'insert_emoji'] if panel == 'emoji' else
-             ['open_clipboard_panel', 'clipboard_admission'] + (['clipboard_enable'] if opt_in else []) +
+             ['open_clipboard_panel', 'clipboard_admission'] +
+             (['clipboard_enable', 'clipboard_reopen_after_enable'] if opt_in else []) +
              ['clipboard_enabled', 'paste_clipboard_tile', 'clipboard_cleanup_location'] +
              (['reopen_features_menu', 'reopen_clipboard_panel'] if cleanup_reopen else []) +
              ['clipboard_reopened', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent'])
@@ -155,6 +159,54 @@ class PanelAuditTests(unittest.TestCase):
                 sc['action']['accepted'] = False
             else:
                 sc['action']['attempts'] = 2
+            with self.subTest(mutation=mutation):
+                self.rejects(r, s, panel='clipboard')
+
+    def test_post_enable_reopen_is_mandatory_only_for_opt_in_and_in_order(self):
+        for mutation in ('missing', 'duplicate', 'before_enable', 'after_enabled', 'without_opt_in'):
+            opt_in = mutation != 'without_opt_in'
+            r, s = fixtures(panel='clipboard', opt_in=opt_in)
+            if opt_in:
+                i = next(i for i, stage in enumerate(s) if stage['stage'] == 'clipboard_reopen_after_enable')
+                if mutation == 'missing':
+                    s.pop(i)
+                elif mutation == 'duplicate':
+                    s.insert(i, copy.deepcopy(s[i]))
+                else:
+                    j = i - 1 if mutation == 'before_enable' else i + 1
+                    s[i], s[j] = s[j], s[i]
+            else:
+                s.insert(2, dict(stage='clipboard_reopen_after_enable', status='observed',
+                                 screen=screen('clipboard_reopen_after_enable')))
+            # Old receipts cannot pass by forging otherwise consistent stage counts.
+            for sequence, stage in enumerate(s):
+                stage['sequence'] = sequence
+            r['panelStageCount'] = len(s)
+            with self.subTest(mutation=mutation):
+                self.rejects(r, s, panel='clipboard')
+
+    def test_post_enable_reopen_rejects_visible_header_even_with_valid_action_lineage(self):
+        r, s = fixtures(panel='clipboard', opt_in=True)
+        sc = next(x['screen'] for x in s if x['stage'] == 'clipboard_reopen_after_enable')
+        sc['nodes'][2]['text'] = 'Clipboard'
+        self.assertTrue(panels._action(sc, *panels.ACTIONS['clipboard_reopen_after_enable']))
+        self.rejects(r, s, panel='clipboard')
+
+    def test_post_enable_reopen_is_one_accepted_clipboard_action_not_toggle_retry(self):
+        for mutation in ('toggle_retry', 'repeated', 'refused', 'missing_action', 'incomplete'):
+            r, s = fixtures(panel='clipboard', opt_in=True)
+            sc = next(x['screen'] for x in s if x['stage'] == 'clipboard_reopen_after_enable')
+            if mutation == 'toggle_retry':
+                sc['nodes'][2]['description'] = 'Turn on clipboard.'
+                sc['action']['labels'] = ['Turn on clipboard.']
+            elif mutation == 'repeated':
+                sc['action']['attempts'] = 2
+            elif mutation == 'refused':
+                sc['action']['accepted'] = False
+            elif mutation == 'missing_action':
+                del sc['action']
+            else:
+                sc['complete'] = False
             with self.subTest(mutation=mutation):
                 self.rejects(r, s, panel='clipboard')
 

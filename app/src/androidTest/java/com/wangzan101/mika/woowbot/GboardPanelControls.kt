@@ -24,8 +24,9 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         nodes.none { matches(it, setOf("Turn on clipboard.")) }
 
     fun action(stage: String, labels: Set<String>, action: Int = AccessibilityNodeInfo.ACTION_CLICK,
-               inClipboard: Boolean = false) {
-        observe(stage, { nodes -> (!inClipboard || clipboardEnabled(nodes)) && nodes.any { matches(it, labels) } }) { screen ->
+               inClipboard: Boolean = false, outsideClipboard: Boolean = false) {
+        observe(stage, { nodes -> (!inClipboard || clipboardEnabled(nodes)) &&
+            (!outsideClipboard || nodes.none(::clipboardHeader)) && nodes.any { matches(it, labels) } }) { screen ->
             val indices = screen.nodes.indices.filter { matches(screen.nodes[it], labels) }
             val targets = indices.map { source ->
                 var index = source
@@ -55,7 +56,12 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             evidence.put("clipboardOptInRequired", enable)
         }
         // Pin the actual native header toggle, not the tutorial's body button.
-        if (enable) action("clipboard_enable", setOf("Turn on clipboard."))
+        if (enable) {
+            action("clipboard_enable", setOf("Turn on clipboard."))
+            // da73's actual opt-in returns to letter keys. Reopen the toolbar panel
+            // once before verifying the enabled state; never toggle or paste twice.
+            action("clipboard_reopen_after_enable", setOf("Clipboard"), outsideClipboard = true)
+        }
         observe("clipboard_enabled", ::clipboardEnabled)
     }
 
