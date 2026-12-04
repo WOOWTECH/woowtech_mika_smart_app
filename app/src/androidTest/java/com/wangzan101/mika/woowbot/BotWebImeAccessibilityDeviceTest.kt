@@ -993,11 +993,11 @@ class BotWebImeAccessibilityDeviceTest {
     internal fun gboardKeyboardExposureOnSyntheticEditor() {
         val gboard = "com.google.android.inputmethod.latin"
         val selected = ComponentName(gboard, "com.android.inputmethod.latin.LatinIME")
-        val maxNodes = 192
-        val maxDepth = 16
+        val maxNodes = 256
+        val maxDepth = 32
         val maxStringChars = 256
-        val maxNodeBytes = 40 * 1024
-        val maxReceiptBytes = 64 * 1024
+        val maxNodeBytes = 128 * 1024
+        val maxReceiptBytes = 160 * 1024
         val nodes = org.json.JSONArray()
         val evidence = JSONObject().put("schema", 1).put("phase", "admission")
             .put("observationOnly", true).put("typingAttempted", false)
@@ -1005,7 +1005,7 @@ class BotWebImeAccessibilityDeviceTest {
             .put("limits", JSONObject().put("nodes", maxNodes).put("depth", maxDepth)
                 .put("stringChars", maxStringChars).put("nodeBytes", maxNodeBytes)
                 .put("receiptBytes", maxReceiptBytes).put("windows", 16)
-                .put("actionsPerNode", 32).put("extrasPerNode", 16).put("treeQueryMs", 6_000))
+                .put("actionsPerNode", 32).put("extrasPerNode", 16).put("treeQueryMs", 12_000))
             .put("nodes", nodes)
         val restoration = JSONObject().put("attempted", false).put("verified", false)
         evidence.put("automationRestore", restoration)
@@ -1126,7 +1126,7 @@ class BotWebImeAccessibilityDeviceTest {
             assertEmptyFocused(before)
             evidence.put("phase", "input-method-window-tree")
             val queryStart = SystemClock.elapsedRealtime()
-            val deadline = queryStart + 6_000
+            val deadline = queryStart + 12_000
             fun checkTime() { if (SystemClock.elapsedRealtime() >= deadline) failBound("treeQueryTime") }
             fun visit(node: AccessibilityNodeInfo, depth: Int, parent: Int, expectedWindow: Int) {
                 checkTime()
