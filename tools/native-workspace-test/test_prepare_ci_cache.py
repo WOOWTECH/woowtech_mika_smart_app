@@ -130,7 +130,8 @@ class CandidateCacheTests(unittest.TestCase):
         def download(args, **kwargs):
             self.assertTrue(kwargs['check'])
             self.assertEqual(args[-1], 'https://repo.maven.apache.org/maven2/example/public-fixture/1/public-fixture-1.jar')
-            for flag, value in [('--retry', '3'), ('--retry-max-time', '180'), ('--max-time', '120'),
+            # Preserve this edition's existing bounded primary/mirror downloader.
+            for flag, value in [('--retry', '2'), ('--retry-max-time', '45'), ('--max-time', '30'),
                                 ('--max-filesize', str(len(self.public_bytes)))]:
                 self.assertEqual(args[args.index(flag) + 1], value)
             Path(args[args.index('--output') + 1]).write_bytes(self.public_bytes)
