@@ -20,7 +20,7 @@ import XCTest
         let valid = Action(source: frame, target: frame, request: request)
         XCTAssertTrue(BotWebRequestAccess.sourceFrame(of: valid) === frame)
         XCTAssertEqual(BotWebRequestAccess.request(of: valid), request)
-        XCTAssertEqual(BotWebRequestAccess.url(of: frame), h.root)
+        try Self.assertSameRootURL(BotWebRequestAccess.url(of: frame), h.root)
         XCTAssertNil(BotWebRequestAccess.url(of: nil))
 
         let noSource = Action(source: nil, target: frame, request: request)
@@ -46,7 +46,8 @@ import XCTest
         h.session.open(h.root)
         try await h.wait { !probe.policies.isEmpty }
         XCTAssertEqual(probe.policies, [.allow])
-        XCTAssertEqual(probe.urls, [h.root])
+        XCTAssertEqual(probe.urls.count, 1)
+        try Self.assertSameRootURL(probe.urls.first ?? nil, h.root)
         XCTAssertEqual(probe.types, [.other])
         // The probe cancels transport AFTER obtaining the product's answer.
         // Completing local HTML is a separate real load, not an HTTPS receipt.
@@ -104,7 +105,7 @@ import XCTest
         let h = try Host.make(); defer { h.close() }
         try await h.loadHTML()
         let frame = try XCTUnwrap(h.frame)
-        XCTAssertEqual(BotWebRequestAccess.url(of: frame), h.root)
+        try Self.assertSameRootURL(BotWebRequestAccess.url(of: frame), h.root)
         for download in [false, true] {
             h.session.touchedAt = Date()
             XCTAssertEqual(try h.policy(Action(source: frame, target: frame,
@@ -137,6 +138,18 @@ import XCTest
         XCTAssertEqual(authorizationCalls, 1)
         XCTAssertTrue(h.session.downloads.items.isEmpty, "Policy admission does not transfer a file")
         try await h.assertDocumentRetained()
+    }
+
+    /// WK may append a root slash. Preserve every other URL component and the
+    /// original request input; only an empty path is equivalent to "/" here.
+    private static func assertSameRootURL(_ actual: URL?, _ expected: URL,
+                                          file: StaticString = #filePath, line: UInt = #line) throws {
+        var observed = try XCTUnwrap(actual.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) },
+                                     file: file, line: line)
+        var wanted = try XCTUnwrap(URLComponents(url: expected, resolvingAgainstBaseURL: false), file: file, line: line)
+        if observed.path.isEmpty { observed.path = "/" }
+        if wanted.path.isEmpty { wanted.path = "/" }
+        XCTAssertEqual(observed, wanted, file: file, line: line)
     }
 
     /// Only the public KVC object reads are synthetic. Typed getters fail the
@@ -192,7 +205,7 @@ import XCTest
         }
         override var isMainFrame: Bool { frame.isMainFrame }
         override var securityOrigin: WKSecurityOrigin { frame.securityOrigin }
-        override var webView: WKWebView { view }
+        override var webView: WKWebView? { view }
     }
 
     @MainActor private final class InitialNavigationProbe: NSObject, WKNavigationDelegate {
@@ -257,7 +270,7 @@ import XCTest
                 self.session.webView.title == self.title && !self.session.loading
                     && self.session.externalReadyForTesting && self.session.mediaReadyForTesting
             }
-            XCTAssertEqual(session.webView.url, root)
+            try BotWebRequestCompatibilityTests.assertSameRootURL(session.webView.url, root)
             XCTAssertFalse(session.failed)
             let posted = try await session.webView.evaluateJavaScript("(() => { webkit.messageHandlers.requestFixture.postMessage('main'); return true; })()")
             XCTAssertEqual(posted as? Bool, true)
