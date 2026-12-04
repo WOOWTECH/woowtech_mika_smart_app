@@ -105,6 +105,9 @@ class BotWebExistingTalkBackDeviceTest {
     @Test fun actualGboardEditorClipboardDraft() = fixture.gboardPanelInput(false, verifyOwnedHistory = false)
     @Test fun actualGboardEditorClipboardDraftViaOnboardingButton() =
         fixture.gboardPanelInput(false, verifyOwnedHistory = false, onboardingButton = true)
+    @Test fun actualGboardTextareaClipboardDraftViaOnboardingButton() = fixture.gboardPanelInput(false,
+        BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA,
+        verifyOwnedHistory = false, onboardingButton = true)
     @Test fun actualGboardTextareaClipboardDraft() = fixture.gboardPanelInput(false,
         BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA, verifyOwnedHistory = false)
 }

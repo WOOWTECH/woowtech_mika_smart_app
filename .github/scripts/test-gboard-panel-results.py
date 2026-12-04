@@ -924,8 +924,8 @@ class PanelAuditTests(unittest.TestCase):
 
 
 class OnboardingControlAuditTests(unittest.TestCase):
-    def sample(self):
-        receipt, stages = fixtures(panel='clipboard-draft', opt_in=True)
+    def sample(self, field='editor'):
+        receipt, stages = fixtures(field=field, panel='clipboard-draft', opt_in=True)
         receipt['clipboardEnableControl'] = 'onboarding-button'
         for stage in stages:
             if stage['stage'] in ('clipboard_focus_enable', 'clipboard_enable'):
@@ -942,21 +942,25 @@ class OnboardingControlAuditTests(unittest.TestCase):
                                 freshness=dict(refreshedIndices=[1, 2, 3], matched=True)))
         return receipt, stages
 
-    def output(self, receipt, stages):
-        return raw(receipt, stages, panel='clipboard-draft').replace(
-            'test=actualGboardEditorClipboardDraft\n',
-            'test=actualGboardEditorClipboardDraftViaOnboardingButton\n')
+    def output(self, receipt, stages, field='editor'):
+        return raw(receipt, stages, field=field, panel='clipboard-draft').replace(
+            'test=' + panels.METHODS[field, 'clipboard-draft'] + '\n',
+            'test=' + panels.ONBOARDING_METHODS[field] + '\n')
 
-    def check(self, receipt, stages):
-        return panels.audit(self.output(receipt, stages), 'editor', 'clipboard-onboarding')['valid']
+    def check(self, receipt, stages, field='editor'):
+        return panels.audit(self.output(receipt, stages, field), field, 'clipboard-onboarding')['valid']
 
     def test_complete_independent_button_path(self):
-        self.assertTrue(self.check(*self.sample()))
+        for field in panels.FIELDS:
+            with self.subTest(field=field):
+                self.assertTrue(self.check(*self.sample(field), field))
 
     def test_old_method_cannot_supply_new_evidence(self):
-        r, s = self.sample()
-        self.assertFalse(panels.audit(raw(r, s, panel='clipboard-draft'), 'editor', 'clipboard-onboarding')['valid'])
-        self.assertFalse(panels.audit(self.output(r, s), 'editor', 'clipboard-draft')['valid'])
+        for field in panels.FIELDS:
+            with self.subTest(field=field):
+                r, s = self.sample(field)
+                self.assertFalse(panels.audit(raw(r, s, field, 'clipboard-draft'), field, 'clipboard-onboarding')['valid'])
+                self.assertFalse(panels.audit(self.output(r, s, field), field, 'clipboard-draft')['valid'])
 
     def test_requires_fresh_opt_in_and_explicit_control(self):
         for key, value in (('clipboardOptInRequired', False), ('clipboardEnableControl', 'toolbar'),
@@ -987,9 +991,55 @@ class OnboardingControlAuditTests(unittest.TestCase):
             r, s = self.sample(); s[3]['screen']['action'][key] = value
             self.assertFalse(self.check(r, s))
 
-    def test_body_case_cannot_claim_textarea(self):
-        r, s = self.sample()
-        self.assertFalse(panels.audit(self.output(r, s), 'textarea', 'clipboard-onboarding')['valid'])
+    def test_other_field_method_cannot_supply_evidence(self):
+        for field in panels.FIELDS:
+            other = 'textarea' if field == 'editor' else 'editor'
+            r, s = self.sample(field)
+            with self.subTest(field=field):
+                self.assertFalse(panels.audit(self.output(r, s, other), field, 'clipboard-onboarding')['valid'])
+
+    def test_method_cannot_relabel_other_field_or_state(self):
+        for field in panels.FIELDS:
+            other = 'textarea' if field == 'editor' else 'editor'
+            for key, wrong in zip(('fieldId', 'fieldKind'), panels.FIELDS[other]):
+                r, s = self.sample(field); r[key] = wrong
+                with self.subTest(field=field, key=key):
+                    self.assertFalse(self.check(r, s, field))
+                for index in range(len(panels.STATES)):
+                    r, s = self.sample(field); r['states'][index]['dom'][key] = wrong
+                    with self.subTest(field=field, key=key, state=index):
+                        self.assertFalse(self.check(r, s, field))
+
+    def test_wrong_class_or_mixed_method_framing_is_rejected(self):
+        for field in panels.FIELDS:
+            other = 'textarea' if field == 'editor' else 'editor'
+            r, s = self.sample(field)
+            output = self.output(r, s, field)
+            wrong_class = output.replace(panels._framing.CLASS, 'com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest')
+            mixed_method = output.replace('test=' + panels.ONBOARDING_METHODS[field],
+                                          'test=' + panels.ONBOARDING_METHODS[other], 1)
+            for invalid in (wrong_class, mixed_method):
+                with self.subTest(field=field):
+                    self.assertFalse(panels.audit(invalid, field, 'clipboard-onboarding')['valid'])
+
+    def test_textarea_keeps_refusal_restore_and_history_boundaries(self):
+        for mutate in (
+            lambda r, s: s[3]['screen']['action'].update(accepted=False),
+            lambda r, s: s[3]['screen']['action'].update(attempts=2),
+            lambda r, s: r.update(historyCleanupRequested=True),
+            lambda r, s: r.update(ownedHistoryTileRemoved=True),
+            lambda r, s: r.update(clipboardEmptyAfter=False),
+            lambda r, s: r['automationRestore'].update(verified=False),
+            lambda r, s: r['states'][4]['dom'].update(otherFieldEvents=1),
+        ):
+            r, s = self.sample('textarea'); mutate(r, s)
+            self.assertFalse(self.check(r, s, 'textarea'))
+
+    def test_textarea_terminal_failure_cannot_become_pass(self):
+        r, s = self.sample('textarea')
+        output = self.output(r, s, 'textarea').replace(
+            'INSTRUMENTATION_STATUS_CODE: 0\n', 'INSTRUMENTATION_STATUS_CODE: -2\n')
+        self.assertFalse(panels.audit(output, 'textarea', 'clipboard-onboarding')['valid'])
 
 
 if __name__ == '__main__':

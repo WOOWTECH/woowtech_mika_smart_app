@@ -37,7 +37,8 @@ EDITING_METHODS = {
 PANEL_METHODS = {
     'clipboard': {'editor': 'actualGboardEditorClipboardPanel', 'textarea': 'actualGboardTextareaClipboardPanel'},
     'clipboard-draft': {'editor': 'actualGboardEditorClipboardDraft', 'textarea': 'actualGboardTextareaClipboardDraft'},
-    'clipboard-onboarding': {'editor': 'actualGboardEditorClipboardDraftViaOnboardingButton'},
+    'clipboard-onboarding': {'editor': 'actualGboardEditorClipboardDraftViaOnboardingButton',
+                            'textarea': 'actualGboardTextareaClipboardDraftViaOnboardingButton'},
     'emoji': {'editor': 'actualGboardEditorEmojiPanel', 'textarea': 'actualGboardTextareaEmojiPanel'},
 }
 SCENARIOS = ('basic', 'editing', 'clipboard', 'clipboard-draft', 'clipboard-onboarding', 'emoji')

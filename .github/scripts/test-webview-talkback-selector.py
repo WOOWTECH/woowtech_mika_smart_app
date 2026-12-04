@@ -1,6 +1,7 @@
 """Pure receipt selection checks; importing the runner never connects to a device."""
 import importlib.util
 from pathlib import Path
+import re
 import unittest
 
 spec = importlib.util.spec_from_file_location('talkback_runner', Path(__file__).with_name('webview-talkback-emulator.py'))
@@ -29,18 +30,52 @@ class FieldSelectionTests(unittest.TestCase):
     def test_nontrace_selectors_do_not_invoke_trace_auditor(self):
         for field in runner.CHINESE_METHODS:
             for scenario in runner.SCENARIOS:
-                if (field, scenario) == ('editor', 'clipboard-draft') or (field == 'textarea' and scenario == 'clipboard-onboarding'):
+                if (field, scenario) == ('editor', 'clipboard-draft'):
                     continue
                 parsed = runner.parse_output(raw(runner.selected_method(field, scenario)), field, scenario)
                 self.assertNotIn('panelEventTraceAudit', parsed)
 
-    def test_onboarding_control_is_independent_and_editor_only(self):
-        self.assertEqual(runner.selected_method('editor', 'clipboard-onboarding'),
-                         'actualGboardEditorClipboardDraftViaOnboardingButton')
-        with self.assertRaises(KeyError):
-            runner.selected_method('textarea', 'clipboard-onboarding')
-        self.assertTrue(runner.parse_output(raw('actualGboardEditorClipboardDraft'),
-                                          'editor', 'clipboard-onboarding')['problems'])
+    def test_onboarding_control_is_independent_for_each_field(self):
+        expected = {'editor': 'actualGboardEditorClipboardDraftViaOnboardingButton',
+                    'textarea': 'actualGboardTextareaClipboardDraftViaOnboardingButton'}
+        for field, method in expected.items():
+            other = 'textarea' if field == 'editor' else 'editor'
+            with self.subTest(field=field):
+                self.assertEqual(runner.selected_method(field, 'clipboard-onboarding'), method)
+                for wrong in (expected[other], runner.selected_method(field, 'clipboard-draft')):
+                    parsed = runner.parse_output(raw(wrong), field, 'clipboard-onboarding')
+                    self.assertTrue(parsed['problems'])
+                    self.assertIn(runner.CLASS + '#' + method, parsed['missingMethods'])
+
+    def test_onboarding_kotlin_admission_and_wrapper_match_runner(self):
+        root = Path(__file__).resolve().parents[2]
+        kt = root / 'app/src/androidTest/java/com/wangzan101/mika/woowbot'
+        fixture = (kt / 'BotWebImeAccessibilityDeviceTest.kt').read_text()
+        wrapper = (kt / 'BotWebExistingTalkBackDeviceTest.kt').read_text()
+        admission = fixture.split('if (onboardingButton) {', 1)[1].split(
+            'assertEquals("explicit panel opt-in required"', 1)[0]
+        mapped = dict(re.findall(r'GboardChineseTarget\.(EDITOR|TEXTAREA) -> "([^"]+)"', admission))
+        self.assertEqual(mapped, {k.upper(): v for k, v in runner.PANEL_METHODS['clipboard-onboarding'].items()})
+        self.assertIn('check(!emoji && !verifyOwnedHistory)', admission)
+        self.assertIn('check(args.getString("gboardClipboardOnboardingButton") == "true")', admission)
+        self.assertIn('check(args.getString("class") == "' + runner.CLASS + '#$method")', admission)
+        self.assertIn('check(args.getString("gboardPanelEventTrace") == null)', admission)
+        for field, method in runner.PANEL_METHODS['clipboard-onboarding'].items():
+            calls = re.findall(r'@Test fun ' + method + r'\(\)\s*=\s*fixture\.gboardPanelInput\(([^)]*)\)', wrapper)
+            self.assertEqual(len(calls), 1)
+            call = calls[0]
+            self.assertTrue(call.strip().startswith('false,'))
+            self.assertIn('verifyOwnedHistory = false', call)
+            self.assertIn('onboardingButton = true', call)
+            self.assertEqual('GboardChineseTarget.TEXTAREA' in call, field == 'textarea')
+
+    def test_panel_workflow_honors_selected_field_without_onboarding_override(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / '.github/workflows/webview-empty-subtree-emulator.yml').read_text()
+        job = workflow.split('  gboard-panels:\n', 1)[1].split('  host-lifecycle:\n', 1)[0]
+        field_line = next(line.strip() for line in job.splitlines() if line.strip().startswith('field:'))
+        self.assertEqual(field_line, "field: ${{ fromJSON(inputs.panel-field == 'both' && '[\"editor\",\"textarea\"]' || format('[\"{0}\"]', inputs.panel-field)) }}")
+        self.assertIn('--chinese-field ${{ matrix.field }} --scenario ${{ matrix.panel }}', job)
 
     def test_selected_field_only(self):
         for field, method in runner.CHINESE_METHODS.items():

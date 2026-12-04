@@ -2005,10 +2005,14 @@ class BotWebImeAccessibilityDeviceTest {
         var primary: Throwable? = null
         try {
             if (onboardingButton) {
-                check(!emoji && !verifyOwnedHistory && target == GboardChineseTarget.EDITOR)
+                check(!emoji && !verifyOwnedHistory)
+                val method = when (target) {
+                    GboardChineseTarget.EDITOR -> "actualGboardEditorClipboardDraftViaOnboardingButton"
+                    GboardChineseTarget.TEXTAREA -> "actualGboardTextareaClipboardDraftViaOnboardingButton"
+                }
                 val args = InstrumentationRegistry.getArguments()
                 check(args.getString("gboardClipboardOnboardingButton") == "true")
-                check(args.getString("class") == "com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest#actualGboardEditorClipboardDraftViaOnboardingButton")
+                check(args.getString("class") == "com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest#$method")
                 check(args.getString("gboardPanelEventTrace") == null)
             }
             assertEquals("explicit panel opt-in required", "true",

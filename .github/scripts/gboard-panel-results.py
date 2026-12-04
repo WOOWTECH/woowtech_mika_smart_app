@@ -27,6 +27,10 @@ METHODS = {
     ('editor', 'emoji'): 'actualGboardEditorEmojiPanel',
     ('textarea', 'emoji'): 'actualGboardTextareaEmojiPanel',
 }
+ONBOARDING_METHODS = {
+    'editor': 'actualGboardEditorClipboardDraftViaOnboardingButton',
+    'textarea': 'actualGboardTextareaClipboardDraftViaOnboardingButton',
+}
 TEXT = {'emoji': '😀', 'clipboard': '面板測試🙂', 'clipboard-draft': '面板測試🙂'}
 STATES = ('before', 'panelReady', 'delivered', 'hidden', 'reopened')
 COUNTERS = ('starts', 'updates', 'ends', 'inputs', 'focusout', 'documentFocusout',
@@ -229,9 +233,6 @@ def audit(raw, field, panel):
     result = {'valid': False, 'errors': errors}
     onboarding = panel == 'clipboard-onboarding'
     if onboarding:
-        if field != 'editor':
-            errors.append('Onboarding control case requires editor')
-            return result
         panel = 'clipboard-draft'
     if not isinstance(field, str) or field not in FIELDS or not isinstance(panel, str) or panel not in TEXT:
         errors.append('Unknown field or panel')
@@ -245,8 +246,7 @@ def audit(raw, field, panel):
     except (UnicodeError, ValueError):
         errors.append('Invalid or oversized instrumentation output')
         return result
-    expected = _framing.CLASS + '#' + ('actualGboardEditorClipboardDraftViaOnboardingButton'
-        if onboarding else METHODS[field, panel])
+    expected = _framing.CLASS + '#' + (ONBOARDING_METHODS[field] if onboarding else METHODS[field, panel])
     receipt = _framing._read_receipt(raw, expected, errors)
     stages = _stages(raw, expected, errors)
     if receipt is None:
