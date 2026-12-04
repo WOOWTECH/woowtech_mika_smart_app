@@ -53,7 +53,18 @@ claims. Play selection/admission 6, editing auditor 16 and instrumentation parse
 13 passed separately. Runtime outcomes are pending until exact-head receipts arrive.
 
 Play diagnostic source `64f068271ae08484785abacd729b4b3130ffc630`, run
-`47322804245`, attempt 1 failed before Android test execution because Maven Central
-returned HTTP 429. One retry of the failed build was requested; it does not replace
-the failure or establish a passing runtime case. No product source or release
-signing/version configuration changed.
+`47322804245`, attempts 1 and 2 failed before Android test execution because Maven
+Central returned HTTP 429. Attempt 2's build job `145013102799` also exhausted the
+existing three build attempts. Duplicate stacktraces are not independent requests
+or test cases. Neither attempt establishes a runtime result.
+
+The next workflow restores one exact existing default-branch setup-java dependency
+cache (ID `11347921349`, observed 2026-12-04) using the restore-only action. It does
+not save new cache entries, alter Maven endpoints, broaden the pinned compiler
+repository, change dependency versions or reuse built APKs. A cache miss remains
+possible, and this change has not yet demonstrated recovery from 429.
+
+`draft-and-textarea-diagnostic` builds once for the two new clipboard draft methods
+and the still-unexecuted textarea pre-key diagnostic. The previously passed editor
+editing and emoji methods are excluded. Every method retains a fresh AVD and its
+own receipt. No product source or release signing/version configuration changed.

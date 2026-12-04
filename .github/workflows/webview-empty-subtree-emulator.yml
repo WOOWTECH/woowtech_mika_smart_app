@@ -5,7 +5,7 @@ on:
       cohort:
         description: Each field uses a fresh AVD; clipboard is explicit until its flow is verified
         type: choice
-        options: [editing-and-emoji, editing, emoji, clipboard, clipboard-draft]
+        options: [editing-and-emoji, editing, emoji, clipboard, clipboard-draft, draft-and-textarea-diagnostic]
         default: editing-and-emoji
         required: true
       field:
@@ -30,6 +30,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Locate Gradle dependency cache
+        id: dependency-cache-path
+        run: echo "path=$HOME/.gradle/caches" >> "$GITHUB_OUTPUT"
+      - name: Restore existing default-branch dependency cache
+        id: dependency-cache
+        # Read-only reuse of the existing setup-java cache, observed on main.
+        # Do not cache compiler credentials, configuration or newly built APKs.
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.dependency-cache-path.outputs.path }}
+          key: setup-java-Linux-x64-gradle-5dd656b06eea68309204dfb3749b2ca2d43a0f6851822ffdd3605c3323d056ea
+          fail-on-cache-miss: false
+      - name: Record dependency cache lookup
+        env:
+          CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
+        run: echo "Existing dependency cache exact hit=${CACHE_HIT:-false}; compiler pins and product guards still required."
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
@@ -72,7 +88,8 @@ jobs:
       fail-fast: false
       matrix:
         field: ${{ fromJSON(inputs.field == 'both' && '["editor","textarea"]' || format('["{0}"]', inputs.field)) }}
-        scenario: ${{ fromJSON(inputs.cohort == 'editing-and-emoji' && '["editing","emoji"]' || format('["{0}"]', inputs.cohort)) }}
+        scenario: ${{ fromJSON(inputs.cohort == 'editing-and-emoji' && '["editing","emoji"]' || inputs.cohort == 'draft-and-textarea-diagnostic' && '["clipboard-draft","editing"]' || format('["{0}"]', inputs.cohort)) }}
+        exclude: ${{ fromJSON(inputs.cohort == 'draft-and-textarea-diagnostic' && '[{"field":"editor","scenario":"editing"}]' || '[]') }}
     steps:
       - uses: actions/checkout@v7
         with:
