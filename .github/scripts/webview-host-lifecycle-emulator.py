@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """One bounded host-lifecycle arm per fresh GitHub default API35 AVD.
 
-Usage: python3 .github/scripts/webview-host-lifecycle-emulator.py APK_DIR cold|idle12
-Download the SAME app/test artifact for both fresh AVDs. Compare hashes, source,
+Usage: python3 .github/scripts/webview-host-lifecycle-emulator.py APK_DIR cold|idle12|reuse12
+idle12 retains its original 13-fresh-profile semantics; reuse12 uses one profile.
+Download the SAME app/test artifact for each fresh AVD. Compare hashes, source,
 provider and fingerprint externally; this runner cannot attest its peer. No retry,
 input injection or assertion replacement. Idle cycles still read DOM/native state.
 """
@@ -18,7 +19,8 @@ import subprocess
 SCRIPTS = Path(__file__).resolve().parent
 CLASS = 'com.wangzan101.mika.woowbot.BotWebHostLifecycleDeviceTest'
 QA = 'io.woowtech.agent.pocomediaqa'
-METHODS = {'cold': 'coldTextareaActionFocus', 'idle12': 'textareaActionFocusAfterTwelveIdleHosts'}
+METHODS = {'cold': 'coldTextareaActionFocus', 'idle12': 'textareaActionFocusAfterTwelveIdleHosts',
+           'reuse12': 'textareaActionFocusAfterTwelveSameProfileHosts'}
 PROVIDER = ('com.android.webview', '124.0.6367.219')
 
 
@@ -33,12 +35,13 @@ def selector(arm):
     return CLASS + '#' + METHODS[arm]
 
 
-def parse_lifecycle_results(output, arm):
+def parse_lifecycle_results(output, arm, required_schema=None):
     """Pure/offline parsing. Valid failed target data stays failed, with nonzero exit.
     Missing/duplicate/class failures or an unclean predecessor cannot be eligible.
     """
     expected = selector(arm)
-    idle_count = 12 if arm == 'idle12' else 0
+    idle_count = 0 if arm == 'cold' else 12
+    reuse = arm == 'reuse12'
     parser = module('host_lifecycle_results', SCRIPTS / 'web-share-results.py')
     observed, problems = parser.parse_results(output, {expected})
     assertion_reports = {expected + ': failed', 'JUnit reported assertion failures'} if observed.get(expected) == 'failed' else set()
@@ -59,7 +62,8 @@ def parse_lifecycle_results(output, arm):
             if line.startswith(prefix):
                 try:
                     value = json.loads(line[len(prefix):])
-                    if not isinstance(value, dict) or value.get('schema') != 1:
+                    allowed_schemas = (1,) if key == 'host_lifecycle_class_cleanup' else (1, 2)
+                    if not isinstance(value, dict) or type(value.get('schema')) is not int or value['schema'] not in allowed_schemas:
                         raise ValueError('Unexpected schema')
                     pending.append((key, value))
                     if terminal:
@@ -98,6 +102,13 @@ def parse_lifecycle_results(output, arm):
     if len(summaries) != 1 or len(cleanup) != 1:
         structural.append('Exactly one summary and class cleanup required')
     summary = summaries[0] if len(summaries) == 1 else {}
+    schema = summary.get('schema')
+    # Preserve offline interpretation of original cold/idle12 schema1 evidence.
+    # New arms and this runner's current execution require the stronger schema2.
+    if ((required_schema is not None and schema != required_schema) or
+            (arm == 'reuse12' and schema != 2) or
+            any(c.get('schema') != schema for c in cycles)):
+        structural.append('Lifecycle schema contract mismatch')
     if len(cycles) != idle_count + 1:
         structural.append('Fixed lifecycle cycle count incomplete or duplicated')
     if summary.get('arm') != arm or summary.get('plannedIdleHosts') != idle_count or summary.get('attemptedCycles') != len(cycles):
@@ -107,6 +118,14 @@ def parse_lifecycle_results(output, arm):
     for flag in ('profileDeletionVerified', 'internalImeCallbacksObserved', 'originalJUnitTimingReproduced'):
         if summary.get(flag) is not False:
             structural.append('Unsupported claim: ' + flag)
+    if schema == 2:
+        unique_count = 1 if reuse else idle_count + 1
+        if (summary.get('profileMode') != ('reuse' if reuse else 'fresh') or
+                any(type(summary.get(k)) is not int or summary[k] != unique_count
+                    for k in ('uniqueProfiles', 'uniqueServices')) or
+                summary.get('borrowedServiceRemoved') is not reuse or
+                summary.get('outerRegistryRestored') is not True or summary.get('outerCleanupPassed') is not True):
+            structural.append('Outer profile ownership/count/cleanup contract failed')
 
     def idle_boundary(value):
         if not isinstance(value, dict):
@@ -129,7 +148,18 @@ def parse_lifecycle_results(output, arm):
                  all(lifecycle.get(k) == 1 for k in ('created', 'destroyed', 'detached')) and
                  all(lifecycle.get(k) == 0 for k in ('reattached', 'unexpectedActivities')))
         all_cleanup = all_cleanup and clean
-        admission = (cycle.get('setupPassed') is True and cycle.get('freshProfile') is True and
+        profile_valid = cycle.get('freshProfile') is (not reuse or index == 0)
+        if schema == 2:
+            profile_valid = (profile_valid and cycle.get('profileMode') == ('reuse' if reuse else 'fresh') and
+                             cycle.get('borrowedService') is reuse and
+                             cycle.get('cycleBaselineIncludesBorrowed') is reuse and
+                             cycle.get('profileIdentityVerified') is True and
+                             type(cycle.get('profileOrdinal')) is int and cycle['profileOrdinal'] == (0 if reuse else index) and
+                             all(type(cycle.get(k)) is int and cycle[k] == (1 if reuse else index + 1)
+                                 for k in ('uniqueProfiles', 'uniqueServices')))
+            clean = clean and isinstance(lifecycle, dict) and lifecycle.get('savedInstanceStateNull') is True
+            all_cleanup = all_cleanup and clean
+        admission = (cycle.get('setupPassed') is True and profile_valid and
                      cycle.get('manualConnections') == 0 and cycle.get('inputInjection') is False and
                      idle_boundary(cycle.get('before')))
         if not admission or not clean:
@@ -246,7 +276,7 @@ def main(apk_dir, arm):
         finally:
             log_path.write_text(output)
         phase = 'receipt_parse'
-        receipt.update(parse_lifecycle_results(output, arm))
+        receipt.update(parse_lifecycle_results(output, arm, required_schema=2))
         exit_code = int(bool(receipt['parserProblems']) or bool(receipt['structuralErrors']) or
                         receipt.get('processExitCode') != 0 or bool(receipt.get('timeout')))
     except Exception as error:

@@ -219,3 +219,15 @@ complete samples, after at least20seconds and at most120seconds. No typing,
 model injection, credential use or hidden Gboard preference change occurs in
 this wait. A quiet UI is not proof of a downloaded model; actual candidate and
 DOM assertions remain mandatory. The old key/candidate deadlines are unchanged.
+
+The next `profile-lifecycle` cohort compares `idle12` (13 unique service/profile
+pairs) with `reuse12` (one outer-owned synthetic service/profile across13 fresh
+Activity/WebView lifecycles). Both run the same12 input-free predecessors and
+unchanged target on fresh AVDs from the same APK. Schema2 additionally requires
+null Activity savedInstanceState, exact profile/service counts and identity,
+per-cycle registry restoration, and final outer-owner removal. The normal
+fixture still owns/removes every service it creates; borrowing is restricted to
+the exact emulator-only reuse method. No loaded profile is explicitly deleted.
+A difference would implicate service/profile creation or retirement history,
+not establish a provider profile limit or cache cause. Old schema1 receipts
+remain interpretable; the new runner requires schema2 for current execution.

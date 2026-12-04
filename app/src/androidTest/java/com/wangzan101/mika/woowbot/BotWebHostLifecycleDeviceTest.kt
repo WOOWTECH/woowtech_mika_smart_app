@@ -35,29 +35,48 @@ import java.util.concurrent.atomic.AtomicReference
 class BotWebHostLifecycleDeviceTest {
     @Test fun coldTextareaActionFocus() = runArm("cold", 0)
     @Test fun textareaActionFocusAfterTwelveIdleHosts() = runArm("idle12", 12)
+    @Test fun textareaActionFocusAfterTwelveSameProfileHosts() = runArm("reuse12", 12)
 
     private fun runArm(arm: String, idleCount: Int) {
         val inst = InstrumentationRegistry.getInstrumentation()
-        val method = if (arm == "cold") "coldTextareaActionFocus" else "textareaActionFocusAfterTwelveIdleHosts"
+        val method = when (arm) {
+            "cold" -> "coldTextareaActionFocus"
+            "idle12" -> "textareaActionFocusAfterTwelveIdleHosts"
+            "reuse12" -> "textareaActionFocusAfterTwelveSameProfileHosts"
+            else -> error("Unknown lifecycle arm")
+        }
+        val reuse = arm == "reuse12"
+        val profileMode = if (reuse) "reuse" else "fresh"
         check(InstrumentationRegistry.getArguments().getString("class") == javaClass.name + "#" + method)
         val registry = BotServices.registry(inst.targetContext)
-        val baseline = registry.state.value.services.map { it.id }.toSet()
+        val baseline = registry.state.value.services.toList()
+        val baselineIds = baseline.map { it.id }.toSet()
         val seenProfiles = mutableSetOf<String>()
+        val seenServices = mutableSetOf<String>()
+        var borrowed: BotService? = null
+        var outerCleanupPassed = true
+        var borrowedRemoved = false
+        var outerRegistryRestored = false
         var idlePassed = 0
         var attempted = 0
         var targetInvoked = false
         var targetStatus = "not_run"
         var primary: Throwable? = null
         try {
+            if (reuse) borrowed = registry.add("IME fixture", "https://web-entry-fixture.invalid")
+            val cycleBaseline = registry.state.value.services.toList()
             for (index in 0..idleCount) {
                 attempted++
                 val target = index == idleCount
                 val fixture = BotWebImeAccessibilityDeviceTest().apply {
                     automationFlags = ReaderLikeServiceFixture.AUTOMATION_FLAGS
                     expectedWebViewClass = BotInputPreservingWebView::class.java
+                    borrowedSyntheticServiceIdForLifecycle = borrowed?.id
                 }
                 val observer = HostObserver()
-                val record = JSONObject().put("schema", 1).put("arm", arm).put("index", index)
+                val record = JSONObject().put("schema", 2).put("arm", arm).put("index", index)
+                    .put("profileMode", profileMode).put("borrowedService", reuse)
+                    .put("profileIdentityVerified", false).put("cycleBaselineIncludesBorrowed", reuse)
                     .put("kind", if (target) "target" else "idle_host")
                     .put("manualConnections", 0).put("inputInjection", false)
                     .put("targetInvoked", false).put("setupPassed", false).put("freshProfile", false)
@@ -68,6 +87,7 @@ class BotWebHostLifecycleDeviceTest {
                 var cleanupPassed = true
                 try {
                     binding.beforeMethod()
+                    check(registry.state.value.services == cycleBaseline)
                     check(BotServiceActivity.debugInitialNavigationForFixture == null)
                     check(BotServiceActivity.debugWebFixture == null)
                     phase = "observer_registration"
@@ -75,9 +95,18 @@ class BotWebHostLifecycleDeviceTest {
                     phase = "host_setup"
                     fixture.setUp()
                     fixture.requireExpectedHost()
-                    val added = registry.state.value.services.filter { it.id !in baseline }
-                    check(added.size == 1 && seenProfiles.add(added.single().profileName)) { "Fresh profile required" }
-                    record.put("freshProfile", true)
+                    val added = registry.state.value.services.filter { it.id !in baselineIds }
+                    check(added.size == 1)
+                    val service = added.single()
+                    val newProfile = seenProfiles.add(service.profileName)
+                    val newService = seenServices.add(service.id)
+                    if (reuse) {
+                        check(service == borrowed && newProfile == (index == 0) && newService == (index == 0))
+                        check(service.profileName !in registry.state.value.retiredProfiles)
+                    } else check(newProfile && newService) { "Fresh service/profile required" }
+                    record.put("freshProfile", newProfile).put("profileIdentityVerified", true)
+                        .put("profileOrdinal", if (reuse) 0 else index)
+                        .put("uniqueProfiles", seenProfiles.size).put("uniqueServices", seenServices.size)
                     observer.captureWebView()
                     phase = "idle_admission"
                     observer.boundary().also { record.put("before", it); requireIdle(it) }
@@ -107,7 +136,8 @@ class BotWebHostLifecycleDeviceTest {
                         binding.afterMethod(
                             "close fixture" to { fixture.tearDown() },
                             "registry baseline" to {
-                                check(registry.state.value.services.map { it.id }.toSet() == baseline)
+                                check(registry.state.value.services == cycleBaseline)
+                                borrowed?.let { check(registry.find(it.id) == it) }
                                 record.put("registryRestored", true)
                             },
                             "fixture globals cleared" to {
@@ -141,7 +171,23 @@ class BotWebHostLifecycleDeviceTest {
             }
         } catch (error: Throwable) { primary = error }
         finally {
-            val summary = JSONObject().put("schema", 1).put("arm", arm).put("plannedIdleHosts", idleCount)
+            // The outer owner removes its entry even after partial setup/failed close. All
+            // checks run independently; registry absence never attests profile deletion.
+            fun cleanup(action: () -> Unit) {
+                try { action() } catch (error: Throwable) {
+                    outerCleanupPassed = false
+                    if (primary == null) primary = error else if (primary !== error) primary!!.addSuppressed(error)
+                }
+            }
+            borrowed?.let { service ->
+                cleanup { registry.remove(service.id) }
+                cleanup { check(registry.find(service.id) == null); borrowedRemoved = true }
+            }
+            cleanup { check(registry.state.value.services == baseline); outerRegistryRestored = true }
+            val summary = JSONObject().put("schema", 2).put("arm", arm).put("plannedIdleHosts", idleCount)
+                .put("profileMode", profileMode).put("uniqueProfiles", seenProfiles.size)
+                .put("uniqueServices", seenServices.size).put("borrowedServiceRemoved", borrowedRemoved)
+                .put("outerRegistryRestored", outerRegistryRestored).put("outerCleanupPassed", outerCleanupPassed)
                 .put("attemptedCycles", attempted).put("idleHostsPassed", idlePassed)
                 .put("allPredecessorsPassed", idlePassed == idleCount).put("targetInvoked", targetInvoked)
                 .put("targetStatus", targetStatus).put("passed", primary == null)
@@ -182,6 +228,7 @@ class BotWebHostLifecycleDeviceTest {
         @Volatile private var reattached = 0
         @Volatile private var unexpectedActivities = 0
         @Volatile private var attachedAtCapture = false
+        @Volatile private var savedInstanceStateNull = false
         private val closed = CountDownLatch(1)
 
         private fun main(cleanup: Boolean = false, action: () -> Unit) {
@@ -206,7 +253,7 @@ class BotWebHostLifecycleDeviceTest {
         fun register() = main { registered = true; app.registerActivityLifecycleCallbacks(this) }
 
         fun captureWebView() = main {
-            check(created == 1 && unexpectedActivities == 0 && destroyed == 0)
+            check(created == 1 && unexpectedActivities == 0 && destroyed == 0 && savedInstanceStateNull)
             var count = 0
             val found = mutableListOf<WebView>()
             fun visit(view: View, depth: Int) {
@@ -264,7 +311,7 @@ class BotWebHostLifecycleDeviceTest {
         fun requireClosed() {
             if (created > 0) check(closed.await(3, TimeUnit.SECONDS)) { "Host destruction/detach not observed" }
             check(created == 1 && destroyed == 1 && detached == 1 && reattached == 0 &&
-                unexpectedActivities == 0 && attachedAtCapture) { "Incomplete host lifecycle" }
+                unexpectedActivities == 0 && attachedAtCapture && savedInstanceStateNull) { "Incomplete host lifecycle" }
         }
 
         fun close() {
@@ -290,12 +337,16 @@ class BotWebHostLifecycleDeviceTest {
 
         fun snapshot() = JSONObject().put("created", created).put("destroyed", destroyed)
             .put("detached", detached).put("reattached", reattached).put("attachedAtCapture", attachedAtCapture)
-            .put("unexpectedActivities", unexpectedActivities)
+            .put("unexpectedActivities", unexpectedActivities).put("savedInstanceStateNull", savedInstanceStateNull)
 
         private fun maybeClosed() { if (destroyed == 1 && detached == 1) closed.countDown() }
         override fun onActivityCreated(value: Activity, state: Bundle?) {
             if (!observing.get()) return
-            if (value.javaClass == BotServiceActivity::class.java && activity == null) { activity = value; created++ }
+            if (value.javaClass == BotServiceActivity::class.java && activity == null) {
+                activity = value
+                savedInstanceStateNull = state == null
+                created++
+            }
             else unexpectedActivities++
         }
         override fun onActivityDestroyed(value: Activity) {

@@ -5,7 +5,7 @@ on:
       cohort:
         description: Isolated cohort; never rerun completed controls by default
         type: choice
-        options: [gboard, order-context, both, host-lifecycle]
+        options: [gboard, order-context, both, host-lifecycle, profile-lifecycle]
         default: gboard
         required: true
 permissions:
@@ -159,11 +159,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   host-lifecycle:
-    if: inputs.cohort == 'host-lifecycle'
+    if: inputs.cohort == 'host-lifecycle' || inputs.cohort == 'profile-lifecycle'
     strategy:
       fail-fast: false
       matrix:
-        arm: [cold, idle12]
+        arm: ${{ fromJSON(inputs.cohort == 'profile-lifecycle' && '["idle12","reuse12"]' || '["cold","idle12"]') }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -190,7 +190,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle --timeout=10
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Compare fresh host with twelve completed input-free host lifecycles
+      - name: Run the selected input-free host and profile lifecycle arm
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

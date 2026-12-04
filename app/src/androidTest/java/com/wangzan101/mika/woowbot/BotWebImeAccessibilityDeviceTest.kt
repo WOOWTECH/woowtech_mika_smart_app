@@ -42,6 +42,9 @@ class BotWebImeAccessibilityDeviceTest {
     internal var expectedWebViewClass: Class<out WebView> = BotAccessibleWebView::class.java
     internal var usePlatformWebViewForFixture: Boolean = false
     internal var readinessFailureProbe: ((android.app.UiAutomation, WebView?, String) -> Unit)? = null
+    // Only the isolated reuse12 diagnostic may borrow an outer-owned synthetic entry.
+    internal var borrowedSyntheticServiceIdForLifecycle: String? = null
+    private var borrowedServiceAtSetup: BotService? = null
     private val automation get() = instrumentation.getUiAutomation(automationFlags)
     private val context = instrumentation.targetContext
     private val services = mutableListOf<BotService>()
@@ -84,7 +87,27 @@ class BotWebImeAccessibilityDeviceTest {
         instrumentation.runOnMainSync { supported = BotServices.supportsIsolation() }
         assertTrue("MULTI_PROFILE is required", supported)
         BotServiceActivity.debugWebFixture = { WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(page.toByteArray(Charsets.UTF_8))) }
-        services += BotServices.registry(context).add("IME fixture", "https://web-entry-fixture.invalid")
+        val registry = BotServices.registry(context)
+        val borrowed = borrowedSyntheticServiceIdForLifecycle?.let { id ->
+            val args = InstrumentationRegistry.getArguments()
+            check(com.wangzan101.mika.BuildConfig.DEBUG && android.os.Build.VERSION.SDK_INT == 35 &&
+                android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
+            check(context.packageName == "io.woowtech.agent.pocomediaqa" &&
+                args.getString("enableHostLifecycleDiagnostic") == "true" &&
+                args.getString("enableReaderLikeService") == "true" &&
+                args.getString("expectedProductWebView") == "preserving" &&
+                args.getString("class") == BotWebHostLifecycleDeviceTest::class.java.name +
+                    "#textareaActionFocusAfterTwelveSameProfileHosts")
+            check(automationFlags == ReaderLikeServiceFixture.AUTOMATION_FLAGS &&
+                expectedWebViewClass == BotInputPreservingWebView::class.java && !usePlatformWebViewForFixture)
+            checkNotNull(registry.find(id)).also { service ->
+                check(service.enabled && service.name == "IME fixture" &&
+                    service.origin == "https://web-entry-fixture.invalid" && !service.allowHttpLan &&
+                    service.nativeConnectionId == null && service.profileName !in registry.state.value.retiredProfiles)
+                borrowedServiceAtSetup = service // Snapshot ownership before launching; never infer it at cleanup.
+            }
+        }
+        services += borrowed ?: registry.add("IME fixture", "https://web-entry-fixture.invalid")
         scenario = ActivityScenario.launch(BotServiceActivity.intent(context, services.single().id))
         waitFor("website did not load") { web()?.let { jsString(it, "document.title") == "輸入測試" } == true }
         // Editable virtual nodes can appear behind the host's startup overlay. The native
@@ -109,13 +132,20 @@ class BotWebImeAccessibilityDeviceTest {
         attempt { BotServiceActivity.debugUsePlatformWebViewForFixture = false }
         attempt { BotServiceActivity.debugWebFixture = null }
         services.forEach { service ->
-            attempt { BotServices.registry(context).remove(service.id) }
-            attempt {
-                // Registry absence does not prove deletion of the retired WebView profile.
-                assertNull("fixture registry entry retained after cleanup",
-                    BotServices.registry(context).find(service.id))
+            if (service.id == borrowedServiceAtSetup?.id) {
+                attempt { assertEquals("borrowed fixture entry changed during cycle",
+                    borrowedServiceAtSetup, BotServices.registry(context).find(service.id)) }
+            } else {
+                attempt { BotServices.registry(context).remove(service.id) }
+                attempt {
+                    // Registry absence does not prove deletion of the retired WebView profile.
+                    assertNull("fixture registry entry retained after cleanup",
+                        BotServices.registry(context).find(service.id))
+                }
             }
         }
+        borrowedSyntheticServiceIdForLifecycle = null
+        borrowedServiceAtSetup = null
         primary?.let { throw it }
     }
 
