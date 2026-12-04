@@ -9,6 +9,7 @@ from pathlib import Path
 import platform
 import plistlib
 import re
+import signal
 import subprocess
 import sys
 
@@ -165,8 +166,31 @@ def collect_trace(folder, device):
     command = ['xcrun', 'simctl', 'spawn', device, 'log', 'show', '--style', 'json',
                '--last', '15m', '--predicate', 'eventMessage BEGINSWITH "' + TRACE_PREFIX + '"']
     path = folder / 'native-media-trace.log'
-    code = bounded_process(command, path, 90)
-    report = {'exit_code': code, 'complete': False, 'matching_events': 0}
+    errors = folder / 'native-media-trace-stderr.log'
+    code = None
+    # log show can emit a uid lookup warning on stderr before its valid JSON.
+    # Preserve both streams verbatim; stdout must still be one complete array.
+    with path.open('xb') as output, errors.open('xb') as diagnostics:
+        process = subprocess.Popen(command, stdout=output, stderr=diagnostics, start_new_session=True)
+        try:
+            code = process.wait(timeout=90)
+        except subprocess.TimeoutExpired:
+            # Match bounded_process's deadline and process-group cleanup. A
+            # timeout stays a failure even if termination subsequently exits 0.
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait()
+    report = {'exit_code': code, 'complete': False, 'matching_events': 0,
+              'stderr_file': errors.name}
     try:
         events = read(path)
         if isinstance(events, list):

@@ -105,13 +105,6 @@ class MicrophoneFilesDiagnosticsTests(unittest.TestCase):
             if self.mutate_after_test:
                 self.mutate_after_test()
             return 65 if arm in self.fail_test else 0
-        elif 'spawn' in command:
-            self.events.append(('trace', arm))
-            self.assertEqual(seconds, 90)
-            self.assertEqual(command[3], DEVICES[[a for a, _ in ci.ARMS].index(arm)])
-            self.assertEqual(command[-1], 'eventMessage BEGINSWITH "BOT_MEDIA_DIAG_V1"')
-            ci.save(log, [] if arm in self.fail_trace else [{'eventMessage': 'BOT_MEDIA_DIAG_V1 fixture event'}])
-            return 0
         elif 'cleanup' in command:
             self.events.append(('cleanup', arm))
             if arm in self.fail_cleanup:
@@ -125,6 +118,18 @@ class MicrophoneFilesDiagnosticsTests(unittest.TestCase):
         log.write_text('mocked native process\n')
         return 0
 
+    def trace_process(self, command, *, stdout, stderr, start_new_session):
+        arm = Path(stdout.name).parent.name
+        self.events.append(('trace', arm))
+        self.assertEqual(command[:3], ['xcrun', 'simctl', 'spawn'])
+        self.assertEqual(command[3], DEVICES[[a for a, _ in ci.ARMS].index(arm)])
+        self.assertEqual(command[-1], 'eventMessage BEGINSWITH "BOT_MEDIA_DIAG_V1"')
+        self.assertTrue(start_new_session)
+        events = [] if arm in self.fail_trace else [{'eventMessage': 'BOT_MEDIA_DIAG_V1 fixture event'}]
+        stdout.write(json.dumps(events).encode())
+        stderr.write(b'getpwuid_r did not find a match for uid 501\n')
+        return mock.Mock(wait=mock.Mock(return_value=0))
+
     def exports(self, folder):
         arm = folder.name
         self.events.append(('export', arm))
@@ -136,6 +141,7 @@ class MicrophoneFilesDiagnosticsTests(unittest.TestCase):
 
     def execute(self):
         with mock.patch.object(ci, 'bounded_process', side_effect=self.process), \
+                mock.patch.object(ci.subprocess, 'Popen', side_effect=self.trace_process), \
                 mock.patch.object(ci, 'export_results', side_effect=self.exports), \
                 mock.patch.object(ci.subprocess, 'run', side_effect=AssertionError('Unmocked native call')):
             return ci.run(self.output, self.derived)
@@ -240,6 +246,7 @@ class MicrophoneFilesDiagnosticsTests(unittest.TestCase):
 
     def test_reused_UUID_is_rejected_before_B_boot_or_test(self):
         with mock.patch.object(ci, 'bounded_process') as native, \
+                mock.patch.object(ci.subprocess, 'Popen', side_effect=self.trace_process), \
                 mock.patch.object(ci, 'export_results', side_effect=self.exports):
             def process(command, log, seconds):
                 code = self.process(command, log, seconds)
@@ -284,6 +291,89 @@ class MicrophoneFilesDiagnosticsTests(unittest.TestCase):
         for data in variants:
             with self.subTest(data=data):
                 self.assertFalse(ci.completion(selector, *data, DEVICES[0])['verified'])
+
+
+class NativeMediaTraceTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.valid = json.dumps([{'eventMessage': 'BOT_MEDIA_DIAG_V1 fixture event'}]).encode()
+        self.warning = b'getpwuid_r did not find a match for uid 501\n'
+        self.count = 0
+
+    def collect(self, stdout_bytes, stderr_bytes, code=0, waits=None):
+        self.count += 1
+        folder = self.root / str(self.count)
+        folder.mkdir()
+        process = mock.Mock(pid=12345)
+        process.wait.return_value = code
+        process.wait.side_effect = waits
+
+        def launch(command, *, stdout, stderr, start_new_session):
+            self.assertEqual(command, ['xcrun', 'simctl', 'spawn', DEVICES[0], 'log', 'show',
+                                      '--style', 'json', '--last', '15m', '--predicate',
+                                      'eventMessage BEGINSWITH "BOT_MEDIA_DIAG_V1"'])
+            self.assertTrue(start_new_session)
+            self.assertIsNot(stdout, stderr)
+            stdout.write(stdout_bytes)
+            stderr.write(stderr_bytes)
+            return process
+
+        with mock.patch.object(ci.subprocess, 'Popen', side_effect=launch) as native, \
+                mock.patch.object(ci.os, 'killpg') as kill, \
+                mock.patch.object(ci.subprocess, 'run', side_effect=AssertionError('Unmocked native call')):
+            report = ci.collect_trace(folder, DEVICES[0])
+        native.assert_called_once()
+        self.assertEqual(process.wait.call_args_list[0], mock.call(timeout=90))
+        self.assertEqual((folder / 'native-media-trace.log').read_bytes(), stdout_bytes)
+        self.assertEqual((folder / 'native-media-trace-stderr.log').read_bytes(), stderr_bytes)
+        self.assertEqual(ci.read(folder / 'native-media-trace-receipt.json'), report)
+        return report, process, kill
+
+    def test_stderr_warning_and_valid_stdout_complete_without_altering_streams(self):
+        report, process, kill = self.collect(self.valid, self.warning)
+        self.assertTrue(report['complete'])
+        self.assertEqual(report['exit_code'], 0)
+        self.assertEqual(report['matching_events'], 1)
+        self.assertEqual(report['stderr_file'], 'native-media-trace-stderr.log')
+        process.wait.assert_called_once_with(timeout=90)
+        kill.assert_not_called()
+
+    def test_invalid_or_nonmatching_stdout_is_rejected_verbatim(self):
+        for payload in [self.warning + self.valid, self.valid[:-1], b'[]', b'{}',
+                        b'[{"eventMessage":"OTHER"}]',
+                        self.valid[:-1] + b',{"eventMessage":"OTHER"}]']:
+            with self.subTest(payload=payload):
+                report, _, kill = self.collect(payload, self.warning)
+                self.assertFalse(report['complete'])
+                kill.assert_not_called()
+
+    def test_nonzero_exit_rejects_valid_json(self):
+        for code in [1, 65]:
+            with self.subTest(code=code):
+                report, _, kill = self.collect(self.valid, self.warning, code=code)
+                self.assertEqual(report['exit_code'], code)
+                self.assertEqual(report['matching_events'], 1)
+                self.assertFalse(report['complete'])
+                kill.assert_not_called()
+
+    def test_timeout_keeps_streams_and_cannot_become_success_after_group_termination(self):
+        for hard_kill in [False, True]:
+            with self.subTest(hard_kill=hard_kill):
+                waits = [ci.subprocess.TimeoutExpired('log show', 90)]
+                if hard_kill:
+                    waits.append(ci.subprocess.TimeoutExpired('log show', 10))
+                waits.append(0)
+                report, process, kill = self.collect(self.valid, self.warning, waits=waits)
+                self.assertIsNone(report['exit_code'])
+                self.assertFalse(report['complete'])
+                self.assertEqual(process.wait.call_args_list[:2], [mock.call(timeout=90), mock.call(timeout=10)])
+                expected = [mock.call(12345, ci.signal.SIGTERM)]
+                if hard_kill:
+                    expected.append(mock.call(12345, ci.signal.SIGKILL))
+                    self.assertEqual(process.wait.call_args_list[-1], mock.call())
+                self.assertEqual(kill.call_args_list, expected)
 
 
 if __name__ == '__main__':
