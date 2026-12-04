@@ -1,6 +1,8 @@
 package com.wangzan101.mika.woowbot
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.wangzan101.mika.BuildConfig
+import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -21,6 +23,7 @@ class BotWebExistingTalkBackDeviceTest {
     private var started = false
 
     @Before fun setUp() {
+        assertTrue("This cohort requires the Play APK variant", BuildConfig.PLAY_EDITION)
         reader.setUp()
         started = true
         fixture.setUp()
@@ -49,4 +52,8 @@ class BotWebExistingTalkBackDeviceTest {
     @Test fun repeatedEditorClickPreservesComposition() = fixture.repeatedActivationDuringComposition("富文字輸入", "editor")
     @Test fun textareaDraftSurvivesKeyboardReopen() = fixture.committedDraftSurvivesImeReopen("訊息輸入", "composer")
     @Test fun editorDraftSurvivesKeyboardReopen() = fixture.committedDraftSurvivesImeReopen("富文字輸入", "editor")
+    // Integration-only selectors: fresh API35 Play AVD per method.
+    @Test fun actualGboardTraditionalChineseTextareaEditing() = fixture.gboardTraditionalChineseTextareaEditing()
+    @Test fun playLoginNoticeCancelPreservesDraft() = fixture.playLoginNoticeScrollAndCancelPreservesDraft(requireScroll = false)
+    @Test fun playLoginNoticeScrollAndCancelPreservesDraft() = fixture.playLoginNoticeScrollAndCancelPreservesDraft()
 }
