@@ -1551,31 +1551,60 @@ class BotWebImeAccessibilityDeviceTest {
             }
         }
         try {
-            val windows = auto.windows
-            try {
+            var windowPolls = 0
+            var missingRootPolls = 0
+            observation.put("missingRootPolls", 0)
+            // Insets may precede root publication. Poll only until one complete IME root lookup;
+            // a published tree with missing/duplicate keys is never retried.
+            while (true) {
                 checkTime()
-                if (windows.size > 16) cap("windows")
+                observation.put("windowPolls", ++windowPolls)
+                val windows = auto.windows
+                var publishedRoot: AccessibilityNodeInfo? = null
                 var matchingWindows = 0
-                for (window in windows) {
+                var nullImeRoots = 0
+                val typeCounts = JSONObject()
+                observation.put("windowTypeCounts", typeCounts).put("matchingWindows", 0)
+                try {
                     checkTime()
-                    if (window.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
-                    val root = window.root ?: continue
-                    try {
-                        if (root.packageName?.toString() != gboard) continue
-                        matchingWindows++
-                        assertEquals("ambiguous Gboard windows", 1, matchingWindows)
-                        assertTrue("invalid IME window identity", window.id >= 0)
-                        observation.put("windowId", window.id).put("displayId", window.displayId)
-                        visit(root, 0, window.id)
-                    } finally { root.recycle() }
+                    if (windows.size > 16) cap("windows")
+                    for (window in windows) {
+                        checkTime()
+                        val type = window.type
+                        typeCounts.put(type.toString(), typeCounts.optInt(type.toString()) + 1)
+                        if (type != android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
+                        val root = window.root
+                        if (root == null) { nullImeRoots++; continue }
+                        try {
+                            checkTime()
+                            if (root.packageName?.toString() != gboard) continue
+                            matchingWindows++
+                            observation.put("matchingWindows", matchingWindows)
+                            assertEquals("ambiguous Gboard windows", 1, matchingWindows)
+                            assertTrue("invalid IME window identity", window.id >= 0)
+                            assertEquals("IME root window changed", window.id, root.windowId)
+                            observation.put("windowId", window.id).put("displayId", window.displayId)
+                            publishedRoot = AccessibilityNodeInfo.obtain(root)
+                        } finally { root.recycle() }
+                    }
+                    checkTime()
+                    // A null additional IME root cannot establish uniqueness yet.
+                    if (matchingWindows == 1 && nullImeRoots == 0) {
+                        val root = requireNotNull(publishedRoot)
+                        visit(root, 0, root.windowId)
+                        checkTime()
+                        observation.put("complete", true)
+                        break
+                    }
+                    observation.put("missingRootPolls", ++missingRootPolls)
+                } finally {
+                    publishedRoot?.recycle()
+                    windows.forEach { it.recycle() }
+                    observation.put("visitedNodes", visited).put("matchingNodes", matches)
+                        .put("nullImeRoots", nullImeRoots).put("queryElapsedMs", SystemClock.elapsedRealtime() - start)
                 }
                 checkTime()
-                assertEquals("Gboard TYPE_INPUT_METHOD window missing", 1, matchingWindows)
-                observation.put("complete", true)
-            } finally {
-                windows.forEach { it.recycle() }
-                observation.put("visitedNodes", visited).put("matchingNodes", matches)
-                    .put("queryElapsedMs", SystemClock.elapsedRealtime() - start)
+                SystemClock.sleep(minOf(100L, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0)))
             }
             assertEquals("exact key description must have one match in the complete tree", 1, matches)
             val key = requireNotNull(candidate)
