@@ -129,13 +129,12 @@ import UIKit
     }
 }
 
-/// Play's LicensesScreen: the Apache-2.0 text, then the one third-party
-/// component (upstream Mika) with its NOTICE. Both texts come from the bundled
-/// upstream archive, the same copies the built-in skills are read from.
+/// The upstream Mika texts and the SDK notices shipped with this build.
 @MainActor struct MikaLicensesView: View {
     let language: AppDisplayLanguage
     @Environment(\.colorScheme) private var colorScheme
     @State private var texts: (license: String, notice: String)?
+    @State private var thirdParty: [AppThirdPartyNotices.Component] = []
     @State private var failed = false
 
     private var palette: MikaSettingsPalette { MikaSettingsPalette(scheme: colorScheme) }
@@ -146,7 +145,7 @@ import UIKit
             VStack(alignment: .leading, spacing: 12) {
                 if let texts {
                     MikaSettingsCard { monospaced(texts.license).accessibilityIdentifier("settings.license.text") }
-                    Text(verbatim: copy.thirdParty(1))
+                    Text(verbatim: copy.thirdParty(1 + thirdParty.count))
                         .font(.footnote.weight(.semibold)).foregroundStyle(palette.secondary)
                         .padding(.top, 8)
                     MikaSettingsCard {
@@ -161,6 +160,27 @@ import UIKit
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(16)
+                    }
+                    ForEach(thirdParty) { component in
+                        MikaSettingsCard {
+                            DisclosureGroup {
+                                Text(verbatim: component.source)
+                                    .font(.caption).foregroundStyle(palette.secondary)
+                                    .textSelection(.enabled)
+                                    .accessibilityIdentifier("settings.license." + component.id + ".source")
+                                monospaced(component.text)
+                                    .accessibilityIdentifier("settings.license." + component.id + ".text")
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(verbatim: component.name + " · " + component.version)
+                                        .font(.body.weight(.semibold)).foregroundStyle(palette.ink)
+                                    Text(verbatim: component.license)
+                                        .font(.footnote).foregroundStyle(palette.secondary)
+                                }
+                            }
+                            .padding(16)
+                            .accessibilityIdentifier("settings.license." + component.id)
+                        }
                     }
                 } else if failed {
                     Text(verbatim: copy.text(.licenseUnavailable))
@@ -180,8 +200,10 @@ import UIKit
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard texts == nil, !failed else { return }
-            if let catalog = try? BundledSkillCatalog.bundled() {
+            if let catalog = try? BundledSkillCatalog.bundled(),
+               let notices = try? AppThirdPartyNotices.bundled() {
                 texts = (catalog.license.content, catalog.notice.content)
+                thirdParty = notices.components
             } else { failed = true }
         }
     }

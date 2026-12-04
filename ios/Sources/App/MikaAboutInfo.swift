@@ -74,7 +74,7 @@ enum MikaAboutKey: CaseIterable {
         case .privacyPolicy: return ("隱私權政策", "Privacy policy")
         case .privacyPolicyDetail: return ("渥屋助理怎麼處理你的資料", "How woowtech agent handles your data")
         // Play's about_released_under, about_license_link, about_license_title and
-        // licenses_third_party; iOS lists its one upstream component and shows its texts.
+        // licenses_third_party; the list includes Mika and the bundled SDK notices.
         case .releasedUnder: return ("基於 %@ 釋出", "Released under %@")
         case .licenseLink: return ("Apache-2.0 開源許可", "Apache-2.0 license")
         case .licenseTitle: return ("Apache-2.0 授權條款", "Apache-2.0 License")
@@ -83,8 +83,8 @@ enum MikaAboutKey: CaseIterable {
                                     "The memory, personal skill and route behavior is adapted for iOS from this revision, which is also the source of the built-in skills' original text.")
         case .licenseUnavailable: return ("授權條款文字目前無法讀取。上游 wangzan101/Mika 以 Apache-2.0 授權釋出。",
                                           "The license text can't be read right now. Upstream wangzan101/Mika is released under the Apache-2.0 license.")
-        case .licensesFooter: return ("上面的授權條款全文與版權宣告，取自上游 wangzan101/Mika 的固定版本。",
-                                      "The license text and notice above come from the pinned revision of upstream wangzan101/Mika.")
+        case .licensesFooter: return ("這些授權條款與聲明隨 App 提供，取自所列元件的固定版本。",
+                                      "These license texts and notices ship with the app and come from the listed components at pinned revisions.")
         }
     }
 }

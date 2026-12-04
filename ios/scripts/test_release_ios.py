@@ -77,6 +77,7 @@ def add_extension(app, info):
 
 def copy_privacy_manifest(app):
     sources = Path(__file__).resolve().parents[1] / "Sources"
+    (app / "ThirdPartyNotices.json").write_bytes((sources / "App/Resources/ThirdPartyNotices.json").read_bytes())
     (app / "PrivacyInfo.xcprivacy").write_bytes((sources / "App/PrivacyInfo.xcprivacy").read_bytes())
     for name in ("AssistantModels", "AssistantSkills"):
         framework = app / "Frameworks" / (name + ".framework")

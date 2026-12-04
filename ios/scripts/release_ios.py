@@ -40,6 +40,7 @@ SECRET_NAMES = (
 )
 # Release ATS may only allow local networking (woowtechbot, model and MCP services on the person's own network).
 RELEASE_ATS = {"NSAllowsLocalNetworking": True}
+THIRD_PARTY_NOTICES_SHA256 = "fa1a3054aaa68a2729906791c1f555843d82c1ff4f320dc45e9828604aa8486f"
 
 
 class ReleaseError(Exception):
@@ -341,6 +342,19 @@ def verify_signed_entitlements(app, extension, signing, method, variant):
         raise ReleaseError("App 與通知擴充功能的共享 Keychain 群組不符。")
 
 
+def verify_third_party_notices(app):
+    resource = app / "ThirdPartyNotices.json"
+    try:
+        if resource.is_symlink() or not resource.is_file():
+            raise ValueError("Missing regular notice resource")
+        with resource.open("rb") as handle:
+            data = handle.read(128 * 1024 + 1)
+        if len(data) > 128 * 1024 or hashlib.sha256(data).hexdigest() != THIRD_PARTY_NOTICES_SHA256:
+            raise ValueError("Unexpected notice resource")
+    except (OSError, ValueError):
+        raise ReleaseError("App 缺少本版本固定的第三方授權聲明。") from None
+
+
 def verify_app(app, signed=False, identity=None, expected_build_number=None, variant="store", signing=None, method=None):
     # Unsigned inspection of an existing legacy product remains read-only;
     # signed release verification can only operate on the canonical identity.
@@ -368,6 +382,8 @@ def verify_app(app, signed=False, identity=None, expected_build_number=None, var
     if not all(info.get(key) is True for key in ("UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace")):
         raise ReleaseError("Release App 缺少系統檔案選擇器所需的 Documents 共享設定。")
     verify_required_reasons(app)
+    if variant == "store":
+        verify_third_party_notices(app)
     binaries = [app / info["CFBundleExecutable"]]
     plugins = sorted((app / "PlugIns").glob("*.appex"))
     if len(plugins) != 1:
@@ -422,7 +438,8 @@ def verify_app(app, signed=False, identity=None, expected_build_number=None, var
             "ats_key_absent": "NSAppTransportSecurity" not in info, "ats_local_networking_only": True,
             "notification_extension_verified": True, "native_documents_enabled": True,
             "browser_media_purpose_strings_verified": True,
-            "required_reason_entries_verified": True}
+            "required_reason_entries_verified": True,
+            "third_party_notices_verified": variant == "store"}
 
 
 @contextmanager
