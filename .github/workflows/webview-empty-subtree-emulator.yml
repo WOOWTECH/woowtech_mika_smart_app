@@ -32,7 +32,14 @@ jobs:
           java-version: '17'
       - name: Locate Gradle dependency cache
         id: dependency-cache-path
-        run: echo "path=$HOME/.gradle/caches" >> "$GITHUB_OUTPUT"
+        # These two ordered paths reproduce the existing cache's version hash.
+        run: |
+          {
+            echo 'path<<CACHE_PATHS'
+            echo "$HOME/.gradle/caches"
+            echo "$HOME/.gradle/wrapper"
+            echo 'CACHE_PATHS'
+          } >> "$GITHUB_OUTPUT"
       - name: Restore existing default-branch dependency cache
         id: dependency-cache
         # Read-only reuse of the existing setup-java cache, observed on main.
@@ -41,11 +48,13 @@ jobs:
         with:
           path: ${{ steps.dependency-cache-path.outputs.path }}
           key: setup-java-Linux-x64-gradle-5dd656b06eea68309204dfb3749b2ca2d43a0f6851822ffdd3605c3323d056ea
-          fail-on-cache-miss: false
+          fail-on-cache-miss: true
       - name: Record dependency cache lookup
         env:
           CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
-        run: echo "Existing dependency cache exact hit=${CACHE_HIT:-false}; compiler pins and product guards still required."
+        run: |
+          echo "Existing dependency cache exact hit=${CACHE_HIT:-false}; compiler pins and product guards still required."
+          test "$CACHE_HIT" = true
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;35.0.0'

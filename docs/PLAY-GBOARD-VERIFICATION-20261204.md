@@ -68,3 +68,18 @@ possible, and this change has not yet demonstrated recovery from 429.
 and the still-unexecuted textarea pre-key diagnostic. The previously passed editor
 editing and emoji methods are excluded. Every method retains a fresh AVD and its
 own receipt. No product source or release signing/version configuration changed.
+
+At `eadea88a89d0152aba99b11d0d00442426e6d498`, run `47327194376`, build
+job `145021299868` logged an exact cache miss and exhausted all three existing
+build attempts on Maven HTTP429. The three emulator cases did not start.
+
+The fixed cache action computes its version from ordered path strings, compression
+method and salt. The original single `/home/runner/.gradle/caches` path yields
+`737c28244852a198222b369105e76acb7dc832e9466ecd37795cbc118173ec98`.
+Adding `/home/runner/.gradle/wrapper` second yields
+`5015d68fc48322bc962181073013e02b525502a4093566f767969e784014b308`, exactly
+matching the observed cache metadata. The next workflow supplies both expanded
+paths and requires an exact hit before building. It stops on a miss rather than
+starting another uncached dependency download. The existing wrapper/compiler
+verification and build retry bound remain unchanged. Matching the version does
+not establish that all required dependencies are present or that HTTP429 is solved.
