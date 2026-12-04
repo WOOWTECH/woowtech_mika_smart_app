@@ -327,3 +327,28 @@ with no focus request, with the same500ms quiet interval. Native focus, live
 UIA/reader trees, document identity, DOM events and IME state are re-observed.
 The original target remains failed even if controls subsequently appear. No
 production focus fallback or provider-internal API is introduced.
+
+At `43be793f2ddb5f440bf3107840bb920120d2e764`, run `47290778644`, both
+original targets failed and both failure-only observations were eligible.
+Sham job144900432439 and native-focus job144900432392 used identical APKs,
+provider, fingerprint and initial settings. All12 predecessors and all13 cleanup
+cycles passed, with final QA stop and setting restoration verified in each arm.
+Both started with13 nodes, two WebView nodes, a childless document root and zero
+editable/button descendants in UiAutomation and the same-window reader.
+One native requestFocus returned true and changed native and DOM hasFocus to
+true. After500ms, controls were still absent; the sham also stayed childless.
+The same document/virtual root, hidden IME and zero input/focus/submission events
+were retained in both. This rules out that one focus-only operation as a repair
+in this experiment; it does not identify the provider cause. No functional
+failure was rerun or reclassified, and no new product fallback was introduced.
+
+The next `title-lifecycle` cohort puts the existing title-only/sham probe after
+the same12 reused-profile hosts. Earlier editor/textarea fresh-host title trials
+had zero eligible failures, so they supplied no title-update contrast. The old
+helper also admitted only the editor label; new lifecycle selectors explicitly
+admit their textarea fixture, with fixed pair0/position0 and separate opt-ins.
+The single title operation changes only the existing title text node, preserving
+the body; neither arm focuses an input or clears a cache. Same document, virtual
+root, window, hidden IME, empty fields, input/focus counters and cleanup are
+required. Title propagation and control recovery are recorded independently;
+neither can prove a native cache cause, and the original target stays failed.

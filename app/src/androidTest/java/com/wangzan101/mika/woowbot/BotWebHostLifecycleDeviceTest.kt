@@ -41,6 +41,8 @@ class BotWebHostLifecycleDeviceTest {
     @Test fun textareaActionFocusAfterTwelveNativeHosts() = runArm("native12", 12)
     @Test fun textareaAfterTwelveHostsWithNativeFocusSham() = runArm("focus-sham", 12)
     @Test fun textareaAfterTwelveHostsWithNativeFocusRequest() = runArm("focus-request", 12)
+    @Test fun textareaAfterTwelveHostsWithTitleSham() = runArm("title-sham", 12)
+    @Test fun textareaAfterTwelveHostsWithTitleUpdate() = runArm("title-update", 12)
 
     private fun runArm(arm: String, idleCount: Int) {
         val inst = InstrumentationRegistry.getInstrumentation()
@@ -51,6 +53,8 @@ class BotWebHostLifecycleDeviceTest {
             "native12" -> "textareaActionFocusAfterTwelveNativeHosts"
             "focus-sham" -> "textareaAfterTwelveHostsWithNativeFocusSham"
             "focus-request" -> "textareaAfterTwelveHostsWithNativeFocusRequest"
+            "title-sham" -> "textareaAfterTwelveHostsWithTitleSham"
+            "title-update" -> "textareaAfterTwelveHostsWithTitleUpdate"
             else -> error("Unknown lifecycle arm")
         }
         val nativeArm = arm == "native12"
@@ -61,7 +65,14 @@ class BotWebHostLifecycleDeviceTest {
         }
         if (focusProbe != null) check(InstrumentationRegistry.getArguments()
             .getString("enableFailedEditableNativeFocusProbe") == "true")
-        val reuse = arm == "reuse12" || nativeArm || focusProbe != null
+        val titleProbe = when (arm) {
+            "title-sham" -> FailedEditableTitleProbe(FailedEditableTitleProbe.Arm.SHAM, 0, 0)
+            "title-update" -> FailedEditableTitleProbe(FailedEditableTitleProbe.Arm.TITLE_ONLY, 0, 0)
+            else -> null
+        }
+        if (titleProbe != null) check(InstrumentationRegistry.getArguments()
+            .getString("enableFailedEditableTitleProbe") == "true")
+        val reuse = arm == "reuse12" || nativeArm || focusProbe != null || titleProbe != null
         val schema = if (nativeArm) 3 else 2
         val profileMode = if (reuse) "reuse" else "fresh"
         check(InstrumentationRegistry.getArguments().getString("class") == javaClass.name + "#" + method)
@@ -101,6 +112,9 @@ class BotWebHostLifecycleDeviceTest {
                     borrowedSyntheticServiceIdForLifecycle = borrowed?.id
                     if (target && focusProbe != null) readinessFailureProbe = { auto, web, label ->
                         focusProbe.recordAfterFailure(auto, web, label)
+                    }
+                    if (target && titleProbe != null) readinessFailureProbe = { auto, web, label ->
+                        titleProbe.recordAfterFailure(auto, web, label)
                     }
                 }
                 var nativeScenario: ActivityScenario<BotServiceActivity>? = null
@@ -197,6 +211,7 @@ class BotWebHostLifecycleDeviceTest {
                     try {
                         binding.afterMethod(
                             "native focus probe quiescent" to { if (target) focusProbe?.assertQuiescent() },
+                            "title probe quiescent" to { if (target) titleProbe?.assertQuiescent() },
                             "close fixture" to {
                                 if (nativePredecessor) nativeScenario?.close() else fixture!!.tearDown()
                             },
@@ -263,6 +278,7 @@ class BotWebHostLifecycleDeviceTest {
                 .put("disableAttempts", disableAttempts).put("enableAttempts", enableAttempts)
                 .put("providerUninitializedProven", false)
             focusProbe?.let { summary.put("nativeFocusProbe", it.summary()) }
+            titleProbe?.let { summary.put("titleProbe", it.summary()) }
             primary?.let { summary.put("failureType", it.javaClass.simpleName) }
             try { emit("host_lifecycle_summary", summary) }
             catch (error: Throwable) {
@@ -527,8 +543,12 @@ class BotWebHostLifecycleDeviceTest {
             check(inst.targetContext.packageName == "io.woowtech.agent.pocomediaqa")
             check(args.getString("enableHostLifecycleDiagnostic") == "true" &&
                 args.getString("enableReaderLikeService") == "true" && args.getString("expectedProductWebView") == "preserving")
-            check(args.getString("enableFailedEditableDomChildProbe") != "true" &&
-                args.getString("enableFailedEditableTitleProbe") != "true")
+            check(args.getString("enableFailedEditableDomChildProbe") != "true")
+            val titleSelector = args.getString("class") in setOf(
+                BotWebHostLifecycleDeviceTest::class.java.name + "#textareaAfterTwelveHostsWithTitleSham",
+                BotWebHostLifecycleDeviceTest::class.java.name + "#textareaAfterTwelveHostsWithTitleUpdate")
+            check((args.getString("enableFailedEditableTitleProbe") == "true") == titleSelector)
+            if (titleSelector) check(args.getString("enableFailedEditableNativeFocusProbe") != "true")
             binding.setUp()
         }
         @AfterClass @JvmStatic fun restore() {

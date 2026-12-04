@@ -5,7 +5,7 @@ on:
       cohort:
         description: Isolated cohort; never rerun completed controls by default
         type: choice
-        options: [gboard, gboard-fields, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle, native-focus]
+        options: [gboard, gboard-fields, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle, native-focus, title-lifecycle]
         default: gboard
         required: true
 permissions:
@@ -54,6 +54,7 @@ jobs:
           python3 .github/scripts/test-web-share-results.py
           python3 .github/scripts/test-webview-talkback-selector.py
           python3 .github/scripts/test-native-focus-probe-results.py
+          python3 .github/scripts/test-title-probe-results.py
       - uses: actions/upload-artifact@v7
         with:
           name: empty-subtree-apks-${{ github.sha }}
@@ -166,11 +167,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   host-lifecycle:
-    if: inputs.cohort == 'host-lifecycle' || inputs.cohort == 'profile-lifecycle' || inputs.cohort == 'native-lifecycle' || inputs.cohort == 'native-focus'
+    if: inputs.cohort == 'host-lifecycle' || inputs.cohort == 'profile-lifecycle' || inputs.cohort == 'native-lifecycle' || inputs.cohort == 'native-focus' || inputs.cohort == 'title-lifecycle'
     strategy:
       fail-fast: false
       matrix:
-        arm: ${{ fromJSON(inputs.cohort == 'native-focus' && '["focus-sham","focus-request"]' || inputs.cohort == 'native-lifecycle' && '["reuse12","native12"]' || inputs.cohort == 'profile-lifecycle' && '["idle12","reuse12"]' || '["cold","idle12"]') }}
+        arm: ${{ fromJSON(inputs.cohort == 'title-lifecycle' && '["title-sham","title-update"]' || inputs.cohort == 'native-focus' && '["focus-sham","focus-request"]' || inputs.cohort == 'native-lifecycle' && '["reuse12","native12"]' || inputs.cohort == 'profile-lifecycle' && '["idle12","reuse12"]' || '["cold","idle12"]') }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55

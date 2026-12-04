@@ -6,15 +6,13 @@ import re
 KEY = 'failed_editable_native_focus_probe'
 
 
-def audit(output, expected, mode, lifecycle):
-    if mode not in ('sham', 'request_focus'):
-        raise ValueError('Unknown focus probe mode')
+def read_records(output, expected, key):
     records, errors, block = [], [], {}
     active = False
     for line in output.splitlines():
         field = re.fullmatch(r'INSTRUMENTATION_STATUS: ([^=]+)=(.*)', line)
         if field:
-            if field[1] == KEY and KEY in block:
+            if field[1] == key and key in block:
                 errors.append('Duplicate probe in status block')
             block[field[1]] = field[2]
         code = re.fullmatch(r'INSTRUMENTATION_STATUS_CODE: (-?\d+)', line)
@@ -22,13 +20,13 @@ def audit(output, expected, mode, lifecycle):
             continue
         if code[1] == '1':
             active = block.get('class', '') + '#' + block.get('test', '') == expected
-        if KEY in block:
+        if key in block:
             if not active or code[1] != '2':
                 errors.append('Probe outside selected active method')
             try:
-                if len(block[KEY].encode()) > 192 * 1024:
+                if len(block[key].encode()) > 192 * 1024:
                     raise ValueError('Probe cap')
-                value = json.loads(block[KEY])
+                value = json.loads(block[key])
                 if not isinstance(value, dict):
                     raise ValueError('Probe object required')
                 records.append(value)
@@ -37,8 +35,15 @@ def audit(output, expected, mode, lifecycle):
         if code[1] not in ('1', '2'):
             active = False
         block = {}
-    if KEY in block:
+    if key in block:
         errors.append('Unterminated probe status')
+    return records, errors
+
+
+def audit(output, expected, mode, lifecycle):
+    if mode not in ('sham', 'request_focus'):
+        raise ValueError('Unknown focus probe mode')
+    records, errors = read_records(output, expected, KEY)
     summary = lifecycle.get('summary', {}).get('nativeFocusProbe', {})
     if not isinstance(summary, dict):
         summary = {}

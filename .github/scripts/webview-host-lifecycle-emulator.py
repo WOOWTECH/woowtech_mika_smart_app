@@ -24,7 +24,9 @@ METHODS = {'cold': 'coldTextareaActionFocus', 'idle12': 'textareaActionFocusAfte
            'reuse12': 'textareaActionFocusAfterTwelveSameProfileHosts',
            'native12': 'textareaActionFocusAfterTwelveNativeHosts',
            'focus-sham': 'textareaAfterTwelveHostsWithNativeFocusSham',
-           'focus-request': 'textareaAfterTwelveHostsWithNativeFocusRequest'}
+           'focus-request': 'textareaAfterTwelveHostsWithNativeFocusRequest',
+           'title-sham': 'textareaAfterTwelveHostsWithTitleSham',
+           'title-update': 'textareaAfterTwelveHostsWithTitleUpdate'}
 PROVIDER = ('com.android.webview', '124.0.6367.219')
 
 
@@ -47,7 +49,8 @@ def parse_lifecycle_results(output, arm, required_schema=None):
     idle_count = 0 if arm == 'cold' else 12
     native_arm = arm == 'native12'
     focus_arm = arm in ('focus-sham', 'focus-request')
-    reuse = arm in ('reuse12', 'native12') or focus_arm
+    title_arm = arm in ('title-sham', 'title-update')
+    reuse = arm in ('reuse12', 'native12') or focus_arm or title_arm
     parser = module('host_lifecycle_results', SCRIPTS / 'web-share-results.py')
     observed, problems = parser.parse_results(output, {expected})
     assertion_reports = {expected + ': failed', 'JUnit reported assertion failures'} if observed.get(expected) == 'failed' else set()
@@ -113,7 +116,7 @@ def parse_lifecycle_results(output, arm, required_schema=None):
     # Native-only receipts additionally require schema3; never reinterpret a WebView
     # predecessor as a native-only one using historical schema1/2 receipts.
     if ((required_schema is not None and schema != required_schema) or
-            ((arm == 'reuse12' or focus_arm) and schema != 2) or
+            ((arm == 'reuse12' or focus_arm or title_arm) and schema != 2) or
             (native_arm and schema != 3) or (not native_arm and schema == 3) or
             any(c.get('schema') != schema for c in cycles)):
         structural.append('Lifecycle schema contract mismatch')
@@ -235,6 +238,12 @@ def parse_lifecycle_results(output, arm, required_schema=None):
             'sham' if arm == 'focus-sham' else 'request_focus', result)
         structural.extend(result['nativeFocusProbeAudit']['errors'])
         result['methodContrastEligible'] = result['methodContrastEligible'] and not structural
+    if title_arm:
+        probe = module('title_probe_results', SCRIPTS / 'title-probe-results.py')
+        result['titleProbeAudit'] = probe.audit(output, expected,
+            'sham' if arm == 'title-sham' else 'title_only', result)
+        structural.extend(result['titleProbeAudit']['errors'])
+        result['methodContrastEligible'] = result['methodContrastEligible'] and not structural
     return result
 
 
@@ -256,6 +265,8 @@ def main(apk_dir, arm):
     }
     if arm in ('focus-sham', 'focus-request'):
         receipt['legacyFailureDiagnostics'] = 'replaced by one bounded failure-only native focus/sham probe; original assertion retained'
+    if arm in ('title-sham', 'title-update'):
+        receipt['legacyFailureDiagnostics'] = 'replaced by one bounded failure-only title/sham probe; original assertion retained'
     before, common = None, None
     qa_touched, output, phase, exit_code = False, '', 'emulator_admission', 1
     try:
@@ -308,6 +319,8 @@ def main(apk_dir, arm):
                 'expectedProductWebView': 'preserving', 'enableHostLifecycleDiagnostic': 'true'}
         if arm in ('focus-sham', 'focus-request'):
             args['enableFailedEditableNativeFocusProbe'] = 'true'
+        if arm in ('title-sham', 'title-update'):
+            args['enableFailedEditableTitleProbe'] = 'true'
         receipt['instrumentationArgs'] = args
         command = [*common.ADB, 'shell', 'am', 'instrument', '-w', '-r']
         for key, value in args.items():
@@ -354,6 +367,9 @@ def main(apk_dir, arm):
         if arm in ('focus-sham', 'focus-request'):
             receipt['nativeFocusProbeContrastEligible'] = receipt['contrastEligible'] and bool(
                 receipt.get('nativeFocusProbeAudit', {}).get('probeContrastEligible'))
+        if arm in ('title-sham', 'title-update'):
+            receipt['titleProbeContrastEligible'] = receipt['contrastEligible'] and bool(
+                receipt.get('titleProbeAudit', {}).get('probeContrastEligible'))
         receipt['exitCode'] = exit_code
         receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n')
         print(json.dumps({k: receipt.get(k) for k in

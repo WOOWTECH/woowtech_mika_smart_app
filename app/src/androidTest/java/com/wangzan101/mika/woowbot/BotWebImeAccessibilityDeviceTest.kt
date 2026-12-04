@@ -100,7 +100,9 @@ class BotWebImeAccessibilityDeviceTest {
                     BotWebHostLifecycleDeviceTest::class.java.name + "#textareaActionFocusAfterTwelveSameProfileHosts",
                     BotWebHostLifecycleDeviceTest::class.java.name + "#textareaActionFocusAfterTwelveNativeHosts",
                     BotWebHostLifecycleDeviceTest::class.java.name + "#textareaAfterTwelveHostsWithNativeFocusSham",
-                    BotWebHostLifecycleDeviceTest::class.java.name + "#textareaAfterTwelveHostsWithNativeFocusRequest"))
+                    BotWebHostLifecycleDeviceTest::class.java.name + "#textareaAfterTwelveHostsWithNativeFocusRequest",
+                    BotWebHostLifecycleDeviceTest::class.java.name + "#textareaAfterTwelveHostsWithTitleSham",
+                    BotWebHostLifecycleDeviceTest::class.java.name + "#textareaAfterTwelveHostsWithTitleUpdate"))
             check(automationFlags == ReaderLikeServiceFixture.AUTOMATION_FLAGS &&
                 expectedWebViewClass == BotInputPreservingWebView::class.java && !usePlatformWebViewForFixture)
             checkNotNull(registry.find(id)).also { service ->
