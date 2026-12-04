@@ -1,0 +1,111 @@
+name: Play edition isolated Gboard verification
+on:
+  workflow_dispatch:
+    inputs:
+      cohort:
+        description: Each field uses a fresh AVD; clipboard is explicit until its flow is verified
+        type: choice
+        options: [editing-and-emoji, editing, emoji, clipboard]
+        default: editing-and-emoji
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare verified compiler
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Verify unchanged Play product source
+        run: |
+          git diff --exit-code f76f3e722bad1f9ce66b74bcde251ae89d825e85 -- app .github/scripts/web-share-results.py ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebExistingTalkBackDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardLanguageInventory.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardChineseKeyboard.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardPanelControls.kt'
+      - name: Build isolated Play test APKs with ordinary CI debug signing
+        run: |
+          set -euo pipefail
+          unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
+          bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -PdevInstall -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.assistant.dev'"
+      - name: Verify receipt auditors and Play admission
+        run: |
+          python3 .github/scripts/test-web-share-results.py
+          python3 .github/scripts/test-webview-talkback-selector.py
+          python3 .github/scripts/test-gboard-editing-results.py
+          python3 .github/scripts/test-gboard-panel-results.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: play-gboard-apks-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk
+            app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk
+          if-no-files-found: error
+          retention-days: 7
+  play-gboard:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        field: [editor, textarea]
+        scenario: ${{ fromJSON(inputs.cohort == 'editing-and-emoji' && '["editing","emoji"]' || format('["{0}"]', inputs.cohort)) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: play-gboard-apks-${{ github.sha }}
+          path: device-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Exercise actual Gboard on the Play product candidate
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis_playstore
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
+          script: python3 .github/scripts/webview-talkback-emulator.py device-apks --chinese-field ${{ matrix.field }} --scenario ${{ matrix.scenario }}
+      - name: Preserve each method and cleanup result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: play-gboard-${{ matrix.field }}-${{ matrix.scenario }}-${{ github.sha }}-attempt${{ github.run_attempt }}
+          path: |
+            talkback-*.json
+            talkback-*.txt
+          if-no-files-found: error
+          retention-days: 7

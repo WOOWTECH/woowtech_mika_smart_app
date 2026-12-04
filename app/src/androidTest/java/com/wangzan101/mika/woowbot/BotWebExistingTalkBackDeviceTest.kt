@@ -1,7 +1,9 @@
 package com.wangzan101.mika.woowbot
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.wangzan101.mika.BuildConfig
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +23,7 @@ class BotWebExistingTalkBackDeviceTest {
     private var started = false
 
     @Before fun setUp() {
+        assertTrue("This cohort requires the Play APK variant", BuildConfig.PLAY_EDITION)
         reader.setUp()
         started = true
         fixture.setUp()
@@ -49,4 +52,17 @@ class BotWebExistingTalkBackDeviceTest {
     @Test fun repeatedEditorClickPreservesComposition() = fixture.repeatedActivationDuringComposition("富文字輸入", "editor")
     @Test fun textareaDraftSurvivesKeyboardReopen() = fixture.committedDraftSurvivesImeReopen("訊息輸入", "composer")
     @Test fun editorDraftSurvivesKeyboardReopen() = fixture.committedDraftSurvivesImeReopen("富文字輸入", "editor")
+
+    @Test fun actualGboardTraditionalChineseEditorEditing() = fixture.gboardLanguageSettingsInventory(
+        chinese = true, editing = true)
+    @Test fun actualGboardTraditionalChineseTextareaEditing() = fixture.gboardLanguageSettingsInventory(
+        chinese = true, target = BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA, editing = true)
+
+    @Test fun actualGboardEditorClipboardPanel() = fixture.gboardPanelInput(false)
+    @Test fun actualGboardTextareaClipboardPanel() = fixture.gboardPanelInput(false,
+        BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA)
+    @Test fun actualGboardEditorEmojiPanel() = fixture.gboardPanelInput(true)
+    @Test fun actualGboardTextareaEmojiPanel() = fixture.gboardPanelInput(true,
+        BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA)
+
 }
