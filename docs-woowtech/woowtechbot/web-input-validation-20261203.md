@@ -499,3 +499,14 @@ was applied. The next source adds one explicit toolbar reopen after optional
 opt-in, requiring the prior panel header to be absent before clicking. The enabled
 panel assertion remains mandatory; neither the toggle nor the failed assertion
 is retried. Passed emoji methods remain unselected.
+
+Run `47311786749` at `445f37223f62d29ca36ebe41ba6008288caf895e` compiled, but
+both clipboard methods failed before writes. Editor144971901486 refused the
+single header-toggle action. Textarea144971901563 accepted the toggle and toolbar
+reopen; its actual enabled panel exposes `Turn off clipboard` without a period,
+so the candidate's punctuation assertion was wrong. Both preserved full service,
+QA stop and setting-restoration evidence. Next source pins that observed label
+and refreshes action/label/panel-guard nodes immediately before a clipboard
+action, requiring unchanged package/window/control identity, visibility, enabled
+state, child count and action list. A stale/refused control still fails without
+action retry; this adds observability, not a claimed product or Gboard repair.

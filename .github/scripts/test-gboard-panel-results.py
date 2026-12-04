@@ -30,7 +30,10 @@ def screen(name, opt_in=False, cleanup_reopen=True):
             nodes[2]['text'], nodes[2]['description'] = None, 'Clipboard'
         if name in ('paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip'):
             nodes[0]['childCount'] += 2
-            nodes += [node(3, 0, 1, 'Clipboard'), node(4, 0, 1, 'Turn off clipboard.')]
+            nodes += [node(3, 0, 1, 'Clipboard'), node(4, 0, 1, 'Turn off clipboard')]
+        if name not in ('open_emoji_panel', 'insert_emoji'):
+            guards = [3, 4] if name in ('paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip') else []
+            action['freshness'] = dict(refreshedIndices=[2, 1] + guards, matched=True)
     else:
         labels = ['Clipboard']
         if name == 'emoji_panel_ready':
@@ -40,9 +43,9 @@ def screen(name, opt_in=False, cleanup_reopen=True):
         elif name == 'clipboard_cleanup_location' and cleanup_reopen:
             labels = ['Open features menu']
         elif name in ('clipboard_reopened', 'clipboard_cleanup_location'):
-            labels += [panels.TEXT['clipboard'], 'Turn off clipboard.']
+            labels += [panels.TEXT['clipboard'], 'Turn off clipboard']
         else:
-            labels.append('Turn off clipboard.')
+            labels.append('Turn off clipboard')
         nodes = [node(0, -1, 0, children=len(labels))]
         nodes += [node(i, 0, 1, label) for i, label in enumerate(labels, 1)]
         action = None
@@ -143,6 +146,103 @@ class PanelAuditTests(unittest.TestCase):
             node['description'], node['text'] = node['text'], None
             self.rejects(r, changed, panel='clipboard')
 
+    def test_every_clipboard_action_requires_complete_well_typed_matching_freshness(self):
+        names = set(panels.ACTIONS) - {'open_emoji_panel', 'insert_emoji'}
+        for name in sorted(names):
+            for mutation in ('missing', 'null', 'array', 'empty', 'unmatched', 'matched_integer',
+                             'matched_string', 'missing_indices', 'empty_indices', 'indices_string',
+                             'missing_source', 'missing_target', 'duplicate', 'extra', 'out_of_range',
+                             'boolean_index', 'float_index', 'wrong_order', 'error_marker', 'stale_no_action'):
+                r, s = fixtures(panel='clipboard', opt_in=True)
+                sc = next(x['screen'] for x in s if x['stage'] == name)
+                action = sc['action']; fresh = action['freshness']; indices = fresh['refreshedIndices']
+                if mutation == 'missing':
+                    del action['freshness']
+                elif mutation in ('null', 'array', 'empty'):
+                    action['freshness'] = {'null': None, 'array': [], 'empty': {}}[mutation]
+                elif mutation in ('unmatched', 'matched_integer', 'matched_string'):
+                    fresh['matched'] = {'unmatched': False, 'matched_integer': 1, 'matched_string': 'true'}[mutation]
+                elif mutation == 'missing_indices':
+                    del fresh['refreshedIndices']
+                elif mutation == 'empty_indices':
+                    fresh['refreshedIndices'] = []
+                elif mutation == 'indices_string':
+                    fresh['refreshedIndices'] = str(indices)
+                elif mutation == 'missing_source':
+                    fresh['refreshedIndices'] = indices[1:]
+                elif mutation == 'missing_target':
+                    fresh['refreshedIndices'] = [i for i in indices if i != action['actionIndex']]
+                elif mutation == 'duplicate':
+                    fresh['refreshedIndices'] = indices + [indices[0]]
+                elif mutation == 'extra':
+                    fresh['refreshedIndices'] = indices + [0]
+                elif mutation == 'out_of_range':
+                    fresh['refreshedIndices'] = indices + [len(sc['nodes'])]
+                elif mutation == 'boolean_index':
+                    fresh['refreshedIndices'] = [indices[0], True] + indices[2:]
+                elif mutation == 'float_index':
+                    fresh['refreshedIndices'] = [float(indices[0])] + indices[1:]
+                elif mutation == 'wrong_order':
+                    fresh['refreshedIndices'] = list(reversed(indices))
+                elif mutation == 'error_marker':
+                    fresh['refreshErrorType'] = 'IllegalStateException'
+                else:
+                    fresh['matched'] = False
+                    action['attempts'] = 0
+                    action.pop('accepted')
+                with self.subTest(stage=name, mutation=mutation):
+                    self.rejects(r, s, panel='clipboard')
+
+    def test_freshness_must_include_both_visible_panel_guards_in_node_order(self):
+        for name in ('paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip'):
+            for indices in ([2, 1], [2, 1, 3], [2, 1, 4], [2, 1, 4, 3], [3, 4, 2, 1]):
+                r, s = fixtures(panel='clipboard')
+                sc = next(x['screen'] for x in s if x['stage'] == name)
+                sc['action']['freshness']['refreshedIndices'] = indices
+                self.assertTrue(panels._action(sc, *panels.ACTIONS[name]))
+                with self.subTest(stage=name, indices=indices):
+                    self.rejects(r, s, panel='clipboard')
+
+    def test_freshness_deduplicates_target_and_covers_all_shared_label_sources(self):
+        for direct_target in (False, True):
+            r, s = fixtures(panel='clipboard')
+            sc = next(x['screen'] for x in s if x['stage'] == 'paste_clipboard_tile')
+            action = sc['action']
+            if direct_target:
+                sc['nodes'][2]['actions'] = [16]
+                action['actionIndex'] = 2
+                action['freshness']['refreshedIndices'] = [2, 3, 4]
+            else:
+                sc['nodes'].append(node(5, 1, 2, panels.TEXT['clipboard']))
+                sc['nodes'][1]['childCount'] += 1
+                sc['nodeCount'] += 1
+                action['labelIndices'] = [2, 5]
+                action['freshness']['refreshedIndices'] = [2, 5, 1, 3, 4]
+            self.assertTrue(panels.audit(raw(r, s, panel='clipboard'), 'editor', 'clipboard')['valid'])
+            action['freshness']['refreshedIndices'] += [action['actionIndex']]
+            self.rejects(r, s, panel='clipboard')
+
+    def test_freshness_refreshes_visible_on_guard_but_not_invisible_guard(self):
+        for visible in (False, True):
+            r, s = fixtures(panel='clipboard')
+            sc = s[0]['screen']
+            extra = node(3, 0, 1)
+            extra.update(description='Turn on clipboard.', visible=visible)
+            sc['nodes'].append(extra)
+            sc['nodes'][0]['childCount'] += 1
+            sc['nodeCount'] += 1
+            expected = [2, 1, 3] if visible else [2, 1]
+            sc['action']['freshness']['refreshedIndices'] = expected
+            self.assertTrue(panels.audit(raw(r, s, panel='clipboard'), 'editor', 'clipboard')['valid'])
+            sc['action']['freshness']['refreshedIndices'] = [2, 1] if visible else [2, 1, 3]
+            self.rejects(r, s, panel='clipboard')
+
+    def test_emoji_actions_remain_valid_without_clipboard_freshness(self):
+        for field in panels.FIELDS:
+            r, s = fixtures(field=field)
+            self.assertTrue(all('freshness' not in stage['screen'].get('action', {}) for stage in s))
+            self.assertTrue(panels.audit(raw(r, s, field), field, 'emoji')['valid'])
+
     def test_clipboard_enable_requires_period_label_not_old_tutorial_button(self):
         for mutation in ('admission_old_label', 'old_action_selector', 'wrong_node', 'refused', 'repeated'):
             r, s = fixtures(panel='clipboard', opt_in=True)
@@ -215,11 +315,11 @@ class PanelAuditTests(unittest.TestCase):
                  'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent')
         for name in names:
             for mutation in ('no_header', 'description_only_header', 'hidden_header', 'no_off',
-                             'hidden_off', 'nonperiod_off', 'on_also_visible'):
+                             'hidden_off', 'wrong_period_off', 'on_also_visible'):
                 r, s = fixtures(panel='clipboard')
                 sc = next(x['screen'] for x in s if x['stage'] == name)
                 header = next(n for n in sc['nodes'] if n.get('text') == 'Clipboard')
-                off = next(n for n in sc['nodes'] if n.get('text') == 'Turn off clipboard.')
+                off = next(n for n in sc['nodes'] if n.get('text') == 'Turn off clipboard')
                 if mutation == 'no_header':
                     header['text'] = None
                 elif mutation == 'description_only_header':
@@ -230,8 +330,8 @@ class PanelAuditTests(unittest.TestCase):
                     off['text'] = None
                 elif mutation == 'hidden_off':
                     off['visible'] = False
-                elif mutation == 'nonperiod_off':
-                    off['text'] = 'Turn off clipboard'
+                elif mutation == 'wrong_period_off':
+                    off['text'] = 'Turn off clipboard.'
                 else:
                     sc['nodes'].append(node(len(sc['nodes']), 0, 1, 'Turn on clipboard.'))
                     sc['nodes'][0]['childCount'] += 1

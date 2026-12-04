@@ -100,9 +100,9 @@ def _clipboard_header(nodes):
 
 
 def _clipboard_enabled(nodes):
-    # This state is an assertion candidate, not a claim that the off-label was
-    # already observed. A toolbar suggestion alone is never panel evidence.
-    return (_clipboard_header(nodes) and bool(_matching(nodes, ('Turn off clipboard.',)))
+    # 445f's enabled panel exposes the off-label without a trailing period.
+    # A toolbar suggestion alone is never panel evidence.
+    return (_clipboard_header(nodes) and bool(_matching(nodes, ('Turn off clipboard',)))
             and not _matching(nodes, ('Turn on clipboard.',)))
 
 
@@ -174,7 +174,7 @@ def _screen(screen):
     return True
 
 
-def _action(screen, labels, action_id):
+def _action(screen, labels, action_id, require_freshness=False):
     action = screen.get('action')
     if not isinstance(action, dict):
         return False
@@ -198,6 +198,19 @@ def _action(screen, labels, action_id):
         targets.add(index)
     if not (_integer(action.get('actionIndex'), 0, len(nodes) - 1) and targets == {action['actionIndex']}):
         return False
+    if require_freshness:
+        freshness = action.get('freshness')
+        if (not isinstance(freshness, dict) or set(freshness) != {'refreshedIndices', 'matched'}
+                or freshness.get('matched') is not True):
+            return False
+        refreshed = freshness.get('refreshedIndices')
+        # Source/target first, then every visible panel guard in tree index order.
+        guards = sorted(set(_matching(nodes, ('Turn on clipboard.', 'Turn off clipboard'))) |
+                        {i for i, node in enumerate(nodes) if node['visible'] and node.get('text') == 'Clipboard'})
+        expected = list(dict.fromkeys(matches + [action['actionIndex']] + guards))
+        if not (isinstance(refreshed, list) and all(_integer(i, 0, len(nodes) - 1) for i in refreshed)
+                and refreshed == expected):
+            return False
     target = nodes[action['actionIndex']]
     return target['visible'] and target['enabled']
 
@@ -284,8 +297,8 @@ def audit(raw, field, panel):
             continue
         clean(screen, name + '.screen')
         if name in ACTIONS:
-            if not _action(screen, *ACTIONS[name]):
-                errors.append(name + ' action/label lineage invalid')
+            if not _action(screen, *ACTIONS[name], require_freshness=(panel == 'clipboard')):
+                errors.append(name + ' action/label lineage or required freshness invalid')
             if name == 'clipboard_reopen_after_enable' and _clipboard_header(screen['nodes']):
                 errors.append('Post-enable reopen must start outside the clipboard panel')
             if name in ('paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip') and not _clipboard_enabled(screen['nodes']):

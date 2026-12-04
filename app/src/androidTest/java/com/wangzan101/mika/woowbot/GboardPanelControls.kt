@@ -20,8 +20,13 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
     private fun clipboardHeader(node: AccessibilityNodeInfo) = node.isVisibleToUser &&
         node.text?.toString() == "Clipboard"
     private fun clipboardEnabled(nodes: List<AccessibilityNodeInfo>) = nodes.any(::clipboardHeader) &&
-        nodes.any { matches(it, setOf("Turn off clipboard.")) } &&
+        nodes.any { matches(it, setOf("Turn off clipboard")) } &&
         nodes.none { matches(it, setOf("Turn on clipboard.")) }
+
+    private fun identity(node: AccessibilityNodeInfo): List<Any?> = listOf(
+        node.packageName?.toString(), node.windowId, node.text?.toString(),
+        node.contentDescription?.toString(), node.className?.toString(), node.viewIdResourceName,
+        node.isVisibleToUser, node.isEnabled, node.childCount, node.actionList.map { it.id })
 
     fun action(stage: String, labels: Set<String>, action: Int = AccessibilityNodeInfo.ACTION_CLICK,
                inClipboard: Boolean = false, outsideClipboard: Boolean = false) {
@@ -40,8 +45,24 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             val node = screen.nodes[index]
             check(node.isVisibleToUser && node.isEnabled)
             val record = JSONObject().put("labels", JSONArray(labels.toList())).put("labelIndices", JSONArray(indices))
-                .put("actionIndex", index).put("actionId", action).put("attempts", 1)
+                .put("actionIndex", index).put("actionId", action).put("attempts", 0)
             screen.receipt.put("action", record)
+            if (evidence.getString("panel") == "clipboard") {
+                val checked = JSONArray()
+                val freshness = JSONObject().put("refreshedIndices", checked).put("matched", false)
+                record.put("freshness", freshness)
+                val guards = screen.nodes.indices.filter { guard -> clipboardHeader(screen.nodes[guard]) ||
+                    matches(screen.nodes[guard], setOf("Turn on clipboard.", "Turn off clipboard")) }
+                for (freshIndex in (indices + index + guards).distinct()) {
+                    val freshNode = screen.nodes[freshIndex]
+                    val before = identity(freshNode)
+                    check(freshNode.refresh()) { "Clipboard control no longer exists" }
+                    checked.put(freshIndex)
+                    check(before == identity(freshNode)) { "Clipboard control changed before action" }
+                }
+                freshness.put("matched", true)
+            }
+            record.put("attempts", 1)
             record.put("accepted", node.performAction(action))
             check(record.getBoolean("accepted")) { "Panel action refused" }
         }
