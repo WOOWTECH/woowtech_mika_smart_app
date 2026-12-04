@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.WindowInsets
 import android.webkit.WebView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,23 +49,63 @@ internal class GboardFocusTimeline {
         try { action() } catch (failure: Throwable) { runCatching { error(stage, failure) } }
     }
 
+    // Shared fixed buckets for focus identities and ancestor geometry; no view text or resource names.
+    private fun classKind(view: View): String = when {
+        view === web -> "host_webview"
+        view === root -> "host_decor"
+        view.javaClass.name == "androidx.compose.ui.platform.AndroidComposeView" -> "compose_root"
+        view.javaClass.name == "androidx.compose.ui.viewinterop.AndroidViewHolder" -> "compose_view_holder"
+        view is WebView -> "other_webview"
+        view is ViewGroup -> "view_group"
+        else -> "view"
+    }
+
     private fun identity(view: View?): JSONObject = JSONObject().apply {
         put("present", view != null)
         if (view != null) {
             // Class buckets are a fixed allowlist, not arbitrary runtime class/resource strings.
-            put("classKind", when {
-                view === web -> "host_webview"
-                view === root -> "host_decor"
-                view.javaClass.name == "androidx.compose.ui.platform.AndroidComposeView" -> "compose_root"
-                view.javaClass.name == "androidx.compose.ui.viewinterop.AndroidViewHolder" -> "compose_view_holder"
-                view is WebView -> "other_webview"
-                view is ViewGroup -> "view_group"
-                else -> "view"
-            })
+            put("classKind", classKind(view))
             put("id", view.id).put("sameWebView", view === web).put("sameDecor", view === root)
             put("focused", view.isFocused).put("hasFocus", view.hasFocus())
             put("attached", view.isAttachedToWindow)
         }
+    }
+
+    private fun dimensions(view: View): JSONObject = JSONObject()
+        .put("width", view.width).put("height", view.height)
+        .put("measuredWidth", view.measuredWidth).put("measuredHeight", view.measuredHeight)
+        .put("paddingLeft", view.paddingLeft).put("paddingTop", view.paddingTop)
+        .put("paddingRight", view.paddingRight).put("paddingBottom", view.paddingBottom)
+
+    /** Pixels at this callback/mark, not an atomic Compose measure or a settled animation frame. */
+    private fun geometry(view: WebView, decor: View): JSONObject {
+        val ancestors = JSONArray()
+        var parent = view.parent
+        var reachedDecor = false
+        while (parent is View && ancestors.length() < 8) {
+            val ancestor = parent
+            ancestors.put(dimensions(ancestor).put("classKind", classKind(ancestor)))
+            if (ancestor === decor) reachedDecor = true
+            parent = ancestor.parent
+        }
+        val insets = decor.rootWindowInsets
+        val rootInsets = JSONObject().put("known", insets != null)
+        if (insets != null) {
+            fun sample(mask: Int): JSONObject {
+                val size = insets.getInsets(mask)
+                return JSONObject().put("left", size.left).put("top", size.top)
+                    .put("right", size.right).put("bottom", size.bottom)
+                    .put("visible", insets.isVisible(mask))
+            }
+            rootInsets.put("ime", sample(WindowInsets.Type.ime()))
+                .put("systemBars", sample(WindowInsets.Type.systemBars()))
+        }
+        return JSONObject().put("web", dimensions(view).put("focusable", view.isFocusable)
+            .put("focusableInTouchMode", view.isFocusableInTouchMode)
+            .put("enabled", view.isEnabled).put("visibility", view.visibility))
+            .put("root", dimensions(decor)).put("rootInsets", rootInsets)
+            .put("ancestors", ancestors).put("maxAncestors", 8)
+            .put("ancestorsTruncated", parent is View).put("reachedDecor", reachedDecor)
     }
 
     private fun record(kind: String, old: View? = null, new: View? = null) {
@@ -77,6 +118,10 @@ internal class GboardFocusTimeline {
             .put("webAttached", view.isAttachedToWindow).put("webShown", view.isShown)
             .put("windowFocus", view.hasWindowFocus()).put("webFocus", view.hasFocus())
             .put("webIsFocused", view.isFocused).put("currentFocus", identity(decor.findFocus()))
+        try { item.put("geometry", geometry(view, decor)) } catch (failure: Throwable) {
+            item.put("geometryErrorType", failure.javaClass.simpleName.take(80))
+            error("geometry", failure)
+        }
         if (kind == "global_focus") {
             item.put("old", identity(old)).put("new", identity(new)).put("sameOldNew", old === new)
             val path = JSONArray()
@@ -227,6 +272,7 @@ internal class GboardFocusTimeline {
         communicationErrorType?.let { reportedErrors.put("communication", it) }
         val complete = installed && closed && !active && !truncated && !observerChanged && reportedErrors.length() == 0
         val result = JSONObject().put("schema", 1).put("status", if (complete) "observed" else "unknown")
+            .put("geometrySchema", 1)
             .put("observationOnly", true).put("atomic", false).put("causeEstablished", false)
             .put("scope", "language_switch_through_phonetic_assertions")
             .put("startedElapsedRealtimeMs", startedAt).put("stoppedElapsedRealtimeMs", stoppedAt)

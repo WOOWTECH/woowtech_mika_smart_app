@@ -153,3 +153,27 @@ The new trace may separate native focus transfer from host interruption; the
 existing source/read intervals cannot. Product source and the original keyboard,
 DOM, editing and cleanup assertions remain unchanged. A later pass by itself
 does not resolve the755b73d0 failure or establish a product focus fix.
+
+
+At fixed `c05459a4637494607acbe61d8934e481946fe2d3`, run47334957544 built
+successfully (job145047856544), then the one textarea editing method failed
+(job145050987197). Exact source/APK/raw records, four live TalkBack phases, QA
+shutdown and six settings restores were verified. The original failure remains.
+
+The six-event trace was installed, bounded and removed successfully. Focus was
+still on the same WebView after the language switch. At elapsed92665ms the native
+global-focus callback reported old=WebView, new=null, while attached/shown/window
+focus stayed true. Its bounded stack contains View.layout -> clearFocusInternal ->
+notifyGlobalFocusCleared, reached via Compose AndroidViewHolder.onLayout. No host
+pause/resume or WebView detach/attach was recorded in this interval. The first
+phonetic action began about21.7seconds later, so it did not cause this earlier loss.
+
+The [Android15 View source](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/core/java/android/view/View.java)
+checks focus eligibility after layout, including visible/enabled/focusable and
+positive dimensions. This is a source-level hypothesis; the fixture did not record
+size/eligibility at that event, and the public source revision is not asserted to
+be the exact emulator implementation. The next passive trace records those numeric
+properties, root IME/system insets and a bounded parent-geometry chain. It adds no
+input, refocus, wait or retry. Product source is unchanged. Evidence:
+`play-focus-timeline-c05459a4-summary.json` and
+`play-focus-timeline-c05459a4-boundary.json` under the existing evidence root.
