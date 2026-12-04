@@ -5,7 +5,7 @@ on:
       cohort:
         description: Isolated cohort; never rerun completed controls by default
         type: choice
-        options: [gboard, order-context, both, host-lifecycle, profile-lifecycle]
+        options: [gboard, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle]
         default: gboard
         required: true
 permissions:
@@ -159,11 +159,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   host-lifecycle:
-    if: inputs.cohort == 'host-lifecycle' || inputs.cohort == 'profile-lifecycle'
+    if: inputs.cohort == 'host-lifecycle' || inputs.cohort == 'profile-lifecycle' || inputs.cohort == 'native-lifecycle'
     strategy:
       fail-fast: false
       matrix:
-        arm: ${{ fromJSON(inputs.cohort == 'profile-lifecycle' && '["idle12","reuse12"]' || '["cold","idle12"]') }}
+        arm: ${{ fromJSON(inputs.cohort == 'native-lifecycle' && '["reuse12","native12"]' || inputs.cohort == 'profile-lifecycle' && '["idle12","reuse12"]' || '["cold","idle12"]') }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55

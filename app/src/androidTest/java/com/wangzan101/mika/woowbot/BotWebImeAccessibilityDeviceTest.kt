@@ -42,7 +42,7 @@ class BotWebImeAccessibilityDeviceTest {
     internal var expectedWebViewClass: Class<out WebView> = BotAccessibleWebView::class.java
     internal var usePlatformWebViewForFixture: Boolean = false
     internal var readinessFailureProbe: ((android.app.UiAutomation, WebView?, String) -> Unit)? = null
-    // Only the isolated reuse12 diagnostic may borrow an outer-owned synthetic entry.
+    // Only isolated lifecycle diagnostics may borrow an outer-owned synthetic entry.
     internal var borrowedSyntheticServiceIdForLifecycle: String? = null
     private var borrowedServiceAtSetup: BotService? = null
     private val automation get() = instrumentation.getUiAutomation(automationFlags)
@@ -96,8 +96,9 @@ class BotWebImeAccessibilityDeviceTest {
                 args.getString("enableHostLifecycleDiagnostic") == "true" &&
                 args.getString("enableReaderLikeService") == "true" &&
                 args.getString("expectedProductWebView") == "preserving" &&
-                args.getString("class") == BotWebHostLifecycleDeviceTest::class.java.name +
-                    "#textareaActionFocusAfterTwelveSameProfileHosts")
+                args.getString("class") in setOf(
+                    BotWebHostLifecycleDeviceTest::class.java.name + "#textareaActionFocusAfterTwelveSameProfileHosts",
+                    BotWebHostLifecycleDeviceTest::class.java.name + "#textareaActionFocusAfterTwelveNativeHosts"))
             check(automationFlags == ReaderLikeServiceFixture.AUTOMATION_FLAGS &&
                 expectedWebViewClass == BotInputPreservingWebView::class.java && !usePlatformWebViewForFixture)
             checkNotNull(registry.find(id)).also { service ->

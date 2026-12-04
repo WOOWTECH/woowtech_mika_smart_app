@@ -241,3 +241,40 @@ spoken label `你好的你`. Four TalkBack phases and QA/settings cleanup passed
 The next locator accepts that exact observed label, still requires one actual
 candidate click producing exactly`你` in the DOM, and preserves all repeat/reopen
 assertions. The old failed method is not credited with candidate delivery.
+
+At `c454d3dcc4cde94e6005dd4459d05c008dff9afd`, run `47282533636`, the
+fresh-profile idle12 arm passed, but reuse12 failed before the original target's
+first ACTION_FOCUS. All12 predecessors and all13 Activity/WebView cleanup cycles
+passed in both arms. Same APK, provider and initial settings were independently
+verified. Reuse used exactly one service/profile, null savedInstanceState each
+time, and removed its outer-owned service at the end. The reader and UiAutomation
+saw the same window57, with no editable/button descendants; Assist saw2 editable
+and2 button controls and did not repair the live tree. Multiple profiles are
+therefore not necessary for this recurrence. Fresh profiles are not a repair:
+the earlier44b idle12 failure remains valid. This test has no product changes.
+
+At `8a83edf62d02c08dfb485282075fe0682ea27f8e`, run `47283326889`, the
+actual Gboard Traditional Chinese contenteditable method passed1/1 on API35
+Google WebView124, Gboard14.2 and TalkBack15. Three observed Zhuyin keys and one
+observed `你好的你` candidate ACTION_CLICK delivered exactly`你` with one DOM
+input, zero submissions and no manual InputConnection or WebView text injection.
+The candidate remained selectable after one repeated editor activation; hiding
+the IME and one further editor activation preserved the committed text and events.
+All13 stage receipts, four TalkBack-service phases, same WebView/document after
+settings return, QA stop and six secure-setting restoration checks passed.
+Gboard held the phonetic composition internally: DOM compositionstart/end stayed0,
+so this does not prove live DOM Chinese composition. It is one contenteditable
+workflow, not full Chinese textarea/replacement coverage, TalkBack gestures or
+speech, or POCO acceptance. Gboard language preferences belong to the disposable
+AVD and are not claimed restored. The earlier failed runs remain separate.
+
+The next `native-lifecycle` cohort compares reuse12 with native12 using one shared
+APK on separate fresh default API35 AVDs. Native12 owns one synthetic service,
+disables it for12 Activity lifecycles, verifies a complete native hierarchy with
+zero WebViews at both boundaries and after detach, then enables it once for the
+unchanged target. Saved-state null, reader visibility, native Activity/decor
+destruction, registry restoration and callback removal remain mandatory. Native
+receipts require schema3; existing WebView arms retain schema2. A disabled page
+can still query WebView feature support, so zero instances is not proof that the
+provider was never initialized. Native and WebView arms also differ in UI and
+elapsed time. This narrows history dependence only; it is not a product repair.

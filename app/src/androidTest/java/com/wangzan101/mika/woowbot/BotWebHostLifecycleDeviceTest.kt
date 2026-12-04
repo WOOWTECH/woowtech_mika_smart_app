@@ -13,6 +13,8 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityWindowInfo
 import android.webkit.WebView
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.BuildConfig
@@ -36,6 +38,7 @@ class BotWebHostLifecycleDeviceTest {
     @Test fun coldTextareaActionFocus() = runArm("cold", 0)
     @Test fun textareaActionFocusAfterTwelveIdleHosts() = runArm("idle12", 12)
     @Test fun textareaActionFocusAfterTwelveSameProfileHosts() = runArm("reuse12", 12)
+    @Test fun textareaActionFocusAfterTwelveNativeHosts() = runArm("native12", 12)
 
     private fun runArm(arm: String, idleCount: Int) {
         val inst = InstrumentationRegistry.getInstrumentation()
@@ -43,9 +46,12 @@ class BotWebHostLifecycleDeviceTest {
             "cold" -> "coldTextareaActionFocus"
             "idle12" -> "textareaActionFocusAfterTwelveIdleHosts"
             "reuse12" -> "textareaActionFocusAfterTwelveSameProfileHosts"
+            "native12" -> "textareaActionFocusAfterTwelveNativeHosts"
             else -> error("Unknown lifecycle arm")
         }
-        val reuse = arm == "reuse12"
+        val nativeArm = arm == "native12"
+        val reuse = arm == "reuse12" || nativeArm
+        val schema = if (nativeArm) 3 else 2
         val profileMode = if (reuse) "reuse" else "fresh"
         check(InstrumentationRegistry.getArguments().getString("class") == javaClass.name + "#" + method)
         val registry = BotServices.registry(inst.targetContext)
@@ -57,6 +63,8 @@ class BotWebHostLifecycleDeviceTest {
         var outerCleanupPassed = true
         var borrowedRemoved = false
         var outerRegistryRestored = false
+        var disableAttempts = 0
+        var enableAttempts = 0
         var idlePassed = 0
         var attempted = 0
         var targetInvoked = false
@@ -64,23 +72,34 @@ class BotWebHostLifecycleDeviceTest {
         var primary: Throwable? = null
         try {
             if (reuse) borrowed = registry.add("IME fixture", "https://web-entry-fixture.invalid")
-            val cycleBaseline = registry.state.value.services.toList()
+            if (nativeArm) {
+                val service = checkNotNull(borrowed)
+                disableAttempts++
+                registry.setEnabled(service.id, false)
+                check(registry.find(service.id) == service.copy(enabled = false))
+                borrowed = service.copy(enabled = false)
+            }
+            var cycleBaseline = registry.state.value.services.toList()
             for (index in 0..idleCount) {
                 attempted++
                 val target = index == idleCount
-                val fixture = BotWebImeAccessibilityDeviceTest().apply {
+                val nativePredecessor = nativeArm && !target
+                val fixture = if (nativePredecessor) null else BotWebImeAccessibilityDeviceTest().apply {
                     automationFlags = ReaderLikeServiceFixture.AUTOMATION_FLAGS
                     expectedWebViewClass = BotInputPreservingWebView::class.java
                     borrowedSyntheticServiceIdForLifecycle = borrowed?.id
                 }
-                val observer = HostObserver()
-                val record = JSONObject().put("schema", 2).put("arm", arm).put("index", index)
+                var nativeScenario: ActivityScenario<BotServiceActivity>? = null
+                val observer = HostObserver(nativePredecessor)
+                val record = JSONObject().put("schema", schema).put("arm", arm).put("index", index)
                     .put("profileMode", profileMode).put("borrowedService", reuse)
                     .put("profileIdentityVerified", false).put("cycleBaselineIncludesBorrowed", reuse)
                     .put("kind", if (target) "target" else "idle_host")
                     .put("manualConnections", 0).put("inputInjection", false)
                     .put("targetInvoked", false).put("setupPassed", false).put("freshProfile", false)
                     .put("registryRestored", false).put("callbacksRemoved", false)
+                if (nativeArm) record.put("hostKind", if (nativePredecessor) "native_only" else "webview")
+                    .put("serviceEnabled", false).put("nativeScenarioResumed", false)
                 val started = SystemClock.elapsedRealtime()
                 var phase = "reader_admission"
                 var failure: Throwable? = null
@@ -88,13 +107,32 @@ class BotWebHostLifecycleDeviceTest {
                 try {
                     binding.beforeMethod()
                     check(registry.state.value.services == cycleBaseline)
+                    if (nativeArm && target) {
+                        phase = "enable_target_service"
+                        val service = checkNotNull(borrowed)
+                        check(!service.enabled && enableAttempts == 0 && idlePassed == 12)
+                        enableAttempts++
+                        registry.setEnabled(service.id, true)
+                        val enabled = service.copy(enabled = true)
+                        check(registry.find(service.id) == enabled)
+                        borrowed = enabled
+                        cycleBaseline = cycleBaseline.map { if (it.id == service.id) enabled else it }
+                        fixture!!.borrowedSyntheticServiceIdForLifecycle = enabled.id
+                    }
                     check(BotServiceActivity.debugInitialNavigationForFixture == null)
                     check(BotServiceActivity.debugWebFixture == null)
                     phase = "observer_registration"
                     observer.register()
                     phase = "host_setup"
-                    fixture.setUp()
-                    fixture.requireExpectedHost()
+                    if (nativePredecessor) {
+                        check(checkNotNull(borrowed).enabled.not())
+                        nativeScenario = ActivityScenario.launch(BotServiceActivity.intent(inst.targetContext, borrowed!!.id))
+                        check(nativeScenario!!.state == Lifecycle.State.RESUMED)
+                        record.put("nativeScenarioResumed", true)
+                    } else {
+                        fixture!!.setUp()
+                        fixture.requireExpectedHost()
+                    }
                     val added = registry.state.value.services.filter { it.id !in baselineIds }
                     check(added.size == 1)
                     val service = added.single()
@@ -107,9 +145,16 @@ class BotWebHostLifecycleDeviceTest {
                     record.put("freshProfile", newProfile).put("profileIdentityVerified", true)
                         .put("profileOrdinal", if (reuse) 0 else index)
                         .put("uniqueProfiles", seenProfiles.size).put("uniqueServices", seenServices.size)
-                    observer.captureWebView()
+                    if (nativeArm) {
+                        check(service.enabled == target)
+                        record.put("serviceEnabled", service.enabled)
+                    }
+                    if (nativePredecessor) observer.captureNativeHost() else observer.captureWebView()
                     phase = "idle_admission"
-                    observer.boundary().also { record.put("before", it); requireIdle(it) }
+                    observer.boundary().also {
+                        record.put("before", it)
+                        if (nativePredecessor) requireNativeIdle(it) else requireIdle(it)
+                    }
                     binding.service.assertVisible("host-lifecycle-ready")
                     record.put("setupPassed", true)
                     if (target) {
@@ -119,7 +164,7 @@ class BotWebHostLifecycleDeviceTest {
                         record.put("targetInvoked", true)
                         try {
                             // Original readiness wait, action, assertions and failure probes; no retry.
-                            fixture.contrastTextareaActionFocus()
+                            fixture!!.contrastTextareaActionFocus()
                             targetStatus = "passed"
                         } catch (error: Throwable) {
                             targetStatus = if (error is AssertionError) "failed" else "error"
@@ -127,14 +172,19 @@ class BotWebHostLifecycleDeviceTest {
                         }
                     } else {
                         phase = "idle_before_close"
-                        observer.boundary().also { record.put("beforeClose", it); requireIdle(it) }
+                        observer.boundary().also {
+                            record.put("beforeClose", it)
+                            if (nativePredecessor) requireNativeIdle(it) else requireIdle(it)
+                        }
                     }
                 } catch (error: Throwable) { failure = error }
                 finally {
                     // Each step is attempted, even after partial setup or failed Activity.close().
                     try {
                         binding.afterMethod(
-                            "close fixture" to { fixture.tearDown() },
+                            "close fixture" to {
+                                if (nativePredecessor) nativeScenario?.close() else fixture!!.tearDown()
+                            },
                             "registry baseline" to {
                                 check(registry.state.value.services == cycleBaseline)
                                 borrowed?.let { check(registry.find(it.id) == it) }
@@ -184,7 +234,7 @@ class BotWebHostLifecycleDeviceTest {
                 cleanup { check(registry.find(service.id) == null); borrowedRemoved = true }
             }
             cleanup { check(registry.state.value.services == baseline); outerRegistryRestored = true }
-            val summary = JSONObject().put("schema", 2).put("arm", arm).put("plannedIdleHosts", idleCount)
+            val summary = JSONObject().put("schema", schema).put("arm", arm).put("plannedIdleHosts", idleCount)
                 .put("profileMode", profileMode).put("uniqueProfiles", seenProfiles.size)
                 .put("uniqueServices", seenServices.size).put("borrowedServiceRemoved", borrowedRemoved)
                 .put("outerRegistryRestored", outerRegistryRestored).put("outerCleanupPassed", outerCleanupPassed)
@@ -194,6 +244,9 @@ class BotWebHostLifecycleDeviceTest {
                 .put("originalTarget", "contrastTextareaActionFocus").put("failureRecovery", false)
                 .put("profileDeletionVerified", false).put("internalImeCallbacksObserved", false)
                 .put("originalJUnitTimingReproduced", false)
+            if (nativeArm) summary.put("nativeOnlyPredecessors", idlePassed)
+                .put("disableAttempts", disableAttempts).put("enableAttempts", enableAttempts)
+                .put("providerUninitializedProven", false)
             primary?.let { summary.put("failureType", it.javaClass.simpleName) }
             try { emit("host_lifecycle_summary", summary) }
             catch (error: Throwable) {
@@ -211,16 +264,25 @@ class BotWebHostLifecycleDeviceTest {
         check(listOf("events", "focusEvents", "submits", "buttons").all { dom.getInt(it) == 0 })
     }
 
+    private fun requireNativeIdle(value: JSONObject) {
+        check(value.getBoolean("attached") && value.getBoolean("shown") && value.getBoolean("windowFocus"))
+        check(!value.getBoolean("imeVisible") && value.getInt("imeWindows") == 0)
+        check(value.getString("scope") == "native_decor" && !value.getBoolean("domObserved") && !value.has("dom"))
+        check(value.getInt("webViewCount") == 0 && value.getInt("nativeNodes") > 1 &&
+            value.getInt("composeViews") == 1)
+    }
+
     /** Public callbacks only. Install before launch; capture the already-attached WebView
      * after setup, then require its real detach callback before unregistering in finally.
      */
-    private class HostObserver : Application.ActivityLifecycleCallbacks, View.OnAttachStateChangeListener {
+    private class HostObserver(private val nativeOnly: Boolean = false) : Application.ActivityLifecycleCallbacks, View.OnAttachStateChangeListener {
         private val inst = InstrumentationRegistry.getInstrumentation()
         private val app = inst.targetContext.applicationContext as Application
         private val handler = Handler(Looper.getMainLooper())
         private val observing = AtomicBoolean(true)
         private var activity: Activity? = null
         private var web: WebView? = null
+        private var observedView: View? = null
         private var registered = false
         @Volatile private var created = 0
         @Volatile private var destroyed = 0
@@ -229,6 +291,8 @@ class BotWebHostLifecycleDeviceTest {
         @Volatile private var unexpectedActivities = 0
         @Volatile private var attachedAtCapture = false
         @Volatile private var savedInstanceStateNull = false
+        private var nativeAfterCloseWebViews = -1
+        private var nativeDetachedVerified = false
         private val closed = CountDownLatch(1)
 
         private fun main(cleanup: Boolean = false, action: () -> Unit) {
@@ -253,6 +317,7 @@ class BotWebHostLifecycleDeviceTest {
         fun register() = main { registered = true; app.registerActivityLifecycleCallbacks(this) }
 
         fun captureWebView() = main {
+            check(!nativeOnly)
             check(created == 1 && unexpectedActivities == 0 && destroyed == 0 && savedInstanceStateNull)
             var count = 0
             val found = mutableListOf<WebView>()
@@ -266,10 +331,66 @@ class BotWebHostLifecycleDeviceTest {
             web = found.single()
             attachedAtCapture = web!!.isAttachedToWindow
             check(attachedAtCapture)
-            web!!.addOnAttachStateChangeListener(this)
+            observedView = web
+            observedView!!.addOnAttachStateChangeListener(this)
+        }
+
+        // Full public native hierarchy only. Zero instances at these observations
+        // does not mean supportsIsolation()/WebView provider initialization never ran.
+        private fun nativeTree(root: View): JSONObject {
+            var nodes = 0
+            var webViews = 0
+            var composeViews = 0
+            fun visit(view: View, depth: Int) {
+                check(++nodes <= 256 && depth <= 32) { "Native tree observation truncated" }
+                if (view is WebView) webViews++
+                if (view.javaClass.name == "androidx.compose.ui.platform.ComposeView") composeViews++
+                if (view is ViewGroup) for (i in 0 until view.childCount) visit(view.getChildAt(i), depth + 1)
+            }
+            visit(root, 0)
+            return JSONObject().put("nativeNodes", nodes).put("webViewCount", webViews).put("composeViews", composeViews)
+        }
+
+        fun captureNativeHost() {
+            check(nativeOnly)
+            val deadline = SystemClock.elapsedRealtime() + 3_000
+            while (SystemClock.elapsedRealtime() < deadline) {
+                var ready = false
+                main {
+                    check(created == 1 && unexpectedActivities == 0 && destroyed == 0 && savedInstanceStateNull)
+                    val decor = checkNotNull(activity).window.decorView
+                    val tree = nativeTree(decor)
+                    check(tree.getInt("webViewCount") == 0 && tree.getInt("composeViews") <= 1)
+                    ready = tree.getInt("composeViews") == 1 && decor.width > 0 && decor.height > 0 &&
+                        decor.isAttachedToWindow && decor.isShown && decor.hasWindowFocus()
+                    if (ready) {
+                        observedView = decor
+                        attachedAtCapture = true
+                        decor.addOnAttachStateChangeListener(this)
+                    }
+                }
+                if (ready) return
+                SystemClock.sleep(100)
+            }
+            throw AssertionError("Native-only host not attached and focused within bound")
+        }
+
+        private fun nativeBoundary(): JSONObject {
+            val result = JSONObject().put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+                .put("scope", "native_decor").put("domObserved", false)
+            main {
+                val decor = checkNotNull(observedView)
+                val tree = nativeTree(decor)
+                val insets = checkNotNull(decor.rootWindowInsets)
+                result.put("attached", decor.isAttachedToWindow).put("shown", decor.isShown)
+                    .put("windowFocus", decor.hasWindowFocus()).put("imeVisible", insets.isVisible(WindowInsets.Type.ime()))
+                for (key in listOf("nativeNodes", "webViewCount", "composeViews")) result.put(key, tree.getInt(key))
+            }
+            return appendWindowEnvironment(result)
         }
 
         fun boundary(): JSONObject {
+            if (nativeOnly) return nativeBoundary()
             val result = JSONObject().put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
             val domResult = AtomicReference<String?>()
             val accepting = AtomicBoolean(true)
@@ -295,6 +416,10 @@ class BotWebHostLifecycleDeviceTest {
                 check(done.await(3, TimeUnit.SECONDS)) { "Idle DOM observation timed out" }
                 result.put("dom", JSONObject(JSONTokener(checkNotNull(domResult.get())).nextValue() as String))
             } finally { accepting.set(false) }
+            return appendWindowEnvironment(result)
+        }
+
+        private fun appendWindowEnvironment(result: JSONObject): JSONObject {
             val windows = inst.getUiAutomation(ReaderLikeServiceFixture.AUTOMATION_FLAGS).windows
             try {
                 check(windows.size <= 32) { "Window metadata observation truncated" }
@@ -312,13 +437,19 @@ class BotWebHostLifecycleDeviceTest {
             if (created > 0) check(closed.await(3, TimeUnit.SECONDS)) { "Host destruction/detach not observed" }
             check(created == 1 && destroyed == 1 && detached == 1 && reattached == 0 &&
                 unexpectedActivities == 0 && attachedAtCapture && savedInstanceStateNull) { "Incomplete host lifecycle" }
+            if (nativeOnly) main {
+                val decor = checkNotNull(observedView)
+                nativeAfterCloseWebViews = nativeTree(decor).getInt("webViewCount")
+                nativeDetachedVerified = !decor.isAttachedToWindow
+                check(nativeAfterCloseWebViews == 0 && nativeDetachedVerified)
+            }
         }
 
         fun close() {
             observing.set(false)
             main(cleanup = true) {
                 var failure: Throwable? = null
-                try { web?.removeOnAttachStateChangeListener(this) }
+                try { observedView?.removeOnAttachStateChangeListener(this) }
                 catch (error: Throwable) { failure = error }
                 try {
                     if (registered) {
@@ -329,6 +460,7 @@ class BotWebHostLifecycleDeviceTest {
                     if (failure == null) failure = error else if (failure !== error) failure!!.addSuppressed(error)
                 } finally {
                     web = null
+                    observedView = null
                     activity = null
                 }
                 failure?.let { throw it }
@@ -338,6 +470,8 @@ class BotWebHostLifecycleDeviceTest {
         fun snapshot() = JSONObject().put("created", created).put("destroyed", destroyed)
             .put("detached", detached).put("reattached", reattached).put("attachedAtCapture", attachedAtCapture)
             .put("unexpectedActivities", unexpectedActivities).put("savedInstanceStateNull", savedInstanceStateNull)
+            .apply { if (nativeOnly) put("observedViewKind", "decor")
+                .put("nativeAfterCloseWebViews", nativeAfterCloseWebViews).put("nativeDetachedVerified", nativeDetachedVerified) }
 
         private fun maybeClosed() { if (destroyed == 1 && detached == 1) closed.countDown() }
         override fun onActivityCreated(value: Activity, state: Bundle?) {
@@ -353,9 +487,9 @@ class BotWebHostLifecycleDeviceTest {
             if (observing.get() && value === activity) { destroyed++; maybeClosed() }
         }
         override fun onViewDetachedFromWindow(value: View) {
-            if (observing.get() && value === web) { detached++; maybeClosed() }
+            if (observing.get() && value === observedView) { detached++; maybeClosed() }
         }
-        override fun onViewAttachedToWindow(value: View) { if (observing.get() && value === web) reattached++ }
+        override fun onViewAttachedToWindow(value: View) { if (observing.get() && value === observedView) reattached++ }
         override fun onActivityStarted(value: Activity) {}
         override fun onActivityResumed(value: Activity) {}
         override fun onActivityPaused(value: Activity) {}

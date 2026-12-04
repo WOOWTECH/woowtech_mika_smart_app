@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """One bounded host-lifecycle arm per fresh GitHub default API35 AVD.
 
-Usage: python3 .github/scripts/webview-host-lifecycle-emulator.py APK_DIR cold|idle12|reuse12
+Usage: python3 .github/scripts/webview-host-lifecycle-emulator.py APK_DIR cold|idle12|reuse12|native12
 idle12 retains its original 13-fresh-profile semantics; reuse12 uses one profile.
+native12 keeps one service disabled for 12 native-only hosts, then enables once for the target.
 Download the SAME app/test artifact for each fresh AVD. Compare hashes, source,
 provider and fingerprint externally; this runner cannot attest its peer. No retry,
 input injection or assertion replacement. Idle cycles still read DOM/native state.
@@ -20,7 +21,8 @@ SCRIPTS = Path(__file__).resolve().parent
 CLASS = 'com.wangzan101.mika.woowbot.BotWebHostLifecycleDeviceTest'
 QA = 'io.woowtech.agent.pocomediaqa'
 METHODS = {'cold': 'coldTextareaActionFocus', 'idle12': 'textareaActionFocusAfterTwelveIdleHosts',
-           'reuse12': 'textareaActionFocusAfterTwelveSameProfileHosts'}
+           'reuse12': 'textareaActionFocusAfterTwelveSameProfileHosts',
+           'native12': 'textareaActionFocusAfterTwelveNativeHosts'}
 PROVIDER = ('com.android.webview', '124.0.6367.219')
 
 
@@ -41,7 +43,8 @@ def parse_lifecycle_results(output, arm, required_schema=None):
     """
     expected = selector(arm)
     idle_count = 0 if arm == 'cold' else 12
-    reuse = arm == 'reuse12'
+    native_arm = arm == 'native12'
+    reuse = arm in ('reuse12', 'native12')
     parser = module('host_lifecycle_results', SCRIPTS / 'web-share-results.py')
     observed, problems = parser.parse_results(output, {expected})
     assertion_reports = {expected + ': failed', 'JUnit reported assertion failures'} if observed.get(expected) == 'failed' else set()
@@ -62,7 +65,7 @@ def parse_lifecycle_results(output, arm, required_schema=None):
             if line.startswith(prefix):
                 try:
                     value = json.loads(line[len(prefix):])
-                    allowed_schemas = (1,) if key == 'host_lifecycle_class_cleanup' else (1, 2)
+                    allowed_schemas = (1,) if key == 'host_lifecycle_class_cleanup' else (1, 2, 3)
                     if not isinstance(value, dict) or type(value.get('schema')) is not int or value['schema'] not in allowed_schemas:
                         raise ValueError('Unexpected schema')
                     pending.append((key, value))
@@ -104,9 +107,11 @@ def parse_lifecycle_results(output, arm, required_schema=None):
     summary = summaries[0] if len(summaries) == 1 else {}
     schema = summary.get('schema')
     # Preserve offline interpretation of original cold/idle12 schema1 evidence.
-    # New arms and this runner's current execution require the stronger schema2.
+    # Native-only receipts additionally require schema3; never reinterpret a WebView
+    # predecessor as a native-only one using historical schema1/2 receipts.
     if ((required_schema is not None and schema != required_schema) or
             (arm == 'reuse12' and schema != 2) or
+            (native_arm and schema != 3) or (not native_arm and schema == 3) or
             any(c.get('schema') != schema for c in cycles)):
         structural.append('Lifecycle schema contract mismatch')
     if len(cycles) != idle_count + 1:
@@ -118,7 +123,7 @@ def parse_lifecycle_results(output, arm, required_schema=None):
     for flag in ('profileDeletionVerified', 'internalImeCallbacksObserved', 'originalJUnitTimingReproduced'):
         if summary.get(flag) is not False:
             structural.append('Unsupported claim: ' + flag)
-    if schema == 2:
+    if schema in (2, 3):
         unique_count = 1 if reuse else idle_count + 1
         if (summary.get('profileMode') != ('reuse' if reuse else 'fresh') or
                 any(type(summary.get(k)) is not int or summary[k] != unique_count
@@ -126,6 +131,11 @@ def parse_lifecycle_results(output, arm, required_schema=None):
                 summary.get('borrowedServiceRemoved') is not reuse or
                 summary.get('outerRegistryRestored') is not True or summary.get('outerCleanupPassed') is not True):
             structural.append('Outer profile ownership/count/cleanup contract failed')
+    if native_arm:
+        if (any(type(summary.get(k)) is not int or summary[k] != expected_count
+                for k, expected_count in (('nativeOnlyPredecessors', 12), ('disableAttempts', 1), ('enableAttempts', 1))) or
+                summary.get('providerUninitializedProven') is not False):
+            structural.append('Native-only predecessor/enable-once contract failed')
 
     def idle_boundary(value):
         if not isinstance(value, dict):
@@ -136,10 +146,21 @@ def parse_lifecycle_results(output, arm, required_schema=None):
                 isinstance(dom, dict) and all(dom.get(k) is True for k in ('synthetic', 'bodyActive', 'emptyFields')) and
                 all(dom.get(k) == 0 for k in ('events', 'focusEvents', 'submits', 'buttons')))
 
+    def native_boundary(value):
+        return (isinstance(value, dict) and value.get('scope') == 'native_decor' and
+                value.get('domObserved') is False and 'dom' not in value and
+                all(value.get(k) is True for k in ('attached', 'shown', 'windowFocus', 'selectedImeMatchesStock')) and
+                value.get('imeVisible') is False and value.get('imeWindows') == 0 and
+                type(value.get('webViewCount')) is int and value['webViewCount'] == 0 and
+                type(value.get('nativeNodes')) is int and 1 < value['nativeNodes'] <= 256 and
+                type(value.get('composeViews')) is int and value['composeViews'] == 1)
+
     predecessors_passed = len(cycles) == idle_count + 1
     all_cleanup = True
     for index, cycle in enumerate(cycles):
         is_target = index == idle_count
+        native_predecessor = native_arm and not is_target
+        boundary_check = native_boundary if native_predecessor else idle_boundary
         lifecycle = cycle.get('lifecycle', {})
         if cycle.get('index') != index or cycle.get('arm') != arm or cycle.get('kind') != ('target' if is_target else 'idle_host'):
             structural.append('Cycle identity/order mismatch')
@@ -149,7 +170,7 @@ def parse_lifecycle_results(output, arm, required_schema=None):
                  all(lifecycle.get(k) == 0 for k in ('reattached', 'unexpectedActivities')))
         all_cleanup = all_cleanup and clean
         profile_valid = cycle.get('freshProfile') is (not reuse or index == 0)
-        if schema == 2:
+        if schema in (2, 3):
             profile_valid = (profile_valid and cycle.get('profileMode') == ('reuse' if reuse else 'fresh') and
                              cycle.get('borrowedService') is reuse and
                              cycle.get('cycleBaselineIncludesBorrowed') is reuse and
@@ -159,15 +180,26 @@ def parse_lifecycle_results(output, arm, required_schema=None):
                                  for k in ('uniqueProfiles', 'uniqueServices')))
             clean = clean and isinstance(lifecycle, dict) and lifecycle.get('savedInstanceStateNull') is True
             all_cleanup = all_cleanup and clean
+        if native_arm:
+            profile_valid = (profile_valid and cycle.get('serviceEnabled') is is_target and
+                             cycle.get('hostKind') == ('native_only' if native_predecessor else 'webview') and
+                             cycle.get('nativeScenarioResumed') is native_predecessor)
+            if native_predecessor:
+                clean = (clean and isinstance(lifecycle, dict) and lifecycle.get('observedViewKind') == 'decor' and
+                         type(lifecycle.get('nativeAfterCloseWebViews')) is int and lifecycle['nativeAfterCloseWebViews'] == 0 and
+                         lifecycle.get('nativeDetachedVerified') is True)
+            elif isinstance(lifecycle, dict) and 'observedViewKind' in lifecycle:
+                clean = False  # Target must retain the original WebView detach observation.
+            all_cleanup = all_cleanup and clean
         admission = (cycle.get('setupPassed') is True and profile_valid and
                      cycle.get('manualConnections') == 0 and cycle.get('inputInjection') is False and
-                     idle_boundary(cycle.get('before')))
+                     boundary_check(cycle.get('before')))
         if not admission or not clean:
             structural.append('Cycle admission/lifecycle/cleanup failed at ' + str(index))
         if not is_target:
             good = (cycle.get('passed') is True and cycle.get('targetInvoked') is False and
                     cycle.get('targetStatus') == 'not_run' and cycle.get('phase') == 'idle_before_close' and
-                    idle_boundary(cycle.get('beforeClose')) and admission and clean)
+                    boundary_check(cycle.get('beforeClose')) and admission and clean)
             predecessors_passed = predecessors_passed and good
             if not good:
                 structural.append('Idle predecessor failed at ' + str(index))
@@ -276,7 +308,7 @@ def main(apk_dir, arm):
         finally:
             log_path.write_text(output)
         phase = 'receipt_parse'
-        receipt.update(parse_lifecycle_results(output, arm, required_schema=2))
+        receipt.update(parse_lifecycle_results(output, arm, required_schema=3 if arm == 'native12' else 2))
         exit_code = int(bool(receipt['parserProblems']) or bool(receipt['structuralErrors']) or
                         receipt.get('processExitCode') != 0 or bool(receipt.get('timeout')))
     except Exception as error:
