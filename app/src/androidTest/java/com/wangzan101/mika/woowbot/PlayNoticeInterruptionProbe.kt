@@ -46,12 +46,13 @@ internal class PlayNoticeInterruptionProbe(
     private val states = JSONArray()
     private val actions = JSONArray()
     private val noticeObservations = JSONArray()
+    private val fileGeometry = JSONArray()
     private val cleanup = JSONObject().put("monitorRemoved", false).put("fixtureRemoved", false)
         .put("pickerAbsentAtExit", false).put("hostResumedAtExit", false)
     private val evidence = JSONObject().put("schema", 1).put("scenario", "notice-interruption")
         .put("fieldId", "composer").put("fieldKind", "textarea").put("orientation", "portrait")
         .put("status", "failed").put("phase", "admission").put("states", states).put("actions", actions)
-        .put("noticeObservations", noticeObservations)
+        .put("noticeObservations", noticeObservations).put("fileGeometry", fileGeometry)
         .put("draftSeedMethod", "synthetic_document_seed").put("webTextInjection", true)
         .put("keyboardTypingVerified", false).put("manualConnections", 0).put("selectedFiles", 0)
         .put("mediaGrantActions", 0).put("captureGrantedPathTested", false).put("cleanup", cleanup)
@@ -118,6 +119,7 @@ internal class PlayNoticeInterruptionProbe(
                 f.addEventListener('change',()=>s.changes++);f.addEventListener('cancel',()=>s.cancels++);
                 document.body.appendChild(f);document.querySelector('#composer').value=${JSONObject.quote(draft)};return true})()""".trimIndent()) == "true")
             checkedState("seeded")
+            observeFileGeometry("seeded")
             evidence.put("phase", "ime-admission")
             activateTextarea()
             await("IME not visible") { nativeState().getBoolean("imeVisible") }
@@ -129,6 +131,7 @@ internal class PlayNoticeInterruptionProbe(
             noticePresent("imeShown") // Native labels plus a separate same-host IME snapshot.
 
             evidence.put("phase", "picker-open")
+            observeFileGeometry("beforePicker")
             withHostTree(includeDocument = true, ready = { nodes -> matches(nodes, fileLabel).isNotEmpty() }) { nodes, parents ->
                 val sources = matches(nodes, fileLabel)
                 val targets = sources.map { source ->
@@ -240,6 +243,25 @@ internal class PlayNoticeInterruptionProbe(
             }
         }
         primary?.let { throw it }
+    }
+
+    private fun observeFileGeometry(phase: String) {
+        check(nativeState().getBoolean("resumed"))
+        val encoded = evaluate("""JSON.stringify((()=>{const f=document.getElementById('$fileId'),
+            s=window.__playNoticeInterruption;if(location.origin!==${JSONObject.quote(origin)}||
+            performance.timeOrigin!==$timeOrigin||!f||!s||s.nonce!==${JSONObject.quote(nonce)})return {valid:false};
+            const r=f.getBoundingClientRect(),v=window.visualViewport,c=getComputedStyle(f),
+            x=(r.left+r.right)/2,y=(r.top+r.bottom)/2,h=document.elementFromPoint(x,y);
+            return {valid:true,phase:${JSONObject.quote(phase)},typeIsFile:f.type==='file',
+            labelMatches:f.getAttribute('aria-label')===${JSONObject.quote(fileLabel)},
+            connected:f.isConnected,hidden:f.hidden,disabled:f.disabled,display:c.display,visibility:c.visibility,
+            rect:{left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height},
+            visual:v?{left:v.offsetLeft,top:v.offsetTop,width:v.width,height:v.height,scale:v.scale}:null,
+            innerWidth,innerHeight,scrollX,scrollY,centerHitsInput:h===f,
+            intersectsVisual:!!v&&r.right>v.offsetLeft&&r.left<v.offsetLeft+v.width&&
+            r.bottom>v.offsetTop&&r.top<v.offsetTop+v.height}})())""".trimIndent())
+        val row = JSONObject(JSONTokener(checkNotNull(encoded)).nextValue() as String)
+        check(row.getBoolean("valid")); fileGeometry.put(row)
     }
 
     private fun nativeState(): JSONObject {
@@ -374,8 +396,28 @@ internal class PlayNoticeInterruptionProbe(
                         }
                     }
                     visit(root, -1, 0)
-                    evidence.put("lastHostTree", JSONObject().put("polls", polls).put("nodeCount", nodes.size)
-                        .put("windowId", hostWindow).put("includeDocument", includeDocument).put("complete", true))
+                    val tree = JSONObject().put("polls", polls).put("nodeCount", nodes.size)
+                        .put("windowId", hostWindow).put("includeDocument", includeDocument).put("complete", true)
+                    if (includeDocument) {
+                        // Diagnostic only: fixed synthetic labels, no page/user text. A bounded
+                        // snapshot never supplies a fallback target or retries a refused action.
+                        val rows = JSONArray()
+                        nodes.take(64).forEachIndexed { index, node ->
+                            val rect = Rect().also(node::getBoundsInScreen)
+                            rows.put(JSONObject().put("index", index).put("parent", parents[index])
+                                .put("class", node.className?.toString()?.take(96))
+                                .put("packageMatches", node.packageName?.toString() == pkg)
+                                .put("windowMatches", node.windowId == hostWindow)
+                                .put("visible", node.isVisibleToUser).put("enabled", node.isEnabled)
+                                .put("click", node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
+                                .put("ownFileLabel", WebFocusNodeLabels.ownLabel(node, fileLabel))
+                                .put("linkedFileLabel", WebFocusNodeLabels.matches(node, fileLabel))
+                                .put("textLength", node.text?.length ?: 0).put("descriptionLength", node.contentDescription?.length ?: 0)
+                                .put("bounds", JSONArray(listOf(rect.left, rect.top, rect.right, rect.bottom))))
+                        }
+                        tree.put("nodes", rows).put("diagnosticTruncated", nodes.size > 64)
+                    }
+                    evidence.put("lastHostTree", tree)
                     if (ready(nodes)) { use(nodes, parents); return }
                 }
             } catch (_: Incomplete) {
