@@ -446,3 +446,23 @@ restoration is not private-preference restoration. Unknown public panel labels
 fail with bounded runtime tree evidence. These are candidate tests until compiled
 and run on their exact head; they do not establish TalkBack gestures/speech,
 physical POCO support, or repair the unresolved API35 missing subtree.
+
+At `abb123a8b1238f3a3800c603fa9824e1295491c9`, run `47304712552`, the APK
+build succeeded, but all four panel methods failed on their first execution.
+Both emoji cases accepted the Sticker Keyboard action yet never observed an
+emoji tab; the retained regular-keyboard trees expose a dedicated `Emoji button`.
+The editor clipboard case delivered exactly `面板測試🙂` once (one input event),
+but Gboard returned to letter keys, so the attempted history long-click failed
+before cleanup/reopen verification. Its owned system clipboard was cleared. The
+textarea clipboard case failed the existing host-reveal check in setup and never
+entered panel input. All four jobs stopped QA and restored the six secure
+settings. Three methods verified all four TalkBack-service phases; the setup
+failure cannot claim the product-ready phase or any panel outcome.
+
+The next source revision uses the observed dedicated emoji control and requires
+the actual grinning-face picker target before insertion. Clipboard cleanup first
+reopens the features menu and Clipboard panel, then requires the panel header
+and owned tile before its single long-click/delete. These are explicit new
+actions, not retries of failed clicks; delivery, cleanup and draft assertions
+remain mandatory. The old four failures remain evidence and are not replaced by
+a subsequent result. Product sources and startup-reveal checks are unchanged.

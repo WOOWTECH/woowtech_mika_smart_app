@@ -2028,10 +2028,10 @@ class BotWebImeAccessibilityDeviceTest {
                     assertEquals("unexpected input before panel", 0, before.getInt(key))
                 val controls = GboardPanelControls(auto, evidence)
                 if (emoji) {
-                    // Toolbar route seen in the fixed 1cad runtime tree. The Emoji tab
-                    // and exact scalar must then be present in the actual picker.
-                    controls.action("open_expression_panel", setOf("Sticker Keyboard"))
-                    controls.action("select_emoji_tab", setOf("Emoji", "Emojis", "Emoji Keyboard"))
+                    // abb123's actual stock keyboard exposes this dedicated control.
+                    // Its Sticker Keyboard toolbar did not expose the expected emoji tab.
+                    controls.action("open_emoji_panel", setOf("Emoji button"))
+                    controls.emojiReady()
                     assertEquals("panel navigation typed text", 0, snapshot("panelReady", "").getInt("inputs"))
                     controls.action("insert_emoji", setOf("grinning face", "😀"))
                 } else {
@@ -2056,6 +2056,11 @@ class BotWebImeAccessibilityDeviceTest {
                 assertEquals(expected.length, delivered.getInt("selectionEnd"))
                 evidence.put("singlePanelDeliveryVerified", true)
                 if (!emoji) {
+                    // Actual Gboard returns to letter keys after pasting a clip. Reopen
+                    // its public panel explicitly before attempting history cleanup.
+                    controls.action("reopen_features_menu", setOf("Open features menu"))
+                    controls.action("reopen_clipboard_panel", setOf("Clipboard"))
+                    controls.clipboardReopened(expected)
                     controls.action("select_owned_clip", setOf(expected), AccessibilityNodeInfo.ACTION_LONG_CLICK)
                     controls.action("delete_owned_clip", setOf("Delete"))
                     controls.absent("owned_clip_absent", expected)

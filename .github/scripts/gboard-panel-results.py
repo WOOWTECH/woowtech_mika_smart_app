@@ -30,12 +30,13 @@ STATES = ('before', 'panelReady', 'delivered', 'hidden', 'reopened')
 COUNTERS = ('starts', 'updates', 'ends', 'inputs', 'focusout', 'documentFocusout',
             'otherFieldEvents', 'submitCount', 'buttonCount')
 ACTIONS = {
-    'open_expression_panel': (('Sticker Keyboard',), 16),
-    'select_emoji_tab': (('Emoji', 'Emojis', 'Emoji Keyboard'), 16),
+    'open_emoji_panel': (('Emoji button',), 16),
     'insert_emoji': (('grinning face', '😀'), 16),
     'open_clipboard_panel': (('Clipboard',), 16),
     'clipboard_enable': (('Turn on clipboard',), 16),
     'paste_clipboard_tile': ((TEXT['clipboard'],), 16),
+    'reopen_features_menu': (('Open features menu',), 16),
+    'reopen_clipboard_panel': (('Clipboard',), 16),
     'select_owned_clip': ((TEXT['clipboard'],), 32),
     'delete_owned_clip': (('Delete',), 16),
 }
@@ -243,9 +244,10 @@ def audit(raw, field, panel):
         names = ['open_clipboard_panel', 'clipboard_admission']
         if receipt.get('clipboardOptInRequired') is True:
             names.append('clipboard_enable')
-        names += ['paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent']
+        names += ['paste_clipboard_tile', 'reopen_features_menu', 'reopen_clipboard_panel',
+                  'clipboard_reopened', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent']
     else:
-        names = ['open_expression_panel', 'select_emoji_tab', 'insert_emoji']
+        names = ['open_emoji_panel', 'emoji_panel_ready', 'insert_emoji']
         if any(key in receipt for key in ('clipboardInitiallyEmpty', 'clipboardCleared', 'clipboardEmptyAfter',
                                           'ownedHistoryTileRemoved', 'clipboardOptInRequired')):
             errors.append('Emoji receipt claims unrelated clipboard operations')
@@ -272,12 +274,21 @@ def audit(raw, field, panel):
             if 'action' in screen:
                 errors.append(name + ' must be observation only')
             nodes = screen['nodes']
-            if name == 'clipboard_admission':
+            if name == 'emoji_panel_ready':
+                if not _matching(nodes, ('grinning face', '😀')):
+                    errors.append('Visible exact emoji tile readiness not observed')
+            elif name == 'clipboard_admission':
                 enable = bool(_matching(nodes, ('Turn on clipboard',)))
                 if not any(n['visible'] and n.get('text') == 'Clipboard' for n in nodes) or enable != receipt.get('clipboardOptInRequired'):
                     errors.append('Clipboard opt-in evidence mismatch')
-            elif not any(n['visible'] and n.get('text') == 'Clipboard' for n in nodes) or _matching(nodes, (TEXT['clipboard'],)):
-                errors.append('Owned clipboard history tile absence not observed')
+            elif name == 'clipboard_reopened':
+                if not any(n['visible'] and n.get('text') == 'Clipboard' for n in nodes) or not _matching(nodes, (TEXT['clipboard'],)):
+                    errors.append('Reopened clipboard header and owned tile not observed')
+            elif name == 'owned_clip_absent':
+                if not any(n['visible'] and n.get('text') == 'Clipboard' for n in nodes) or _matching(nodes, (TEXT['clipboard'],)):
+                    errors.append('Owned clipboard history tile absence not observed')
+            else:
+                errors.append('Unknown observation stage')
 
     states = receipt.get('states')
     if not isinstance(states, list) or len(states) != len(STATES):

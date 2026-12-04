@@ -56,6 +56,12 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
     fun absent(stage: String, text: String) = observe(stage,
         { nodes -> nodes.any(::clipboardHeader) && nodes.none { matches(it, setOf(text)) } })
 
+    fun emojiReady() = observe("emoji_panel_ready",
+        { nodes -> nodes.any { matches(it, setOf("grinning face", "😀")) } })
+
+    fun clipboardReopened(text: String) = observe("clipboard_reopened",
+        { nodes -> nodes.any(::clipboardHeader) && nodes.any { matches(it, setOf(text)) } })
+
     private fun observe(name: String, accept: (List<AccessibilityNodeInfo>) -> Boolean,
         action: (GboardLanguageInventory.Screen) -> Unit = {}) {
         evidence.put("phase", name)

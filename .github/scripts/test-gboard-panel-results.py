@@ -26,11 +26,15 @@ def screen(name, opt_in=False):
         action = dict(labels=list(labels), labelIndices=[2], actionIndex=1,
                       actionId=action_id, attempts=1, accepted=True)
     else:
-        label = 'Turn on clipboard' if name == 'clipboard_admission' and opt_in else 'Clipboard'
-        nodes = [node(0, -1, 0, children=1), node(1, 0, 1, label)]
-        if label != 'Clipboard':
-            nodes[0]['childCount'] = 2
-            nodes.append(node(2, 0, 1, 'Clipboard'))
+        labels = ['Clipboard']
+        if name == 'emoji_panel_ready':
+            labels = ['grinning face']
+        elif name == 'clipboard_admission' and opt_in:
+            labels = ['Turn on clipboard', 'Clipboard']
+        elif name == 'clipboard_reopened':
+            labels.append(panels.TEXT['clipboard'])
+        nodes = [node(0, -1, 0, children=len(labels))]
+        nodes += [node(i, 0, 1, label) for i, label in enumerate(labels, 1)]
         action = None
     result = dict(complete=True, windowId=71, nodes=nodes, nodeCount=len(nodes), treeBytes=1024,
                   polls=1, incompletePolls=0, navigationObservations=[], queryElapsedMs=15)
@@ -41,9 +45,10 @@ def screen(name, opt_in=False):
 
 def fixtures(field='editor', panel='emoji', opt_in=False, composed=False):
     identity = dict(zip(('fieldId', 'fieldKind'), panels.FIELDS[field]))
-    names = (['open_expression_panel', 'select_emoji_tab', 'insert_emoji'] if panel == 'emoji' else
+    names = (['open_emoji_panel', 'emoji_panel_ready', 'insert_emoji'] if panel == 'emoji' else
              ['open_clipboard_panel', 'clipboard_admission'] + (['clipboard_enable'] if opt_in else []) +
-             ['paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent'])
+             ['paste_clipboard_tile', 'reopen_features_menu', 'reopen_clipboard_panel',
+              'clipboard_reopened', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent'])
     stages = [dict(stage=name, sequence=i, status='observed', screen=screen(name, opt_in))
               for i, name in enumerate(names)]
     states = []
@@ -117,12 +122,104 @@ class PanelAuditTests(unittest.TestCase):
 
     def test_stale_toolbar_cannot_be_clipboard_header(self):
         r, s = fixtures(panel='clipboard')
-        for name in ('clipboard_admission', 'owned_clip_absent'):
+        for name in ('clipboard_admission', 'clipboard_reopened', 'owned_clip_absent'):
             changed = copy.deepcopy(s)
             stage = next(x for x in changed if x['stage'] == name)
             node = stage['screen']['nodes'][1]
             node['description'], node['text'] = node['text'], None
             self.rejects(r, changed, panel='clipboard')
+
+    def test_old_sticker_and_tab_routes_cannot_claim_new_panel_path(self):
+        for mutation in ('old_names', 'sticker_selector', 'tab_action'):
+            r, s = fixtures()
+            if mutation == 'old_names':
+                s[0]['stage'], s[1]['stage'] = 'open_expression_panel', 'select_emoji_tab'
+            elif mutation == 'sticker_selector':
+                sc = s[0]['screen']
+                sc['nodes'][2]['text'] = 'Sticker Keyboard'
+                sc['action']['labels'] = ['Sticker Keyboard']
+            else:
+                s[1]['screen'] = screen('open_emoji_panel')
+                s[1]['screen']['nodes'][2]['text'] = 'Emoji'
+                s[1]['screen']['action']['labels'] = ['Emoji', 'Emojis', 'Emoji Keyboard']
+            with self.subTest(mutation=mutation):
+                self.rejects(r, s)
+
+    def test_emoji_readiness_requires_visible_exact_tile_and_no_action(self):
+        for label in ('grinning face', '😀'):
+            r, s = fixtures(); s[1]['screen']['nodes'][1]['text'] = label
+            self.assertTrue(panels.audit(raw(r, s), 'editor', 'emoji')['valid'])
+        for mutation in ('missing', 'toolbar', 'tab', 'wrong_emoji', 'partial', 'invisible', 'action'):
+            r, s = fixtures(); sc = s[1]['screen']
+            if mutation == 'invisible':
+                sc['nodes'][1]['visible'] = False
+            elif mutation == 'action':
+                sc['action'] = {'actionId': 16, 'attempts': 1, 'accepted': True}
+            else:
+                sc['nodes'][1]['text'] = {'missing': None, 'toolbar': 'Emoji button',
+                    'tab': 'Emoji', 'wrong_emoji': '🙂', 'partial': 'grinning face extra'}[mutation]
+            with self.subTest(mutation=mutation):
+                self.rejects(r, s)
+
+    def test_clipboard_reopen_stages_cannot_be_skipped_reordered_or_repeated(self):
+        names = ('reopen_features_menu', 'reopen_clipboard_panel', 'clipboard_reopened')
+        for opt_in in (False, True):
+            for mutation in names + ('all_missing', 'swapped', 'duplicate'):
+                r, s = fixtures(panel='clipboard', opt_in=opt_in)
+                if mutation in names or mutation == 'all_missing':
+                    missing = names if mutation == 'all_missing' else (mutation,)
+                    s = [stage for stage in s if stage['stage'] not in missing]
+                else:
+                    i = next(i for i, stage in enumerate(s) if stage['stage'] == names[0])
+                    if mutation == 'swapped':
+                        s[i], s[i + 1] = s[i + 1], s[i]
+                    else:
+                        s.insert(i, copy.deepcopy(s[i]))
+                # Even a self-consistent forged count/sequence cannot omit the contract.
+                for i, stage in enumerate(s):
+                    stage['sequence'] = i
+                r['panelStageCount'] = len(s)
+                with self.subTest(opt_in=opt_in, mutation=mutation):
+                    self.rejects(r, s, panel='clipboard')
+
+    def test_clipboard_reopened_needs_header_and_owned_visible_tile_without_action(self):
+        for mutation in ('missing_header', 'hidden_header', 'missing_tile', 'hidden_tile', 'wrong_tile', 'action'):
+            r, s = fixtures(panel='clipboard')
+            sc = next(stage['screen'] for stage in s if stage['stage'] == 'clipboard_reopened')
+            if mutation == 'missing_header':
+                sc['nodes'][1]['text'] = None
+            elif mutation == 'hidden_header':
+                sc['nodes'][1]['visible'] = False
+            elif mutation == 'missing_tile':
+                sc['nodes'][2]['text'] = None
+            elif mutation == 'hidden_tile':
+                sc['nodes'][2]['visible'] = False
+            elif mutation == 'wrong_tile':
+                sc['nodes'][2]['text'] = 'unowned clip'
+            else:
+                sc['action'] = {'actionId': 16}
+            with self.subTest(mutation=mutation):
+                self.rejects(r, s, panel='clipboard')
+
+    def test_clipboard_reopen_actions_require_exact_single_accepted_lineage(self):
+        for name in ('reopen_features_menu', 'reopen_clipboard_panel'):
+            for mutation in ('wrong_selector', 'missing_action', 'refused', 'repeated', 'wrong_action'):
+                r, s = fixtures(panel='clipboard')
+                sc = next(stage['screen'] for stage in s if stage['stage'] == name)
+                if mutation == 'wrong_selector':
+                    sc['nodes'][2]['text'] = 'Paste'
+                    sc['action']['labels'] = ['Paste']
+                elif mutation == 'missing_action':
+                    del sc['action']
+                elif mutation == 'refused':
+                    sc['action']['accepted'] = False
+                elif mutation == 'repeated':
+                    sc['action']['attempts'] = 2
+                else:
+                    sc['nodes'][1]['actions'] = [32768]
+                    sc['action']['actionId'] = 32768
+                with self.subTest(stage=name, mutation=mutation):
+                    self.rejects(r, s, panel='clipboard')
 
     def test_restore_error_cannot_hide_behind_verified(self):
         r, s = fixtures()
