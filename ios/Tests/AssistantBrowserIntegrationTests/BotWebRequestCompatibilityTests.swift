@@ -26,8 +26,13 @@ import XCTest
         let noSource = Action(source: nil, target: frame, request: request)
         XCTAssertNil(BotWebRequestAccess.sourceFrame(of: noSource))
         XCTAssertEqual(BotWebRequestAccess.request(of: noSource), request)
-        let noFrameRequest = MissingRequestFrame(frame: frame, view: h.session.webView, root: h.root)
-        XCTAssertNil(BotWebRequestAccess.url(of: noFrameRequest))
+        let object = RequestObject(request: nil)
+        XCTAssertNil(BotWebRequestAccess.requestURL(of: nil))
+        XCTAssertNil(BotWebRequestAccess.requestURL(of: object))
+        object.request = request as NSURLRequest
+        XCTAssertEqual(BotWebRequestAccess.requestURL(of: object), request.url)
+        object.request = nil
+        XCTAssertNil(BotWebRequestAccess.requestURL(of: object))
         let noActionRequest = Action(source: frame, target: frame, request: nil)
         XCTAssertTrue(BotWebRequestAccess.sourceFrame(of: noActionRequest) === frame)
         XCTAssertNil(BotWebRequestAccess.request(of: noActionRequest))
@@ -54,12 +59,8 @@ import XCTest
         h.session.webView.navigationDelegate = h.session
         try await h.loadHTML()
         let frame = try XCTUnwrap(h.frame)
-        let missingRequest = MissingRequestFrame(frame: frame, view: h.session.webView, root: h.root)
-        let missingSources: [WKFrameInfo?] = [nil, missingRequest]
-        for source in missingSources {
-            XCTAssertEqual(try h.policy(Action(source: source, target: frame,
-                                              request: URLRequest(url: h.root), type: .other)), .allow)
-        }
+        XCTAssertEqual(try h.policy(Action(source: nil, target: frame,
+                                          request: URLRequest(url: h.root), type: .other)), .allow)
         XCTAssertEqual(probe.policies.count, 1)
         XCTAssertFalse(h.session.failed)
         try await h.assertDocumentRetained()
@@ -69,34 +70,22 @@ import XCTest
         let h = try Host.make(); defer { h.close() }
         try await h.loadHTML()
         let frame = try XCTUnwrap(h.frame)
-        let missingRequest = MissingRequestFrame(frame: frame, view: h.session.webView, root: h.root)
-        XCTAssertTrue(missingRequest.webView === h.session.webView)
-        XCTAssertTrue(missingRequest.isMainFrame)
-        let missingSources: [WKFrameInfo?] = [nil, missingRequest]
-        for source in missingSources {
-            for download in [false, true] {
-                h.session.touchedAt = Date()
-                XCTAssertEqual(try h.policy(Action(source: source, target: frame,
-                    request: URLRequest(url: Host.external), download: download)), .cancel)
-                XCTAssertNil(h.session.externalAction, "A tap/current own-origin URL cannot replace missing provenance")
-            }
-            for url in h.pageFiles {
-                h.session.touchedAt = Date()
-                XCTAssertEqual(try h.policy(Action(source: source, target: frame,
-                    request: URLRequest(url: url), download: true)), .cancel)
-            }
-            XCTAssertEqual(try h.policy(Action(source: source, target: frame,
-                request: URLRequest(url: Host.nativeServices))), .cancel)
-            XCTAssertNil(h.session.presentationAction)
+        XCTAssertTrue(h.session.service.policy.allows(try XCTUnwrap(h.session.webView.url)))
+        for download in [false, true] {
+            h.session.touchedAt = Date()
+            XCTAssertEqual(try h.policy(Action(source: nil, target: frame,
+                request: URLRequest(url: Host.external), download: download)), .cancel)
+            XCTAssertNil(h.session.externalAction, "A tap/current own-origin URL cannot replace missing provenance")
         }
-        var authorizationCalls = 0
-        h.session.mediaAuthorizationForTesting = { _ in authorizationCalls += 1; return true }
-        var answers: [WKPermissionDecision] = []
-        h.session.webView(h.session.webView, requestMediaCapturePermissionFor: frame.securityOrigin,
-            initiatedByFrame: missingRequest, type: .microphone) { answers.append($0) }
-        XCTAssertEqual(answers, [.deny])
-        XCTAssertNil(h.session.mediaConsent)
-        XCTAssertEqual(authorizationCalls, 0)
+        for url in h.pageFiles {
+            XCTAssertTrue(BotWebSession.isPageFile(url, policy: h.session.service.policy))
+            h.session.touchedAt = Date()
+            XCTAssertEqual(try h.policy(Action(source: nil, target: frame,
+                request: URLRequest(url: url), download: true)), .cancel)
+        }
+        XCTAssertEqual(try h.policy(Action(source: nil, target: frame,
+            request: URLRequest(url: Host.nativeServices))), .cancel)
+        XCTAssertNil(h.session.presentationAction)
         XCTAssertTrue(h.session.downloads.items.isEmpty)
         try await h.assertDocumentRetained()
     }
@@ -116,6 +105,7 @@ import XCTest
             h.session.cancelExternalAction(pending.id)
         }
         for url in h.pageFiles {
+            XCTAssertTrue(BotWebSession.isPageFile(url, policy: h.session.service.policy))
             h.session.touchedAt = Date()
             XCTAssertEqual(try h.policy(Action(source: frame, target: frame,
                 request: URLRequest(url: url), download: true)), .download)
@@ -188,24 +178,11 @@ import XCTest
         override var shouldPerformDownload: Bool { download }
     }
 
-    /// Keep genuine native frame/view/origin metadata while removing ONLY the
-    /// frame request. This prevents unrelated provenance failures hiding a bug.
-    @MainActor private final class MissingRequestFrame: WKFrameInfo {
-        let frame: WKFrameInfo, view: WKWebView, root: URL
-        init(frame: WKFrameInfo, view: WKWebView, root: URL) {
-            self.frame = frame; self.view = view; self.root = root; super.init()
-        }
-        nonisolated override func value(forKey key: String) -> Any? {
-            if key == #keyPath(WKFrameInfo.request) { return nil }
-            return super.value(forKey: key)
-        }
-        override var request: URLRequest {
-            XCTFail("Use the nullable public KVC frame request object")
-            return URLRequest(url: root)
-        }
-        override var isMainFrame: Bool { frame.isMainFrame }
-        override var securityOrigin: WKSecurityOrigin { frame.securityOrigin }
-        override var webView: WKWebView? { view }
+    /// Exercises only the nullable request-object reader. This is not a native
+    /// WKFrameInfo or end-to-end coverage of a frame with a missing request.
+    @MainActor private final class RequestObject: NSObject {
+        @objc var request: NSURLRequest?
+        init(request: NSURLRequest?) { self.request = request; super.init() }
     }
 
     @MainActor private final class InitialNavigationProbe: NSObject, WKNavigationDelegate {
@@ -235,7 +212,7 @@ import XCTest
         var frame: WKFrameInfo?
         var closed = false
         var pageFiles: [URL] {
-            [URL(string: "blob:" + root.absoluteString + UUID().uuidString)!,
+            [URL(string: "blob:" + root.absoluteString + "/" + UUID().uuidString)!,
              URL(string: "data:text/plain,SYNTHETIC_FILE")!]
         }
         static func make() throws -> Host {

@@ -17,7 +17,14 @@ import WebKit
     }
 
     static func url(of frame: WKFrameInfo?) -> URL? {
-        let request = frame?.value(forKey: #keyPath(WKFrameInfo.request)) as? NSURLRequest
+        requestURL(of: frame)
+    }
+
+    /// The nullable Objective-C boundary is separately testable without
+    /// constructing a WKFrameInfo, which is created and owned by WebKit.
+    static func requestURL(of object: NSObject?) -> URL? {
+        guard let object, object.responds(to: #selector(getter: WKFrameInfo.request)) else { return nil }
+        let request = object.value(forKey: #keyPath(WKFrameInfo.request)) as? NSURLRequest
         return request?.url
     }
 }
