@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Regression checks for interpreting Android instrumentation results."""
 import importlib.util
+import os
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('device_test', Path(__file__).with_name('woowtechbot-device-test.py'))
 device_test = importlib.util.module_from_spec(spec)
@@ -17,6 +21,15 @@ def result(cls, name, status, count=1):
 
 
 class ResultValidationTest(unittest.TestCase):
+    def test_checkout_identity_is_not_replaced_by_workflow_merge_sha(self):
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(['git', 'init', '-q', directory], check=True)
+            subprocess.run(['git', '-C', directory, '-c', 'user.name=Synthetic fixture',
+                            '-c', 'user.email=fixture@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'fixture'], check=True)
+            actual = subprocess.check_output(['git', '-C', directory, 'rev-parse', 'HEAD'], text=True).strip()
+            with patch.dict(os.environ, {'GITHUB_SHA': '0' * 40}):
+                self.assertEqual({'source_sha': actual, 'workflow_sha': '0' * 40}, device_test.source_identity(directory))
+
     def parse(self, body, selectors, finish=True):
         return device_test.parse_instrumentation(body + ('INSTRUMENTATION_CODE: -1\n' if finish else ''), selectors)
 

@@ -97,6 +97,15 @@ def parse_instrumentation(out, selectors):
     return tests, problems
 
 
+def source_identity(repository):
+    # Pull-request workflows can check out the head while GITHUB_SHA names
+    # a synthetic merge commit. Preserve both rather than conflating them.
+    head = subprocess.check_output(['git', '-C', str(repository), 'rev-parse', 'HEAD'], text=True).strip()
+    if not re.fullmatch(r'[0-9a-f]{40}', head):
+        raise RuntimeError('Invalid checked-out source commit')
+    return dict(source_sha=head, workflow_sha=os.environ.get('GITHUB_SHA'))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--api', type=int, required=True)
@@ -116,7 +125,7 @@ def main():
     manager = str(sdk / 'cmdline-tools/latest/bin/sdkmanager')
     avdmanager = str(sdk / 'cmdline-tools/latest/bin/avdmanager')
     emulator = str(sdk / 'emulator/emulator')
-    summary = dict(api=args.api, source_sha=os.environ.get('GITHUB_SHA'), tests={})
+    summary = dict(api=args.api, **source_identity(Path(__file__).resolve().parents[2]), tests={})
 
     def save(name, data):
         (args.out / name).write_bytes(data if isinstance(data, bytes) else data.encode())
