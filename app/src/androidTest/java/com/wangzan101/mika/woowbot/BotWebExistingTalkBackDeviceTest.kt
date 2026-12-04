@@ -58,4 +58,8 @@ class BotWebExistingTalkBackDeviceTest {
     @Test fun startedImeEditorCompositionWithoutAnotherAction() = fixture.compositionActivationExperiment("富文字輸入", "editor", false, true)
     @Test fun startedImeTextareaRepeatPreservesComposition() = fixture.compositionActivationExperiment("訊息輸入", "composer", true, true)
     @Test fun startedImeEditorRepeatPreservesComposition() = fixture.compositionActivationExperiment("富文字輸入", "editor", true, true)
+
+    // Independent minimal contrast; never substituted for any of the previous 15.
+    @Test fun editorCompositionIdleWithoutLabelQuery() = fixture.editorCompositionLabelQueryControl(false)
+    @Test fun editorCompositionIdleWithOneLabelQuery() = fixture.editorCompositionLabelQueryControl(true)
 }

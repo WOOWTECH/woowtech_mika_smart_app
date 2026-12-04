@@ -22,14 +22,8 @@ ADB = ['adb', '-s', 'emulator-5554']
 QA = 'io.woowtech.agent.pocomediaqa'
 SETTINGS = ('enabled_accessibility_services', 'accessibility_enabled', 'touch_exploration_enabled')
 CLASS = 'com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest'
-METHODS = ('textareaActionClickFocuses', 'editorActionClickFocuses',
-           'textareaChineseCompositionAndReplacement', 'editorChineseComposition',
-           'buttonActivationSubmitsOnce', 'repeatedTextareaClickPreservesComposition',
-           'repeatedEditorClickPreservesComposition', 'textareaDraftSurvivesKeyboardReopen',
-           'editorDraftSurvivesKeyboardReopen',
-           'textareaCompositionWithoutAnotherAction', 'editorCompositionWithoutAnotherAction',
-           'startedImeTextareaCompositionWithoutAnotherAction', 'startedImeEditorCompositionWithoutAnotherAction',
-           'startedImeTextareaRepeatPreservesComposition', 'startedImeEditorRepeatPreservesComposition')
+# Previous 15 retain their source and receipts; this run selects only the new contrast.
+METHODS = ('editorCompositionIdleWithoutLabelQuery', 'editorCompositionIdleWithOneLabelQuery')
 
 
 def adb(*args, timeout=90):
@@ -162,7 +156,8 @@ def main(apk_dir):
         receipt['setupComplete'] = True
         phase = 'instrumentation'
         receipt['testsStarted'] = True
-        run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', CLASS,
+        selectors = ','.join(CLASS + '#' + method for method in METHODS)
+        run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,
                               '-e', 'observeExistingTalkBack', 'true', '-e', 'expectedProductWebView', 'preserving',
                               '/'.join(matches[0])], capture_output=True, text=True, timeout=900)
         output = run.stdout + run.stderr

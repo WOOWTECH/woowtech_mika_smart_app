@@ -385,6 +385,62 @@ class BotWebImeAccessibilityDeviceTest {
     internal fun repeatedActivationDuringComposition(label: String, id: String) =
         compositionActivationExperiment(label, id, activate = true, awaitStartedIme = false)
 
+    private fun inputViewStates(): JSONObject {
+        if (!imeProbeInFlight.compareAndSet(false, true)) return JSONObject().put("status", "busy")
+        val accepting = java.util.concurrent.atomic.AtomicBoolean(true)
+        val descriptor = java.util.concurrent.atomic.AtomicReference<ParcelFileDescriptor>()
+        val result = java.util.concurrent.atomic.AtomicReference<JSONObject>()
+        val done = CountDownLatch(1)
+        val capturedAutomation = try { automation } catch (failure: Throwable) {
+            imeProbeInFlight.set(false)
+            return JSONObject().put("status", "unknown").put("stage", "acquire")
+                .put("errorType", failure.javaClass.simpleName)
+                .put("frames", org.json.JSONArray(failure.stackTrace.take(4).map { "${it.className}.${it.methodName}:${it.lineNumber}" }))
+        }
+        val worker = Thread({
+            var stage = "request"
+            var observedChars = 0
+            try {
+                val pfd = capturedAutomation.executeShellCommand("dumpsys input_method")
+                descriptor.set(pfd)
+                if (!accepting.get()) { pfd.close(); return@Thread }
+                stage = "read"
+                val dump = ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { reader ->
+                    val text = StringBuilder()
+                    val buffer = CharArray(4096)
+                    while (accepting.get()) {
+                        val n = reader.read(buffer)
+                        if (n < 0) break
+                        observedChars = text.length + n
+                        if (observedChars > 2097152) {
+                            result.set(JSONObject().put("status", "too_large").put("observedChars", observedChars))
+                            return@Thread
+                        }
+                        text.append(buffer, 0, n)
+                    }
+                    text.toString()
+                }
+                stage = "parse"
+                val states = Regex("\\bmInputViewStarted=(true|false)\\b").findAll(dump).map { it.groupValues[1] }.toList()
+                result.set(JSONObject().put("status", if (states.size == 1) "observed" else "unknown")
+                    .put("states", org.json.JSONArray(states)).put("observedChars", observedChars))
+            } catch (failure: Throwable) {
+                result.set(JSONObject().put("status", "unknown").put("errorType", failure.javaClass.simpleName)
+                    .put("stage", stage).put("observedChars", observedChars)
+                    .put("frames", org.json.JSONArray(failure.stackTrace.take(4).map { "${it.className}.${it.methodName}:${it.lineNumber}" })))
+            } finally { imeProbeInFlight.set(false); done.countDown() }
+        }, "ime-lifecycle-observation").apply { isDaemon = true }
+        try {
+            worker.start()
+            return if (done.await(1200, TimeUnit.MILLISECONDS)) result.get() ?: JSONObject().put("status", "unknown")
+                else JSONObject().put("status", "timeout")
+        } finally {
+            accepting.set(false)
+            try { descriptor.get()?.close() } catch (_: Exception) { }
+            if (worker.state == Thread.State.NEW) imeProbeInFlight.set(false)
+        }
+    }
+
     /** Separate controls, never substituted for the original repeat-click regression. */
     internal fun compositionActivationExperiment(label: String, id: String, activate: Boolean, awaitStartedIme: Boolean) {
         val (view, connection) = focusAndConnect(label, id)
@@ -403,61 +459,6 @@ class BotWebImeAccessibilityDeviceTest {
                 "focusout:window.focusTrace.filter(e=>e.id==='$id'&&e.type==='focusout').length," +
                 "active:document.activeElement.id,value:$value," +
                 "events:window.events.filter(e=>e.id==='$id')})")))
-        fun inputViewStates(): JSONObject {
-            if (!imeProbeInFlight.compareAndSet(false, true)) return JSONObject().put("status", "busy")
-            val accepting = java.util.concurrent.atomic.AtomicBoolean(true)
-            val descriptor = java.util.concurrent.atomic.AtomicReference<ParcelFileDescriptor>()
-            val result = java.util.concurrent.atomic.AtomicReference<JSONObject>()
-            val done = CountDownLatch(1)
-            val capturedAutomation = try { automation } catch (failure: Throwable) {
-                imeProbeInFlight.set(false)
-                return JSONObject().put("status", "unknown").put("stage", "acquire")
-                    .put("errorType", failure.javaClass.simpleName)
-                    .put("frames", org.json.JSONArray(failure.stackTrace.take(4).map { "${it.className}.${it.methodName}:${it.lineNumber}" }))
-            }
-            val worker = Thread({
-                var stage = "request"
-                var observedChars = 0
-                try {
-                    val pfd = capturedAutomation.executeShellCommand("dumpsys input_method")
-                    descriptor.set(pfd)
-                    if (!accepting.get()) { pfd.close(); return@Thread }
-                    stage = "read"
-                    val dump = ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { reader ->
-                        val text = StringBuilder()
-                        val buffer = CharArray(4096)
-                        while (accepting.get()) {
-                            val n = reader.read(buffer)
-                            if (n < 0) break
-                            observedChars = text.length + n
-                            if (observedChars > 2097152) {
-                                result.set(JSONObject().put("status", "too_large").put("observedChars", observedChars))
-                                return@Thread
-                            }
-                            text.append(buffer, 0, n)
-                        }
-                        text.toString()
-                    }
-                    stage = "parse"
-                    val states = Regex("\\bmInputViewStarted=(true|false)\\b").findAll(dump).map { it.groupValues[1] }.toList()
-                    result.set(JSONObject().put("status", if (states.size == 1) "observed" else "unknown")
-                        .put("states", org.json.JSONArray(states)).put("observedChars", observedChars))
-                } catch (failure: Throwable) {
-                    result.set(JSONObject().put("status", "unknown").put("errorType", failure.javaClass.simpleName)
-                        .put("stage", stage).put("observedChars", observedChars)
-                        .put("frames", org.json.JSONArray(failure.stackTrace.take(4).map { "${it.className}.${it.methodName}:${it.lineNumber}" })))
-                } finally { imeProbeInFlight.set(false); done.countDown() }
-            }, "ime-lifecycle-observation").apply { isDaemon = true }
-            try {
-                worker.start()
-                return if (done.await(1200, TimeUnit.MILLISECONDS)) result.get() ?: JSONObject().put("status", "unknown")
-                    else JSONObject().put("status", "timeout")
-            } finally {
-                accepting.set(false)
-                try { descriptor.get()?.close() } catch (_: Exception) { }
-                if (worker.state == Thread.State.NEW) imeProbeInFlight.set(false)
-            }
-        }
         fun observe(phase: String): JSONObject {
             val started = SystemClock.elapsedRealtime()
             val state = try { compositionState().put("status", "observed") }
@@ -548,6 +549,88 @@ class BotWebImeAccessibilityDeviceTest {
         assertEquals("duplicate composition end", "1",
             js(view, "window.events.filter(e=>e.id==='$id'&&e.type==='compositionend').length"))
         assertEquals("composition or activation submitted a message", "0", js(view, "window.submitCount"))
+    }
+
+    /** Single label-query contrast. Both arms use the same manually-created connection;
+     * visible/started Gboard does not prove that it owns that connection. No activation,
+     * shell dump, polling or focus snapshot runs inside the measured interval.
+     */
+    internal fun editorCompositionLabelQueryControl(queryLabel: Boolean) {
+        val (view, connection) = focusAndConnect("富文字輸入", "editor")
+        requireExpectedHost(view)
+        waitFor("initial IME must be visible") {
+            var visible = false
+            instrumentation.runOnMainSync { visible = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
+            visible
+        }
+        var startup = JSONObject()
+        waitFor("initial input-view lifecycle has not started") {
+            startup = inputViewStates()
+            startup.optString("status") == "observed" && startup.optJSONArray("states")?.optString(0) == "true"
+        }
+        val done = CountDownLatch(1)
+        var textAvailable = false
+        var inputFailure: Throwable? = null
+        val handler = connection.handler ?: Handler(Looper.getMainLooper())
+        assertTrue("input handler rejected startup observation", handler.post {
+            try { textAvailable = connection.getTextBeforeCursor(32, 0) != null }
+            catch (failure: Throwable) { inputFailure = failure }
+            finally { done.countDown() }
+        })
+        assertTrue("initial input observation timed out", done.await(15, TimeUnit.SECONDS))
+        inputFailure?.let { throw AssertionError("initial input observation failed", it) }
+        assertTrue("initial input observation unavailable", textAvailable)
+        fun snapshot(): JSONObject = JSONObject(requireNotNull(jsString(view,
+            "JSON.stringify({at:performance.now(),active:document.activeElement.id," +
+                "value:document.getElementById('editor').textContent," +
+                "starts:window.events.filter(e=>e.id==='editor'&&e.type==='compositionstart').length," +
+                "ends:window.events.filter(e=>e.id==='editor'&&e.type==='compositionend').length," +
+                "focusout:window.focusTrace.filter(e=>e.id==='editor'&&e.type==='focusout').length," +
+                "submitCount:window.submitCount,events:window.events.filter(e=>e.id==='editor')})")))
+        val evidence = JSONObject().put("queryLabel", queryLabel).put("intervalMs", 750)
+            .put("startup", startup).put("injectedConnections", 1).put("activationCount", 0)
+        var primaryFailure: Throwable? = null
+        try {
+            ime { connection.setComposingText("ㄋ", 1) }
+            // One atomic admission snapshot, no wait/reinjection to obtain a passing state.
+            val before = snapshot()
+            evidence.put("before", before)
+            assertEquals("admission must be focused", "editor", before.getString("active"))
+            assertEquals("admission composing value missing", "ㄋ", before.getString("value"))
+            assertEquals("admission composition must start once", 1, before.getInt("starts"))
+            assertEquals("admission already ended; no reinjection", 0, before.getInt("ends"))
+            val start = SystemClock.elapsedRealtime()
+            evidence.put("intervalStarted", true)
+            val target = if (queryLabel) node("富文字輸入", editable = true) else null
+            val queriedAt = SystemClock.elapsedRealtime()
+            SystemClock.sleep((750 - (queriedAt - start)).coerceAtLeast(0))
+            // Endpoint DOM snapshot MUST precede all diagnostics/AX/insets checks.
+            val after = snapshot()
+            val end = SystemClock.elapsedRealtime()
+            evidence.put("after", after).put("elapsedMs", end - start)
+                .put("queryMs", if (queryLabel) queriedAt - start else 0)
+                .put("queryReturnedNode", if (queryLabel) target != null else JSONObject.NULL)
+            assertTrue("query exceeded fixed interval; contrast invalid", queriedAt - start <= 750)
+            if (queryLabel) assertNotNull("label-query arm did not find editable", target)
+            assertEquals("idle/query lost focus", "editor", after.getString("active"))
+            assertEquals("idle/query changed value", "ㄋ", after.getString("value"))
+            assertEquals("idle/query started another composition", 1, after.getInt("starts"))
+            assertEquals("idle/query ended composition", 0, after.getInt("ends"))
+            assertEquals("idle/query blurred editable", before.getInt("focusout"), after.getInt("focusout"))
+            assertEquals("idle/query submitted", 0, after.getInt("submitCount"))
+        } catch (failure: Throwable) {
+            primaryFailure = failure
+            throw failure
+        } finally {
+            try {
+                instrumentation.sendStatus(2, Bundle().apply {
+                    putString("composition_label_query_control", evidence.toString())
+                })
+            } catch (failure: Throwable) {
+                val primary = primaryFailure
+                if (primary == null) throw failure else primary.addSuppressed(failure)
+            }
+        }
     }
 
     internal fun independentButtonActivation(touch: Boolean) {

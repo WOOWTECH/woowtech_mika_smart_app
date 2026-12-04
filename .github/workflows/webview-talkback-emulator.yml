@@ -81,7 +81,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle --timeout=10
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Inspect stock TalkBack and execute original nine methods plus six independent controls
+      - name: Inspect stock TalkBack and compare two isolated label-query controls
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
