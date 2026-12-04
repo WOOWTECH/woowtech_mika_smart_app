@@ -451,8 +451,9 @@ At `abb123a8b1238f3a3800c603fa9824e1295491c9`, run `47304712552`, the APK
 build succeeded, but all four panel methods failed on their first execution.
 Both emoji cases accepted the Sticker Keyboard action yet never observed an
 emoji tab; the retained regular-keyboard trees expose a dedicated `Emoji button`.
-The editor clipboard case delivered exactly `面板測試🙂` once (one input event),
-but Gboard returned to letter keys, so the attempted history long-click failed
+The editor clipboard case delivered exactly `面板測試🙂` once (one input event)
+through the regular keyboard’s Paste item suggestion, not its history panel.
+The attempted history long-click therefore failed
 before cleanup/reopen verification. Its owned system clipboard was cleared. The
 textarea clipboard case failed the existing host-reveal check in setup and never
 entered panel input. All four jobs stopped QA and restored the six secure
@@ -466,3 +467,24 @@ and owned tile before its single long-click/delete. These are explicit new
 actions, not retries of failed clicks; delivery, cleanup and draft assertions
 remain mandatory. The old four failures remain evidence and are not replaced by
 a subsequent result. Product sources and startup-reveal checks are unchanged.
+
+At `e7eaef465f103a3f6bbfe36e4b54912cad764190`, run `47307275564`, both emoji
+methods passed their first execution (editor144956333216, textarea144956333244).
+Exact-source re-parsing verified all three panel stages, five DOM states, four
+bound TalkBack phases, QA stop and six-setting restoration. A single real Gboard
+grinning-face tile action delivered `😀` with UTF-16 length2, one input and final
+selection2..2; hide/reopen preserved text, selection and counters in each field.
+These are Direct product-source checks with actual Gboard/TalkBack on disposable
+API35 Play images, not independent Play-build or physical gesture/speech results.
+
+Both clipboard methods failed at the tutorial body button: one ACTION_CLICK
+returned false despite an enabled/visible node (editor144956333189 and
+textarea144956333255). Neither wrote a clipboard item; service phases, QA stop
+and secure-setting restoration passed. The separate next `gboard-clipboard`
+cohort selects only these two methods and uses the actually observed header
+toggle (`Turn on clipboard.`). It must observe the enabled panel before input.
+Paste/long-click/delete each require the actual Clipboard text header and enabled
+toggle state in their pre-action tree; a regular-keyboard suggestion is rejected.
+Cleanup first observes the actual location and reopens through the public menu
+only if the panel has returned to keys. Unknown labels/states fail, and every
+action remains single-attempt. Earlier failures are retained.

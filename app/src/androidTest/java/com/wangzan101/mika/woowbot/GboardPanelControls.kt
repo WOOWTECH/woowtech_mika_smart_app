@@ -19,9 +19,13 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         }
     private fun clipboardHeader(node: AccessibilityNodeInfo) = node.isVisibleToUser &&
         node.text?.toString() == "Clipboard"
+    private fun clipboardEnabled(nodes: List<AccessibilityNodeInfo>) = nodes.any(::clipboardHeader) &&
+        nodes.any { matches(it, setOf("Turn off clipboard.")) } &&
+        nodes.none { matches(it, setOf("Turn on clipboard.")) }
 
-    fun action(stage: String, labels: Set<String>, action: Int = AccessibilityNodeInfo.ACTION_CLICK) {
-        observe(stage, { nodes -> nodes.any { matches(it, labels) } }) { screen ->
+    fun action(stage: String, labels: Set<String>, action: Int = AccessibilityNodeInfo.ACTION_CLICK,
+               inClipboard: Boolean = false) {
+        observe(stage, { nodes -> (!inClipboard || clipboardEnabled(nodes)) && nodes.any { matches(it, labels) } }) { screen ->
             val indices = screen.nodes.indices.filter { matches(screen.nodes[it], labels) }
             val targets = indices.map { source ->
                 var index = source
@@ -47,20 +51,36 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         // disposable AVD, not the user's phone; it is not claimed restored.
         var enable = false
         observe("clipboard_admission", { nodes -> nodes.any(::clipboardHeader) }) { screen ->
-            enable = screen.nodes.any { matches(it, setOf("Turn on clipboard")) }
+            enable = screen.nodes.any { matches(it, setOf("Turn on clipboard.")) }
             evidence.put("clipboardOptInRequired", enable)
         }
-        if (enable) action("clipboard_enable", setOf("Turn on clipboard"))
+        // Pin the actual native header toggle, not the tutorial's body button.
+        if (enable) action("clipboard_enable", setOf("Turn on clipboard."))
+        observe("clipboard_enabled", ::clipboardEnabled)
     }
 
     fun absent(stage: String, text: String) = observe(stage,
-        { nodes -> nodes.any(::clipboardHeader) && nodes.none { matches(it, setOf(text)) } })
+        { nodes -> clipboardEnabled(nodes) && nodes.none { matches(it, setOf(text)) } })
 
     fun emojiReady() = observe("emoji_panel_ready",
         { nodes -> nodes.any { matches(it, setOf("grinning face", "😀")) } })
 
-    fun clipboardReopened(text: String) = observe("clipboard_reopened",
-        { nodes -> nodes.any(::clipboardHeader) && nodes.any { matches(it, setOf(text)) } })
+    fun prepareClipboardCleanup(text: String) {
+        var reopen = false
+        observe("clipboard_cleanup_location", { nodes ->
+            (clipboardEnabled(nodes) && nodes.any { matches(it, setOf(text)) }) ||
+                (nodes.none(::clipboardHeader) && nodes.any { matches(it, setOf("Open features menu")) })
+        }) { screen ->
+            reopen = screen.nodes.none(::clipboardHeader)
+            evidence.put("cleanupReopenRequired", reopen)
+        }
+        if (reopen) {
+            action("reopen_features_menu", setOf("Open features menu"))
+            action("reopen_clipboard_panel", setOf("Clipboard"))
+        }
+        observe("clipboard_reopened",
+            { nodes -> clipboardEnabled(nodes) && nodes.any { matches(it, setOf(text)) } })
+    }
 
     private fun observe(name: String, accept: (List<AccessibilityNodeInfo>) -> Boolean,
         action: (GboardLanguageInventory.Screen) -> Unit = {}) {

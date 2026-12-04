@@ -17,7 +17,7 @@ def node(index, parent, depth, label=None, actions=(), children=0):
                 childCount=children, actions=list(actions))
 
 
-def screen(name, opt_in=False):
+def screen(name, opt_in=False, cleanup_reopen=True):
     if name in panels.ACTIONS:
         labels, action_id = panels.ACTIONS[name]
         # Valid label-child -> actionable ancestor: do not insist that parent text matches.
@@ -25,14 +25,21 @@ def screen(name, opt_in=False):
                  node(2, 1, 2, labels[0])]
         action = dict(labels=list(labels), labelIndices=[2], actionIndex=1,
                       actionId=action_id, attempts=1, accepted=True)
+        if name in ('paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip'):
+            nodes[0]['childCount'] += 2
+            nodes += [node(3, 0, 1, 'Clipboard'), node(4, 0, 1, 'Turn off clipboard.')]
     else:
         labels = ['Clipboard']
         if name == 'emoji_panel_ready':
             labels = ['grinning face']
         elif name == 'clipboard_admission' and opt_in:
-            labels = ['Turn on clipboard', 'Clipboard']
-        elif name == 'clipboard_reopened':
-            labels.append(panels.TEXT['clipboard'])
+            labels = ['Turn on clipboard.', 'Clipboard']
+        elif name == 'clipboard_cleanup_location' and cleanup_reopen:
+            labels = ['Open features menu']
+        elif name in ('clipboard_reopened', 'clipboard_cleanup_location'):
+            labels += [panels.TEXT['clipboard'], 'Turn off clipboard.']
+        else:
+            labels.append('Turn off clipboard.')
         nodes = [node(0, -1, 0, children=len(labels))]
         nodes += [node(i, 0, 1, label) for i, label in enumerate(labels, 1)]
         action = None
@@ -43,13 +50,14 @@ def screen(name, opt_in=False):
     return result
 
 
-def fixtures(field='editor', panel='emoji', opt_in=False, composed=False):
+def fixtures(field='editor', panel='emoji', opt_in=False, composed=False, cleanup_reopen=True):
     identity = dict(zip(('fieldId', 'fieldKind'), panels.FIELDS[field]))
     names = (['open_emoji_panel', 'emoji_panel_ready', 'insert_emoji'] if panel == 'emoji' else
              ['open_clipboard_panel', 'clipboard_admission'] + (['clipboard_enable'] if opt_in else []) +
-             ['paste_clipboard_tile', 'reopen_features_menu', 'reopen_clipboard_panel',
-              'clipboard_reopened', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent'])
-    stages = [dict(stage=name, sequence=i, status='observed', screen=screen(name, opt_in))
+             ['clipboard_enabled', 'paste_clipboard_tile', 'clipboard_cleanup_location'] +
+             (['reopen_features_menu', 'reopen_clipboard_panel'] if cleanup_reopen else []) +
+             ['clipboard_reopened', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent'])
+    stages = [dict(stage=name, sequence=i, status='observed', screen=screen(name, opt_in, cleanup_reopen))
               for i, name in enumerate(names)]
     states = []
     for i, name in enumerate(panels.STATES):
@@ -73,7 +81,8 @@ def fixtures(field='editor', panel='emoji', opt_in=False, composed=False):
                    reopenActions=1, panelStageCount=len(stages), automationRestore={'verified': True}, states=states)
     if panel == 'clipboard':
         receipt.update(clipboardInitiallyEmpty=True, clipboardCleared=True, clipboardEmptyAfter=True,
-                       ownedHistoryTileRemoved=True, clipboardOptInRequired=opt_in)
+                       ownedHistoryTileRemoved=True, clipboardOptInRequired=opt_in,
+                       cleanupReopenRequired=cleanup_reopen)
     return receipt, stages
 
 
@@ -103,9 +112,10 @@ class PanelAuditTests(unittest.TestCase):
             for panel in panels.TEXT:
                 for opt_in in ((False, True) if panel == 'clipboard' else (False,)):
                     for composed in (False, True):
-                        with self.subTest(field=field, panel=panel, opt_in=opt_in, composed=composed):
-                            r, s = fixtures(field, panel, opt_in, composed)
-                            self.assertEqual(panels.audit(raw(r, s, field, panel), field, panel), {'valid': True, 'errors': []})
+                        for cleanup_reopen in ((False, True) if panel == 'clipboard' else (False,)):
+                            with self.subTest(field=field, panel=panel, opt_in=opt_in, composed=composed, cleanup_reopen=cleanup_reopen):
+                                r, s = fixtures(field, panel, opt_in, composed, cleanup_reopen)
+                                self.assertEqual(panels.audit(raw(r, s, field, panel), field, panel), {'valid': True, 'errors': []})
 
     def test_missing_or_wrong_typed_required_fields(self):
         for panel in panels.TEXT:
@@ -122,12 +132,120 @@ class PanelAuditTests(unittest.TestCase):
 
     def test_stale_toolbar_cannot_be_clipboard_header(self):
         r, s = fixtures(panel='clipboard')
-        for name in ('clipboard_admission', 'clipboard_reopened', 'owned_clip_absent'):
+        for name in ('clipboard_admission', 'clipboard_enabled', 'clipboard_reopened', 'owned_clip_absent'):
             changed = copy.deepcopy(s)
             stage = next(x for x in changed if x['stage'] == name)
             node = stage['screen']['nodes'][1]
             node['description'], node['text'] = node['text'], None
             self.rejects(r, changed, panel='clipboard')
+
+    def test_clipboard_enable_requires_period_label_not_old_tutorial_button(self):
+        for mutation in ('admission_old_label', 'old_action_selector', 'wrong_node', 'refused', 'repeated'):
+            r, s = fixtures(panel='clipboard', opt_in=True)
+            stage = next(x for x in s if x['stage'] == 'clipboard_enable')
+            sc = stage['screen']
+            if mutation == 'admission_old_label':
+                s[1]['screen']['nodes'][1]['text'] = 'Turn on Clipboard'
+            elif mutation == 'old_action_selector':
+                sc['action']['labels'] = ['Turn on clipboard']
+                sc['nodes'][2]['text'] = 'Turn on Clipboard'
+            elif mutation == 'wrong_node':
+                sc['nodes'][2]['text'] = 'Turn on Clipboard'
+            elif mutation == 'refused':
+                sc['action']['accepted'] = False
+            else:
+                sc['action']['attempts'] = 2
+            with self.subTest(mutation=mutation):
+                self.rejects(r, s, panel='clipboard')
+
+    def test_enabled_panel_state_is_required_in_each_same_action_or_observation_tree(self):
+        names = ('clipboard_enabled', 'paste_clipboard_tile', 'clipboard_reopened',
+                 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent')
+        for name in names:
+            for mutation in ('no_header', 'description_only_header', 'hidden_header', 'no_off',
+                             'hidden_off', 'nonperiod_off', 'on_also_visible'):
+                r, s = fixtures(panel='clipboard')
+                sc = next(x['screen'] for x in s if x['stage'] == name)
+                header = next(n for n in sc['nodes'] if n.get('text') == 'Clipboard')
+                off = next(n for n in sc['nodes'] if n.get('text') == 'Turn off clipboard.')
+                if mutation == 'no_header':
+                    header['text'] = None
+                elif mutation == 'description_only_header':
+                    header['text'], header['description'] = None, 'Clipboard'
+                elif mutation == 'hidden_header':
+                    header['visible'] = False
+                elif mutation == 'no_off':
+                    off['text'] = None
+                elif mutation == 'hidden_off':
+                    off['visible'] = False
+                elif mutation == 'nonperiod_off':
+                    off['text'] = 'Turn off clipboard'
+                else:
+                    sc['nodes'].append(node(len(sc['nodes']), 0, 1, 'Turn on clipboard.'))
+                    sc['nodes'][0]['childCount'] += 1
+                    sc['nodeCount'] += 1
+                # All delivered DOM values and accepted action metadata remain valid.
+                with self.subTest(stage=name, mutation=mutation):
+                    self.rejects(r, s, panel='clipboard')
+
+    def test_clipboard_enabled_and_location_are_mandatory_observations(self):
+        for cleanup_reopen in (False, True):
+            for name in ('clipboard_enabled', 'clipboard_cleanup_location'):
+                for mutation in ('missing', 'duplicate', 'action', 'failed'):
+                    r, s = fixtures(panel='clipboard', cleanup_reopen=cleanup_reopen)
+                    i = next(i for i, x in enumerate(s) if x['stage'] == name)
+                    if mutation == 'missing':
+                        s.pop(i)
+                    elif mutation == 'duplicate':
+                        s.insert(i, copy.deepcopy(s[i]))
+                    elif mutation == 'action':
+                        s[i]['screen']['action'] = {'actionId': 16, 'attempts': 1, 'accepted': True}
+                    else:
+                        s[i]['status'] = 'failed'
+                    for sequence, stage in enumerate(s):
+                        stage['sequence'] = sequence
+                    r['panelStageCount'] = len(s)
+                    with self.subTest(stage=name, mutation=mutation, cleanup_reopen=cleanup_reopen):
+                        self.rejects(r, s, panel='clipboard')
+
+    def test_cleanup_branch_is_proved_by_complete_location_tree(self):
+        for cleanup_reopen in (False, True):
+            r, s = fixtures(panel='clipboard', cleanup_reopen=cleanup_reopen)
+            stage = next(x for x in s if x['stage'] == 'clipboard_cleanup_location')
+            stage['screen'] = screen('clipboard_cleanup_location', cleanup_reopen=not cleanup_reopen)
+            self.rejects(r, s, panel='clipboard')
+        for mutation in ('missing_owned_tile', 'disabled_panel', 'partial_panel_with_menu',
+                         'missing_menu', 'hidden_menu', 'incomplete'):
+            r, s = fixtures(panel='clipboard', cleanup_reopen=mutation in ('missing_menu', 'hidden_menu'))
+            sc = next(x['screen'] for x in s if x['stage'] == 'clipboard_cleanup_location')
+            if mutation == 'missing_owned_tile':
+                sc['nodes'][2]['text'] = None
+            elif mutation in ('disabled_panel', 'partial_panel_with_menu'):
+                sc['nodes'][3]['text'] = 'Turn on clipboard.'
+                if mutation == 'partial_panel_with_menu':
+                    sc['nodes'][0]['description'] = 'Open features menu'
+            elif mutation == 'missing_menu':
+                sc['nodes'][1]['text'] = 'Other control'
+            elif mutation == 'hidden_menu':
+                sc['nodes'][1]['visible'] = False
+            else:
+                sc['complete'] = False
+            with self.subTest(mutation=mutation):
+                self.rejects(r, s, panel='clipboard')
+
+    def test_cleanup_branch_cannot_omit_or_add_reopen_actions(self):
+        for cleanup_reopen in (False, True):
+            r, s = fixtures(panel='clipboard', cleanup_reopen=cleanup_reopen)
+            if cleanup_reopen:
+                s = [x for x in s if x['stage'] not in ('reopen_features_menu', 'reopen_clipboard_panel')]
+            else:
+                i = next(i for i, x in enumerate(s) if x['stage'] == 'clipboard_reopened')
+                s[i:i] = [dict(stage=name, status='observed', screen=screen(name))
+                          for name in ('reopen_features_menu', 'reopen_clipboard_panel')]
+            for sequence, stage in enumerate(s):
+                stage['sequence'] = sequence
+            r['panelStageCount'] = len(s)
+            self.rejects(r, s, panel='clipboard')
 
     def test_old_sticker_and_tab_routes_cannot_claim_new_panel_path(self):
         for mutation in ('old_names', 'sticker_selector', 'tab_action'):

@@ -33,7 +33,7 @@ ACTIONS = {
     'open_emoji_panel': (('Emoji button',), 16),
     'insert_emoji': (('grinning face', '😀'), 16),
     'open_clipboard_panel': (('Clipboard',), 16),
-    'clipboard_enable': (('Turn on clipboard',), 16),
+    'clipboard_enable': (('Turn on clipboard.',), 16),
     'paste_clipboard_tile': ((TEXT['clipboard'],), 16),
     'reopen_features_menu': (('Open features menu',), 16),
     'reopen_clipboard_panel': (('Clipboard',), 16),
@@ -92,6 +92,17 @@ def _matching(nodes, labels):
     allowed = {label.lower() for label in labels}
     return [i for i, node in enumerate(nodes) if node['visible'] and
             any(label.lower() in allowed for label in _labels(node))]
+
+
+def _clipboard_header(nodes):
+    return any(node['visible'] and node.get('text') == 'Clipboard' for node in nodes)
+
+
+def _clipboard_enabled(nodes):
+    # This state is an assertion candidate, not a claim that the off-label was
+    # already observed. A toolbar suggestion alone is never panel evidence.
+    return (_clipboard_header(nodes) and bool(_matching(nodes, ('Turn off clipboard.',)))
+            and not _matching(nodes, ('Turn on clipboard.',)))
 
 
 def _screen(screen):
@@ -241,15 +252,19 @@ def audit(raw, field, panel):
             expect(receipt, key, True, 'result')
         if type(receipt.get('clipboardOptInRequired')) is not bool:
             errors.append('clipboardOptInRequired boolean missing')
+        if type(receipt.get('cleanupReopenRequired')) is not bool:
+            errors.append('cleanupReopenRequired boolean missing')
         names = ['open_clipboard_panel', 'clipboard_admission']
         if receipt.get('clipboardOptInRequired') is True:
             names.append('clipboard_enable')
-        names += ['paste_clipboard_tile', 'reopen_features_menu', 'reopen_clipboard_panel',
-                  'clipboard_reopened', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent']
+        names += ['clipboard_enabled', 'paste_clipboard_tile', 'clipboard_cleanup_location']
+        if receipt.get('cleanupReopenRequired') is True:
+            names += ['reopen_features_menu', 'reopen_clipboard_panel']
+        names += ['clipboard_reopened', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent']
     else:
         names = ['open_emoji_panel', 'emoji_panel_ready', 'insert_emoji']
         if any(key in receipt for key in ('clipboardInitiallyEmpty', 'clipboardCleared', 'clipboardEmptyAfter',
-                                          'ownedHistoryTileRemoved', 'clipboardOptInRequired')):
+                                          'ownedHistoryTileRemoved', 'clipboardOptInRequired', 'cleanupReopenRequired')):
             errors.append('Emoji receipt claims unrelated clipboard operations')
     expect(receipt, 'panelStageCount', len(names), 'result')
     if len(stages) != len(names):
@@ -270,6 +285,8 @@ def audit(raw, field, panel):
         if name in ACTIONS:
             if not _action(screen, *ACTIONS[name]):
                 errors.append(name + ' action/label lineage invalid')
+            if name in ('paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip') and not _clipboard_enabled(screen['nodes']):
+                errors.append(name + ' requires the enabled clipboard panel in the same pre-action tree')
         else:
             if 'action' in screen:
                 errors.append(name + ' must be observation only')
@@ -278,14 +295,22 @@ def audit(raw, field, panel):
                 if not _matching(nodes, ('grinning face', '😀')):
                     errors.append('Visible exact emoji tile readiness not observed')
             elif name == 'clipboard_admission':
-                enable = bool(_matching(nodes, ('Turn on clipboard',)))
-                if not any(n['visible'] and n.get('text') == 'Clipboard' for n in nodes) or enable != receipt.get('clipboardOptInRequired'):
+                enable = bool(_matching(nodes, ('Turn on clipboard.',)))
+                if not _clipboard_header(nodes) or enable != receipt.get('clipboardOptInRequired'):
                     errors.append('Clipboard opt-in evidence mismatch')
+            elif name == 'clipboard_enabled':
+                if not _clipboard_enabled(nodes):
+                    errors.append('Enabled clipboard panel not observed')
+            elif name == 'clipboard_cleanup_location':
+                in_panel = _clipboard_enabled(nodes) and bool(_matching(nodes, (TEXT['clipboard'],)))
+                outside_panel = not _clipboard_header(nodes) and bool(_matching(nodes, ('Open features menu',)))
+                if in_panel == outside_panel or type(receipt.get('cleanupReopenRequired')) is not bool or receipt['cleanupReopenRequired'] != outside_panel:
+                    errors.append('Clipboard cleanup branch not proved by location tree')
             elif name == 'clipboard_reopened':
-                if not any(n['visible'] and n.get('text') == 'Clipboard' for n in nodes) or not _matching(nodes, (TEXT['clipboard'],)):
-                    errors.append('Reopened clipboard header and owned tile not observed')
+                if not _clipboard_enabled(nodes) or not _matching(nodes, (TEXT['clipboard'],)):
+                    errors.append('Reopened enabled clipboard panel and owned tile not observed')
             elif name == 'owned_clip_absent':
-                if not any(n['visible'] and n.get('text') == 'Clipboard' for n in nodes) or _matching(nodes, (TEXT['clipboard'],)):
+                if not _clipboard_enabled(nodes) or _matching(nodes, (TEXT['clipboard'],)):
                     errors.append('Owned clipboard history tile absence not observed')
             else:
                 errors.append('Unknown observation stage')

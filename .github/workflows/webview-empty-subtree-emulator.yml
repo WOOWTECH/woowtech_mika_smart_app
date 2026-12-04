@@ -5,7 +5,7 @@ on:
       cohort:
         description: Isolated cohort; never rerun completed controls by default
         type: choice
-        options: [gboard, gboard-fields, gboard-editing, gboard-panels, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle, native-focus, title-lifecycle, title-replication]
+        options: [gboard, gboard-fields, gboard-editing, gboard-panels, gboard-clipboard, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle, native-focus, title-lifecycle, title-replication]
         default: gboard
         required: true
 permissions:
@@ -171,12 +171,12 @@ jobs:
           retention-days: 7
   gboard-panels:
     name: gboard-panels (${{ matrix.field }}, ${{ matrix.panel }})
-    if: inputs.cohort == 'gboard-panels'
+    if: inputs.cohort == 'gboard-panels' || inputs.cohort == 'gboard-clipboard'
     strategy:
       fail-fast: false
       matrix:
         field: [editor, textarea]
-        panel: [clipboard, emoji]
+        panel: ${{ fromJSON(inputs.cohort == 'gboard-clipboard' && '["clipboard"]' || '["clipboard","emoji"]') }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55

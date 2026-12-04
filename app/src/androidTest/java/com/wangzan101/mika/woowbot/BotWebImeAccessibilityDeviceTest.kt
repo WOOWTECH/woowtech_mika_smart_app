@@ -2045,7 +2045,7 @@ class BotWebImeAccessibilityDeviceTest {
                         manager.setPrimaryClip(android.content.ClipData.newPlainText(clipboardLabel, expected))
                         evidence.put("clipboardWritten", true)
                     }
-                    controls.action("paste_clipboard_tile", setOf(expected))
+                    controls.action("paste_clipboard_tile", setOf(expected), inClipboard = true)
                 }
                 waitFor("single panel action did not deliver text") {
                     jsString(view, "document.getElementById('${target.id}').${target.valueProperty}") == expected
@@ -2056,13 +2056,12 @@ class BotWebImeAccessibilityDeviceTest {
                 assertEquals(expected.length, delivered.getInt("selectionEnd"))
                 evidence.put("singlePanelDeliveryVerified", true)
                 if (!emoji) {
-                    // Actual Gboard returns to letter keys after pasting a clip. Reopen
-                    // its public panel explicitly before attempting history cleanup.
-                    controls.action("reopen_features_menu", setOf("Open features menu"))
-                    controls.action("reopen_clipboard_panel", setOf("Clipboard"))
-                    controls.clipboardReopened(expected)
-                    controls.action("select_owned_clip", setOf(expected), AccessibilityNodeInfo.ACTION_LONG_CLICK)
-                    controls.action("delete_owned_clip", setOf("Delete"))
+                    // Observe whether the public panel stayed open or returned to keys.
+                    // Reopen only in the latter state; a suggestion strip is not the panel.
+                    controls.prepareClipboardCleanup(expected)
+                    controls.action("select_owned_clip", setOf(expected), AccessibilityNodeInfo.ACTION_LONG_CLICK,
+                        inClipboard = true)
+                    controls.action("delete_owned_clip", setOf("Delete"), inClipboard = true)
                     controls.absent("owned_clip_absent", expected)
                     evidence.put("ownedHistoryTileRemoved", true)
                     // Removing a history item must not remove or repeat the pasted text.
