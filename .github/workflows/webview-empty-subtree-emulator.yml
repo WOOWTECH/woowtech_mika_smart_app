@@ -8,6 +8,12 @@ on:
         options: [editing-and-emoji, editing, emoji, clipboard]
         default: editing-and-emoji
         required: true
+      field:
+        description: Run only the field that needs new evidence
+        type: choice
+        options: [both, editor, textarea]
+        default: both
+        required: true
 permissions:
   contents: read
   actions: read
@@ -65,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        field: [editor, textarea]
+        field: ${{ fromJSON(inputs.field == 'both' && '["editor","textarea"]' || format('["{0}"]', inputs.field)) }}
         scenario: ${{ fromJSON(inputs.cohort == 'editing-and-emoji' && '["editing","emoji"]' || format('["{0}"]', inputs.cohort)) }}
     steps:
       - uses: actions/checkout@v7

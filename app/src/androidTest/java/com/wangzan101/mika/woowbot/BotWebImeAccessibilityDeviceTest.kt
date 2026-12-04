@@ -977,7 +977,7 @@ class BotWebImeAccessibilityDeviceTest {
         keyboard.activateConfiguredZhuyin()
         unchanged(beforeLanguageSwitch, snapshot("beforeKeys"))
         for (symbol in listOf("ㄋ", "ㄧ", "ˇ")) {
-            keyboard.key(symbol)
+            keyboard.key(symbol) { recordFirstPhoneticBoundary(view, evidence, target) }
             snapshot("afterKey_$symbol")
         }
         val composing = snapshot("beforeRepeatClick")
@@ -1014,6 +1014,64 @@ class BotWebImeAccessibilityDeviceTest {
             unchanged(hidden, snapshot("reopenedCommittedDraft"))
         }
         evidence.put("committedDraftReopenVerified", true).put("phase", "complete")
+    }
+
+    /** Read only, after language quiet admission and before the first key's action/counters.
+     * DOM and native samples are sequential, not atomic. No focus or power-state repair.
+     * Unknown/failed diagnostics do not replace the existing afterKey assertions.
+     */
+    private fun recordFirstPhoneticBoundary(view: WebView, evidence: JSONObject, target: GboardChineseTarget) {
+        val start = SystemClock.elapsedRealtime()
+        val boundary = JSONObject().put("schema", 1).put("fieldId", target.id).put("fieldKind", target.kind)
+            .put("status", "unknown").put("atomic", false).put("sampleOrder", "dom_then_native")
+            .put("typingAttempts", evidence.optInt("typingAttempts", -1)).put("startedElapsedRealtimeMs", start)
+            .put("quietAdmissionCompleted", evidence.optJSONObject("languageDownloadAdmission")
+                ?.optBoolean("quietUiObserved", false) == true)
+        fun sample(name: String, operation: () -> Unit) {
+            try { operation() } catch (failure: Throwable) {
+                boundary.put(name + "ErrorType", failure.javaClass.simpleName)
+            }
+        }
+        try {
+            // jsString waits for a WebView callback; never run that wait on the UI thread.
+            check(Looper.myLooper() != Looper.getMainLooper())
+            check(evidence.optInt("typingAttempts", -1) == 0)
+            check(BotServiceActivity.debugWebFixture != null &&
+                services.single().origin == "https://web-entry-fixture.invalid")
+            sample("dom") { boundary.put("dom", gboardChineseSnapshot(view, target)) }
+            sample("native") {
+                instrumentation.runOnMainSync {
+                    try {
+                        val power = requireNotNull(context.getSystemService(android.os.PowerManager::class.java))
+                        val keyguard = requireNotNull(context.getSystemService(android.app.KeyguardManager::class.java))
+                        val source = AccessibilityNodeInfo(view)
+                        try {
+                            val insets = view.rootWindowInsets
+                            boundary.put("native", JSONObject().put("windowId", source.windowId)
+                                .put("attached", view.isAttachedToWindow).put("shown", view.isShown)
+                                .put("windowFocus", view.hasWindowFocus()).put("viewFocus", view.hasFocus())
+                                .put("isFocused", view.isFocused).put("imeKnown", insets != null)
+                                .put("imeVisible", insets?.isVisible(WindowInsets.Type.ime()) ?: JSONObject.NULL)
+                                .put("isInteractive", power.isInteractive).put("isDeviceLocked", keyguard.isDeviceLocked)
+                                .put("isKeyguardLocked", keyguard.isKeyguardLocked)
+                                .put("elapsedRealtimeMs", SystemClock.elapsedRealtime()))
+                        } finally { source.recycle() }
+                    } catch (failure: Throwable) {
+                        boundary.put("nativeErrorType", failure.javaClass.simpleName)
+                    }
+                }
+            }
+            if (boundary.has("dom") && boundary.has("native")) boundary.put("status", "observed")
+        } catch (failure: Throwable) {
+            boundary.put("errorType", failure.javaClass.simpleName)
+        } finally {
+            boundary.put("elapsedMs", SystemClock.elapsedRealtime() - start)
+            if (boundary.toString().toByteArray(Charsets.UTF_8).size > 8 * 1024) {
+                boundary.remove("dom"); boundary.remove("native")
+                boundary.put("status", "capped").put("truncated", true)
+            }
+            evidence.put("firstPhoneticBoundary", boundary)
+        }
     }
 
     /** Fresh disposable emulator only. Paste is an AX action, replacement uses real Gboard keys.

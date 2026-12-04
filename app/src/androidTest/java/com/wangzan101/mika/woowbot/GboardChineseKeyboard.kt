@@ -36,13 +36,14 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
         }.distinct()
 
     private fun click(screen: GboardLanguageInventory.Screen, matches: List<Int>, description: String,
-                      inputKind: String? = null) {
+                      inputKind: String? = null, beforeAction: () -> Unit = {}) {
         check(matches.isNotEmpty()) { "Missing semantic control: $description" }
         val found = targets(screen, matches)
         check(found.size == 1) { "Ambiguous semantic control: $description" }
         val index = found.single()
         val node = screen.nodes[index]
         check(node.isVisibleToUser && node.isEnabled)
+        beforeAction()
         val action = JSONObject().put("description", description).put("labelIndices", JSONArray(matches))
             .put("actionIndex", index).put("attempts", 1)
         screen.receipt.put("action", action)
@@ -153,9 +154,10 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
         evidence.put("configuredLanguageUiVerified", true)
     }
 
-    fun key(symbol: String) {
+    fun key(symbol: String, beforeAction: () -> Unit = {}) {
         check(symbol in setOf("ㄋ", "ㄧ", "ˇ"))
-        if (symbol == "ㄋ" && evidence.optInt("typingAttempts") == 0) awaitLanguageDownloadQuiet()
+        val firstKey = symbol == "ㄋ" && evidence.optInt("typingAttempts") == 0
+        if (firstKey) awaitLanguageDownloadQuiet()
         // 457e26/run47276370237 exposed spoken names instead of the Zhuyin glyphs.
         // Bind each observed name to its exact resource; never click an arbitrary text
         // match or a coordinate. The later candidate/DOM assertions prove key delivery.
@@ -171,7 +173,8 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
             accept = { n -> n.any(::matches) }) { screen ->
             screen.receipt.put("requestedSymbol", symbol).put("expectedSpokenLabel", spoken)
                 .put("expectedKeyResource", resource)
-            click(screen, screen.nodes.indices.filter { matches(screen.nodes[it]) }, symbol, "phoneticKey")
+            click(screen, screen.nodes.indices.filter { matches(screen.nodes[it]) }, symbol, "phoneticKey",
+                beforeAction = { if (firstKey) beforeAction() })
             evidence.put("phoneticKeyActions", evidence.optInt("phoneticKeyActions") + 1)
         }
     }

@@ -6,10 +6,27 @@ The workflow builds the Play `woowtech` variant with `documentAcceptanceTests` a
 
 `editing-and-emoji` selects four independent methods: traditional Chinese editing and the actual Gboard emoji panel, each in contenteditable and textarea. Each method uses a fresh AVD and the installed Gboard and TalkBack. The three Gboard helper files match Direct experiment `e4c1d36370cc752d5e82803e5a98de3bfcd40ff1`. The Play fixture contains only the required Gboard support; it does not import that branch's native focus or host lifecycle experiments.
 
-Clipboard is a separate, explicit cohort. Direct e4c1d363 run 47317251287 failed both clipboard cases: editor stopped at enable activation, while textarea reached history cleanup after delivery. Neither is a completed clipboard pass. Play runtime results are pending; no Direct result substitutes for them.
+Clipboard is a separate, explicit cohort. Direct e4c1d363 run 47317251287 failed both clipboard cases: editor stopped at enable activation, while textarea reached history cleanup after delivery. Neither is a completed clipboard pass. Play clipboard has not been executed; no Direct result substitutes for it.
 
 Receipts must bind the exact source, APK hashes, method, field, keyboard stages and four live TalkBack observations, followed by QA process shutdown and six restored settings. JUnit success alone is insufficient. Gboard language and history preferences live only in the disposable AVD; the workflow does not claim to restore its private application preferences.
 
 UiAutomation issues the actions while TalkBack remains bound. This does not establish spoken output, TalkBack gestures, physical POCO behavior, live DOM composition activation, or resolution of the intermittent missing WebView accessibility subtree.
 
 Local validation before dispatch: Play selector/admission 6, editing auditor 16, panel auditor 43, existing instrumentation parser 13; all passed. YAML parsing and `git diff --check` passed. Runtime compilation and cases require their own GitHub results.
+
+## Fixed Play execution
+
+Source `ca6abe9a9eb9e1f9207322e528cb6896b0101922`, [run 47319493820](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47319493820), produced three passes and one failure. The collector verified exact APK hashes, original instrumentation records, source-matched auditors, all four bound TalkBack observations, QA process shutdown and six restored settings for every method.
+
+| Case | Job | Result |
+| --- | --- | --- |
+| Editor traditional Chinese editing | 144998566435 | Passed |
+| Textarea traditional Chinese editing | 144998566467 | Failed |
+| Editor emoji panel | 144998566603 | Passed |
+| Textarea emoji panel | 144998566532 | Passed |
+
+The textarea failure occurred at the first phonetic key: Gboard accepted one click, but the following snapshot reported `documentFocused=false`, one focusout, and no input. The previous DOM snapshot preceded a 24,630 ms language-quiet admission. No snapshot immediately before the key exists in that run, so the evidence does not establish when or why focus was lost.
+
+The next diagnostic records DOM and native focus, IME visibility, interactive and keyguard state after language-quiet admission and immediately before the first key action. These sequential reads are not atomic and do not change focus, power settings or the existing assertions. Only textarea editing is selected with `field=textarea`; the three completed methods are not repeated. A later pass alone will not establish a fix for the earlier failure.
+
+Local receipt: `~/.local/share/woowtech-mika/evidence/poco-share-input-20261203/play-gboard-ca6abe9a-summary.json`.
