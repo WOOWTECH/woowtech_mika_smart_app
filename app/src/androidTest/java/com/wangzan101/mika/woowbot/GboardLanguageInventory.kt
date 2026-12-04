@@ -162,11 +162,15 @@ internal object GboardLanguageInventory {
                         ?.put("incompletePolls", incompletePolls)
                     if (accept(nodes, parents)) {
                         keep = true
+                        val queryCompletedElapsed = SystemClock.elapsedRealtime()
+                        val queryCompletedUptime = SystemClock.uptimeMillis()
                         return Screen(nodes, parents, JSONObject().put("complete", true)
                             .put("windowId", captured.windowId).put("nodes", items).put("nodeCount", nodes.size)
                             .put("treeBytes", bytes).put("polls", polls).put("incompletePolls", incompletePolls)
                             .put("navigationObservations", navigationObservations)
-                            .put("queryElapsedMs", SystemClock.elapsedRealtime() - start))
+                            .put("queryElapsedMs", queryCompletedElapsed - start)
+                            .put("queryCompletedElapsedRealtimeMs", queryCompletedElapsed)
+                            .put("queryCompletedUptimeMs", queryCompletedUptime))
                     }
                 } catch (_: IncompleteScreen) {
                     // A child can disappear while an accepted navigation replaces the page.

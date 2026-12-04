@@ -66,6 +66,13 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         val record = JSONObject().put("labels", JSONArray(labels.toList())).put("labelIndices", JSONArray(indices))
             .put("actionIndex", index).put("actionId", action).put("attempts", 0)
         screen.receipt.put("action", record)
+        val timing = JSONObject().put("schema", 1).put("atomic", false)
+            .put("queryCompletedElapsedRealtimeMs", screen.receipt.getLong("queryCompletedElapsedRealtimeMs"))
+            .put("queryCompletedUptimeMs", screen.receipt.getLong("queryCompletedUptimeMs"))
+            .put("refreshCompletedElapsedRealtimeMs", JSONObject.NULL)
+            .put("refreshCompletedUptimeMs", JSONObject.NULL)
+            .put("timeoutCauseEstablished", false)
+        record.put("timing", timing)
         if (isClipboardPanel()) {
             val checked = JSONArray()
             val freshness = JSONObject().put("refreshedIndices", checked).put("matched", false)
@@ -80,9 +87,27 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
                 check(before == identity(freshNode)) { "Clipboard control changed before action" }
             }
             freshness.put("matched", true)
+            timing.put("refreshCompletedElapsedRealtimeMs", SystemClock.elapsedRealtime())
+                .put("refreshCompletedUptimeMs", SystemClock.uptimeMillis())
         }
         record.put("attempts", 1)
-        record.put("accepted", node.performAction(action))
+        val actionStartedElapsed = SystemClock.elapsedRealtime()
+        val actionStartedUptime = SystemClock.uptimeMillis()
+        try {
+            record.put("accepted", node.performAction(action))
+        } finally {
+            // Record even when IPC throws. Timing cannot identify the public API's
+            // false reason; retain the single action and the original failure.
+            val actionFinishedElapsed = SystemClock.elapsedRealtime()
+            val actionFinishedUptime = SystemClock.uptimeMillis()
+            timing.put("actionStartedElapsedRealtimeMs", actionStartedElapsed)
+                .put("actionStartedUptimeMs", actionStartedUptime)
+                .put("actionFinishedElapsedRealtimeMs", actionFinishedElapsed)
+                .put("actionFinishedUptimeMs", actionFinishedUptime)
+                .put("queryToActionElapsedMs", actionStartedElapsed - timing.getLong("queryCompletedElapsedRealtimeMs"))
+                .put("actionElapsedMs", actionFinishedElapsed - actionStartedElapsed)
+                .put("actionUptimeMs", actionFinishedUptime - actionStartedUptime)
+        }
         if (!record.getBoolean("accepted")) {
             val failure = IllegalStateException("Panel action refused")
             if (isClipboardPanel()) {

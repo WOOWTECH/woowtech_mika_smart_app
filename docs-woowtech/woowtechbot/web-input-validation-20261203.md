@@ -652,3 +652,29 @@ Local receipt files: `gboard-draft-efc2c3f3-summary.json`,
 `gboard-clipboard-4d3917b7-inspection.json`, and
 `play-gboard-64f06827-attempt2-build-failure.json` under
 `~/.local/share/woowtech-mika/evidence/poco-share-input-20261203/`.
+
+## Single-action timing diagnostic
+
+The efc2 editor failure and textarea pass have identical pre-enable node records,
+including the exact visible/enabled target and refreshed AX focus. Both returned
+to ordinary keys after their one click. Only the textarea subsequently verified
+enabled clipboard and delivery. These different fresh AVDs do not establish a
+field-specific cause or justify another selector, click retry or longer wait.
+
+The next editor-only diagnostic records query completion, refresh completion and
+the single action's start/end using both elapsed realtime and uptime. The action
+end is captured before the existing post-refusal snapshot, including when the
+call throws. Original false results, exceptions, assertions and action counts are
+unchanged. This adds observations only and is not a product fix.
+
+[API35 AOSP](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-15.0.0_r1/core/java/android/view/accessibility/AccessibilityInteractionClient.java)
+uses a five-second uptime-based callback wait after synchronous dispatch. False
+also covers dispatch/connection failures and a negative callback. Fast return can
+exclude a full callback wait; a roughly five-second call is only compatible with
+timeout, not proof of it. No automatic cause or success classification is added.
+
+Play dependency diagnostic source755b73d0/run47330621368 found the nine unresolved
+coordinates absent from the restored cache and then fetched metadata from the
+official repositories, with no FAILED dependency entries or HTTP429 in its report.
+This establishes metadata resolution only. Its subsequent run47331405209 builds
+the same source for the three new Play methods; OS results are still pending.
