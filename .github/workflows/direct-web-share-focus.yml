@@ -3,6 +3,11 @@ on:
   push:
     branches: ["codex/android-share-focus-integration-1203"]
   workflow_dispatch:
+    inputs:
+      process_lifetime_only:
+        description: Compare retained and restarted synthetic WebView host processes on fresh API35 emulators
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -118,6 +123,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   emulator:
+    if: github.event_name != 'workflow_dispatch' || !inputs.process_lifetime_only
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -166,3 +172,49 @@ jobs:
             web-share-focus-receipt.json
           retention-days: 7
           if-no-files-found: ignore
+  process-lifetime:
+    if: github.event_name == 'workflow_dispatch' && inputs.process_lifetime_only
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [warm, reset]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools build-tools;35.0.0'
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-share-focus-apks-${{ github.sha }}
+          path: device-apks
+      - name: Check process comparison receipts
+        run: python3 .github/scripts/test-web-process-lifetime.py
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Fixed process lifetime comparison (${{ matrix.arm }})
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
+          script: python3 .github/scripts/web-process-lifetime.py device-apks ${{ matrix.arm }}
+      - name: Preserve process comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-process-lifetime-${{ matrix.arm }}-${{ github.sha }}
+          path: web-process-lifetime-*
+          retention-days: 7
+          if-no-files-found: error
