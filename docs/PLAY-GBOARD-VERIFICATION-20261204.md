@@ -133,3 +133,23 @@ that earlier interval remains unknown. No focus forcing or retry was added.
 Local evidence: `play-dependency-755b73d0-summary.json`,
 `play-gboard-755b73d0-build-success.json`, `play-gboard-755b73d0-summary.json`,
 and `play-gboard-755b73d0-phonetic-boundary.json` under the existing evidence root.
+
+## Passive host-focus timeline
+
+The next textarea-only experiment records native global focus transfers, WebView
+attach/detach and the exact host Activity's pause/resume from before the language
+switch through the original phonetic-key assertions. Explicit markers bracket
+the switch and first key. Records contain fixed class buckets, numeric IDs and
+identity/state booleans, never view text, with64events/32KiB caps.
+
+This observer does not request focus, invoke accessibility actions or add retries.
+Its callbacks cannot throw onto the product main thread. Finally disables recording
+and independently removes each listener, including the current root observer if
+reattachment replaced the original, and unregisters lifecycle callbacks. Removal
+failure remains a test failure without masking the original assertion. Partial,
+capped or replaced-observer evidence is unknown, not a complete causal trace.
+
+The new trace may separate native focus transfer from host interruption; the
+existing source/read intervals cannot. Product source and the original keyboard,
+DOM, editing and cleanup assertions remain unchanged. A later pass by itself
+does not resolve the755b73d0 failure or establish a product focus fix.

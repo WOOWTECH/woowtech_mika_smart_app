@@ -68,7 +68,7 @@ jobs:
         run: python3 .github/scripts/prepare-compiler-repository.py
       - name: Verify unchanged Play product source
         run: |
-          git diff --exit-code f76f3e722bad1f9ce66b74bcde251ae89d825e85 -- app .github/scripts/web-share-results.py ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebExistingTalkBackDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardLanguageInventory.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardChineseKeyboard.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardPanelControls.kt'
+          git diff --exit-code f76f3e722bad1f9ce66b74bcde251ae89d825e85 -- app .github/scripts/web-share-results.py ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebExistingTalkBackDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardLanguageInventory.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardChineseKeyboard.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardPanelControls.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardFocusTimeline.kt'
       - name: Build isolated Play test APKs with ordinary CI debug signing
         if: inputs.cohort != 'dependency-diagnostic'
         run: |

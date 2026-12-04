@@ -972,14 +972,53 @@ class BotWebImeAccessibilityDeviceTest {
         }
         evidence.put("selector", JSONObject().put("phoneticKeys", org.json.JSONArray(listOf("ㄋ", "ㄧ", "ˇ")))
             .put("candidate", "你"))
-        val beforeLanguageSwitch = snapshot("beforeLanguageSwitch")
-        assertEquals("must start with an empty document", "", beforeLanguageSwitch.getString("value"))
-        keyboard.activateConfiguredZhuyin()
-        unchanged(beforeLanguageSwitch, snapshot("beforeKeys"))
-        for (symbol in listOf("ㄋ", "ㄧ", "ˇ")) {
-            keyboard.key(symbol) { recordFirstPhoneticBoundary(view, evidence, target) }
-            snapshot("afterKey_$symbol")
+        val timeline = GboardFocusTimeline()
+        var timelinePrimary: Throwable? = null
+        fun mark(mark: GboardFocusTimeline.Mark) {
+            try { instrumentation.runOnMainSync { timeline.mark(mark) } }
+            catch (failure: Throwable) { timeline.unavailable(failure) }
         }
+        try {
+            try { requireNotNull(scenario).onActivity { timeline.start(it, view) } }
+            catch (failure: Throwable) { timeline.unavailable(failure) }
+            val beforeLanguageSwitch = snapshot("beforeLanguageSwitch")
+            assertEquals("must start with an empty document", "", beforeLanguageSwitch.getString("value"))
+            mark(GboardFocusTimeline.Mark.BEFORE_LANGUAGE_SWITCH)
+            keyboard.activateConfiguredZhuyin()
+            mark(GboardFocusTimeline.Mark.AFTER_LANGUAGE_SWITCH)
+            unchanged(beforeLanguageSwitch, snapshot("beforeKeys"))
+            for (symbol in listOf("ㄋ", "ㄧ", "ˇ")) {
+                keyboard.key(symbol) {
+                    mark(GboardFocusTimeline.Mark.BEFORE_FIRST_KEY)
+                    recordFirstPhoneticBoundary(view, evidence, target)
+                }
+                if (symbol == "ㄋ") mark(GboardFocusTimeline.Mark.AFTER_FIRST_KEY)
+                snapshot("afterKey_$symbol")
+                if (symbol == "ㄋ") mark(GboardFocusTimeline.Mark.AFTER_FIRST_KEY_ASSERTION)
+            }
+        } catch (failure: Throwable) {
+            timelinePrimary = failure
+        } finally {
+            // Disable recording first; every removal is attempted even after failed installation.
+            timeline.stopRecording()
+            fun finish(action: () -> Unit) {
+                try { action() } catch (failure: Throwable) {
+                    val original = timelinePrimary
+                    if (original == null) timelinePrimary = failure
+                    else if (original !== failure) original.addSuppressed(failure)
+                }
+            }
+            finish {
+                var removalFailure: Throwable? = null
+                instrumentation.runOnMainSync {
+                    // Never let cleanup exceptions escape onto the product's main thread.
+                    try { timeline.close() } catch (failure: Throwable) { removalFailure = failure }
+                }
+                removalFailure?.let { throw it }
+            }
+            finish { evidence.put("focusTimeline", timeline.receipt()) }
+        }
+        timelinePrimary?.let { throw it }
         val composing = snapshot("beforeRepeatClick")
         evidence.put("domCompositionObserved", composing.getInt("starts") > composing.getInt("ends"))
         withFocusedGboardChineseField(auto, view, evidence, target) { field ->
