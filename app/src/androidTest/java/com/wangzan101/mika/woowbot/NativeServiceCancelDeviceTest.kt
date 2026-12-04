@@ -68,9 +68,12 @@ class NativeServiceCancelDeviceTest {
         val before = store.allForPairingEntry()
         val retiredBefore = store.retired()
         val registry = BotServices.registry(context)
+        // Earlier WebView cases can leave loaded profiles pending deletion until
+        // the next process start. Settle the same maintenance the real screen
+        // performs before taking our baseline; never acknowledge those profiles
+        // just to make this cancellation fixture empty.
+        instrumentation.runOnMainSync { BotServices.cleanRetired(registry) }
         val servicesBefore = registry.state.value
-        // Do not confuse unrelated deferred profile cleanup with cancellation.
-        check(servicesBefore.retiredProfiles.isEmpty())
         val monitor = instrumentation.addMonitor(BotServiceActivity::class.java.name, null, false)
         PairingExchangeAudit.reset()
         var primary: Throwable? = null
