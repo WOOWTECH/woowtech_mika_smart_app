@@ -18,14 +18,17 @@ def raw(method, completion=0):
 
 
 class PlaySelectionTests(unittest.TestCase):
-    def test_eight_exact_methods(self):
+    def test_nine_exact_methods(self):
         observed = {runner.selected_method(field, scenario)
-                    for field in ('editor', 'textarea') for scenario in runner.SCENARIOS}
+                    for field in ('editor', 'textarea') for scenario in runner.SCENARIOS
+                    if scenario != 'viewport' or field == 'textarea'}
         self.assertEqual(observed, {
             'actualGboardTraditionalChineseEditorEditing', 'actualGboardTraditionalChineseTextareaEditing',
             'actualGboardEditorEmojiPanel', 'actualGboardTextareaEmojiPanel',
             'actualGboardEditorClipboardPanel', 'actualGboardTextareaClipboardPanel',
-            'actualGboardEditorClipboardDraft', 'actualGboardTextareaClipboardDraft'})
+            'actualGboardEditorClipboardDraft', 'actualGboardTextareaClipboardDraft',
+            'playLoginNoticeScrollAndCancelPreservesDraft'})
+        with self.assertRaises(ValueError): runner.selected_method('editor', 'viewport')
 
     def test_unknown_or_old_scenarios_fail_before_device_admission(self):
         for scenario in ('basic', 'unknown', '', None):
@@ -49,9 +52,11 @@ class PlaySelectionTests(unittest.TestCase):
         for field in ('editor', 'textarea'):
             other = 'textarea' if field == 'editor' else 'editor'
             for scenario in runner.SCENARIOS:
+                if scenario == 'viewport' and field == 'editor': continue
+                wrong = runner.selected_method(other, 'editing' if scenario == 'viewport' else scenario)
                 for output in ('', raw(runner.selected_method(field, scenario)),
                                raw(runner.selected_method(field, scenario), -2),
-                               raw(runner.selected_method(other, scenario))):
+                               raw(wrong)):
                     with self.subTest(field=field, scenario=scenario, output=output):
                         self.assertTrue(runner.parse_output(output, field, scenario)['problems'])
 

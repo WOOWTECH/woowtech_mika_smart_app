@@ -197,9 +197,18 @@ height with internal scrolling, and gives the WebView the remaining weighted
 space. All notice text/actions, external-link checks and WebView lifetime keys
 remain. There is no forced focus, document reload or input retry. The workflow and
 receipt now pin this new product baseline. The original textarea editing method
-and all of its functional assertions are unchanged; its new runtime is pending.
-Large text/landscape, notice scrolling and browser-confirm cancellation still need
-separate coverage before product integration or release.
+and all of its functional assertions are unchanged. At `605c8fbcba9efb3bebd0fd6d385287afd7798427`,
+[run47339970748](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47339970748),
+case145068399566 passed once. The exact raw/APK/method, all Chinese stages,
+selection/paste/real-key replacement, same-document draft hide/reopen, four live
+TalkBack phases, QA stop and all six settings restores were independently audited.
+The six bounded focus markers stayed focused, with page height157px then127px;
+no global focus-cleared event was captured. This is the original failed
+configuration now passing after the product correction, not a claim of universal
+fix or TalkBack speech/gesture acceptance. Live DOM composition events were not
+observed. Large text/landscape, notice scrolling and browser-confirm cancellation
+still need separate coverage before product integration or release.
+Receipt: `play-viewport-605c8fbc-summary.json` under the existing evidence root.
 
 The unsigned-workflow fix `b2ca92e3471e902297cb8e5edf8c0957c3ca5f7c` passed7 offline
 checks and actual brand tests in run47338975063/job145061685307, beyond the former
@@ -207,3 +216,32 @@ empty signing-path exception. That job then correctly refused absent Play Fireba
 configuration outside a PR. It did not build a release APK. The independent GPL
 job145061652774 failed on missing`app/src/main/assets/runtime/packages.json`; this
 is a separate source-bundle blocker, not an input-test failure.
+
+The GPL path fix `6fe01ab68b125c8d8e81b02f65aaba24d37d3975` copies the already
+committed nonplay runtime manifest and keeps collection, license, SHA and lockfile
+steps intact. An independent source-only workflow audit at `a69f652cde3432e30861c23c80da8853aa7f97b8`
+([run47342238948](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47342238948),
+job145072858789) succeeded; APK jobs were intentionally not requested. Source
+archive inspection is separate from Android tests and does not resolve the missing
+Play Firebase client configuration. No release or device installation occurred.
+
+## Separate notice and remaining layout regression candidate
+
+The new `playLoginNoticeScrollAndCancelPreservesDraft` method is a portrait-only,
+API35 disposable emulator fixture with actual stock IME and an already running
+TalkBack service. It seeds a labelled synthetic draft in HTML; it is not keyboard
+input evidence. It must scroll the real native notice to its tail, reach the
+browser action, cancel the separate confirmation once, preserve the same WebView,
+document and draft, and observe zero instrumented-app startActivity attempts.
+Seven bounded viewport observations and successful scroll events are required.
+The passive ActivityMonitor is removed even on failure. No external confirmation
+or real account/login is exercised. Receipt parsing has six offline tests,
+including strict boolean cleanup and forward-then-backward scroll ordering.
+
+The explicit `layout-regression` cohort selects six fresh emulator cases once:
+textarea notices; editor editing; both fields' clipboard/draft; both fields'
+emoji. The already passing textarea editing method is excluded. The source guard
+still pins product `c61401664d9b3041e43879a2c1c0fa28050b5431`; added fixture code is
+not a product focus workaround. These six cases are pending dynamic execution;
+Kotlin PSI and offline parser checks are not compilation or device acceptance.
+Landscape, enlarged fonts and physical TalkBack remain separate outstanding work.

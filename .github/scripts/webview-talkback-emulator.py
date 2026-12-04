@@ -35,11 +35,15 @@ PANEL_METHODS = {
     'clipboard-draft': {'editor': 'actualGboardEditorClipboardDraft', 'textarea': 'actualGboardTextareaClipboardDraft'},
     'emoji': {'editor': 'actualGboardEditorEmojiPanel', 'textarea': 'actualGboardTextareaEmojiPanel'},
 }
-SCENARIOS = ('editing', 'clipboard', 'clipboard-draft', 'emoji')
+SCENARIOS = ('editing', 'clipboard', 'clipboard-draft', 'emoji', 'viewport')
 
 def selected_method(field, scenario):
     if scenario not in SCENARIOS:
         raise ValueError('Unknown keyboard scenario')
+    if scenario == 'viewport':
+        if field != 'textarea':
+            raise ValueError('Portrait viewport regression requires textarea')
+        return 'playLoginNoticeScrollAndCancelPreservesDraft'
     return (PANEL_METHODS[scenario] if scenario in PANEL_METHODS else EDITING_METHODS)[field]
 
 
@@ -109,6 +113,13 @@ def parse_output(output, chinese_field='editor', scenario='editing'):
         result['panelAudit'] = audit.audit(output, chinese_field, scenario)
         if not result['panelAudit']['valid']:
             problems.extend(result['panelAudit']['errors'])
+    if scenario == 'viewport':
+        spec = importlib.util.spec_from_file_location('notice_results', '.github/scripts/play-notice-results.py')
+        audit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit)
+        result['noticeAudit'] = audit.audit(output)
+        if not result['noticeAudit']['valid']:
+            problems.extend(result['noticeAudit']['errors'])
     return result
 
 
@@ -159,6 +170,9 @@ def main(apk_dir, chinese_field='editor', scenario='editing'):
         receipt['scope'] = 'actual stock Gboard ' + scenario + ' panel, single text delivery and draft reopening; not gestures, speech, live login or POCO'
         if scenario == 'clipboard-draft':
             receipt['scope'] += '; Android primary clip cleanup only, no Gboard history-management claim'
+    if scenario == 'viewport':
+        receipt['scope'] = ('portrait native notice scroll and browser confirmation cancellation with a seeded '
+                            'synthetic draft and actual IME visible; not keyboard typing, landscape, large font or external login')
     before = None
     test_ime = None
     test_package = None
@@ -267,6 +281,8 @@ def main(apk_dir, chinese_field='editor', scenario='editing'):
             ime_args.extend(['-e', 'gboardPanelsDisposable', 'true'])
         if scenario == 'editing':
             ime_args.extend(['-e', 'gboardEditingDisposable', 'true'])
+        if scenario == 'viewport':
+            ime_args.extend(['-e', 'observePlayNoticeViewport', 'true', '-e', 'playNoticeFreshEmulator', 'true'])
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,
                               '-e', 'observeExistingTalkBack', 'true', '-e', 'expectedProductWebView', 'preserving',
                               *ime_args,

@@ -70,4 +70,6 @@ class BotWebExistingTalkBackDeviceTest {
     @Test fun actualGboardTextareaClipboardDraft() = fixture.gboardPanelInput(false,
         BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA, verifyOwnedHistory = false)
 
+    @Test fun playLoginNoticeScrollAndCancelPreservesDraft() = fixture.playLoginNoticeScrollAndCancelPreservesDraft()
+
 }

@@ -122,6 +122,14 @@ class BotWebImeAccessibilityDeviceTest {
         throw AssertionError(message)
     }
 
+    /** Portrait-only notice reachability/cancel regression, with a synthetic seeded draft. */
+    internal fun playLoginNoticeScrollAndCancelPreservesDraft() {
+        val view = checkNotNull(web())
+        PlayNoticeViewportProbe(instrumentation, automation, view,
+            sameView = { web() === view }, evaluate = { script -> js(view, script) },
+            activateTextarea = { assertSame(view, focusField("訊息輸入", "composer", false)) }).run()
+    }
+
     private fun findWeb(view: View): WebView? = when (view) {
         is WebView -> view
         is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { findWeb(view.getChildAt(it)) }
