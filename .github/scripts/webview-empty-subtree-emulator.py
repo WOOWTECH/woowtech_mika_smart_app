@@ -23,7 +23,7 @@ def main(apk_dir):
         raise RuntimeError('Only the disposable GitHub emulator is permitted')
     common = module('emulator_common', '.github/scripts/webview-talkback-emulator.py')
     adb = common.adb
-    selector = 'com.wangzan101.mika.woowbot.BotWebEmptySubtreeUpdateDeviceTest#editorFirstClick'
+    selector = 'com.wangzan101.mika.woowbot.BotWebEmptySubtreeUpdateDeviceTest#textareaFirstClick'
     receipt = {'sourceHead': os.environ['GITHUB_SHA'], 'selector': selector,
                'scope': 'fixed-count first-click failures retained; sham vs title-only diagnostic, not recovery',
                'testsStarted': False, 'productSourceBaseline': common.PRODUCT_BASELINE}

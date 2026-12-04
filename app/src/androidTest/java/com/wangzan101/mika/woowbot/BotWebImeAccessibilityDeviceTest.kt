@@ -1634,7 +1634,7 @@ class BotWebImeAccessibilityDeviceTest {
     }
 
     /** Actual stock settings UI, no language change or typing. Fresh emulator only. */
-    internal fun gboardLanguageSettingsInventory() {
+    internal fun gboardLanguageSettingsInventory(chinese: Boolean = false) {
         val evidence = JSONObject().put("schema", 1).put("phase", "admission")
             .put("typingAttempts", 0).put("manualConnections", 0)
             .put("settingsKeyActions", 0).put("languageChangeActions", 0)
@@ -1667,6 +1667,7 @@ class BotWebImeAccessibilityDeviceTest {
                 try {
                     evidence.put("phase", "settings-pages")
                     GboardLanguageInventory.collect(auto, evidence)
+                    if (chinese) GboardChineseKeyboard(auto, evidence).configureTraditionalZhuyin()
                     evidence.put("phase", "complete")
                 } catch (failure: Throwable) {
                     navigationFailure = failure
@@ -1695,6 +1696,7 @@ class BotWebImeAccessibilityDeviceTest {
                       if (navigationFailure != null) navigationFailure!!.addSuppressed(failure) else throw failure
                     }
                 }
+                if (chinese) actualTraditionalChineseKeys(auto, view, evidence)
             }
         } catch (failure: Throwable) {
             primary = failure
@@ -1709,10 +1711,72 @@ class BotWebImeAccessibilityDeviceTest {
                 if (primary == null) primary = failure else primary!!.addSuppressed(failure)
                 output = evidence.toString()
             }
-            try { instrumentation.sendStatus(2, Bundle().apply { putString("gboard_language_inventory", output) }) }
+            try { instrumentation.sendStatus(2, Bundle().apply { putString(if (chinese) "gboard_traditional_chinese" else "gboard_language_inventory", output) }) }
             catch (failure: Throwable) { if (primary == null) primary = failure else primary!!.addSuppressed(failure) }
         }
         primary?.let { throw it }
+    }
+
+    private fun actualTraditionalChineseKeys(auto: android.app.UiAutomation, view: WebView, evidence: JSONObject) {
+        val keyboard = GboardChineseKeyboard(auto, evidence)
+        evidence.put("phase", "refocus-after-settings")
+        val focused = focusField("富文字輸入", "editor", false)
+        assertSame("settings return must preserve product WebView", view, focused)
+        waitFor("configured Gboard did not return") { gboardKeyImeVisible(view) }
+        val states = org.json.JSONArray()
+        evidence.put("chineseStates", states).put("manualConnections", 0).put("webTextInjection", false)
+        fun snapshot(name: String): JSONObject {
+            val state = gboardActivationSnapshot(view)
+            states.put(JSONObject().put("name", name).put("dom", state))
+            assertTrue("other field changed", state.getBoolean("textareaEmpty"))
+            assertFalse("text bound exceeded", state.getBoolean("valueTruncated"))
+            assertTrue("editor not active", state.getBoolean("activeEditor") && state.getBoolean("documentFocused"))
+            assertEquals("unexpected submit", 0, state.getInt("submitCount"))
+            assertEquals("unexpected button", 0, state.getInt("buttonCount"))
+            return state
+        }
+        fun unchanged(before: JSONObject, after: JSONObject) {
+            for (key in listOf("value", "valueLength", "starts", "ends", "inputs", "focusout", "submitCount", "buttonCount"))
+                assertEquals("keyboard activation changed $key", before.get(key), after.get(key))
+        }
+        assertEquals("must start with an empty document", "", snapshot("beforeKeys").getString("value"))
+        for (symbol in listOf("ㄋ", "ㄧ", "ˇ")) {
+            keyboard.key(symbol)
+            snapshot("afterKey_$symbol")
+        }
+        val composing = snapshot("beforeRepeatClick")
+        evidence.put("domCompositionObserved", composing.getInt("starts") > composing.getInt("ends"))
+        withFocusedGboardEditor(auto, view, evidence) { editor ->
+            val before = snapshot("immediatelyBeforeRepeatClick")
+            evidence.put("repeatClickAttempts", 1)
+            assertTrue("repeat editor click refused", editor.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            SystemClock.sleep(750)
+            unchanged(before, snapshot("afterRepeatClick"))
+        }
+        keyboard.commitNi()
+        waitFor("actual candidate did not reach WebView") {
+            jsString(view, "document.getElementById('editor').textContent") == "你"
+        }
+        val committed = snapshot("candidateCommitted")
+        assertEquals("actual candidate mismatch", "你", committed.getString("value"))
+        assertTrue("actual candidate caused no DOM input", committed.getInt("inputs") > 0)
+        assertEquals("candidate left DOM composition open", committed.getInt("starts"), committed.getInt("ends"))
+        evidence.put("committedChineseVerified", true).put("languageSelectionVerified", true)
+            .put("phase", "keyboard-reopen")
+        instrumentation.runOnMainSync {
+            val manager = context.getSystemService(InputMethodManager::class.java)
+            evidence.put("hideRequested", manager.hideSoftInputFromWindow(view.windowToken, 0))
+        }
+        waitFor("configured keyboard did not hide") { !gboardKeyImeVisible(view) }
+        val hidden = snapshot("hiddenCommittedDraft")
+        assertEquals("hide changed committed draft", "你", hidden.getString("value"))
+        withFocusedGboardEditor(auto, view, evidence) { editor ->
+            evidence.put("reopenClickAttempts", 1)
+            assertTrue("reopen editor click refused", editor.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            waitFor("configured keyboard did not reopen") { gboardKeyImeVisible(view) }
+            unchanged(hidden, snapshot("reopenedCommittedDraft"))
+        }
+        evidence.put("committedDraftReopenVerified", true).put("phase", "complete")
     }
 
     /** Independent actual-Gboard candidates; The observed '.' key's commit semantics are assertions to test. */

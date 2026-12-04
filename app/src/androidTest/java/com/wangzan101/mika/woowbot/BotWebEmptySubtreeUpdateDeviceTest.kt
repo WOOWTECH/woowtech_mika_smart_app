@@ -17,7 +17,10 @@ import org.junit.runners.model.MultipleFailureException
  */
 @RunWith(AndroidJUnit4::class)
 class BotWebEmptySubtreeUpdateDeviceTest {
-    @Test fun editorFirstClick() {
+    @Test fun editorFirstClick() = runTrials("editor_first_click") { contrastEditorActionClick() }
+    @Test fun textareaFirstClick() = runTrials("textarea_first_click") { contrastTextareaActionClick() }
+
+    private fun runTrials(actionName: String, action: BotWebImeAccessibilityDeviceTest.() -> Unit) {
         val inst = InstrumentationRegistry.getInstrumentation()
         val registry = BotServices.registry(inst.targetContext)
         val failures = mutableListOf<Throwable>()
@@ -54,7 +57,7 @@ class BotWebEmptySubtreeUpdateDeviceTest {
                         freshProfile = true
                         binding.service.assertVisible("empty-subtree-trial-ready")
                         phase = "first_action"
-                        fixture.contrastEditorActionClick()
+                        fixture.action()
                     } catch (failure: Throwable) {
                         original = failure
                         // Preserve the actual original exception, including suppressed probe errors.
@@ -73,7 +76,7 @@ class BotWebEmptySubtreeUpdateDeviceTest {
                         if (observation.optBoolean("eligible")) eligible++
                         val trial = JSONObject().put("schema", 1).put("pair", pair).put("position", position)
                             .put("arm", if (arm == FailedEditableTitleProbe.Arm.SHAM) "sham" else "title_only")
-                            .put("action", "editor_first_click").put("phase", phase).put("freshProfile", freshProfile)
+                            .put("action", actionName).put("phase", phase).put("freshProfile", freshProfile)
                             .put("passed", original == null && cleanup == null).put("cleanupPassed", cleanup == null)
                             .put("elapsedMs", SystemClock.elapsedRealtime() - start).put("probe", observation)
                             .put("originalFailureRetained", original != null)

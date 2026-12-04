@@ -92,3 +92,40 @@ Adjacent versions, API36 with161, and Google158 remain excluded. The documented
 tradeoff (intercepted repeat does not dispatch a DOM click) remains. This does not
 change first activation or establish full TalkBack support. New-source runtime
 results are pending; old failures are not replaced by a later passing run.
+
+## Actual stock Gboard and failure-only diagnostic follow-up (2026-12-04)
+
+The isolated experiment branch retains product `app/src/main` byte-for-byte from
+Direct `1ed8f5fbbe88d599ae1f48366da7d2325b05ada3`. Its test IME is emulator-only;
+this experiment APK must not be installed on POCO or other physical devices.
+
+At `766e31bec3c5d27bb897b65b578fc1c56669b7ad`, run `47263010110`, two methods
+passed with actual stock Gboard 14.2 and TalkBack 15 running on the API35 Google
+Play emulator. A semantic Gboard N-key action started composition; repeated
+editor activation preserved it. The separate period-key commit/hide/reopen case
+preserved the committed draft. Neither method creates a manual InputConnection.
+These are UiAutomation actions while TalkBack is bound, not TalkBack gestures,
+spoken output, Chinese typing, or physical-device evidence.
+
+At `5ed210c1b0886ae8fb18facf0d945640aef407f2`, run `47267686438`, settings
+inventory failed while an accepted Languages navigation replaced the tree. The
+incomplete snapshot was retained as a failure; no Add keyboard/language action
+occurred. At `90d53e1c6c67f3a67543d396725537e51f8e229a`, run `47269178214`,
+the new bounded navigation reader discarded incomplete snapshots, without
+repeating an accepted action, and the settings/catalog method passed. The runtime
+configured language was English (US)/QWERTY; the real catalog exposed its Search
+control. Same WebView/document, empty draft and zero input/submission were checked.
+Both runs stopped QA and restored the six captured secure settings.
+
+The same `90d53e1c` build separately ran one JUnit diagnostic with eight fixed
+fresh-host/profile editor-first-click trials. All eight passed and no failure was
+eligible for the sham/title probe. This does not prove a fix or a title/cache cause.
+The original API35 failures remain unresolved and their receipts are retained.
+
+Next candidates use the textarea first-click path and actual Traditional Chinese
+Gboard settings/key/candidate controls. Language configuration belongs solely to
+a disposable AVD: restoring secure settings is not restoration of Gboard's private
+language preferences. Setup search ACTION_SET_TEXT is explicitly separated from
+keyboard actions in the WebView. Every accepted navigation/key action is single,
+bounded, runtime-label matched; unknown/ambiguous controls fail with evidence.
+Candidate tests do not establish support until their exact new-head receipts pass.

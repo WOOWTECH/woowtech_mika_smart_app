@@ -25,7 +25,7 @@ SETTINGS = ('enabled_accessibility_services', 'accessibility_enabled', 'touch_ex
             'default_input_method', 'enabled_input_methods', 'selected_input_method_subtype')
 CLASS = 'com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest'
 # Previous 27 methods retain their source/receipts. Settings key observed in 906a5855/run47257664800.
-METHODS = ('gboardLanguageSettingsInventory',)
+METHODS = ('actualGboardTraditionalChineseAndDraftReopen',)
 GBOARD_INVENTORY_VERSION = '14.2.09.629370537-preload-x86_64'
 GBOARD_KEY_DESCRIPTION = 'N'
 GBOARD_EXPECTED_CHARACTER = 'N'
@@ -108,7 +108,8 @@ def main(apk_dir):
         raise RuntimeError('GitHub disposable emulator required; refusing local/physical execution')
     receipt = {'workflowHead': os.environ['GITHUB_SHA'], 'apkSourceHead': os.environ['GITHUB_SHA'],
                'productSourceBaseline': PRODUCT_BASELINE,
-               'scope': 'real TalkBack and stock Gboard settings/language catalog UI inventory; no language changes or typing; not Chinese input, gestures, speech or POCO',
+               'scope': 'real TalkBack service plus stock Gboard Traditional Chinese configuration and semantic key/candidate/reopen candidate; not gestures, speech or POCO',
+               'gboardPrivatePreferencesRestored': False, 'disposableAvdRequired': True,
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     before = None
     test_ime = None
@@ -211,7 +212,7 @@ def main(apk_dir):
         ime_args = (['-e', 'testCompositionIme', 'true'] if USE_TEST_IME else
                     ['-e', 'observeGboardKeyboard', 'true', '-e', 'gboardProbeFreshEmulator', 'true',
                      '-e', 'gboardProbeSyntheticImeDisabled', 'true',
-                     '-e', 'gboardLanguageInventory', 'true',
+                     '-e', 'gboardLanguageInventory', 'true', '-e', 'gboardChineseDisposable', 'true',
                      '-e', 'expectedGboardKeyDescription', GBOARD_KEY_DESCRIPTION,
                      '-e', 'expectedGboardCharacter', GBOARD_EXPECTED_CHARACTER])
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,

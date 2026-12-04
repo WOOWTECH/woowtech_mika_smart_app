@@ -40,7 +40,7 @@ internal object GboardLanguageInventory {
 
     private class IncompleteScreen : RuntimeException()
 
-    private class Screen(val nodes: List<AccessibilityNodeInfo>, val parents: List<Int>,
+    internal class Screen(val nodes: List<AccessibilityNodeInfo>, val parents: List<Int>,
                          val receipt: JSONObject) : AutoCloseable {
         override fun close() { nodes.forEach { it.recycle() } }
     }
@@ -49,7 +49,7 @@ internal object GboardLanguageInventory {
         node.text?.toString()?.equals(label, ignoreCase = true) == true ||
             node.contentDescription?.toString()?.equals(label, ignoreCase = true) == true
 
-    private fun click(screen: Screen, label: String, evidence: JSONObject) {
+    internal fun click(screen: Screen, label: String, evidence: JSONObject) {
         val matches = screen.nodes.indices.filter {
             val node = screen.nodes[it]
             node.isVisibleToUser && labelMatches(node, label)
@@ -70,7 +70,25 @@ internal object GboardLanguageInventory {
         check(accepted) { "Single navigation action rejected: $label" }
     }
 
-    private fun screen(auto: UiAutomation, marker: String, titleOnly: Boolean = false): Screen {
+    private fun screen(auto: UiAutomation, marker: String, titleOnly: Boolean = false): Screen =
+        capture(auto, marker, accept = { nodes, parents ->
+            val matches = nodes.indices.filter { nodes[it].isVisibleToUser && labelMatches(nodes[it], marker) }
+            if (matches.isEmpty()) false else {
+                check(matches.size == 1) { "Ambiguous page marker" }
+                var ancestor = matches.single()
+                var clickable = false
+                while (ancestor >= 0) {
+                    clickable = clickable || nodes[ancestor].actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
+                    ancestor = parents[ancestor]
+                }
+                !titleOnly || !clickable
+            }
+        })
+
+    internal fun capture(auto: UiAutomation, marker: String,
+                         windowType: Int = AccessibilityWindowInfo.TYPE_APPLICATION,
+                         lastObserved: JSONObject? = null,
+                         accept: (List<AccessibilityNodeInfo>, List<Int>) -> Boolean): Screen {
         val start = SystemClock.elapsedRealtime()
         val deadline = start + 12_000
         var polls = 0
@@ -84,7 +102,7 @@ internal object GboardLanguageInventory {
             try {
                 check(windows.size <= 16) { "Too many windows" }
                 for (window in windows) {
-                    if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION || !window.isActive) continue
+                    if (window.type != windowType || (windowType == AccessibilityWindowInfo.TYPE_APPLICATION && !window.isActive)) continue
                     val candidate = window.root ?: continue
                     try {
                         if (candidate.packageName?.toString() != PACKAGE) continue
@@ -121,7 +139,7 @@ internal object GboardLanguageInventory {
                         .put("text", text(node.text)).put("description", text(node.contentDescription))
                         .put("resource", text(node.viewIdResourceName)).put("class", text(node.className))
                         .put("visible", node.isVisibleToUser).put("enabled", node.isEnabled)
-                        .put("checked", node.isChecked).put("selected", node.isSelected)
+                        .put("checked", node.isChecked).put("selected", node.isSelected).put("checkable", node.isCheckable)
                         .put("editable", node.isEditable).put("scrollable", node.isScrollable)
                         .put("childCount", node.childCount).put("actions", JSONArray(node.actionList.map { it.id }))
                     bytes += item.toString().toByteArray(Charsets.UTF_8).size + 1
@@ -135,19 +153,10 @@ internal object GboardLanguageInventory {
                 var keep = false
                 try {
                     visit(captured, 0, -1)
-                    val visibleMarkers = nodes.count { it.isVisibleToUser && labelMatches(it, marker) }
-                    // Wait for the new page marker only; never retry an accepted action.
-                    val title = nodes.indices.singleOrNull { nodes[it].isVisibleToUser && labelMatches(nodes[it], marker) }
-                    var titleAncestor = title ?: -1
-                    var clickableAncestor = false
-                    while (titleAncestor >= 0) {
-                        clickableAncestor = clickableAncestor || nodes[titleAncestor].actionList.any {
-                            it.id == AccessibilityNodeInfo.ACTION_CLICK
-                        }
-                        titleAncestor = parents[titleAncestor]
-                    }
-                    if (visibleMarkers > 0 && (!titleOnly || !clickableAncestor)) {
-                        check(visibleMarkers == 1) { "Ambiguous page marker" }
+                    lastObserved?.put("complete", true)?.put("windowId", captured.windowId)
+                        ?.put("nodes", items)?.put("nodeCount", nodes.size)?.put("polls", polls)
+                        ?.put("incompletePolls", incompletePolls)
+                    if (accept(nodes, parents)) {
                         keep = true
                         return Screen(nodes, parents, JSONObject().put("complete", true)
                             .put("windowId", captured.windowId).put("nodes", items).put("nodeCount", nodes.size)

@@ -83,4 +83,5 @@ class BotWebExistingTalkBackDeviceTest {
     @Test fun actualGboardEditorCommittedDraftReopens() = fixture.actualGboardEditorActivation(true)
     // Settings/catalog inventory only, not Chinese input or layout selection.
     @Test fun gboardLanguageSettingsInventory() = fixture.gboardLanguageSettingsInventory()
+    @Test fun actualGboardTraditionalChineseAndDraftReopen() = fixture.gboardLanguageSettingsInventory(chinese = true)
 }
