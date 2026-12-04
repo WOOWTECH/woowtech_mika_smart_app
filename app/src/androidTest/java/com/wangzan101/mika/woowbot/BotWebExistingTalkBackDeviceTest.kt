@@ -7,9 +7,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.model.MultipleFailureException
 
-/** Actual owner-enabled TalkBack stays running, while UiAutomation issues the actions.
- * This is not evidence of spoken output, TalkBack gestures, or a complete keyboard UI.
- * Not included in automatic CI: a missing service must fail, never silently skip/pass.
+/** Actual enabled TalkBack stays running, while UiAutomation issues the actions.
+ * Physical runs require owner-enabled TalkBack. Selected CI methods use a fresh AVD.
+ * A missing service must fail, never silently skip/pass. This is not evidence of
+ * spoken output, TalkBack gestures, or keyboard features outside the selected case.
  */
 @RunWith(AndroidJUnit4::class)
 class BotWebExistingTalkBackDeviceTest {
@@ -92,4 +93,11 @@ class BotWebExistingTalkBackDeviceTest {
         chinese = true, editing = true)
     @Test fun actualGboardTraditionalChineseTextareaEditing() = fixture.gboardLanguageSettingsInventory(
         chinese = true, target = BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA, editing = true)
+
+    @Test fun actualGboardEditorClipboardPanel() = fixture.gboardPanelInput(false)
+    @Test fun actualGboardTextareaClipboardPanel() = fixture.gboardPanelInput(false,
+        BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA)
+    @Test fun actualGboardEditorEmojiPanel() = fixture.gboardPanelInput(true)
+    @Test fun actualGboardTextareaEmojiPanel() = fixture.gboardPanelInput(true,
+        BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA)
 }

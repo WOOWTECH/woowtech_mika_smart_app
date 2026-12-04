@@ -50,6 +50,16 @@ class FieldSelectionTests(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertTrue(runner.parse_output(raw(method), field, 'editing')['problems'])
 
+    def test_panel_selector_and_receipt_are_required(self):
+        for panel, fields in runner.PANEL_METHODS.items():
+            for field, method in fields.items():
+                with self.subTest(panel=panel, field=field):
+                    self.assertEqual(runner.selected_method(field, panel), method)
+                    for output in (raw(method), raw(runner.CHINESE_METHODS[field])):
+                        result = runner.parse_output(output, field, panel)
+                        self.assertTrue(result['problems'])
+                        self.assertFalse(result['panelAudit']['valid'])
+
     def test_unknown_scenario_fails_before_device_admission(self):
         with self.assertRaises(ValueError):
             runner.main('unused', 'editor', 'unknown')

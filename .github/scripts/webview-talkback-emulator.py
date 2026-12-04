@@ -34,6 +34,17 @@ EDITING_METHODS = {
     'editor': 'actualGboardTraditionalChineseEditorEditing',
     'textarea': 'actualGboardTraditionalChineseTextareaEditing',
 }
+PANEL_METHODS = {
+    'clipboard': {'editor': 'actualGboardEditorClipboardPanel', 'textarea': 'actualGboardTextareaClipboardPanel'},
+    'emoji': {'editor': 'actualGboardEditorEmojiPanel', 'textarea': 'actualGboardTextareaEmojiPanel'},
+}
+SCENARIOS = ('basic', 'editing', 'clipboard', 'emoji')
+
+def selected_method(field, scenario):
+    if scenario not in SCENARIOS:
+        raise ValueError('Unknown keyboard scenario')
+    return (PANEL_METHODS[scenario] if scenario in PANEL_METHODS else EDITING_METHODS if scenario == 'editing' else CHINESE_METHODS)[field]
+
 GBOARD_INVENTORY_VERSION = '14.2.09.629370537-preload-x86_64'
 GBOARD_KEY_DESCRIPTION = 'N'
 GBOARD_EXPECTED_CHARACTER = 'N'
@@ -74,12 +85,12 @@ def restore(before):
 
 
 def parse_output(output, chinese_field='editor', scenario='basic'):
-    if scenario not in ('basic', 'editing'):
+    if scenario not in SCENARIOS:
         raise ValueError('Unknown keyboard scenario')
     spec = importlib.util.spec_from_file_location('results', '.github/scripts/web-share-results.py')
     parser = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(parser)
-    expected = {CLASS + '#' + (EDITING_METHODS if scenario == 'editing' else CHINESE_METHODS)[chinese_field]}
+    expected = {CLASS + '#' + selected_method(chinese_field, scenario)}
     observed, problems = parser.parse_results(output, expected)
     result = {'expected': sorted(expected), 'observed': observed,
               'missingMethods': sorted(expected - set(observed)), 'problems': problems}
@@ -90,6 +101,13 @@ def parse_output(output, chinese_field='editor', scenario='basic'):
         result['editingAudit'] = audit.audit(output, chinese_field)
         if not result['editingAudit']['valid']:
             problems.extend(result['editingAudit']['errors'])
+    if scenario in PANEL_METHODS:
+        spec = importlib.util.spec_from_file_location('panel_results', '.github/scripts/gboard-panel-results.py')
+        audit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit)
+        result['panelAudit'] = audit.audit(output, chinese_field, scenario)
+        if not result['panelAudit']['valid']:
+            problems.extend(result['panelAudit']['errors'])
     return result
 
 
@@ -122,9 +140,9 @@ def stop_qa():
 
 
 def main(apk_dir, chinese_field='editor', scenario='basic'):
-    if scenario not in ('basic', 'editing'):
+    if scenario not in SCENARIOS:
         raise ValueError('Unknown keyboard scenario')
-    method = (EDITING_METHODS if scenario == 'editing' else CHINESE_METHODS)[chinese_field]
+    method = selected_method(chinese_field, scenario)
     if os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('GitHub disposable emulator required; refusing local/physical execution')
     receipt = {'workflowHead': os.environ['GITHUB_SHA'], 'apkSourceHead': os.environ['GITHUB_SHA'],
@@ -136,6 +154,8 @@ def main(apk_dir, chinese_field='editor', scenario='basic'):
                'gboardPrivatePreferencesRestored': False, 'disposableAvdRequired': True,
                'chineseField': chinese_field, 'scenario': scenario, 'selectedMethod': CLASS + '#' + method,
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
+    if scenario in PANEL_METHODS:
+        receipt['scope'] = 'actual stock Gboard ' + scenario + ' panel, single text delivery and draft reopening; not gestures, speech, live login or POCO'
     before = None
     test_ime = None
     test_package = None
@@ -241,6 +261,8 @@ def main(apk_dir, chinese_field='editor', scenario='basic'):
                      '-e', 'gboardLanguageInventory', 'true', '-e', 'gboardChineseDisposable', 'true',
                      '-e', 'expectedGboardKeyDescription', GBOARD_KEY_DESCRIPTION,
                      '-e', 'expectedGboardCharacter', GBOARD_EXPECTED_CHARACTER])
+        if scenario in PANEL_METHODS:
+            ime_args.extend(['-e', 'gboardPanelsDisposable', 'true'])
         if scenario == 'editing':
             ime_args.extend(['-e', 'gboardEditingDisposable', 'true'])
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,
@@ -305,6 +327,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk_dir')
     parser.add_argument('--chinese-field', choices=tuple(CHINESE_METHODS), default='editor')
-    parser.add_argument('--scenario', choices=('basic', 'editing'), default='basic')
+    parser.add_argument('--scenario', choices=SCENARIOS, default='basic')
     args = parser.parse_args()
     raise SystemExit(main(args.apk_dir, args.chinese_field, args.scenario))

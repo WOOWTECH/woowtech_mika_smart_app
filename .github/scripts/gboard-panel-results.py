@@ -1,0 +1,325 @@
+"""Audit actual Gboard panel actions; OS/service identity stays a runner gate.
+
+The pinned capture() enforces Gboard package/IME-window identity on device. Its
+receipt exposes the window id and complete tree, but not each node's package;
+this parser does not pretend to independently recheck omitted identity fields.
+Clipboard history verification covers the owned synthetic tile only.
+"""
+import importlib.util
+import json
+from pathlib import Path
+import re
+
+# Load an isolated module: do not change the editing parser used by other cohorts.
+_spec = importlib.util.spec_from_file_location('_panel_framing', Path(__file__).with_name('gboard-editing-results.py'))
+_framing = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_framing)
+_framing.KEY = 'gboard_panel_result'
+_framing.MAX_RECEIPT_BYTES = 32 * 1024
+STAGE_KEY = 'gboard_panel_stage'
+PACKAGE = 'com.google.android.inputmethod.latin'
+FIELDS = {'editor': ('editor', 'contenteditable'), 'textarea': ('composer', 'textarea')}
+METHODS = {
+    ('editor', 'clipboard'): 'actualGboardEditorClipboardPanel',
+    ('textarea', 'clipboard'): 'actualGboardTextareaClipboardPanel',
+    ('editor', 'emoji'): 'actualGboardEditorEmojiPanel',
+    ('textarea', 'emoji'): 'actualGboardTextareaEmojiPanel',
+}
+TEXT = {'emoji': '😀', 'clipboard': '面板測試🙂'}
+STATES = ('before', 'panelReady', 'delivered', 'hidden', 'reopened')
+COUNTERS = ('starts', 'updates', 'ends', 'inputs', 'focusout', 'documentFocusout',
+            'otherFieldEvents', 'submitCount', 'buttonCount')
+ACTIONS = {
+    'open_expression_panel': (('Sticker Keyboard',), 16),
+    'select_emoji_tab': (('Emoji', 'Emojis', 'Emoji Keyboard'), 16),
+    'insert_emoji': (('grinning face', '😀'), 16),
+    'open_clipboard_panel': (('Clipboard',), 16),
+    'clipboard_enable': (('Turn on clipboard',), 16),
+    'paste_clipboard_tile': ((TEXT['clipboard'],), 16),
+    'select_owned_clip': ((TEXT['clipboard'],), 32),
+    'delete_owned_clip': (('Delete',), 16),
+}
+
+
+def _integer(value, low=0, high=2**53 - 1):
+    return type(value) is int and low <= value <= high
+
+
+def _stages(raw, expected, errors):
+    block, records = {}, []
+    active = False
+    result_seen = False
+    for line in raw.splitlines():
+        field = re.fullmatch(r'INSTRUMENTATION_STATUS: ([^=]+)=(.*)', line)
+        if field:
+            block[field[1]] = field[2]  # Duplicate fields are rejected by _read_receipt.
+        elif line.startswith('INSTRUMENTATION_STATUS_CODE:'):
+            code = line.removeprefix('INSTRUMENTATION_STATUS_CODE: ')
+            if STAGE_KEY in block:
+                if not active or code != '2' or result_seen or _framing.KEY in block:
+                    errors.append('Panel stage outside active method or after result')
+                try:
+                    data = block[STAGE_KEY]
+                    if len(data.encode('utf-8')) > 192 * 1024:
+                        raise ValueError('Stage cap')
+                    stage = json.loads(data, object_pairs_hook=_framing._unique_object,
+                                       parse_constant=_framing._no_constant)
+                    if not isinstance(stage, dict):
+                        raise ValueError('Stage object')
+                    records.append(stage)
+                except (ValueError, RecursionError):
+                    errors.append('Malformed, duplicate-key or oversized panel stage')
+            if _framing.KEY in block:
+                result_seen = True
+            if code == '1':
+                active = block.get('class', '') + '#' + block.get('test', '') == expected
+            elif code != '2':
+                active = False
+            block = {}
+        elif line.startswith('INSTRUMENTATION_CODE:'):
+            active = False
+    if STAGE_KEY in block:
+        errors.append('Unfinished panel stage')
+    return records
+
+
+def _labels(node):
+    return [v for key in ('text', 'description') if isinstance(v := node.get(key), str)]
+
+
+def _matching(nodes, labels):
+    allowed = {label.lower() for label in labels}
+    return [i for i, node in enumerate(nodes) if node['visible'] and
+            any(label.lower() in allowed for label in _labels(node))]
+
+
+def _screen(screen):
+    """Verify complete bounded topology before following any action lineage."""
+    if not isinstance(screen, dict) or screen.get('complete') is not True:
+        return False
+    nodes = screen.get('nodes')
+    if not (screen.get('truncated', False) is False and isinstance(nodes, list) and 0 < len(nodes) <= 256
+            and _integer(screen.get('windowId')) and _integer(screen.get('nodeCount'), 1, 256)
+            and screen['nodeCount'] == len(nodes) and _integer(screen.get('treeBytes'), 2, 128 * 1024)
+            and _integer(screen.get('queryElapsedMs'), 0, 12000)
+            and _integer(screen.get('polls'), 1) and _integer(screen.get('incompletePolls'), 0, 128)):
+        return False
+    child_counts = [0] * len(nodes)
+    for i, node in enumerate(nodes):
+        if not isinstance(node, dict):
+            return False
+        if not (_integer(node.get('index')) and node['index'] == i and _integer(node.get('parent'), -1, i - 1)
+                and _integer(node.get('depth'), 0, 32) and _integer(node.get('childCount'), 0, 255)
+                and all(type(node.get(key)) is bool for key in
+                        ('visible', 'enabled', 'checked', 'selected', 'checkable', 'editable', 'scrollable'))):
+            return False
+        parent = node['parent']
+        if (parent == -1) != (i == 0) or node['depth'] != (0 if i == 0 else nodes[parent]['depth'] + 1):
+            return False
+        if parent >= 0:
+            child_counts[parent] += 1
+        for key in ('text', 'description', 'resource', 'class'):
+            if key not in node:
+                return False
+            value = node[key]
+            if value is not None:
+                if not isinstance(value, str):
+                    return False
+                try:
+                    if len(value.encode('utf-16-le')) // 2 > 256:
+                        return False
+                except UnicodeError:
+                    return False
+        actions = node.get('actions')
+        if not (isinstance(actions, list) and len(actions) <= 32 and
+                all(_integer(action, 1, 2**31 - 1) for action in actions) and len(set(actions)) == len(actions)):
+            return False
+        # If future receipts add identities, reject contradictory values.
+        if 'windowId' in node and (not _integer(node['windowId']) or node['windowId'] != screen['windowId']):
+            return False
+        if 'package' in node and node['package'] != PACKAGE:
+            return False
+    if child_counts != [node['childCount'] for node in nodes]:
+        return False
+    try:
+        serialized_bytes = len(json.dumps(nodes, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
+    except (ValueError, UnicodeError, RecursionError):
+        return False
+    if serialized_bytes > 128 * 1024:
+        return False
+    observations = screen.get('navigationObservations')
+    if not isinstance(observations, list) or len(observations) != screen['incompletePolls']:
+        return False
+    previous_poll, previous_time = 0, -1
+    for observation in observations:
+        if not (isinstance(observation, dict) and observation.get('complete') is False
+                and _integer(observation.get('poll'), previous_poll + 1, screen['polls'] - 1)
+                and _integer(observation.get('elapsedMs'), max(previous_time, 0), screen['queryElapsedMs'])
+                and _integer(observation.get('visitedNodes'), 1, 256)):
+            return False
+        previous_poll, previous_time = observation['poll'], observation['elapsedMs']
+    return True
+
+
+def _action(screen, labels, action_id):
+    action = screen.get('action')
+    if not isinstance(action, dict):
+        return False
+    supplied = action.get('labels')
+    if not (isinstance(supplied, list) and all(isinstance(v, str) for v in supplied)
+            and len(supplied) == len(labels) and set(supplied) == set(labels)
+            and _integer(action.get('actionId')) and action['actionId'] == action_id
+            and _integer(action.get('attempts')) and action['attempts'] == 1 and action.get('accepted') is True):
+        return False
+    nodes = screen['nodes']
+    matches = _matching(nodes, labels)
+    reported = action.get('labelIndices')
+    if not (matches and isinstance(reported, list) and all(_integer(v) for v in reported) and reported == matches):
+        return False
+    targets = set()
+    for index in matches:
+        while index >= 0 and action_id not in nodes[index]['actions']:
+            index = nodes[index]['parent']
+        if index < 0:
+            return False
+        targets.add(index)
+    if not (_integer(action.get('actionIndex'), 0, len(nodes) - 1) and targets == {action['actionIndex']}):
+        return False
+    target = nodes[action['actionIndex']]
+    return target['visible'] and target['enabled']
+
+
+def audit(raw, field, panel):
+    """Return {valid, errors}; never convert failed/missing JUnit results to pass."""
+    errors = []
+    result = {'valid': False, 'errors': errors}
+    if not isinstance(field, str) or field not in FIELDS or not isinstance(panel, str) or panel not in TEXT:
+        errors.append('Unknown field or panel')
+        return result
+    if not isinstance(raw, str):
+        errors.append('Instrumentation output must be text')
+        return result
+    try:
+        if len(raw.encode('utf-8')) > _framing.MAX_RAW_BYTES:
+            raise ValueError('Raw cap')
+    except (UnicodeError, ValueError):
+        errors.append('Invalid or oversized instrumentation output')
+        return result
+    expected = _framing.CLASS + '#' + METHODS[field, panel]
+    receipt = _framing._read_receipt(raw, expected, errors)
+    stages = _stages(raw, expected, errors)
+    if receipt is None:
+        return result
+
+    def expect(obj, key, value, path):
+        if type(obj.get(key)) is not type(value) or obj[key] != value:
+            errors.append(path + '.' + key + ' mismatch/missing')
+
+    def clean(obj, path):
+        if any(key in obj for key in ('failureType', 'failurePhase', 'cleanupFailureType', 'restoreFailureType')):
+            errors.append(path + ' contains failure marker')
+        if obj.get('truncated', False) is not False:
+            errors.append(path + ' truncated')
+
+    identity = dict(zip(('fieldId', 'fieldKind'), FIELDS[field]))
+    for key, value in dict(identity, schema=1, panel=panel, status='passed', phase='complete',
+                           manualConnections=0, webTextInjection=False, axPasteUsed=False,
+                           disposableAvdRequired=True, privatePreferencesRestored=False,
+                           sameDocument=True, singlePanelDeliveryVerified=True, draftReopenVerified=True,
+                           reopenActions=1, clipboardWritten=(panel == 'clipboard')).items():
+        expect(receipt, key, value, 'result')
+    clean(receipt, 'result')
+    restore = receipt.get('automationRestore')
+    if not isinstance(restore, dict) or restore.get('verified') is not True:
+        errors.append('UiAutomation restoration not verified')
+    elif any(key.endswith('ErrorType') or key in ('failureType', 'errorType') for key in restore):
+        errors.append('UiAutomation restoration contains an error')
+
+    if panel == 'clipboard':
+        for key in ('clipboardInitiallyEmpty', 'clipboardCleared', 'clipboardEmptyAfter', 'ownedHistoryTileRemoved'):
+            expect(receipt, key, True, 'result')
+        if type(receipt.get('clipboardOptInRequired')) is not bool:
+            errors.append('clipboardOptInRequired boolean missing')
+        names = ['open_clipboard_panel', 'clipboard_admission']
+        if receipt.get('clipboardOptInRequired') is True:
+            names.append('clipboard_enable')
+        names += ['paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent']
+    else:
+        names = ['open_expression_panel', 'select_emoji_tab', 'insert_emoji']
+        if any(key in receipt for key in ('clipboardInitiallyEmpty', 'clipboardCleared', 'clipboardEmptyAfter',
+                                          'ownedHistoryTileRemoved', 'clipboardOptInRequired')):
+            errors.append('Emoji receipt claims unrelated clipboard operations')
+    expect(receipt, 'panelStageCount', len(names), 'result')
+    if len(stages) != len(names):
+        errors.append('Missing or duplicate panel stages')
+    for i, stage in enumerate(stages):
+        if i >= len(names):
+            break
+        name = names[i]
+        expect(stage, 'stage', name, 'stage')
+        expect(stage, 'sequence', i, name)
+        expect(stage, 'status', 'observed', name)
+        clean(stage, name)
+        screen = stage.get('screen')
+        if not _screen(screen):
+            errors.append(name + ' requires a complete bounded tree')
+            continue
+        clean(screen, name + '.screen')
+        if name in ACTIONS:
+            if not _action(screen, *ACTIONS[name]):
+                errors.append(name + ' action/label lineage invalid')
+        else:
+            if 'action' in screen:
+                errors.append(name + ' must be observation only')
+            nodes = screen['nodes']
+            if name == 'clipboard_admission':
+                enable = bool(_matching(nodes, ('Turn on clipboard',)))
+                if not any(n['visible'] and n.get('text') == 'Clipboard' for n in nodes) or enable != receipt.get('clipboardOptInRequired'):
+                    errors.append('Clipboard opt-in evidence mismatch')
+            elif not any(n['visible'] and n.get('text') == 'Clipboard' for n in nodes) or _matching(nodes, (TEXT['clipboard'],)):
+                errors.append('Owned clipboard history tile absence not observed')
+
+    states = receipt.get('states')
+    if not isinstance(states, list) or len(states) != len(STATES):
+        errors.append('Exactly five DOM states required')
+        return result
+    doms = []
+    for i, state in enumerate(states):
+        name = STATES[i]
+        if not isinstance(state, dict) or not isinstance(state.get('dom'), dict):
+            errors.append(name + ' state/dom must be objects')
+            continue
+        expect(state, 'name', name, 'states')
+        dom = state['dom']
+        doms.append(dom)
+        value = '' if i < 2 else TEXT[panel]
+        length = len(value.encode('utf-16-le')) // 2
+        for key, expected_value in dict(identity, value=value, valueLength=length,
+                                       selectionStart=length, selectionEnd=length, activeField=True,
+                                       documentFocused=True, otherFieldEmpty=True, valueTruncated=False,
+                                       otherFieldEvents=0, focusout=0, documentFocusout=0,
+                                       submitCount=0, buttonCount=0).items():
+            expect(dom, key, expected_value, name)
+        for key in COUNTERS:
+            if not _integer(dom.get(key)):
+                errors.append(name + '.' + key + ' invalid counter')
+        for key in ('activeEditor', 'textareaEmpty'):
+            if key in dom:
+                if field == 'textarea':
+                    errors.append(name + ' contains editor-only alias')
+                else:
+                    expect(dom, key, True, name)
+    if errors:
+        return result
+    for i, dom in enumerate(doms):
+        if dom['starts'] != dom['ends']:
+            errors.append(STATES[i] + ' has open composition')
+        if i < 2 and any(dom[key] for key in COUNTERS):
+            errors.append(STATES[i] + ' must precede all input/composition events')
+        if i >= 2 and dom['inputs'] < 1:
+            errors.append(STATES[i] + ' has no delivered input event')
+    for i in (3, 4):
+        if any(doms[i][key] != doms[2][key] for key in COUNTERS + ('value', 'valueLength', 'selectionStart', 'selectionEnd')):
+            errors.append(STATES[i] + ' changed delivered value/counters/selection')
+    result['valid'] = not errors
+    return result

@@ -426,3 +426,23 @@ writes. These are Direct-source synthetic webpage checks on a disposable Play
 image, not independent Play-build execution, system clipboard-menu operation,
 emoji-picker, spoken TalkBack, gestures or POCO acceptance. The API35 missing-node
 failure remains unresolved; this new passing cohort is not its repair.
+
+## Separate stock Gboard panel candidates
+
+The next `gboard-panels` cohort selects four new, independent methods: stock
+Gboard clipboard and emoji panels, each against contenteditable and textarea in
+its own fresh API35 Play AVD. It does not repeat the completed Traditional Chinese
+cases. The public IME toolbar/picker must expose one semantic control, each action
+is attempted once, and the resulting scalar/text must reach the same WebView and
+field with an input event, closed composition and no unrelated field/submission.
+Keyboard hide/reopen must retain text, selection and counters. No JS field write,
+manual InputConnection, AX paste, coordinate fallback or outcome retry is used.
+
+Clipboard input is the public Gboard history tile, seeded with an owned synthetic
+clip after empty-clipboard admission. The owned history tile is deleted through
+public UI and the system clipboard is cleared with ownership verification. Gboard
+private preferences/history are confined to the disposable AVD; secure-setting
+restoration is not private-preference restoration. Unknown public panel labels
+fail with bounded runtime tree evidence. These are candidate tests until compiled
+and run on their exact head; they do not establish TalkBack gestures/speech,
+physical POCO support, or repair the unresolved API35 missing subtree.

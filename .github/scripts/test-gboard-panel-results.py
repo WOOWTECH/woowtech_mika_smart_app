@@ -1,0 +1,320 @@
+"""Offline synthetic receipts; no device, keyboard action or runtime pass claim."""
+import copy
+import importlib.util
+import json
+from pathlib import Path
+import unittest
+
+spec = importlib.util.spec_from_file_location('panels', Path(__file__).with_name('gboard-panel-results.py'))
+panels = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(panels)
+
+
+def node(index, parent, depth, label=None, actions=(), children=0):
+    return dict(index=index, parent=parent, depth=depth, text=label, description=None,
+                resource=None, **{'class': 'android.view.View'}, visible=True, enabled=True,
+                checked=False, selected=False, checkable=False, editable=False, scrollable=False,
+                childCount=children, actions=list(actions))
+
+
+def screen(name, opt_in=False):
+    if name in panels.ACTIONS:
+        labels, action_id = panels.ACTIONS[name]
+        # Valid label-child -> actionable ancestor: do not insist that parent text matches.
+        nodes = [node(0, -1, 0, children=1), node(1, 0, 1, actions=(action_id,), children=1),
+                 node(2, 1, 2, labels[0])]
+        action = dict(labels=list(labels), labelIndices=[2], actionIndex=1,
+                      actionId=action_id, attempts=1, accepted=True)
+    else:
+        label = 'Turn on clipboard' if name == 'clipboard_admission' and opt_in else 'Clipboard'
+        nodes = [node(0, -1, 0, children=1), node(1, 0, 1, label)]
+        if label != 'Clipboard':
+            nodes[0]['childCount'] = 2
+            nodes.append(node(2, 0, 1, 'Clipboard'))
+        action = None
+    result = dict(complete=True, windowId=71, nodes=nodes, nodeCount=len(nodes), treeBytes=1024,
+                  polls=1, incompletePolls=0, navigationObservations=[], queryElapsedMs=15)
+    if action is not None:
+        result['action'] = action
+    return result
+
+
+def fixtures(field='editor', panel='emoji', opt_in=False, composed=False):
+    identity = dict(zip(('fieldId', 'fieldKind'), panels.FIELDS[field]))
+    names = (['open_expression_panel', 'select_emoji_tab', 'insert_emoji'] if panel == 'emoji' else
+             ['open_clipboard_panel', 'clipboard_admission'] + (['clipboard_enable'] if opt_in else []) +
+             ['paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent'])
+    stages = [dict(stage=name, sequence=i, status='observed', screen=screen(name, opt_in))
+              for i, name in enumerate(names)]
+    states = []
+    for i, name in enumerate(panels.STATES):
+        text = '' if i < 2 else panels.TEXT[panel]
+        length = len(text.encode('utf-16-le')) // 2
+        events = int(i >= 2)
+        composition = int(composed) * events
+        dom = dict(identity, value=text, valueLength=length, selectionStart=length, selectionEnd=length,
+                   activeField=True, documentFocused=True, otherFieldEmpty=True, valueTruncated=False,
+                   otherFieldEvents=0, starts=composition, updates=composition * 2, ends=composition,
+                   inputs=events, focusout=0, documentFocusout=0, submitCount=0, buttonCount=0,
+                   lastInputIsComposing=False if events else None,
+                   lastCompositionBoundary='compositionend' if composition else None, elapsedRealtimeMs=1000 + i)
+        if field == 'editor':
+            dom.update(activeEditor=True, textareaEmpty=True)
+        states.append(dict(name=name, dom=dom))
+    receipt = dict(identity, schema=1, panel=panel, status='passed', phase='complete', manualConnections=0,
+                   webTextInjection=False, axPasteUsed=False, disposableAvdRequired=True,
+                   privatePreferencesRestored=False, clipboardWritten=panel == 'clipboard',
+                   sameDocument=True, singlePanelDeliveryVerified=True, draftReopenVerified=True,
+                   reopenActions=1, panelStageCount=len(stages), automationRestore={'verified': True}, states=states)
+    if panel == 'clipboard':
+        receipt.update(clipboardInitiallyEmpty=True, clipboardCleared=True, clipboardEmptyAfter=True,
+                       ownedHistoryTileRemoved=True, clipboardOptInRequired=opt_in)
+    return receipt, stages
+
+
+def status(field, panel, code):
+    return (f'INSTRUMENTATION_STATUS: class={panels._framing.CLASS}\n'
+            f'INSTRUMENTATION_STATUS: test={panels.METHODS[field, panel]}\n'
+            f'INSTRUMENTATION_STATUS: numtests=1\nINSTRUMENTATION_STATUS_CODE: {code}\n')
+
+
+def record(key, data):
+    return f'INSTRUMENTATION_STATUS: {key}={json.dumps(data)}\nINSTRUMENTATION_STATUS_CODE: 2\n'
+
+
+def raw(receipt, stages, field='editor', panel='emoji'):
+    return (status(field, panel, 1) + ''.join(record(panels.STAGE_KEY, s) for s in stages) +
+            record(panels._framing.KEY, receipt) + status(field, panel, 0) + 'INSTRUMENTATION_CODE: -1\n')
+
+
+class PanelAuditTests(unittest.TestCase):
+    def rejects(self, receipt, stages, field='editor', panel='emoji'):
+        result = panels.audit(raw(receipt, stages, field, panel), field, panel)
+        self.assertFalse(result['valid'], result)
+        self.assertTrue(result['errors'])
+
+    def test_four_exact_methods_and_both_clipboard_admissions(self):
+        for field in panels.FIELDS:
+            for panel in panels.TEXT:
+                for opt_in in ((False, True) if panel == 'clipboard' else (False,)):
+                    for composed in (False, True):
+                        with self.subTest(field=field, panel=panel, opt_in=opt_in, composed=composed):
+                            r, s = fixtures(field, panel, opt_in, composed)
+                            self.assertEqual(panels.audit(raw(r, s, field, panel), field, panel), {'valid': True, 'errors': []})
+
+    def test_missing_or_wrong_typed_required_fields(self):
+        for panel in panels.TEXT:
+            original, stages = fixtures(panel=panel)
+            for key, value in original.items():
+                for bad in ('missing', None, [], 'wrong', True if type(value) is int else 1):
+                    r = copy.deepcopy(original)
+                    if bad == 'missing':
+                        del r[key]
+                    else:
+                        r[key] = bad
+                    with self.subTest(panel=panel, key=key, bad=bad):
+                        self.rejects(r, stages, panel=panel)
+
+    def test_stale_toolbar_cannot_be_clipboard_header(self):
+        r, s = fixtures(panel='clipboard')
+        for name in ('clipboard_admission', 'owned_clip_absent'):
+            changed = copy.deepcopy(s)
+            stage = next(x for x in changed if x['stage'] == name)
+            node = stage['screen']['nodes'][1]
+            node['description'], node['text'] = node['text'], None
+            self.rejects(r, changed, panel='clipboard')
+
+    def test_restore_error_cannot_hide_behind_verified(self):
+        r, s = fixtures()
+        r['automationRestore']['verificationErrorType'] = 'AssertionError'
+        self.rejects(r, s)
+
+    def test_exact_method_success_and_single_result(self):
+        r, s = fixtures(); output = raw(r, s); result_record = record(panels._framing.KEY, r)
+        for changed in (output.replace(panels.METHODS['editor', 'emoji'], panels.METHODS['textarea', 'emoji']),
+                        output.replace(panels._framing.CLASS, 'wrong.Class'), output.replace('numtests=1', 'numtests=2'),
+                        output.replace(status('editor', 'emoji', 0), status('editor', 'emoji', -2)),
+                        output.replace(status('editor', 'emoji', 0), status('editor', 'emoji', -3)),
+                        output.replace(result_record, ''), output.replace(result_record, result_record * 2),
+                        result_record + output.replace(result_record, ''),
+                        output.replace(result_record, '') + result_record,
+                        output.replace('INSTRUMENTATION_CODE: -1\n', ''),
+                        output + 'INSTRUMENTATION_CODE: -1\n', output + 'FAILURES!!!\n'):
+            self.assertFalse(panels.audit(changed, 'editor', 'emoji')['valid'])
+
+    def test_stages_bound_to_active_method_before_result_with_code_two(self):
+        r, s = fixtures(); output = raw(r, s); first = record(panels.STAGE_KEY, s[0])
+        for changed in (first + output.replace(first, ''), output.replace(first, '') + first,
+                        output.replace(first, '').replace(status('editor', 'emoji', 0), first + status('editor', 'emoji', 0)),
+                        output.replace(first, 'INSTRUMENTATION_STATUS: class=wrong.Class\n' + first),
+                        output.replace(first, first.replace('STATUS_CODE: 2', 'STATUS_CODE: 0')),
+                        output + first.split('INSTRUMENTATION_STATUS_CODE:')[0]):
+            self.assertFalse(panels.audit(changed, 'editor', 'emoji')['valid'])
+
+    def test_missing_duplicate_reordered_and_unobserved_stages(self):
+        r, s = fixtures()
+        for changed in (s[:-1], s + [s[-1]], [s[1], s[0], s[2]]):
+            self.rejects(r, changed)
+        for key, value in (('sequence', True), ('sequence', 8), ('status', 'failed'), ('stage', 'menu_only'),
+                           ('failureType', 'Error'), ('truncated', True), ('screen', None)):
+            changed = copy.deepcopy(s); changed[0][key] = value
+            self.rejects(r, changed)
+
+    def test_malformed_duplicate_json_stage_and_result_fail_closed(self):
+        r, s = fixtures(); output = raw(r, s)
+        for key, data in ((panels.STAGE_KEY, s[0]), (panels._framing.KEY, r)):
+            original = record(key, data)
+            for body in ('{', '[]', 'null', '{"x":NaN}', '[' * 1100 + ']' * 1100,
+                         json.dumps(data)[:-1] + ', "status":"failed", "status":"observed"}'):
+                changed = output.replace(original, f'INSTRUMENTATION_STATUS: {key}={body}\nINSTRUMENTATION_STATUS_CODE: 2\n')
+                self.assertFalse(panels.audit(changed, 'editor', 'emoji')['valid'])
+            changed = output.replace(original, original.split('INSTRUMENTATION_STATUS_CODE:')[0] + original)
+            self.assertFalse(panels.audit(changed, 'editor', 'emoji')['valid'])
+
+    def test_input_cannot_be_substituted_by_menu_paste_or_text_injection(self):
+        for panel in panels.TEXT:
+            for key, value in (('webTextInjection', True), ('axPasteUsed', True), ('manualConnections', 1)):
+                r, s = fixtures(panel=panel); r[key] = value
+                self.rejects(r, s, panel=panel)
+            stage_name = 'insert_emoji' if panel == 'emoji' else 'paste_clipboard_tile'
+            for action_id in (32768, 2097152, 32, True):
+                r, s = fixtures(panel=panel)
+                stage = next(x for x in s if x['stage'] == stage_name)
+                stage['screen']['action']['actionId'] = action_id
+                stage['screen']['nodes'][1]['actions'] = [action_id]
+                self.rejects(r, s, panel=panel)
+            r, s = fixtures(panel=panel)
+            stage = next(x for x in s if x['stage'] == stage_name)
+            stage['screen']['nodes'][2]['text'] = 'Emoji' if panel == 'emoji' else 'Paste'
+            self.rejects(r, s, panel=panel)
+
+    def test_action_requires_unique_complete_label_to_nearest_ancestor(self):
+        for mutation in ('wrong_parent', 'missing_action', 'disabled', 'invisible', 'extra_match', 'omit_match', 'wrong_labels', 'wrong_index', 'multiple_attempts', 'refused'):
+            r, s = fixtures(); sc = s[-1]['screen']; action = sc['action']
+            if mutation == 'wrong_parent':
+                action['actionIndex'] = 0; sc['nodes'][0]['actions'] = [16]
+            elif mutation == 'missing_action':
+                sc['nodes'][1]['actions'] = []
+            elif mutation in ('disabled', 'invisible'):
+                sc['nodes'][1]['enabled' if mutation == 'disabled' else 'visible'] = False
+            elif mutation == 'extra_match':
+                sc['nodes'][0]['text'] = 'grinning face'; sc['nodes'][0]['actions'] = [16]
+                action['labelIndices'] = [0, 2]
+            elif mutation == 'omit_match':
+                action['labelIndices'] = []
+            elif mutation == 'wrong_labels':
+                action['labels'] = ['Emoji']
+            elif mutation == 'wrong_index':
+                action['actionIndex'] = True
+            elif mutation == 'multiple_attempts':
+                action['attempts'] = 2
+            else:
+                action['accepted'] = False
+            with self.subTest(mutation=mutation):
+                self.rejects(r, s)
+
+    def test_shared_actionable_ancestor_for_multiple_matching_labels_is_valid(self):
+        r, s = fixtures(); sc = s[-1]['screen']
+        sc['nodes'][1]['childCount'] = 2
+        sc['nodes'].append(node(3, 1, 2, '😀'))
+        sc['nodeCount'] = 4; sc['action']['labelIndices'] = [2, 3]
+        self.assertTrue(panels.audit(raw(r, s), 'editor', 'emoji')['valid'])
+
+    def test_complete_tree_topology_bounds_and_identity(self):
+        for key, value in (('complete', False), ('truncated', True), ('windowId', -1), ('nodeCount', 2),
+                           ('treeBytes', 131073), ('queryElapsedMs', 12001), ('polls', 0), ('incompletePolls', 1)):
+            r, s = fixtures(); s[0]['screen'][key] = value
+            self.rejects(r, s)
+        for key, value in (('parent', 2), ('depth', 33), ('childCount', 1), ('index', True),
+                           ('text', 'x' * 257), ('actions', [16, 16]), ('windowId', 999),
+                           ('package', 'other.package'), ('unknown', '\ud800')):
+            r, s = fixtures(); s[0]['screen']['nodes'][2][key] = value
+            self.rejects(r, s)
+        r, s = fixtures(); sc = s[0]['screen']; sc.update(polls=2, incompletePolls=1,
+            navigationObservations=[dict(poll=1, visitedNodes=1, elapsedMs=0, complete=False)])
+        self.assertTrue(panels.audit(raw(r, s), 'editor', 'emoji')['valid'])
+
+    def test_clipboard_cleanup_admission_and_history_absence(self):
+        for key in ('clipboardInitiallyEmpty', 'clipboardWritten', 'clipboardCleared', 'clipboardEmptyAfter', 'ownedHistoryTileRemoved'):
+            r, s = fixtures(panel='clipboard'); r[key] = False
+            self.rejects(r, s, panel='clipboard')
+        r, s = fixtures(panel='clipboard'); r['clipboardOptInRequired'] = True
+        self.rejects(r, s, panel='clipboard')
+        r, s = fixtures(panel='clipboard', opt_in=True); s[1]['screen']['nodes'][1]['text'] = 'Clipboard'
+        self.rejects(r, s, panel='clipboard')
+        for mutation in ('tile_remains', 'missing_panel', 'unexpected_action'):
+            r, s = fixtures(panel='clipboard'); sc = s[-1]['screen']
+            if mutation == 'tile_remains':
+                sc['nodes'][0]['description'] = panels.TEXT['clipboard']
+            elif mutation == 'missing_panel':
+                sc['nodes'][1]['text'] = 'Other page'
+            else:
+                sc['action'] = {'actionId': 16}
+            self.rejects(r, s, panel='clipboard')
+        r, s = fixtures(); r['ownedHistoryTileRemoved'] = True
+        self.rejects(r, s)
+
+    def test_dom_identity_utf16_empty_admission_and_delivery(self):
+        for field in panels.FIELDS:
+            for panel in panels.TEXT:
+                for i in range(5):
+                    for key, value in (('fieldId', 'wrong'), ('activeField', False), ('documentFocused', False),
+                                       ('otherFieldEmpty', False), ('otherFieldEvents', 1), ('valueTruncated', True),
+                                       ('selectionEnd', -1), ('valueLength', 1), ('focusout', 1), ('submitCount', 1)):
+                        r, s = fixtures(field, panel); r['states'][i]['dom'][key] = value
+                        self.rejects(r, s, field, panel)
+                for i in (0, 1, 2):
+                    r, s = fixtures(field, panel); r['states'][i]['dom']['inputs'] = 1 if i < 2 else 0
+                    self.rejects(r, s, field, panel)
+                r, s = fixtures(field, panel); r['states'][2]['dom']['value'] = 'menu opened'
+                self.rejects(r, s, field, panel)
+
+    def test_dom_missing_reordered_wrong_type_or_changed_counters(self):
+        for i in range(5):
+            for key in panels.COUNTERS + ('selectionStart', 'selectionEnd', 'fieldKind', 'value'):
+                r, s = fixtures(); del r['states'][i]['dom'][key]
+                self.rejects(r, s)
+            for key in panels.COUNTERS:
+                for bad in (True, -1, 1.0):
+                    r, s = fixtures(); r['states'][i]['dom'][key] = bad
+                    self.rejects(r, s)
+        for i in (3, 4):
+            for key in panels.COUNTERS:
+                r, s = fixtures(); r['states'][i]['dom'][key] += 1
+                self.rejects(r, s)
+        for mutation in ('missing', 'duplicate', 'swapped', 'null_dom'):
+            r, s = fixtures()
+            if mutation == 'missing': r['states'].pop()
+            elif mutation == 'duplicate': r['states'][2] = r['states'][1]
+            elif mutation == 'swapped': r['states'][0], r['states'][1] = r['states'][1], r['states'][0]
+            else: r['states'][0]['dom'] = None
+            self.rejects(r, s)
+
+    def test_cleanup_primary_failure_and_restore_cannot_be_hidden(self):
+        for key, value in (('status', 'failed'), ('failureType', 'Error'), ('cleanupFailureType', 'Error'),
+                           ('automationRestore', {}), ('automationRestore', {'verified': False}),
+                           ('automationRestore', {'verified': True, 'errorType': 'Error'}),
+                           ('privatePreferencesRestored', True), ('disposableAvdRequired', False)):
+            r, s = fixtures(); r[key] = value
+            self.rejects(r, s)
+
+    def test_arguments_and_receipt_caps(self):
+        r, s = fixtures(); output = raw(r, s)
+        for field, panel in (('composer', 'emoji'), ('editor', 'paste'), (None, 'emoji'), ([], 'clipboard')):
+            self.assertFalse(panels.audit(output, field, panel)['valid'])
+        for bad in (None, [], '\ud800', 'x' * (8 * 1024 * 1024 + 1)):
+            self.assertFalse(panels.audit(bad, 'editor', 'emoji')['valid'])
+        r, s = fixtures(); r['unknown'] = 'x' * (32 * 1024)
+        self.rejects(r, s)
+        r, s = fixtures(); s[0]['unknown'] = 'x' * (192 * 1024)
+        self.rejects(r, s)
+
+    def test_existing_editing_parser_is_not_reconfigured(self):
+        spec = importlib.util.spec_from_file_location('independent_editing', Path(__file__).with_name('gboard-editing-results.py'))
+        original = importlib.util.module_from_spec(spec); spec.loader.exec_module(original)
+        self.assertEqual(original.KEY, 'gboard_traditional_chinese')
+        self.assertEqual(original.MAX_RECEIPT_BYTES, 440 * 1024)
+
+
+if __name__ == '__main__':
+    unittest.main()
