@@ -27,7 +27,7 @@ step "apksigner verification"
 "$build_tools/apksigner" verify --verbose --print-certs "$apk" > "$out/apksigner.txt"
 
 step "application ID"
-grep -Eq "^package: name='io\.woowtech\.agent\.dev' " "$out/aapt-badging.txt"
+grep -Eq "^package: name='io\.woowtech\.agent\.pocomediaqa' " "$out/aapt-badging.txt"
 step 'debuggable'
 grep -Fxq 'application-debuggable' "$out/aapt-badging.txt"
 step "INTERNET permission"
@@ -80,7 +80,7 @@ cat > "$out/README.txt" <<NOTE
 WOOWTECH TEST — debug APK for device testing only
 Source commit: $expected_head
 GitHub run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT)
-Application ID: io.woowtech.agent.dev
+Application ID: io.woowtech.agent.pocomediaqa
 Signing certificate SHA-256: $apk_cert
 The runner creates a debug key; its certificate may differ on each CI run.
 A later build may not update this installation or retain its data. Do not assume update compatibility.
