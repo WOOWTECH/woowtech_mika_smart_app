@@ -2,6 +2,9 @@ package com.wangzan101.mika.woowbot
 
 import android.app.UiAutomation
 import android.os.Bundle
+import android.os.SystemClock
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.platform.app.InstrumentationRegistry
@@ -52,6 +55,7 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
     }
 
     private fun stage(name: String, ime: Boolean = false,
+                      timeoutMs: Long = 12_000, pollIntervalMs: Long = 100,
                       accept: (List<AccessibilityNodeInfo>) -> Boolean,
                       action: (GboardLanguageInventory.Screen) -> Unit = {}) {
         evidence.put("phase", name)
@@ -63,7 +67,8 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
         try {
             GboardLanguageInventory.capture(auto, name,
                 if (ime) AccessibilityWindowInfo.TYPE_INPUT_METHOD else AccessibilityWindowInfo.TYPE_APPLICATION,
-                lastObserved = last, accept = { nodes, _ -> accept(nodes) }).use { screen ->
+                lastObserved = last, timeoutMs = timeoutMs, pollIntervalMs = pollIntervalMs,
+                accept = { nodes, _ -> accept(nodes) }).use { screen ->
                 last.put("screen", screen.receipt)
                 last.remove("nodes") // One complete selected snapshot, not a duplicate copy.
                 action(screen)
@@ -150,6 +155,7 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
 
     fun key(symbol: String) {
         check(symbol in setOf("ㄋ", "ㄧ", "ˇ"))
+        if (symbol == "ㄋ") awaitLanguageDownloadQuiet()
         // 457e26/run47276370237 exposed spoken names instead of the Zhuyin glyphs.
         // Bind each observed name to its exact resource; never click an arbitrary text
         // match or a coordinate. The later candidate/DOM assertions prove key delivery.
@@ -168,6 +174,43 @@ internal class GboardChineseKeyboard(private val auto: UiAutomation, private val
             click(screen, screen.nodes.indices.filter { matches(screen.nodes[it]) }, symbol, "phoneticKey")
             evidence.put("phoneticKeyActions", evidence.optInt("phoneticKeyActions") + 1)
         }
+    }
+
+    private fun awaitLanguageDownloadQuiet() {
+        check(evidence.optInt("typingAttempts") == 0)
+        val start = SystemClock.elapsedRealtime()
+        val checks = JSONArray()
+        val state = JSONObject().put("maxWaitMs", 120_000).put("minimumWaitMs", 20_000)
+            .put("typingAttempts", 0).put("observations", checks).put("modelReadinessProven", false)
+        evidence.put("languageDownloadAdmission", state)
+        var quiet = 0
+        var previousSample = -1L
+        // 9763dc/run47279394527 displayed a pending language-pack notice and
+        // delivered Latin su3, despite the visible spoken Zhuyin labels. Wait only
+        // for a bounded, observed quiet UI; real candidate/DOM proof is still required.
+        stage("language_download_quiet", ime = true, timeoutMs = 120_000, pollIntervalMs = 1_000,
+            accept = { nodes ->
+                val elapsed = SystemClock.elapsedRealtime() - start
+                val manager = InstrumentationRegistry.getInstrumentation().targetContext
+                    .getSystemService(ConnectivityManager::class.java)
+                val capabilities = manager.getNetworkCapabilities(manager.activeNetwork)
+                val validated = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                val pending = nodes.filter { it.isVisibleToUser }.flatMap(::labels).any {
+                    it.contains("下載") || it.contains("download", true)
+                }
+                val layout = nodes.any { exact(it, "讷") &&
+                    it.viewIdResourceName == "com.google.android.inputmethod.latin:id/key_pos_2_1" }
+                if (elapsed - previousSample >= 900) {
+                    quiet = if (elapsed >= 20_000 && validated && layout && !pending) quiet + 1 else 0
+                    check(checks.length() < 128) { "Language admission observation cap" }
+                    checks.put(JSONObject().put("elapsedMs", elapsed).put("internetValidated", validated)
+                        .put("pendingDownloadNotice", pending).put("zhuyinLayoutVisible", layout)
+                        .put("quietSamples", quiet))
+                    previousSample = elapsed
+                }
+                quiet >= 3
+            }) { _ -> state.put("quietUiObserved", true).put("elapsedMs", SystemClock.elapsedRealtime() - start) }
     }
 
     fun activateConfiguredZhuyin() {

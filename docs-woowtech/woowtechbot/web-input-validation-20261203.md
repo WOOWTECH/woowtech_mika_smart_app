@@ -196,3 +196,26 @@ locator accepts these observed description/resource pairs and still requires
 three single key actions, the actual `你` candidate, DOM delivery, repeat-activation
 preservation and committed-draft reopen. This does not turn the failed run into
 Chinese-input evidence or establish TalkBack gesture/speech support.
+
+At `44b094aca78f2410a9815b475997ba35b8e81b4f`, run `47278888920`, the
+cold original target passed1/1. All twelve input-free predecessors passed, but
+idle12's original target failed before ACTION_FOCUS: the live reader and UIA
+both saw the same-window WebView root with zero children; Assist still found
+both controls. All13 Activity/WebView and registry/listener cleanups passed;
+QA stopped and secure settings restored. Same APK/provider/environment checks
+passed, so this is an eligible recurrence after input-free host lifecycles,
+not a product fix or proof that profile creation is the cause.
+
+At `9763dc12e4a76563467ffc1266c5eba0fba0a2c9`, run `47279394527`, all three
+spoken-description/resource-bound key actions were accepted, but delivered
+`su3` rather than Chinese. Two complete keyboard snapshots displayed
+`正在等待下載語言套件...`. The actual `你` candidate never appeared and the case
+failed; all four TalkBack phases and QA/settings cleanup passed. No Chinese
+composition, candidate commit or draft reopen is credited to this run.
+
+The next test-only candidate adds a pre-input, bounded public-UI observation:
+validated Internet, the same Zhuyin keyboard and no download notice for three
+complete samples, after at least20seconds and at most120seconds. No typing,
+model injection, credential use or hidden Gboard preference change occurs in
+this wait. A quiet UI is not proof of a downloaded model; actual candidate and
+DOM assertions remain mandatory. The old key/candidate deadlines are unchanged.

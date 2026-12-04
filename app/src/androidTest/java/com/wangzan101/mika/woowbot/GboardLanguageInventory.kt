@@ -88,9 +88,12 @@ internal object GboardLanguageInventory {
     internal fun capture(auto: UiAutomation, marker: String,
                          windowType: Int = AccessibilityWindowInfo.TYPE_APPLICATION,
                          lastObserved: JSONObject? = null,
+                         timeoutMs: Long = 12_000,
+                         pollIntervalMs: Long = 100,
                          accept: (List<AccessibilityNodeInfo>, List<Int>) -> Boolean): Screen {
+        require(timeoutMs in 1..120_000 && pollIntervalMs in 100..1_000)
         val start = SystemClock.elapsedRealtime()
-        val deadline = start + 12_000
+        val deadline = start + timeoutMs
         var polls = 0
         var incompletePolls = 0
         val navigationObservations = JSONArray()
@@ -177,7 +180,7 @@ internal object GboardLanguageInventory {
                     if (!keep) nodes.forEach { it.recycle() }
                 }
             }
-            SystemClock.sleep(minOf(100L, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0)))
+            SystemClock.sleep(minOf(pollIntervalMs, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0)))
         }
         error("Gboard application page marker missing within bound: $marker")
     }
