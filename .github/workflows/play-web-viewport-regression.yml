@@ -1,5 +1,17 @@
 name: Play viewport integration regression
 on:
+  push:
+    branches: [codex/play-web-share-focus-1203]
+    paths:
+      - '.github/workflows/play-web-viewport-regression.yml'
+      - '.github/scripts/play-viewport-regression-emulator.py'
+      - '.github/scripts/play-notice-results.py'
+      - '.github/scripts/gboard-editing-results.py'
+      - 'app/src/main/java/com/wangzan101/mika/woowbot/BotServiceActivity.kt'
+      - 'app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt'
+      - 'app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebExistingTalkBackDeviceTest.kt'
+      - 'app/src/androidTest/java/com/wangzan101/mika/woowbot/Gboard*.kt'
+      - 'app/src/androidTest/java/com/wangzan101/mika/woowbot/PlayNoticeViewportProbe.kt'
   workflow_dispatch:
 permissions:
   contents: read
