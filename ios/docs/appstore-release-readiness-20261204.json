@@ -1,0 +1,352 @@
+{
+  "schema_version": 1,
+  "checked_date": "2026-12-04",
+  "implementation_source": "a53b43c7d2b647e6710c2c45b8c71868b025ebff",
+  "app_store_ready": false,
+  "scope": "Release preparation only; no device, Simulator, Apple upload, submission or online policy change.",
+  "static_completed": {
+    "canonical_bundle": "io.woowtech.assistant",
+    "notification_extension": "io.woowtech.assistant.NotificationService",
+    "single_release_variant": "store",
+    "minimum_os": "17.0",
+    "source_app_icon": {
+      "size": [
+        1024,
+        1024
+      ],
+      "png_color_type": 2,
+      "alpha_channel": false,
+      "path": "../Sources/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+    },
+    "release_usage_descriptions": {
+      "NSCameraUsageDescription": "渥屋助理會在你掃描所選服務的配對 QR、於聊天中拍照附加（例如拍下學校通知單或繳費單，請助理整理重點），或允許網站使用相機時使用相機。",
+      "NSLocationWhenInUseUsageDescription": "渥屋助理只在你允許目前網站使用位置時提供位置，例如網站上的附近地點查詢。",
+      "NSMicrophoneUsageDescription": "渥屋助理會在你用說的輸入訊息（例如用說的列出要買的東西），或允許網站使用麥克風時使用麥克風。",
+      "NSLocalNetworkUsageDescription": "只有在你主動加入區域網路上的 woowtechbot 服務，或把模型服務、MCP 伺服器設成區域網路上的位址時（例如放在家裡電腦上的模型服務），渥屋助理才會連到你區網裡的那台裝置。",
+      "NSPhotoLibraryAddUsageDescription": "只有在你從附件預覽的分享選單選「儲存影像」時（例如把附上的照片存回相簿），渥屋助理才會把照片存到你的相簿。",
+      "NSSpeechRecognitionUsageDescription": "渥屋助理使用裝置上的語音辨識，把你主動說出的內容（例如「幫我排週末行程」）轉成聊天草稿裡的文字。"
+    },
+    "feature_flags": {
+      "WoowFeatureAskThisPage": false,
+      "WoowFeatureBotPush": false,
+      "WoowFeatureDenyPageMedia": false,
+      "WoowFeatureProviderSpeech": false
+    },
+    "privacy_manifests": [
+      {
+        "path": "Sources/App/PrivacyInfo.xcprivacy",
+        "sha256": "1183e179af51e9986204eafa86d19a88b1f5c35d231b9fbe249a8e1a23869b14",
+        "contents": {
+          "NSPrivacyTracking": false,
+          "NSPrivacyCollectedDataTypes": [
+            {
+              "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherUserContent",
+              "NSPrivacyCollectedDataTypeLinked": false,
+              "NSPrivacyCollectedDataTypeTracking": false,
+              "NSPrivacyCollectedDataTypePurposes": [
+                "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+              ]
+            }
+          ],
+          "NSPrivacyAccessedAPITypes": [
+            {
+              "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+              "NSPrivacyAccessedAPITypeReasons": [
+                "CA92.1"
+              ]
+            },
+            {
+              "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+              "NSPrivacyAccessedAPITypeReasons": [
+                "35F9.1"
+              ]
+            },
+            {
+              "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+              "NSPrivacyAccessedAPITypeReasons": [
+                "3B52.1",
+                "C617.1"
+              ]
+            },
+            {
+              "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace",
+              "NSPrivacyAccessedAPITypeReasons": [
+                "E174.1"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "path": "Sources/AssistantModels/PrivacyInfo.xcprivacy",
+        "sha256": "03980c92d18cd035a3351a53417b421797fe08b4ee3b81925d3e1e5411295e2f",
+        "contents": {
+          "NSPrivacyTracking": false,
+          "NSPrivacyCollectedDataTypes": [],
+          "NSPrivacyAccessedAPITypes": [
+            {
+              "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+              "NSPrivacyAccessedAPITypeReasons": [
+                "CA92.1"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "path": "Sources/AssistantSkills/PrivacyInfo.xcprivacy",
+        "sha256": "03980c92d18cd035a3351a53417b421797fe08b4ee3b81925d3e1e5411295e2f",
+        "contents": {
+          "NSPrivacyTracking": false,
+          "NSPrivacyCollectedDataTypes": [],
+          "NSPrivacyAccessedAPITypes": [
+            {
+              "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+              "NSPrivacyAccessedAPITypeReasons": [
+                "CA92.1"
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "offline_release_checks": {
+      "total": 141,
+      "passed": 141,
+      "skipped": 0,
+      "scope": "Python fixture tests only",
+      "repair": "Explicitly admit six existing closed Bot UI classes to the diagnostic allowlist; unknown/Live/non-UI selectors remain refused."
+    },
+    "notification_scope": "Remote bot push is off; local task notifications have a separate implemented path.",
+    "public_urls": [
+      {
+        "label": "privacy",
+        "url": "https://assistant-relay.woowtech.io/privacy/ios",
+        "http_status": 200,
+        "sha256": "07014536aef7be50849e859f32e264764881c56a7bffb06a211737b491d26da3"
+      },
+      {
+        "label": "support",
+        "url": "https://aiot.woowtech.io/",
+        "http_status": 200,
+        "sha256": "405a7e8cf4c753f4ced57fe8254faeb592a3c4d5f1d16b2a175625094107686b"
+      }
+    ],
+    "support_page_check": "Anonymous HTML contains a contact link; actual browser support interaction and current ASC contact were not tested.",
+    "profile_restart_device_exclusion": {
+      "path": "../Tests/WoowAssistantUITests/BotWebProfileRestartUITests.swift",
+      "change": "The non-Simulator setup throws XCTSkip; teardown has no App actions outside Simulator.",
+      "validation": "Simulator/device conditional frontend parse exit 0 only; no typecheck or execution.",
+      "review_basis": "Independent source review found that this one fixture class lacked its own non-Simulator skip."
+    }
+  },
+  "privacy_review": {
+    "public_policy_url": "https://assistant-relay.woowtech.io/privacy/ios",
+    "observed_public_http_status": 200,
+    "policy_html_sha256": "07014536aef7be50849e859f32e264764881c56a7bffb06a211737b491d26da3",
+    "policy_text_is_not_updated": true,
+    "native_manifest_is_not_ASC_answers": true,
+    "changes_to_review": [
+      {
+        "id": "website-location",
+        "source_facts": [
+          "Release plist and three localizations contain WhenInUse website location purposes.",
+          "The App product opens a per-profile WKWebView; no App-level CoreLocation caller was identified in the limited source audit.",
+          "A purpose string or a synthetic API result does not prove actual device permission or production data collection."
+        ],
+        "public_policy_gap": "The current Chinese and English policy says location is not requested.",
+        "unresolved": [
+          "Origins/frames that request and receive location",
+          "Precise/coarse handling, retention and account linkage",
+          "Which website/backend/model receives it and when",
+          "Withdrawal and deletion semantics"
+        ],
+        "proposed_policy_scope": "Describe website-triggered location, normal iOS/WebKit authorization, recipients and retention only after the service facts are verified. Do not promise no transmission/storage from an OS permission string."
+      },
+      {
+        "id": "bot-service-and-profiles",
+        "source_facts": [
+          "New connections use website pairing and explicit Web profile selection.",
+          "WKWebsiteDataStore is keyed by profile UUID; native credentials are not transferred into Web profiles.",
+          "Explicit local-network bot service use is present in addition to model/MCP local-network use."
+        ],
+        "public_policy_gap": "The local-network paragraph lists model/MCP use but does not mention the bot service path; service profiles/cookies and remote conversation persistence require review.",
+        "unresolved": [
+          "Server-side account/session/chat/attachment retention for the release services",
+          "Whether integrated services are developer/partner collection for App Privacy",
+          "Account deletion and local logout/removal distinctions"
+        ]
+      },
+      {
+        "id": "camera-microphone-files",
+        "source_facts": [
+          "Native chat attachment and user-selected website upload paths coexist.",
+          "Bot website media uses site consent, App system authorization and lifecycle checks.",
+          "Provider speech is disabled; native on-device speech and website microphone are separate paths."
+        ],
+        "public_policy_gap": "Review QR scanning and website media/attachment recipients explicitly; do not generalize native on-device speech promises to website recordings.",
+        "unresolved": [
+          "Website recording, file upload recipients and retention",
+          "App Privacy media types based on actual submitted/stored data",
+          "Physical capture, picker and revocation acceptance"
+        ]
+      }
+    ],
+    "Apple_guidance": "Assess embedded service traffic separately from general open-web browsing; review real collection and retention rather than assuming all WebViews are exempt.",
+    "Apple_source": "https://developer.apple.com/app-store/app-privacy-details/",
+    "ASC_answers_changed": false,
+    "HA_source_handoff": {
+      "provenance": "HA coordination source-only handoff received 2026-12-04; not a new service or device test by iOS",
+      "feature_source": "49c44f1e7ca509d6d540a5401501bbd6c4a920e2",
+      "packaging": "3f977bd7f4fc4bb7e79ab60d533e9c1481c13e85",
+      "first_party_geolocation": "No navigator geolocation call identified in the inspected first-party source; dynamic content and external pages remain separate.",
+      "origins": [
+        "https://woowtechbot-ha.woowtech.io",
+        "https://woowtechbot-apps.woowtech.io"
+      ],
+      "frame_scope": "SiteFrame/SiteThumb specify geolocation none; rc31 WebPanel has sandbox without an explicit geolocation allow attribute. Opaque app srcdoc uses allow-scripts allow-forms without allow-same-origin. None is a full iPad acceptance claim.",
+      "possible_dataflow": [
+        "External app obtains or is given content and explicitly submits through an allowed ui/update-model-context bridge.",
+        "POST /api/bots/{botId}/apps/{messageId}/context validates session/thread/bot/app and rate limits.",
+        "setAppContext serializes, bounds and secret-redacts text/structuredContent; it does not guarantee location redaction.",
+        "HA persists app.context in DATA_DIR/messages.db; an eligible normal send may include undelivered context in the selected model request.",
+        "delivered=true preserves context text. Empty new context clears the context field; thread deletion deletes associated message rows."
+      ],
+      "source_locations": [
+        "shared/app-frame/bridge.ts:333-347",
+        "server/routes/chat-apps.ts:40-41,89-109",
+        "server/chat-apps.ts:313-383",
+        "server/message-db.ts:19,140-141,465-466,646-662",
+        "server/store.ts:1243-1255",
+        "server/routes/bot-messages.ts:296-302,343-350"
+      ],
+      "not_proven": [
+        "Real GPS transmitted",
+        "All accounts can perform equivalent deletion in UI",
+        "WAL, logs, backups, external sites or provider copies erased",
+        "Location-specific TTL",
+        "Ownership or write authority for assistant-relay privacy deployment"
+      ],
+      "policy_maintainer": "not established by this handoff"
+    },
+    "native_source_review": {
+      "provenance": "8eed independent read-only review at exact a53 on 2026-12-04; no runtime execution",
+      "localization_scope": "Release purpose strings and all three source localizations inspected by main/peer; actual packed archive localizations still need checking.",
+      "developer_reporting": {
+        "source": "Sources/App/AIResponseReportDelivery.swift:22",
+        "source_fact": "An explicit AI response report POST sends id/reason/note/response/created_at_ms. The client source does not attach an account or device token. Backend retention/linkage is not established here.",
+        "privacy_implication": "Do not declare the entire app has no collection. Existing Other User Content manifest is a baseline, not proof of all server data practices."
+      },
+      "notification_scope": {
+        "remote_push": "Disabled by the Release feature flag.",
+        "local_notifications": "TaskNotificationCenterAdapter.swift:45 still authorizes and schedules local task notifications. Do not describe all notification use as disabled."
+      },
+      "account_deletion_scope": {
+        "source": "Sources/App/BotWorkspaceStore.swift:423,498",
+        "local_remove": "Local profile/website data removal and /api/auth/logout are present.",
+        "remote_account_or_history_deletion": "Not established by those operations; verify the release service account registration/deletion workflow independently."
+      },
+      "picker_scope": "PHPicker and selected file copies are present; no broad photo-library read permission is implied. Picker use does not imply selected files never leave the device."
+    },
+    "proposed_policy_update_for_owner_review": {
+      "status": "draft_not_published_requires_service_retention_and_policy_owner_confirmation",
+      "zh-Hant": [
+        "新增 woowtechbot 服務時，App 會使用個別的網站設定檔，配對與登入由該網站處理。網站的 Cookie、網站資料及送交服務的內容，須與本機助理資料分開說明。",
+        "網站可能透過 iOS 與 WebKit 請求定位授權。已取得定位權限的網站可能收到位置資料，並依其功能與政策處理或傳送。您可在正常的網站或系統權限設定調整授權。本機語音輸入的裝置上辨識方式，不代表網站麥克風的處理方式。",
+        "部分服務工具可明確提交後續模型對話使用的 context；服務可能保存該內容，並在合資格的後續請求送交所選模型。移除本機網站設定檔或登出，不代表已刪除服務歷史、模型供應商副本、日誌或備份。"
+      ],
+      "en-US": [
+        "When you add a woowtechbot service, the app uses a separate website profile for the service. Sign-in and pairing take place on that website. Website cookies and data, and content submitted to the service, must be considered separately from local assistant data.",
+        "A website may request location access through iOS and WebKit. A website with location permission may receive location information; changing the permission affects subsequent access. Location received by a website may be processed or sent by that website under its own policies. Native on-device speech behavior does not describe how website microphone use is handled.",
+        "Some service tools can explicitly submit context for a later model conversation. Such context can be saved by the service and passed to the selected model when a subsequent eligible request is sent. Removing a local website profile or logging out does not establish deletion of server history, model-provider copies, logs or backups."
+      ],
+      "questions_before_publication": [
+        "Identify and authorize the actual privacy-site maintainer.",
+        "Confirm production service recipients, retention, account linkage, deletion and backup behavior.",
+        "Review the actual App Privacy answers for the integrated service traffic, media and location.",
+        "Check the final release authorization and withdrawal flows on device."
+      ]
+    }
+  },
+  "screenshot_plan": {
+    "status": "awaiting_actual_final_candidate_captures",
+    "official_source": "https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/",
+    "checked_date": "2026-12-04",
+    "required_sets": [
+      {
+        "platform": "iPhone Dynamic Island medium",
+        "accepted_portrait_example": [
+          1179,
+          2556
+        ]
+      },
+      {
+        "platform": "iPad 13-inch",
+        "accepted_portrait_examples": [
+          [
+            2064,
+            2752
+          ],
+          [
+            2048,
+            2732
+          ]
+        ]
+      }
+    ],
+    "format": [
+      "png",
+      "jpg",
+      "jpeg"
+    ],
+    "alpha_channel_allowed": false,
+    "maximum_per_size": 10,
+    "scenes": [
+      "Unified app home and canonical identity",
+      "Normal local assistant conversation using synthetic content",
+      "Confirm service address before website sign-in",
+      "Full website workspace with a dedicated review bot and visible reply",
+      "Service profile selection without exposing cookies/tokens"
+    ],
+    "rules": [
+      "Use actual final App UI; do not upscale the 8th-generation iPad screenshot to impersonate a 13-inch capture.",
+      "Use only dedicated synthetic demo content and hide all live codes, account data and secrets.",
+      "Do not use old App 293/297 or Android/Safari screenshots as this App."
+    ]
+  },
+  "remaining": [
+    {
+      "id": "formal-candidate",
+      "status": "not_passed",
+      "detail": "Source a53 run 47291250841 attempt1 remains failure; partial focused/WK results and prior development signing do not establish distribution readiness."
+    },
+    {
+      "id": "physical-completion",
+      "status": "incomplete",
+      "detail": "Pairing/workspace/reopen were observed on App307; XCTest lifecycle, sensor acceptance and remaining UI cases remain open."
+    },
+    {
+      "id": "policy-and-privacy",
+      "status": "pending_service_facts_and_policy_owner"
+    },
+    {
+      "id": "review-demo",
+      "status": "not_ready",
+      "detail": "Previous QA invitation expired; HA model quota failed. Review needs a working client-only demonstration login and a usable model, privately supplied."
+    },
+    {
+      "id": "ASC-and-signing",
+      "status": "current_state_not_queried",
+      "detail": "Verify existing canonical App record, next build number and distribution export. Do not treat old November blockers as current or create another App."
+    },
+    {
+      "id": "screenshots",
+      "status": "plan_ready_captures_pending"
+    }
+  ],
+  "official_references": {
+    "SDK_requirements": "https://developer.apple.com/support/upcoming-requirements/",
+    "Xcode": "https://developer.apple.com/xcode/system-requirements",
+    "privacy": "https://developer.apple.com/app-store/app-privacy-details/"
+  }
+}

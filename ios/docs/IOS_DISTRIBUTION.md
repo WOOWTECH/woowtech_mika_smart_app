@@ -74,15 +74,15 @@ Apple 提供 `xcodebuild -downloadPlatform iOS -buildVersion <版本>` 安裝指
 
 建置與測試在獨立產生的 `.xcodeproj` 進行，不修改 `project.yml`；Debug／Release plist 均複製到該專案的 Configuration 路徑。App 與通知擴充功能使用各自 profile，framework 不套用 App profile。未知的 App extension／額外 App 明確拒絕，需要未來增加各自的 profile mapping。
 
-目前工作樹中的單一 App 發行腳本只接受 `--variant store`（預設值），workflow 亦固定使用 Store。程式保留的舊 Bot 身分資料僅供歷史識別，不是發行選項；不得用舊 `.bot` profile、產物報告或 IPA 代替單一 App 證據。這些工作樹變更仍待測試及整合。
+單一 App 發行腳本只接受 `--variant store`（預設值），workflow 亦固定使用 Store。程式保留的舊 Bot 身分資料僅供歷史識別，不是發行選項；不得用舊 `.bot` profile、產物報告或 IPA 代替單一 App 證據。2026-12-04 發行準備分支已完成 141 個離線 Python 發行檢查；這是工具與合成簽章資料檢查，不是實際 distribution 簽章、Apple 上傳或 App 驗收。
 
-同一 App 保留本機聊天及原生 QR／手動配對。完整 Web workspace 的簽章 profile、release trust、產品接線與端到端驗收仍未就緒；候選 adapter、傳輸元件或合成測試不代表已啟用。發布文案、截圖與審查說明須以實際啟用版本及驗收證據更新。
+同一 App 保留本機聊天，woowtechbot 新增及使用走獨立網站設定檔：QR、連結或手動資料先確認服務網址，再交給網站完成配對／登入。選擇設定檔不代表網站已登入，既有原生憑證不轉交網站。signed-profile 原生 verifier／adapter 原型的信任與接線條件另列，不是網站工作區的登入前置或已具備能力。發布文案、截圖及審查流程見 [單一 App 草稿](appstore-woowtechbot-0.3.0.md)，當版完整驗收仍待完成。
 
 App 的最低版本必須恰為 17.0；內嵌二進位檔不得要求高於 17.0。這是靜態檢查，仍需 runtime 測試。無簽章 `.app` 不是可安裝的 release；腳本不會把它包成假 IPA。簽章檢查也不把 ad-hoc code signature 當作 distribution 憑證。
 
 unsigned build、signed archive 與匯出 IPA 的實際 App `Info.plist` 的 `NSAppTransportSecurity` 只能是 `NSAllowsLocalNetworking: true`（0.3.0 起連到區網的 woowtechbot、模型與 MCP 服務需要）；空字典、其他鍵與 Debug 的 `127.0.0.1` 例外都拒絕，通過後報告記錄 `ats_local_networking_only: true`。單一 App 的 PlugIns 必須恰有一個 `io.woowtech.assistant.NotificationService`，版本與建置編號和 App 相同（`notification_extension_verified: true`）。文件共享的兩個實際 plist 布林值也必須為 true，報告記錄 `native_documents_enabled: true`。這些是產物檢查，不取代原生 Files 操作驗收。
 
-`PrivacyInfo.xcprivacy` 宣告 App 自有設定的 UserDefaults（`CA92.1`）及計時用途的 SystemBootTime（`35F9.1`）。後者對應語音輸入與瀏覽器計時用的 `systemUptime`；不收集裝置開機時間。發行檢查會讀取實際 App bundle 內的 manifest，驗證這兩個條目，報告記錄 `required_reason_entries_verified: true`。這是打包與已知 API 用途的檢查，不代表 App Store 審核或資料收集標籤已獲確認。[Apple 用途代碼](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)
+App 的 `PrivacyInfo.xcprivacy` 目前宣告 UserDefaults（`CA92.1`）、SystemBootTime（`35F9.1`）、FileTimestamp（`3B52.1`、`C617.1`）及 DiskSpace（`E174.1`）；AssistantModels／AssistantSkills 各有自己的 UserDefaults manifest。發行檢查會讀取打包後的三份 manifest，驗證所需條目，報告記錄 `required_reason_entries_verified: true`。這只核對打包與已宣告用途，不代表 App Privacy 的網站、媒體、位置等資料收集回答已確認，也不代表 Apple 審查通過。[Apple 用途代碼](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)
 
 所有簽章資料只從此 repository 的下列 Actions secrets 取得，不讀取本機帳號憑證或提交中的金鑰檔，也不使用 environment secrets：
 

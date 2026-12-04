@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "status": "draft_for_review",
+  "ready_to_submit": false,
+  "implementation_source": "a53b43c7d2b647e6710c2c45b8c71868b025ebff",
+  "app_identity": {
+    "bundle_id": "io.woowtech.assistant",
+    "version": "0.3.0",
+    "build": null,
+    "app_store_connect_record_id": null,
+    "historical_bot_is_not_a_second_submission": true
+  },
+  "copyright": "2026 WOOW TECH CO., LTD.",
+  "localizations": {
+    "zh-Hant": {
+      "name": "渥屋助理",
+      "subtitle": "對話、瀏覽與你的助理工作區",
+      "promotional_text": "在同一個 App 使用助理、瀏覽網頁，並連接你選擇的 woowtechbot 服務。",
+      "description": "渥屋助理將個人助理與 woowtechbot 網站工作區放在同一個 App。\n\n使用你設定的模型服務進行對話，管理對話、記憶與文件，並依需要設定 MCP 工具。你也可以使用內建瀏覽器瀏覽網站。\n\n連接 woowtechbot 時，掃描 QR、貼上配對連結，或輸入服務網址與配對碼。確認服務網址後，在獨立的網站設定檔中完成該服務的登入。不同設定檔分開管理；選擇設定檔不代表已登入。\n\n模型與 woowtechbot 功能需要相容的服務、網路連線及該服務要求的帳號或授權。可用功能與使用限制依你選擇的服務而異。送出的內容會由相關服務依其政策處理。",
+      "keywords": "人工智慧,對話助理,文件整理,網頁瀏覽,工作空間",
+      "whats_new": "整合個人助理與 woowtechbot 網站入口，新增明確的網站設定檔選擇，並改善配對與儲存失敗的處理。",
+      "support_url": "https://aiot.woowtech.io/",
+      "privacy_policy_url": "https://assistant-relay.woowtech.io/privacy/ios"
+    },
+    "zh-Hans": {
+      "name": "渥屋助理",
+      "subtitle": "对话、浏览与你的助理工作区",
+      "promotional_text": "在同一个 App 使用助理、浏览网页，并连接你选择的 woowtechbot 服务。",
+      "description": "渥屋助理将个人助理与 woowtechbot 网站工作区放在同一个 App。\n\n使用你设置的模型服务进行对话，管理对话、记忆与文档，并按需设置 MCP 工具。你也可以使用内置浏览器浏览网站。\n\n连接 woowtechbot 时，扫描 QR、粘贴配对链接，或输入服务网址与配对码。确认服务网址后，在独立的网站配置中完成该服务的登录。不同配置分开管理；选择配置不代表已登录。\n\n模型与 woowtechbot 功能需要兼容的服务、网络连接及该服务要求的账号或授权。可用功能与使用限制取决于所选服务。发送的内容由相关服务按其政策处理。",
+      "keywords": "人工智能,对话助理,文档整理,网页浏览,工作空间",
+      "whats_new": "整合个人助理与 woowtechbot 网站入口，新增明确的网站配置选择，并改善配对与保存失败的处理。",
+      "support_url": "https://aiot.woowtech.io/",
+      "privacy_policy_url": "https://assistant-relay.woowtech.io/privacy/ios"
+    },
+    "en-US": {
+      "name": "woowtech agent",
+      "subtitle": "Chat, browse, connect",
+      "promotional_text": "Use your assistant, browse the web, and connect to the woowtechbot services you choose in one app.",
+      "description": "woowtech agent brings your personal assistant and woowtechbot web workspaces together in one app.\n\nChat with the model service you configure, manage conversations, memories and documents, and configure MCP tools when needed. Browse websites in the built-in browser.\n\nTo connect to woowtechbot, scan a QR code, paste a pairing link, or enter the service address and pairing code. Confirm the address, then sign in through that service in a separate website profile. Profiles are managed separately; selecting a profile does not mean you are signed in.\n\nModel and woowtechbot features require compatible services, a network connection, and any account or authorization required by those services. Available features and usage limits depend on the service you choose. Related services process submitted content under their own policies.",
+      "keywords": "assistant,chat,documents,browser,workspace",
+      "whats_new": "Combines the personal assistant and woowtechbot website entry, adds explicit website profile selection, and improves handling of pairing and storage failures.",
+      "support_url": "https://aiot.woowtech.io/",
+      "privacy_policy_url": "https://assistant-relay.woowtech.io/privacy/ios"
+    }
+  },
+  "review_instructions": {
+    "zh-Hant": [
+      "從主畫面的新增或服務切換入口新增 woowtechbot。",
+      "以專用審查服務的 QR、連結或手動網址與新配對碼操作，核對服務網址後開啟網站。",
+      "在明確選定的網站設定檔內，依網站提供的方式完成登入，再開啟指定的示範機器人與對話。",
+      "送出專用的非敏感測試文字，核對工作區側欄、最新回覆可見與重開後的歷史。",
+      "相機、麥克風與定位僅在需要時透過正常授權流程測試；拒絕後仍應可用文字操作。"
+    ],
+    "en-US": [
+      "Add woowtechbot from the home add menu or the service switcher.",
+      "Use the dedicated review service QR, link, or address and a fresh code. Confirm the service address before opening its website.",
+      "Explicitly choose the website profile, sign in through the website, and open the designated demonstration bot and conversation.",
+      "Send non-sensitive test text, check the workspace sidebar and visible latest reply, then reopen to check history.",
+      "Test camera, microphone or location only through normal permission prompts when needed; text use must remain available after denial."
+    ],
+    "credentials_provided": false,
+    "private_delivery_required": [
+      "review_service_address",
+      "working_client_only_review_login",
+      "demonstration_bot",
+      "tested_recovery_or_replacement_code_instructions"
+    ],
+    "model_response_availability_verified": false,
+    "reviewer_contact_state": "Existing ASC review contact has not been queried in this preparation run; do not assume it is missing."
+  },
+  "not_advertised_as_available": [
+    "remote push delivery",
+    "provider speech transcription",
+    "Ask this page",
+    "native signed-profile workspace proof",
+    "automatic migration of old Bot credentials"
+  ],
+  "submission_blockers": [
+    "same_candidate_required_checks_and_physical_acceptance",
+    "public_privacy_policy_and_App_Privacy_dataflow_alignment",
+    "dedicated_review_login_and_functioning_model",
+    "current_ASC_build_record_and_distribution_export",
+    "actual_accepted_size_screenshots_and_review_contact"
+  ],
+  "official_field_limits_source": [
+    "https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/",
+    "https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/"
+  ]
+}
