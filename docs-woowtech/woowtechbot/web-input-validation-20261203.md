@@ -678,3 +678,21 @@ coordinates absent from the restored cache and then fetched metadata from the
 official repositories, with no FAILED dependency entries or HTTP429 in its report.
 This establishes metadata resolution only. Its subsequent run47331405209 builds
 the same source for the three new Play methods; OS results are still pending.
+
+Source`09d6eba65b1de72d11525c8d29626686dabacda7`, run`47331990476`,
+built successfully and executed editor job`145040741777` once. It failed again at
+the single `clipboard_enable` click, before clipboard writing. The exact-source
+receipt, three timed actions, four bound TalkBack phases, QA stop and six-setting
+restoration were checked. Opening the panel returned true in31ms, AX focus true
+in3ms, then CLICK false in63ms (both uptime and elapsed realtime). Query-to-click
+was10ms and all refresh guards matched. A complete five-second callback wait did
+not occur; this does not identify which dispatch/target path returned false.
+The original failure and post-action snapshot remain. No retry was performed.
+Local diagnostic: `gboard-panel-timing-09d6eba6.json`.
+
+Play755b73d0/run47331405209 subsequently built and executed the three new methods,
+with0passed/3failed. Editor failed its enable action; textarea failed its tile
+paste action after successful enable/reopen. The Chinese boundary showed focus
+already lost before the first key, during the interval after `beforeKeys`; the
+cause remains unknown. Every method's TalkBack and cleanup checks passed. See
+the independent Play verification record for exact jobs and raw receipt paths.
