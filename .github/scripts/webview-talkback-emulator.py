@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -20,13 +21,19 @@ PACKAGE = 'com.google.android.marvin.talkback'
 COMPONENT = PACKAGE + '/' + PACKAGE + '.TalkBackService'
 ADB = ['adb', '-s', 'emulator-5554']
 QA = 'io.woowtech.agent.pocomediaqa'
-SETTINGS = ('enabled_accessibility_services', 'accessibility_enabled', 'touch_exploration_enabled')
+SETTINGS = ('enabled_accessibility_services', 'accessibility_enabled', 'touch_exploration_enabled',
+            'default_input_method', 'enabled_input_methods', 'selected_input_method_subtype')
 CLASS = 'com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest'
-# Previous 15 retain their source and receipts; this run selects only the new contrast.
-METHODS = ('editorCompositionIdleWithoutLabelQuery', 'editorCompositionIdleWithOneLabelQuery')
+# Previous 17 retain their source and receipts; this run selects only the bound-IC contrast.
+METHODS = ('editorCompositionWithManualConnectionAndTestIme', 'editorCompositionWithCurrentTestImeConnection')
+TEST_IME_CLASS = 'com.wangzan101.mika.woowbot.TestCompositionInputMethodService'
 
 
 def adb(*args, timeout=90):
+    # adb shell joins argument strings; quote once for the DEVICE shell, including
+    # empty settings and enabled_input_methods values containing subtype semicolons.
+    if args and args[0] == 'shell':
+        args = ('shell', shlex.join(args[1:]))
     result = subprocess.run([*ADB, *args], capture_output=True, text=True, timeout=timeout)
     if result.returncode:
         raise RuntimeError('emulator command failed: ' + repr(args) + ': ' + result.stderr)
@@ -96,9 +103,11 @@ def main(apk_dir):
         raise RuntimeError('GitHub disposable emulator required; refusing local/physical execution')
     receipt = {'workflowHead': os.environ['GITHUB_SHA'], 'apkSourceHead': os.environ['GITHUB_SHA'],
                'productSourceBaseline': PRODUCT_BASELINE,
-               'scope': 'real TalkBack present during UiAutomation actions on synthetic HTML; not gestures/speech/POCO',
+               'scope': 'real TalkBack with a dedicated synthetic IME on synthetic HTML; manual vs actual bound IC, not Gboard typing/gestures/speech/POCO',
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     before = None
+    test_ime = None
+    test_package = None
     phase = 'emulator_admission'
     exit_code = 1
     try:
@@ -138,6 +147,22 @@ def main(apk_dir):
         before = {key: adb('shell', 'settings', 'get', 'secure', key) for key in SETTINGS}
         if before['enabled_accessibility_services'] not in ('null', '') or before['accessibility_enabled'] not in ('null', '0'):
             raise RuntimeError('Fresh emulator unexpectedly has an enabled service; refusing to replace it')
+        if before['default_input_method'] in ('null', ''):
+            raise RuntimeError('Original selected keyboard missing; cannot guarantee restoration')
+        test_package = matches[0][0]
+        if test_package != QA + '.test':
+            raise RuntimeError('Unexpected test APK package')
+        test_ime = test_package + '/' + TEST_IME_CLASS
+        phase = 'test_ime_enable'
+        receipt['settingsWritten'] = True
+        receipt['testImeTouched'] = True
+        receipt['originalIme'] = before['default_input_method']
+        adb('shell', 'pm', 'enable', test_ime)
+        adb('shell', 'ime', 'enable', test_ime)
+        adb('shell', 'ime', 'set', test_ime)
+        if adb('shell', 'settings', 'get', 'secure', 'default_input_method') != test_ime:
+            raise RuntimeError('Dedicated test IME selection failed')
+        receipt['testImeSelected'] = True
         phase = 'service_enable'
         receipt['settingsWritten'] = True
         adb('shell', 'settings', 'put', 'secure', 'enabled_accessibility_services', COMPONENT)
@@ -159,6 +184,7 @@ def main(apk_dir):
         selectors = ','.join(CLASS + '#' + method for method in METHODS)
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,
                               '-e', 'observeExistingTalkBack', 'true', '-e', 'expectedProductWebView', 'preserving',
+                              '-e', 'testCompositionIme', 'true',
                               '/'.join(matches[0])], capture_output=True, text=True, timeout=900)
         output = run.stdout + run.stderr
         Path('talkback-instrumentation.txt').write_text(output)
@@ -183,7 +209,30 @@ def main(apk_dir):
             if not receipt['qaCleanup']['stopped'] or receipt['qaCleanup']['errors']:
                 exit_code = 1
         if before is not None and receipt['settingsWritten']:
+            ime_errors = []
+            if receipt.get('testImeTouched'):
+                for args in (('ime', 'set', before['default_input_method']),
+                             ('ime', 'disable', test_ime), ('pm', 'default-state', test_ime),
+                             ('am', 'force-stop', test_package)):
+                    try:
+                        output = adb('shell', *args)
+                        if args[0:2] == ('pm', 'default-state') and 'new state: default' not in output:
+                            raise RuntimeError('Component default state unconfirmed')
+                    except Exception as error:
+                        ime_errors.append(type(error).__name__ + ': ' + ' '.join(args[:2]))
             receipt['restorationErrors'] = restore(before)
+            receipt['restorationErrors'].extend(ime_errors)
+            if receipt.get('testImeTouched'):
+                try:
+                    if test_ime in adb('shell', 'ime', 'list', '-s').splitlines():
+                        receipt['restorationErrors'].append('Test IME remains enabled')
+                    processes = adb('shell', 'ps', '-A', '-o', 'NAME').splitlines()
+                    if not processes or processes[0].strip() != 'NAME':
+                        raise RuntimeError('Invalid process list')
+                    if any(p == test_package or p.startswith(test_package + ':') for p in processes):
+                        receipt['restorationErrors'].append('Test APK process remains active')
+                except Exception as error:
+                    receipt['restorationErrors'].append(type(error).__name__ + ': verify test IME cleanup')
             receipt['settingsRestored'] = not receipt['restorationErrors']
             if receipt['restorationErrors']:
                 exit_code = 1

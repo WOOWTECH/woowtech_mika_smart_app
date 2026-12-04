@@ -10,6 +10,18 @@
         </intent>
     </queries>
     <application>
+        <!-- Disposable emulator only. The runner explicitly enables/selects/restores this IME. -->
+        <service android:name="com.wangzan101.mika.woowbot.TestCompositionInputMethodService"
+            android:enabled="false" android:exported="true"
+            android:process=":composition_ime"
+            android:label="Synthetic composition test IME"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im"
+                android:resource="@xml/test_composition_input_method" />
+        </service>
         <activity android:name="com.wangzan101.mika.woowbot.BotWebShareReceiverActivity"
             android:exported="true" android:label="Website share test receiver">
             <intent-filter>

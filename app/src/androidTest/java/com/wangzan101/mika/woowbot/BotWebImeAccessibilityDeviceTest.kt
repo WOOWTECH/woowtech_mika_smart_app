@@ -219,7 +219,7 @@ class BotWebImeAccessibilityDeviceTest {
         assertTrue("Bound reader omitted WebView buttons: $reader", reader.getInt("webButtons") >= 2)
     }
 
-    private fun focusAndConnect(label: String, id: String, touch: Boolean = false): Pair<WebView, InputConnection> {
+    private fun focusField(label: String, id: String, touch: Boolean): WebView {
         awaitEditable(label)
         val view = web()!!
         val field = node(label, editable = true)!!
@@ -233,6 +233,11 @@ class BotWebImeAccessibilityDeviceTest {
         if (jsString(view, "document.activeElement.id") != id) {
             throw AssertionError("$id did not receive focus; ${focusDiagnostics(view, label)}")
         }
+        return view
+    }
+
+    private fun focusAndConnect(label: String, id: String, touch: Boolean = false): Pair<WebView, InputConnection> {
+        val view = focusField(label, id, touch)
         var connection: InputConnection? = null
         waitFor("no WebView input connection for $id") {
             instrumentation.runOnMainSync { connection = view.onCreateInputConnection(EditorInfo()) }
@@ -625,6 +630,154 @@ class BotWebImeAccessibilityDeviceTest {
             try {
                 instrumentation.sendStatus(2, Bundle().apply {
                     putString("composition_label_query_control", evidence.toString())
+                })
+            } catch (failure: Throwable) {
+                val primary = primaryFailure
+                if (primary == null) throw failure else primary.addSuppressed(failure)
+            }
+        }
+    }
+
+    /** Only a disabled-by-default test-APK IME on the disposable emulator accepts this
+     * DUMP-protected control. It never receives arbitrary text or a production editor.
+     */
+    private fun compositionImeCommand(operation: String, generation: Int? = null, allowStarting: Boolean = false): JSONObject {
+        require(operation in setOf("status", "compose", "commit"))
+        require(!allowStarting || operation == "status")
+        val packageName = instrumentation.context.packageName
+        require(packageName == "io.woowtech.agent.pocomediaqa.test")
+        val command = "am broadcast --receiver-foreground -a io.woowtech.testing.COMPOSITION_IME_CONTROL -p $packageName --es operation $operation" +
+            (generation?.let { require(it >= 0); " --ei generation $it" } ?: "")
+        val capturedAutomation = automation
+        val done = CountDownLatch(1)
+        val accepting = java.util.concurrent.atomic.AtomicBoolean(true)
+        val descriptor = java.util.concurrent.atomic.AtomicReference<ParcelFileDescriptor>()
+        val output = java.util.concurrent.atomic.AtomicReference<String>()
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val worker = Thread({
+            try {
+                val pfd = capturedAutomation.executeShellCommand(command)
+                descriptor.set(pfd)
+                if (!accepting.get()) { pfd.close(); return@Thread }
+                val bytes = ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readNBytes(65537) }
+                require(bytes.size <= 65536) { "IME control response too large" }
+                output.set(String(bytes, Charsets.UTF_8))
+            } catch (error: Throwable) { failure.set(error) }
+            finally { done.countDown() }
+        }, "test-ime-control").apply { isDaemon = true }
+        try {
+            worker.start()
+            assertTrue("test IME command timed out; no retry", done.await(10, TimeUnit.SECONDS))
+            failure.get()?.let { throw AssertionError("test IME command failed", it) }
+            val raw = output.get() ?: ""
+            val encoded = Regex("data=\"([A-Za-z0-9+/=]+)\"").find(raw)?.groupValues?.get(1)
+            if (allowStarting && encoded == null && raw.lineSequence().any { it.trim() == "Broadcast completed: result=0" }) {
+                return JSONObject().put("ok", false).put("ready", false).put("reason", "receiver_not_ready")
+            }
+            assertNotNull("test IME did not return structured result", encoded)
+            val result = JSONObject(String(android.util.Base64.decode(encoded!!, android.util.Base64.DEFAULT), Charsets.UTF_8))
+            assertEquals("unexpected test IME schema", 1, result.getInt("schema"))
+            assertEquals("unexpected test IME operation", operation, result.getString("operation"))
+            return result
+        } finally {
+            accepting.set(false)
+            try { descriptor.get()?.close() } catch (_: Exception) { }
+        }
+    }
+
+    /** Dedicated synthetic IME, NO_ACTION: manual app IC versus actual bound IME IC.
+     * No call to onCreateInputConnection is made in the current-IME arm.
+     */
+    internal fun editorCompositionTestImeControl(useCurrentIme: Boolean) {
+        assertEquals("explicit disposable test-IME opt-in required", "true",
+            InstrumentationRegistry.getArguments().getString("testCompositionIme"))
+        val component = ComponentName(instrumentation.context.packageName,
+            "com.wangzan101.mika.woowbot.TestCompositionInputMethodService")
+        assertEquals("unexpected selected keyboard", component, ComponentName.unflattenFromString(
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)))
+        val view = focusField("富文字輸入", "editor", false)
+        requireExpectedHost(view)
+        var manual: InputConnection? = null
+        if (!useCurrentIme) {
+            instrumentation.runOnMainSync { manual = view.onCreateInputConnection(EditorInfo()) }
+            assertNotNull("manual input connection missing", manual)
+        }
+        var startup = JSONObject()
+        var startupMisses = 0
+        waitFor("test IME start-input-view did not complete") {
+            startup = compositionImeCommand("status", allowStarting = true)
+            if (startup.optString("reason") == "receiver_not_ready") startupMisses++
+            startup.optBoolean("ok") && startup.optBoolean("ready") && startup.optBoolean("matchesQa")
+        }
+        waitFor("test IME not visible") {
+            var visible = false
+            instrumentation.runOnMainSync { visible = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
+            visible
+        }
+        val generation = startup.getInt("generation")
+        val createdAt = startup.getLong("createdAtElapsedMs")
+        fun snapshot() = JSONObject(requireNotNull(jsString(view,
+            "JSON.stringify({at:performance.now(),active:document.activeElement.id," +
+                "value:document.getElementById('editor').textContent," +
+                "starts:window.events.filter(e=>e.id==='editor'&&e.type==='compositionstart').length," +
+                "ends:window.events.filter(e=>e.id==='editor'&&e.type==='compositionend').length," +
+                "focusout:window.focusTrace.filter(e=>e.id==='editor'&&e.type==='focusout').length," +
+                "submitCount:window.submitCount,events:window.events.filter(e=>e.id==='editor')})")))
+        val evidence = JSONObject().put("useCurrentIme", useCurrentIme).put("startup", startup)
+            .put("startupReceiverMisses", startupMisses)
+            .put("manualConnections", if (useCurrentIme) 0 else 1).put("activationCount", 0).put("intervalMs", 750)
+        var primaryFailure: Throwable? = null
+        try {
+            if (useCurrentIme) {
+                val injected = compositionImeCommand("compose", generation)
+                evidence.put("injection", injected)
+                assertTrue("bound IME injection rejected", injected.getBoolean("ok"))
+                assertEquals("IME restarted before injection", createdAt, injected.getLong("createdAtElapsedMs"))
+                assertEquals("IME generation changed before injection", generation, injected.getInt("generation"))
+            } else ime { manual!!.setComposingText("ㄋ", 1) }
+            // OS-bound calls cross processes. Await this single injection's delivery,
+            // never re-inject. An already-ended composition still fails admission below.
+            waitFor("single injection did not reach renderer") {
+                jsString(view, "document.getElementById('editor').textContent") == "ㄋ"
+            }
+            val before = snapshot()
+            evidence.put("before", before)
+            assertEquals("admission lost focus", "editor", before.getString("active"))
+            assertEquals("admission composing value missing", "ㄋ", before.getString("value"))
+            assertEquals("admission composition must start once", 1, before.getInt("starts"))
+            assertEquals("admission already ended; no reinjection", 0, before.getInt("ends"))
+            val start = SystemClock.elapsedRealtime()
+            SystemClock.sleep(750)
+            val after = snapshot() // Before any other shell/AX/insets diagnostic.
+            evidence.put("after", after).put("elapsedMs", SystemClock.elapsedRealtime() - start)
+            val current = compositionImeCommand("status")
+            evidence.put("afterIme", current)
+            assertTrue("test IME session ended", current.getBoolean("ready"))
+            assertEquals("test IME service restarted", createdAt, current.getLong("createdAtElapsedMs"))
+            assertEquals("test IME generation changed", generation, current.getInt("generation"))
+            assertEquals("idle lost focus", "editor", after.getString("active"))
+            assertEquals("idle changed composing value", "ㄋ", after.getString("value"))
+            assertEquals("idle started another composition", 1, after.getInt("starts"))
+            assertEquals("idle ended composition", 0, after.getInt("ends"))
+            assertEquals("idle blurred editor", before.getInt("focusout"), after.getInt("focusout"))
+            assertEquals("idle submitted", 0, after.getInt("submitCount"))
+            val commit = compositionImeCommand("commit", generation)
+            evidence.put("commit", commit)
+            assertTrue("test IME commit rejected", commit.getBoolean("ok"))
+            assertEquals("IME restarted before commit", createdAt, commit.getLong("createdAtElapsedMs"))
+            assertEquals("IME generation changed before commit", generation, commit.getInt("generation"))
+            waitFor("test IME commit missing") { jsString(view, "document.getElementById('editor').textContent") == "你好" }
+            val committed = snapshot()
+            evidence.put("committed", committed)
+            assertEquals("commit must end composition once", 1, committed.getInt("ends"))
+            assertEquals("commit must not submit", 0, committed.getInt("submitCount"))
+        } catch (failure: Throwable) {
+            primaryFailure = failure
+            throw failure
+        } finally {
+            try {
+                instrumentation.sendStatus(2, Bundle().apply {
+                    putString("composition_test_ime_control", evidence.toString())
                 })
             } catch (failure: Throwable) {
                 val primary = primaryFailure

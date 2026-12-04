@@ -62,4 +62,7 @@ class BotWebExistingTalkBackDeviceTest {
     // Independent minimal contrast; never substituted for any of the previous 15.
     @Test fun editorCompositionIdleWithoutLabelQuery() = fixture.editorCompositionLabelQueryControl(false)
     @Test fun editorCompositionIdleWithOneLabelQuery() = fixture.editorCompositionLabelQueryControl(true)
+
+    @Test fun editorCompositionWithManualConnectionAndTestIme() = fixture.editorCompositionTestImeControl(false)
+    @Test fun editorCompositionWithCurrentTestImeConnection() = fixture.editorCompositionTestImeControl(true)
 }
