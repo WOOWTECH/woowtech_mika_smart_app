@@ -1624,6 +1624,88 @@ class BotWebImeAccessibilityDeviceTest {
         } finally { candidate?.recycle() }
     }
 
+    /** Actual stock settings UI, no language change or typing. Fresh emulator only. */
+    internal fun gboardLanguageSettingsInventory() {
+        val evidence = JSONObject().put("schema", 1).put("phase", "admission")
+            .put("typingAttempts", 0).put("manualConnections", 0)
+            .put("settingsKeyActions", 0).put("languageChangeActions", 0)
+            .put("languageSelectionVerified", false)
+        var primary: Throwable? = null
+        try {
+            requireGboardKeyInputAdmission(evidence)
+            assertEquals("explicit settings-only probe required", "true",
+                InstrumentationRegistry.getArguments().getString("gboardLanguageInventory"))
+            withGboardKeyWindowAccess(evidence) { auto ->
+                evidence.put("phase", "focus-empty-editor")
+                val view = focusField("富文字輸入", "editor", false)
+                requireExpectedHost(view)
+                waitFor("stock Gboard IME missing") { gboardKeyImeVisible(view) }
+                val before = gboardKeyDomSnapshot(view)
+                evidence.put("domBefore", before)
+                assertGboardKeyDom(before, "")
+                val originalDocument = js(view, "performance.timeOrigin")
+                assertNotNull("missing original document identity", originalDocument)
+                evidence.put("phase", "settings-key")
+                val lookup = JSONObject()
+                evidence.put("settingsKeyLookup", lookup)
+                withUniqueGboardKey(auto, "Settings", lookup) { key ->
+                    evidence.put("settingsKeyActions", 1)
+                    val accepted = key.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    evidence.put("settingsKeyAccepted", accepted)
+                    assertTrue("settings navigation rejected", accepted)
+                }
+                var navigationFailure: Throwable? = null
+                try {
+                    evidence.put("phase", "settings-pages")
+                    GboardLanguageInventory.collect(auto, evidence)
+                    evidence.put("phase", "complete")
+                } catch (failure: Throwable) {
+                    navigationFailure = failure
+                    throw failure
+                } finally {
+                    try {
+                      // Normal task return, not page reload/recreation or direct field focus.
+                      // The same synthetic Activity/WebView must still exist, with no input.
+                      // Use the exact existing service Activity, not the launcher/new service.
+                      val returnIntent = BotServiceActivity.intent(context, services.single().id).apply {
+                          addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                        }
+                      context.startActivity(returnIntent)
+                      waitFor("synthetic host did not return") { webReady() }
+                      assertSame("settings navigation recreated WebView", view, web())
+                      assertEquals("settings navigation reloaded document", originalDocument, js(view, "performance.timeOrigin"))
+                      evidence.put("sameWebViewAndDocumentAfterReturn", true)
+                      val after = gboardKeyDomSnapshot(view)
+                      evidence.put("domAfterReturn", after)
+                      assertEquals("settings observation typed content", "", after.getString("value"))
+                      assertTrue("settings observation changed other field", after.getBoolean("textareaEmpty"))
+                      for (name in listOf("starts", "updates", "ends", "inputs", "submitCount", "buttonCount"))
+                          assertEquals("settings observation changed $name", 0, after.getInt(name))
+                      } catch (failure: Throwable) {
+                      evidence.put("returnFailureType", failure.javaClass.simpleName)
+                      if (navigationFailure != null) navigationFailure!!.addSuppressed(failure) else throw failure
+                    }
+                }
+            }
+        } catch (failure: Throwable) {
+            primary = failure
+            evidence.put("failurePhase", evidence.getString("phase")).put("failureType", failure.javaClass.simpleName)
+        } finally {
+            evidence.put("status", if (primary == null) "observed" else "failed")
+            var output = evidence.toString()
+            if (output.toByteArray(Charsets.UTF_8).size > 440 * 1024) {
+                evidence.remove("screens")
+                evidence.put("status", "failed").put("screensOmitted", true)
+                val failure = AssertionError("settings receipt cap exceeded")
+                if (primary == null) primary = failure else primary!!.addSuppressed(failure)
+                output = evidence.toString()
+            }
+            try { instrumentation.sendStatus(2, Bundle().apply { putString("gboard_language_inventory", output) }) }
+            catch (failure: Throwable) { if (primary == null) primary = failure else primary!!.addSuppressed(failure) }
+        }
+        primary?.let { throw it }
+    }
+
     /** Independent actual-Gboard candidates; The observed '.' key's commit semantics are assertions to test. */
     internal fun actualGboardEditorActivation(reopen: Boolean) {
         val method = "com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest#" +
