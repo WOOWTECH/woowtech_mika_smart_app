@@ -41,6 +41,7 @@ class BotWebImeAccessibilityDeviceTest {
     internal var automationFlags: Int = 0 // Historical tests retain default suppression.
     internal var expectedWebViewClass: Class<out WebView> = BotAccessibleWebView::class.java
     internal var usePlatformWebViewForFixture: Boolean = false
+    internal var readinessFailureProbe: ((android.app.UiAutomation, WebView?, String) -> Unit)? = null
     private val automation get() = instrumentation.getUiAutomation(automationFlags)
     private val context = instrumentation.targetContext
     private val services = mutableListOf<BotService>()
@@ -175,6 +176,14 @@ class BotWebImeAccessibilityDeviceTest {
                 webReady() && node(label, editable = true)?.isVisibleToUser == true
             }
         } catch (failure: AssertionError) {
+            readinessFailureProbe?.let { probe ->
+                // Independent fixed-count diagnostic: retain the original timeout and skip
+                // the legacy cache/Assist/structural probes in this explicit cohort only.
+                try { probe(automation, web(), label) } catch (diagnostic: Throwable) {
+                    failure.addSuppressed(diagnostic)
+                }
+                throw failure
+            }
             var failedWeb: WebView? = null
             val observation = JSONObject().put("label", label)
                 .put("state", runCatching { web()?.also { failedWeb = it }?.let { focusDiagnostics(it, label) } }.getOrElse { it.toString() })

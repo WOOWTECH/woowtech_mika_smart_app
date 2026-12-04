@@ -1,7 +1,5 @@
 name: Isolated real TalkBack input
 on:
-  push:
-    branches: ["codex/android-talkback-emulator-1204"]
   workflow_dispatch:
 permissions:
   contents: read

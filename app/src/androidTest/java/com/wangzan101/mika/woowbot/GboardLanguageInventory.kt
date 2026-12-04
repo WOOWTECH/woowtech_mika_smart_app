@@ -38,6 +38,8 @@ internal object GboardLanguageInventory {
         }
     }
 
+    private class IncompleteScreen : RuntimeException()
+
     private class Screen(val nodes: List<AccessibilityNodeInfo>, val parents: List<Int>,
                          val receipt: JSONObject) : AutoCloseable {
         override fun close() { nodes.forEach { it.recycle() } }
@@ -72,6 +74,8 @@ internal object GboardLanguageInventory {
         val start = SystemClock.elapsedRealtime()
         val deadline = start + 12_000
         var polls = 0
+        var incompletePolls = 0
+        val navigationObservations = JSONArray()
         while (SystemClock.elapsedRealtime() < deadline) {
             polls++
             var root: AccessibilityNodeInfo? = null
@@ -124,7 +128,7 @@ internal object GboardLanguageInventory {
                     check(bytes <= 128 * 1024) { "Tree byte cap exceeded" }
                     items.put(item)
                     for (i in 0 until node.childCount) {
-                        val child = checkNotNull(node.getChild(i)) { "Incomplete settings tree" }
+                        val child = node.getChild(i) ?: throw IncompleteScreen()
                         try { visit(child, depth + 1, index) } finally { child.recycle() }
                     }
                 }
@@ -147,9 +151,18 @@ internal object GboardLanguageInventory {
                         keep = true
                         return Screen(nodes, parents, JSONObject().put("complete", true)
                             .put("windowId", captured.windowId).put("nodes", items).put("nodeCount", nodes.size)
-                            .put("treeBytes", bytes).put("polls", polls)
+                            .put("treeBytes", bytes).put("polls", polls).put("incompletePolls", incompletePolls)
+                            .put("navigationObservations", navigationObservations)
                             .put("queryElapsedMs", SystemClock.elapsedRealtime() - start))
                     }
+                } catch (_: IncompleteScreen) {
+                    // A child can disappear while an accepted navigation replaces the page.
+                    // Discard the ENTIRE snapshot, retain this failed read, and perform no action.
+                    // The original deadline still bounds admission of one complete new page.
+                    incompletePolls++
+                    check(navigationObservations.length() < 128) { "Navigation observation cap exceeded" }
+                    navigationObservations.put(JSONObject().put("poll", polls).put("visitedNodes", nodes.size)
+                        .put("elapsedMs", SystemClock.elapsedRealtime() - start).put("complete", false))
                 } finally {
                     captured.recycle()
                     if (!keep) nodes.forEach { it.recycle() }
