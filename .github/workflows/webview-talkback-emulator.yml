@@ -81,7 +81,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle --timeout=10
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Verify bound-IME repeated activation and committed draft reopen with stock TalkBack
+      - name: Observe stock Gboard keyboard accessibility with stock TalkBack
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

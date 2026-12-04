@@ -24,10 +24,11 @@ QA = 'io.woowtech.agent.pocomediaqa'
 SETTINGS = ('enabled_accessibility_services', 'accessibility_enabled', 'touch_exploration_enabled',
             'default_input_method', 'enabled_input_methods', 'selected_input_method_subtype')
 CLASS = 'com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest'
-# Previous 19 retain their source and receipts; this run selects only the bound-IME regressions.
-METHODS = ('boundImeTextareaRepeatPreservesComposition', 'boundImeEditorRepeatPreservesComposition',
-           'boundImeTextareaCommittedDraftReopens', 'boundImeEditorCommittedDraftReopens')
+# Previous 23 retain their source and receipts; this run only observes stock Gboard exposure.
+METHODS = ('gboardKeyboardExposureOnSyntheticEditor',)
+USE_TEST_IME = False
 TEST_IME_CLASS = 'com.wangzan101.mika.woowbot.TestCompositionInputMethodService'
+GBOARD_IME = 'com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME'
 
 
 def adb(*args, timeout=90):
@@ -104,7 +105,7 @@ def main(apk_dir):
         raise RuntimeError('GitHub disposable emulator required; refusing local/physical execution')
     receipt = {'workflowHead': os.environ['GITHUB_SHA'], 'apkSourceHead': os.environ['GITHUB_SHA'],
                'productSourceBaseline': PRODUCT_BASELINE,
-               'scope': 'real TalkBack with actual-bound synthetic test IME on synthetic HTML; repeat activation and committed draft reopen, not Gboard typing/gestures/speech/POCO',
+               'scope': 'real TalkBack and stock Gboard on synthetic HTML; bounded keyboard accessibility exposure only, no keyboard typing/gestures/speech/POCO',
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     before = None
     test_ime = None
@@ -154,17 +155,31 @@ def main(apk_dir):
         if test_package != QA + '.test':
             raise RuntimeError('Unexpected test APK package')
         test_ime = test_package + '/' + TEST_IME_CLASS
-        phase = 'test_ime_enable'
-        receipt['settingsWritten'] = True
-        receipt['testImeTouched'] = True
         receipt['originalIme'] = before['default_input_method']
-        if test_ime in adb('shell', 'ime', 'list', '-s').splitlines():
-            raise RuntimeError('Fresh test IME unexpectedly already enabled')
-        adb('shell', 'ime', 'enable', test_ime)
-        adb('shell', 'ime', 'set', test_ime)
-        if adb('shell', 'settings', 'get', 'secure', 'default_input_method') != test_ime:
-            raise RuntimeError('Dedicated test IME selection failed')
-        receipt['testImeSelected'] = True
+        receipt['testImeTouched'] = False
+        receipt['testImeSelected'] = False
+        if USE_TEST_IME:
+            phase = 'test_ime_enable'
+            receipt['settingsWritten'] = True
+            receipt['testImeTouched'] = True
+            if test_ime in adb('shell', 'ime', 'list', '-s').splitlines():
+                raise RuntimeError('Fresh test IME unexpectedly already enabled')
+            adb('shell', 'ime', 'enable', test_ime)
+            adb('shell', 'ime', 'set', test_ime)
+            if adb('shell', 'settings', 'get', 'secure', 'default_input_method') != test_ime:
+                raise RuntimeError('Dedicated test IME selection failed')
+            receipt['testImeSelected'] = True
+        else:
+            phase = 'stock_gboard_admission'
+            if before['default_input_method'] != GBOARD_IME:
+                raise RuntimeError('Fresh stock Gboard is not selected; no automatic keyboard change')
+            if test_ime in adb('shell', 'ime', 'list', '-s').splitlines():
+                raise RuntimeError('Synthetic test IME must remain disabled for Gboard observation')
+            receipt['stockGboardSelected'] = True
+            info = adb('shell', 'dumpsys', 'package', 'com.google.android.inputmethod.latin')
+            receipt['gboardVersion'] = re.findall(r'^\s*versionName=(.+)$', info, re.M)
+            if len(receipt['gboardVersion']) != 1:
+                raise RuntimeError('Cannot identify the single installed stock Gboard version')
         phase = 'service_enable'
         receipt['settingsWritten'] = True
         adb('shell', 'settings', 'put', 'secure', 'enabled_accessibility_services', COMPONENT)
@@ -184,9 +199,11 @@ def main(apk_dir):
         phase = 'instrumentation'
         receipt['testsStarted'] = True
         selectors = ','.join(CLASS + '#' + method for method in METHODS)
+        ime_args = (['-e', 'testCompositionIme', 'true'] if USE_TEST_IME else
+                    ['-e', 'observeGboardKeyboard', 'true', '-e', 'gboardProbeFreshEmulator', 'true'])
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,
                               '-e', 'observeExistingTalkBack', 'true', '-e', 'expectedProductWebView', 'preserving',
-                              '-e', 'testCompositionIme', 'true',
+                              *ime_args,
                               '/'.join(matches[0])], capture_output=True, text=True, timeout=900)
         output = run.stdout + run.stderr
         Path('talkback-instrumentation.txt').write_text(output)

@@ -71,4 +71,7 @@ class BotWebExistingTalkBackDeviceTest {
     @Test fun boundImeEditorRepeatPreservesComposition() = fixture.boundImeActivationRegression("富文字輸入", "editor", false)
     @Test fun boundImeTextareaCommittedDraftReopens() = fixture.boundImeActivationRegression("訊息輸入", "composer", true)
     @Test fun boundImeEditorCommittedDraftReopens() = fixture.boundImeActivationRegression("富文字輸入", "editor", true)
+
+    // Exposure candidate only; all preceding 23 methods remain independent and unchanged.
+    @Test fun gboardKeyboardExposureOnSyntheticEditor() = fixture.gboardKeyboardExposureOnSyntheticEditor()
 }

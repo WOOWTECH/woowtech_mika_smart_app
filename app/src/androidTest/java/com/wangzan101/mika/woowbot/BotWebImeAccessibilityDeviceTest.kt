@@ -987,6 +987,279 @@ class BotWebImeAccessibilityDeviceTest {
         }
     }
 
+    /** Keyboard exposure only. No key selector, keyboard action, manual IC or typing claim.
+     * Freshness is a runner attestation, additionally restricted here to the API35 emulator.
+     */
+    internal fun gboardKeyboardExposureOnSyntheticEditor() {
+        val gboard = "com.google.android.inputmethod.latin"
+        val selected = ComponentName(gboard, "com.android.inputmethod.latin.LatinIME")
+        val maxNodes = 192
+        val maxDepth = 16
+        val maxStringChars = 256
+        val maxNodeBytes = 40 * 1024
+        val maxReceiptBytes = 64 * 1024
+        val nodes = org.json.JSONArray()
+        val evidence = JSONObject().put("schema", 1).put("phase", "admission")
+            .put("observationOnly", true).put("typingAttempted", false)
+            .put("keyboardActions", 0).put("manualConnections", 0).put("truncated", false)
+            .put("limits", JSONObject().put("nodes", maxNodes).put("depth", maxDepth)
+                .put("stringChars", maxStringChars).put("nodeBytes", maxNodeBytes)
+                .put("receiptBytes", maxReceiptBytes).put("windows", 16)
+                .put("actionsPerNode", 32).put("extrasPerNode", 16).put("treeQueryMs", 6_000))
+            .put("nodes", nodes)
+        val restoration = JSONObject().put("attempted", false).put("verified", false)
+        evidence.put("automationRestore", restoration)
+        var captured: android.app.UiAutomation? = null
+        var savedInfo: android.accessibilityservice.AccessibilityServiceInfo? = null
+        var infoWriteAttempted = false
+        var focusedView: WebView? = null
+        var primary: Throwable? = null
+        var nodeBytes = 2
+        fun failBound(kind: String): Nothing {
+            evidence.put("truncated", true).put("cap", kind)
+            throw AssertionError("Gboard exposure exceeded fixed bound: $kind")
+        }
+        fun bounded(value: CharSequence?): Any {
+            if (value == null) return JSONObject.NULL
+            if (value.length > maxStringChars) failBound("string")
+            return value.toString()
+        }
+        fun rect(value: Rect) = org.json.JSONArray(listOf(value.left, value.top, value.right, value.bottom))
+        fun snapshot(view: WebView): JSONObject = JSONObject(requireNotNull(jsString(view,
+            "JSON.stringify({activeEditor:document.activeElement===document.getElementById('editor')," +
+                "documentFocused:document.hasFocus(),valueEmpty:document.getElementById('editor').textContent===''," +
+                "valueLength:document.getElementById('editor').textContent.length," +
+                "textareaEmpty:document.getElementById('composer').value===''," +
+                "starts:window.events.filter(e=>e.type==='compositionstart').length," +
+                "updates:window.events.filter(e=>e.type==='compositionupdate').length," +
+                "ends:window.events.filter(e=>e.type==='compositionend').length," +
+                "inputs:window.events.filter(e=>e.type==='input').length," +
+                "focusout:window.focusTrace.filter(e=>e.type==='focusout').length," +
+                "submitCount:window.submitCount,buttonCount:window.buttonCount})")))
+            .put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+        fun assertEmptyFocused(value: JSONObject) {
+            assertTrue("synthetic editor lost focus", value.getBoolean("activeEditor") && value.getBoolean("documentFocused"))
+            assertTrue("observation changed synthetic text", value.getBoolean("valueEmpty") && value.getBoolean("textareaEmpty"))
+            for (key in listOf("valueLength", "starts", "updates", "ends", "inputs", "focusout", "submitCount", "buttonCount"))
+                assertEquals("observation changed $key", 0, value.getInt(key))
+        }
+        fun rememberFailure(failure: Throwable, secondaryPhase: String) {
+            if (primary == null) {
+                primary = failure
+                evidence.put("failurePhase", secondaryPhase).put("failureType", failure.javaClass.simpleName)
+            } else {
+                primary!!.addSuppressed(failure)
+                evidence.put(secondaryPhase + "ErrorType", failure.javaClass.simpleName)
+            }
+        }
+        try {
+            val args = InstrumentationRegistry.getArguments()
+            assertEquals("explicit Gboard observation opt-in required", "true", args.getString("observeGboardKeyboard"))
+            assertEquals("runner must attest a fresh synthetic emulator", "true", args.getString("gboardProbeFreshEmulator"))
+            assertEquals("API35 only", 35, android.os.Build.VERSION.SDK_INT)
+            assertTrue("emulator hardware required", android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
+            assertTrue("isolated QA package required", context.packageName in
+                setOf("io.woowtech.agent.pocomediaqa", "io.woowtech.assistant.dev"))
+            assertEquals("unexpected instrumentation package", context.packageName + ".test", instrumentation.context.packageName)
+            assertTrue("debug QA only", context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+            assertNotNull("synthetic fixture must be installed", BotServiceActivity.debugWebFixture)
+            assertNotEquals("test IME cohort cannot run this probe", "true", args.getString("testCompositionIme"))
+            assertTrue("must retain real TalkBack", automationFlags and android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES != 0)
+            assertTrue("tree queries cannot run on main thread", Looper.myLooper() != Looper.getMainLooper())
+            assertEquals("stock Gboard must already be selected", selected, ComponentName.unflattenFromString(
+                Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)))
+            val testIme = ComponentName(instrumentation.context.packageName,
+                "com.wangzan101.mika.woowbot.TestCompositionInputMethodService")
+            val enabledImes = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_INPUT_METHODS).orEmpty()
+            assertFalse("synthetic test IME must remain disabled", enabledImes.split(':').any {
+                ComponentName.unflattenFromString(it.substringBefore(';')) == testIme
+            })
+            evidence.put("selectedIME", selected.flattenToString()).put("freshEmulatorAttested", true)
+                .put("syntheticImeDisabled", true)
+            // Package visibility may hide metadata; the runner independently records the version.
+            val versionResult = runCatching { context.packageManager.getPackageInfo(gboard, 0) }
+            val version = versionResult.getOrNull()
+            evidence.put("gboardVersion", if (version == null) JSONObject().put("status", "unknown").apply {
+                versionResult.exceptionOrNull()?.let { put("errorType", it.javaClass.simpleName) }
+            } else JSONObject().put("status", "observed").put("name", bounded(version.versionName))
+                .put("code", version.longVersionCode))
+
+            evidence.put("phase", "automation-windows-flag")
+            val auto = instrumentation.getUiAutomation(automationFlags)
+            captured = auto
+            val original = requireNotNull(auto.serviceInfo)
+            savedInfo = original
+            restoration.put("flagsBefore", original.flags)
+            val windowFlag = android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            if (original.flags and windowFlag == 0) {
+                val parcel = android.os.Parcel.obtain()
+                val modified = try {
+                    original.writeToParcel(parcel, 0)
+                    parcel.setDataPosition(0)
+                    android.accessibilityservice.AccessibilityServiceInfo.CREATOR.createFromParcel(parcel)
+                } finally { parcel.recycle() }
+                modified.flags = original.flags or windowFlag
+                infoWriteAttempted = true // Even a failing setter must be followed by restoration.
+                auto.serviceInfo = modified
+            }
+            assertEquals("UiAutomation did not accept interactive-window retrieval", original.flags or windowFlag,
+                requireNotNull(auto.serviceInfo).flags)
+            evidence.put("phase", "focus-synthetic-editor")
+            val view = focusField("富文字輸入", "editor", false) // No focusAndConnect/manual IC.
+            focusedView = view
+            requireExpectedHost(view)
+            waitFor("stock Gboard IME window did not become visible") {
+                var visible = false
+                instrumentation.runOnMainSync { visible = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
+                visible
+            }
+            // Nullable system metadata, not proof of Gboard's internal language/layout.
+            // This getter does not call IMM.checkFocus. Never use isActive/isAcceptingText.
+            val subtypeResult = runCatching { context.getSystemService(InputMethodManager::class.java).currentInputMethodSubtype }
+            val subtype = subtypeResult.getOrNull()
+            evidence.put("subtype", if (subtype == null) JSONObject().put("status", "unknown").apply {
+                subtypeResult.exceptionOrNull()?.let { put("errorType", it.javaClass.simpleName) }
+            } else JSONObject().put("status", "observed").put("locale", bounded(subtype.locale))
+                .put("languageTag", bounded(subtype.languageTag)).put("mode", bounded(subtype.mode))
+                .put("asciiCapable", subtype.isAsciiCapable).put("auxiliary", subtype.isAuxiliary))
+            val before = snapshot(view)
+            evidence.put("domBefore", before)
+            assertEmptyFocused(before)
+            evidence.put("phase", "input-method-window-tree")
+            val queryStart = SystemClock.elapsedRealtime()
+            val deadline = queryStart + 6_000
+            fun checkTime() { if (SystemClock.elapsedRealtime() >= deadline) failBound("treeQueryTime") }
+            fun visit(node: AccessibilityNodeInfo, depth: Int, parent: Int, expectedWindow: Int) {
+                checkTime()
+                if (depth > maxDepth) failBound("depth")
+                if (nodes.length() >= maxNodes) failBound("nodes")
+                // No foreign-package node strings are inspected or emitted.
+                assertTrue("IME subtree package changed", node.packageName?.toString() == gboard)
+                assertEquals("IME subtree changed windows", expectedWindow, node.windowId)
+                val index = nodes.length()
+                val bounds = Rect().also { node.getBoundsInScreen(it) }
+                val item = JSONObject().put("index", index).put("parent", parent).put("depth", depth)
+                    .put("text", bounded(node.text)).put("contentDescription", bounded(node.contentDescription))
+                    .put("hint", bounded(node.hintText)).put("resource", bounded(node.viewIdResourceName))
+                    .put("class", bounded(node.className)).put("bounds", rect(bounds))
+                    .put("visible", node.isVisibleToUser).put("enabled", node.isEnabled)
+                    .put("clickable", node.isClickable).put("focusable", node.isFocusable)
+                    .put("focused", node.isFocused).put("accessibilityFocused", node.isAccessibilityFocused)
+                    .put("editable", node.isEditable).put("childCount", node.childCount)
+                val actions = node.actionList
+                if (actions.size > 32) failBound("actions")
+                item.put("actions", org.json.JSONArray().apply {
+                    for (action in actions) put(JSONObject().put("id", action.id).put("label", bounded(action.label)))
+                })
+                val extras = node.extras
+                val keys = extras.keySet()
+                if (keys.size > 16) failBound("extras")
+                item.put("extras", org.json.JSONArray().apply {
+                    for (key in keys.sorted()) {
+                        val entry = JSONObject().put("key", bounded(key))
+                        when (val value = extras.get(key)) {
+                            null -> entry.put("value", JSONObject.NULL)
+                            is CharSequence -> entry.put("value", bounded(value))
+                            is Boolean, is Byte, is Short, is Int, is Long -> entry.put("value", value)
+                            is Float -> if (value.isFinite()) entry.put("value", value) else entry.put("status", "unsupported")
+                            is Double -> if (value.isFinite()) entry.put("value", value) else entry.put("status", "unsupported")
+                            else -> entry.put("status", "not_serialized") // No Parcelable/array/object toString.
+                        }
+                        put(entry)
+                    }
+                })
+                val itemBytes = item.toString().toByteArray(Charsets.UTF_8).size + 1
+                if (nodeBytes + itemBytes > maxNodeBytes) failBound("nodeBytes")
+                nodeBytes += itemBytes
+                nodes.put(item)
+                for (childIndex in 0 until node.childCount) {
+                    checkTime()
+                    if (depth == maxDepth) failBound("depth")
+                    if (nodes.length() >= maxNodes) failBound("nodes")
+                    val child = node.getChild(childIndex)
+                    assertNotNull("IME child disappeared during bounded snapshot", child)
+                    try { visit(child!!, depth + 1, index, expectedWindow) } finally { child?.recycle() }
+                }
+            }
+            val windows = auto.windows
+            try {
+                checkTime()
+                if (windows.size > 16) failBound("windows")
+                var matching = 0
+                for (window in windows) {
+                    checkTime()
+                    // Never obtain roots/metadata/text from non-IME windows.
+                    if (window.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
+                    val root = window.root ?: continue
+                    try {
+                        if (root.packageName?.toString() != gboard) continue
+                        matching++
+                        assertEquals("multiple Gboard IME windows; no arbitrary selection", 1, matching)
+                        assertTrue("IME window has no valid identity", window.id >= 0)
+                        val bounds = Rect().also { window.getBoundsInScreen(it) }
+                        evidence.put("window", JSONObject().put("id", window.id).put("displayId", window.displayId)
+                            .put("bounds", rect(bounds)).put("type", window.type))
+                        visit(root, 0, -1, window.id)
+                    } finally { root.recycle() }
+                }
+                assertEquals("no exact Gboard TYPE_INPUT_METHOD root exposed", 1, matching)
+                checkTime()
+            } finally {
+                windows.forEach { it.recycle() }
+                evidence.put("treeQueryElapsedMs", SystemClock.elapsedRealtime() - queryStart)
+            }
+            evidence.put("phase", "complete")
+        } catch (failure: Throwable) {
+            rememberFailure(failure, evidence.getString("phase"))
+        } finally {
+            focusedView?.let { view ->
+                try {
+                    val after = snapshot(view)
+                    var imeVisible = false
+                    instrumentation.runOnMainSync { imeVisible = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
+                    evidence.put("domAfter", after).put("imeVisibleAfter", imeVisible)
+                    assertEmptyFocused(after)
+                    assertTrue("observation hid IME", imeVisible)
+                } catch (failure: Throwable) { rememberFailure(failure, "endpoint") }
+            }
+            val original = savedInfo
+            val auto = captured
+            if (original != null && auto != null) {
+                restoration.put("attempted", infoWriteAttempted)
+                try { if (infoWriteAttempted) auto.serviceInfo = original }
+                catch (failure: Throwable) { rememberFailure(failure, "restore") }
+                // Verify independently even if the restoration setter threw.
+                try {
+                    val restored = requireNotNull(auto.serviceInfo)
+                    restoration.put("flagsAfter", restored.flags)
+                    val equal = restored.flags == original.flags && restored.eventTypes == original.eventTypes &&
+                        restored.feedbackType == original.feedbackType && restored.notificationTimeout == original.notificationTimeout &&
+                        restored.packageNames?.toList() == original.packageNames?.toList()
+                    restoration.put("verified", equal)
+                    assertTrue("UiAutomation serviceInfo was not restored", equal)
+                } catch (failure: Throwable) { rememberFailure(failure, "restoreVerification") }
+            }
+            try {
+                assertEquals("probe changed selected IME", selected, ComponentName.unflattenFromString(
+                    Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)))
+            } catch (failure: Throwable) { rememberFailure(failure, "selectedImeVerification") }
+            evidence.put("nodeCount", nodes.length()).put("nodeBytes", nodeBytes)
+                .put("status", if (primary == null) "observed" else "failed")
+            var receipt = evidence.toString()
+            if (receipt.toByteArray(Charsets.UTF_8).size > maxReceiptBytes) {
+                evidence.remove("nodes")
+                evidence.put("truncated", true).put("cap", "receiptBytes").put("nodesOmitted", true).put("status", "failed")
+                rememberFailure(AssertionError("Gboard receipt exceeded byte bound"), "receipt")
+                receipt = evidence.toString()
+            }
+            try {
+                check(receipt.toByteArray(Charsets.UTF_8).size <= maxReceiptBytes)
+                instrumentation.sendStatus(2, Bundle().apply { putString("gboard_keyboard_exposure", receipt) })
+            } catch (failure: Throwable) { rememberFailure(failure, "sendStatus") }
+        }
+        primary?.let { throw it }
+    }
+
     internal fun independentButtonActivation(touch: Boolean) {
         val view = web()!!
         requireExpectedHost(view)
