@@ -55,7 +55,7 @@ class BotNativeBackupSupportDeviceTest {
         fun waitText(text: String) = compose.waitUntil(20_000) {
             compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         }
-        ActivityScenario.launch(BotNativeActivity::class.java).use {
+        ActivityScenario.launch<BotNativeActivity>(BotNativeActivity.recoveryIntent(target)).use {
             val button = context.getString(R.string.bot_native_support_button)
             waitText(button)
             compose.onNodeWithText(button).performScrollTo().performClick()

@@ -3,6 +3,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('device_test', Path(__file__).with_name('woowtechbot-device-test.py'))
 device_test = importlib.util.module_from_spec(spec)
@@ -53,6 +54,34 @@ class ResultValidationTest(unittest.TestCase):
         self.assertTrue(problems)
         _, problems = self.parse('', ['one.Example'])
         self.assertTrue(problems)
+
+
+class SourceProvenanceTest(unittest.TestCase):
+    def test_pr_merge_is_recorded_separately_from_checkout(self):
+        with patch.object(device_test.subprocess, 'check_output', return_value='a' * 40 + '\n'), \
+             patch.dict(device_test.os.environ, {'GITHUB_SHA': 'b' * 40}):
+            self.assertEqual(dict(source_sha='a' * 40, workflow_sha='b' * 40, expected_source_sha='a' * 40),
+                             device_test.source_provenance('a' * 40))
+
+    def test_stale_or_invalid_expected_source_is_rejected(self):
+        with patch.object(device_test.subprocess, 'check_output', return_value='a' * 40):
+            for expected in ('b' * 40, '', 'a' * 7, 'main'):
+                with self.subTest(expected=expected), self.assertRaises(ValueError):
+                    device_test.source_provenance(expected)
+
+    def test_unavailable_or_invalid_source_cannot_be_reported_as_verified(self):
+        with patch.object(device_test.subprocess, 'check_output', side_effect=RuntimeError('git unavailable')):
+            with self.assertRaises(RuntimeError):
+                device_test.source_provenance()
+        with patch.object(device_test.subprocess, 'check_output', return_value='not-a-commit'):
+            with self.assertRaises(ValueError):
+                device_test.source_provenance()
+
+    def test_local_run_has_no_workflow_sha(self):
+        with patch.object(device_test.subprocess, 'check_output', return_value='a' * 40), \
+             patch.dict(device_test.os.environ, {}, clear=True):
+            self.assertEqual(dict(source_sha='a' * 40, workflow_sha=None, expected_source_sha=None),
+                             device_test.source_provenance())
 
 
 if __name__ == '__main__':

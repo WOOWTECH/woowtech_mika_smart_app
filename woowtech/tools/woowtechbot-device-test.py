@@ -55,6 +55,22 @@ SERIAL = 'emulator-5554'
 STATUS = {'0': 'passed', '-1': 'error', '-2': 'failed', '-3': 'ignored', '-4': 'skipped (assumption)'}
 
 
+def source_provenance(expected_source=None):
+    """Bind evidence to checked-out source; a PR workflow SHA can be a merge ref."""
+    checkout = subprocess.check_output(
+        ['git', 'rev-parse', 'HEAD'], cwd=Path(__file__).resolve().parents[2], text=True).strip()
+    if not re.fullmatch(r'[0-9a-f]{40}', checkout):
+        raise ValueError('Invalid checked-out source SHA')
+    if expected_source is not None and (
+        not re.fullmatch(r'[0-9a-f]{40}', expected_source) or checkout != expected_source
+    ):
+        raise ValueError('Checked-out source differs from expected APK source')
+    workflow = os.environ.get('GITHUB_SHA')
+    if workflow is not None and not re.fullmatch(r'[0-9a-f]{40}', workflow):
+        raise ValueError('Invalid workflow SHA')
+    return dict(source_sha=checkout, workflow_sha=workflow, expected_source_sha=expected_source)
+
+
 def parse_instrumentation(out, selectors):
     """Require each requested class/method and every reported test to finish successfully."""
     tests = {}
@@ -102,6 +118,7 @@ def main():
     parser.add_argument('--api', type=int, required=True)
     parser.add_argument('--apks', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--expected-source', help='Require checkout to match the source used to build the selected APK artifact')
     # A tablet run (owner 2026-11-28: tablets follow the iPad rules) uses a tablet profile and its own test class. --shots
     # keeps the screenshots the layout tests save into the app's files/tablet-shots (the phone run's landscape test too).
     parser.add_argument('--device', default='pixel_6')
@@ -116,7 +133,8 @@ def main():
     manager = str(sdk / 'cmdline-tools/latest/bin/sdkmanager')
     avdmanager = str(sdk / 'cmdline-tools/latest/bin/avdmanager')
     emulator = str(sdk / 'emulator/emulator')
-    summary = dict(api=args.api, source_sha=os.environ.get('GITHUB_SHA'), tests={})
+    # Fail before any emulator/device operation on an inconsistent source binding.
+    summary = dict(api=args.api, **source_provenance(args.expected_source), tests={})
 
     def save(name, data):
         (args.out / name).write_bytes(data if isinstance(data, bytes) else data.encode())

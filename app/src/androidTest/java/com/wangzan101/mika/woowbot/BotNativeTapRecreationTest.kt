@@ -5,39 +5,51 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.BuildConfig
 import org.junit.Assert.*
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Synthetic intents only: no server, Firebase, or paired credentials are required. */
 @RunWith(AndroidJUnit4::class)
 class BotNativeTapRecreationTest {
-    @Test fun acknowledgedTapDoesNotFinishActivityOnRecreation() {
-        assumeTrue(BuildConfig.WOOWTECHBOT_ENABLED)
+    @Test fun acknowledgedTapClearsTargetWithoutReopeningRetiredNativeEntry() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        ActivityScenario.launch(BotNativeActivity::class.java).use { scenario ->
+        val handled = BotNativeActivity.intent(context, "synthetic-service", "bot", "thread", "a".repeat(64), "delivery")
+        assertFalse(BotNativeActivity.invalidTapIntent(handled))
+        BotNativeActivity.clearAcknowledgedTap(handled)
+        assertFalse(BotNativeActivity.invalidTapIntent(handled))
+        assertEquals("synthetic-service", handled.getStringExtra("native_connection_id"))
+        assertNull(handled.getStringExtra("native_bot_id"))
+        assertNull(handled.getStringExtra("native_thread_id"))
+        assertNull(handled.getStringExtra("native_tap_identity"))
+        assertNull(handled.getStringExtra("native_tap_delivery_key"))
+        // Clearing acknowledgement fields is not admission to the retired native chat.
+        assertFalse(BotNativeActivity.recoveryEntryAllowed(handled))
+        val forgedRecovery = BotNativeActivity.recoveryIntent(context)
+            .putExtras(requireNotNull(handled.extras))
+        assertFalse(BotNativeActivity.recoveryEntryAllowed(forgedRecovery))
+    }
+
+    @Test fun explicitRecoveryEntrySurvivesActivityRecreation() {
+        check(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        check(context.packageName == "io.woowtech.agent.pocomediaqa")
+        check(android.os.Build.HARDWARE.contains("ranchu") || android.os.Build.HARDWARE.contains("goldfish"))
+        // Exercise only the remaining product recovery screen; no fake acknowledgement
+        // is inserted into an Activity to bypass its entry policy.
+        ActivityScenario.launch<BotNativeActivity>(BotNativeActivity.recoveryIntent(context)).use { scenario ->
             var original: BotNativeActivity? = null
             scenario.onActivity { activity ->
                 original = activity
-                // Simulate the already-verified and acknowledged branch, without a real session.
-                val handled = BotNativeActivity.intent(context, "synthetic-service", "bot", "thread", "a".repeat(64), "delivery")
-                // Preserve the launch intent's action, category and component for ActivityScenario's lifecycle matching.
-                activity.intent.putExtras(requireNotNull(handled.extras))
-                assertFalse(BotNativeActivity.invalidTapIntent(activity.intent))
-                BotNativeActivity.clearAcknowledgedTap(activity.intent)
-                assertFalse(BotNativeActivity.invalidTapIntent(activity.intent))
-                assertEquals("synthetic-service", activity.intent.getStringExtra("native_connection_id"))
-                assertNull(activity.intent.getStringExtra("native_bot_id"))
-                assertNull(activity.intent.getStringExtra("native_thread_id"))
-                assertNull(activity.intent.getStringExtra("native_tap_identity"))
-                assertNull(activity.intent.getStringExtra("native_tap_delivery_key"))
+                assertTrue(BotNativeActivity.recoveryEntryAllowed(activity.intent))
+                assertNull(activity.intent.getStringExtra("native_connection_id"))
             }
             scenario.recreate()
             scenario.onActivity { activity ->
                 assertNotSame(original, activity)
                 assertFalse(activity.isFinishing)
+                assertTrue(BotNativeActivity.recoveryEntryAllowed(activity.intent))
                 assertFalse(BotNativeActivity.invalidTapIntent(activity.intent))
-                assertEquals("synthetic-service", activity.intent.getStringExtra("native_connection_id"))
+                assertNull(activity.intent.getStringExtra("native_connection_id"))
             }
         }
     }
@@ -49,6 +61,7 @@ class BotNativeTapRecreationTest {
         stale.removeExtra("native_tap_identity")
         stale.removeExtra("native_tap_delivery_key")
         assertTrue(BotNativeActivity.invalidTapIntent(stale))
+        assertFalse(BotNativeActivity.recoveryEntryAllowed(stale))
         assertTrue(BotNativeActivity.invalidTapIntent(BotNativeActivity.intent(context, "service", "bot", "thread")))
         assertTrue(BotNativeActivity.invalidTapIntent(BotNativeActivity.intent(context, "service", "bot", "thread", "a".repeat(64))))
         assertFalse(BotNativeActivity.invalidTapIntent(BotNativeActivity.intent(context, "service")))

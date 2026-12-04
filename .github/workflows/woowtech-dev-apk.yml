@@ -205,6 +205,7 @@ jobs:
           DEVICE_TESTS: ${{ matrix.tests }}
         run: >-
           python3 woowtech/tools/woowtechbot-device-test.py --api ${{ matrix.api }} --apks device-apks --out "$RUNNER_TEMP/dev-apk-evidence"
+          --expected-source "${{ needs.test-apk.outputs.source }}"
           --tests "$DEVICE_TESTS"
       - name: Report sanitized recovery failure locations
         if: failure()
@@ -215,7 +216,7 @@ jobs:
           if path.exists():
               for line in path.read_text(errors='replace').splitlines():
                   error = re.search(r'\b(?:java\.lang\.|androidx\.compose\.ui\.test\.)[A-Za-z]+(?:Exception|Error)\b', line)
-                  location = re.search(r'BotNative(?:Recovery|Store|StoreRisk|Support|BackupSupport)DeviceTest\.kt:\d+', line)
+                  location = re.search(r'(?:BotNative(?:Recovery|Store|StoreRisk|Support|BackupSupport)|NativeServiceCancel)DeviceTest\.kt:\d+', line)
                   diagnostic = re.search(r'synthetic-recovery-diagnostic stageExists=(?:true|false) credentialInputVisible=(?:true|false) authFailed=(?:true|false) unavailable=(?:true|false) reviewVisible=(?:true|false)', line)
                   preexisting = re.search(r'synthetic-preexisting (?:categories=[0-9A-F]{3}|listing-unavailable)', line)
                   if error: print('failure type:', error.group())
