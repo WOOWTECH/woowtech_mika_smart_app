@@ -39,6 +39,8 @@ class BotWebHostLifecycleDeviceTest {
     @Test fun textareaActionFocusAfterTwelveIdleHosts() = runArm("idle12", 12)
     @Test fun textareaActionFocusAfterTwelveSameProfileHosts() = runArm("reuse12", 12)
     @Test fun textareaActionFocusAfterTwelveNativeHosts() = runArm("native12", 12)
+    @Test fun textareaAfterTwelveHostsWithNativeFocusSham() = runArm("focus-sham", 12)
+    @Test fun textareaAfterTwelveHostsWithNativeFocusRequest() = runArm("focus-request", 12)
 
     private fun runArm(arm: String, idleCount: Int) {
         val inst = InstrumentationRegistry.getInstrumentation()
@@ -47,10 +49,19 @@ class BotWebHostLifecycleDeviceTest {
             "idle12" -> "textareaActionFocusAfterTwelveIdleHosts"
             "reuse12" -> "textareaActionFocusAfterTwelveSameProfileHosts"
             "native12" -> "textareaActionFocusAfterTwelveNativeHosts"
+            "focus-sham" -> "textareaAfterTwelveHostsWithNativeFocusSham"
+            "focus-request" -> "textareaAfterTwelveHostsWithNativeFocusRequest"
             else -> error("Unknown lifecycle arm")
         }
         val nativeArm = arm == "native12"
-        val reuse = arm == "reuse12" || nativeArm
+        val focusProbe = when (arm) {
+            "focus-sham" -> FailedEditableNativeFocusProbe(FailedEditableNativeFocusProbe.Arm.SHAM)
+            "focus-request" -> FailedEditableNativeFocusProbe(FailedEditableNativeFocusProbe.Arm.REQUEST_FOCUS)
+            else -> null
+        }
+        if (focusProbe != null) check(InstrumentationRegistry.getArguments()
+            .getString("enableFailedEditableNativeFocusProbe") == "true")
+        val reuse = arm == "reuse12" || nativeArm || focusProbe != null
         val schema = if (nativeArm) 3 else 2
         val profileMode = if (reuse) "reuse" else "fresh"
         check(InstrumentationRegistry.getArguments().getString("class") == javaClass.name + "#" + method)
@@ -88,6 +99,9 @@ class BotWebHostLifecycleDeviceTest {
                     automationFlags = ReaderLikeServiceFixture.AUTOMATION_FLAGS
                     expectedWebViewClass = BotInputPreservingWebView::class.java
                     borrowedSyntheticServiceIdForLifecycle = borrowed?.id
+                    if (target && focusProbe != null) readinessFailureProbe = { auto, web, label ->
+                        focusProbe.recordAfterFailure(auto, web, label)
+                    }
                 }
                 var nativeScenario: ActivityScenario<BotServiceActivity>? = null
                 val observer = HostObserver(nativePredecessor)
@@ -182,6 +196,7 @@ class BotWebHostLifecycleDeviceTest {
                     // Each step is attempted, even after partial setup or failed Activity.close().
                     try {
                         binding.afterMethod(
+                            "native focus probe quiescent" to { if (target) focusProbe?.assertQuiescent() },
                             "close fixture" to {
                                 if (nativePredecessor) nativeScenario?.close() else fixture!!.tearDown()
                             },
@@ -247,6 +262,7 @@ class BotWebHostLifecycleDeviceTest {
             if (nativeArm) summary.put("nativeOnlyPredecessors", idlePassed)
                 .put("disableAttempts", disableAttempts).put("enableAttempts", enableAttempts)
                 .put("providerUninitializedProven", false)
+            focusProbe?.let { summary.put("nativeFocusProbe", it.summary()) }
             primary?.let { summary.put("failureType", it.javaClass.simpleName) }
             try { emit("host_lifecycle_summary", summary) }
             catch (error: Throwable) {

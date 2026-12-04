@@ -287,11 +287,43 @@ flow once. Receipts identify `editor/contenteditable` or `composer/textarea`,
 count input/composition events only for that field, and require the other field
 to stay empty with zero input/composition events. The whole-document focusout
 guard remains, and hide now verifies unchanged event counts as well as text.
-The runner rejects a receipt for the other method. This is an unexecuted new
-test slice until its exact-head Android receipts are collected; the earlier
-8a83ed contenteditable result does not substitute for the textarea method.
+The runner rejects a receipt for the other method. At exact source
+`006917dd825b89e4815d48b805e3ced3cb6f0f5a`, run `47287410755`, editor passed1/1
+in attempt1/source job144890273950. Textarea attempt1 stopped after the Zhuyin
+configuration stage with instrumentation exit255, no method completion and no
+confirmed QA stop; six secure settings were restored and the disposable AVD
+was shut down. Its exact cause is unknown and the failed evidence is retained.
+Only that job was retried: textarea passed1/1 in attempt2/source job144892912442.
+Both successful methods have all13 stages, four TalkBack-service observations,
+field isolation, QA stop and six-setting restoration verified. They use identical
+APK hashes, image fingerprint, WebView124, TalkBack15 and initial settings.
+Neither produced live DOM composition events; phonetic composition was inside
+stock Gboard. These are actual keyboard/service emulator workflows, not speech,
+TalkBack gesture or POCO acceptance. GitHub's carried-forward editor job is not
+another execution, and the earlier8a result is kept separately.
 
 The first native-lifecycle run `47285336344` at
 `81bc94eefc1b24832bfdec7da558a9e746d89068` stopped in dependency resolution
 with Maven HTTP429; no emulator methods ran. Its failure is preserved, and a
 single failed-job retry was requested for that same head.
+
+That head's reuse12 method ran in attempt2 and reproduced the first-readiness
+failure after all12 predecessors; all13 cleanup cycles passed. Native12 in that
+attempt stopped before instrumentation because the new AVD had
+`show_ime_with_hard_keyboard=0`, while the fixed experiment requires1. Its
+single job was rerun without rerunning the completed reuse method. Native12
+attempt3 then passed the target and all12 predecessors/13 cleanup cycles. The
+original source jobs are `144887952835` (reuse12/attempt2) and `144890031094`
+(native12/attempt3), not GitHub's later carried-forward job entries. Their APK
+hashes, provider, fingerprint and initial settings match. This supports further
+investigation of WebView host history; different UI/timing and one comparison
+do not establish a cause or product fix. Both earlier setup failures are retained.
+
+The next `native-focus` cohort retains12 idle hosts sharing one synthetic profile
+and the original textarea target. Only an original readiness failure invokes a
+bounded diagnostic hook instead of cache/Assist/DOM mutation probes. On eligible
+same-window childless observations it compares one native WebView `requestFocus`
+with no focus request, with the same500ms quiet interval. Native focus, live
+UIA/reader trees, document identity, DOM events and IME state are re-observed.
+The original target remains failed even if controls subsequently appear. No
+production focus fallback or provider-internal API is introduced.

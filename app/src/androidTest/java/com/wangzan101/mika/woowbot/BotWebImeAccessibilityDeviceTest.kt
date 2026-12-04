@@ -98,7 +98,9 @@ class BotWebImeAccessibilityDeviceTest {
                 args.getString("expectedProductWebView") == "preserving" &&
                 args.getString("class") in setOf(
                     BotWebHostLifecycleDeviceTest::class.java.name + "#textareaActionFocusAfterTwelveSameProfileHosts",
-                    BotWebHostLifecycleDeviceTest::class.java.name + "#textareaActionFocusAfterTwelveNativeHosts"))
+                    BotWebHostLifecycleDeviceTest::class.java.name + "#textareaActionFocusAfterTwelveNativeHosts",
+                    BotWebHostLifecycleDeviceTest::class.java.name + "#textareaAfterTwelveHostsWithNativeFocusSham",
+                    BotWebHostLifecycleDeviceTest::class.java.name + "#textareaAfterTwelveHostsWithNativeFocusRequest"))
             check(automationFlags == ReaderLikeServiceFixture.AUTOMATION_FLAGS &&
                 expectedWebViewClass == BotInputPreservingWebView::class.java && !usePlatformWebViewForFixture)
             checkNotNull(registry.find(id)).also { service ->

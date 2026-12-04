@@ -5,7 +5,7 @@ on:
       cohort:
         description: Isolated cohort; never rerun completed controls by default
         type: choice
-        options: [gboard, gboard-fields, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle]
+        options: [gboard, gboard-fields, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle, native-focus]
         default: gboard
         required: true
 permissions:
@@ -37,7 +37,7 @@ jobs:
         run: python3 .github/scripts/prepare-compiler-repository.py
       - name: Verify unchanged product source
         run: |
-          git diff --exit-code 1ed8f5fbbe88d599ae1f48366da7d2325b05ada3 -- app .github/scripts/web-share-results.py ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebExistingTalkBackDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/TestCompositionInputMethodService.java' ':!app/src/androidTest/AndroidManifest.xml' ':!app/src/androidTest/res/xml/test_composition_input_method.xml' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardLanguageInventory.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardChineseKeyboard.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/FailedEditableTitleProbe.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebEmptySubtreeUpdateDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebHostLifecycleDeviceTest.kt'
+          git diff --exit-code 1ed8f5fbbe88d599ae1f48366da7d2325b05ada3 -- app .github/scripts/web-share-results.py ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebExistingTalkBackDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/TestCompositionInputMethodService.java' ':!app/src/androidTest/AndroidManifest.xml' ':!app/src/androidTest/res/xml/test_composition_input_method.xml' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardLanguageInventory.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardChineseKeyboard.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/FailedEditableTitleProbe.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/FailedEditableNativeFocusProbe.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebEmptySubtreeUpdateDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebHostLifecycleDeviceTest.kt'
       - name: Build isolated test APKs
         run: |
           set -euo pipefail
@@ -53,6 +53,7 @@ jobs:
         run: |
           python3 .github/scripts/test-web-share-results.py
           python3 .github/scripts/test-webview-talkback-selector.py
+          python3 .github/scripts/test-native-focus-probe-results.py
       - uses: actions/upload-artifact@v7
         with:
           name: empty-subtree-apks-${{ github.sha }}
@@ -165,11 +166,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   host-lifecycle:
-    if: inputs.cohort == 'host-lifecycle' || inputs.cohort == 'profile-lifecycle' || inputs.cohort == 'native-lifecycle'
+    if: inputs.cohort == 'host-lifecycle' || inputs.cohort == 'profile-lifecycle' || inputs.cohort == 'native-lifecycle' || inputs.cohort == 'native-focus'
     strategy:
       fail-fast: false
       matrix:
-        arm: ${{ fromJSON(inputs.cohort == 'native-lifecycle' && '["reuse12","native12"]' || inputs.cohort == 'profile-lifecycle' && '["idle12","reuse12"]' || '["cold","idle12"]') }}
+        arm: ${{ fromJSON(inputs.cohort == 'native-focus' && '["focus-sham","focus-request"]' || inputs.cohort == 'native-lifecycle' && '["reuse12","native12"]' || inputs.cohort == 'profile-lifecycle' && '["idle12","reuse12"]' || '["cold","idle12"]') }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55
