@@ -2060,11 +2060,24 @@ class BotWebImeAccessibilityDeviceTest {
                     // Observe whether the public panel stayed open or returned to keys.
                     // Reopen only in the latter state; a suggestion strip is not the panel.
                     controls.prepareClipboardCleanup(expected)
-                    controls.action("select_owned_clip", setOf(expected), AccessibilityNodeInfo.ACTION_LONG_CLICK,
-                        inClipboard = true)
-                    controls.action("delete_owned_clip", setOf("Delete"), inClipboard = true)
-                    controls.absent("owned_clip_absent", expected)
-                    evidence.put("ownedHistoryTileRemoved", true)
+                    val cleanupStates = org.json.JSONArray()
+                    evidence.put("cleanupDomStates", cleanupStates)
+                    controls.inspectClipboardEdit(expected) { name ->
+                        // Record before asserting so changed DOM survives a failed cleanup probe.
+                        val state = gboardChineseSnapshot(view, target)
+                        cleanupStates.put(JSONObject().put("name", name).put("dom", state))
+                        assertSame("clipboard edit recreated WebView", view, web())
+                        assertEquals("clipboard edit reloaded document", document, js(view, "performance.timeOrigin"))
+                        assertGboardChineseField(state)
+                        for (key in listOf("fieldId", "fieldKind", "value", "valueLength", "valueTruncated",
+                            "inputs", "starts", "updates", "ends", "lastInputIsComposing", "lastCompositionBoundary",
+                            "selectionStart", "selectionEnd", "activeField", "documentFocused", "focusout",
+                            "documentFocusout", "otherFieldEmpty", "otherFieldEvents", "submitCount", "buttonCount"))
+                            assertEquals("clipboard edit changed $key", delivered.get(key), state.get(key))
+                    }
+                    // The current inventory-only candidate always throws above. Keep the
+                    // success gate: neither accepted navigation nor clipboard clearing proves deletion.
+                    assertTrue("owned history removal unverified", evidence.optBoolean("ownedHistoryTileRemoved", false))
                     // Removing a history item must not remove or repeat the pasted text.
                     evidence.put("phase", "panel_deletion_dom")
                     val afterDelete = gboardChineseSnapshot(view, target)

@@ -8,6 +8,12 @@ on:
         options: [gboard, gboard-fields, gboard-editing, gboard-panels, gboard-clipboard, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle, native-focus, title-lifecycle, title-replication]
         default: gboard
         required: true
+      panel-field:
+        description: Limit new panel evidence to one field when both share the same failure
+        type: choice
+        options: [both, editor, textarea]
+        default: both
+        required: true
 permissions:
   contents: read
   actions: read
@@ -175,7 +181,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        field: [editor, textarea]
+        field: ${{ fromJSON(inputs.panel-field == 'both' && '["editor","textarea"]' || format('["{0}"]', inputs.panel-field)) }}
         panel: ${{ fromJSON(inputs.cohort == 'gboard-clipboard' && '["clipboard"]' || '["clipboard","emoji"]') }}
     needs: build
     runs-on: ubuntu-24.04

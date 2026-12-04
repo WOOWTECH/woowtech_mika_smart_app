@@ -119,6 +119,22 @@ def raw(receipt, stages, field='editor', panel='emoji'):
 
 
 class PanelAuditTests(unittest.TestCase):
+    def test_clipboard_edit_inventory_never_establishes_history_removal(self):
+        for field in panels.FIELDS:
+            r, s = fixtures(field=field, panel='clipboard')
+            r.update(cleanupDiagnosticOnly=True, cleanupCompleted=False,
+                     cleanupSelectionActions=0, cleanupDeleteActions=0,
+                     clipboardEditInventory={'editModeVerified': False, 'selectionVerified': False})
+            start = next(i for i, stage in enumerate(s) if stage['stage'] == 'select_owned_clip')
+            s = s[:start] + [dict(stage='open_clipboard_edit_menu', sequence=start,
+                                 status='observed', screen=screen('reopen_features_menu')),
+                            dict(stage='clipboard_edit_inventory', sequence=start+1,
+                                 status='observed', screen=screen('clipboard_reopened'))]
+            r['panelStageCount'] = len(s)
+            # Even forged terminal success/history booleans cannot replace the absent
+            # selection, deletion and bounded post-deletion absence evidence.
+            self.rejects(r, s, field=field, panel='clipboard')
+
     def rejects(self, receipt, stages, field='editor', panel='emoji'):
         result = panels.audit(raw(receipt, stages, field, panel), field, panel)
         self.assertFalse(result['valid'], result)

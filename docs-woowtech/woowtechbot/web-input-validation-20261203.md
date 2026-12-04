@@ -560,3 +560,39 @@ Play baseline remains `f76f3e722bad1f9ce66b74bcde251ae89d825e85`, with no produc
 debug-host, signing or version changes. Its six selector/admission, sixteen
 editing-auditor, forty-three panel-auditor and thirteen existing result-parser
 checks passed locally; these are offline checks, not device cases.
+
+At `5c2d0038123acf4297cffff9605594a25eb9692a`, run47320606001, clipboard
+editor145001685442 and textarea145001685339 both failed at `delete_owned_clip`.
+Both had enabled the panel, pasted the owned text once and accepted one later
+LONG_CLICK. The following bounded observations saw ordinary letter keys, not
+the enabled clipboard panel; the ordinary Delete key (`key_pos_del`) was never
+activated. No post-refusal receipt was produced because no action returned false
+in these two methods. The last DOM sample precedes LONG_CLICK, so it cannot
+establish that action's effect. History deletion and hide/reopen remain unproved.
+All four bound TalkBack phases, QA shutdown and six restored settings were
+individually verified. These are still two failed methods, not clipboard passes.
+
+The actual `clipboard_reopened` trees in both methods exposed the enabled
+`Open edit menu` control, resource `key_pos_clipboard_edit_and_add`. The next
+test starts from this observed control and requires new tree/DOM evidence before
+performing any selection or deletion. It must never reinterpret ordinary Delete
+as history deletion or substitute primary clipboard clearing for history cleanup.
+Only one field is selected to inspect the common menu; this does not award the
+other field a result.
+
+This next candidate is intentionally inventory-only: after one exact edit-menu
+activation it captures a bounded transition tree and DOM, then terminates with
+`clipboard_cleanup_diagnostic_incomplete`. It performs no selection or deletion.
+The original complete-case auditor remains unchanged and must reject it, even
+if history-success booleans were forged. It is not a product acceptance run or
+a completed cleanup implementation. The new offline negative case brings the
+panel auditor suite to 46 tests; selector/admission remains eight.
+
+Play `ca6abe9a` run47319493820 independently completed three passes (editor
+Chinese editing and both emoji panels) and one failure (textarea Chinese editing).
+All four methods retained verified TalkBack, QA shutdown and settings restoration.
+The failed method saw document focus lost after the first accepted phonetic key,
+but its previous DOM sample preceded 24,630 ms of language-quiet admission.
+Play `64f068271ae08484785abacd729b4b3130ffc630` run47322804245 adds a read-only
+pre-key focus/power/keyguard boundary and selects only textarea editing. Its
+runtime result is pending; no later pass alone resolves the earlier cause.

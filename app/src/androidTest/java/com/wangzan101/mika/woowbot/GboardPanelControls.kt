@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicReference
  * controls fail with the last bounded tree, never a guessed coordinate/retry.
  */
 internal class GboardPanelControls(private val auto: UiAutomation, private val evidence: JSONObject) {
+    private var clipboardCleanupWindowId: Int? = null
     private fun matches(node: AccessibilityNodeInfo, labels: Set<String>) = node.isVisibleToUser &&
         listOfNotNull(node.text?.toString(), node.contentDescription?.toString()).any { value ->
             labels.any { it.equals(value, ignoreCase = true) }
@@ -54,39 +55,45 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             val node = screen.nodes[index]
             check(node.isVisibleToUser && node.isEnabled)
             check(!requireAccessibilityFocus || node.isAccessibilityFocused)
-            val record = JSONObject().put("labels", JSONArray(labels.toList())).put("labelIndices", JSONArray(indices))
-                .put("actionIndex", index).put("actionId", action).put("attempts", 0)
-            screen.receipt.put("action", record)
+            performRecordedAction(screen, stage, labels, indices, index, action)
+        }
+    }
+
+    private fun performRecordedAction(screen: GboardLanguageInventory.Screen, stage: String, labels: Set<String>,
+        indices: List<Int>, index: Int, action: Int) {
+        val node = screen.nodes[index]
+        val record = JSONObject().put("labels", JSONArray(labels.toList())).put("labelIndices", JSONArray(indices))
+            .put("actionIndex", index).put("actionId", action).put("attempts", 0)
+        screen.receipt.put("action", record)
+        if (evidence.getString("panel") == "clipboard") {
+            val checked = JSONArray()
+            val freshness = JSONObject().put("refreshedIndices", checked).put("matched", false)
+            record.put("freshness", freshness)
+            val guards = screen.nodes.indices.filter { guard -> clipboardHeader(screen.nodes[guard]) ||
+                matches(screen.nodes[guard], setOf("Turn on clipboard.", "Turn off clipboard")) }
+            for (freshIndex in (indices + index + guards).distinct()) {
+                val freshNode = screen.nodes[freshIndex]
+                val before = identity(freshNode)
+                check(freshNode.refresh()) { "Clipboard control no longer exists" }
+                checked.put(freshIndex)
+                check(before == identity(freshNode)) { "Clipboard control changed before action" }
+            }
+            freshness.put("matched", true)
+        }
+        record.put("attempts", 1)
+        record.put("accepted", node.performAction(action))
+        if (!record.getBoolean("accepted")) {
+            val failure = IllegalStateException("Panel action refused")
             if (evidence.getString("panel") == "clipboard") {
-                val checked = JSONArray()
-                val freshness = JSONObject().put("refreshedIndices", checked).put("matched", false)
-                record.put("freshness", freshness)
-                val guards = screen.nodes.indices.filter { guard -> clipboardHeader(screen.nodes[guard]) ||
-                    matches(screen.nodes[guard], setOf("Turn on clipboard.", "Turn off clipboard")) }
-                for (freshIndex in (indices + index + guards).distinct()) {
-                    val freshNode = screen.nodes[freshIndex]
-                    val before = identity(freshNode)
-                    check(freshNode.refresh()) { "Clipboard control no longer exists" }
-                    checked.put(freshIndex)
-                    check(before == identity(freshNode)) { "Clipboard control changed before action" }
+                try {
+                    recordRejectedAction(stage, evidence.getInt("panelStageCount") - 1,
+                        screen.receipt.getInt("windowId"), index, action, failure)
+                } catch (diagnosticFailure: Throwable) {
+                    failure.addSuppressed(IllegalStateException(
+                        "Post-action diagnostic failed: ${diagnosticFailure.javaClass.simpleName}"))
                 }
-                freshness.put("matched", true)
             }
-            record.put("attempts", 1)
-            record.put("accepted", node.performAction(action))
-            if (!record.getBoolean("accepted")) {
-                val failure = IllegalStateException("Panel action refused")
-                if (evidence.getString("panel") == "clipboard") {
-                    try {
-                        recordRejectedAction(stage, evidence.getInt("panelStageCount") - 1,
-                            screen.receipt.getInt("windowId"), index, action, failure)
-                    } catch (diagnosticFailure: Throwable) {
-                        failure.addSuppressed(IllegalStateException(
-                            "Post-action diagnostic failed: ${diagnosticFailure.javaClass.simpleName}"))
-                    }
-                }
-                throw failure
-            }
+            throw failure
         }
     }
 
@@ -269,7 +276,94 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             action("reopen_clipboard_panel", setOf("Clipboard"))
         }
         observe("clipboard_reopened",
-            { nodes -> clipboardEnabled(nodes) && nodes.any { matches(it, setOf(text)) } })
+            { nodes -> clipboardEnabled(nodes) && nodes.any { matches(it, setOf(text)) } }) { screen ->
+            clipboardCleanupWindowId = screen.receipt.getInt("windowId")
+        }
+    }
+
+    /** 5c observed this exact entry, but not the edit-mode selection semantics.
+     * Capture one complete post-action tree, then fail explicitly. No tile/delete
+     * action is justified yet; accepted navigation alone never proves cleanup.
+     */
+    fun inspectClipboardEdit(text: String, domSnapshot: (String) -> Unit) {
+        evidence.put("cleanupDiagnosticOnly", true).put("cleanupCompleted", false)
+            .put("cleanupSelectionActions", 0).put("cleanupDeleteActions", 0)
+        val expectedWindow = requireNotNull(clipboardCleanupWindowId) { "Clipboard cleanup window missing" }
+        val label = "Open edit menu"
+        val resource = "com.google.android.inputmethod.latin:id/key_pos_clipboard_edit_and_add"
+        var primary: Throwable? = null
+        var openStarted = false
+        try {
+            evidence.put("phase", "clipboard_edit_dom")
+            domSnapshot("beforeEditMenu")
+            openStarted = true
+            observe("open_clipboard_edit_menu", { nodes -> clipboardEnabled(nodes) &&
+                nodes.any { it.isVisibleToUser && it.contentDescription?.toString() == label } }) { screen ->
+                check(expectedWindow >= 0 && screen.receipt.getInt("windowId") == expectedWindow) {
+                    "Clipboard edit entry changed window"
+                }
+                val indices = screen.nodes.indices.filter { screen.nodes[it].isVisibleToUser &&
+                    screen.nodes[it].contentDescription?.toString() == label }
+                check(indices.size == 1) { "Clipboard edit entry ambiguous" }
+                check(screen.nodes.count { it.isVisibleToUser && it.text?.toString() == text } == 1) {
+                    "Owned clipboard text missing/ambiguous before edit"
+                }
+                val index = indices.single()
+                val node = screen.nodes[index]
+                check(node.viewIdResourceName == resource && node.isEnabled &&
+                    node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }) {
+                    "Clipboard edit entry metadata mismatch"
+                }
+                screen.receipt.put("selector", JSONObject().put("contentDescription", label)
+                    .put("resource", resource).put("directTarget", true))
+                // Directly activate this observed node; never climb to a paste ancestor.
+                performRecordedAction(screen, "open_clipboard_edit_menu", setOf(label), indices, index,
+                    AccessibilityNodeInfo.ACTION_CLICK)
+            }
+            // Use capture's existing 12-second deadline/polls, retaining its last
+            // complete tree on timeout. Disappearance is only transition evidence.
+            observe("clipboard_edit_inventory", { nodes ->
+                nodes.none { it.contentDescription?.toString() == label && it.viewIdResourceName == resource }
+            }) { screen ->
+                screen.receipt.put("readMode", "accessibility_snapshot_no_cache_clear")
+                    .put("atomic", false).put("mayUseCachedNodes", true)
+                    .put("expectedWindowId", expectedWindow)
+                val sameWindow = screen.receipt.getInt("windowId") == expectedWindow
+                val packageMatches = screen.nodes.all {
+                    it.packageName?.toString() == "com.google.android.inputmethod.latin"
+                }
+                fun indices(predicate: (AccessibilityNodeInfo) -> Boolean) = JSONArray(
+                    screen.nodes.indices.filter { screen.nodes[it].isVisibleToUser && predicate(screen.nodes[it]) })
+                val inventory = JSONObject().put("schema", 1).put("sameWindow", sameWindow)
+                    .put("packageMatchesGboard", packageMatches).put("windowId", screen.receipt.getInt("windowId"))
+                    .put("nodeCount", screen.nodes.size).put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+                    .put("exactEditEntryAbsent", true).put("polls", screen.receipt.getInt("polls"))
+                    .put("queryElapsedMs", screen.receipt.getLong("queryElapsedMs"))
+                    .put("ownedLabelIndices", indices { it.text?.toString() == text })
+                    .put("checkableIndices", indices { it.isCheckable })
+                    .put("checkedIndices", indices { it.isChecked })
+                    .put("selectedIndices", indices { it.isSelected })
+                    .put("editModeVerified", false).put("selectionVerified", false)
+                screen.receipt.put("inventory", inventory)
+                evidence.put("clipboardEditInventory", inventory)
+                check(sameWindow && packageMatches) { "Clipboard edit inventory changed package/window" }
+            }
+        } catch (failure: Throwable) {
+            primary = failure
+        } finally {
+            // Read DOM even when navigation/capture fails; never replace that failure.
+            if (openStarted) try {
+                domSnapshot("afterEditAttempt")
+            } catch (failure: Throwable) {
+                if (primary == null) {
+                    evidence.put("phase", "clipboard_edit_dom")
+                    primary = failure
+                } else primary!!.addSuppressed(failure)
+            }
+        }
+        primary?.let { throw it }
+        evidence.put("phase", "clipboard_cleanup_diagnostic_incomplete")
+        error("Clipboard edit inventory only; safe selection/deletion not implemented")
     }
 
     private fun observe(name: String, accept: (List<AccessibilityNodeInfo>) -> Boolean,
