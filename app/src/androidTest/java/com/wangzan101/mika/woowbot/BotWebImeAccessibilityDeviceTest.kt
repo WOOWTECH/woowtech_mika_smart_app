@@ -1677,25 +1677,40 @@ class BotWebImeAccessibilityDeviceTest {
         } finally { candidate?.recycle() }
     }
 
-    /** Actual stock settings UI, no language change or typing. Fresh emulator only. */
-    internal fun gboardLanguageSettingsInventory(chinese: Boolean = false) {
+    internal enum class GboardChineseTarget(val id: String, val kind: String, val label: String,
+        val valueProperty: String, val otherId: String, val otherValueProperty: String) {
+        EDITOR("editor", "contenteditable", "富文字輸入", "textContent", "composer", "value"),
+        TEXTAREA("composer", "textarea", "訊息輸入", "value", "editor", "textContent")
+    }
+
+    /** Fresh emulator only; the optional Chinese flow changes disposable Gboard preferences. */
+    internal fun gboardLanguageSettingsInventory(chinese: Boolean = false,
+        target: GboardChineseTarget = GboardChineseTarget.EDITOR) {
         val evidence = JSONObject().put("schema", 1).put("phase", "admission")
             .put("typingAttempts", 0).put("manualConnections", 0)
             .put("settingsKeyActions", 0).put("languageChangeActions", 0)
             .put("languageSelectionVerified", false)
         var primary: Throwable? = null
         try {
+            require(chinese || target == GboardChineseTarget.EDITOR)
+            if (chinese) evidence.put("fieldId", target.id).put("fieldKind", target.kind)
             requireGboardKeyInputAdmission(evidence)
             assertEquals("explicit settings-only probe required", "true",
                 InstrumentationRegistry.getArguments().getString("gboardLanguageInventory"))
             withGboardKeyWindowAccess(evidence) { auto ->
-                evidence.put("phase", "focus-empty-editor")
-                val view = focusField("富文字輸入", "editor", false)
+                evidence.put("phase", "focus-empty-${target.id}")
+                val view = focusField(target.label, target.id, false)
                 requireExpectedHost(view)
                 waitFor("stock Gboard IME missing") { gboardKeyImeVisible(view) }
-                val before = gboardKeyDomSnapshot(view)
+                val before = if (chinese) gboardChineseSnapshot(view, target) else gboardKeyDomSnapshot(view)
                 evidence.put("domBefore", before)
-                assertGboardKeyDom(before, "")
+                if (chinese) {
+                    assertGboardChineseField(before)
+                    assertEquals("unexpected synthetic value", "", before.getString("value"))
+                    assertEquals("unexpected synthetic value length", 0, before.getInt("valueLength"))
+                    for (name in listOf("focusout", "documentFocusout"))
+                        assertEquals("keyboard action changed $name", 0, before.getInt(name))
+                } else assertGboardKeyDom(before, "")
                 val originalDocument = js(view, "performance.timeOrigin")
                 assertNotNull("missing original document identity", originalDocument)
                 evidence.put("phase", "settings-key")
@@ -1729,10 +1744,13 @@ class BotWebImeAccessibilityDeviceTest {
                       assertSame("settings navigation recreated WebView", view, web())
                       assertEquals("settings navigation reloaded document", originalDocument, js(view, "performance.timeOrigin"))
                       evidence.put("sameWebViewAndDocumentAfterReturn", true)
-                      val after = gboardKeyDomSnapshot(view)
+                      val after = if (chinese) gboardChineseSnapshot(view, target) else gboardKeyDomSnapshot(view)
                       evidence.put("domAfterReturn", after)
                       assertEquals("settings observation typed content", "", after.getString("value"))
-                      assertTrue("settings observation changed other field", after.getBoolean("textareaEmpty"))
+                      assertTrue("settings observation changed other field",
+                          after.getBoolean(if (chinese) "otherFieldEmpty" else "textareaEmpty"))
+                      if (chinese) assertEquals("settings observation sent events to other field", 0,
+                          after.getInt("otherFieldEvents"))
                       for (name in listOf("starts", "updates", "ends", "inputs", "submitCount", "buttonCount"))
                           assertEquals("settings observation changed $name", 0, after.getInt(name))
                       } catch (failure: Throwable) {
@@ -1740,7 +1758,7 @@ class BotWebImeAccessibilityDeviceTest {
                       if (navigationFailure != null) navigationFailure!!.addSuppressed(failure) else throw failure
                     }
                 }
-                if (chinese) actualTraditionalChineseKeys(auto, view, evidence)
+                if (chinese) actualTraditionalChineseKeys(auto, view, evidence, target)
             }
         } catch (failure: Throwable) {
             primary = failure
@@ -1761,26 +1779,23 @@ class BotWebImeAccessibilityDeviceTest {
         primary?.let { throw it }
     }
 
-    private fun actualTraditionalChineseKeys(auto: android.app.UiAutomation, view: WebView, evidence: JSONObject) {
+    private fun actualTraditionalChineseKeys(auto: android.app.UiAutomation, view: WebView, evidence: JSONObject,
+        target: GboardChineseTarget) {
         val keyboard = GboardChineseKeyboard(auto, evidence)
         evidence.put("phase", "refocus-after-settings")
-        val focused = focusField("富文字輸入", "editor", false)
+        val focused = focusField(target.label, target.id, false)
         assertSame("settings return must preserve product WebView", view, focused)
         waitFor("configured Gboard did not return") { gboardKeyImeVisible(view) }
         val states = org.json.JSONArray()
         evidence.put("chineseStates", states).put("manualConnections", 0).put("webTextInjection", false)
         fun snapshot(name: String): JSONObject {
-            val state = gboardActivationSnapshot(view)
+            val state = gboardChineseSnapshot(view, target)
             states.put(JSONObject().put("name", name).put("dom", state))
-            assertTrue("other field changed", state.getBoolean("textareaEmpty"))
-            assertFalse("text bound exceeded", state.getBoolean("valueTruncated"))
-            assertTrue("editor not active", state.getBoolean("activeEditor") && state.getBoolean("documentFocused"))
-            assertEquals("unexpected submit", 0, state.getInt("submitCount"))
-            assertEquals("unexpected button", 0, state.getInt("buttonCount"))
+            assertGboardChineseField(state)
             return state
         }
         fun unchanged(before: JSONObject, after: JSONObject) {
-            for (key in listOf("value", "valueLength", "starts", "ends", "inputs", "focusout", "submitCount", "buttonCount"))
+            for (key in listOf("value", "valueLength", "starts", "ends", "inputs", "focusout", "documentFocusout", "submitCount", "buttonCount"))
                 assertEquals("keyboard activation changed $key", before.get(key), after.get(key))
         }
         evidence.put("selector", JSONObject().put("phoneticKeys", org.json.JSONArray(listOf("ㄋ", "ㄧ", "ˇ")))
@@ -1795,16 +1810,16 @@ class BotWebImeAccessibilityDeviceTest {
         }
         val composing = snapshot("beforeRepeatClick")
         evidence.put("domCompositionObserved", composing.getInt("starts") > composing.getInt("ends"))
-        withFocusedGboardEditor(auto, view, evidence) { editor ->
+        withFocusedGboardChineseField(auto, view, evidence, target) { field ->
             val before = snapshot("immediatelyBeforeRepeatClick")
             evidence.put("repeatClickAttempts", 1)
-            assertTrue("repeat editor click refused", editor.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            assertTrue("repeat field click refused", field.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             SystemClock.sleep(750)
             unchanged(before, snapshot("afterRepeatClick"))
         }
         keyboard.commitNi()
         waitFor("actual candidate did not reach WebView") {
-            jsString(view, "document.getElementById('editor').textContent") == "你"
+            jsString(view, "document.getElementById('${target.id}').${target.valueProperty}") == "你"
         }
         val committed = snapshot("candidateCommitted")
         assertEquals("actual candidate mismatch", "你", committed.getString("value"))
@@ -1819,13 +1834,112 @@ class BotWebImeAccessibilityDeviceTest {
         waitFor("configured keyboard did not hide") { !gboardKeyImeVisible(view) }
         val hidden = snapshot("hiddenCommittedDraft")
         assertEquals("hide changed committed draft", "你", hidden.getString("value"))
-        withFocusedGboardEditor(auto, view, evidence) { editor ->
+        unchanged(committed, hidden)
+        withFocusedGboardChineseField(auto, view, evidence, target) { field ->
             evidence.put("reopenClickAttempts", 1)
-            assertTrue("reopen editor click refused", editor.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            assertTrue("reopen field click refused", field.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             waitFor("configured keyboard did not reopen") { gboardKeyImeVisible(view) }
             unchanged(hidden, snapshot("reopenedCommittedDraft"))
         }
         evidence.put("committedDraftReopenVerified", true).put("phase", "complete")
+    }
+
+    /** Read only; field counts are scoped by id; documentFocusout retains the legacy whole-page guard. */
+    private fun gboardChineseSnapshot(view: WebView, target: GboardChineseTarget): JSONObject {
+        val state = JSONObject(requireNotNull(jsString(view, """
+            (()=>{const field=document.getElementById('${target.id}'), value=field.${target.valueProperty};
+            const e=window.events.filter(e=>e.id==='${target.id}'), c=t=>e.filter(x=>x.type===t).length;
+            const input=e.filter(x=>x.type==='input').slice(-1)[0],
+            boundary=e.filter(x=>x.type==='compositionstart'||x.type==='compositionend').slice(-1)[0];
+            return JSON.stringify({fieldId:'${target.id}',fieldKind:'${target.kind}',
+            activeField:document.activeElement===field,documentFocused:document.hasFocus(),
+            value:value.slice(0,32),valueLength:value.length,valueTruncated:value.length>32,
+            otherFieldEmpty:document.getElementById('${target.otherId}').${target.otherValueProperty}==='',
+            otherFieldEvents:window.events.filter(e=>e.id==='${target.otherId}').length,
+            starts:c('compositionstart'),updates:c('compositionupdate'),ends:c('compositionend'),inputs:c('input'),
+            lastInputIsComposing:input?input.composing:null,lastCompositionBoundary:boundary?boundary.type:null,
+            focusout:window.focusTrace.filter(e=>e.id==='${target.id}'&&e.type==='focusout').length,
+            documentFocusout:window.focusTrace.filter(e=>e.type==='focusout').length,
+            submitCount:window.submitCount,buttonCount:window.buttonCount});})()
+        """))).put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+        // These legacy names describe the editor only; never label the textarea itself as empty.
+        if (target == GboardChineseTarget.EDITOR) state
+            .put("activeEditor", state.getBoolean("activeField"))
+            .put("textareaEmpty", state.getBoolean("otherFieldEmpty"))
+        return state
+    }
+
+    private fun assertGboardChineseField(state: JSONObject) {
+        assertTrue("other field changed", state.getBoolean("otherFieldEmpty"))
+        assertEquals("other field received input/composition events", 0, state.getInt("otherFieldEvents"))
+        assertFalse("text bound exceeded", state.getBoolean("valueTruncated"))
+        assertTrue("selected field not active", state.getBoolean("activeField") && state.getBoolean("documentFocused"))
+        assertEquals("unexpected submit", 0, state.getInt("submitCount"))
+        assertEquals("unexpected button", 0, state.getInt("buttonCount"))
+    }
+
+    /** Chinese-only locator; English activation helpers and their receipts stay unchanged. */
+    private fun withFocusedGboardChineseField(auto: android.app.UiAutomation, view: WebView, evidence: JSONObject,
+        target: GboardChineseTarget, action: (AccessibilityNodeInfo) -> Unit) {
+        val start = SystemClock.elapsedRealtime()
+        val deadline = start + 12_000
+        val lookup = JSONObject().put("complete", false).put("truncated", false)
+            .put("fieldId", target.id).put("fieldKind", target.kind)
+            .put("limits", JSONObject().put("nodes", 256).put("depth", 32).put("queryMs", 12_000))
+        evidence.put("fieldLookup", lookup)
+        if (target == GboardChineseTarget.EDITOR) evidence.put("editorLookup", lookup)
+        var visited = 0
+        var matching = 0
+        var candidate: AccessibilityNodeInfo? = null
+        fun bounded(within: Boolean) {
+            if (!within) { lookup.put("truncated", true); throw AssertionError("field lookup exceeded bound") }
+        }
+        var windowId = -1
+        instrumentation.runOnMainSync {
+            val source = AccessibilityNodeInfo(view)
+            try { windowId = source.windowId } finally { source.recycle() }
+        }
+        fun visit(node: AccessibilityNodeInfo, depth: Int) {
+            bounded(SystemClock.elapsedRealtime() < deadline && depth <= 32 && visited < 256)
+            visited++
+            assertEquals("app subtree window mismatch", windowId, node.windowId)
+            if (node.packageName?.toString() == context.packageName && node.isEditable && node.isFocused &&
+                node.isVisibleToUser && node.isEnabled && WebFocusNodeLabels.ownLabel(node, target.label) &&
+                node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }) {
+                matching++
+                if (candidate == null) candidate = AccessibilityNodeInfo.obtain(node)
+            }
+            for (index in 0 until node.childCount) {
+                bounded(depth < 32 && visited < 256 && SystemClock.elapsedRealtime() < deadline)
+                val child = requireNotNull(node.getChild(index)) { "app subtree child missing" }
+                try { visit(child, depth + 1) } finally { child.recycle() }
+            }
+        }
+        assertTrue("native app window missing", windowId >= 0)
+        bounded(SystemClock.elapsedRealtime() < deadline)
+        val windows = auto.windows
+        try {
+            bounded(windows.size <= 16 && SystemClock.elapsedRealtime() < deadline)
+            val matches = windows.filter { it.id == windowId &&
+                it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+            assertEquals("expected one native app window", 1, matches.size)
+            val root = requireNotNull(matches.single().root)
+            try {
+                visit(root, 0)
+                bounded(SystemClock.elapsedRealtime() < deadline)
+                lookup.put("complete", true).put("queryElapsedMs", SystemClock.elapsedRealtime() - start)
+                assertEquals("expected exactly one focused selected field", 1, matching)
+                val field = requireNotNull(candidate)
+                evidence.put("fieldWindowId", field.windowId).put("nativeWindowId", windowId)
+                if (target == GboardChineseTarget.EDITOR) evidence.put("editorWindowId", field.windowId)
+                action(field)
+            } finally { root.recycle() }
+        } finally {
+            candidate?.recycle()
+            windows.forEach { it.recycle() }
+            lookup.put("visitedNodes", visited).put("matchingNodes", matching)
+            if (!lookup.has("queryElapsedMs")) lookup.put("queryElapsedMs", SystemClock.elapsedRealtime() - start)
+        }
     }
 
     /** Independent actual-Gboard candidates; The observed '.' key's commit semantics are assertions to test. */

@@ -5,7 +5,7 @@ on:
       cohort:
         description: Isolated cohort; never rerun completed controls by default
         type: choice
-        options: [gboard, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle]
+        options: [gboard, gboard-fields, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle]
         default: gboard
         required: true
 permissions:
@@ -50,7 +50,9 @@ jobs:
           bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.agent.pocomediaqa'"
       - name: Verify exact instrumentation receipt parser
-        run: python3 .github/scripts/test-web-share-results.py
+        run: |
+          python3 .github/scripts/test-web-share-results.py
+          python3 .github/scripts/test-webview-talkback-selector.py
       - uses: actions/upload-artifact@v7
         with:
           name: empty-subtree-apks-${{ github.sha }}
@@ -111,7 +113,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   gboard-catalog:
-    if: inputs.cohort == 'gboard' || inputs.cohort == 'both'
+    if: inputs.cohort == 'gboard' || inputs.cohort == 'gboard-fields' || inputs.cohort == 'both'
+    strategy:
+      fail-fast: false
+      matrix:
+        field: ${{ fromJSON(inputs.cohort == 'gboard-fields' && '["editor","textarea"]' || '["editor"]') }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -147,12 +153,12 @@ jobs:
           profile: pixel_7
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
-          script: python3 .github/scripts/webview-talkback-emulator.py device-apks
+          script: python3 .github/scripts/webview-talkback-emulator.py device-apks --chinese-field ${{ matrix.field }}
       - name: Preserve setup, every method, and restoration outcome
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: real-talkback-${{ github.sha }}-attempt${{ github.run_attempt }}
+          name: real-talkback-${{ matrix.field }}-${{ github.sha }}-attempt${{ github.run_attempt }}
           path: |
             talkback-*.json
             talkback-*.txt

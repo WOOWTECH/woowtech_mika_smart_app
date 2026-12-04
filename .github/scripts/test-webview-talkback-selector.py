@@ -1,0 +1,43 @@
+"""Pure receipt selection checks; importing the runner never connects to a device."""
+import importlib.util
+from pathlib import Path
+import unittest
+
+spec = importlib.util.spec_from_file_location('talkback_runner', Path(__file__).with_name('webview-talkback-emulator.py'))
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
+
+
+def raw(method, completion=0):
+    def event(code):
+        return (f'INSTRUMENTATION_STATUS: class={runner.CLASS}\n'
+                f'INSTRUMENTATION_STATUS: test={method}\n'
+                f'INSTRUMENTATION_STATUS: numtests=1\nINSTRUMENTATION_STATUS_CODE: {code}\n')
+    return event(1) + event(completion) + 'INSTRUMENTATION_CODE: -1\n'
+
+
+class FieldSelectionTests(unittest.TestCase):
+    def test_selected_field_only(self):
+        for field, method in runner.CHINESE_METHODS.items():
+            with self.subTest(field=field):
+                self.assertEqual(runner.parse_output(raw(method), field)['problems'], [])
+
+    def test_other_field_cannot_substitute(self):
+        for field in runner.CHINESE_METHODS:
+            other = 'textarea' if field == 'editor' else 'editor'
+            with self.subTest(field=field):
+                self.assertTrue(runner.parse_output(raw(runner.CHINESE_METHODS[other]), field)['problems'])
+
+    def test_missing_and_failed_methods_remain_failures(self):
+        for field, method in runner.CHINESE_METHODS.items():
+            for output in ('', raw(method, -2)):
+                with self.subTest(field=field, missing=not output):
+                    self.assertTrue(runner.parse_output(output, field)['problems'])
+
+    def test_unknown_field_fails_before_device_admission(self):
+        with self.assertRaises(KeyError):
+            runner.main('unused', 'unknown')
+
+
+if __name__ == '__main__':
+    unittest.main()

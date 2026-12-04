@@ -5,6 +5,7 @@ No Google account, downloaded APK, or synthetic reader substitution. An absent
 service is an explicit setup failure, not a skipped/passed TalkBack test. This uses
 UiAutomation actions while TalkBack runs; it does not verify speech or gestures.
 """
+import argparse
 import hashlib
 import importlib.util
 import json
@@ -25,7 +26,10 @@ SETTINGS = ('enabled_accessibility_services', 'accessibility_enabled', 'touch_ex
             'default_input_method', 'enabled_input_methods', 'selected_input_method_subtype')
 CLASS = 'com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest'
 # Previous 27 methods retain their source/receipts. Settings key observed in 906a5855/run47257664800.
-METHODS = ('actualGboardTraditionalChineseAndDraftReopen',)
+CHINESE_METHODS = {
+    'editor': 'actualGboardTraditionalChineseAndDraftReopen',
+    'textarea': 'actualGboardTraditionalChineseTextareaAndDraftReopen',
+}
 GBOARD_INVENTORY_VERSION = '14.2.09.629370537-preload-x86_64'
 GBOARD_KEY_DESCRIPTION = 'N'
 GBOARD_EXPECTED_CHARACTER = 'N'
@@ -65,11 +69,11 @@ def restore(before):
 
 
 
-def parse_output(output):
+def parse_output(output, chinese_field='editor'):
     spec = importlib.util.spec_from_file_location('results', '.github/scripts/web-share-results.py')
     parser = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(parser)
-    expected = {CLASS + '#' + method for method in METHODS}
+    expected = {CLASS + '#' + CHINESE_METHODS[chinese_field]}
     observed, problems = parser.parse_results(output, expected)
     return {'expected': sorted(expected), 'observed': observed,
             'missingMethods': sorted(expected - set(observed)), 'problems': problems}
@@ -103,13 +107,15 @@ def stop_qa():
     return {'stopped': False, 'errors': errors}
 
 
-def main(apk_dir):
+def main(apk_dir, chinese_field='editor'):
+    method = CHINESE_METHODS[chinese_field]  # Validate before any emulator operation.
     if os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('GitHub disposable emulator required; refusing local/physical execution')
     receipt = {'workflowHead': os.environ['GITHUB_SHA'], 'apkSourceHead': os.environ['GITHUB_SHA'],
                'productSourceBaseline': PRODUCT_BASELINE,
                'scope': 'real TalkBack service plus stock Gboard Traditional Chinese configuration and semantic key/candidate/reopen candidate; not gestures, speech or POCO',
                'gboardPrivatePreferencesRestored': False, 'disposableAvdRequired': True,
+               'chineseField': chinese_field, 'selectedMethod': CLASS + '#' + method,
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     before = None
     test_ime = None
@@ -151,6 +157,7 @@ def main(apk_dir):
         if len(matches) != 1:
             raise RuntimeError('Expected only the isolated QA instrumentation target')
         before = {key: adb('shell', 'settings', 'get', 'secure', key) for key in SETTINGS}
+        receipt['settingsBefore'] = dict(before)
         if before['enabled_accessibility_services'] not in ('null', '') or before['accessibility_enabled'] not in ('null', '0'):
             raise RuntimeError('Fresh emulator unexpectedly has an enabled service; refusing to replace it')
         if before['default_input_method'] in ('null', ''):
@@ -208,7 +215,7 @@ def main(apk_dir):
         receipt['setupComplete'] = True
         phase = 'instrumentation'
         receipt['testsStarted'] = True
-        selectors = ','.join(CLASS + '#' + method for method in METHODS)
+        selectors = CLASS + '#' + method
         ime_args = (['-e', 'testCompositionIme', 'true'] if USE_TEST_IME else
                     ['-e', 'observeGboardKeyboard', 'true', '-e', 'gboardProbeFreshEmulator', 'true',
                      '-e', 'gboardProbeSyntheticImeDisabled', 'true',
@@ -222,7 +229,7 @@ def main(apk_dir):
         output = run.stdout + run.stderr
         Path('talkback-instrumentation.txt').write_text(output)
         phase = 'result_validation'
-        receipt.update(parse_output(output))
+        receipt.update(parse_output(output, chinese_field))
         if run.returncode != 0:
             receipt['problems'].append('Instrumentation process exit=' + str(run.returncode))
         exit_code = int(bool(receipt['problems']))
@@ -232,7 +239,7 @@ def main(apk_dir):
         Path('talkback-timeout-' + phase + '.txt').write_text(partial)
         receipt['timeoutPhase'] = phase
         if phase == 'instrumentation':
-            receipt.update(parse_output(partial))
+            receipt.update(parse_output(partial, chinese_field))
         receipt['error'] = 'Bounded emulator command or instrumentation timeout; no retry'
     except Exception as error:
         receipt['error'] = str(error)
@@ -274,4 +281,8 @@ def main(apk_dir):
 
 
 if __name__ == '__main__':
-    raise SystemExit(main(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('apk_dir')
+    parser.add_argument('--chinese-field', choices=tuple(CHINESE_METHODS), default='editor')
+    args = parser.parse_args()
+    raise SystemExit(main(args.apk_dir, args.chinese_field))

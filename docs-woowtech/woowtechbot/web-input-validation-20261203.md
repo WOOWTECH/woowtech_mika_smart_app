@@ -278,3 +278,20 @@ receipts require schema3; existing WebView arms retain schema2. A disabled page
 can still query WebView feature support, so zero instances is not proof that the
 provider was never initialized. Native and WebView arms also differ in UI and
 elapsed time. This narrows history dependence only; it is not a product repair.
+
+The `gboard-fields` cohort now selects the existing contenteditable method and
+`actualGboardTraditionalChineseTextareaAndDraftReopen` on two separate fresh
+AVDs from one APK build. Each starts from stock Gboard preferences and performs
+the real Settings, Zhuyin key, candidate, repeated activation and draft reopen
+flow once. Receipts identify `editor/contenteditable` or `composer/textarea`,
+count input/composition events only for that field, and require the other field
+to stay empty with zero input/composition events. The whole-document focusout
+guard remains, and hide now verifies unchanged event counts as well as text.
+The runner rejects a receipt for the other method. This is an unexecuted new
+test slice until its exact-head Android receipts are collected; the earlier
+8a83ed contenteditable result does not substitute for the textarea method.
+
+The first native-lifecycle run `47285336344` at
+`81bc94eefc1b24832bfdec7da558a9e746d89068` stopped in dependency resolution
+with Maven HTTP429; no emulator methods ran. Its failure is preserved, and a
+single failed-job retry was requested for that same head.
