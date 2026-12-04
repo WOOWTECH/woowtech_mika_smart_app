@@ -18,6 +18,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Alignment
@@ -253,71 +255,78 @@ class BotServiceActivity : ComponentActivity() {
                 BotUiRoundButton(MikaIcons.More, stringResource(R.string.bot_services_more)) { managing = true }
             }
         }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
-                status?.let { message ->
-                    Row(Modifier.padding(horizontal = 12.dp)) {
-                        Text(stringResource(message), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { status = null; retry() }) { Text(stringResource(R.string.bot_services_retry)) }
-                    }
-                }
-                if (BuildConfig.PLAY_EDITION && (webLoginPrompt || status == R.string.bot_services_navigation_blocked) && safeExternal(service.origin)) {
-                    Text(stringResource(R.string.bot_web_browser_option_help), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { if (current(service)) externalUrl = service.origin }) {
-                        Text(stringResource(R.string.bot_web_open_service_in_browser))
-                    }
-                }
-                if (BuildConfig.PLAY_EDITION && webLoginPrompt) Text(stringResource(R.string.bot_web_login_prompt),
-                    Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
-                download?.let { DownloadRow(it) }
-                if (!isolated) Text(stringResource(R.string.bot_services_unsupported), Modifier.padding(16.dp))
-                else if (!service.enabled) {
-                    Text(stringResource(R.string.bot_services_disconnected), Modifier.padding(16.dp))
-                    Button(onClick = {
-                        startTransition(list = true, R.string.bot_services_opening_list)
-                        runCatching { registry.setEnabled(service.id, true) }.onFailure { status = R.string.bot_services_action_error }
-                    }, modifier = Modifier.padding(16.dp)) { Text(stringResource(R.string.bot_services_connect)) }
-                } else {
-                    if (loading && revealed) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    // Notes the first touch (without taking it) so the list is never reopened against the user.
-                    Box(Modifier.fillMaxSize().pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) touchedAt = System.currentTimeMillis()
+            BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+                // A taller IME must not let login/error/download notices measure the WebView to zero.
+                // Keep every notice and action reachable by scrolling, while reserving page space.
+                val noticeMaxHeight = maxHeight / 2
+                Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = noticeMaxHeight).verticalScroll(rememberScrollState())) {
+                        status?.let { message ->
+                            Row(Modifier.padding(horizontal = 12.dp)) {
+                                Text(stringResource(message), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { status = null; retry() }) { Text(stringResource(R.string.bot_services_retry)) }
                             }
                         }
-                    }) {
-                    key(service.profileName, reload) {
-                        val view = remember(service.profileName, reload) {
-                            runCatching {
-                                parked.remove(service.profileName)?.also {
-                                    webView = it; activeService = service; it.onResume()
-                                    refreshShareAdmission(it)
-                                    if (landOnList) {
-                                        transitionFrom = pageStarts
-                                        shareBridges[it]?.beforeNavigation()
-                                        it.loadUrl(BotWebTarget.url(service))
-                                    } else applyAppearance(it)
-                                }
-                                    ?: createWebView(service)
-                            }.getOrElse { status = R.string.bot_services_load_failed; null }
+                        if (BuildConfig.PLAY_EDITION && (webLoginPrompt || status == R.string.bot_services_navigation_blocked) && safeExternal(service.origin)) {
+                            Text(stringResource(R.string.bot_web_browser_option_help), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { if (current(service)) externalUrl = service.origin }) {
+                                Text(stringResource(R.string.bot_web_open_service_in_browser))
+                            }
                         }
-                        if (view != null) {
-                            AndroidView(factory = { view.post { refreshShareAdmission(view) }; view }, modifier = Modifier.fillMaxSize())
-                            DisposableEffect(view) { onDispose {
-                                pauseShare(view)
-                                fullscreen.invalidate(view)
-                                mediaPermissions.invalidate(view)
-                                cancelFileSelection(view)
-                                if (current(service) && !pairingPage && !isFinishing && !isDestroyed && !destroyed.contains(view) &&
-                                    !mediaPermissions.hasGrantedMedia(view)) {
-                                    (view.parent as? android.view.ViewGroup)?.removeView(view)
-                                    view.onPause()
-                                    parked[service.profileName] = view
-                                } else destroy(view)
-                            } }
-                        }
+                        if (BuildConfig.PLAY_EDITION && webLoginPrompt) Text(stringResource(R.string.bot_web_login_prompt),
+                            Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
+                        download?.let { DownloadRow(it) }
                     }
-                    ServiceTransitionOverlay(!revealed, service.name, stringResource(transitionText))
+                    if (!isolated) Text(stringResource(R.string.bot_services_unsupported), Modifier.padding(16.dp))
+                    else if (!service.enabled) {
+                        Text(stringResource(R.string.bot_services_disconnected), Modifier.padding(16.dp))
+                        Button(onClick = {
+                            startTransition(list = true, R.string.bot_services_opening_list)
+                            runCatching { registry.setEnabled(service.id, true) }.onFailure { status = R.string.bot_services_action_error }
+                        }, modifier = Modifier.padding(16.dp)) { Text(stringResource(R.string.bot_services_connect)) }
+                    } else {
+                        if (loading && revealed) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        // Notes the first touch (without taking it) so the list is never reopened against the user.
+                        Box(Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) touchedAt = System.currentTimeMillis()
+                                }
+                            }
+                        }) {
+                        key(service.profileName, reload) {
+                            val view = remember(service.profileName, reload) {
+                                runCatching {
+                                    parked.remove(service.profileName)?.also {
+                                        webView = it; activeService = service; it.onResume()
+                                        refreshShareAdmission(it)
+                                        if (landOnList) {
+                                            transitionFrom = pageStarts
+                                            shareBridges[it]?.beforeNavigation()
+                                            it.loadUrl(BotWebTarget.url(service))
+                                        } else applyAppearance(it)
+                                    }
+                                        ?: createWebView(service)
+                                }.getOrElse { status = R.string.bot_services_load_failed; null }
+                            }
+                            if (view != null) {
+                                AndroidView(factory = { view.post { refreshShareAdmission(view) }; view }, modifier = Modifier.fillMaxSize())
+                                DisposableEffect(view) { onDispose {
+                                    pauseShare(view)
+                                    fullscreen.invalidate(view)
+                                    mediaPermissions.invalidate(view)
+                                    cancelFileSelection(view)
+                                    if (current(service) && !pairingPage && !isFinishing && !isDestroyed && !destroyed.contains(view) &&
+                                        !mediaPermissions.hasGrantedMedia(view)) {
+                                        (view.parent as? android.view.ViewGroup)?.removeView(view)
+                                        view.onPause()
+                                        parked[service.profileName] = view
+                                    } else destroy(view)
+                                } }
+                            }
+                        }
+                        ServiceTransitionOverlay(!revealed, service.name, stringResource(transitionText))
+                        }
                     }
                 }
             }
