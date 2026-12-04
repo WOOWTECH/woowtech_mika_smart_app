@@ -18,7 +18,11 @@ final class BotWebReadingUITests: XCTestCase {
             "-UITestNamespace", namespace.uuidString, "-UITestBotWebReading"]
         app.launchEnvironment = [:]
         app.launch()
-        XCTAssertTrue(web.waitForExistence(timeout: 60))
+        // The native WK shell can exist before WebKit publishes its page AX
+        // subtree (47284161880). Spend the existing existence budget on actual
+        // page content, then keep the separate visible/hittable geometry check.
+        XCTAssertTrue(pageButton("Read code middle").waitForExistence(timeout: 60))
+        XCTAssertTrue(web.exists)
         try ready(.button, named: "Read code middle")
         XCTAssertTrue(app.otherElements.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.surface.'")).firstMatch.exists,
                       "Require the product BotWebSurface container")
@@ -65,10 +69,9 @@ final class BotWebReadingUITests: XCTestCase {
     func testWebsiteKeyboardDismissAndRefocusPreserveDraftAndReadingPosition() throws {
         let reading = try readCodeWithNativeGesture()
         let readingViewportHeight = try XCTUnwrap(reading.native?.visibleWebFrame).height
-        try focusDraft("keyboard-initial")
+        try focusDraft("keyboard-initial", from: reading)
         try typeExactDraft()
-        assertKeyboardGeometry()
-        let typing = try snapshot("keyboard-show-exact-multiline-draft")
+        let typing = try snapshot("keyboard-show-exact-multiline-draft", requiring: keyboardGeometryMatches)
         assertDocument(typing, equals: reading, draft: unsent)
         assertHeld(typing, against: reading)
         XCTAssertTrue(typing.focused)
@@ -83,17 +86,17 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertEqual(dismissed.nativeHeight, reading.nativeHeight, accuracy: 2)
         XCTAssertEqual(try XCTUnwrap(dismissed.native?.visibleWebFrame).height, readingViewportHeight, accuracy: 2)
 
-        try focusDraft("keyboard-refocus")
-        assertKeyboardGeometry()
-        let refocused = try snapshot("keyboard-refocus-held")
+        // No action separated the old after-focus/geometry/held observations.
+        // Require all their conditions on one fresh bracketed receipt/tree.
+        let refocused = try focusDraft("keyboard-refocus", from: dismissed, requiring: keyboardGeometryMatches)
         assertDocument(refocused, equals: reading, draft: unsent)
         assertHeld(refocused, against: reading)
         XCTAssertTrue(refocused.focused)
 
         try tapPage("Return to latest")
-        assertLatestVisible("READING_LATEST_028")
-        assertKeyboardGeometry()
-        let latest = try snapshot("latest-above-real-keyboard")
+        let latest = try snapshot("latest-above-real-keyboard", requiring: { geometry in
+            self.latestVisibleMatches("READING_LATEST_028", in: geometry) && self.keyboardGeometryMatches(geometry)
+        })
         assertDocument(latest, equals: reading, draft: unsent)
         XCTAssertTrue(latest.focused, "The page's explicit latest action must keep the draft focused")
         XCTAssertGreaterThan(latest.nativeOffsetY, reading.nativeOffsetY + 1_000)
@@ -197,11 +200,24 @@ final class BotWebReadingUITests: XCTestCase {
         return after
     }
 
-    private func focusDraft(_ phase: String) throws {
-        try ready(.textView, named: "Website reading draft")
-        let before = try snapshot(phase + "-before-focus")
+    @discardableResult
+    private func focusDraft(_ phase: String, from previous: Snapshot? = nil,
+                            requiring afterFocus: ((NativeGeometry) -> Bool)? = nil) throws -> Snapshot {
+        let geometry: NativeGeometry
+        if previous != nil {
+            // The caller has just observed the document after its last action.
+            // Use that only as a comparison baseline; read NEW native geometry
+            // and hittability for this touch, never coordinates from the baseline.
+            geometry = try ready(.textView, named: "Website reading draft")
+        } else {
+            let before = try snapshot(phase + "-before-focus", requiring: { geometry in
+                guard let field = geometry.element(.textView, "Website reading draft"), field.isEnabled,
+                      geometry.fullyVisible(.textView, "Website reading draft") else { return false }
+                return self.app.descendants(matching: .textView)["Website reading draft"].firstMatch.isHittable
+            })
+            geometry = try XCTUnwrap(before.native)
+        }
         XCTAssertTrue(draft.isHittable)
-        let geometry = try XCTUnwrap(before.native)
         let field = try XCTUnwrap(geometry.element(.textView, "Website reading draft"))
         let webFrame = try XCTUnwrap(geometry.web).frame
         XCTAssertTrue(field.isEnabled)
@@ -220,7 +236,9 @@ final class BotWebReadingUITests: XCTestCase {
                       "The actual touch must stay inside the textarea, WK surface and app")
         touch.tap()
         expect("Real software keyboard must appear") { self.keyboard.exists && self.keyboard.frame.height > 100 }
-        _ = try snapshot(phase + "-after-focus-before-input")
+        let after = try snapshot(phase + "-after-focus-before-input", requiring: afterFocus)
+        if let previous { assertDocument(after, equals: previous, draft: previous.draft) }
+        return after
     }
 
     private func typeExactDraft() throws {
@@ -256,27 +274,25 @@ final class BotWebReadingUITests: XCTestCase {
         expect("Real software keyboard must dismiss") { !self.keyboard.exists }
     }
 
-    private func assertKeyboardGeometry() {
-        let result = waitForNativeGeometry("keyboard-geometry") { geometry in
-            guard let keyboardFrame = geometry.keyboard?.frame,
-                  let viewport = geometry.visibleWebFrame, let obscured = geometry.keyboardObscuredFrame else { return false }
-            return keyboardFrame.height > 100 && geometry.appFrame.intersects(keyboardFrame)
-                && viewport.height > 0 && viewport.maxY <= obscured.minY + 2
-                && geometry.fullyVisible(.textView, "Website reading draft") && self.draft.isHittable
-                && geometry.fullyVisible(.button, "Return to latest")
-                && self.pageButton("Return to latest").isHittable
-        }
-        XCTAssertEqual(result, .completed,
-                       "Draft and latest control must be fully visible above the real keyboard and its accessory row")
+    private func keyboardGeometryMatches(_ geometry: NativeGeometry) -> Bool {
+        guard let keyboardFrame = geometry.keyboard?.frame,
+              let viewport = geometry.visibleWebFrame, let obscured = geometry.keyboardObscuredFrame else { return false }
+        return keyboardFrame.height > 100 && geometry.appFrame.intersects(keyboardFrame)
+            && viewport.height > 0 && viewport.maxY <= obscured.minY + 2
+            && geometry.fullyVisible(.textView, "Website reading draft") && draft.isHittable
+            && geometry.fullyVisible(.button, "Return to latest")
+            && pageButton("Return to latest").isHittable
+    }
+
+    private func latestVisibleMatches(_ label: String, in geometry: NativeGeometry) -> Bool {
+        guard let tailFrame = geometry.element(.button, label)?.frame,
+              let draftFrame = geometry.element(.textView, "Website reading draft")?.frame else { return false }
+        return geometry.fullyVisible(.button, label) && pageButton(label).isHittable
+            && tailFrame.maxY <= draftFrame.minY - 4
     }
 
     private func assertLatestVisible(_ label: String) {
-        let tail = pageButton(label)
-        let result = waitForNativeGeometry("latest-visible-" + label) { geometry in
-            guard let tailFrame = geometry.element(.button, label)?.frame,
-                  let draftFrame = geometry.element(.textView, "Website reading draft")?.frame else { return false }
-            return geometry.fullyVisible(.button, label) && tail.isHittable && tailFrame.maxY <= draftFrame.minY - 4
-        }
+        let result = waitForNativeGeometry("latest-visible-" + label) { self.latestVisibleMatches(label, in: $0) }
         XCTAssertEqual(result, .completed, "Latest item must be wholly visible above the editor and any keyboard")
     }
 
@@ -412,7 +428,7 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertEqual(current.codeLines, 200)
     }
 
-    private func snapshot(_ phase: String) throws -> Snapshot {
+    private func snapshot(_ phase: String, requiring nativeCondition: ((NativeGeometry) -> Bool)? = nil) throws -> Snapshot {
         let receipt = app.staticTexts["reading.snapshot"].firstMatch
         let previous = try XCTUnwrap(receipt.value as? String)
         let previousSequence = previous == "READING_UNREAD" ? 0
@@ -442,8 +458,18 @@ final class BotWebReadingUITests: XCTestCase {
             // Full live reads bracket this tree. A changing receipt is only
             // re-observed inside the same 10s wait; Read state is never re-tapped.
             guard let value = fullValue, let prefix = native.receiptPrefix,
-                  !prefix.isEmpty, value.hasPrefix(prefix), receipt.value as? String == value else {
-                receiptStatus = "Live receipt changed across the native tree, or its AX prefix disagrees"
+                  !prefix.isEmpty, value.hasPrefix(prefix) else {
+                receiptStatus = "Full live receipt and native AX prefix disagree"
+                return false
+            }
+            // Keep every required geometry and real hittability condition inside
+            // this observation; no previous phase's tree can satisfy them.
+            if let nativeCondition, !nativeCondition(native) {
+                receiptStatus = "Fresh receipt observed; required native geometry/hittability is not ready"
+                return false
+            }
+            guard receipt.value as? String == value else {
+                receiptStatus = "Live receipt changed across the native tree/hittability reads"
                 return false
             }
             observation = native
