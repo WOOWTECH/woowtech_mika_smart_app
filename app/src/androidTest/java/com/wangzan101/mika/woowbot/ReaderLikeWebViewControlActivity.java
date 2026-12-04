@@ -162,6 +162,9 @@ public final class ReaderLikeWebViewControlActivity extends Activity {
         @Override public void run() {
             if (destroyed) return;
             web.evaluateJavascript("JSON.stringify({ready:document.title==='輸入測試'," +
+                    (processLifetimeExperiment ? "documentReadyState:document.readyState," +
+                    "fixtureInitialized:typeof window.events!=='undefined'&&typeof window.focusTrace!=='undefined'&&" +
+                    "typeof window.submitCount!=='undefined'&&typeof window.buttonCount!=='undefined'," : "") +
                     "active:document.activeElement&&(document.activeElement.id||document.activeElement.tagName)," +
                     "hasFocus:document.hasFocus(),trace:window.focusTrace||[],events:window.events||[]," +
                     "composer:document.getElementById('composer')?.value,editor:document.getElementById('editor')?.textContent," +

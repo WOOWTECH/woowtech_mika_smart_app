@@ -280,22 +280,11 @@ class BotWebProcessLifetimeDeviceTest {
                 check(hash.matches(Regex("[0-9a-f]{64}")))
                 if (fixtureHash == null) fixtureHash = hash else check(hash == fixtureHash)
                 val dom = state.getJSONObject("dom")
-                val active = dom.getString("active")
-                check(active in setOf("BODY", "composer", "editor"))
-                val trace = dom.getJSONArray("trace")
-                fun count(type: String, id: String? = null) = (0 until trace.length()).count {
-                    val e = trace.getJSONObject(it); e.getString("type") == type && (id == null || e.getString("id") == id)
-                }
                 d.put("native", JSONObject().put("attached", life.getBoolean("attached")).put("shown", life.getBoolean("shown"))
                     .put("windowFocus", state.getBoolean("windowFocus")).put("viewFocus", state.getBoolean("viewFocus"))
                     .put("width", life.getInt("width")).put("height", life.getInt("height"))
                     .put("windowId", life.getInt("windowId")).put("imeKnown", life.getBoolean("imeKnown"))
                     .put("imeVisible", state.getBoolean("imeVisible")))
-                d.put("dom", JSONObject().put("ready", dom.getBoolean("ready")).put("active", active).put("hasFocus", dom.getBoolean("hasFocus"))
-                    .put("composerEmpty", dom.getString("composer").isEmpty()).put("editorEmpty", dom.getString("editor").isEmpty())
-                    .put("events", dom.getJSONArray("events").length()).put("trace", trace.length())
-                    .put("composerFocusin", count("focusin", "composer")).put("focusout", count("focusout"))
-                    .put("submitCount", dom.getInt("submitCount")).put("buttonCount", dom.getInt("buttonCount")))
                 val services = state.getJSONArray("enabledServicesVisibleToApp")
                 val readerVisible = state.getBoolean("managerEnabled") && (0 until services.length()).any {
                     ComponentName.unflattenFromString(services.getJSONObject(it).getString("id")) == binding.service.component
@@ -305,6 +294,47 @@ class BotWebProcessLifetimeDeviceTest {
                 d.put("fixtureSha256", hash).put("providerPackage", state.getString("webviewPackage"))
                     .put("providerVersion", state.getString("webviewVersion"))
                 check(state.getInt("sequence") == 0 && !state.getBoolean("accepted") && state.getString("error").isEmpty())
+                // The title precedes both body controls and the script in the fixed asset.
+                // Keep an initial/incomplete DOM as evidence, not as a successful readiness sample.
+                val active = dom.opt("active")
+                val admission = JSONObject().put("status", "rejected").put("ready", false)
+                    .put("titleReady", (dom.opt("ready") as? Boolean) ?: JSONObject.NULL)
+                    .put("documentReadyState", (dom.opt("documentReadyState") as? String)
+                        ?.takeIf { it in setOf("loading", "interactive", "complete") } ?: "unknown")
+                    .put("fixtureInitialized", (dom.opt("fixtureInitialized") as? Boolean) ?: JSONObject.NULL)
+                    .put("activeClass", when {
+                        !dom.has("active") -> "missing"
+                        dom.isNull("active") -> "null"
+                        active in setOf("HTML", "BODY", "composer", "editor") -> active
+                        active is String -> "other"
+                        else -> "invalid_type"
+                    })
+                host.row.put("domAdmission", admission)
+                val domPhase = processLifetimeDomPhase(dom.opt("ready"), dom.opt("documentReadyState"),
+                    dom.opt("fixtureInitialized"), active)
+                if (domPhase == "loading") {
+                    admission.put("status", "loading")
+                    d.put("dom", admission)
+                    val loading = host.row.optJSONObject("loading") ?: JSONObject().put("samples", 0).put("first", admission)
+                        .also { host.row.put("loading", it) }
+                    loading.put("samples", loading.getInt("samples") + 1).put("last", admission)
+                    return@let
+                }
+                check(dom.get("hasFocus") is Boolean)
+                check(dom.get("composer") is String && dom.get("editor") is String)
+                for (key in listOf("submitCount", "buttonCount")) {
+                    check(dom.get(key) is Int && dom.getInt(key) >= 0)
+                }
+                val trace = dom.getJSONArray("trace")
+                fun count(type: String, id: String? = null) = (0 until trace.length()).count {
+                    val e = trace.getJSONObject(it); e.getString("type") == type && (id == null || e.getString("id") == id)
+                }
+                d.put("dom", JSONObject().put("ready", true).put("active", active).put("hasFocus", dom.getBoolean("hasFocus"))
+                    .put("composerEmpty", dom.getString("composer").isEmpty()).put("editorEmpty", dom.getString("editor").isEmpty())
+                    .put("events", dom.getJSONArray("events").length()).put("trace", trace.length())
+                    .put("composerFocusin", count("focusin", "composer")).put("focusout", count("focusout"))
+                    .put("submitCount", dom.getInt("submitCount")).put("buttonCount", dom.getInt("buttonCount")))
+                admission.put("status", "ready").put("ready", true)
             }
             return Sample(d, raw, field)
         } catch (failure: Throwable) { field?.recycle(); throw failure }
@@ -479,4 +509,13 @@ class BotWebProcessLifetimeDeviceTest {
         }
         primary?.let { throw it }
     }
+}
+
+/** Pure admission gate, exercised offline without Android. Never turns loading into a target pass. */
+internal fun processLifetimeDomPhase(titleReady: Any?, readyState: Any?, initialized: Any?, active: Any?): String {
+    check(titleReady is Boolean && initialized is Boolean) { "Malformed DOM readiness flags" }
+    check(readyState in setOf("loading", "interactive", "complete")) { "Malformed document readiness" }
+    if (!titleReady || readyState != "complete" || !initialized) return "loading"
+    check(active in setOf("BODY", "composer", "editor")) { "Unexpected active element in ready fixture" }
+    return "ready"
 }
