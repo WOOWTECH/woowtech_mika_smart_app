@@ -83,3 +83,18 @@ paths and requires an exact hit before building. It stops on a miss rather than
 starting another uncached dependency download. The existing wrapper/compiler
 verification and build retry bound remain unchanged. Matching the version does
 not establish that all required dependencies are present or that HTTP429 is solved.
+
+At `e2fefabe6307cff5af420323af040d8cf87726f7`, run `47329436070`, build
+job `145028980120` restored the exact cache and passed the hit guard. The plugin
+classpath resolved, but `:app:compileWoowtechDebugAidl` failed resolving nine
+distinct application dependencies. No HTTP429 or retry occurred in this log.
+No emulator method ran. A cached absence or repository mismatch is a hypothesis,
+not an established cause.
+
+`dependency-diagnostic` inventories only those nine public cache coordinates and
+runs one `:app:dependencies --configuration woowtechDebugCompileClasspath --info`
+report with the same repositories and verified compiler. It performs no refresh,
+cache deletion, automatic retry, APK compilation or emulator work. Gradle can
+finish a dependency report even with unresolved entries; a green diagnostic job
+must never count as a successful build or Android method. Its artifact binds the
+source and run attempt and contains only the inventory and resolution report.

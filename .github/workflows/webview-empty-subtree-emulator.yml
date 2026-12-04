@@ -5,7 +5,7 @@ on:
       cohort:
         description: Each field uses a fresh AVD; clipboard is explicit until its flow is verified
         type: choice
-        options: [editing-and-emoji, editing, emoji, clipboard, clipboard-draft, draft-and-textarea-diagnostic]
+        options: [editing-and-emoji, editing, emoji, clipboard, clipboard-draft, draft-and-textarea-diagnostic, dependency-diagnostic]
         default: editing-and-emoji
         required: true
       field:
@@ -70,18 +70,38 @@ jobs:
         run: |
           git diff --exit-code f76f3e722bad1f9ce66b74bcde251ae89d825e85 -- app .github/scripts/web-share-results.py ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebExistingTalkBackDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardLanguageInventory.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardChineseKeyboard.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardPanelControls.kt'
       - name: Build isolated Play test APKs with ordinary CI debug signing
+        if: inputs.cohort != 'dependency-diagnostic'
         run: |
           set -euo pipefail
           unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
           bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PdocumentAcceptanceTests -PdevInstall -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.assistant.dev'"
+      - name: Inspect unresolved dependency provenance without APK compilation
+        if: inputs.cohort == 'dependency-diagnostic'
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/inspect-play-dependency-cache.py > dependency-cache-inventory.json
+          ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:dependencies --configuration woowtechDebugCompileClasspath -PdocumentAcceptanceTests -PdevInstall -Pkotlin.daemon.jvmargs=-Xmx3g --info > dependency-resolution.log 2>&1
+          echo 'Dependency report collected; task success does not mean all dependencies resolved or any Android tests passed.'
+      - name: Preserve dependency diagnostic
+        if: always() && inputs.cohort == 'dependency-diagnostic'
+        uses: actions/upload-artifact@v7
+        with:
+          name: play-dependency-diagnostic-${{ github.sha }}-attempt${{ github.run_attempt }}
+          path: |
+            dependency-cache-inventory.json
+            dependency-resolution.log
+          if-no-files-found: error
+          retention-days: 7
       - name: Verify receipt auditors and Play admission
+        if: inputs.cohort != 'dependency-diagnostic'
         run: |
           python3 .github/scripts/test-web-share-results.py
           python3 .github/scripts/test-webview-talkback-selector.py
           python3 .github/scripts/test-gboard-editing-results.py
           python3 .github/scripts/test-gboard-panel-results.py
       - uses: actions/upload-artifact@v7
+        if: inputs.cohort != 'dependency-diagnostic'
         with:
           name: play-gboard-apks-${{ github.sha }}
           path: |
@@ -91,6 +111,7 @@ jobs:
           retention-days: 7
   play-gboard:
     needs: build
+    if: inputs.cohort != 'dependency-diagnostic'
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
