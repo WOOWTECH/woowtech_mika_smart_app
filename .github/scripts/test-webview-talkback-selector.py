@@ -57,7 +57,7 @@ class PlaySelectionTests(unittest.TestCase):
 
     def test_play_identity_and_no_synthetic_ime(self):
         self.assertEqual(runner.QA, 'io.woowtech.assistant.dev')
-        self.assertEqual(runner.PRODUCT_BASELINE, 'f76f3e722bad1f9ce66b74bcde251ae89d825e85')
+        self.assertEqual(runner.PRODUCT_BASELINE, 'c61401664d9b3041e43879a2c1c0fa28050b5431')
         self.assertFalse(runner.USE_TEST_IME)
 
 

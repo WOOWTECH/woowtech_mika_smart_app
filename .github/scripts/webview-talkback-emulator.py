@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 
-PRODUCT_BASELINE = 'f76f3e722bad1f9ce66b74bcde251ae89d825e85'
+PRODUCT_BASELINE = 'c61401664d9b3041e43879a2c1c0fa28050b5431'
 PACKAGE = 'com.google.android.marvin.talkback'
 COMPONENT = PACKAGE + '/' + PACKAGE + '.TalkBackService'
 ADB = ['adb', '-s', 'emulator-5554']

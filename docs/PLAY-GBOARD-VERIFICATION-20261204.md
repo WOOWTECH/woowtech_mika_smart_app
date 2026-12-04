@@ -1,6 +1,6 @@
 # Independent Play Gboard verification
 
-This branch keeps Play product source at `f76f3e722bad1f9ce66b74bcde251ae89d825e85` and adds Android instrumentation fixtures, receipt auditors and a manual GitHub workflow. It changes no application, debug host, signing or version configuration.
+Initial diagnostics kept Play product source at `f76f3e722bad1f9ce66b74bcde251ae89d825e85`. The current experiment fixes the product viewport at `c61401664d9b3041e43879a2c1c0fa28050b5431`; earlier results remain assigned to their original sources. Debug host, signing and version configuration are unchanged.
 
 The workflow builds the Play `woowtech` variant with `documentAcceptanceTests` and `devInstall`. The test APK requires `BuildConfig.PLAY_EDITION` and the runner admits only `io.woowtech.assistant.dev` on a disposable API 35 emulator. These APKs are emulator QA artifacts, not releases or POCO installation candidates.
 
@@ -177,3 +177,33 @@ properties, root IME/system insets and a bounded parent-geometry chain. It adds 
 input, refocus, wait or retry. Product source is unchanged. Evidence:
 `play-focus-timeline-c05459a4-summary.json` and
 `play-focus-timeline-c05459a4-boundary.json` under the existing evidence root.
+
+
+## Confirmed zero-height interval and viewport correction
+
+At `461c9521f415c20fad8efe52c2360ab1ea91f4a7`, run47337673073 build145057112755
+passed; textarea editing145060423767 failed with the original assertion. The exact
+raw/method receipts, four TalkBack phases, QA stop and six setting restores were
+verified. The bounded geometry trace showed WebView height133px with IME259px,
+then height0px at the layout-triggered native focus loss with IME397px. Root size
+stayed320x640, WebView visibility/enabled/focusable remained valid, and no host
+pause or WebView detach was observed. Before the first key, height recovered94px
+with IME298px, but focus remained false. This establishes a real zero-height loss
+in this configuration, not a universal diagnosis of every accessibility failure.
+
+Product commit `c61401664d9b3041e43879a2c1c0fa28050b5431` consumes Scaffold padding
+before IME padding, bounds login/error/download notices to half the remaining
+height with internal scrolling, and gives the WebView the remaining weighted
+space. All notice text/actions, external-link checks and WebView lifetime keys
+remain. There is no forced focus, document reload or input retry. The workflow and
+receipt now pin this new product baseline. The original textarea editing method
+and all of its functional assertions are unchanged; its new runtime is pending.
+Large text/landscape, notice scrolling and browser-confirm cancellation still need
+separate coverage before product integration or release.
+
+The unsigned-workflow fix `b2ca92e3471e902297cb8e5edf8c0957c3ca5f7c` passed7 offline
+checks and actual brand tests in run47338975063/job145061685307, beyond the former
+empty signing-path exception. That job then correctly refused absent Play Firebase
+configuration outside a PR. It did not build a release APK. The independent GPL
+job145061652774 failed on missing`app/src/main/assets/runtime/packages.json`; this
+is a separate source-bundle blocker, not an input-test failure.
