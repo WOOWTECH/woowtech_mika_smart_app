@@ -98,3 +98,38 @@ cache deletion, automatic retry, APK compilation or emulator work. Gradle can
 finish a dependency report even with unresolved entries; a green diagnostic job
 must never count as a successful build or Android method. Its artifact binds the
 source and run attempt and contains only the inventory and resolution report.
+
+## Completed dependency diagnostic and first three-case execution
+
+At fixed source `755b73d0dc7e1fbe576387e0f4f6ceb34529ec01`, diagnostic run
+`47330621368`/job`145033033047` found all nine coordinates absent from the restored
+cache (no artifacts or descriptors). The subsequent dependency report downloaded
+metadata from the official repositories and contained no FAILED entries or HTTP429.
+This proves metadata resolution on that runner, not the earlier failure's cause.
+
+The same source then ran `47331405209`. Build job`145035690220` succeeded,
+including the exact cache guard, product-source guard, APK package check and local
+receipt auditors. The three methods each executed once on a fresh AVD; all failed.
+
+| Case | Job | Preserved failure |
+| --- | --- | --- |
+| Editor clipboard draft | 145038209105 | Refreshed, AX-focused enable action returned false before clipboard writing |
+| Textarea clipboard draft | 145038209177 | Enable/reopen succeeded, then the single refreshed tile-paste action returned false |
+| Textarea Chinese editing | 145038209103 | Document and native WebView focus were already lost before the first phonetic key |
+
+All three exact method/APK receipts, four live TalkBack phases, QA process stops
+and six-setting restores were independently checked. The textarea's owned primary
+clipboard was cleared; the editor had not written it. No Gboard history cleanup
+or successful draft delivery is credited to either failure.
+
+The Chinese boundary narrows the failure interval: `beforeKeys` had document focus;
+after22,615ms quiet admission, but before any phonetic key, `documentFocused=false`,
+`focusout=1`, native `viewFocus=false`, while window focus, interactive state and
+visible IME remained true and the device/keyguard were unlocked. The first accepted
+key produced no input. DOM/native observations are sequential, not atomic. The
+key cannot explain focus loss already recorded before its action; the cause within
+that earlier interval remains unknown. No focus forcing or retry was added.
+
+Local evidence: `play-dependency-755b73d0-summary.json`,
+`play-gboard-755b73d0-build-success.json`, `play-gboard-755b73d0-summary.json`,
+and `play-gboard-755b73d0-phonetic-boundary.json` under the existing evidence root.
