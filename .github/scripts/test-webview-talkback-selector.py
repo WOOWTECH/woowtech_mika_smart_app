@@ -18,16 +18,16 @@ def raw(method, completion=0):
 
 
 class PlaySelectionTests(unittest.TestCase):
-    def test_nine_exact_methods(self):
+    def test_ten_exact_methods(self):
         observed = {runner.selected_method(field, scenario)
                     for field in ('editor', 'textarea') for scenario in runner.SCENARIOS
-                    if scenario != 'viewport' or field == 'textarea'}
+                    if scenario not in runner.NOTICE_SCALES or field == 'textarea'}
         self.assertEqual(observed, {
             'actualGboardTraditionalChineseEditorEditing', 'actualGboardTraditionalChineseTextareaEditing',
             'actualGboardEditorEmojiPanel', 'actualGboardTextareaEmojiPanel',
             'actualGboardEditorClipboardPanel', 'actualGboardTextareaClipboardPanel',
             'actualGboardEditorClipboardDraft', 'actualGboardTextareaClipboardDraft',
-            'playLoginNoticeScrollAndCancelPreservesDraft'})
+            'playLoginNoticeScrollAndCancelPreservesDraft','playLoginNoticeCancelPreservesDraft'})
         with self.assertRaises(ValueError): runner.selected_method('editor', 'viewport')
 
     def test_unknown_or_old_scenarios_fail_before_device_admission(self):
@@ -52,13 +52,25 @@ class PlaySelectionTests(unittest.TestCase):
         for field in ('editor', 'textarea'):
             other = 'textarea' if field == 'editor' else 'editor'
             for scenario in runner.SCENARIOS:
-                if scenario == 'viewport' and field == 'editor': continue
-                wrong = runner.selected_method(other, 'editing' if scenario == 'viewport' else scenario)
+                if scenario in runner.NOTICE_SCALES and field == 'editor': continue
+                wrong = runner.selected_method(other, 'editing' if scenario in runner.NOTICE_SCALES else scenario)
                 for output in ('', raw(runner.selected_method(field, scenario)),
                                raw(runner.selected_method(field, scenario), -2),
                                raw(wrong)):
                     with self.subTest(field=field, scenario=scenario, output=output):
                         self.assertTrue(runner.parse_output(output, field, scenario)['problems'])
+
+    def test_font_restore_exact_namespace_and_failure(self):
+        for old in ('null','1.0','1.3'):
+            with patch.object(runner,'adb',side_effect=['',old]) as cmd:
+                self.assertEqual(runner.restore_font_scale(old), [])
+                if old == 'null': cmd.assert_any_call('shell','settings','delete','system','font_scale')
+                else: cmd.assert_any_call('shell','settings','put','system','font_scale',old)
+                cmd.assert_any_call('shell','settings','get','system','font_scale')
+        with patch.object(runner,'adb',side_effect=['','2.0']):
+            self.assertTrue(runner.restore_font_scale('1.0'))
+        with patch.object(runner,'adb',side_effect=RuntimeError):
+            self.assertTrue(runner.restore_font_scale('1.0'))
 
     def test_play_identity_and_no_synthetic_ime(self):
         self.assertEqual(runner.QA, 'io.woowtech.assistant.dev')

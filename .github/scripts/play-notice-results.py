@@ -12,13 +12,17 @@ CLASS = 'com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest'
 STATES = ('initial', 'seeded', 'imeShown', 'helpTail', 'browserReady', 'dialog', 'cancelled')
 
 
-def audit(raw):
+def audit(raw, scenario='viewport'):
     errors = []
     result = {'valid': False, 'errors': errors}
     if not isinstance(raw, str) or len(raw.encode('utf-8')) > _framing.MAX_RAW_BYTES:
         errors.append('Invalid or oversized instrumentation output')
         return result
-    receipt = _framing._read_receipt(raw, CLASS + '#' + METHOD, errors)
+    if scenario not in ('viewport', 'viewport-fit'):
+        errors.append('Unknown notice scenario')
+        return result
+    method = METHOD if scenario == 'viewport' else 'playLoginNoticeCancelPreservesDraft'
+    receipt = _framing._read_receipt(raw, CLASS + '#' + method, errors)
     if receipt is None:
         return result
 
@@ -29,7 +33,7 @@ def audit(raw):
     def integer(value, minimum=0):
         return type(value) is int and minimum <= value <= 2**53 - 1
 
-    for key, value in dict(schema=1, scenario='viewport', fieldId='composer', fieldKind='textarea',
+    for key, value in dict(schema=2, scenario=scenario, requiresScroll=scenario == 'viewport', fieldId='composer', fieldKind='textarea',
                            orientation='portrait', status='passed', phase='complete',
                            draftSeedMethod='synthetic_document_seed', webTextInjection=True,
                            keyboardTypingVerified=False, manualConnections=0, browserActions=1,
@@ -39,6 +43,11 @@ def audit(raw):
                            noExternalLaunch=True, activityLaunchAttempts=0,
                            activityMonitorScope='instrumented_app_startActivity').items():
         expect(receipt, key, value, 'receipt')
+    scale = receipt.get('fontScale')
+    if type(scale) not in (int, float) or scale != (2.0 if scenario == 'viewport' else 1.0):
+        errors.append('Font scale mismatch/missing')
+    if scenario == 'viewport-fit':
+        expect(receipt, 'fitWithoutScrolling', True, 'receipt')
     if any(k in receipt for k in ('errorType', 'truncated')):
         errors.append('Receipt contains failure marker')
     cleanup = receipt.get('cleanup')
@@ -91,6 +100,11 @@ def audit(raw):
     if not integer(dialog) or dialog == host:
         errors.append('Distinct dialog window required')
     scrolls = receipt.get('scrollActions')
+    if scenario == 'viewport-fit':
+        if type(scrolls) is not list or scrolls:
+            errors.append('Fit case must have zero scroll actions')
+        result['valid'] = not errors
+        return result
     if not isinstance(scrolls, list) or not 1 <= len(scrolls) <= 12:
         errors.append('Bounded real notice scrolling missing')
     else:

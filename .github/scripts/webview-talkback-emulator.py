@@ -35,15 +35,17 @@ PANEL_METHODS = {
     'clipboard-draft': {'editor': 'actualGboardEditorClipboardDraft', 'textarea': 'actualGboardTextareaClipboardDraft'},
     'emoji': {'editor': 'actualGboardEditorEmojiPanel', 'textarea': 'actualGboardTextareaEmojiPanel'},
 }
-SCENARIOS = ('editing', 'clipboard', 'clipboard-draft', 'emoji', 'viewport')
+NOTICE_SCALES = {'viewport': '2.0', 'viewport-fit': '1.0'}
+SCENARIOS = ('editing', 'clipboard', 'clipboard-draft', 'emoji', *NOTICE_SCALES)
 
 def selected_method(field, scenario):
     if scenario not in SCENARIOS:
         raise ValueError('Unknown keyboard scenario')
-    if scenario == 'viewport':
+    if scenario in NOTICE_SCALES:
         if field != 'textarea':
             raise ValueError('Portrait viewport regression requires textarea')
-        return 'playLoginNoticeScrollAndCancelPreservesDraft'
+        return ('playLoginNoticeScrollAndCancelPreservesDraft' if scenario == 'viewport'
+                else 'playLoginNoticeCancelPreservesDraft')
     return (PANEL_METHODS[scenario] if scenario in PANEL_METHODS else EDITING_METHODS)[field]
 
 
@@ -89,6 +91,20 @@ def restore(before):
 
 
 
+def restore_font_scale(before):
+    errors = []
+    try:
+        if before == 'null':
+            adb('shell', 'settings', 'delete', 'system', 'font_scale')
+        else:
+            adb('shell', 'settings', 'put', 'system', 'font_scale', before)
+        if adb('shell', 'settings', 'get', 'system', 'font_scale') != before:
+            errors.append('font_scale did not restore')
+    except Exception as error:
+        errors.append(type(error).__name__ + ': restore font_scale')
+    return errors
+
+
 def parse_output(output, chinese_field='editor', scenario='editing'):
     if scenario not in SCENARIOS:
         raise ValueError('Unknown keyboard scenario')
@@ -113,11 +129,11 @@ def parse_output(output, chinese_field='editor', scenario='editing'):
         result['panelAudit'] = audit.audit(output, chinese_field, scenario)
         if not result['panelAudit']['valid']:
             problems.extend(result['panelAudit']['errors'])
-    if scenario == 'viewport':
+    if scenario in NOTICE_SCALES:
         spec = importlib.util.spec_from_file_location('notice_results', '.github/scripts/play-notice-results.py')
         audit = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(audit)
-        result['noticeAudit'] = audit.audit(output)
+        result['noticeAudit'] = audit.audit(output, scenario)
         if not result['noticeAudit']['valid']:
             problems.extend(result['noticeAudit']['errors'])
     return result
@@ -170,10 +186,12 @@ def main(apk_dir, chinese_field='editor', scenario='editing'):
         receipt['scope'] = 'actual stock Gboard ' + scenario + ' panel, single text delivery and draft reopening; not gestures, speech, live login or POCO'
         if scenario == 'clipboard-draft':
             receipt['scope'] += '; Android primary clip cleanup only, no Gboard history-management claim'
-    if scenario == 'viewport':
+    if scenario in NOTICE_SCALES:
         receipt['scope'] = ('portrait native notice scroll and browser confirmation cancellation with a seeded '
-                            'synthetic draft and actual IME visible; not keyboard typing, landscape, large font or external login')
+                            'synthetic draft and actual IME visible at fixed font scale ' + NOTICE_SCALES[scenario] +
+                            '; not keyboard typing, landscape or external login')
     before = None
+    font_before = None
     test_ime = None
     test_package = None
     phase = 'emulator_admission'
@@ -252,6 +270,15 @@ def main(apk_dir, chinese_field='editor', scenario='editing'):
             receipt['keyboardSelector'] = {'description': GBOARD_KEY_DESCRIPTION,
                 'expectedCharacter': GBOARD_EXPECTED_CHARACTER, 'inventoryRun': 47257664800,
                 'inventorySource': '906a5855927a4d857a17a4f8c7865815e3ffb548'}
+        if scenario in NOTICE_SCALES:
+            phase = 'notice_font_scale'
+            font_before = adb('shell', 'settings', 'get', 'system', 'font_scale')
+            receipt['fontScaleBefore'] = font_before
+            receipt['fontScaleRequested'] = NOTICE_SCALES[scenario]
+            # Fresh AVD only; instrumented view independently checks the applied config.
+            adb('shell', 'settings', 'put', 'system', 'font_scale', NOTICE_SCALES[scenario])
+            if adb('shell', 'settings', 'get', 'system', 'font_scale') != NOTICE_SCALES[scenario]:
+                raise RuntimeError('Notice font-scale setting not applied')
         phase = 'service_enable'
         receipt['settingsWritten'] = True
         adb('shell', 'settings', 'put', 'secure', 'enabled_accessibility_services', COMPONENT)
@@ -281,8 +308,9 @@ def main(apk_dir, chinese_field='editor', scenario='editing'):
             ime_args.extend(['-e', 'gboardPanelsDisposable', 'true'])
         if scenario == 'editing':
             ime_args.extend(['-e', 'gboardEditingDisposable', 'true'])
-        if scenario == 'viewport':
-            ime_args.extend(['-e', 'observePlayNoticeViewport', 'true', '-e', 'playNoticeFreshEmulator', 'true'])
+        if scenario in NOTICE_SCALES:
+            ime_args.extend(['-e', 'observePlayNoticeViewport', 'true', '-e', 'playNoticeFreshEmulator', 'true',
+                             '-e', 'playNoticeFontScale', NOTICE_SCALES[scenario]])
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,
                               '-e', 'observeExistingTalkBack', 'true', '-e', 'expectedProductWebView', 'preserving',
                               *ime_args,
@@ -347,6 +375,11 @@ def main(apk_dir, chinese_field='editor', scenario='editing'):
                     receipt['restorationErrors'].append(type(error).__name__ + ': verify test IME cleanup')
             receipt['settingsRestored'] = not receipt['restorationErrors']
             if receipt['restorationErrors']:
+                exit_code = 1
+        if font_before is not None:
+            receipt['fontScaleRestorationErrors'] = restore_font_scale(font_before)
+            receipt['fontScaleRestored'] = not receipt['fontScaleRestorationErrors']
+            if not receipt['fontScaleRestored']:
                 exit_code = 1
         receipt['exitCode'] = exit_code
         Path('talkback-receipt.json').write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + '\n')

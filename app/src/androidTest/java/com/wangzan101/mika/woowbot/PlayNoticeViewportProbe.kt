@@ -29,6 +29,7 @@ internal class PlayNoticeViewportProbe(
     private val inst: Instrumentation,
     private val auto: UiAutomation,
     private val view: WebView,
+    private val requireScroll: Boolean,
     private val sameView: () -> Boolean,
     private val evaluate: (String) -> String?,
     private val activateTextarea: () -> Unit,
@@ -48,7 +49,8 @@ internal class PlayNoticeViewportProbe(
     )
     private val states = JSONArray()
     private val scrolls = JSONArray()
-    private val evidence = JSONObject().put("schema", 1).put("scenario", "viewport")
+    private val evidence = JSONObject().put("schema", 2).put("scenario", if (requireScroll) "viewport" else "viewport-fit")
+        .put("requiresScroll", requireScroll)
         .put("fieldId", "composer").put("fieldKind", "textarea").put("orientation", "portrait")
         .put("status", "failed").put("phase", "admission")
         .put("draftSeedMethod", "synthetic_document_seed").put("webTextInjection", true)
@@ -78,6 +80,12 @@ internal class PlayNoticeViewportProbe(
             check(BuildConfig.DEBUG && BuildConfig.PLAY_EDITION && context.packageName == pkg)
             check(Build.VERSION.SDK_INT == 35 && Build.HARDWARE in setOf("ranchu", "goldfish"))
             check(context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
+            val expectedScale = if (requireScroll) 2.0f else 1.0f
+            check(args.getString("playNoticeFontScale") == expectedScale.toString())
+            var actualScale = 0f
+            inst.runOnMainSync { actualScale = view.resources.configuration.fontScale }
+            evidence.put("fontScale", actualScale.toDouble())
+            check(actualScale == expectedScale) { "Notice font-scale configuration mismatch" }
             // Wrapper connects this exact instance with DONT_SUPPRESS, without changing serviceInfo.
             check(args.getString("observeExistingTalkBack") == "true")
             check(inst.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES) === auto)
@@ -109,7 +117,19 @@ internal class PlayNoticeViewportProbe(
             checkedState("imeShown", requireIme = true)
 
             evidence.put("phase", "notice-scroll")
-            scrollNotice()
+            if (requireScroll) scrollNotice() else {
+                awaitTree(hostWindow) { it.noticeContainer() >= 0 }.use { tree ->
+                    val container = tree.nodes[tree.noticeContainer()]
+                    check(!container.isScrollable && container.actionList.none {
+                        it.id == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || it.id == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                    }) { "Fit case unexpectedly overflows" }
+                    for (key in listOf("help", "tail", "browser")) {
+                        val label = tree.nodes[tree.matches(key, true).single()]
+                        check(bounds(container).contains(bounds(label))) { "Notice control is clipped" }
+                    }
+                    evidence.put("fitWithoutScrolling", true)
+                }
+            }
             checkedState("helpTail", requireIme = true)
             // The last help text follows the browser action. Scroll back only if necessary.
             var browserReached = false
@@ -220,7 +240,7 @@ internal class PlayNoticeViewportProbe(
             for (key in listOf("help", "tail", "browser")) for (label in matches(key)) {
                 var i = parents[label]
                 while (i >= 0) {
-                    if (nodes[i].isScrollable) { containers += i; break }
+                    if (nodes[i].className?.toString() == "android.widget.ScrollView") { containers += i; break }
                     i = parents[i]
                 }
             }

@@ -19,7 +19,7 @@ def payload():
                      otherFieldEmpty=True, activeField=True, documentFocused=True),
             native=dict(windowId=5, attached=True, shown=True, width=320, height=127,
                         imeKnown=True, imeVisible=True, windowFocused=True)))
-    return dict(schema=1, scenario='viewport', fieldId='composer', fieldKind='textarea',
+    return dict(schema=2, scenario='viewport', fontScale=2.0, requiresScroll=True, fieldId='composer', fieldKind='textarea',
                 orientation='portrait', status='passed', phase='complete',
                 draftSeedMethod='synthetic_document_seed', webTextInjection=True,
                 keyboardTypingVerified=False, manualConnections=0, browserActions=1,
@@ -97,8 +97,23 @@ class NoticeReceiptTest(unittest.TestCase):
         for text in ('', status(1)+status(0)+'INSTRUMENTATION_CODE: -1\n',
                      good.replace(status(0),status(-2)),good.replace(notice.METHOD,'anotherMethod'),
                      good.replace(diagnostic(p),diagnostic(p)*2),good+diagnostic(p),
-                     good.replace('"schema": 1','"schema": 1, "schema": 1')):
+                     good.replace('"schema": 2','"schema": 2, "schema": 2')):
             self.assertFalse(notice.audit(text)['valid'])
+
+    def test_fit_is_separate_method_and_cannot_claim_scroll(self):
+        q=payload();q.update(scenario='viewport-fit',fontScale=1.0,requiresScroll=False,
+                            fitWithoutScrolling=True,scrollActions=[])
+        output=raw(q).replace(notice.METHOD, 'playLoginNoticeCancelPreservesDraft')
+        self.assertTrue(notice.audit(output, 'viewport-fit')['valid'])
+        self.assertFalse(notice.audit(output)['valid'])
+        self.assertFalse(notice.audit(raw(payload()), 'viewport-fit')['valid'])
+        for key,value in [('fontScale',2.0), ('fontScale',True), ('fitWithoutScrolling',False),
+                          ('requiresScroll',True), ('scrollActions',payload()['scrollActions'])]:
+            p=copy.deepcopy(q);p[key]=value
+            out=raw(p).replace(notice.METHOD, 'playLoginNoticeCancelPreservesDraft')
+            with self.subTest(key=key,value=value): self.assertFalse(notice.audit(out,'viewport-fit')['valid'])
+        for scale in (1.0, True, '2.0', float('nan'), float('inf')):
+            p=payload();p['fontScale']=scale;self.reject(p)
 
     def test_cleanup_boolean_and_scroll_order_are_strict(self):
         q=payload();q['cleanup']['monitorRemoved']=1;self.reject(q)

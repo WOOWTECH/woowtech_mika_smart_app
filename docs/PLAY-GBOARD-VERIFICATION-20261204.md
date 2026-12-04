@@ -258,3 +258,37 @@ exit/byte counts and at most256KiB of crash-buffer output after nonzero exit.
 No input/action retry, restart, focus repair or successful cases are added.
 Diagnostic observation can affect timing. Landscape, enlarged fonts and physical
 TalkBack remain separate outstanding work.
+
+
+## Completed d832 diagnostic and explicit font-scale preconditions
+
+At `d832c4cf210c775416f1011332473c9f661334fc`, run47347334819, build145090360232
+passed. Editor Chinese editing145093026045 passed with its complete exact-source
+receipt, all17 stages, four TalkBack observations, QA stop and six restored settings.
+The prior404 editor interruption remains unresolved and is not erased by this pass.
+
+Notice145093025939 failed again before a scroll. Its complete22-node metadata
+shows the expected ScrollView with bounds(0,88,320,224), all three notice labels
+inside it and visible, but no scroll actions and isScrollable=false. The WebView
+retained height157. The fixture required overflow although content fit. This is
+an invalid scroll precondition in that configuration, not evidence that a real
+scroll was refused. No new product behavior is changed by this finding.
+
+The new `notice-layout` cohort has two independent fresh-AVD methods:
+
+- `viewport-fit`: system font scale1.0; all notice labels must fit inside their
+  common native ScrollView, with zero scroll actions available or performed.
+  Browser confirmation and Cancel each execute once, with the same document and
+  seeded draft afterward. It has its own method and cannot count as scroll proof.
+- `viewport`: system font scale2.0; the original scroll/cancel method still requires
+  positive scroll range, at least one successful forward action/event, bounded
+  optional backward actions, and all original draft/document/cleanup assertions.
+
+Each instrumented view independently validates the requested font scale. The
+runner restores the original system font_scale in addition to the six secure
+settings, even on failure. The native ancestor selector recognizes the actual
+ScrollView class independently of whether its current content overflows; scroll
+execution still requires the specific action and positive event range. Schema2
+receipts bind the method/scenario/font scale, so old receipts and the fit case
+cannot satisfy enlarged-font scrolling. Seven local auditor and seven runner
+checks pass; neither is Android execution. Landscape/physical TalkBack remain open.

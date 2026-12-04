@@ -123,9 +123,9 @@ class BotWebImeAccessibilityDeviceTest {
     }
 
     /** Portrait-only notice reachability/cancel regression, with a synthetic seeded draft. */
-    internal fun playLoginNoticeScrollAndCancelPreservesDraft() {
+    internal fun playLoginNoticeScrollAndCancelPreservesDraft(requireScroll: Boolean = true) {
         val view = checkNotNull(web())
-        PlayNoticeViewportProbe(instrumentation, automation, view,
+        PlayNoticeViewportProbe(instrumentation, automation, view, requireScroll,
             sameView = { web() === view }, evaluate = { script -> js(view, script) },
             activateTextarea = { assertSame(view, focusField("訊息輸入", "composer", false)) }).run()
     }
