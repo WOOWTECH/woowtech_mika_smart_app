@@ -714,3 +714,11 @@ auditor preserves the original JUnit outcome even when diagnostic validity is
 true. Trace13, selector10 and panel52 Python checks pass; OS execution is pending.
 Only editor+clipboard-draft selects the two explicit opt-ins. This does not add a
 product fix or claim spoken TalkBack/gesture or physical-device acceptance.
+
+The first trace source3d00f7db/run47354021463 failed during dependency resolution
+with Maven Central HTTP429; no Android case ran. Compiler errors were not reported.
+The next build reuses the exact existing default-branch Gradle dependency cache
+already used by the passing Play658a workflow. It restores only, never saves a
+new cache; compiler pins, repository sources and product-source guard remain.
+The trace Kotlin/runner/auditor are unchanged. This is infrastructure recovery,
+not a functional pass or automatic action retry.
