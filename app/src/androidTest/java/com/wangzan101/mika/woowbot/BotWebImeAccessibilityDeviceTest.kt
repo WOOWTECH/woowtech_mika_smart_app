@@ -1624,6 +1624,172 @@ class BotWebImeAccessibilityDeviceTest {
         } finally { candidate?.recycle() }
     }
 
+    /** Independent actual-Gboard candidates; The observed '.' key's commit semantics are assertions to test. */
+    internal fun actualGboardEditorActivation(reopen: Boolean) {
+        val method = "com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest#" +
+            if (reopen) "actualGboardEditorCommittedDraftReopens" else "actualGboardEditorRepeatPreservesComposition"
+        val prerequisite = JSONObject().put("receiptKey", "gboard_single_character").put("completed", false)
+        val evidence = JSONObject().put("schema", 1).put("method", method).put("phase", "admission")
+            .put("mode", if (reopen) "committed_reopen" else "live_repeat").put("prerequisite", prerequisite)
+            .put("manualConnections", 0).put("inputInjection", false).put("fallbackUsed", false)
+            .put("commitKeyActionAttempts", 0).put("editorActionAttempts", 0).put("truncated", false)
+            .put("commitKeyActionAccepted", JSONObject.NULL).put("editorActionAccepted", JSONObject.NULL)
+            .put("receiptLimitBytes", 16 * 1024)
+            .put("automationRestore", JSONObject().put("attempted", false).put("verified", false))
+        var primary: Throwable? = null
+        fun composition(snapshot: JSONObject, committed: Boolean) {
+            assertGboardKeyDom(snapshot, if (committed) "N." else "N")
+            assertEquals("one composition start required", 1, snapshot.getInt("starts"))
+            assertEquals("unexpected composition end", if (committed) 1 else 0, snapshot.getInt("ends"))
+            assertEquals("unexpected last composition boundary", if (committed) "compositionend" else "compositionstart",
+                snapshot.getString("lastCompositionBoundary"))
+            if (!committed) assertTrue("last input must still compose", snapshot.getBoolean("lastInputIsComposing"))
+        }
+        try {
+            val spec = requireGboardKeyInputAdmission(evidence)
+            assertEquals("fixed observed key required", "N", spec.description)
+            assertEquals("fixed expected character required", "N", spec.character)
+            evidence.put("phase", "single-character-prerequisite")
+            gboardSingleCharacterReachesSyntheticEditor() // Its original receipt remains separate and unchanged.
+            prerequisite.put("completed", true)
+            withGboardKeyWindowAccess(evidence) { auto ->
+                val view = requireNotNull(web())
+                fun snapshot(name: String) = gboardActivationSnapshot(view).also { evidence.put(name, it) }
+                try {
+                    if (reopen) {
+                        evidence.put("phase", "commit-key-lookup")
+                        val lookup = JSONObject().put("complete", false).put("truncated", false)
+                        evidence.put("commitKeyLookup", lookup).put("commitKeySelector", ".")
+                        withUniqueGboardKey(auto, ".", lookup) { key ->
+                            evidence.put("phase", "commit-key-admission")
+                            assertTrue("IME hidden before commit key", gboardKeyImeVisible(view))
+                            composition(snapshot("beforeCommitKey"), false)
+                            evidence.put("phase", "commit-key-action").put("commitKeyActionAttempts", 1)
+                            val accepted = key.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                            evidence.put("commitKeyActionAccepted", accepted)
+                            assertTrue("commit-key ACTION_CLICK rejected", accepted)
+                        }
+                        evidence.put("phase", "commit-delivery-admission")
+                        val deadline = SystemClock.elapsedRealtime() + 5_000
+                        while (true) {
+                            val sample = snapshot("commitDelivery")
+                            assertGboardKeyDom(sample, if (sample.getString("value") == "N") "N" else "N.")
+                            assertEquals("commit key restarted composition", 1, sample.getInt("starts"))
+                            assertTrue("commit key ended composition more than once", sample.getInt("ends") in 0..1)
+                            assertTrue("commit-key delivery timed out", SystemClock.elapsedRealtime() <= deadline)
+                            if (sample.getString("value") == "N." && sample.getInt("ends") == 1) {
+                                composition(sample, true)
+                                break
+                            }
+                            SystemClock.sleep(100)
+                        }
+                        // No hide unless the real key produced this exact committed draft.
+                        evidence.put("phase", "hide-ime")
+                        assertTrue("IME already hidden before hide request", gboardKeyImeVisible(view))
+                        instrumentation.runOnMainSync {
+                            evidence.put("hideAccepted", context.getSystemService(InputMethodManager::class.java)
+                                .hideSoftInputFromWindow(view.windowToken, 0))
+                        }
+                        waitFor("Gboard IME did not hide") { !gboardKeyImeVisible(view) }
+                        evidence.put("hiddenImeVisible", false)
+                    }
+                    evidence.put("phase", "focused-editor-lookup")
+                    withFocusedGboardEditor(auto, view, evidence) { editor ->
+                        evidence.put("phase", "editor-admission")
+                        assertEquals("unexpected IME state before editor click", !reopen, gboardKeyImeVisible(view))
+                        val before = snapshot("beforeEditorClick")
+                        composition(before, reopen) // After the app-window query, immediately before ACTION_CLICK.
+                        evidence.put("phase", "editor-action").put("editorActionAttempts", 1)
+                        val accepted = editor.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        evidence.put("editorActionAccepted", accepted)
+                        assertTrue("focused editor ACTION_CLICK rejected", accepted)
+                        evidence.put("phase", if (reopen) "reopen-ime" else "repeat-interval")
+                        val actionEnd = SystemClock.elapsedRealtime()
+                        if (reopen) waitFor("Gboard IME did not reopen") { gboardKeyImeVisible(view) }
+                        else SystemClock.sleep(750) // No AX/DOM/IME queries during this interval.
+                        val endpoint = snapshot("endpoint")
+                        evidence.put("actionToEndpointMs", SystemClock.elapsedRealtime() - actionEnd)
+                        composition(endpoint, reopen)
+                        for (name in listOf("starts", "updates", "ends", "inputs"))
+                            assertEquals("editor activation changed $name", before.getInt(name), endpoint.getInt(name))
+                        val visible = gboardKeyImeVisible(view)
+                        evidence.put("endpointImeVisible", visible)
+                        assertTrue("Gboard IME must be visible at endpoint", visible)
+                        evidence.put("phase", "complete")
+                    }
+                } catch (failure: Throwable) {
+                    try { snapshot("failureDom") } catch (secondary: Throwable) {
+                        evidence.put("failureDomErrorType", secondary.javaClass.simpleName)
+                        failure.addSuppressed(secondary)
+                    }
+                    throw failure
+                }
+            }
+        } catch (failure: Throwable) {
+            primary = failure
+            evidence.put("failurePhase", evidence.getString("phase")).put("failureType", failure.javaClass.simpleName)
+        } finally {
+            evidence.put("status", if (primary == null) "passed" else "failed")
+                .put("truncated", evidence.optJSONObject("commitKeyLookup")?.optBoolean("truncated") == true)
+            var receipt = evidence.toString()
+            if (receipt.toByteArray(Charsets.UTF_8).size > 16 * 1024) {
+                val failure = AssertionError("Gboard activation receipt exceeded byte bound")
+                primary?.addSuppressed(failure) ?: run { primary = failure }
+                receipt = JSONObject().put("schema", 1).put("method", method).put("status", "failed")
+                    .put("truncated", true).put("cap", "receiptBytes").put("phase", evidence.getString("phase"))
+                    .put("automationRestore", evidence.getJSONObject("automationRestore")).toString()
+            }
+            try { instrumentation.sendStatus(2, Bundle().apply { putString("gboard_editor_activation", receipt) }) }
+            catch (failure: Throwable) { primary?.addSuppressed(failure) ?: run { primary = failure } }
+        }
+        primary?.let { throw it }
+    }
+
+    private fun withFocusedGboardEditor(auto: android.app.UiAutomation, view: WebView, evidence: JSONObject,
+        action: (AccessibilityNodeInfo) -> Unit) {
+        val deadline = SystemClock.elapsedRealtime() + 12_000
+        var windowId = -1
+        instrumentation.runOnMainSync {
+            val source = AccessibilityNodeInfo(view)
+            try { windowId = source.windowId } finally { source.recycle() }
+        }
+        assertTrue("native app window missing", windowId >= 0)
+        val windows = auto.windows
+        try {
+            assertTrue("too many windows", windows.size <= 16)
+            val matches = windows.filter { it.id == windowId &&
+                it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+            assertEquals("expected one native app window", 1, matches.size)
+            val root = requireNotNull(matches.single().root)
+            try {
+                assertEquals("foreign app root", context.packageName, root.packageName?.toString())
+                val editor = requireNotNull(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))
+                try {
+                    evidence.put("editorWindowId", editor.windowId).put("nativeWindowId", windowId)
+                    assertEquals("focused node window mismatch", windowId, editor.windowId)
+                    assertEquals("foreign focused editor", context.packageName, editor.packageName?.toString())
+                    assertTrue("focused editable editor required", editor.isFocused && editor.isEditable &&
+                        editor.isVisibleToUser && editor.isEnabled && WebFocusNodeLabels.matches(editor, "富文字輸入"))
+                    assertTrue("editor lacks ACTION_CLICK", editor.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
+                    assertTrue("focused editor query timed out", SystemClock.elapsedRealtime() <= deadline)
+                    action(editor)
+                } finally { editor.recycle() }
+            } finally { root.recycle() }
+        } finally { windows.forEach { it.recycle() } }
+    }
+
+    private fun gboardActivationSnapshot(view: WebView): JSONObject = JSONObject(requireNotNull(jsString(view, """
+        (()=>{const e=window.events.filter(e=>e.id==='editor'), c=t=>e.filter(x=>x.type===t).length;
+        const input=e.filter(x=>x.type==='input').slice(-1)[0], boundary=e.filter(x=>x.type==='compositionstart'||x.type==='compositionend').slice(-1)[0];
+        const editor=document.getElementById('editor'), value=editor.textContent;
+        return JSON.stringify({activeEditor:document.activeElement===editor,documentFocused:document.hasFocus(),
+        value:value.slice(0,32),valueLength:value.length,valueTruncated:value.length>32,
+        textareaEmpty:document.getElementById('composer').value==='',starts:c('compositionstart'),updates:c('compositionupdate'),
+        ends:c('compositionend'),inputs:c('input'),lastInputIsComposing:input?input.composing:null,
+        lastCompositionBoundary:boundary?boundary.type:null,focusout:window.focusTrace.filter(e=>e.type==='focusout').length,
+        submitCount:window.submitCount,buttonCount:window.buttonCount});})()
+    """))).put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+
     internal fun independentButtonActivation(touch: Boolean) {
         val view = web()!!
         requireExpectedHost(view)

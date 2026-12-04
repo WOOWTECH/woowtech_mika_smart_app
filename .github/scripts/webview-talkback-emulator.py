@@ -24,8 +24,8 @@ QA = 'io.woowtech.agent.pocomediaqa'
 SETTINGS = ('enabled_accessibility_services', 'accessibility_enabled', 'touch_exploration_enabled',
             'default_input_method', 'enabled_input_methods', 'selected_input_method_subtype')
 CLASS = 'com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest'
-# Previous 24 retain their source/receipts. Selector observed in exact906a5855/run47257664800.
-METHODS = ('gboardSingleCharacterReachesSyntheticEditor',)
+# Previous 25 retain their source/receipts. Selectors observed in exact906a5855/run47257664800.
+METHODS = ('actualGboardEditorRepeatPreservesComposition', 'actualGboardEditorCommittedDraftReopens')
 GBOARD_INVENTORY_VERSION = '14.2.09.629370537-preload-x86_64'
 GBOARD_KEY_DESCRIPTION = 'N'
 GBOARD_EXPECTED_CHARACTER = 'N'
@@ -108,7 +108,7 @@ def main(apk_dir):
         raise RuntimeError('GitHub disposable emulator required; refusing local/physical execution')
     receipt = {'workflowHead': os.environ['GITHUB_SHA'], 'apkSourceHead': os.environ['GITHUB_SHA'],
                'productSourceBaseline': PRODUCT_BASELINE,
-               'scope': 'real TalkBack and stock Gboard on synthetic HTML; one Gboard accessibility key action without manual IC; not Chinese IME, gestures, speech, repeat activation or POCO',
+               'scope': 'real TalkBack and stock Gboard on synthetic contenteditable; actual-key composition repeat and committed-draft keyboard reopen; not Chinese IME, textarea, gestures, speech or POCO',
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     before = None
     test_ime = None

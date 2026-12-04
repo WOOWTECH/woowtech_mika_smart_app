@@ -77,4 +77,8 @@ class BotWebExistingTalkBackDeviceTest {
 
     // Separate actual-key candidate; description/character are required inventory-derived args.
     @Test fun gboardSingleCharacterReachesSyntheticEditor() = fixture.gboardSingleCharacterReachesSyntheticEditor()
+
+    // Independent candidates; the original 25 methods and their receipts stay unchanged.
+    @Test fun actualGboardEditorRepeatPreservesComposition() = fixture.actualGboardEditorActivation(false)
+    @Test fun actualGboardEditorCommittedDraftReopens() = fixture.actualGboardEditorActivation(true)
 }
