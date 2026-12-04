@@ -5,13 +5,19 @@ on:
   push:
     branches: ["codex/android-safe-test-apk-1201"]
   workflow_dispatch:
+    inputs:
+      artifact_only:
+        description: Verify the synthetic QA APK only; do not run device suites or publish a validated APK
+        type: boolean
+        default: false
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   test-apk:
-    # Full workspace integration is not yet connected; test native pairing and existing chat.
+    # Isolated synthetic QA identity; never an owner installation or release build.
     name: Build and verify pairing and chat test APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -24,8 +30,9 @@ jobs:
         run: |
           {
             echo '### Test APK scope'
-            echo 'Intended for native pairing and existing chat testing with the selected service.'
-            echo 'Full workspace integration is not yet connected; workspace availability is not established.'
+            echo 'Disposable synthetic QA APK; not an update for an installed owner App.'
+            echo 'Product entry uses website mode; legacy native pairing/store suites are diagnostic fixtures.'
+            echo 'APK verification does not establish website, TalkBack or device acceptance.'
             echo 'Product server settings are unchanged; Firebase configuration is absent.'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Require public source and a trusted branch
@@ -133,6 +140,7 @@ jobs:
   emulator:
     name: Verify test APK ${{ matrix.suite }} on API ${{ matrix.api }}
     needs: test-apk
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.artifact_only) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -227,6 +235,7 @@ jobs:
   validated-apk:
     name: Make validated test APK available
     needs: [test-apk, emulator]
+    if: ${{ success() && !(github.event_name == 'workflow_dispatch' && inputs.artifact_only) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
