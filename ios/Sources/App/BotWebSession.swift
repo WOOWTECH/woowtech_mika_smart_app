@@ -454,7 +454,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     func offerExternalAction(_ kind: BotWebExternalActions.Kind, url: URL,
                              source frame: WKFrameInfo, in sourceView: WKWebView) -> Bool {
         let trusted = sourceView === webView && frame.webView === webView && frame.isMainFrame
-            && frame.request.url.map(service.policy.allows) == true && mediaOriginMatches(frame.securityOrigin)
+            && BotWebRequestAccess.url(of: frame).map(service.policy.allows) == true && mediaOriginMatches(frame.securityOrigin)
         if trusted, externalSelected, externalActions.needsReload {
             // A fragment or an aborted navigation may never receive didCommit.
             // Do not infer document identity from URL, didFinish or cancellation.
@@ -537,11 +537,14 @@ enum BotTransitionText { case list, chat, reload, resume }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard valid, webView === self.webView, let url = action.request.url else { decisionHandler(.cancel); return }
+        guard valid, webView === self.webView,
+              let request = BotWebRequestAccess.request(of: action), let url = request.url else { decisionHandler(.cancel); return }
+        let sourceFrame = BotWebRequestAccess.sourceFrame(of: action)
+        let sourceURL = BotWebRequestAccess.url(of: sourceFrame)
         if url.scheme == "woowtech-ui" {
             presentationAction = BotWorkspaceAction.parse(url.absoluteString, service: service,
-                source: action.sourceFrame.request.url, current: webView.url,
-                mainFrame: action.sourceFrame.isMainFrame && action.targetFrame?.isMainFrame == true,
+                source: sourceURL, current: webView.url,
+                mainFrame: sourceFrame?.isMainFrame == true && action.targetFrame?.isMainFrame == true,
                 linkActivated: action.navigationType == .linkActivated)
             decisionHandler(.cancel); return
         }
@@ -554,7 +557,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         }
         let own = service.policy.allows(url)
         let pageFile = Self.isPageFile(url, policy: service.policy)
-        let fromService = action.sourceFrame.request.url.map(service.policy.allows) == true
+        let fromService = sourceURL.map(service.policy.allows) == true
         // A tapped link keeps its download for a slow answer. VoiceOver and Switch Control open links without a touch on
         // the page, so for them the link itself counts as the tap (a page's own scripted click does not count otherwise).
         if action.navigationType == .linkActivated, own || pageFile,
@@ -573,7 +576,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         }
         // Another site's file asked for with a download link: the person confirms first, as on Android.
         if action.shouldPerformDownload, !own, Self.isWebAddress(url) {
-            if tapAllowsDownload(), !offerExternalAction(.download, url: url, source: action.sourceFrame, in: webView) {
+            if tapAllowsDownload(), sourceFrame.map({ offerExternalAction(.download, url: url, source: $0, in: webView) }) != true {
                 downloadNotice = .unsupported
             }
             decisionHandler(.cancel); return
@@ -589,14 +592,14 @@ enum BotTransitionText { case list, chat, reload, resume }
             // Android asks first for another site opened by a tap (a link or a form sent to it); iOS cannot tell a
             // script's navigation from a tap, so that one is refused and said so (q2), like any other blocked one.
             if ![.linkActivated, .formSubmitted].contains(action.navigationType)
-                || !offerExternalAction(.open, url: url, source: action.sourceFrame, in: webView) {
+                || sourceFrame.map({ offerExternalAction(.open, url: url, source: $0, in: webView) }) != true {
                 linkBlocked = true
             }
             decisionHandler(.cancel); return
         }
         if action.targetFrame == nil {
             externalNavigationPermitted()
-            decisionHandler(.cancel); webView.load(action.request); return
+            decisionHandler(.cancel); webView.load(request); return
         }
         if action.shouldPerformDownload {
             decisionHandler(tapAllowsDownload() ? .download : .cancel)
@@ -652,7 +655,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
         guard webView === self.webView else { download.cancel(nil); return }
-        receive(download, url: navigationAction.request.url)
+        receive(download, url: BotWebRequestAccess.request(of: navigationAction)?.url)
     }
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         guard webView === self.webView else { download.cancel(nil); return }
@@ -783,7 +786,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         let generation = mediaGate.document
         let originsMatch = service.policy.url.scheme == "https"
             && webView.url.map(service.policy.allows) == true
-            && frame.request.url.map(service.policy.allows) == true
+            && BotWebRequestAccess.url(of: frame).map(service.policy.allows) == true
             && mediaOriginMatches(origin) && mediaOriginMatches(frame.securityOrigin)
         requestMediaPermission(type, generation: generation, admission: { [weak self] in
             guard let self else { return false }
@@ -914,19 +917,19 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-        guard valid, mediaConsent == nil, mediaAuthorization == nil, frame.request.url.map(service.policy.allows) == true else { completionHandler(); return }
+        guard valid, mediaConsent == nil, mediaAuthorization == nil, BotWebRequestAccess.url(of: frame).map(service.policy.allows) == true else { completionHandler(); return }
         dialog?.finish(nil)
         dialog = .init(title: Self.pageTitle(frame), message: message, kind: .alert, finish: { _ in completionHandler() })
     }
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
-        guard valid, mediaConsent == nil, mediaAuthorization == nil, frame.request.url.map(service.policy.allows) == true else { completionHandler(false); return }
+        guard valid, mediaConsent == nil, mediaAuthorization == nil, BotWebRequestAccess.url(of: frame).map(service.policy.allows) == true else { completionHandler(false); return }
         dialog?.finish(nil)
         dialog = .init(title: Self.pageTitle(frame), message: message, kind: .confirm, finish: { completionHandler($0 != nil) })
     }
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
-        guard valid, mediaConsent == nil, mediaAuthorization == nil, frame.request.url.map(service.policy.allows) == true else { completionHandler(nil); return }
+        guard valid, mediaConsent == nil, mediaAuthorization == nil, BotWebRequestAccess.url(of: frame).map(service.policy.allows) == true else { completionHandler(nil); return }
         dialog?.finish(nil)
         dialog = .init(title: Self.pageTitle(frame), message: prompt, kind: .input(defaultText ?? ""), finish: completionHandler)
     }

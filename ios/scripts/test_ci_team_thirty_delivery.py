@@ -48,14 +48,16 @@ class TeamDeliveryTests(unittest.TestCase):
     def test_source_union_preserves_all_team_and_candidate_methods_once(self):
         plan = self.source_plan()
         self.assertEqual(set(plan['scopes']), set(ci.SCOPES))
-        self.assertEqual([len(plan['scopes'][s]) for s in ci.SCOPES], [9, 160, 21])
+        self.assertEqual([len(plan['scopes'][s]) for s in ci.SCOPES], [13, 160, 21])
         actual = [s for scope in ci.SCOPES for s in plan['scopes'][scope]]
         team = {s for name, count in ci.TEAM.items() for s in ci.methods(name, count)}
         candidate = ci.candidate.plan()['scopes']
         expected = team | set(candidate['wk']) | set(candidate['ui']) | set(plan['scopes']['focused'])
         self.assertEqual(set(actual), expected)
         self.assertEqual(len(actual), len(set(actual)))
-        self.assertEqual(plan['expected_count'], 190)
+        self.assertEqual(plan['expected_count'], 194)
+        compatibility = ci.methods('BotWebRequestCompatibilityTests', 4)
+        self.assertTrue(set(compatibility).issubset(plan['scopes']['focused']))
         self.assertEqual(len(team & (set(candidate['wk']) | set(candidate['ui']))), 18)
 
     def test_missing_duplicate_or_wrong_count_source_fails_before_build(self):
@@ -186,7 +188,7 @@ class CandidatePlatformSliceTests(unittest.TestCase):
         plan = ci.make_plan()
         self.assertEqual(plan['scopes']['remaining-wk'].count(candidate.SIMULATOR_ONLY), 1)
         self.assertEqual(plan['candidate_counts'], {'wk': 130, 'ui': 19})
-        self.assertEqual(plan['expected_count'], 190)
+        self.assertEqual(plan['expected_count'], 194)
 
     def test_missing_changed_nested_and_unknown_declaration_guards_fail_closed(self):
         candidate = ci.candidate

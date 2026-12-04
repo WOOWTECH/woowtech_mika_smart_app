@@ -19,6 +19,7 @@ TEAM = {
     'BotWebReadingFixtureContractTests': 2,
     'BotWebProfileRestartFixtureContractTests': 4,
     'BotWebReadingUITests': 3, 'BotWebProfileRestartUITests': 2,
+    'BotWebRequestCompatibilityTests': 4,
 }
 MAXIMUM = {'focused': 300, 'remaining-wk': 240, 'remaining-ui': 300}
 # Keep existing per-stage bounds; these are not individual case allowances.
@@ -55,8 +56,9 @@ def make_plan():
     team = [s for name, count in TEAM.items() for s in methods(name, count)]
     focused = [s for s in team if '/BotWebReading' in s]
     focused += methods('BotWebFixedEditorFocusCaptureTests', 4)
+    focused += methods('BotWebRequestCompatibilityTests', 4)
     wk, ui = existing['scopes']['wk'], existing['scopes']['ui']
-    if len(focused) != 9 or len(team) != 55 or any(len(s) != len(set(s)) for s in (wk, ui)):
+    if len(focused) != 13 or len(team) != 59 or any(len(s) != len(set(s)) for s in (wk, ui)):
         raise ValueError('Invalid or duplicate source inventory')
     remaining = (set(team) | set(wk) | set(ui)) - set(focused)
     scopes = {'focused': sorted(focused),
