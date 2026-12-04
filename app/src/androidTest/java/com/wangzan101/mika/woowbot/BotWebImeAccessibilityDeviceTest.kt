@@ -638,7 +638,7 @@ class BotWebImeAccessibilityDeviceTest {
         }
     }
 
-    /** Only a disabled-by-default test-APK IME on the disposable emulator accepts this
+    /** Only an explicitly selected test-APK IME on the disposable emulator accepts this
      * DUMP-protected control. It never receives arbitrary text or a production editor.
      */
     private fun compositionImeCommand(operation: String, generation: Int? = null, allowStarting: Boolean = false): JSONObject {

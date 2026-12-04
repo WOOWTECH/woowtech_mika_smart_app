@@ -10,9 +10,10 @@
         </intent>
     </queries>
     <application>
-        <!-- Disposable emulator only. The runner explicitly enables/selects/restores this IME. -->
+        <!-- Test APK only. Registered normally, but NOT enabled/selected as an IME by install.
+             The disposable emulator runner owns explicit IME selection and restoration. -->
         <service android:name="com.wangzan101.mika.woowbot.TestCompositionInputMethodService"
-            android:enabled="false" android:exported="true"
+            android:exported="true"
             android:process=":composition_ime"
             android:label="Synthetic composition test IME"
             android:permission="android.permission.BIND_INPUT_METHOD">

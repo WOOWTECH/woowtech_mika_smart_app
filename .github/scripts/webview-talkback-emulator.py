@@ -157,7 +157,8 @@ def main(apk_dir):
         receipt['settingsWritten'] = True
         receipt['testImeTouched'] = True
         receipt['originalIme'] = before['default_input_method']
-        adb('shell', 'pm', 'enable', test_ime)
+        if test_ime in adb('shell', 'ime', 'list', '-s').splitlines():
+            raise RuntimeError('Fresh test IME unexpectedly already enabled')
         adb('shell', 'ime', 'enable', test_ime)
         adb('shell', 'ime', 'set', test_ime)
         if adb('shell', 'settings', 'get', 'secure', 'default_input_method') != test_ime:
@@ -212,12 +213,10 @@ def main(apk_dir):
             ime_errors = []
             if receipt.get('testImeTouched'):
                 for args in (('ime', 'set', before['default_input_method']),
-                             ('ime', 'disable', test_ime), ('pm', 'default-state', test_ime),
+                             ('ime', 'disable', test_ime),
                              ('am', 'force-stop', test_package)):
                     try:
-                        output = adb('shell', *args)
-                        if args[0:2] == ('pm', 'default-state') and 'new state: default' not in output:
-                            raise RuntimeError('Component default state unconfirmed')
+                        adb('shell', *args)
                     except Exception as error:
                         ime_errors.append(type(error).__name__ + ': ' + ' '.join(args[:2]))
             receipt['restorationErrors'] = restore(before)

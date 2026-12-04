@@ -26,8 +26,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 
 /**
- * Test APK only, disabled in the manifest; no Kotlin/app runtime is needed in this process.
- * The GH runner owns enable/select/restore. This service never changes IME or AX settings.
+ * Test APK only, registered normally but not automatically enabled/selected as an IME.
+ * No Kotlin/app runtime is needed. The GH runner owns IME enable/select/restore;
+ * this service never changes IME or AX settings.
  *
  * Shell protocol (ordered broadcast, no --async):
  * am broadcast -p io.woowtech.agent.pocomediaqa.test
