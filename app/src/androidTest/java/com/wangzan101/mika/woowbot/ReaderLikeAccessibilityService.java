@@ -1,6 +1,7 @@
 package com.wangzan101.mika.woowbot;
 
 import android.accessibilityservice.AccessibilityService;
+import android.app.Application;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -9,16 +10,20 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 import android.os.ResultReceiver;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.UUID;
 
 /** OS-bound test service, not TalkBack. Only explicit synthetic probes read aggregate counts. */
 public final class ReaderLikeAccessibilityService extends AccessibilityService {
     public static final String QUERY = "com.wangzan101.mika.testing.READER_ROOT_COUNTS";
     private static final AtomicBoolean BUSY = new AtomicBoolean();
+    private static final String PROCESS_LIFETIME = UUID.randomUUID().toString();
+    private final String serviceLifetime = UUID.randomUUID().toString();
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean connected;
     private volatile int generation;
@@ -61,8 +66,23 @@ public final class ReaderLikeAccessibilityService extends AccessibilityService {
                 int window = intent.getIntExtra("window", -1);
                 String nonce = intent.getStringExtra("nonce");
                 ResultReceiver reply = intent.getParcelableExtra("reply", ResultReceiver.class);
-                if (deadline <= now || deadline > now + 2_000 || window < 0 || reply == null ||
+                if (deadline <= now || deadline > now + 2_000 || reply == null ||
                     nonce == null || !nonce.matches("[0-9a-f-]{36}")) return;
+                // Identity only: same sender/fixture/deadline guards, no root query or service mutation.
+                if ("identity".equals(intent.getStringExtra("operation"))) {
+                    if (!intent.getBooleanExtra("processLifetimeOptIn", false)) return;
+                    Bundle identity = new Bundle();
+                    identity.putInt("schema", 1);
+                    identity.putInt("pid", Process.myPid());
+                    identity.putString("processToken", PROCESS_LIFETIME);
+                    identity.putString("serviceToken", serviceLifetime);
+                    identity.putInt("generation", generation);
+                    identity.putBoolean("connected", connected);
+                    identity.putBoolean("readerProcess", (getPackageName() + ":reader_like").equals(Application.getProcessName()));
+                    send(reply, nonce, "identity", -1, identity);
+                    return;
+                }
+                if (window < 0) return;
                 if (!BUSY.compareAndSet(false, true)) {
                     send(reply, nonce, "busy", window, null); return;
                 }
