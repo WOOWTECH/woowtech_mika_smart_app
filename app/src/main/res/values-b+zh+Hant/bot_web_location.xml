@@ -1,0 +1,8 @@
+<resources>
+    <string name="bot_web_location_title">網站要求使用位置</string>
+    <string name="bot_web_location_explain">允許 %1$s 在此頁面開啟時使用您的大略位置？</string>
+    <string name="bot_web_location_allow">允許</string>
+    <string name="bot_web_location_deny">不允許</string>
+    <string name="bot_web_file_after_location_message">這個頁面曾獲准使用位置。開啟系統選檔器會重新載入頁面，可能遺失尚未儲存的內容。請先在網站保存草稿，再重新載入頁面並重新選擇檔案。重新載入會停止此頁面的位置存取。</string>
+    <string name="bot_web_file_after_media_and_location_message">這個頁面曾獲准使用相機或麥克風及位置。開啟系統選檔器會重新載入頁面，可能遺失尚未儲存的內容。請先在網站保存草稿，再重新載入頁面並重新選擇檔案。重新載入會停止此頁面的這些權限。</string>
+</resources>

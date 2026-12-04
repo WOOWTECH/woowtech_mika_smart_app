@@ -1,0 +1,42 @@
+# Play foreground website location candidate
+
+This ports the Direct location controller and Android adapter at
+`e10731f16473568f118df853a7c1ab05da972a83` onto Play
+`f89c16cc553e211f4508fb65937861940a732d57`. The Play Activity retains its existing
+pairing/history, external-login and navigation behavior. This is a candidate,
+not a published or physical-device-verified feature.
+
+Only the selected HTTPS service may request location. Both the website consent
+and Android foreground coarse permission must allow it. The decision is bound
+to the WebView, profile, origin and document generation, with a 60-second
+deadline. A late permission response cannot authorize another request. No fine
+or background permission is added. No consent is persisted in WebView's site
+permission store.
+
+Leaving a location-granted WebView destroys it instead of parking it, stopping
+its watch. Returning can reload unsaved page state. Before file picking or
+sharing, the user can return to save the draft or explicitly reload; the chooser
+must not silently destroy the draft. This conservative limitation remains;
+approximate position delivery is not a claim of physical GPS accuracy.
+
+`.github/workflows/play-web-location.yml` builds an isolated
+`io.woowtech.assistant.dev` debug app with a generated, short-lived HTTPS CA. The
+production trust configuration is unchanged. APKs from this workflow are only
+synthetic test artifacts. The build checks the merged manifest, fourteen
+location controller unit cases, and existing sharing core regressions.
+
+On each of API 35 and 36, seven named instrumentation methods cover site denial,
+navigation and Home cancellation, OS denial then allowance, stopping an active
+watch, stale OS response rejection, switching profiles, draft preservation at
+the sharing warning, and existing media/file-picker regressions. The stale OS
+result case uses the actual OS prompt and then a synthetic late callback; it is
+not a delayed response from real permission-controller UI. Each method starts
+with fresh synthetic app data; there is no reset or retry inside a method. The
+runner supplies only synthetic emulator fixes and stores no location coordinates
+from the page. Raw method results, exact source, APK hashes and cleanup results
+are retained, and every selected method must finish exactly once.
+
+The standalone `run.py` can run the same controller unit cases using the
+existing pinned Kotlin/JUnit cache. It is not Android runtime validation.
+The share and file draft fixtures seed text; they are not keyboard acceptance.
+OS hardware, real websites, POCO and Google Play release settings remain separate.
