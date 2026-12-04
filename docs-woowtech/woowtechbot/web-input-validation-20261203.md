@@ -411,3 +411,18 @@ keyboard pass or JUnit-only pass from substituting for these new checks. This
 is AX selection/paste with real IME replacement, not a Gboard clipboard menu,
 emoji-picker, TalkBack gesture/speech, or physical POCO test. No product source
 changes or new title-probe retries are part of this cohort.
+
+At `1cad1d5d737a0320a2a7d1848819627cb5fdac05`, run `47299996771`, both new
+editing methods passed1/1 on their first execution: editor job144931809297 and
+textarea job144931809254. Raw receipts were re-parsed against that exact source;
+all17 keyboard stages, both candidate/key bindings, four bound TalkBack-service
+phases and the six editing states passed independently for each method. Both
+produced `你` → `您好🙂` → `你好🙂`, with final UTF-16 length4 and selection1..1;
+hide/reopen preserved text, selection and event counters. Clipboard removal,
+QA stop and six-setting restoration were verified. APK hashes, provider,
+fingerprint, Gboard/TalkBack versions and starting settings match between jobs.
+The new clipboard/selection flow does not use manual InputConnection or JS text
+writes. These are Direct-source synthetic webpage checks on a disposable Play
+image, not independent Play-build execution, system clipboard-menu operation,
+emoji-picker, spoken TalkBack, gestures or POCO acceptance. The API35 missing-node
+failure remains unresolved; this new passing cohort is not its repair.
