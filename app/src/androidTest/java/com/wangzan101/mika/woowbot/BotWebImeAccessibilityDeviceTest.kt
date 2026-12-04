@@ -409,27 +409,43 @@ class BotWebImeAccessibilityDeviceTest {
             val descriptor = java.util.concurrent.atomic.AtomicReference<ParcelFileDescriptor>()
             val result = java.util.concurrent.atomic.AtomicReference<JSONObject>()
             val done = CountDownLatch(1)
+            val capturedAutomation = try { automation } catch (failure: Throwable) {
+                imeProbeInFlight.set(false)
+                return JSONObject().put("status", "unknown").put("stage", "acquire")
+                    .put("errorType", failure.javaClass.simpleName)
+                    .put("frames", org.json.JSONArray(failure.stackTrace.take(4).map { "${it.className}.${it.methodName}:${it.lineNumber}" }))
+            }
             val worker = Thread({
+                var stage = "request"
+                var observedChars = 0
                 try {
-                    val pfd = automation.executeShellCommand("dumpsys input_method")
+                    val pfd = capturedAutomation.executeShellCommand("dumpsys input_method")
                     descriptor.set(pfd)
                     if (!accepting.get()) { pfd.close(); return@Thread }
+                    stage = "read"
                     val dump = ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { reader ->
                         val text = StringBuilder()
                         val buffer = CharArray(4096)
                         while (accepting.get()) {
                             val n = reader.read(buffer)
                             if (n < 0) break
-                            check(text.length + n <= 262144) { "bounded dump exceeded" }
+                            observedChars = text.length + n
+                            if (observedChars > 2097152) {
+                                result.set(JSONObject().put("status", "too_large").put("observedChars", observedChars))
+                                return@Thread
+                            }
                             text.append(buffer, 0, n)
                         }
                         text.toString()
                     }
+                    stage = "parse"
                     val states = Regex("\\bmInputViewStarted=(true|false)\\b").findAll(dump).map { it.groupValues[1] }.toList()
                     result.set(JSONObject().put("status", if (states.size == 1) "observed" else "unknown")
-                        .put("states", org.json.JSONArray(states)))
+                        .put("states", org.json.JSONArray(states)).put("observedChars", observedChars))
                 } catch (failure: Throwable) {
-                    result.set(JSONObject().put("status", "unknown").put("errorType", failure.javaClass.simpleName))
+                    result.set(JSONObject().put("status", "unknown").put("errorType", failure.javaClass.simpleName)
+                        .put("stage", stage).put("observedChars", observedChars)
+                        .put("frames", org.json.JSONArray(failure.stackTrace.take(4).map { "${it.className}.${it.methodName}:${it.lineNumber}" })))
                 } finally { imeProbeInFlight.set(false); done.countDown() }
             }, "ime-lifecycle-observation").apply { isDaemon = true }
             try {
