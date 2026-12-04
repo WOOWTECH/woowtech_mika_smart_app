@@ -367,8 +367,23 @@ enum BotTransitionText { case list, chat, reload, resume }
     private func stopMediaCapture() {
         recordMediaEvent("capture.stop")
         let stop = mediaGate.beginStop()
-        webView.setCameraCaptureState(.none) { [weak self] in self?.mediaGate.finishedStop(stop, device: 0) }
-        webView.setMicrophoneCaptureState(.none) { [weak self] in self?.mediaGate.finishedStop(stop, device: 1) }
+#if DEBUG && targetEnvironment(simulator)
+        recordMediaDiagnostic("capture.stop.begin")
+#endif
+        webView.setCameraCaptureState(.none) { [weak self] in
+            guard let self else { return }
+            self.mediaGate.finishedStop(stop, device: 0)
+#if DEBUG && targetEnvironment(simulator)
+            self.recordMediaDiagnostic("capture.stop.camera.completed")
+#endif
+        }
+        webView.setMicrophoneCaptureState(.none) { [weak self] in
+            guard let self else { return }
+            self.mediaGate.finishedStop(stop, device: 1)
+#if DEBUG && targetEnvironment(simulator)
+            self.recordMediaDiagnostic("capture.stop.microphone.completed")
+#endif
+        }
     }
     /// What shows until the page paints (Android sets the WebView to the same): #121212 on Midnight, #FCFCFC on Daylight.
     static let prePaintColor = UIColor { traits in
@@ -847,6 +862,36 @@ enum BotTransitionText { case list, chat, reload, resume }
     var mediaReadyForTesting: Bool { mediaGate.ready }
     private(set) var mediaTraceForTesting: [String] = []
     private let mediaTraceStart = ProcessInfo.processInfo.systemUptime
+    private let mediaDiagnosticsEnabled = BotMobileCapabilityFixture.namespace(ProcessInfo.processInfo.arguments) != nil
+    private var mediaDiagnosticLines = 0
+
+    /// At most 256 fixed-schema lines per fixture session. Additional stop
+    /// observations stay out of the UI receipt so logging cannot grow its layout.
+    private func recordMediaDiagnostic(_ event: StaticString) {
+        guard mediaDiagnosticsEnabled, mediaDiagnosticLines < 256 else { return }
+        mediaDiagnosticLines += 1
+        func captureName(_ state: WKMediaCaptureState) -> String {
+            switch state {
+            case .none: return "none"
+            case .active: return "active"
+            case .muted: return "muted"
+            @unknown default: return "unknown"
+            }
+        }
+        let scene: String
+        switch mediaGate.scene {
+        case .unknown: scene = "unknown"
+        case .active: scene = "active"
+        case .inactive: scene = "inactive"
+        case .background: scene = "background"
+        }
+        let elapsed = Int((ProcessInfo.processInfo.systemUptime - mediaTraceStart) * 1000)
+        let line = "BOT_MEDIA_DIAG_V1 ms=\(elapsed) event=\(event)"
+            + " camera=\(captureName(webView.cameraCaptureState)) microphone=\(captureName(webView.microphoneCaptureState))"
+            + " ready=\(mediaGate.ready) stopping=\(mediaGate.stopping) visible=\(mediaGate.visible)"
+            + " scene=\(scene) obscured=\(BotWebMediaPresentation.isObscured(webView))"
+        NSLog("%@", line)
+    }
 #endif
     /// Bounded, local simulator diagnostics; no URLs, identities or page input.
     private func recordMediaEvent(_ event: StaticString) {
@@ -854,6 +899,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         if mediaTraceForTesting.count == 64 { mediaTraceForTesting.removeFirst() }
         let elapsed = Int((ProcessInfo.processInfo.systemUptime - mediaTraceStart) * 1000)
         mediaTraceForTesting.append("\(elapsed):\(event)")
+        recordMediaDiagnostic(event)
 #endif
     }
     private func authorizeMedia(_ device: AVMediaType) async -> Bool {
