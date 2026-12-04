@@ -130,6 +130,21 @@ class BotWebImeAccessibilityDeviceTest {
             activateTextarea = { assertSame(view, focusField("訊息輸入", "composer", false)) }).run()
     }
 
+    internal fun playLoginNoticePickerCancelAndHomeReturnPreserveDraft() {
+        val view = checkNotNull(web())
+        var host: BotServiceActivity? = null
+        checkNotNull(scenario).onActivity { host = it }
+        val activity = checkNotNull(host)
+        PlayNoticeInterruptionProbe(instrumentation, automation, activity, view,
+            sameViewOnMain = { findWeb(activity.window.decorView) === view },
+            evaluate = { script -> js(view, script) },
+            activateTextarea = { assertSame(view, focusField("訊息輸入", "composer", false)) },
+            returnToHost = {
+                context.startActivity(BotServiceActivity.intent(context, services.single().id).addFlags(
+                    android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }).run()
+    }
+
     private fun findWeb(view: View): WebView? = when (view) {
         is WebView -> view
         is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { findWeb(view.getChildAt(it)) }

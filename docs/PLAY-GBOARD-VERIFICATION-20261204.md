@@ -292,3 +292,34 @@ execution still requires the specific action and positive event range. Schema2
 receipts bind the method/scenario/font scale, so old receipts and the fit case
 cannot satisfy enlarged-font scrolling. Seven local auditor and seven runner
 checks pass; neither is Android execution. Landscape/physical TalkBack remain open.
+
+At fixed `658a4bce4ed2f30a7f1b3d32e476d04930c7f24c`,
+[run47352988461](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47352988461)
+build145110075283 and both notice jobs passed. Normal-font job145113946482
+verified fit and a single browser-confirmation/cancel pair without scrolling.
+Font2 job145113946503 executed two successful native forward scrolls to147 then241
+(max241), with real scroll events. Each retained all seven viewport/DOM states,
+same seeded draft/document, zero external launches, all four TalkBack phases,
+QA stop, six secure settings and the original system font_scale restoration.
+Independent exact-source auditors accepted both raw receipts. This is2/2 specific
+notice cases; the synthetic seed is not Chinese typing or physical TalkBack proof.
+The earlier404/d832 failures remain above. Picker cancellation and ordinary
+background return with this notice+IME layout are separate pending regressions.
+
+## Picker cancellation and ordinary Home return candidate
+
+The single `notice-interruption` cohort selects
+`playLoginNoticePickerCancelAndHomeReturnPreserveDraft` on a fresh API35 AVD at
+font scale1.0. It independently observes the native notice before and after the
+actual IME appears, opens the real system document picker once, presses Back once,
+and requires exactly one HTML file-input cancel event. It then presses Home once
+and returns to the same Activity. Seven state observations must preserve the
+WebView, document identity and explicitly seeded synthetic draft; paused documents
+are not queried. File selection, media grants and unexpected activity launches
+must remain zero. Cleanup and font/settings restoration are mandatory.
+
+Six local receipt-auditor checks and seven selector checks passed. Android SDK
+compilation and this new OS case are still pending. This fixture does not prove
+keyboard typing, actual file upload, granted-media background behavior, real
+account login, TalkBack gestures/speech or POCO behavior. The product source
+remains exactly `c61401664d9b3041e43879a2c1c0fa28050b5431`.

@@ -5,7 +5,7 @@ on:
       cohort:
         description: Each field uses a fresh AVD; clipboard is explicit until its flow is verified
         type: choice
-        options: [editing-and-emoji, editing, emoji, clipboard, clipboard-draft, draft-and-textarea-diagnostic, viewport, layout-regression, viewport-and-editor-diagnostic, notice-layout, dependency-diagnostic]
+        options: [editing-and-emoji, editing, emoji, clipboard, clipboard-draft, draft-and-textarea-diagnostic, viewport, layout-regression, viewport-and-editor-diagnostic, notice-layout, notice-interruption, dependency-diagnostic]
         default: editing-and-emoji
         required: true
       field:
@@ -68,7 +68,7 @@ jobs:
         run: python3 .github/scripts/prepare-compiler-repository.py
       - name: Verify fixed Play viewport candidate source
         run: |
-          git diff --exit-code c61401664d9b3041e43879a2c1c0fa28050b5431 -- app .github/scripts/web-share-results.py ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebExistingTalkBackDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardLanguageInventory.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardChineseKeyboard.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardPanelControls.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardFocusTimeline.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/PlayNoticeViewportProbe.kt'
+          git diff --exit-code c61401664d9b3041e43879a2c1c0fa28050b5431 -- app .github/scripts/web-share-results.py ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebExistingTalkBackDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardLanguageInventory.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardChineseKeyboard.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardPanelControls.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardFocusTimeline.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/PlayNoticeViewportProbe.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/PlayNoticeInterruptionProbe.kt'
       - name: Build isolated Play test APKs with ordinary CI debug signing
         if: inputs.cohort != 'dependency-diagnostic'
         run: |
@@ -101,6 +101,7 @@ jobs:
           python3 .github/scripts/test-gboard-editing-results.py
           python3 .github/scripts/test-gboard-panel-results.py
           python3 .github/scripts/test-play-notice-results.py
+          python3 .github/scripts/test-play-notice-interruption-results.py
       - uses: actions/upload-artifact@v7
         if: inputs.cohort != 'dependency-diagnostic'
         with:
@@ -118,7 +119,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        field: ${{ fromJSON((inputs.cohort == 'viewport' || inputs.cohort == 'notice-layout') && '["textarea"]' || (inputs.cohort == 'layout-regression' || inputs.cohort == 'viewport-and-editor-diagnostic') && '["editor","textarea"]' || inputs.field == 'both' && '["editor","textarea"]' || format('["{0}"]', inputs.field)) }}
+        field: ${{ fromJSON((inputs.cohort == 'viewport' || inputs.cohort == 'notice-layout' || inputs.cohort == 'notice-interruption') && '["textarea"]' || (inputs.cohort == 'layout-regression' || inputs.cohort == 'viewport-and-editor-diagnostic') && '["editor","textarea"]' || inputs.field == 'both' && '["editor","textarea"]' || format('["{0}"]', inputs.field)) }}
         scenario: ${{ fromJSON(inputs.cohort == 'notice-layout' && '["viewport","viewport-fit"]' || inputs.cohort == 'viewport-and-editor-diagnostic' && '["editing","viewport"]' || inputs.cohort == 'layout-regression' && '["editing","clipboard-draft","emoji","viewport"]' || inputs.cohort == 'editing-and-emoji' && '["editing","emoji"]' || inputs.cohort == 'draft-and-textarea-diagnostic' && '["clipboard-draft","editing"]' || format('["{0}"]', inputs.cohort)) }}
         exclude: ${{ fromJSON((inputs.cohort == 'layout-regression' || inputs.cohort == 'viewport-and-editor-diagnostic') && '[{"field":"editor","scenario":"viewport"},{"field":"textarea","scenario":"editing"}]' || inputs.cohort == 'draft-and-textarea-diagnostic' && '[{"field":"editor","scenario":"editing"}]' || '[]') }}
     steps:

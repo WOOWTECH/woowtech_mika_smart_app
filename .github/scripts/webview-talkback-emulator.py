@@ -35,7 +35,10 @@ PANEL_METHODS = {
     'clipboard-draft': {'editor': 'actualGboardEditorClipboardDraft', 'textarea': 'actualGboardTextareaClipboardDraft'},
     'emoji': {'editor': 'actualGboardEditorEmojiPanel', 'textarea': 'actualGboardTextareaEmojiPanel'},
 }
-NOTICE_SCALES = {'viewport': '2.0', 'viewport-fit': '1.0'}
+NOTICE_SCALES = {'viewport': '2.0', 'viewport-fit': '1.0', 'notice-interruption': '1.0'}
+NOTICE_METHODS = {'viewport': 'playLoginNoticeScrollAndCancelPreservesDraft',
+                  'viewport-fit': 'playLoginNoticeCancelPreservesDraft',
+                  'notice-interruption': 'playLoginNoticePickerCancelAndHomeReturnPreserveDraft'}
 SCENARIOS = ('editing', 'clipboard', 'clipboard-draft', 'emoji', *NOTICE_SCALES)
 
 def selected_method(field, scenario):
@@ -44,8 +47,7 @@ def selected_method(field, scenario):
     if scenario in NOTICE_SCALES:
         if field != 'textarea':
             raise ValueError('Portrait viewport regression requires textarea')
-        return ('playLoginNoticeScrollAndCancelPreservesDraft' if scenario == 'viewport'
-                else 'playLoginNoticeCancelPreservesDraft')
+        return NOTICE_METHODS[scenario]
     return (PANEL_METHODS[scenario] if scenario in PANEL_METHODS else EDITING_METHODS)[field]
 
 
@@ -129,13 +131,20 @@ def parse_output(output, chinese_field='editor', scenario='editing'):
         result['panelAudit'] = audit.audit(output, chinese_field, scenario)
         if not result['panelAudit']['valid']:
             problems.extend(result['panelAudit']['errors'])
-    if scenario in NOTICE_SCALES:
+    if scenario in ('viewport', 'viewport-fit'):
         spec = importlib.util.spec_from_file_location('notice_results', '.github/scripts/play-notice-results.py')
         audit = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(audit)
         result['noticeAudit'] = audit.audit(output, scenario)
         if not result['noticeAudit']['valid']:
             problems.extend(result['noticeAudit']['errors'])
+    if scenario == 'notice-interruption':
+        spec = importlib.util.spec_from_file_location('notice_interruption_results', '.github/scripts/play-notice-interruption-results.py')
+        audit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit)
+        result['noticeInterruptionAudit'] = audit.audit(output)
+        if not result['noticeInterruptionAudit']['valid']:
+            problems.extend(result['noticeInterruptionAudit']['errors'])
     return result
 
 
@@ -190,6 +199,9 @@ def main(apk_dir, chinese_field='editor', scenario='editing'):
         receipt['scope'] = ('portrait native notice scroll and browser confirmation cancellation with a seeded '
                             'synthetic draft and actual IME visible at fixed font scale ' + NOTICE_SCALES[scenario] +
                             '; not keyboard typing, landscape or external login')
+    if scenario == 'notice-interruption':
+        receipt['scope'] = ('portrait native notice plus actual IME, system picker Cancel and Home/return with a seeded '
+                            'synthetic draft; not typing, granted-media preservation, gestures, speech, live login or POCO')
     before = None
     font_before = None
     test_ime = None
@@ -309,7 +321,7 @@ def main(apk_dir, chinese_field='editor', scenario='editing'):
         if scenario == 'editing':
             ime_args.extend(['-e', 'gboardEditingDisposable', 'true'])
         if scenario in NOTICE_SCALES:
-            ime_args.extend(['-e', 'observePlayNoticeViewport', 'true', '-e', 'playNoticeFreshEmulator', 'true',
+            ime_args.extend(['-e', 'observePlayNoticeInterruption' if scenario == 'notice-interruption' else 'observePlayNoticeViewport', 'true', '-e', 'playNoticeFreshEmulator', 'true',
                              '-e', 'playNoticeFontScale', NOTICE_SCALES[scenario]])
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,
                               '-e', 'observeExistingTalkBack', 'true', '-e', 'expectedProductWebView', 'preserving',

@@ -74,4 +74,6 @@ class BotWebExistingTalkBackDeviceTest {
 
     @Test fun playLoginNoticeScrollAndCancelPreservesDraft() = fixture.playLoginNoticeScrollAndCancelPreservesDraft()
 
+    @Test fun playLoginNoticePickerCancelAndHomeReturnPreserveDraft() = fixture.playLoginNoticePickerCancelAndHomeReturnPreserveDraft()
+
 }

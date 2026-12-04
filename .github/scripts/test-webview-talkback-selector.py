@@ -18,7 +18,7 @@ def raw(method, completion=0):
 
 
 class PlaySelectionTests(unittest.TestCase):
-    def test_ten_exact_methods(self):
+    def test_eleven_exact_methods(self):
         observed = {runner.selected_method(field, scenario)
                     for field in ('editor', 'textarea') for scenario in runner.SCENARIOS
                     if scenario not in runner.NOTICE_SCALES or field == 'textarea'}
@@ -27,7 +27,8 @@ class PlaySelectionTests(unittest.TestCase):
             'actualGboardEditorEmojiPanel', 'actualGboardTextareaEmojiPanel',
             'actualGboardEditorClipboardPanel', 'actualGboardTextareaClipboardPanel',
             'actualGboardEditorClipboardDraft', 'actualGboardTextareaClipboardDraft',
-            'playLoginNoticeScrollAndCancelPreservesDraft','playLoginNoticeCancelPreservesDraft'})
+            'playLoginNoticeScrollAndCancelPreservesDraft','playLoginNoticeCancelPreservesDraft',
+            'playLoginNoticePickerCancelAndHomeReturnPreserveDraft'})
         with self.assertRaises(ValueError): runner.selected_method('editor', 'viewport')
 
     def test_unknown_or_old_scenarios_fail_before_device_admission(self):
