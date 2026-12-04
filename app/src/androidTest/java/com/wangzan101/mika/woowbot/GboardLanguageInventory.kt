@@ -142,6 +142,7 @@ internal object GboardLanguageInventory {
                         .put("text", text(node.text)).put("description", text(node.contentDescription))
                         .put("resource", text(node.viewIdResourceName)).put("class", text(node.className))
                         .put("visible", node.isVisibleToUser).put("enabled", node.isEnabled)
+                        .put("accessibilityFocused", node.isAccessibilityFocused)
                         .put("checked", node.isChecked).put("selected", node.isSelected).put("checkable", node.isCheckable)
                         .put("editable", node.isEditable).put("scrollable", node.isScrollable)
                         .put("childCount", node.childCount).put("actions", JSONArray(node.actionList.map { it.id }))

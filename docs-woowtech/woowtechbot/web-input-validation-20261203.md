@@ -510,3 +510,25 @@ and refreshes action/label/panel-guard nodes immediately before a clipboard
 action, requiring unchanged package/window/control identity, visibility, enabled
 state, child count and action list. A stale/refused control still fails without
 action retry; this adds observability, not a claimed product or Gboard repair.
+
+Run `47314383811` at `418274c55ebc16b6e9f63fdd0e16ad520db7372d` built
+successfully; editor144981355161 and textarea144981355175 both failed at the
+single native header-toggle ACTION_CLICK. Each refreshed the source, target and
+panel header with unchanged identity (`matched=true`), but the action returned
+false before clipboard writes. This does not support attributing these two
+occurrences to a node that failed the refresh check. All four bound TalkBack
+phases, QA stop and six-setting restoration passed per method. They remain failed.
+
+The next candidate adds one separately recorded ACTION_ACCESSIBILITY_FOCUS on
+that exact native header control, then requires the same labelled control and
+action target to report `isAccessibilityFocused=true` before its one activation.
+It never retries a rejected click or calls application `requestFocus`, and changes
+no product code. This tests a different accessibility action sequence; it is not a
+claim that Gboard requires this sequence or that TalkBack gestures/speech work.
+The [Android action reference](https://developer.android.com/reference/android/view/accessibility/AccessibilityNodeInfo.AccessibilityAction#ACTION_ACCESSIBILITY_FOCUS)
+defines this action as giving accessibility focus to a node. Additional phase
+markers distinguish later DOM delivery, deletion checks and hide/reopen failures
+from the previously successful panel action. After opt-in, a bounded observation
+distinguishes an already enabled panel from the known toolbar outside the panel;
+only the latter causes one reopen action. Unknown state fails. New runtime
+results are still pending.

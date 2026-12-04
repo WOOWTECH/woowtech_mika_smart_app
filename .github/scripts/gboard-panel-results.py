@@ -33,6 +33,7 @@ ACTIONS = {
     'open_emoji_panel': (('Emoji button',), 16),
     'insert_emoji': (('grinning face', '😀'), 16),
     'open_clipboard_panel': (('Clipboard',), 16),
+    'clipboard_focus_enable': (('Turn on clipboard.',), 64),
     'clipboard_enable': (('Turn on clipboard.',), 16),
     'clipboard_reopen_after_enable': (('Clipboard',), 16),
     'paste_clipboard_tile': ((TEXT['clipboard'],), 16),
@@ -106,7 +107,7 @@ def _clipboard_enabled(nodes):
             and not _matching(nodes, ('Turn on clipboard.',)))
 
 
-def _screen(screen):
+def _screen(screen, require_accessibility_focus=False):
     """Verify complete bounded topology before following any action lineage."""
     if not isinstance(screen, dict) or screen.get('complete') is not True:
         return False
@@ -125,6 +126,8 @@ def _screen(screen):
                 and _integer(node.get('depth'), 0, 32) and _integer(node.get('childCount'), 0, 255)
                 and all(type(node.get(key)) is bool for key in
                         ('visible', 'enabled', 'checked', 'selected', 'checkable', 'editable', 'scrollable'))):
+            return False
+        if (require_accessibility_focus or 'accessibilityFocused' in node) and type(node.get('accessibilityFocused')) is not bool:
             return False
         parent = node['parent']
         if (parent == -1) != (i == 0) or node['depth'] != (0 if i == 0 else nodes[parent]['depth'] + 1):
@@ -174,7 +177,7 @@ def _screen(screen):
     return True
 
 
-def _action(screen, labels, action_id, require_freshness=False):
+def _action(screen, labels, action_id, require_freshness=False, require_accessibility_focus=False):
     action = screen.get('action')
     if not isinstance(action, dict):
         return False
@@ -197,6 +200,9 @@ def _action(screen, labels, action_id, require_freshness=False):
             return False
         targets.add(index)
     if not (_integer(action.get('actionIndex'), 0, len(nodes) - 1) and targets == {action['actionIndex']}):
+        return False
+    if require_accessibility_focus and any(nodes[i].get('accessibilityFocused') is not True
+                                           for i in set(matches + [action['actionIndex']])):
         return False
     if require_freshness:
         freshness = action.get('freshness')
@@ -270,7 +276,13 @@ def audit(raw, field, panel):
             errors.append('cleanupReopenRequired boolean missing')
         names = ['open_clipboard_panel', 'clipboard_admission']
         if receipt.get('clipboardOptInRequired') is True:
-            names += ['clipboard_enable', 'clipboard_reopen_after_enable']
+            if type(receipt.get('optInReopenRequired')) is not bool:
+                errors.append('optInReopenRequired boolean missing')
+            names += ['clipboard_focus_enable', 'clipboard_enable', 'clipboard_post_enable_location']
+            if receipt.get('optInReopenRequired') is True:
+                names.append('clipboard_reopen_after_enable')
+        elif 'optInReopenRequired' in receipt:
+            errors.append('optInReopenRequired requires actual opt-in')
         names += ['clipboard_enabled', 'paste_clipboard_tile', 'clipboard_cleanup_location']
         if receipt.get('cleanupReopenRequired') is True:
             names += ['reopen_features_menu', 'reopen_clipboard_panel']
@@ -278,7 +290,8 @@ def audit(raw, field, panel):
     else:
         names = ['open_emoji_panel', 'emoji_panel_ready', 'insert_emoji']
         if any(key in receipt for key in ('clipboardInitiallyEmpty', 'clipboardCleared', 'clipboardEmptyAfter',
-                                          'ownedHistoryTileRemoved', 'clipboardOptInRequired', 'cleanupReopenRequired')):
+                                          'ownedHistoryTileRemoved', 'clipboardOptInRequired', 'cleanupReopenRequired',
+                                          'optInReopenRequired')):
             errors.append('Emoji receipt claims unrelated clipboard operations')
     expect(receipt, 'panelStageCount', len(names), 'result')
     if len(stages) != len(names):
@@ -292,13 +305,14 @@ def audit(raw, field, panel):
         expect(stage, 'status', 'observed', name)
         clean(stage, name)
         screen = stage.get('screen')
-        if not _screen(screen):
+        if not _screen(screen, require_accessibility_focus=(panel == 'clipboard')):
             errors.append(name + ' requires a complete bounded tree')
             continue
         clean(screen, name + '.screen')
         if name in ACTIONS:
-            if not _action(screen, *ACTIONS[name], require_freshness=(panel == 'clipboard')):
-                errors.append(name + ' action/label lineage or required freshness invalid')
+            if not _action(screen, *ACTIONS[name], require_freshness=(panel == 'clipboard'),
+                           require_accessibility_focus=(name == 'clipboard_enable')):
+                errors.append(name + ' action/label lineage, focus or required freshness invalid')
             if name == 'clipboard_reopen_after_enable' and _clipboard_header(screen['nodes']):
                 errors.append('Post-enable reopen must start outside the clipboard panel')
             if name in ('paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip') and not _clipboard_enabled(screen['nodes']):
@@ -317,6 +331,12 @@ def audit(raw, field, panel):
             elif name == 'clipboard_enabled':
                 if not _clipboard_enabled(nodes):
                     errors.append('Enabled clipboard panel not observed')
+            elif name == 'clipboard_post_enable_location':
+                in_panel = _clipboard_enabled(nodes)
+                outside_panel = not _clipboard_header(nodes) and any(
+                    node['visible'] and node.get('description') == 'Clipboard' for node in nodes)
+                if in_panel == outside_panel or type(receipt.get('optInReopenRequired')) is not bool or receipt['optInReopenRequired'] != outside_panel:
+                    errors.append('Post-enable branch not proved by location tree')
             elif name == 'clipboard_cleanup_location':
                 in_panel = _clipboard_enabled(nodes) and bool(_matching(nodes, (TEXT['clipboard'],)))
                 outside_panel = not _clipboard_header(nodes) and bool(_matching(nodes, ('Open features menu',)))

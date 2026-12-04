@@ -26,12 +26,15 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
     private fun identity(node: AccessibilityNodeInfo): List<Any?> = listOf(
         node.packageName?.toString(), node.windowId, node.text?.toString(),
         node.contentDescription?.toString(), node.className?.toString(), node.viewIdResourceName,
-        node.isVisibleToUser, node.isEnabled, node.childCount, node.actionList.map { it.id })
+        node.isVisibleToUser, node.isEnabled, node.isAccessibilityFocused,
+        node.childCount, node.actionList.map { it.id })
 
     fun action(stage: String, labels: Set<String>, action: Int = AccessibilityNodeInfo.ACTION_CLICK,
-               inClipboard: Boolean = false, outsideClipboard: Boolean = false) {
+               inClipboard: Boolean = false, outsideClipboard: Boolean = false,
+               requireAccessibilityFocus: Boolean = false) {
         observe(stage, { nodes -> (!inClipboard || clipboardEnabled(nodes)) &&
-            (!outsideClipboard || nodes.none(::clipboardHeader)) && nodes.any { matches(it, labels) } }) { screen ->
+            (!outsideClipboard || nodes.none(::clipboardHeader)) && nodes.any { matches(it, labels) } &&
+            (!requireAccessibilityFocus || nodes.filter { matches(it, labels) }.all { it.isAccessibilityFocused }) }) { screen ->
             val indices = screen.nodes.indices.filter { matches(screen.nodes[it], labels) }
             val targets = indices.map { source ->
                 var index = source
@@ -44,6 +47,7 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             val index = targets.single()
             val node = screen.nodes[index]
             check(node.isVisibleToUser && node.isEnabled)
+            check(!requireAccessibilityFocus || node.isAccessibilityFocused)
             val record = JSONObject().put("labels", JSONArray(labels.toList())).put("labelIndices", JSONArray(indices))
                 .put("actionIndex", index).put("actionId", action).put("attempts", 0)
             screen.receipt.put("action", record)
@@ -78,10 +82,21 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         }
         // Pin the actual native header toggle, not the tutorial's body button.
         if (enable) {
-            action("clipboard_enable", setOf("Turn on clipboard."))
-            // da73's actual opt-in returns to letter keys. Reopen the toolbar panel
-            // once before verifying the enabled state; never toggle or paste twice.
-            action("clipboard_reopen_after_enable", setOf("Clipboard"), outsideClipboard = true)
+            // 418274's fresh control refused direct activation in both fields.
+            // This is a separately recorded focus-then-activation path, not a retry.
+            action("clipboard_focus_enable", setOf("Turn on clipboard."),
+                AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+            action("clipboard_enable", setOf("Turn on clipboard."), requireAccessibilityFocus = true)
+            // da73 returned to letter keys after opt-in. Observe which public
+            // screen is now present; never toggle again to force a chosen screen.
+            var reopen = false
+            observe("clipboard_post_enable_location", { nodes -> clipboardEnabled(nodes) ||
+                (nodes.none(::clipboardHeader) && nodes.any { it.isVisibleToUser &&
+                    it.contentDescription?.toString() == "Clipboard" }) }) { screen ->
+                reopen = screen.nodes.none(::clipboardHeader)
+                evidence.put("optInReopenRequired", reopen)
+            }
+            if (reopen) action("clipboard_reopen_after_enable", setOf("Clipboard"), outsideClipboard = true)
         }
         observe("clipboard_enabled", ::clipboardEnabled)
     }

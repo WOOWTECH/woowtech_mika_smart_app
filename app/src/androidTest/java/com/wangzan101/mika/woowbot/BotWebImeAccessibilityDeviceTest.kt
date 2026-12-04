@@ -2047,6 +2047,7 @@ class BotWebImeAccessibilityDeviceTest {
                     }
                     controls.action("paste_clipboard_tile", setOf(expected), inClipboard = true)
                 }
+                evidence.put("phase", "panel_delivery")
                 waitFor("single panel action did not deliver text") {
                     jsString(view, "document.getElementById('${target.id}').${target.valueProperty}") == expected
                 }
@@ -2065,15 +2066,18 @@ class BotWebImeAccessibilityDeviceTest {
                     controls.absent("owned_clip_absent", expected)
                     evidence.put("ownedHistoryTileRemoved", true)
                     // Removing a history item must not remove or repeat the pasted text.
+                    evidence.put("phase", "panel_deletion_dom")
                     val afterDelete = gboardChineseSnapshot(view, target)
                     assertEquals(expected, afterDelete.getString("value"))
                     assertEquals(delivered.getInt("inputs"), afterDelete.getInt("inputs"))
                 }
+                evidence.put("phase", "panel_hide")
                 instrumentation.runOnMainSync {
                     context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
                 }
                 waitFor("panel keyboard did not hide") { !gboardKeyImeVisible(view) }
                 val hidden = snapshot("hidden", expected)
+                evidence.put("phase", "panel_reopen")
                 withFocusedGboardChineseField(auto, view, evidence, target) { field ->
                     evidence.put("reopenActions", 1)
                     assertTrue("panel reopen refused", field.performAction(AccessibilityNodeInfo.ACTION_CLICK))
