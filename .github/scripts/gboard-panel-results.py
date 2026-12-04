@@ -22,10 +22,12 @@ FIELDS = {'editor': ('editor', 'contenteditable'), 'textarea': ('composer', 'tex
 METHODS = {
     ('editor', 'clipboard'): 'actualGboardEditorClipboardPanel',
     ('textarea', 'clipboard'): 'actualGboardTextareaClipboardPanel',
+    ('editor', 'clipboard-draft'): 'actualGboardEditorClipboardDraft',
+    ('textarea', 'clipboard-draft'): 'actualGboardTextareaClipboardDraft',
     ('editor', 'emoji'): 'actualGboardEditorEmojiPanel',
     ('textarea', 'emoji'): 'actualGboardTextareaEmojiPanel',
 }
-TEXT = {'emoji': '😀', 'clipboard': '面板測試🙂'}
+TEXT = {'emoji': '😀', 'clipboard': '面板測試🙂', 'clipboard-draft': '面板測試🙂'}
 STATES = ('before', 'panelReady', 'delivered', 'hidden', 'reopened')
 COUNTERS = ('starts', 'updates', 'ends', 'inputs', 'focusout', 'documentFocusout',
             'otherFieldEvents', 'submitCount', 'buttonCount')
@@ -253,12 +255,14 @@ def audit(raw, field, panel):
         if obj.get('truncated', False) is not False:
             errors.append(path + ' truncated')
 
+    clipboard = panel in ('clipboard', 'clipboard-draft')
+    history = panel == 'clipboard'
     identity = dict(zip(('fieldId', 'fieldKind'), FIELDS[field]))
     for key, value in dict(identity, schema=1, panel=panel, status='passed', phase='complete',
                            manualConnections=0, webTextInjection=False, axPasteUsed=False,
                            disposableAvdRequired=True, privatePreferencesRestored=False,
                            sameDocument=True, singlePanelDeliveryVerified=True, draftReopenVerified=True,
-                           reopenActions=1, clipboardWritten=(panel == 'clipboard')).items():
+                           reopenActions=1, clipboardWritten=clipboard).items():
         expect(receipt, key, value, 'result')
     clean(receipt, 'result')
     restore = receipt.get('automationRestore')
@@ -267,13 +271,23 @@ def audit(raw, field, panel):
     elif any(key.endswith('ErrorType') or key in ('failureType', 'errorType') for key in restore):
         errors.append('UiAutomation restoration contains an error')
 
-    if panel == 'clipboard':
-        for key in ('clipboardInitiallyEmpty', 'clipboardCleared', 'clipboardEmptyAfter', 'ownedHistoryTileRemoved'):
+    if clipboard:
+        for key in ('clipboardInitiallyEmpty', 'clipboardCleared', 'clipboardEmptyAfter'):
             expect(receipt, key, True, 'result')
+        if history:
+            expect(receipt, 'ownedHistoryTileRemoved', True, 'result')
+            if 'historyCleanupRequested' in receipt:
+                expect(receipt, 'historyCleanupRequested', True, 'result')
+            if type(receipt.get('cleanupReopenRequired')) is not bool:
+                errors.append('cleanupReopenRequired boolean missing')
+        else:
+            expect(receipt, 'historyCleanupRequested', False, 'result')
+            if any(key in receipt for key in ('ownedHistoryTileRemoved', 'cleanupReopenRequired',
+                                              'cleanupDiagnosticOnly', 'cleanupCompleted', 'cleanupDomStates',
+                                              'cleanupSelectionActions', 'cleanupDeleteActions', 'clipboardEditInventory')):
+                errors.append('Draft-only method claims unrelated history cleanup')
         if type(receipt.get('clipboardOptInRequired')) is not bool:
             errors.append('clipboardOptInRequired boolean missing')
-        if type(receipt.get('cleanupReopenRequired')) is not bool:
-            errors.append('cleanupReopenRequired boolean missing')
         names = ['open_clipboard_panel', 'clipboard_admission']
         if receipt.get('clipboardOptInRequired') is True:
             if type(receipt.get('optInReopenRequired')) is not bool:
@@ -283,15 +297,17 @@ def audit(raw, field, panel):
                 names.append('clipboard_reopen_after_enable')
         elif 'optInReopenRequired' in receipt:
             errors.append('optInReopenRequired requires actual opt-in')
-        names += ['clipboard_enabled', 'paste_clipboard_tile', 'clipboard_cleanup_location']
-        if receipt.get('cleanupReopenRequired') is True:
-            names += ['reopen_features_menu', 'reopen_clipboard_panel']
-        names += ['clipboard_reopened', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent']
+        names += ['clipboard_enabled', 'paste_clipboard_tile']
+        if history:
+            names += ['clipboard_cleanup_location']
+            if receipt.get('cleanupReopenRequired') is True:
+                names += ['reopen_features_menu', 'reopen_clipboard_panel']
+            names += ['clipboard_reopened', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent']
     else:
         names = ['open_emoji_panel', 'emoji_panel_ready', 'insert_emoji']
         if any(key in receipt for key in ('clipboardInitiallyEmpty', 'clipboardCleared', 'clipboardEmptyAfter',
                                           'ownedHistoryTileRemoved', 'clipboardOptInRequired', 'cleanupReopenRequired',
-                                          'optInReopenRequired')):
+                                          'optInReopenRequired', 'historyCleanupRequested')):
             errors.append('Emoji receipt claims unrelated clipboard operations')
     expect(receipt, 'panelStageCount', len(names), 'result')
     if len(stages) != len(names):
@@ -305,12 +321,12 @@ def audit(raw, field, panel):
         expect(stage, 'status', 'observed', name)
         clean(stage, name)
         screen = stage.get('screen')
-        if not _screen(screen, require_accessibility_focus=(panel == 'clipboard')):
+        if not _screen(screen, require_accessibility_focus=clipboard):
             errors.append(name + ' requires a complete bounded tree')
             continue
         clean(screen, name + '.screen')
         if name in ACTIONS:
-            if not _action(screen, *ACTIONS[name], require_freshness=(panel == 'clipboard'),
+            if not _action(screen, *ACTIONS[name], require_freshness=clipboard,
                            require_accessibility_focus=(name == 'clipboard_enable')):
                 errors.append(name + ' action/label lineage, focus or required freshness invalid')
             if name == 'clipboard_reopen_after_enable' and _clipboard_header(screen['nodes']):

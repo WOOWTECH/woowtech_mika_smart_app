@@ -36,9 +36,10 @@ EDITING_METHODS = {
 }
 PANEL_METHODS = {
     'clipboard': {'editor': 'actualGboardEditorClipboardPanel', 'textarea': 'actualGboardTextareaClipboardPanel'},
+    'clipboard-draft': {'editor': 'actualGboardEditorClipboardDraft', 'textarea': 'actualGboardTextareaClipboardDraft'},
     'emoji': {'editor': 'actualGboardEditorEmojiPanel', 'textarea': 'actualGboardTextareaEmojiPanel'},
 }
-SCENARIOS = ('basic', 'editing', 'clipboard', 'emoji')
+SCENARIOS = ('basic', 'editing', 'clipboard', 'clipboard-draft', 'emoji')
 
 def selected_method(field, scenario):
     if scenario not in SCENARIOS:
@@ -156,6 +157,8 @@ def main(apk_dir, chinese_field='editor', scenario='basic'):
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     if scenario in PANEL_METHODS:
         receipt['scope'] = 'actual stock Gboard ' + scenario + ' panel, single text delivery and draft reopening; not gestures, speech, live login or POCO'
+        if scenario == 'clipboard-draft':
+            receipt['scope'] += '; Android primary clip cleanup only, no Gboard history-management claim'
     before = None
     test_ime = None
     test_package = None

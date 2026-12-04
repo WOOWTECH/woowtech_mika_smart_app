@@ -1988,13 +1988,15 @@ class BotWebImeAccessibilityDeviceTest {
     /** Actual stock-IME panels; unlike the prior AX paste case, the clipboard tile
      * must deliver the value. Fresh disposable API35 only, no user clipboard/history.
      */
-    internal fun gboardPanelInput(emoji: Boolean, target: GboardChineseTarget = GboardChineseTarget.EDITOR) {
-        val panel = if (emoji) "emoji" else "clipboard"
+    internal fun gboardPanelInput(emoji: Boolean, target: GboardChineseTarget = GboardChineseTarget.EDITOR,
+        verifyOwnedHistory: Boolean = true) {
+        val panel = if (emoji) "emoji" else if (verifyOwnedHistory) "clipboard" else "clipboard-draft"
         val evidence = JSONObject().put("schema", 1).put("panel", panel)
             .put("fieldId", target.id).put("fieldKind", target.kind).put("phase", "admission")
             .put("manualConnections", 0).put("webTextInjection", false).put("axPasteUsed", false)
             .put("disposableAvdRequired", true).put("privatePreferencesRestored", false)
             .put("clipboardWritten", false).put("states", org.json.JSONArray())
+        if (!emoji) evidence.put("historyCleanupRequested", verifyOwnedHistory)
         val expected = if (emoji) "😀" else "面板測試🙂"
         val clipboardLabel = "WOOW synthetic panel"
         val manager = context.getSystemService(android.content.ClipboardManager::class.java)
@@ -2056,7 +2058,7 @@ class BotWebImeAccessibilityDeviceTest {
                 assertEquals(expected.length, delivered.getInt("selectionStart"))
                 assertEquals(expected.length, delivered.getInt("selectionEnd"))
                 evidence.put("singlePanelDeliveryVerified", true)
-                if (!emoji) {
+                if (!emoji && verifyOwnedHistory) {
                     // Observe whether the public panel stayed open or returned to keys.
                     // Reopen only in the latter state; a suggestion strip is not the panel.
                     controls.prepareClipboardCleanup(expected)

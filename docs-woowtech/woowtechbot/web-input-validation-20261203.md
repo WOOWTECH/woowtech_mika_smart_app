@@ -596,3 +596,26 @@ but its previous DOM sample preceded 24,630 ms of language-quiet admission.
 Play `64f068271ae08484785abacd729b4b3130ffc630` run47322804245 adds a read-only
 pre-key focus/power/keyguard boundary and selects only textarea editing. Its
 runtime result is pending; no later pass alone resolves the earlier cause.
+
+## Clipboard draft flow is a separate method
+
+`actualGboardEditorClipboardDraft` and `actualGboardTextareaClipboardDraft`
+exercise actual Gboard clipboard-panel insertion followed by keyboard hide/reopen
+and exact draft, caret and event-counter preservation. Their distinct
+`clipboard-draft` receipts explicitly set `historyCleanupRequested=false` and
+cannot claim Gboard history deletion. Android primary clipboard cleanup, four
+bound TalkBack observations, QA shutdown and settings restoration remain required;
+the fresh AVD is disposable. These methods do not read or operate a user's device.
+
+This isolates an App input contract that the earlier history-cleanup failure
+prevented from reaching hide/reopen. It does not relax or replace the original
+history-management methods, their audits or failures. No previous partial paste
+or complete emoji/editing result is credited to the new methods. The collector
+rejects cross-method substitution, missing hide/reopen states, history claims,
+non-panel suggestions, repeated/refused actions and missing refreshed identity.
+
+Local validation: panel auditor52, selector/admission8, editing auditor16 and
+existing instrumentation parser13 passed. Runtime compilation and both new cases
+are pending. Play64f06827 run47322804245 attempt1 stopped on Maven Central HTTP429
+dependency resolution before any native method; one failed-job build retry was
+requested without changing source. This is not a new textarea runtime failure.

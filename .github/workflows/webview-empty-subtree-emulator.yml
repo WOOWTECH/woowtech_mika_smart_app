@@ -5,7 +5,7 @@ on:
       cohort:
         description: Isolated cohort; never rerun completed controls by default
         type: choice
-        options: [gboard, gboard-fields, gboard-editing, gboard-panels, gboard-clipboard, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle, native-focus, title-lifecycle, title-replication]
+        options: [gboard, gboard-fields, gboard-editing, gboard-panels, gboard-clipboard, gboard-clipboard-draft, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle, native-focus, title-lifecycle, title-replication]
         default: gboard
         required: true
       panel-field:
@@ -177,12 +177,12 @@ jobs:
           retention-days: 7
   gboard-panels:
     name: gboard-panels (${{ matrix.field }}, ${{ matrix.panel }})
-    if: inputs.cohort == 'gboard-panels' || inputs.cohort == 'gboard-clipboard'
+    if: inputs.cohort == 'gboard-panels' || inputs.cohort == 'gboard-clipboard' || inputs.cohort == 'gboard-clipboard-draft'
     strategy:
       fail-fast: false
       matrix:
         field: ${{ fromJSON(inputs.panel-field == 'both' && '["editor","textarea"]' || format('["{0}"]', inputs.panel-field)) }}
-        panel: ${{ fromJSON(inputs.cohort == 'gboard-clipboard' && '["clipboard"]' || '["clipboard","emoji"]') }}
+        panel: ${{ fromJSON(inputs.cohort == 'gboard-clipboard-draft' && '["clipboard-draft"]' || inputs.cohort == 'gboard-clipboard' && '["clipboard"]' || '["clipboard","emoji"]') }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55

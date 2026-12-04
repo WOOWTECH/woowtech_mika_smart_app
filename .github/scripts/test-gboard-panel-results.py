@@ -72,6 +72,8 @@ def fixtures(field='editor', panel='emoji', opt_in=False, composed=False, cleanu
              ['clipboard_enabled', 'paste_clipboard_tile', 'clipboard_cleanup_location'] +
              (['reopen_features_menu', 'reopen_clipboard_panel'] if cleanup_reopen else []) +
              ['clipboard_reopened', 'select_owned_clip', 'delete_owned_clip', 'owned_clip_absent'])
+    if panel == 'clipboard-draft':
+        names = names[:names.index('clipboard_cleanup_location')]
     stages = [dict(stage=name, sequence=i, status='observed', screen=screen(name, opt_in, cleanup_reopen, opt_in_reopen))
               for i, name in enumerate(names)]
     states = []
@@ -91,15 +93,18 @@ def fixtures(field='editor', panel='emoji', opt_in=False, composed=False, cleanu
         states.append(dict(name=name, dom=dom))
     receipt = dict(identity, schema=1, panel=panel, status='passed', phase='complete', manualConnections=0,
                    webTextInjection=False, axPasteUsed=False, disposableAvdRequired=True,
-                   privatePreferencesRestored=False, clipboardWritten=panel == 'clipboard',
+                   privatePreferencesRestored=False, clipboardWritten=panel != 'emoji',
                    sameDocument=True, singlePanelDeliveryVerified=True, draftReopenVerified=True,
                    reopenActions=1, panelStageCount=len(stages), automationRestore={'verified': True}, states=states)
-    if panel == 'clipboard':
+    if panel in ('clipboard', 'clipboard-draft'):
         receipt.update(clipboardInitiallyEmpty=True, clipboardCleared=True, clipboardEmptyAfter=True,
                        ownedHistoryTileRemoved=True, clipboardOptInRequired=opt_in,
                        cleanupReopenRequired=cleanup_reopen)
         if opt_in:
             receipt['optInReopenRequired'] = opt_in_reopen
+        if panel == 'clipboard-draft':
+            del receipt['ownedHistoryTileRemoved'], receipt['cleanupReopenRequired']
+            receipt['historyCleanupRequested'] = False
     return receipt, stages
 
 
@@ -119,6 +124,49 @@ def raw(receipt, stages, field='editor', panel='emoji'):
 
 
 class PanelAuditTests(unittest.TestCase):
+    def test_history_flag_cannot_disable_history_in_original_method(self):
+        r, s = fixtures(panel='clipboard')
+        r['historyCleanupRequested'] = False
+        self.rejects(r, s, panel='clipboard')
+
+    def test_draft_and_history_methods_cannot_substitute_for_each_other(self):
+        for field in panels.FIELDS:
+            for source, target in (('clipboard', 'clipboard-draft'), ('clipboard-draft', 'clipboard')):
+                r, s = fixtures(field=field, panel=source)
+                self.assertFalse(panels.audit(raw(r, s, field, source), field, target)['valid'])
+
+    def test_draft_must_explicitly_exclude_history_cleanup(self):
+        r, s = fixtures(panel='clipboard-draft')
+        for value in (None, True, 0, 'false'):
+            r['historyCleanupRequested'] = value
+            self.rejects(r, s, panel='clipboard-draft')
+        del r['historyCleanupRequested']
+        self.rejects(r, s, panel='clipboard-draft')
+
+    def test_draft_rejects_history_success_or_diagnostic_claims(self):
+        for key in ('ownedHistoryTileRemoved', 'cleanupReopenRequired', 'cleanupDiagnosticOnly',
+                    'cleanupCompleted', 'cleanupDomStates', 'cleanupSelectionActions',
+                    'cleanupDeleteActions', 'clipboardEditInventory'):
+            for value in (False, True, 0, []):
+                r, s = fixtures(panel='clipboard-draft'); r[key] = value
+                self.rejects(r, s, panel='clipboard-draft')
+
+    def test_draft_delivery_alone_cannot_replace_hide_reopen(self):
+        r, s = fixtures(panel='clipboard-draft')
+        r['states'] = r['states'][:3]
+        r['draftReopenVerified'] = True
+        self.rejects(r, s, panel='clipboard-draft')
+
+    def test_draft_keeps_real_panel_and_fresh_single_action_requirements(self):
+        for change in ('refused', 'unrefreshed', 'multiple', 'suggestion'):
+            r, s = fixtures(panel='clipboard-draft')
+            sc = next(x['screen'] for x in s if x['stage'] == 'paste_clipboard_tile')
+            if change == 'refused': sc['action']['accepted'] = False
+            if change == 'unrefreshed': del sc['action']['freshness']
+            if change == 'multiple': sc['action']['attempts'] = 2
+            if change == 'suggestion': sc['nodes'][3]['text'] = None
+            self.rejects(r, s, panel='clipboard-draft')
+
     def test_clipboard_edit_inventory_never_establishes_history_removal(self):
         for field in panels.FIELDS:
             r, s = fixtures(field=field, panel='clipboard')
@@ -140,10 +188,10 @@ class PanelAuditTests(unittest.TestCase):
         self.assertFalse(result['valid'], result)
         self.assertTrue(result['errors'])
 
-    def test_four_exact_methods_and_both_clipboard_admissions(self):
+    def test_six_exact_methods_and_both_clipboard_admissions(self):
         for field in panels.FIELDS:
             for panel in panels.TEXT:
-                for opt_in in ((False, True) if panel == 'clipboard' else (False,)):
+                for opt_in in ((False, True) if panel != 'emoji' else (False,)):
                     for composed in (False, True):
                         for cleanup_reopen in ((False, True) if panel == 'clipboard' else (False,)):
                             with self.subTest(field=field, panel=panel, opt_in=opt_in, composed=composed, cleanup_reopen=cleanup_reopen):

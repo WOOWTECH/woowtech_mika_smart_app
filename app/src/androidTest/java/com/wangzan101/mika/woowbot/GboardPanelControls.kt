@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 internal class GboardPanelControls(private val auto: UiAutomation, private val evidence: JSONObject) {
     private var clipboardCleanupWindowId: Int? = null
+    private fun isClipboardPanel() = evidence.getString("panel") in setOf("clipboard", "clipboard-draft")
     private fun matches(node: AccessibilityNodeInfo, labels: Set<String>) = node.isVisibleToUser &&
         listOfNotNull(node.text?.toString(), node.contentDescription?.toString()).any { value ->
             labels.any { it.equals(value, ignoreCase = true) }
@@ -65,7 +66,7 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         val record = JSONObject().put("labels", JSONArray(labels.toList())).put("labelIndices", JSONArray(indices))
             .put("actionIndex", index).put("actionId", action).put("attempts", 0)
         screen.receipt.put("action", record)
-        if (evidence.getString("panel") == "clipboard") {
+        if (isClipboardPanel()) {
             val checked = JSONArray()
             val freshness = JSONObject().put("refreshedIndices", checked).put("matched", false)
             record.put("freshness", freshness)
@@ -84,7 +85,7 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         record.put("accepted", node.performAction(action))
         if (!record.getBoolean("accepted")) {
             val failure = IllegalStateException("Panel action refused")
-            if (evidence.getString("panel") == "clipboard") {
+            if (isClipboardPanel()) {
                 try {
                     recordRejectedAction(stage, evidence.getInt("panelStageCount") - 1,
                         screen.receipt.getInt("windowId"), index, action, failure)
