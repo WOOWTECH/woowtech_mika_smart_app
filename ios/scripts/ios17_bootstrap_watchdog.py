@@ -34,6 +34,8 @@ FIXTURE_CLASSES = frozenset({
     "BrowserPageAskUITests", "BrowserSitesUITests", "ChatConversationTitleUITests", "ChatFollowUpUITests",
     "MCPServerTransportUITests", "ModelProviderPresetsUITests", "ModelRoleOptionsUITests", "ModelSetupProbeUITests",
     "OpenRouterSignInUITests", "ProviderSpeechUITests", "TokenUsageUITests", "BotNativePairingUITests", "PlayVisualAlignmentUITests", "NativeCSVFixtureUITests", "BotWebEntryUITests",
+    "BotWebReadingUITests", "BotWebProfileRestartUITests", "BotMobileCapabilityUITests",
+    "BotMobileSystemUITests", "BotMobilePermissionUITests", "BotMobileCaptureLifecycleUITests",
 })
 
 
