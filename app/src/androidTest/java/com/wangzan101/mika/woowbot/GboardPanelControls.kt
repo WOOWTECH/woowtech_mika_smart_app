@@ -2,11 +2,17 @@ package com.wangzan101.mika.woowbot
 
 import android.app.UiAutomation
 import android.os.Bundle
+import android.os.Looper
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Stock Gboard public panels on a disposable AVD. No coordinates or text injection.
  * Each action has one complete package/window-bound tree and one attempt. Unknown
@@ -68,8 +74,150 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             }
             record.put("attempts", 1)
             record.put("accepted", node.performAction(action))
-            check(record.getBoolean("accepted")) { "Panel action refused" }
+            if (!record.getBoolean("accepted")) {
+                val failure = IllegalStateException("Panel action refused")
+                if (evidence.getString("panel") == "clipboard") {
+                    try {
+                        recordRejectedAction(stage, evidence.getInt("panelStageCount") - 1,
+                            screen.receipt.getInt("windowId"), index, action, failure)
+                    } catch (diagnosticFailure: Throwable) {
+                        failure.addSuppressed(IllegalStateException(
+                            "Post-action diagnostic failed: ${diagnosticFailure.javaClass.simpleName}"))
+                    }
+                }
+                throw failure
+            }
         }
+    }
+
+    /** One read after refusal, never another action or an alternative success path.
+     * The caller's wait is bounded; an OS accessibility IPC may outlive it. Such a
+     * worker retains the process-wide guard until return and cannot emit late data.
+     */
+    private fun recordRejectedAction(stage: String, sequence: Int, windowId: Int,
+        actionIndex: Int, actionId: Int, original: Throwable) {
+        val start = SystemClock.elapsedRealtime()
+        val deadline = start + 2_000
+        val active = AtomicBoolean(true)
+        val diagnostic = JSONObject().put("schema", 1).put("stage", stage).put("sequence", sequence)
+            .put("expectedWindowId", windowId).put("actionIndex", actionIndex).put("actionId", actionId)
+            .put("accepted", false).put("originalFailureType", original.javaClass.simpleName)
+            .put("originalFailureRetained", true).put("additionalActions", 0).put("atomic", false)
+            .put("readMode", "accessibility_snapshot_no_cache_clear").put("delay", "none")
+            .put("mayUseCachedNodes", true)
+            .put("waitBudgetMs", 2_000).put("startedElapsedRealtimeMs", start)
+            .put("status", "unavailable")
+        try {
+            check(Looper.myLooper() != Looper.getMainLooper()) { "Diagnostic wait on main thread" }
+            if (!postActionInFlight.compareAndSet(false, true)) {
+                diagnostic.put("reason", "previous_query_in_flight")
+            } else {
+                val done = CountDownLatch(1)
+                val result = AtomicReference<String?>(null)
+                try {
+                    val worker = Thread({
+                        try {
+                            val snapshot = rejectedActionSnapshot(windowId, deadline, active)
+                            if (active.get() && SystemClock.elapsedRealtime() < deadline)
+                                result.set(JSONObject().put("status", "observed").put("snapshot", snapshot).toString())
+                        } catch (failure: Throwable) {
+                            if (active.get()) result.set(JSONObject().put("status", "unavailable")
+                                .put("errorType", failure.javaClass.simpleName).toString())
+                        } finally {
+                            postActionInFlight.set(false)
+                            done.countDown()
+                        }
+                    }, "gboard-rejected-action-read")
+                    worker.isDaemon = true
+                    worker.start()
+                } catch (failure: Throwable) {
+                    postActionInFlight.set(false)
+                    throw failure
+                }
+                val finished = done.await((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+                active.set(false)
+                val serialized = if (finished) result.get() else null
+                if (serialized == null) diagnostic.put("status", "timeout") else {
+                    val captured = JSONObject(serialized)
+                    diagnostic.put("status", captured.getString("status"))
+                    if (captured.has("snapshot")) diagnostic.put("snapshot", captured.getJSONObject("snapshot"))
+                    if (captured.has("errorType")) diagnostic.put("errorType", captured.getString("errorType"))
+                }
+            }
+        } catch (failure: Throwable) {
+            diagnostic.put("status", "unavailable").put("errorType", failure.javaClass.simpleName)
+        } finally {
+            active.set(false)
+            diagnostic.put("inFlight", postActionInFlight.get())
+                .put("elapsedMs", SystemClock.elapsedRealtime() - start)
+        }
+        try {
+            var output = diagnostic.toString()
+            if (output.toByteArray(Charsets.UTF_8).size > 160 * 1024) {
+                diagnostic.remove("snapshot")
+                diagnostic.put("status", "capped").put("truncated", true)
+                output = diagnostic.toString()
+            }
+            InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+                putString("gboard_panel_post_action", output)
+            })
+        } catch (failure: Throwable) {
+            original.addSuppressed(IllegalStateException("Post-action diagnostic emission failed: ${failure.javaClass.simpleName}"))
+        }
+    }
+
+    private fun rejectedActionSnapshot(windowId: Int, deadline: Long, active: AtomicBoolean): JSONObject {
+        val items = JSONArray()
+        var bytes = 2
+        fun live() { check(active.get() && SystemClock.elapsedRealtime() < deadline) { "Diagnostic expired" } }
+        fun text(value: CharSequence?): Any {
+            check(value == null || value.length <= 256) { "Diagnostic string cap" }
+            return value?.toString() ?: JSONObject.NULL
+        }
+        fun visit(node: AccessibilityNodeInfo, parent: Int, depth: Int) {
+            live()
+            check(items.length() < 256 && depth <= 32) { "Diagnostic tree cap" }
+            check(node.windowId == windowId && node.packageName?.toString() == "com.google.android.inputmethod.latin") {
+                "Diagnostic package/window mismatch"
+            }
+            val actions = node.actionList.map { it.id }
+            check(actions.size <= 32) { "Diagnostic action cap" }
+            val index = items.length()
+            val item = JSONObject().put("index", index).put("parent", parent).put("depth", depth)
+                .put("text", text(node.text)).put("description", text(node.contentDescription))
+                .put("resource", text(node.viewIdResourceName)).put("class", text(node.className))
+                .put("visible", node.isVisibleToUser).put("enabled", node.isEnabled)
+                .put("accessibilityFocused", node.isAccessibilityFocused).put("selected", node.isSelected)
+                .put("checked", node.isChecked).put("checkable", node.isCheckable)
+                .put("childCount", node.childCount).put("actions", JSONArray(actions))
+            bytes += item.toString().toByteArray(Charsets.UTF_8).size + 1
+            check(bytes <= 128 * 1024) { "Diagnostic tree byte cap" }
+            items.put(item)
+            for (childIndex in 0 until node.childCount) {
+                live()
+                val child = requireNotNull(node.getChild(childIndex)) { "Diagnostic incomplete tree" }
+                try { visit(child, index, depth + 1) } finally { child.recycle() }
+            }
+        }
+        live()
+        val windows = auto.windows
+        try {
+            live()
+            check(windowId >= 0 && windows.size <= 16) { "Diagnostic window cap/identity" }
+            val matches = windows.filter { it.id == windowId && it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            check(matches.size == 1) { "Original IME window missing/ambiguous" }
+            live()
+            val root = requireNotNull(matches.single().root) { "Original IME root missing" }
+            try { visit(root, -1, 0) } finally { root.recycle() }
+        } finally { windows.forEach { it.recycle() } }
+        live()
+        return JSONObject().put("complete", true).put("truncated", false).put("windowId", windowId)
+            .put("windowType", AccessibilityWindowInfo.TYPE_INPUT_METHOD).put("packageMatchesGboard", true)
+            .put("sameWindow", true).put("nodeCount", items.length()).put("treeBytes", bytes).put("nodes", items)
+    }
+
+    private companion object {
+        val postActionInFlight = AtomicBoolean(false)
     }
 
     fun enableClipboard() {

@@ -831,6 +831,33 @@ class PanelAuditTests(unittest.TestCase):
         self.assertEqual(original.KEY, 'gboard_traditional_chinese')
         self.assertEqual(original.MAX_RECEIPT_BYTES, 440 * 1024)
 
+    def test_post_refusal_snapshot_never_replaces_failed_action(self):
+        for field in panels.FIELDS:
+            r, s = fixtures(field, 'clipboard', opt_in=True)
+            stage = next(x for x in s if x['stage'] == 'clipboard_enable')
+            stage['screen']['action']['accepted'] = False
+            diagnostic = dict(stage='clipboard_enable', sequence=stage['sequence'],
+                              accepted=False, originalFailureRetained=True, additionalActions=0,
+                              status='observed', snapshot=screen('clipboard_enabled'))
+            output = raw(r, s, field, 'clipboard').replace(
+                status(field, 'clipboard', 0),
+                record('gboard_panel_post_action', diagnostic) + status(field, 'clipboard', 0))
+            self.assertFalse(panels.audit(output, field, 'clipboard')['valid'])
+
+    def test_post_refusal_snapshot_never_replaces_history_cleanup(self):
+        r, s = fixtures('textarea', 'clipboard')
+        r.update(status='failed', failurePhase='select_owned_clip', ownedHistoryTileRemoved=False)
+        index = next(i for i, x in enumerate(s) if x['stage'] == 'select_owned_clip')
+        s = s[:index + 1]
+        s[-1]['screen']['action']['accepted'] = False
+        diagnostic = dict(stage='select_owned_clip', sequence=index, accepted=False,
+                          originalFailureRetained=True, additionalActions=0,
+                          status='observed', snapshot=screen('owned_clip_absent'))
+        output = raw(r, s, 'textarea', 'clipboard').replace(
+            status('textarea', 'clipboard', 0),
+            record('gboard_panel_post_action', diagnostic) + status('textarea', 'clipboard', -2))
+        self.assertFalse(panels.audit(output, 'textarea', 'clipboard')['valid'])
+
 
 if __name__ == '__main__':
     unittest.main()

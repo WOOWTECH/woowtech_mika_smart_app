@@ -532,3 +532,31 @@ from the previously successful panel action. After opt-in, a bounded observation
 distinguishes an already enabled panel from the known toolbar outside the panel;
 only the latter causes one reopen action. Unknown state fails. New runtime
 results are still pending.
+
+
+At `e4c1d36370cc752d5e82803e5a98de3bfcd40ff1`, run `47317251287`, both
+clipboard methods still failed. Editor144990578713 confirmed accessibility focus
+and refreshed identity, but its single native enable CLICK returned false before
+any clipboard write. Textarea144990578706 enabled/reopened the actual panel and
+its owned tile delivered exactly `面板測試🙂` once (UTF-16 selection6..6, inputs1,
+no field/document blur, other field empty). Its later history-tile LONG_CLICK
+returned false. History deletion and draft hide/reopen were never reached, so
+this remains a failed full case. Finally cleared the Android primary clipboard;
+that does not prove deletion of Gboard history. Both retained all four bound
+TalkBack phases, QA stop and six-setting restoration.
+
+The next diagnostic records one bounded read-only input-method tree after a
+refused action, without another action or converting the original failure into
+a pass. The current receipts contain only pre-action trees; they cannot tell
+whether Gboard changed screen despite returning false. This is not a product
+fix. Completed Direct emoji/editing cases are not selected again.
+
+Independent Play product-baseline verification is now committed at
+`ca6abe9a9eb9e1f9207322e528cb6896b0101922` and dispatched as run47319493820.
+It uses the actual Play variant and isolated `io.woowtech.assistant.dev`, with
+an explicit `BuildConfig.PLAY_EDITION` assertion. Four new Play methods cover
+editing and emoji in each field; no runtime result is yet credited here. The
+Play baseline remains `f76f3e722bad1f9ce66b74bcde251ae89d825e85`, with no product,
+debug-host, signing or version changes. Its six selector/admission, sixteen
+editing-auditor, forty-three panel-auditor and thirteen existing result-parser
+checks passed locally; these are offline checks, not device cases.
