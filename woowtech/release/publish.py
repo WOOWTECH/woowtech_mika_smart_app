@@ -159,6 +159,28 @@ def sign_apks(source, output, version, code):
             raise ValueError('Signing certificate mismatch')
 
 
+def validate_prepared_files(signed, expected_files):
+    if {p.name for p in signed.iterdir()} != expected_files:
+        raise ValueError('Incomplete or unexpected prepared files')
+    sums = (signed / 'SHA256SUMS.txt').read_text().splitlines()
+    expected_names = expected_files - {'SHA256SUMS.txt'}
+    if len(sums) != len(expected_names):
+        raise ValueError('Incomplete checksum manifest')
+    names = set()
+    for line in sums:
+        try:
+            digest, name = line.split('  ', 1)
+        except ValueError:
+            raise ValueError('Invalid checksum manifest entry') from None
+        if name not in expected_names or name in names:
+            raise ValueError('Duplicate or unexpected checksum entry')
+        if hashlib.sha256((signed / name).read_bytes()).hexdigest() != digest:
+            raise ValueError('Prepared file checksum mismatch')
+        names.add(name)
+    if names != expected_names:
+        raise ValueError('Incomplete checksum manifest')
+
+
 def publish(gh, state, check=False):
     sha = gh.request('/git/ref/heads/main')['object']['sha']
     version, code = version_from_sources(gh.source('app/build.gradle.kts', sha), gh.source('app/brand.gradle.kts', sha))
@@ -202,15 +224,7 @@ def publish(gh, state, check=False):
         (folder / 'prepared.json').write_text(json.dumps({'sha': sha, 'version': version, 'code': code}))
     expected_files = {f'woowtech-agent-v{version}-arm64.apk', f'woowtech-agent-v{version}.apk',
                       f'mika-{version}-gpl-sources.tar.gz', 'SHA256SUMS.txt'}
-    if {p.name for p in signed.iterdir()} != expected_files:
-        raise ValueError('Incomplete or unexpected prepared files')
-    sums = (signed / 'SHA256SUMS.txt').read_text().splitlines()
-    if len(sums) != 3:
-        raise ValueError('Incomplete checksum manifest')
-    for line in sums:
-        digest, name = line.split('  ', 1)
-        if name not in expected_files - {'SHA256SUMS.txt'} or hashlib.sha256((signed / name).read_bytes()).hexdigest() != digest:
-            raise ValueError('Prepared file checksum mismatch')
+    validate_prepared_files(signed, expected_files)
     # Refuse superseded main builds; retry on the current commit on the next poll.
     if gh.request('/git/ref/heads/main')['object']['sha'] != sha:
         print('main advanced; deferring publication', flush=True)

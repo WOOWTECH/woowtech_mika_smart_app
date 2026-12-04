@@ -9,6 +9,26 @@ from publish import successful_run, unpack_verified, version_from_sources, versi
 import urllib.request
 
 class ReleaseTest(unittest.TestCase):
+    def test_prepared_manifest_requires_each_expected_file_once(self):
+        from publish import validate_prepared_files
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            files = {'arm.apk': b'arm', 'universal.apk': b'universal', 'source.tar.gz': b'source'}
+            for name, content in files.items():
+                (folder / name).write_bytes(content)
+            def line(name):
+                return hashlib.sha256(files[name]).hexdigest() + '  ' + name
+            expected = set(files) | {'SHA256SUMS.txt'}
+            manifest = folder / 'SHA256SUMS.txt'
+            manifest.write_text('\n'.join(map(line, files)) + '\n')
+            validate_prepared_files(folder, expected)
+            manifest.write_text('\n'.join([line('arm.apk'), line('arm.apk'), line('source.tar.gz')]) + '\n')
+            with self.assertRaises(ValueError):
+                validate_prepared_files(folder, expected)
+            manifest.write_text('\n'.join([line('arm.apk'), line('universal.apk'), 'bad  source.tar.gz']) + '\n')
+            with self.assertRaises(ValueError):
+                validate_prepared_files(folder, expected)
+
     def test_version_and_code(self):
         self.assertEqual(('0.1.37-woow.5', 3805), version_from_sources('versionCode = 38\nversionName = "0.1.37"', 'val woowtechRevision = 5'))
         for revision in (0, 100):
