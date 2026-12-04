@@ -5,7 +5,7 @@ on:
       cohort:
         description: Isolated cohort; never rerun completed controls by default
         type: choice
-        options: [gboard, gboard-fields, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle, native-focus, title-lifecycle]
+        options: [gboard, gboard-fields, order-context, both, host-lifecycle, profile-lifecycle, native-lifecycle, native-focus, title-lifecycle, title-replication]
         default: gboard
         required: true
 permissions:
@@ -167,11 +167,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   host-lifecycle:
-    if: inputs.cohort == 'host-lifecycle' || inputs.cohort == 'profile-lifecycle' || inputs.cohort == 'native-lifecycle' || inputs.cohort == 'native-focus' || inputs.cohort == 'title-lifecycle'
+    name: ${{ inputs.cohort == 'title-replication' && format('title-replication ({0}, {1})', matrix.arm, matrix.replica) || format('host-lifecycle ({0})', matrix.arm) }}
+    if: inputs.cohort == 'host-lifecycle' || inputs.cohort == 'profile-lifecycle' || inputs.cohort == 'native-lifecycle' || inputs.cohort == 'native-focus' || inputs.cohort == 'title-lifecycle' || inputs.cohort == 'title-replication'
     strategy:
       fail-fast: false
       matrix:
-        arm: ${{ fromJSON(inputs.cohort == 'title-lifecycle' && '["title-sham","title-update"]' || inputs.cohort == 'native-focus' && '["focus-sham","focus-request"]' || inputs.cohort == 'native-lifecycle' && '["reuse12","native12"]' || inputs.cohort == 'profile-lifecycle' && '["idle12","reuse12"]' || '["cold","idle12"]') }}
+        arm: ${{ fromJSON((inputs.cohort == 'title-lifecycle' || inputs.cohort == 'title-replication') && '["title-sham","title-update"]' || inputs.cohort == 'native-focus' && '["focus-sham","focus-request"]' || inputs.cohort == 'native-lifecycle' && '["reuse12","native12"]' || inputs.cohort == 'profile-lifecycle' && '["idle12","reuse12"]' || '["cold","idle12"]') }}
+        replica: ${{ fromJSON(inputs.cohort == 'title-replication' && '[1,2]' || '[0]') }}
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -206,12 +208,12 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
-          script: python3 .github/scripts/webview-host-lifecycle-emulator.py device-apks ${{ matrix.arm }}
+          script: python3 .github/scripts/webview-host-lifecycle-emulator.py device-apks ${{ matrix.arm }} --replica ${{ matrix.replica }}
       - name: Preserve lifecycle, original target verdict, and cleanup evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: host-lifecycle-${{ matrix.arm }}-${{ github.sha }}-attempt${{ github.run_attempt }}
+          name: host-lifecycle-${{ matrix.arm }}-${{ github.sha }}-attempt${{ github.run_attempt }}${{ matrix.replica != 0 && format('-replica{0}', matrix.replica) || '' }}
           path: |
             host-lifecycle-*.json
             host-lifecycle-*.txt

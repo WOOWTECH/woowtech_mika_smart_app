@@ -352,3 +352,21 @@ the body; neither arm focuses an input or clears a cache. Same document, virtual
 root, window, hidden IME, empty fields, input/focus counters and cleanup are
 required. Title propagation and control recovery are recorded independently;
 neither can prove a native cache cause, and the original target stays failed.
+
+The first title-lifecycle run `47294553942` at `9c0afab5` supplied no eligible
+contrast. The sham job144913249559 stopped before APK installation/instrumentation
+because `show_ime_with_hard_keyboard` was0 instead of the required1. The title
+job144913249542 passed its original target after all12 predecessors, so its
+failure-only title probe was **not invoked**. All13 title-arm cleanup cycles,
+QA stop and setting restoration passed. The passing case is not a title repair;
+the sham is an environment-admission failure, not a WebView assertion failure.
+
+The next `title-replication` cohort declares exactly two pairs (four fresh AVDs)
+before execution. All four use one build artifact; Kotlin fixture/product source
+is unchanged from9c0afab5. Each pair contains one sham and one title-update method.
+Receipts, artifact names and collectors bind replica1/2 to exact source job IDs
+and attempts. No outcome-dependent extra functional retries, no relaxation of
+the keyboard admission check and no setting override are permitted. Each pair
+requires matching APK/environment and eligible original failures before a title
+contrast can be reported; other results remain individually visible and cannot
+be selectively pooled into a successful pair.

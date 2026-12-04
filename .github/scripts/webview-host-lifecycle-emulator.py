@@ -251,11 +251,13 @@ def text(value):
     return value.decode(errors='replace') if isinstance(value, bytes) else (value or '')
 
 
-def main(apk_dir, arm):
+def main(apk_dir, arm, replica=0):
+    if replica not in (0, 1, 2) or (replica and arm not in ('title-sham', 'title-update')):
+        raise ValueError('Only two predeclared title replications are supported')
     log_path = Path(f'host-lifecycle-{arm}-instrumentation.txt')
     receipt_path = Path(f'host-lifecycle-{arm}-receipt.json')
     receipt = {
-        'schema': 1, 'arm': arm, 'sourceHead': os.environ.get('GITHUB_SHA'), 'selector': selector(arm),
+        'schema': 1, 'arm': arm, 'replica': replica, 'sourceHead': os.environ.get('GITHUB_SHA'), 'selector': selector(arm),
         'scope': 'fixed host/profile lifecycle diagnostic; not original JUnit timing or product repair',
         'freshAvdPerArmRequired': True, 'sameApkAcrossArmsVerified': False,
         'crossArmComparisonRequiresIdenticalApkHashes': True,
@@ -381,5 +383,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('apk_dir')
     parser.add_argument('arm', choices=tuple(METHODS))
+    parser.add_argument('--replica', type=int, choices=(0, 1, 2), default=0)
     args = parser.parse_args()
-    raise SystemExit(main(args.apk_dir, args.arm))
+    raise SystemExit(main(args.apk_dir, args.arm, args.replica))
