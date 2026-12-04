@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.BuildConfig
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,22 +55,31 @@ class BotNativeTapRecreationTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val application = context.applicationContext as Application
         val destroyed = CountDownLatch(1)
+        val created = AtomicBoolean(false)
+        val resumed = AtomicBoolean(false)
         val callbacks = object : Application.ActivityLifecycleCallbacks {
-            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+            private fun matches(activity: Activity) = activity is BotNativeActivity &&
+                activity.intent.getStringExtra("native_connection_id") == "synthetic-service"
+            override fun onActivityCreated(activity: Activity, state: Bundle?) {
+                if (matches(activity)) created.set(true)
+            }
             override fun onActivityStarted(activity: Activity) = Unit
-            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) {
+                if (matches(activity)) resumed.set(true)
+            }
             override fun onActivityPaused(activity: Activity) = Unit
             override fun onActivityStopped(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) {
-                if (activity is BotNativeActivity && activity.intent.getStringExtra("native_connection_id") == "synthetic-service")
-                    destroyed.countDown()
+                if (matches(activity)) destroyed.countDown()
             }
         }
         instrumentation.runOnMainSync { application.registerActivityLifecycleCallbacks(callbacks) }
         try {
             context.startActivity(handled.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            assertTrue("rejected native target must finish", destroyed.await(10, TimeUnit.SECONDS))
+            val ended = destroyed.await(10, TimeUnit.SECONDS)
+            assertTrue("rejected native target must finish; created=${created.get()} resumed=${resumed.get()}", ended)
+            assertFalse("rejected native target must never resume", resumed.get())
         } finally {
             instrumentation.runOnMainSync { application.unregisterActivityLifecycleCallbacks(callbacks) }
         }
