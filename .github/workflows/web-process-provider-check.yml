@@ -1,0 +1,96 @@
+name: Fixed APK process lifetime provider diagnostic
+on:
+  push:
+    branches: ["codex/android-web-process-provider-1205"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  warm-new-provider:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools build-tools;35.0.0'
+      - name: Verify completed fixed APK build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git diff --exit-code cbe81a0aaa94009dcfff5ec5b71b727024487fc4 -- app .github/scripts/web-process-lifetime.py .github/scripts/web-share-results.py
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          api = 'repos/WOOWTECH/woowtech_mika_smart_app/actions/runs/47387850445'
+          run = json.loads(subprocess.check_output(['gh', 'api', api], timeout=60))
+          assert run['head_sha'] == 'cbe81a0aaa94009dcfff5ec5b71b727024487fc4' and run['run_attempt'] == 1
+          assert run['path'] == '.github/workflows/direct-web-share-focus.yml'
+          assert run['status'] == 'completed' and run['conclusion'] == 'failure'
+          jobs = json.loads(subprocess.check_output(['gh', 'api', api + '/attempts/1/jobs?per_page=100'], timeout=60))
+          assert jobs['total_count'] == len(jobs['jobs']) < 100
+          builds = [j for j in jobs['jobs'] if j['name'] == 'build']
+          assert len(builds) == 1 and builds[0]['id'] == 145232908997
+          assert builds[0]['status'] == 'completed' and builds[0]['conclusion'] == 'success'
+          arts = json.loads(subprocess.check_output(['gh', 'api', api + '/artifacts?per_page=100'], timeout=60))
+          assert arts['total_count'] == len(arts['artifacts']) < 100
+          selected = [a for a in arts['artifacts'] if a['id'] == 15866774850]
+          assert len(selected) == 1
+          a = selected[0]
+          assert a['name'] == 'web-share-focus-apks-cbe81a0aaa94009dcfff5ec5b71b727024487fc4' and not a['expired']
+          assert a['digest'] == 'sha256:7c476204436d1b2846601189cd585ca29db60bbc44659a0c80436004376f6ce4'
+          assert a['size_in_bytes'] == 95637298 and a['workflow_run']['head_sha'] == run['head_sha']
+          assert a['workflow_run']['id'] == run['id']
+          Path('provider-fixed-build.json').write_text(json.dumps({'run': run, 'build': builds[0], 'artifact': a}, indent=2))
+          PY
+      - uses: actions/download-artifact@v8
+        with:
+          repository: WOOWTECH/woowtech_mika_smart_app
+          run-id: 47387850445
+          github-token: ${{ github.token }}
+          artifact-ids: 15866774850
+          merge-multiple: true
+          path: device-apks
+      - name: Check fixed APK pins and diagnostic guards
+        run: |
+          python3 .github/scripts/test-web-process-provider-check.py
+          python3 .github/scripts/test-web-process-lifetime.py
+      - name: Obtain pinned public provider
+        run: python3 .github/scripts/web-process-provider-check.py download
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Same warm-host selector with newer public WebView
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
+          script: python3 .github/scripts/web-process-provider-check.py snapshot161
+      - name: Preserve diagnostic outcomes
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: process-provider-${{ github.sha }}-attempt${{ github.run_attempt }}
+          path: |
+            provider-process-comparison.json
+            provider-fixed-build.json
+            web-process-lifetime-*.json
+            web-process-lifetime-*.txt
+          if-no-files-found: error
+          retention-days: 7
