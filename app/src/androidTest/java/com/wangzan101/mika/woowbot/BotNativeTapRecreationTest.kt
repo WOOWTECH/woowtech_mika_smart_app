@@ -32,7 +32,7 @@ class BotNativeTapRecreationTest {
     @Test fun explicitRecoveryEntrySurvivesActivityRecreation() {
         check(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        check(context.packageName == "io.woowtech.agent.pocomediaqa")
+        check(context.packageName in setOf("io.woowtech.agent", "io.woowtech.agent.pocomediaqa"))
         check(android.os.Build.HARDWARE.contains("ranchu") || android.os.Build.HARDWARE.contains("goldfish"))
         // Exercise only the remaining product recovery screen; no fake acknowledgement
         // is inserted into an Activity to bypass its entry policy.

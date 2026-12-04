@@ -32,7 +32,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Website setup cancellation on disposable QA only. No pairing, website navigation or camera use. */
+/** Website setup cancellation on disposable debug emulators only. No pairing, website navigation or camera use. */
 @RunWith(AndroidJUnit4::class)
 class NativeServiceCancelDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
@@ -41,7 +41,7 @@ class NativeServiceCancelDeviceTest {
     private fun qaContext(): Context {
         check(BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.DEBUG)
         check(Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish"))
-        check(instrumentation.targetContext.packageName == "io.woowtech.agent.pocomediaqa")
+        check(instrumentation.targetContext.packageName in setOf("io.woowtech.agent", "io.woowtech.agent.pocomediaqa"))
         return AppLanguage.wrap(instrumentation.targetContext)
     }
 
