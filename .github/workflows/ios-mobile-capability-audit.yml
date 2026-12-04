@@ -6,7 +6,7 @@ on:
         description: Fixed local-data simulator slice
         type: choice
         default: bot-core
-        options: [team-delivery, team-thirty, team-reading, browser-library-recovery, capture-presentation, microphone-files, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
+        options: [team-delivery, team-thirty, team-reading, browser-library-recovery, capture-presentation, microphone-files, microphone-files-diagnostics, capture-lifecycle, capture-approval, learning-recovery, archive-input, transfer-contracts, archive-diagnosis, bot-recovery, bot-core, bot-system, system-recovery, capture-permission, voice-and-composer, chat-remaining, chat-controls-recovery, keyboard-csv, native-history]
       team_runner_pool:
         description: Hosted Mac pool for team scopes; toolchain and test selection stay fixed
         type: choice
@@ -81,6 +81,12 @@ jobs:
                   'testLiveMicrophoneEndsAcrossActualFilesCancelAndPreservesWebsiteDraft'], 1),
                   ('BotMobilePermissionUITests', [
                       'testWebsiteMicrophoneSystemApprovalAcquiresAndStopsTracks'], 1)],
+              # Two separately fresh Simulators, sequentially, from one build.
+              # The original assertions and unequal 45/30 s waits stay intact.
+              'microphone-files-diagnostics': [('BotMobileCapabilityUITests', [
+                  'testWebsiteFilePickerCancellationPreservesDraftAndDocument'], 1),
+                  ('BotMobileCaptureLifecycleUITests', [
+                      'testLiveMicrophoneEndsAcrossActualFilesCancelAndPreservesWebsiteDraft'], 1)],
               'capture-lifecycle': [('BotMobileCaptureLifecycleUITests', None, 2),
                   ('BotMobilePermissionUITests', [
                       'testWebsiteCameraSystemApprovalAcquiresAndStopsTracks',
@@ -172,6 +178,7 @@ jobs:
           xcodebuild -version > build/mobile-capabilities/xcode-version.txt
           if [ "$WOOW_XCODE_VERSION" = 16.4 ]; then cp Configuration/Xcode16Firebase-Package.resolved build/mobile-capabilities/; fi
       - name: Prepare this job's disposable iPad
+        if: ${{ inputs.scope != 'microphone-files-diagnostics' }}
         timeout-minutes: 10
         run: |
           device_id="$(python3 scripts/prepare_test_simulator.py prepare --runtime "$AUDIT_RUNTIME" --device "$AUDIT_DEVICE" --fresh --state build/mobile-capabilities/simulator.json)"
@@ -191,6 +198,7 @@ jobs:
           xcrun simctl list runtimes -j | python3 scripts/prepare_simulator_webkit.py \
             --runtime "$AUDIT_RUNTIME" --products build/DerivedData/Build/Products/Debug-iphonesimulator
       - name: Test real WK inputs and OS UI with synthetic local data
+        if: ${{ inputs.scope != 'microphone-files-diagnostics' }}
         timeout-minutes: 37
         run: |
           device_id="$(cat build/mobile-capabilities/simulator-id.txt)"
@@ -206,8 +214,14 @@ jobs:
             "${test_filters[@]}" \
             test-without-building CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
             2>&1 | tee build/mobile-capabilities/tests.log
+      - name: Compare cold Files with and without live microphone on separate owned iPads
+        if: ${{ inputs.scope == 'microphone-files-diagnostics' }}
+        timeout-minutes: 37
+        run: |
+          python3 -m unittest discover -s scripts -p test_ci_microphone_files_diagnostics.py -v
+          python3 scripts/ci_microphone_files_diagnostics.py run --output build/mobile-capabilities --derived-data build/DerivedData
       - name: Decode results and verify every selected method
-        if: always()
+        if: ${{ always() && inputs.scope != 'microphone-files-diagnostics' }}
         run: |
           xcrun xcresulttool get test-results summary --path build/mobile-capabilities/mobile.xcresult > build/mobile-capabilities/summary.json
           xcrun xcresulttool get test-results tests --path build/mobile-capabilities/mobile.xcresult > build/mobile-capabilities/tests.json
@@ -226,9 +240,13 @@ jobs:
           assert report['verified'], 'Missing, failed, skipped or repeated method; preserve result'
           PY
       - name: Delete only the owned simulator
-        if: always()
+        if: ${{ always() && inputs.scope != 'microphone-files-diagnostics' }}
         timeout-minutes: 4
         run: python3 scripts/prepare_test_simulator.py cleanup --state build/mobile-capabilities/simulator.json
+      - name: Clean up only the two diagnostic iPads identified by ownership records
+        if: ${{ always() && inputs.scope == 'microphone-files-diagnostics' }}
+        timeout-minutes: 4
+        run: python3 scripts/ci_microphone_files_diagnostics.py cleanup --output build/mobile-capabilities
       - name: Preserve complete evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
