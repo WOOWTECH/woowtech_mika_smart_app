@@ -112,6 +112,38 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(4,gh.request.call_count)
 
 class PublicationTest(unittest.TestCase):
+    def test_resume_with_duplicate_checksum_never_creates_or_uploads_release(self):
+        gh = Mock()
+        sha = 'abc'
+        gh.source.side_effect = ['versionCode = 38\nversionName = "0.1.37"', 'val woowtechRevision = 5', 'notes']
+        gh.optional.side_effect = [None, {'tag_name': 'v0.1.37-woow.4'}]
+        run = dict(head_sha=sha, head_branch='main', event='push', run_number=1,
+                   status='completed', conclusion='success', id=10)
+        def request(path, *args, **kwargs):
+            if args or kwargs:
+                self.fail('Invalid prepared files must never cause a GitHub write')
+            if path == '/git/ref/heads/main': return {'object': {'sha': sha}}
+            if path.startswith('/releases?'): return []
+            if path.startswith('/actions/workflows/'): return {'workflow_runs': [run]}
+            self.fail('Unexpected request before validation: ' + path)
+        gh.request.side_effect = request
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'v0.1.37-woow.5' / sha
+            signed = folder / 'signed'
+            signed.mkdir(parents=True)
+            names = ['woowtech-agent-v0.1.37-woow.5-arm64.apk',
+                     'woowtech-agent-v0.1.37-woow.5.apk',
+                     'mika-0.1.37-woow.5-gpl-sources.tar.gz']
+            for name in names: (signed / name).write_bytes(name.encode())
+            line = lambda name: hashlib.sha256(name.encode()).hexdigest() + '  ' + name
+            (signed / 'SHA256SUMS.txt').write_text('\n'.join(map(line, [names[0], names[0], names[2]])) + '\n')
+            (folder / 'prepared.json').write_text('{}')
+            with patch('publish.artifact') as artifact_mock, patch('publish.sign_apks') as sign_mock:
+                with self.assertRaisesRegex(ValueError, 'Duplicate or unexpected checksum entry'):
+                    publish(gh, Path(tmp))
+                artifact_mock.assert_not_called()
+                sign_mock.assert_not_called()
+
     def exercise(self, fail_upload=False, advanced=False, existing_draft=False, starter=False):
         gh = Mock()
         sha = 'abc'
