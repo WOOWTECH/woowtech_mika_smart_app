@@ -24,8 +24,11 @@ QA = 'io.woowtech.agent.pocomediaqa'
 SETTINGS = ('enabled_accessibility_services', 'accessibility_enabled', 'touch_exploration_enabled',
             'default_input_method', 'enabled_input_methods', 'selected_input_method_subtype')
 CLASS = 'com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest'
-# Previous 23 retain their source and receipts; this run only observes stock Gboard exposure.
-METHODS = ('gboardKeyboardExposureOnSyntheticEditor',)
+# Previous 24 retain their source/receipts. Selector observed in exact906a5855/run47257664800.
+METHODS = ('gboardSingleCharacterReachesSyntheticEditor',)
+GBOARD_INVENTORY_VERSION = '14.2.09.629370537-preload-x86_64'
+GBOARD_KEY_DESCRIPTION = 'N'
+GBOARD_EXPECTED_CHARACTER = 'N'
 USE_TEST_IME = False
 TEST_IME_CLASS = 'com.wangzan101.mika.woowbot.TestCompositionInputMethodService'
 GBOARD_IME = 'com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME'
@@ -105,7 +108,7 @@ def main(apk_dir):
         raise RuntimeError('GitHub disposable emulator required; refusing local/physical execution')
     receipt = {'workflowHead': os.environ['GITHUB_SHA'], 'apkSourceHead': os.environ['GITHUB_SHA'],
                'productSourceBaseline': PRODUCT_BASELINE,
-               'scope': 'real TalkBack and stock Gboard on synthetic HTML; bounded keyboard accessibility exposure only, no keyboard typing/gestures/speech/POCO',
+               'scope': 'real TalkBack and stock Gboard on synthetic HTML; one Gboard accessibility key action without manual IC; not Chinese IME, gestures, speech, repeat activation or POCO',
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     before = None
     test_ime = None
@@ -181,6 +184,11 @@ def main(apk_dir):
             receipt['gboardVersion'] = re.findall(r'^\s*versionName=(.+)$', info, re.M)
             if len(receipt['gboardVersion']) != 1:
                 raise RuntimeError('Cannot identify the single installed stock Gboard version')
+            if receipt['gboardVersion'] != [GBOARD_INVENTORY_VERSION]:
+                raise RuntimeError('Stock Gboard version differs from the fixed selector inventory')
+            receipt['keyboardSelector'] = {'description': GBOARD_KEY_DESCRIPTION,
+                'expectedCharacter': GBOARD_EXPECTED_CHARACTER, 'inventoryRun': 47257664800,
+                'inventorySource': '906a5855927a4d857a17a4f8c7865815e3ffb548'}
         phase = 'service_enable'
         receipt['settingsWritten'] = True
         adb('shell', 'settings', 'put', 'secure', 'enabled_accessibility_services', COMPONENT)
@@ -202,7 +210,9 @@ def main(apk_dir):
         selectors = ','.join(CLASS + '#' + method for method in METHODS)
         ime_args = (['-e', 'testCompositionIme', 'true'] if USE_TEST_IME else
                     ['-e', 'observeGboardKeyboard', 'true', '-e', 'gboardProbeFreshEmulator', 'true',
-                     '-e', 'gboardProbeSyntheticImeDisabled', 'true'])
+                     '-e', 'gboardProbeSyntheticImeDisabled', 'true',
+                     '-e', 'expectedGboardKeyDescription', GBOARD_KEY_DESCRIPTION,
+                     '-e', 'expectedGboardCharacter', GBOARD_EXPECTED_CHARACTER])
         run = subprocess.run([*ADB, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', selectors,
                               '-e', 'observeExistingTalkBack', 'true', '-e', 'expectedProductWebView', 'preserving',
                               *ime_args,

@@ -74,4 +74,7 @@ class BotWebExistingTalkBackDeviceTest {
 
     // Exposure candidate only; all preceding 23 methods remain independent and unchanged.
     @Test fun gboardKeyboardExposureOnSyntheticEditor() = fixture.gboardKeyboardExposureOnSyntheticEditor()
+
+    // Separate actual-key candidate; description/character are required inventory-derived args.
+    @Test fun gboardSingleCharacterReachesSyntheticEditor() = fixture.gboardSingleCharacterReachesSyntheticEditor()
 }

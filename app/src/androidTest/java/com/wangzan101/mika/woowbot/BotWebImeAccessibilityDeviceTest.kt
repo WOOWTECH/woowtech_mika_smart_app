@@ -1259,6 +1259,342 @@ class BotWebImeAccessibilityDeviceTest {
         primary?.let { throw it }
     }
 
+    /** Separate actual-key candidate. Required selectors come from a completed inventory,
+     * never a guessed label/default, and no existing observation/test calls these helpers.
+     */
+    internal fun gboardSingleCharacterReachesSyntheticEditor() {
+        val lookup = JSONObject().put("complete", false).put("truncated", false)
+            .put("visitedNodes", 0).put("matchingNodes", 0)
+        val evidence = JSONObject().put("schema", 1).put("phase", "admission")
+            .put("observationOnly", false).put("typingAttempted", false)
+            .put("keyboardActionAttempts", 0).put("keyboardActionAccepted", JSONObject.NULL)
+            .put("manualConnections", 0).put("inputInjection", false).put("fallbackUsed", false)
+            .put("keyLookup", lookup).put("receiptLimitBytes", 16 * 1024)
+            .put("automationRestore", JSONObject().put("attempted", false).put("verified", false))
+        var primary: Throwable? = null
+        try {
+            val spec = requireGboardKeyInputAdmission(evidence)
+            withGboardKeyWindowAccess(evidence) { auto ->
+                evidence.put("phase", "focus-synthetic-editor")
+                val view = focusField("富文字輸入", "editor", false)
+                requireExpectedHost(view)
+                var bodyFailure: Throwable? = null
+                try {
+                    waitFor("stock Gboard IME window did not become visible") { gboardKeyImeVisible(view) }
+                    evidence.put("phase", "key-lookup")
+                    withUniqueGboardKey(auto, spec.description, lookup) { key ->
+                        evidence.put("phase", "dom-admission")
+                        // The atomic DOM admission is AFTER the complete uniqueness query.
+                        val before = gboardKeyDomSnapshot(view)
+                        evidence.put("domBefore", before)
+                        assertGboardKeyDom(before, "")
+                        assertEquals("input event before the sole key action", 0, before.getInt("inputs"))
+                        assertTrue("IME hidden before keyboard action", gboardKeyImeVisible(view))
+                        evidence.put("phase", "single-key-action-click")
+                            .put("keyboardActionAttempts", 1).put("typingAttempted", true)
+                            .put("actionElapsedRealtimeMs", SystemClock.elapsedRealtime())
+                        // One attempt, including a throw/false return. Never reacquire and retry.
+                        val accepted = key.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                        evidence.put("keyboardActionAccepted", accepted)
+                        assertTrue("Gboard key ACTION_CLICK rejected", accepted)
+                        evidence.put("phase", "dom-delivery")
+                        val deliveryStart = SystemClock.elapsedRealtime()
+                        val deadline = deliveryStart + 5_000
+                        var delivered: JSONObject? = null
+                        var samples = 0
+                        while (SystemClock.elapsedRealtime() < deadline) {
+                            val sample = gboardKeyDomSnapshot(view)
+                            samples++
+                            evidence.put("domLastDelivery", sample).put("deliverySamples", samples)
+                                .put("deliveryElapsedMs", SystemClock.elapsedRealtime() - deliveryStart)
+                            assertTrue("DOM delivery snapshot exceeded deadline", SystemClock.elapsedRealtime() <= deadline)
+                            val value = sample.getString("value")
+                            // A different nonempty value is a failure, not a transient to retry away.
+                            assertGboardKeyDom(sample, if (value.isEmpty()) "" else spec.character)
+                            if (value == spec.character) { delivered = sample; break }
+                            SystemClock.sleep(100)
+                        }
+                        assertNotNull("single Gboard key did not deliver the expected character", delivered)
+                        evidence.put("domDelivery", delivered)
+                            .put("deliveryElapsedMs", SystemClock.elapsedRealtime() - deliveryStart)
+                        assertTrue("keyboard delivery did not emit an input event", delivered!!.getInt("inputs") > 0)
+                        // No further keyboard/app AX actions, IC calls or dumpsys during settling.
+                        evidence.put("phase", "dom-endpoint")
+                        val settleStart = SystemClock.elapsedRealtime()
+                        SystemClock.sleep(750)
+                        val endpoint = gboardKeyDomSnapshot(view)
+                        evidence.put("domEndpoint", endpoint)
+                            .put("endpointSettleElapsedMs", SystemClock.elapsedRealtime() - settleStart)
+                        assertGboardKeyDom(endpoint, spec.character)
+                        assertTrue("endpoint input event missing", endpoint.getInt("inputs") > 0)
+                        assertTrue("keyboard input hid the IME", gboardKeyImeVisible(view))
+                        // starts/updates/ends are observations, not test-IME composition assertions.
+                        evidence.put("phase", "complete")
+                    }
+                } catch (failure: Throwable) {
+                    bodyFailure = failure
+                    throw failure
+                } finally {
+                    // Capture a failure endpoint too, before restoring UiAutomation flags.
+                    try {
+                        if (!evidence.has("domEndpoint")) evidence.put("domEndpoint", gboardKeyDomSnapshot(view))
+                        val visible = gboardKeyImeVisible(view)
+                        evidence.put("imeVisibleAfter", visible)
+                        assertTrue("keyboard input hid the IME", visible)
+                    } catch (failure: Throwable) {
+                        evidence.put("endpointErrorType", failure.javaClass.simpleName)
+                        val original = bodyFailure
+                        if (original == null) throw failure else original.addSuppressed(failure)
+                    }
+                }
+            }
+        } catch (failure: Throwable) {
+            primary = failure
+            evidence.put("failurePhase", evidence.getString("phase"))
+                .put("failureType", failure.javaClass.simpleName)
+        } finally {
+            evidence.put("truncated", lookup.optBoolean("truncated"))
+                .put("status", if (primary == null) "passed" else "failed")
+            var receipt = evidence.toString()
+            if (receipt.toByteArray(Charsets.UTF_8).size > 16 * 1024) {
+                val failure = AssertionError("single-key receipt exceeded byte bound")
+                val original = primary
+                if (original == null) primary = failure else original.addSuppressed(failure)
+                // Never print an oversized receipt or silently turn truncation into a pass.
+                receipt = JSONObject().put("schema", 1).put("status", "failed")
+                    .put("phase", evidence.getString("phase")).put("truncated", true).put("cap", "receiptBytes")
+                    .put("failureType", primary!!.javaClass.simpleName)
+                    .put("keyboardActionAttempts", evidence.getInt("keyboardActionAttempts"))
+                    .put("keyboardActionAccepted", evidence.get("keyboardActionAccepted"))
+                    .put("manualConnections", 0).put("inputInjection", false).put("fallbackUsed", false)
+                    .put("automationRestore", evidence.optJSONObject("automationRestore") ?: JSONObject.NULL).toString()
+            }
+            try {
+                check(receipt.toByteArray(Charsets.UTF_8).size <= 16 * 1024)
+                instrumentation.sendStatus(2, Bundle().apply { putString("gboard_single_character", receipt) })
+            } catch (failure: Throwable) {
+                val original = primary
+                if (original == null) primary = failure else original.addSuppressed(failure)
+            }
+        }
+        primary?.let { throw it }
+    }
+
+    private data class GboardKeyInputSpec(val description: String, val character: String)
+
+    private fun requireGboardKeyInputAdmission(evidence: JSONObject): GboardKeyInputSpec {
+        val args = InstrumentationRegistry.getArguments()
+        assertEquals("explicit Gboard opt-in required", "true", args.getString("observeGboardKeyboard"))
+        assertEquals("runner must attest fresh emulator", "true", args.getString("gboardProbeFreshEmulator"))
+        assertEquals("runner must verify test IME disabled", "true", args.getString("gboardProbeSyntheticImeDisabled"))
+        assertEquals("API35 only", 35, android.os.Build.VERSION.SDK_INT)
+        assertTrue("emulator required", android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
+        assertTrue("isolated QA required", context.packageName in
+            setOf("io.woowtech.agent.pocomediaqa", "io.woowtech.assistant.dev"))
+        assertEquals("unexpected test package", context.packageName + ".test", instrumentation.context.packageName)
+        assertTrue("debug QA required", context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        assertNotNull("synthetic fixture required", BotServiceActivity.debugWebFixture)
+        assertNotEquals("test IME must not be selected", "true", args.getString("testCompositionIme"))
+        assertTrue("DONT_SUPPRESS required", automationFlags and android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES != 0)
+        assertTrue("main-thread key query forbidden", Looper.myLooper() != Looper.getMainLooper())
+        assertGboardKeySelected()
+        val description = requireNotNull(args.getString("expectedGboardKeyDescription")) { "exact inventory key description required" }
+        val character = requireNotNull(args.getString("expectedGboardCharacter")) { "expected single character required" }
+        assertTrue("bounded nonempty description required", description.isNotBlank() && description.length <= 256)
+        assertEquals("exactly one Unicode code point required", 1, character.codePointCount(0, character.length))
+        val codePoint = character.codePointAt(0)
+        assertTrue("printable non-whitespace scalar required", codePoint !in 0xD800..0xDFFF &&
+            !Character.isISOControl(codePoint) && !Character.isWhitespace(codePoint))
+        evidence.put("selector", JSONObject().put("contentDescription", description).put("expectedCharacter", character))
+            .put("selectedIME", "com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME")
+            .put("freshEmulatorAttested", true).put("syntheticImeDisabled", true)
+            .put("syntheticImeDisabledVerification", "runner_ime_list_attestation")
+        return GboardKeyInputSpec(description, character)
+    }
+
+    private fun assertGboardKeySelected() {
+        assertEquals("stock Gboard must remain selected",
+            ComponentName("com.google.android.inputmethod.latin", "com.android.inputmethod.latin.LatinIME"),
+            ComponentName.unflattenFromString(Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)))
+    }
+
+    private fun gboardKeyImeVisible(view: WebView): Boolean {
+        var visible = false
+        instrumentation.runOnMainSync { visible = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true }
+        return visible
+    }
+
+    private fun gboardKeyDomSnapshot(view: WebView): JSONObject = JSONObject(requireNotNull(jsString(view,
+        "JSON.stringify({activeEditor:document.activeElement===document.getElementById('editor')," +
+            "documentFocused:document.hasFocus(),value:document.getElementById('editor').textContent.slice(0,32)," +
+            "valueLength:document.getElementById('editor').textContent.length," +
+            "valueTruncated:document.getElementById('editor').textContent.length>32," +
+            "textareaEmpty:document.getElementById('composer').value===''," +
+            "starts:window.events.filter(e=>e.id==='editor'&&e.type==='compositionstart').length," +
+            "updates:window.events.filter(e=>e.id==='editor'&&e.type==='compositionupdate').length," +
+            "ends:window.events.filter(e=>e.id==='editor'&&e.type==='compositionend').length," +
+            "inputs:window.events.filter(e=>e.id==='editor'&&e.type==='input').length," +
+            "focusout:window.focusTrace.filter(e=>e.type==='focusout').length," +
+            "submitCount:window.submitCount,buttonCount:window.buttonCount})")))
+        .put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+
+    private fun assertGboardKeyDom(snapshot: JSONObject, expected: String) {
+        assertFalse("synthetic value exceeded bound", snapshot.getBoolean("valueTruncated"))
+        assertTrue("synthetic editor lost focus", snapshot.getBoolean("activeEditor") && snapshot.getBoolean("documentFocused"))
+        assertTrue("unrelated field changed", snapshot.getBoolean("textareaEmpty"))
+        assertEquals("unexpected synthetic value", expected, snapshot.getString("value"))
+        assertEquals("unexpected synthetic value length", expected.length, snapshot.getInt("valueLength"))
+        for (name in listOf("focusout", "submitCount", "buttonCount"))
+            assertEquals("keyboard action changed $name", 0, snapshot.getInt(name))
+    }
+
+    private fun withGboardKeyWindowAccess(evidence: JSONObject, action: (android.app.UiAutomation) -> Unit) {
+        val restore = JSONObject().put("attempted", false).put("verified", false)
+        evidence.put("automationRestore", restore).put("phase", "automation-windows-flag")
+        var auto: android.app.UiAutomation? = null
+        var saved: android.accessibilityservice.AccessibilityServiceInfo? = null
+        var writeAttempted = false
+        var primary: Throwable? = null
+        try {
+            val captured = instrumentation.getUiAutomation(automationFlags)
+            auto = captured
+            val original = requireNotNull(captured.serviceInfo)
+            saved = original
+            restore.put("flagsBefore", original.flags)
+            val flags = original.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            if (flags != original.flags) {
+                val parcel = android.os.Parcel.obtain()
+                val modified = try {
+                    original.writeToParcel(parcel, 0)
+                    parcel.setDataPosition(0)
+                    android.accessibilityservice.AccessibilityServiceInfo.CREATOR.createFromParcel(parcel)
+                } finally { parcel.recycle() }
+                modified.flags = flags
+                writeAttempted = true
+                captured.serviceInfo = modified
+            }
+            assertEquals("interactive-window flag missing", flags, requireNotNull(captured.serviceInfo).flags)
+            action(captured)
+        } catch (failure: Throwable) {
+            primary = failure
+            throw failure
+        } finally {
+            var cleanupFailure: Throwable? = null
+            fun attempt(name: String, operation: () -> Unit) {
+                try { operation() } catch (failure: Throwable) {
+                    restore.put(name + "ErrorType", failure.javaClass.simpleName)
+                    val original = primary ?: cleanupFailure
+                    if (original == null) cleanupFailure = failure else original.addSuppressed(failure)
+                }
+            }
+            val original = saved
+            val captured = auto
+            if (original != null && captured != null) {
+                restore.put("attempted", writeAttempted)
+                attempt("restore") { if (writeAttempted) captured.serviceInfo = original }
+                attempt("verification") {
+                    val current = requireNotNull(captured.serviceInfo)
+                    val equal = current.flags == original.flags && current.eventTypes == original.eventTypes &&
+                        current.feedbackType == original.feedbackType && current.notificationTimeout == original.notificationTimeout &&
+                        current.packageNames?.toList() == original.packageNames?.toList()
+                    restore.put("flagsAfter", current.flags).put("verified", equal)
+                    assertTrue("UiAutomation serviceInfo restoration failed", equal)
+                }
+            }
+            attempt("selectedIme") { assertGboardKeySelected() }
+            cleanupFailure?.let {
+                evidence.put("phase", "automation-restore")
+                throw it
+            }
+        }
+    }
+
+    private fun withUniqueGboardKey(auto: android.app.UiAutomation, description: String,
+        observation: JSONObject, action: (AccessibilityNodeInfo) -> Unit) {
+        val gboard = "com.google.android.inputmethod.latin"
+        val start = SystemClock.elapsedRealtime()
+        val deadline = start + 12_000
+        var visited = 0
+        var matches = 0
+        var candidate: AccessibilityNodeInfo? = null
+        observation.put("limits", JSONObject().put("nodes", 256).put("depth", 32)
+            .put("windows", 16).put("stringChars", 256).put("queryMs", 12_000))
+        fun cap(name: String): Nothing {
+            observation.put("truncated", true).put("cap", name)
+            throw AssertionError("Gboard key lookup exceeded $name")
+        }
+        fun checkTime() { if (SystemClock.elapsedRealtime() >= deadline) cap("time") }
+        fun bounded(value: CharSequence?): Any {
+            if (value == null) return JSONObject.NULL
+            if (value.length > 256) cap("string")
+            return value.toString()
+        }
+        fun visit(node: AccessibilityNodeInfo, depth: Int, windowId: Int) {
+            checkTime()
+            if (depth > 32) cap("depth")
+            if (visited >= 256) cap("nodes")
+            visited++
+            assertTrue("foreign IME subtree package", node.packageName?.toString() == gboard)
+            assertEquals("IME subtree window changed", windowId, node.windowId)
+            val label = bounded(node.contentDescription)
+            if (label == description) {
+                matches++
+                if (candidate == null) candidate = AccessibilityNodeInfo.obtain(node)
+            }
+            for (index in 0 until node.childCount) {
+                checkTime()
+                if (depth == 32) cap("depth")
+                if (visited >= 256) cap("nodes")
+                val child = node.getChild(index)
+                assertNotNull("IME node disappeared during lookup", child)
+                try { visit(child!!, depth + 1, windowId) } finally { child?.recycle() }
+            }
+        }
+        try {
+            val windows = auto.windows
+            try {
+                checkTime()
+                if (windows.size > 16) cap("windows")
+                var matchingWindows = 0
+                for (window in windows) {
+                    checkTime()
+                    if (window.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
+                    val root = window.root ?: continue
+                    try {
+                        if (root.packageName?.toString() != gboard) continue
+                        matchingWindows++
+                        assertEquals("ambiguous Gboard windows", 1, matchingWindows)
+                        assertTrue("invalid IME window identity", window.id >= 0)
+                        observation.put("windowId", window.id).put("displayId", window.displayId)
+                        visit(root, 0, window.id)
+                    } finally { root.recycle() }
+                }
+                checkTime()
+                assertEquals("Gboard TYPE_INPUT_METHOD window missing", 1, matchingWindows)
+                observation.put("complete", true)
+            } finally {
+                windows.forEach { it.recycle() }
+                observation.put("visitedNodes", visited).put("matchingNodes", matches)
+                    .put("queryElapsedMs", SystemClock.elapsedRealtime() - start)
+            }
+            assertEquals("exact key description must have one match in the complete tree", 1, matches)
+            val key = requireNotNull(candidate)
+            val actions = key.actionList
+            if (actions.size > 32) cap("actions")
+            val bounds = Rect().also { key.getBoundsInScreen(it) }
+            observation.put("matchingNode", JSONObject().put("contentDescription", bounded(key.contentDescription))
+                .put("resource", bounded(key.viewIdResourceName)).put("class", bounded(key.className))
+                .put("windowId", key.windowId).put("packageMatchesGboard", key.packageName?.toString() == gboard)
+                .put("visible", key.isVisibleToUser).put("enabled", key.isEnabled).put("clickable", key.isClickable)
+                .put("bounds", org.json.JSONArray(listOf(bounds.left, bounds.top, bounds.right, bounds.bottom)))
+                .put("actions", org.json.JSONArray(actions.map { it.id })))
+            assertTrue("matching key is not visible/enabled", key.isVisibleToUser && key.isEnabled)
+            assertTrue("matching key lacks ACTION_CLICK", actions.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
+            checkTime()
+            action(key)
+        } finally { candidate?.recycle() }
+    }
+
     internal fun independentButtonActivation(touch: Boolean) {
         val view = web()!!
         requireExpectedHost(view)

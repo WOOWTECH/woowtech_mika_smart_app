@@ -81,7 +81,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle --timeout=10
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Observe stock Gboard keyboard accessibility with stock TalkBack
+      - name: Verify one stock Gboard accessibility key reaches WebView
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
