@@ -1795,7 +1795,7 @@ class BotWebImeAccessibilityDeviceTest {
             return state
         }
         fun unchanged(before: JSONObject, after: JSONObject) {
-            for (key in listOf("value", "valueLength", "starts", "ends", "inputs", "focusout", "documentFocusout", "submitCount", "buttonCount"))
+            for (key in listOf("value", "valueLength", "starts", "updates", "ends", "inputs", "focusout", "documentFocusout", "submitCount", "buttonCount"))
                 assertEquals("keyboard activation changed $key", before.get(key), after.get(key))
         }
         evidence.put("selector", JSONObject().put("phoneticKeys", org.json.JSONArray(listOf("ㄋ", "ㄧ", "ˇ")))
