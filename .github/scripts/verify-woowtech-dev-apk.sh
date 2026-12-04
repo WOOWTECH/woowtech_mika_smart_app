@@ -84,8 +84,9 @@ Application ID: io.woowtech.agent.pocomediaqa
 Signing certificate SHA-256: $apk_cert
 The runner creates a debug key; its certificate may differ on each CI run.
 A later build may not update this installation or retain its data. Do not assume update compatibility.
-Intended for native pairing and existing chat tests with the selected service.
-Full workspace integration is not yet connected; workspace availability is not established.
+Disposable synthetic QA APK; not an update for an installed owner App.
+Product entry uses website mode; legacy native pairing/store suites are diagnostic fixtures.
+APK verification alone does not establish website, TalkBack or physical-device acceptance.
 Firebase configuration is absent. Product server settings are unchanged.
 NOTE
 cat "$out/README.txt"
