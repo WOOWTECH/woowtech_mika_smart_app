@@ -89,6 +89,7 @@ jobs:
           EXPECTED_HEAD: ${{ steps.source.outputs.head }}
           LC_ALL: C
         run: |
+          python3 .github/scripts/test_verify_woowtech_dev_apk.py -v
           .github/scripts/verify-woowtech-dev-apk.sh app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk "$RUNNER_TEMP/test-apk" "$EXPECTED_HEAD"
       - name: Collect sanitized APK diagnostics
         if: ${{ failure() && steps.verify.outcome == 'failure' }}
