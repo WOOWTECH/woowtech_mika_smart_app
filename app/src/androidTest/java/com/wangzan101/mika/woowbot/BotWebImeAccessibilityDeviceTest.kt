@@ -1730,7 +1730,8 @@ class BotWebImeAccessibilityDeviceTest {
             evidence.put("failurePhase", evidence.getString("phase")).put("failureType", failure.javaClass.simpleName)
         } finally {
             evidence.put("status", if (primary == null) "passed" else "failed")
-                .put("truncated", evidence.optJSONObject("commitKeyLookup")?.optBoolean("truncated") == true)
+                .put("truncated", evidence.optJSONObject("commitKeyLookup")?.optBoolean("truncated") == true ||
+                    evidence.optJSONObject("editorLookup")?.optBoolean("truncated") == true)
             var receipt = evidence.toString()
             if (receipt.toByteArray(Charsets.UTF_8).size > 16 * 1024) {
                 val failure = AssertionError("Gboard activation receipt exceeded byte bound")
@@ -1747,35 +1748,63 @@ class BotWebImeAccessibilityDeviceTest {
 
     private fun withFocusedGboardEditor(auto: android.app.UiAutomation, view: WebView, evidence: JSONObject,
         action: (AccessibilityNodeInfo) -> Unit) {
-        val deadline = SystemClock.elapsedRealtime() + 12_000
+        val start = SystemClock.elapsedRealtime()
+        val deadline = start + 12_000
+        val lookup = JSONObject().put("complete", false).put("truncated", false)
+            .put("limits", JSONObject().put("nodes", 256).put("depth", 32).put("queryMs", 12_000))
+        evidence.put("editorLookup", lookup)
+        var visited = 0
+        var matching = 0
+        var candidate: AccessibilityNodeInfo? = null
+        fun bounded(within: Boolean) {
+            if (!within) { lookup.put("truncated", true); throw AssertionError("editor lookup exceeded bound") }
+        }
         var windowId = -1
         instrumentation.runOnMainSync {
             val source = AccessibilityNodeInfo(view)
             try { windowId = source.windowId } finally { source.recycle() }
         }
+        fun visit(node: AccessibilityNodeInfo, depth: Int) {
+            bounded(SystemClock.elapsedRealtime() < deadline && depth <= 32 && visited < 256)
+            visited++
+            assertEquals("app subtree window mismatch", windowId, node.windowId)
+            // Traverse native containers, but inspect content only on this exact QA package.
+            if (node.packageName?.toString() == context.packageName && node.isEditable && node.isFocused &&
+                node.isVisibleToUser && node.isEnabled && WebFocusNodeLabels.ownLabel(node, "富文字輸入") &&
+                node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }) {
+                matching++
+                if (candidate == null) candidate = AccessibilityNodeInfo.obtain(node)
+            }
+            for (index in 0 until node.childCount) {
+                bounded(depth < 32 && visited < 256 && SystemClock.elapsedRealtime() < deadline)
+                val child = requireNotNull(node.getChild(index)) { "app subtree child missing" }
+                try { visit(child, depth + 1) } finally { child.recycle() }
+            }
+        }
         assertTrue("native app window missing", windowId >= 0)
+        bounded(SystemClock.elapsedRealtime() < deadline)
         val windows = auto.windows
         try {
-            assertTrue("too many windows", windows.size <= 16)
+            bounded(windows.size <= 16 && SystemClock.elapsedRealtime() < deadline)
             val matches = windows.filter { it.id == windowId &&
                 it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
             assertEquals("expected one native app window", 1, matches.size)
             val root = requireNotNull(matches.single().root)
             try {
-                assertEquals("foreign app root", context.packageName, root.packageName?.toString())
-                val editor = requireNotNull(root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT))
-                try {
-                    evidence.put("editorWindowId", editor.windowId).put("nativeWindowId", windowId)
-                    assertEquals("focused node window mismatch", windowId, editor.windowId)
-                    assertEquals("foreign focused editor", context.packageName, editor.packageName?.toString())
-                    assertTrue("focused editable editor required", editor.isFocused && editor.isEditable &&
-                        editor.isVisibleToUser && editor.isEnabled && WebFocusNodeLabels.matches(editor, "富文字輸入"))
-                    assertTrue("editor lacks ACTION_CLICK", editor.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK })
-                    assertTrue("focused editor query timed out", SystemClock.elapsedRealtime() <= deadline)
-                    action(editor)
-                } finally { editor.recycle() }
+                visit(root, 0)
+                bounded(SystemClock.elapsedRealtime() < deadline)
+                lookup.put("complete", true).put("queryElapsedMs", SystemClock.elapsedRealtime() - start)
+                assertEquals("expected exactly one focused editable editor", 1, matching)
+                val editor = requireNotNull(candidate)
+                evidence.put("editorWindowId", editor.windowId).put("nativeWindowId", windowId)
+                action(editor)
             } finally { root.recycle() }
-        } finally { windows.forEach { it.recycle() } }
+        } finally {
+            candidate?.recycle()
+            windows.forEach { it.recycle() }
+            lookup.put("visitedNodes", visited).put("matchingNodes", matching)
+            if (!lookup.has("queryElapsedMs")) lookup.put("queryElapsedMs", SystemClock.elapsedRealtime() - start)
+        }
     }
 
     private fun gboardActivationSnapshot(view: WebView): JSONObject = JSONObject(requireNotNull(jsString(view, """
