@@ -261,7 +261,7 @@ jobs:
     runs-on: macos-15-intel
     # Sum of existing build/setup/stage bounds, not a larger per-test allowance.
     # Includes the complete22-case UI group and result/evidence finalization.
-    timeout-minutes: 165
+    timeout-minutes: 180
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
       WOOW_XCODE_VERSION: '26.2'
@@ -295,12 +295,32 @@ jobs:
         timeout-minutes: 3
         run: python3 scripts/prepare_simulator_ui.py --state build/team-delivery/simulator.json --output build/team-delivery/ui-preflight
       - name: Build Simulator app and tests exactly once
-        timeout-minutes: 35
+        timeout-minutes: 45
         run: |
           bash scripts/ci_simulator_project.sh prepare
+          destination="$(python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          from sys import path
+          path.insert(0, 'scripts')
+          from prepare_simulator_ui import FileSystem, owned_state, verify_booted
+          from prepare_test_simulator import identifier, MAX_STATE_BYTES
+          root = Path('build/team-delivery')
+          fs = FileSystem()
+          owned = owned_state(fs.read_regular(root / 'simulator.json', MAX_STATE_BYTES))
+          device = identifier(fs.read_regular(root / 'simulator-id.txt', 128).decode().strip())
+          assert device == owned['simulator_id']
+          assert owned['runtime_identifier'] == 'com.apple.CoreSimulator.SimRuntime.iOS-26-2'
+          assert owned['device_type_identifier'] == 'com.apple.CoreSimulator.SimDeviceType.iPad-A16'
+          live = subprocess.run(['xcrun', 'simctl', 'list', 'devices', '--json'],
+                                check=True, capture_output=True, timeout=60)
+          verify_booted(live.stdout, owned)
+          print('platform=iOS Simulator,id=' + device)
+          PY
+          )"
           xcodebuild -project WoowAssistant.xcodeproj -scheme WoowAssistant \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData \
-            build-for-testing CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
+            -destination "$destination" -derivedDataPath build/DerivedData \
+            build-for-testing ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES \
             2>&1 | tee build/team-delivery/build.log
           bash scripts/ci_simulator_project.sh verify
           python3 - <<'PY'

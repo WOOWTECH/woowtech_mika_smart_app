@@ -178,7 +178,7 @@ class TeamDeliveryTests(unittest.TestCase):
         # The job must outlive its bounded boot/frontend/build/test/cleanup
         # stages and reserve time to publish failure evidence.
         minutes = int(re.search(r'^    timeout-minutes: (\d+)$', job, re.M).group(1))
-        self.assertGreaterEqual(minutes * 60, sum(ci.BUDGET.values()) + (10 + 3 + 35 + 4 + 10) * 60)
+        self.assertGreaterEqual(minutes * 60, sum(ci.BUDGET.values()) + (10 + 3 + 45 + 4 + 10) * 60)
         summary, tree, log = evidence()
         # A longer group window cannot turn incomplete or repeated evidence
         # into a passing delivery, including a runner restart after timeout.
@@ -201,11 +201,16 @@ class TeamDeliveryTests(unittest.TestCase):
         self.assertLess(ordered.index(prepare), ordered.index(frontend))
         self.assertLess(ordered.index(frontend), ordered.index(build))
         self.assertLess(ordered.index(build), ordered.index(focused))
-        for step, minutes in ((prepare, 10), (frontend, 3), (build, 35)):
+        for step, minutes in ((prepare, 10), (frontend, 3), (build, 45)):
             self.assertIsNone(condition(step, 8), 'Keep implicit success() gating')
             self.assertNotIn('continue-on-error', step)
             self.assertIn(f'timeout-minutes: {minutes}', step)
         self.assertNotIn('prepare_simulator_webkit.py', prepare)
+        self.assertIn('verify_booted(live.stdout, owned)', build)
+        self.assertIn("assert device == owned['simulator_id']", build)
+        self.assertIn('-destination "$destination"', build)
+        self.assertIn('ONLY_ACTIVE_ARCH=YES', build)
+        self.assertNotIn('generic/platform=iOS Simulator', build)
         self.assertLess(build.index('bind-build'), build.index('prepare_simulator_webkit.py'))
         self.assertEqual(condition(cleanup, 8), 'always()')
         self.assertEqual(condition(evidence, 8), 'always()')
