@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "source": "63fd3356ee1c11a0606628157a6a940da47c9413",
+  "baselineRun": 47459110912,
+  "baselineAttempt": 1,
+  "baselineDeviceJob": 145481659146,
+  "rawArtifact": {
+    "id": 15907266155,
+    "bytes": 59710,
+    "digest": "sha256:4be221d443d4592c36071326d7bca9453e4a4891292a37766a69648bef7f944d"
+  },
+  "build": {
+    "run": 47459110912,
+    "attempt": 1,
+    "job": 145479950116,
+    "artifact": 15906339607,
+    "bytes": 95643358,
+    "digest": "sha256:d598c5ee4cec8bdf5e1cc88ca2ed432aff1617731475d0d108edc09efc8d9aa4"
+  },
+  "methodCount": 48,
+  "scope": "Original required class grouping and actual JUnit start order; no post-required diagnostic cohorts",
+  "classes": [
+    {
+      "className": "WebFocusNodeLabelsDeviceTest",
+      "methods": [
+        "unrelatedExtrasAndAbsentLabelsDoNotMatch",
+        "supplementalLabelUsesPlatformOrCompatField",
+        "textDescriptionAndHintRemainExact"
+      ],
+      "rawFile": "web-share-focus-WebFocusNodeLabelsDeviceTest.txt",
+      "rawSHA256": "b01c116f4ac4284c20a159e554d5139f9538d9a59e1e0048ca33960cf87cabba",
+      "sourceFile": "app/src/androidTest/java/com/wangzan101/mika/woowbot/WebFocusNodeLabelsDeviceTest.kt",
+      "sourceSHA256": "74da55bf12b60d8fe6953e9c01cfc9f28988337622c7b62717780ba6c46e2ed1"
+    },
+    {
+      "className": "BotWebShareHostDeviceTest",
+      "methods": [
+        "nativeChooserCopyActionResolvesOnApi35And36",
+        "mediaGrantDuringConsentAndPublishQueueRejectsNativePrecondition",
+        "sameDocumentBackRetiresApprovedPublishAndAllowsFreshShare",
+        "nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain",
+        "iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch",
+        "pendingSyntheticMediaConsentWhilePublishQueuedRejectsHandoff",
+        "priorMediaGrantRejectsBeforeAllocationAndKeepsDraftNativePrecondition",
+        "chooserHandoffRejectsSyntheticMediaRequestBeforeHostPause",
+        "multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause"
+      ],
+      "rawFile": "web-share-focus-BotWebShareHostDeviceTest.txt",
+      "rawSHA256": "87d1c71c455d0d8b44a7d2b08d8cdb9d2daaed8ca3fc831c8ad36f0f0c08fa8e",
+      "sourceFile": "app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebShareHostDeviceTest.kt",
+      "sourceSHA256": "e9eca969f9b4962cfe811327958f8f6f349a3805ef8928711d4f602e2824ac8d"
+    },
+    {
+      "className": "BotWebShareProviderDeviceTest",
+      "methods": [
+        "expiredOpenDescriptorsRejectReadsAndReleaseQuotaBeforeReceiverCloses"
+      ],
+      "rawFile": "web-share-focus-BotWebShareProviderDeviceTest.txt",
+      "rawSHA256": "2ec7bc501da19445054c36f508bcec5bc87e7056e492a0d02dbb5f22340d20ed",
+      "sourceFile": "app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebShareProviderDeviceTest.kt",
+      "sourceSHA256": "1bb9f0db74ba1a380fab3181836371914bb7cd1dcf042b19cc46958a12a238a4"
+    },
+    {
+      "className": "BotWebRealServiceProductDeviceTest",
+      "methods": [
+        "focusedTextareaActionClickReopensIme",
+        "nonEditableButtonActionClickActivatesExactlyOnce",
+        "committedEditorDraftSurvivesImeReopen",
+        "contrastTextareaTouch",
+        "contrastEditorActionClick",
+        "contrastEditorActionFocus",
+        "nonEditableButtonTouchActivatesExactlyOnce",
+        "accessibleControlsExposeStateAndCanSubmitChineseText",
+        "repeatedEditorActionClickPreservesComposition",
+        "chineseCompositionReachesContentEditable",
+        "contrastEditorTouch",
+        "contrastTextareaActionClick",
+        "contrastTextareaActionFocus",
+        "chineseCompositionAndReplacementReachTextarea",
+        "committedTextareaDraftSurvivesImeReopen",
+        "repeatedTextareaActionClickPreservesComposition",
+        "touchChineseCompositionReachesContentEditable",
+        "touchChineseCompositionAndReplacementReachTextarea",
+        "focusedEditorActionClickReopensIme"
+      ],
+      "rawFile": "web-share-focus-BotWebRealServiceProductDeviceTest.txt",
+      "rawSHA256": "20588f24c8541722636b6f36b038d180a6b772777958f3a2419bb6de41aa0f64",
+      "sourceFile": "app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebRealServiceProductDeviceTest.kt",
+      "sourceSHA256": "eae542e1f8ef4ce4ae47ef0249e63ec00bf3b4e59b99c4cf32e161f488021bf8"
+    },
+    {
+      "className": "BotWebRealServiceVanillaDeviceTest",
+      "methods": [
+        "vanillaTextareaChineseComposition",
+        "vanillaEditorActionClick",
+        "vanillaNonEditableButtonActionClick",
+        "vanillaChineseSubmitActionClickExactlyOnce",
+        "vanillaTextareaActionClick",
+        "vanillaEditorChineseComposition"
+      ],
+      "rawFile": "web-share-focus-BotWebRealServiceVanillaDeviceTest.txt",
+      "rawSHA256": "756a5044cf81cc27ed76ddd80158473c35518155d37cfb056e450a73fab5d905",
+      "sourceFile": "app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebRealServiceVanillaDeviceTest.kt",
+      "sourceSHA256": "9c6cd8e8233f07b71cca0663815a8aa98f557d2fde27132d8ef6693e7f9a9dad"
+    },
+    {
+      "className": "BotInputPreservingWebViewProviderDeviceTest",
+      "methods": [
+        "reproducedProviderPairsOnly",
+        "focusedClickWithVisibleImeDoesNotRestartOrReplay",
+        "focusSelectionTextAndAccessibilityActionsRemainDelegated",
+        "focusedClickWithHiddenImeRequestsShowOnceWithoutFocusAction",
+        "queriesAndExtraDataAreDelegatedUnchanged",
+        "rejectedImeRequestStaysFalseWithoutProviderFallback",
+        "missingIneligibleBackgroundAndHostNodesRemainDelegated",
+        "firstClickIsDelegatedExactlyIncludingFailure",
+        "focusedNoneditableButtonClickIsDelegatedExactlyOnce"
+      ],
+      "rawFile": "web-share-focus-BotInputPreservingWebViewProviderDeviceTest.txt",
+      "rawSHA256": "163bd17c90349e42c17295559f8e4fcdb972fa6ead81f04962b727cbbcbf8ac7",
+      "sourceFile": "app/src/androidTest/java/com/wangzan101/mika/woowbot/BotInputPreservingWebViewProviderDeviceTest.kt",
+      "sourceSHA256": "4a448ffcadf5eb1ac8536c44530cf78e77ab604371c69f9dc0389f546c31a49d"
+    },
+    {
+      "className": "BotWebAssistSnapshotDeviceTest",
+      "methods": [
+        "syntheticAssistSnapshotContainsEditableControlsAndButtons"
+      ],
+      "rawFile": "web-share-focus-BotWebAssistSnapshotDeviceTest.txt",
+      "rawSHA256": "7452f92e8b6b7e7aa454ebdb491b5b546d3ccd9d76592211adce9e5e032c614d",
+      "sourceFile": "app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebAssistSnapshotDeviceTest.kt",
+      "sourceSHA256": "5e58d373cf18b7237569001877bd096b94b59cdab3cc6d5a6e4a70941616ccdf"
+    }
+  ],
+  "sourceFiles": {
+    ".github/scripts/web-share-focus-cases.json": "67ef66cd0c7e3b5d02f933e46d222569006fef2ae476099a21fdcf76fd48c209",
+    ".github/scripts/web-share-focus-instrument.py": "251b38a8c62089a16b776c0a37000e0981e39f71b762f290d2e6028dd2e735f7",
+    ".github/scripts/web-share-results.py": "5b07634f645d4e2aee8adb0b9006d8cb2d5e5dbe3947c9168a622ac517fdbf5e"
+  }
+}

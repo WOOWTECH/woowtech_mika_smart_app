@@ -1,0 +1,62 @@
+name: Fixed full48 WebView provider comparison
+on:
+  push:
+    branches: [codex/android-ax-provider-sequence-1205]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  provider-sequence:
+    name: provider-sequence-${{ matrix.arm }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 125
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [stock124, snapshot161]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools build-tools;35.0.0'
+      - name: Offline protocol checks
+        run: python3 .github/scripts/test-web-ax-provider-sequence.py
+      - name: Verify original successful build and pinned APK archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/web-ax-provider-sequence.py prepare ${{ matrix.arm }} sequence-${{ matrix.arm }}
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Original48 once, same reboot and class lifetimes
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
+          script: python3 .github/scripts/web-ax-provider-sequence.py run ${{ matrix.arm }} sequence-${{ matrix.arm }}
+      - name: Preserve exact failures, provenance and cleanup
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: provider-sequence-${{ matrix.arm }}-${{ github.sha }}-attempt${{ github.run_attempt }}
+          path: |
+            sequence-${{ matrix.arm }}/*.json
+            sequence-${{ matrix.arm }}/web-share-focus-*.txt
+            .github/scripts/web-ax-provider-sequence-order.json
+          if-no-files-found: error
+          retention-days: 14
