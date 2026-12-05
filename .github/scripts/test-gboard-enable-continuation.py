@@ -40,10 +40,16 @@ def main():
     gate = method(observation, 'fun requireCompleteBeforeNextStage()')
     quiescent = method(observation, 'fun assertQuiescent()')
     perform = method(controls, 'private fun performRecordedAction(')
+    progress = method(observation, 'internal class PanelProgress(')
+    traversal = method(controls, 'private fun rejectedActionSnapshot(')
     harness = r'''
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class JSONObject {
+    companion object { val NULL = Any() }
     private val fields = linkedMapOf<String, Any?>()
     fun put(key: String, value: Any?): JSONObject { fields[key] = value; return this }
     fun opt(key: String): Any? = fields[key]
@@ -52,12 +58,45 @@ class JSONObject {
     fun remove(key: String) { fields.remove(key) }
     fun getBoolean(key: String) = fields[key] as Boolean
     fun getInt(key: String) = fields[key] as Int
+    override fun toString() = fields.toString()
 }
 class JSONArray(val values: MutableList<Any?> = mutableListOf()) {
     constructor(items: Collection<*>) : this(items.toMutableList())
     fun put(value: Any?): JSONArray { values.add(value); return this }
+    fun length() = values.size
+    override fun toString() = values.toString()
 }
-object SystemClock { fun elapsedRealtime() = 100L; fun uptimeMillis() = 100L }
+object SystemClock {
+    @Volatile var now = 100L
+    @Volatile var hook: (() -> Unit)? = null
+    fun elapsedRealtime(): Long { hook?.invoke(); return now }
+    fun uptimeMillis() = now
+}
+class GboardEnableObservation { /* EXACT_PROGRESS */ }
+class AccessibilityNodeInfo(val trace: MutableList<String>, val kids: List<AccessibilityNodeInfo> = emptyList()) {
+    val windowId=7; val packageName="com.google.android.inputmethod.latin"; val actionList=emptyList<Action>()
+    val text: CharSequence?=null; val contentDescription: CharSequence?=null; val viewIdResourceName: CharSequence?=null
+    val className="synthetic"; val isVisibleToUser=true; val isEnabled=true; val isAccessibilityFocused=false
+    val isSelected=false; val isEditable=false; val isScrollable=false; val isChecked=false; val isCheckable=false
+    val childCount get()=kids.size
+    var childDelay=1L
+    fun getChild(index: Int): AccessibilityNodeInfo? { trace.add("child:$index"); SystemClock.now+=childDelay; return kids[index] }
+    fun recycle() { trace.add("node-recycle") }
+    class Action(val id: Int)
+}
+class AccessibilityWindowInfo(val node: AccessibilityNodeInfo, val trace: MutableList<String>) {
+    companion object { const val TYPE_INPUT_METHOD=2 }
+    val id=7; val type=TYPE_INPUT_METHOD
+    val root get(): AccessibilityNodeInfo { trace.add("root"); SystemClock.now++; return node }
+    fun recycle() { trace.add("window-recycle") }
+}
+class Automation(val window: AccessibilityWindowInfo, val trace: MutableList<String>) {
+    val windows get(): List<AccessibilityWindowInfo> { trace.add("windows"); SystemClock.now++; return listOf(window) }
+}
+internal class TreeProbe(private val auto: Automation) {
+    /* EXACT_TRAVERSAL */
+    fun read(active: AtomicBoolean, progress: GboardEnableObservation.PanelProgress?) = rejectedActionSnapshot(7,2100,active,progress)
+}
 class Node(val accepted: Boolean, val actionFailure: Throwable?) {
     val isVisibleToUser = true; val isEnabled = true; val isAccessibilityFocused = true
     var actions = 0; var refreshes = 0
@@ -70,26 +109,26 @@ class Node(val accepted: Boolean, val actionFailure: Throwable?) {
 class GboardLanguageInventory {
     class Screen(val nodes: List<Node>, val receipt: JSONObject)
 }
-class Observer(var result: JSONObject?, var called: Boolean = true,
+internal class Observer(var result: JSONObject?, var called: Boolean = true,
                val inFlight: AtomicBoolean = AtomicBoolean(false),
                val emissionFailure: Throwable? = null, val recordFailure: Throwable? = null) {
     var records = 0
     fun record(window: Int, sequence: Int, action: JSONObject,
-               tree: (Int, Long, AtomicBoolean) -> JSONObject) {
+               tree: (Int, Long, AtomicBoolean, GboardEnableObservation.PanelProgress) -> JSONObject) {
         check(window == 7 && sequence == 3); records++
         recordFailure?.let { throw it }
     }
     /* EXACT_GATE */
     /* EXACT_QUIESCENT */
 }
-class Controls(private val enableObservation: Observer?) {
+internal class Controls(private val enableObservation: Observer?) {
     private val pasteObservationWeb: Any? = null
     private val evidence = JSONObject().put("panelStageCount", 4)
     private fun isClipboardPanel() = true
     private fun identity(node: Node): Any = node
     private fun clipboardHeader(node: Node) = false
     private fun matches(node: Node, labels: Set<String>) = false
-    private fun rejectedActionSnapshot(window: Int, deadline: Long, active: AtomicBoolean) = JSONObject()
+    private fun rejectedActionSnapshot(window: Int, deadline: Long, active: AtomicBoolean, progress: GboardEnableObservation.PanelProgress) = JSONObject()
     private fun recordPasteRefusal(screen: GboardLanguageInventory.Screen, action: JSONObject, original: Throwable) {
         error("Enable failure must never enter paste diagnostics")
     }
@@ -175,10 +214,89 @@ fun main() {
     }
     runCase("false-complete", false, Observer(ready()))
     println("continuationCases=$cases")
+
+    var progressCases = 0
+    fun progressCase(name: String, body: () -> Unit) {
+        SystemClock.now=100; SystemClock.hook=null
+        try { body() } catch (e: Throwable) { throw AssertionError(name,e) }
+        finally { SystemClock.hook=null }
+        progressCases++
+    }
+    val child=GboardEnableObservation.PanelProgress.Phase.CHILD
+    for (phase in GboardEnableObservation.PanelProgress.Phase.values().filter { it.wire in listOf("windows","root","child","serialize") }) {
+        progressCase("pending-${phase.wire}") {
+            val active=AtomicBoolean(true); val p=GboardEnableObservation.PanelProgress(100,2100,active)
+            p.started(); SystemClock.now=115; p.enter(phase,if(phase==child) 1 else -1,if(phase==child) 2 else -1)
+            SystemClock.now=2101; p.returned(); p.finished()
+            val out=p.freeze();check(out.opt("phase")==phase.wire && out.opt("phaseReturnedMs")==-1L)
+            check(out.opt("workerReturnedMs")==-1L && active.get())
+            check(out.toString().toByteArray().size<2048)
+        }
+    }
+    progressCase("worker-not-scheduled-before-expiry") {
+        val p=GboardEnableObservation.PanelProgress(100,2100,AtomicBoolean(true)); SystemClock.now=2100;p.started()
+        check(p.freeze().opt("phase")=="not_started")
+    }
+    progressCase("aggregate-completed-reads") {
+        val p=GboardEnableObservation.PanelProgress(100,2100,AtomicBoolean(true));p.started()
+        for (n in 1..3) { p.enter(child,0,n-1);SystemClock.now+=n*10;p.returned();p.visited(n) }
+        p.enter(GboardEnableObservation.PanelProgress.Phase.SERIALIZE);SystemClock.now+=2;p.returned();p.finished()
+        val out=p.freeze()
+        check(out.opt("visitedNodes")==3 && out.opt("readsReturned")==3 && out.opt("readsStarted")==3)
+        check(out.opt("totalReadMs")==60L && out.opt("maxReadMs")==30L && out.opt("workerReturnedMs")==62L)
+    }
+    progressCase("failed-read-worker-returned") {
+        val p=GboardEnableObservation.PanelProgress(100,2100,AtomicBoolean(true));p.started();p.enter(child,0,0)
+        SystemClock.now++;p.finished();val out=p.freeze()
+        check(out.opt("phaseReturnedMs")==-1L && out.opt("workerReturnedMs")==1L && out.opt("readsReturned")==0)
+    }
+    progressCase("frozen-object-cannot-mutate-state") {
+        val p=GboardEnableObservation.PanelProgress(100,2100,AtomicBoolean(true));p.started();p.enter(child,0,0)
+        val first=p.freeze();val original=first.toString();first.put("phase","tampered")
+        p.returned();p.visited(99);p.finished();check(p.freeze().toString()==original)
+    }
+    progressCase("late-cas-cannot-update-frozen-evidence") {
+        val p=GboardEnableObservation.PanelProgress(100,2100,AtomicBoolean(true));p.started();p.enter(child,0,0)
+        val entered=CountDownLatch(1);val release=CountDownLatch(1);val threadError=AtomicReference<Throwable?>(null)
+        SystemClock.hook={ if(Thread.currentThread().name=="late-test") { entered.countDown();check(release.await(2,TimeUnit.SECONDS)) } }
+        val t=Thread({try { p.returned() } catch(e:Throwable){threadError.set(e)}},"late-test");t.start()
+        check(entered.await(2,TimeUnit.SECONDS));val frozen=p.freeze().toString();release.countDown();t.join(2000)
+        check(!t.isAlive && threadError.get()==null && p.freeze().toString()==frozen)
+    }
+    progressCase("inactive-before-return") {
+        val active=AtomicBoolean(true);val p=GboardEnableObservation.PanelProgress(100,2100,active)
+        p.started();p.enter(child,0,0);active.set(false);p.returned();p.visited(1);p.finished()
+        val out=p.freeze();check(out.opt("phaseReturnedMs")==-1L && out.opt("visitedNodes")==0)
+    }
+    progressCase("exact-traversal-query-and-recycle-parity") {
+        fun run(withProgress:Boolean):Pair<List<String>,String> {
+            SystemClock.now=100;val trace=mutableListOf<String>();val leaf=AccessibilityNodeInfo(trace)
+            val root=AccessibilityNodeInfo(trace,listOf(leaf));val active=AtomicBoolean(true)
+            val p=if(withProgress) GboardEnableObservation.PanelProgress(100,2100,active) else null
+            p?.started();val result=TreeProbe(Automation(AccessibilityWindowInfo(root,trace),trace)).read(active,p)
+            p?.finished();if(p!=null) { val o=p.freeze();check(o.opt("visitedNodes")==2 && o.opt("readsReturned")==3) }
+            return trace to result.toString()
+        }
+        val plain=run(false);val instrumented=run(true);check(plain==instrumented)
+        check(plain.first.count{it=="windows"}==1 && plain.first.count{it=="root"}==1 && plain.first.count{it=="child:0"}==1)
+    }
+    progressCase("exact-traversal-late-child-keeps-original-failure") {
+        val trace=mutableListOf<String>();val root=AccessibilityNodeInfo(trace,listOf(AccessibilityNodeInfo(trace)));root.childDelay=2001
+        val active=AtomicBoolean(true);val p=GboardEnableObservation.PanelProgress(100,2100,active);p.started()
+        var failed=false
+        try { TreeProbe(Automation(AccessibilityWindowInfo(root,trace),trace)).read(active,p) }
+        catch(e:IllegalStateException) { failed=e.message=="Diagnostic expired" }
+        p.finished();val out=p.freeze()
+        check(failed && out.opt("phase")=="child" && out.opt("phaseReturnedMs")==-1L && out.opt("visitedNodes")==1)
+        check(trace.count{it=="child:0"}==1 && trace.count{it=="node-recycle"}==2 && trace.count{it=="window-recycle"}==1)
+    }
+    println("progressCases=$progressCases")
+
 }
 '''
     for placeholder, code in [('/* EXACT_GATE */', gate), ('/* EXACT_QUIESCENT */', quiescent),
-                              ('/* EXACT_ACTION */', perform)]:
+                              ('/* EXACT_ACTION */', perform), ('/* EXACT_PROGRESS */', progress),
+                              ('/* EXACT_TRAVERSAL */', traversal)]:
         assert harness.count(placeholder) == 1
         harness = harness.replace(placeholder, code)
     lib = args.compiler_lib.resolve()
@@ -198,9 +316,9 @@ fun main() {
                                  'GateHarnessKt'], capture_output=True, text=True, timeout=15)
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)
-        assert result.stdout.strip() == 'continuationCases=87', result.stdout
-    print(json.dumps({'continuationCasesPassed': 87, 'compileExitCode': 0, 'executionExitCode': 0,
-                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform).encode()).hexdigest(),
+        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12', result.stdout
+    print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'compileExitCode': 0, 'executionExitCode': 0,
+                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal).encode()).hexdigest(),
                       'androidRuntime': False, 'gradle': False, 'device': False}))
 
 

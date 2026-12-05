@@ -16,6 +16,62 @@ import java.util.concurrent.atomic.AtomicReference
  * 2s is a caller wait bound, not cancellation of an OS accessibility IPC. Snapshots are non-atomic.
  */
 internal class GboardEnableObservation(val host: String) {
+    /** Latest boundary only, never a tree/history. CAS freezes an immutable value before
+     * emission, so a late IPC return cannot rewrite delivered evidence. Times bracket
+     * Java calls (including scheduling), not time attributed solely to Android/Gboard. */
+    internal class PanelProgress(private val start: Long, private val deadline: Long,
+                                 private val active: AtomicBoolean) {
+        enum class Phase(val wire: String) {
+            NOT_STARTED("not_started"), WORKER("worker"), WINDOWS("windows"), ROOT("root"),
+            CHILD("child"), SERIALIZE("serialize")
+        }
+        private data class State(val frozenAt: Long = -1, val phase: Phase = Phase.NOT_STARTED,
+            val entered: Long = -1, val returned: Long = -1, val workerStarted: Long = -1,
+            val workerReturned: Long = -1, val visited: Int = 0, val depth: Int = -1,
+            val childIndex: Int = -1, val readsStarted: Int = 0, val readsReturned: Int = 0,
+            val totalReadMs: Long = 0, val maxReadMs: Long = 0)
+        private val state = AtomicReference(State())
+        private fun reading(phase: Phase) = phase == Phase.WINDOWS || phase == Phase.ROOT || phase == Phase.CHILD
+        private fun update(change: (State, Long) -> State) {
+            while (true) {
+                val before = state.get()
+                val now = SystemClock.elapsedRealtime()
+                if (before.frozenAt >= 0 || !active.get() || now >= deadline) return
+                if (state.compareAndSet(before, change(before, now - start))) return
+            }
+        }
+        fun started() = update { s, now -> s.copy(phase = Phase.WORKER, entered = now, workerStarted = now) }
+        fun enter(phase: Phase, depth: Int = -1, childIndex: Int = -1) = update { s, now ->
+            s.copy(phase = phase, entered = now, returned = -1, depth = depth, childIndex = childIndex,
+                readsStarted = s.readsStarted + if (reading(phase)) 1 else 0)
+        }
+        fun returned() = update { s, now ->
+            val read = reading(s.phase) && s.returned < 0
+            val duration = if (read) now - s.entered else 0
+            s.copy(returned = now, readsReturned = s.readsReturned + if (read) 1 else 0,
+                totalReadMs = s.totalReadMs + duration, maxReadMs = maxOf(s.maxReadMs, duration))
+        }
+        fun visited(count: Int) = update { s, _ -> s.copy(visited = count) }
+        fun finished() = update { s, now -> s.copy(workerReturned = now) }
+        fun freeze(): JSONObject {
+            var frozen: State
+            while (true) {
+                val before = state.get()
+                if (before.frozenAt >= 0) { frozen = before; break }
+                frozen = before.copy(frozenAt = SystemClock.elapsedRealtime() - start)
+                if (state.compareAndSet(before, frozen)) break
+            }
+            // Fixed keys/enumeration/numbers only: no node labels, IDs, text or mutable JSON shared with worker.
+            return JSONObject().put("schema", 1).put("frozen", true).put("clock", "elapsedRealtime")
+                .put("capturedMs", frozen.frozenAt).put("workerStartedMs", frozen.workerStarted)
+                .put("workerReturnedMs", frozen.workerReturned).put("phase", frozen.phase.wire)
+                .put("phaseStartedMs", frozen.entered).put("phaseReturnedMs", frozen.returned)
+                .put("visitedNodes", frozen.visited).put("depth", frozen.depth).put("childIndex", frozen.childIndex)
+                .put("readsStarted", frozen.readsStarted).put("readsReturned", frozen.readsReturned)
+                .put("totalReadMs", frozen.totalReadMs).put("maxReadMs", frozen.maxReadMs)
+        }
+    }
+
     private var sample: ((Long, AtomicBoolean, (JSONObject) -> Unit) -> Unit)? = null
     private var called = false
     private var result: JSONObject? = null
@@ -60,11 +116,12 @@ internal class GboardEnableObservation(val host: String) {
     }
 
     fun record(window: Int, sequence: Int, action: JSONObject,
-               tree: (Int, Long, AtomicBoolean) -> JSONObject) {
+               tree: (Int, Long, AtomicBoolean, PanelProgress) -> JSONObject) {
         // Observation cannot change the native result or replace the original exception.
         val start = SystemClock.elapsedRealtime()
         val deadline = start + 2000
         val active = AtomicBoolean(true)
+        val progress = PanelProgress(start, deadline, active)
         val finished = CountDownLatch(2)
         val hostResult = AtomicReference<String?>(null)
         val treeResult = AtomicReference<String?>(null)
@@ -90,10 +147,15 @@ internal class GboardEnableObservation(val host: String) {
             try {
                 Thread({
                     try {
-                        val snapshot = tree(window, deadline, active)
-                        if (active.get()) treeResult.set(JSONObject().put("status", "observed").put("snapshot", snapshot).toString())
+                        progress.started()
+                        val snapshot = tree(window, deadline, active, progress)
+                        if (active.get()) {
+                            progress.enter(PanelProgress.Phase.SERIALIZE)
+                            treeResult.set(JSONObject().put("status", "observed").put("snapshot", snapshot).toString())
+                            progress.returned()
+                        }
                     } catch (failure: Throwable) { if (active.get()) treeResult.set(unknown(failure).toString()) }
-                    finally { finished.countDown() }
+                    finally { progress.finished(); finished.countDown() }
                 }, "gboard-enable-post-read").apply { isDaemon = true }.start()
             } catch (failure: Throwable) { treeResult.set(unknown(failure).toString()); finished.countDown() }
             out.put("status", if (finished.await((deadline-SystemClock.elapsedRealtime()).coerceAtLeast(0), TimeUnit.MILLISECONDS)) "collected" else "timeout")
@@ -105,6 +167,7 @@ internal class GboardEnableObservation(val host: String) {
             out.put("hostState", JSONObject(hostResult.get() ?: "{\"status\":\"unavailable\"}"))
                 .put("panelState", JSONObject(treeResult.get() ?: "{\"status\":\"unavailable\"}"))
                 .put("inFlight", inFlight.get()).put("elapsedMs", SystemClock.elapsedRealtime()-start)
+                .put("panelProgress", progress.freeze())
             try {
                 if (out.toString().toByteArray().size > 160*1024) {
                     out.remove("hostState"); out.remove("panelState"); out.put("status", "capped").put("truncated", true)

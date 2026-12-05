@@ -63,7 +63,69 @@ def raw(host,f=None,code=None):
  s+=phase(phases[2])+phase(phases[3])+payload(A.RESULT,summary)+status(host,code)+'INSTRUMENTATION_CODE: -1\n'
  return s
 
+def progress_fixture():
+ return dict(schema=1,frozen=True,clock='elapsedRealtime',capturedMs=30,workerStartedMs=0,
+  workerReturnedMs=29,phase='serialize',phaseStartedMs=25,phaseReturnedMs=28,visitedNodes=3,
+  depth=-1,childIndex=-1,readsStarted=4,readsReturned=4,totalReadMs=15,maxReadMs=10)
+
 class HostTests(unittest.TestCase):
+ def test_progress_complete_is_metadata_not_new_functional_outcome(self):
+  for h in A.METHODS:
+   for accepted in (False,True):
+    f=fixtures(h,accepted);f[2]['panelProgress']=progress_fixture()
+    out=A.audit(raw(h,f),h)
+    self.assertTrue(out['valid'],out);self.assertEqual(out['methodPassed'],accepted)
+    self.assertEqual(out['panelProgress'],progress_fixture())
+ def test_progress_absent_is_historical_not_fabricated(self):
+  for h in A.METHODS:
+   out=A.audit(raw(h,fixtures(h,False)),h)
+   self.assertTrue(out['valid']);self.assertNotIn('panelProgress',out)
+ def test_progress_shape_types_cap_and_unknown_fields_reject(self):
+  for k,v in [('schema',True),('frozen',1),('frozen',False),('clock','uptimeMillis'),('phase','guessed'),
+              ('capturedMs',True),('phaseStartedMs',-2),('phaseReturnedMs',2000),('visitedNodes',257),
+              ('readsStarted',True),('readsReturned',259),('depth',33),('childIndex',257),('text','forbidden'),
+              ('phase','x'*2049)]:
+   f=fixtures('product',False);f[2]['panelProgress']=dict(progress_fixture(),**{k:v})
+   self.assertFalse(A.audit(raw('product',f),'product')['valid'],(k,v))
+  for bad in (None,[],True):
+   f=fixtures('product',False);f[2]['panelProgress']=bad
+   self.assertFalse(A.audit(raw('product',f),'product')['valid'])
+  f=fixtures('product',False);f[2]['panelProgress']=progress_fixture();del f[2]['panelProgress']['visitedNodes']
+  self.assertFalse(A.audit(raw('product',f),'product')['valid'])
+ def test_progress_clock_counter_and_phase_inconsistency_reject(self):
+  for patch in [dict(phaseReturnedMs=24),dict(workerReturnedMs=26),dict(maxReadMs=16),dict(capturedMs=20),
+                dict(readsReturned=2),dict(phase='child'),dict(phase='not_started'),dict(depth=0),
+                dict(phase='root',phaseReturnedMs=-1),dict(totalReadMs=31)]:
+   f=fixtures('platform',False);f[2]['panelProgress']=dict(progress_fixture(),**patch)
+   self.assertFalse(A.audit(raw('platform',f),'platform')['valid'],patch)
+ def test_timeout_progress_does_not_supply_missing_tree_or_quiescence(self):
+  for h in A.WEB_CLASSES:
+   f=fixtures(h,False);f[1][3]['screen']['action']['accepted']=True
+   f[2]['action']=copy.deepcopy(f[1][3]['screen']['action'])
+   f[2].update(status='timeout',inFlight=True,originalFailureRetained=False,panelState={'status':'unavailable'},
+     panelProgress=dict(progress_fixture(),capturedMs=2000,workerReturnedMs=-1,phase='child',
+       phaseStartedMs=1800,phaseReturnedMs=-1,depth=2,childIndex=0,readsStarted=81,readsReturned=80,
+       visitedNodes=80,totalReadMs=1700,maxReadMs=50))
+   f[3]['cleanup'].update(observationQuiescent=False,observationQuiescentErrorType='IllegalStateException')
+   f[3]['observation'].update(inFlight=True,status='timeout')
+   out=A.audit(raw(h,f),h)
+   self.assertEqual(out['panelProgress']['phase'],'child')
+   self.assertFalse(out['valid']);self.assertFalse(out['observationEligible']);self.assertFalse(out['methodPassed'])
+   self.assertEqual(f[0]['states'][0]['name'],'before');self.assertFalse(f[0]['clipboardWritten'])
+ def test_unstarted_and_early_failed_read_are_explicit_partial_metadata(self):
+  for p in [dict(progress_fixture(),phase='not_started',workerStartedMs=-1,workerReturnedMs=-1,
+    phaseStartedMs=-1,phaseReturnedMs=-1,visitedNodes=0,readsStarted=0,readsReturned=0,totalReadMs=0,maxReadMs=0),
+    dict(progress_fixture(),phase='windows',phaseStartedMs=1,phaseReturnedMs=-1,workerReturnedMs=2,
+    visitedNodes=0,readsStarted=1,readsReturned=0,totalReadMs=0,maxReadMs=0)]:
+   self.assertEqual(A.panel_progress({'panelProgress':p}),p)
+ def test_progress_cannot_replace_complete_snapshot_or_action_false(self):
+  for change in ('incomplete','missing','truncated'):
+   f=fixtures('product',False);f[2]['panelProgress']=progress_fixture()
+   if change=='missing':f[2]['panelState']={'status':'unavailable'}
+   else:f[2]['panelState']['snapshot']['complete' if change=='incomplete' else 'truncated']=change!='incomplete'
+   self.assertFalse(A.audit(raw('product',f),'product')['valid'])
+  f=fixtures('product',False);f[2]['panelProgress']=progress_fixture()
+  self.assertFalse(A.audit(raw('product',f,0),'product')['valid'])
  def test_positive_hosts_and_location_branches(self):
   for h in A.METHODS:
    for branch in (False,True):

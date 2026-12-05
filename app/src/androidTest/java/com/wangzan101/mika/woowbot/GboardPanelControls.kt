@@ -106,8 +106,8 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
                     .put("timeoutCauseEstablished", false))
             }
             if (observeEnable) try { enableObservation!!.record(screen.receipt.getInt("windowId"),
-                evidence.getInt("panelStageCount") - 1, record) { window, deadline, active ->
-                rejectedActionSnapshot(window, deadline, active)
+                evidence.getInt("panelStageCount") - 1, record) { window, deadline, active, progress ->
+                rejectedActionSnapshot(window, deadline, active, progress)
             } } catch (failure: Throwable) { record.put("observationErrorType", failure.javaClass.simpleName) }
         }
         if (observePaste && !record.getBoolean("accepted")) {
@@ -225,7 +225,8 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         }
     }
 
-    private fun rejectedActionSnapshot(windowId: Int, deadline: Long, active: AtomicBoolean): JSONObject {
+    private fun rejectedActionSnapshot(windowId: Int, deadline: Long, active: AtomicBoolean,
+        progress: GboardEnableObservation.PanelProgress? = null): JSONObject {
         val start = SystemClock.elapsedRealtime()
         val items = JSONArray()
         var bytes = 2
@@ -254,21 +255,30 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             bytes += item.toString().toByteArray(Charsets.UTF_8).size + 1
             check(bytes <= 128 * 1024) { "Diagnostic tree byte cap" }
             items.put(item)
+            progress?.visited(items.length())
             for (childIndex in 0 until node.childCount) {
                 live()
-                val child = requireNotNull(node.getChild(childIndex)) { "Diagnostic incomplete tree" }
+                progress?.enter(GboardEnableObservation.PanelProgress.Phase.CHILD, depth, childIndex)
+                val candidate = node.getChild(childIndex)
+                progress?.returned()
+                val child = requireNotNull(candidate) { "Diagnostic incomplete tree" }
                 try { visit(child, index, depth + 1) } finally { child.recycle() }
             }
         }
         live()
+        progress?.enter(GboardEnableObservation.PanelProgress.Phase.WINDOWS)
         val windows = auto.windows
+        progress?.returned()
         try {
             live()
             check(windowId >= 0 && windows.size <= 16) { "Diagnostic window cap/identity" }
             val matches = windows.filter { it.id == windowId && it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
             check(matches.size == 1) { "Original IME window missing/ambiguous" }
             live()
-            val root = requireNotNull(matches.single().root) { "Original IME root missing" }
+            progress?.enter(GboardEnableObservation.PanelProgress.Phase.ROOT)
+            val candidate = matches.single().root
+            progress?.returned()
+            val root = requireNotNull(candidate) { "Original IME root missing" }
             try { visit(root, -1, 0) } finally { root.recycle() }
         } finally { windows.forEach { it.recycle() } }
         live()

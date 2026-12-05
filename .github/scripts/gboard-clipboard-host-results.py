@@ -24,6 +24,40 @@ def load_panel():
 P=load_panel()
 def integer(v,lo=0,hi=2**53-1): return type(v) is int and lo<=v<=hi
 
+def panel_progress(obs):
+    """Metadata only; partial progress never supplies a missing tree or quiescence.
+    Historical receipts have no such field. Do not fabricate progress for them.
+    """
+    p=obs['panelProgress']
+    keys={'schema','frozen','clock','capturedMs','workerStartedMs','workerReturnedMs','phase',
+          'phaseStartedMs','phaseReturnedMs','visitedNodes','depth','childIndex',
+          'readsStarted','readsReturned','totalReadMs','maxReadMs'}
+    def require(v,message):
+        if not v:raise ValueError('Panel progress '+message)
+    require(type(p) is dict and set(p)==keys and len(json.dumps(p).encode())<=2048,'shape/cap')
+    require(type(p['schema']) is int and p['schema']==1 and p['frozen'] is True and p['clock']=='elapsedRealtime','schema/clock/frozen')
+    require(p['phase'] in ('not_started','worker','windows','root','child','serialize'),'phase')
+    require(integer(p['capturedMs']),'capture time')
+    for k in ('workerStartedMs','workerReturnedMs','phaseStartedMs','phaseReturnedMs'):
+        require(integer(p[k],-1,1999) and p[k]<=p['capturedMs'],'time '+k)
+    for k,hi in [('visitedNodes',256),('readsStarted',258),('readsReturned',258),('totalReadMs',1999),('maxReadMs',1999)]:
+        require(integer(p[k],0,hi),'counter '+k)
+    require(integer(p['depth'],-1,32) and integer(p['childIndex'],-1,256),'child boundary')
+    require(p['maxReadMs']<=p['totalReadMs']<=p['capturedMs'],'duration order')
+    require(0<=p['readsStarted']-p['readsReturned']<=1,'read balance')
+    if p['phase']=='not_started':
+        require(all(p[k]==-1 for k in ('workerStartedMs','workerReturnedMs','phaseStartedMs','phaseReturnedMs','depth','childIndex')) and
+                all(p[k]==0 for k in ('visitedNodes','readsStarted','readsReturned','totalReadMs','maxReadMs')),'unstarted state')
+    else:
+        require(0<=p['workerStartedMs']<=p['phaseStartedMs'],'worker/phase order')
+        require(p['phaseReturnedMs']==-1 or p['phaseReturnedMs']>=p['phaseStartedMs'],'return order')
+        require(p['workerReturnedMs']==-1 or p['workerReturnedMs']>=max(p['phaseStartedMs'],p['phaseReturnedMs']),'worker return')
+        require((p['depth']>=0 and p['childIndex']>=0) if p['phase']=='child' else p['depth']==p['childIndex']==-1,'phase indices')
+        if p['phase'] in ('windows','root','child'):
+            require(p['readsStarted']>=1 and p['readsStarted']-p['readsReturned']==int(p['phaseReturnedMs']==-1),'pending read')
+        else:require(p['readsStarted']==p['readsReturned'],'non-read balance')
+    return p
+
 def records(raw,host):
     expected=CLASS+'#'+METHODS[host]; active=False;terminal=False;starts=ends=0;code=None
     block={};out=[];phases=[]
@@ -75,6 +109,7 @@ def audit(raw,host,expected_schema=None):
         def single(key):
             values=[o for k,o in out if k==key];require(len(values)==1,'Exactly one '+key);return values[0]
         summary=single(RESULT);obs=single(KEY)
+        if 'panelProgress' in obs:result['panelProgress']=panel_progress(obs)
         require(out[-1][0]==RESULT,'Summary must be last payload')
         schema=summary.get('schema')
         require(type(schema) is int and schema in ((1,2) if host=='product' else (2,) if host=='platform' else (1,)), 'Host summary schema')
