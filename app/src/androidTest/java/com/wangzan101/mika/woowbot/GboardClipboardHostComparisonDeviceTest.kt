@@ -32,6 +32,7 @@ class GboardClipboardHostComparisonDeviceTest {
 
     @Test fun platformBodyEnableWithRefresh() = runHost("platform", GboardPanelControls.EnableRefreshArm.REFRESH)
     @Test fun platformBodyEnableSnapshotOnly() = runHost("platform", GboardPanelControls.EnableRefreshArm.SNAPSHOT_ONLY)
+    @Test fun platformBodyEnableFocusIdentity() = runHost("platform", GboardPanelControls.EnableRefreshArm.IDENTITY_REFRESH)
 
     private fun runHost(host: String, refreshArm: GboardPanelControls.EnableRefreshArm? = null) {
         val args = InstrumentationRegistry.getArguments()
@@ -47,6 +48,8 @@ class GboardClipboardHostComparisonDeviceTest {
         for (flag in listOf("observeClipboardEnable", "gboardClipboardOnboardingButton", "gboardPanelsDisposable",
             "observeGboardKeyboard", "gboardProbeFreshEmulator", "gboardProbeSyntheticImeDisabled")) check(args.getString(flag) == "true")
         check(args.getString("clipboardHost") == host)
+        val identity = refreshArm == GboardPanelControls.EnableRefreshArm.IDENTITY_REFRESH
+        check(args.getString("observeClipboardFocusIdentity") == if (identity) "true" else null)
         if (refreshArm == null) {
             check(args.getString("observeClipboardRefresh") == null && args.getString("clipboardEnableRefreshArm") == null)
         } else {
@@ -64,6 +67,7 @@ class GboardClipboardHostComparisonDeviceTest {
             .put("productAcceptance", false).put("diagnosticOnly", true)
             .put("manualConnections", 0).put("actionRetries", 0)
         if (refreshArm != null) result.put("refreshComparison", refreshArm.receipt())
+        if (identity) result.put("focusIdentityRevision", 1)
         val cleanup = JSONObject(); result.put("cleanup", cleanup)
         var product: BotWebImeAccessibilityDeviceTest? = null
         var native: NativeClient? = null
@@ -119,7 +123,8 @@ class GboardClipboardHostComparisonDeviceTest {
             try {
                 check(result.toString().toByteArray().size <= 16*1024)
                 inst.sendStatus(2, Bundle().apply {
-                    putString(if (refreshArm == null) "gboard_clipboard_host_result" else "gboard_clipboard_refresh_result", result.toString())
+                    putString(if (identity) "gboard_clipboard_identity_result" else if (refreshArm == null)
+                        "gboard_clipboard_host_result" else "gboard_clipboard_refresh_result", result.toString())
                 })
             } catch (failure: Throwable) { if (primary == null) primary = failure else primary!!.addSuppressed(failure) }
         }

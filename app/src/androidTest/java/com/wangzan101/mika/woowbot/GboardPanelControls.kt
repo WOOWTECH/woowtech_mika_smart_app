@@ -26,10 +26,62 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
     private val enableRefreshArm: EnableRefreshArm? = null) {
     internal enum class EnableRefreshArm(val wire: String, val method: String) {
         REFRESH("refresh", "platformBodyEnableWithRefresh"),
-        SNAPSHOT_ONLY("snapshot_only", "platformBodyEnableSnapshotOnly");
+        SNAPSHOT_ONLY("snapshot_only", "platformBodyEnableSnapshotOnly"),
+        IDENTITY_REFRESH("refresh", "platformBodyEnableFocusIdentity");
 
         fun receipt() = JSONObject().put("schema", 1).put("arm", wire)
             .put("stage", "clipboard_enable_onboarding").put("actionId", 16)
+    }
+
+    /** One local copy only. Equality is reported identity, never freshness or delivery. */
+    internal class FocusTargetIdentity<T : Any>(private val copy: (T) -> T,
+        private val equal: (T, T) -> Boolean, private val release: (T) -> Unit) : AutoCloseable {
+        private var saved: T? = null
+        private var accepted: Boolean? = null
+        private var compared = false
+        private var closed = false
+        fun capture(node: T) {
+            check(!closed && saved == null)
+            saved = copy(node)
+        }
+        fun focusResult(value: Boolean) {
+            check(!closed && saved != null && accepted == null)
+            accepted = value
+        }
+        fun compare(node: T): JSONObject {
+            check(!closed && accepted == true && !compared)
+            val original = requireNotNull(saved)
+            compared = true
+            return JSONObject().put("schema", 1).put("captured", true)
+                .put("focusAccepted", true).put("compared", true).put("same", equal(original, node))
+        }
+        override fun close() {
+            if (closed) return
+            closed = true
+            val original = saved
+            saved = null
+            if (original != null) release(original)
+        }
+    }
+
+    private var focusIdentity: FocusTargetIdentity<AccessibilityNodeInfo>? = null
+
+    private fun withFocusIdentity(actions: () -> Unit) {
+        check(focusIdentity == null && enableObservation?.host == "platform" &&
+            enableRefreshArm == EnableRefreshArm.IDENTITY_REFRESH)
+        val identity = FocusTargetIdentity<AccessibilityNodeInfo>(
+            { AccessibilityNodeInfo(it) }, { first, second -> first.equals(second) }, { it.recycle() })
+        focusIdentity = identity
+        var primary: Throwable? = null
+        try { actions() } catch (failure: Throwable) { primary = failure; throw failure }
+        finally {
+            focusIdentity = null
+            try { identity.close(); evidence.put("focusIdentityCleanup", true) }
+            catch (failure: Throwable) {
+                evidence.put("focusIdentityCleanup", false)
+                if (primary == null) throw failure else primary.addSuppressed(failure)
+            }
+        }
     }
 
     /** Only the new preselected platform experiment may omit enable CLICK refresh.
@@ -108,6 +160,10 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             }
             freshness.put("matched", true)
         }
+        if (stage == "clipboard_focus_onboarding") focusIdentity?.capture(node)
+        if (stage == "clipboard_enable_onboarding") focusIdentity?.let {
+            record.put("focusIdentity", it.compare(node))
+        }
         record.put("attempts", 1)
         val observePaste = stage == "paste_clipboard_tile" && pasteObservationWeb != null
         val timed = observePaste || observeEnable
@@ -119,6 +175,8 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             if (timed) record.put("actionErrorType", failure.javaClass.simpleName)
             throw failure
         } finally {
+            if (stage == "clipboard_focus_onboarding" && record.has("accepted"))
+                focusIdentity?.focusResult(record.getBoolean("accepted"))
             if (timed) {
                 val ended = SystemClock.elapsedRealtime()
                 val endedUptime = SystemClock.uptimeMillis()
@@ -343,8 +401,13 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             // 418274's fresh control refused direct activation in both fields.
             // This is a separately recorded focus-then-activation path, not a retry.
             if (onboardingButton) {
-                onboardingAction("clipboard_focus_onboarding", AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, false)
-                onboardingAction("clipboard_enable_onboarding", AccessibilityNodeInfo.ACTION_CLICK, true)
+                if (enableRefreshArm == EnableRefreshArm.IDENTITY_REFRESH) withFocusIdentity {
+                    onboardingAction("clipboard_focus_onboarding", AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, false)
+                    onboardingAction("clipboard_enable_onboarding", AccessibilityNodeInfo.ACTION_CLICK, true)
+                } else {
+                    onboardingAction("clipboard_focus_onboarding", AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, false)
+                    onboardingAction("clipboard_enable_onboarding", AccessibilityNodeInfo.ACTION_CLICK, true)
+                }
             } else {
                 action("clipboard_focus_enable", setOf("Turn on clipboard."), AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
                 action("clipboard_enable", setOf("Turn on clipboard."), requireAccessibilityFocus = true)

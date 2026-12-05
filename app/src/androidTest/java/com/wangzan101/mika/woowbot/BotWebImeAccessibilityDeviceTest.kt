@@ -1335,6 +1335,9 @@ class BotWebImeAccessibilityDeviceTest {
                 check(args.getString("observeClipboardRefresh") == "true")
                 check(args.getString("clipboardEnableRefreshArm") == enableRefreshArm.wire)
                 evidence.put("refreshComparison", enableRefreshArm.receipt())
+                val identity = enableRefreshArm == GboardPanelControls.EnableRefreshArm.IDENTITY_REFRESH
+                check(args.getString("observeClipboardFocusIdentity") == if (identity) "true" else null)
+                if (identity) evidence.put("focusIdentityRevision", 1)
                 "com.wangzan101.mika.woowbot.GboardClipboardHostComparisonDeviceTest#" + enableRefreshArm.method
             } else if (enableObservation == null)
                 "com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest#actualGboardTextareaClipboardDraftViaOnboardingButton"

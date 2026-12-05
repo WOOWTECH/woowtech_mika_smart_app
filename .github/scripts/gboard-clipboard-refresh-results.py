@@ -38,21 +38,25 @@ def action_contract(arm):
     return validate
 
 def audit(raw,arm):
+    return _audit(raw,arm)
+
+def _audit(raw,arm,*,method=None,result_key=RESULT):
     result=dict(valid=False,observationEligible=False,methodPassed=False,errors=[],
                 host='platform',refreshArm=arm,diagnosticOnly=True,productAcceptance=False)
     try:
         expected=contract(arm)
-        rows,code=H.records(raw,'platform',method=METHODS[arm],result_key=RESULT)
+        selected=METHODS[arm] if method is None else method
+        rows,code=H.records(raw,'platform',method=selected,result_key=result_key)
         result['methodPassed']=code==0
         if any(k in (H.RESULT,'gboard_native_clipboard_result') for k,_ in rows):
             raise ValueError('Legacy/native payload is not this independent diagnostic')
-        for key in (RESULT,'gboard_panel_result'):
+        for key in (result_key,'gboard_panel_result'):
             values=[v for k,v in rows if k==key]
             if len(values)!=1:raise ValueError('Exactly one '+key)
             c=values[0].get('refreshComparison')
             if type(c) is not dict or set(c)!=set(expected) or any(type(c.get(k)) is not type(v) or c[k]!=v for k,v in expected.items()):
                 raise ValueError('Refresh comparison identity mismatch')
-        summary=next(v for k,v in rows if k==RESULT)
+        summary=next(v for k,v in rows if k==result_key)
         if summary.get('schema')!=2 or type(summary.get('schema')) is not int:
             raise ValueError('Exact platform host schema required')
         stages=[v for k,v in rows if k=='gboard_panel_stage']
@@ -76,7 +80,7 @@ def audit(raw,arm):
         def functional(raw,method):
             panel=H.load_panel();panel._framing.CLASS=CLASS;panel.ONBOARDING_METHOD=method
             return panel._audit(raw,'textarea','clipboard-onboarding',action_contract=validate)
-        checked=H._audit(raw,'platform',expected_schema=2,method=METHODS[arm],result_key=RESULT,
+        checked=H._audit(raw,'platform',expected_schema=2,method=selected,result_key=result_key,
                          action_contract=validate,functional_contract=functional)
         result.update(checked)
     except (ValueError,TypeError,KeyError,IndexError,AttributeError,RecursionError) as e:

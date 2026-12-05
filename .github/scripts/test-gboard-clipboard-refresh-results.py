@@ -179,6 +179,9 @@ class RefreshTests(unittest.TestCase):
     def test_existing_fixture_bytes_restored_exactly_to_df32(self):
         path='app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt'
         current=(ROOT/path).read_text()
+        identity_increment='                val identity = enableRefreshArm == GboardPanelControls.EnableRefreshArm.IDENTITY_REFRESH\n                check(args.getString("observeClipboardFocusIdentity") == if (identity) "true" else null)\n                if (identity) evidence.put("focusIdentityRevision", 1)\n'
+        self.assertEqual(current.count(identity_increment),1)
+        current=current.replace(identity_increment,'',1)
         old=subprocess.check_output(['git','show','df32e8525520ba7a50f5928b574151527fae1e9e:'+path],cwd=ROOT,text=True)
         changes=[
             ('internal fun gboardTextareaClipboardOnboardingDraft(enableObservation: GboardEnableObservation? = null,\n'
@@ -214,9 +217,10 @@ class RefreshTests(unittest.TestCase):
 
     def test_only_same_workflow_changes_two_platform_arms(self):
         w=(ROOT/'.github/workflows/play-clipboard-host-comparison.yml').read_text()
-        self.assertIn('refresh_arm: [refresh, snapshot_only]',w)
+        self.assertIn('diagnostic: [focus_identity]',w)
+        self.assertNotIn('refresh_arm: [refresh, snapshot_only]',w)
         self.assertNotIn('host: [product, platform]',w)
-        self.assertEqual(w.count('script: python3 .github/scripts/play-clipboard-host-comparison.py device-apks platform --refresh-arm ${{ matrix.refresh_arm }}'),1)
+        self.assertEqual(w.count('script: python3 .github/scripts/play-clipboard-host-comparison.py device-apks platform --focus-identity'),1)
         self.assertEqual(w.count('api-level: 35'),1)
         self.assertIn('test-gboard-clipboard-refresh-results.py',w)
 

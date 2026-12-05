@@ -270,10 +270,10 @@ class HostTests(unittest.TestCase):
  def test_dispatch_matrix_exact_hosts_and_pinned_product(self):
   workflow=(HERE.parents[1]/'.github/workflows/play-clipboard-host-comparison.yml').read_text()
   self.assertIn('on:\n  push:\n    branches: [codex/play-clipboard-integration-1205]\n  workflow_dispatch:\npermissions:',workflow)
-  self.assertIn('fail-fast: false\n      matrix:\n        refresh_arm: [refresh, snapshot_only]',workflow)
+  self.assertIn('fail-fast: false\n      matrix:\n        diagnostic: [focus_identity]',workflow)
   self.assertEqual(workflow.count('api-level: 35'),1)
   self.assertEqual(workflow.count('target: google_apis_playstore'),1)
-  self.assertEqual(workflow.count('script: python3 .github/scripts/play-clipboard-host-comparison.py device-apks platform --refresh-arm ${{ matrix.refresh_arm }}'),1)
+  self.assertEqual(workflow.count('script: python3 .github/scripts/play-clipboard-host-comparison.py device-apks platform --focus-identity'),1)
   self.assertEqual(R.base.PRODUCT_BASELINE,'9f7b1e4de3d1d328d0ca9861e87b2d559e00a448')
   self.assertFalse(R.base.USE_TEST_IME)
  def test_exact_activity_webview_class_and_override(self):
