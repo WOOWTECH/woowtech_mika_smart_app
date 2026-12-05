@@ -56,4 +56,6 @@ class BotWebExistingTalkBackDeviceTest {
     @Test fun actualGboardTraditionalChineseTextareaEditing() = fixture.gboardTraditionalChineseTextareaEditing()
     @Test fun playLoginNoticeCancelPreservesDraft() = fixture.playLoginNoticeScrollAndCancelPreservesDraft(requireScroll = false)
     @Test fun playLoginNoticeScrollAndCancelPreservesDraft() = fixture.playLoginNoticeScrollAndCancelPreservesDraft()
+    @Test fun actualGboardTextareaClipboardDraftViaOnboardingButton() = fixture.gboardTextareaClipboardOnboardingDraft()
+
 }

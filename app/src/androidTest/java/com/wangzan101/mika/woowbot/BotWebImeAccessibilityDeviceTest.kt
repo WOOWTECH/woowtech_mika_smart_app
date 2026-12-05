@@ -1230,6 +1230,122 @@ class BotWebImeAccessibilityDeviceTest {
         evidence.put("phase", "complete")
     }
 
+    /** 37b body-onboarding candidate on the 9f Play product. Exactly one real tile
+     * paste, no history management, no toolbar fallback. Fresh disposable API35 only.
+     */
+    internal fun gboardTextareaClipboardOnboardingDraft() {
+        val target = GboardChineseTarget.TEXTAREA
+        val panel = "clipboard-draft"
+        val evidence = JSONObject().put("schema", 1).put("panel", panel)
+            .put("fieldId", target.id).put("fieldKind", target.kind).put("phase", "admission")
+            .put("manualConnections", 0).put("webTextInjection", false).put("axPasteUsed", false)
+            .put("disposableAvdRequired", true).put("privatePreferencesRestored", false)
+            .put("clipboardWritten", false).put("states", org.json.JSONArray())
+        evidence.put("historyCleanupRequested", false)
+        evidence.put("clipboardEnableControl", "onboarding-button")
+        val expected = "面板測試🙂"
+        val clipboardLabel = "WOOW synthetic panel"
+        val manager = context.getSystemService(android.content.ClipboardManager::class.java)
+        var wroteClipboard = false
+        var primary: Throwable? = null
+        try {
+            val args = InstrumentationRegistry.getArguments()
+            check(args.getString("gboardClipboardOnboardingButton") == "true")
+            check(args.getString("class") == "com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest#actualGboardTextareaClipboardDraftViaOnboardingButton")
+            assertEquals("explicit panel opt-in required", "true",
+                InstrumentationRegistry.getArguments().getString("gboardPanelsDisposable"))
+            requireGboardKeyInputAdmission(evidence)
+            withGboardKeyWindowAccess(evidence) { auto ->
+                val view = focusField(target.label, target.id, false)
+                requireExpectedHost(view)
+                waitFor("stock keyboard missing") { gboardKeyImeVisible(view) }
+                val document = js(view, "performance.timeOrigin")
+                assertNotNull(document)
+                fun snapshot(name: String, value: String): JSONObject {
+                    val state = gboardChineseSnapshot(view, target)
+                    evidence.getJSONArray("states").put(JSONObject().put("name", name).put("dom", state))
+                    assertSame("panel recreated WebView", view, web())
+                    assertEquals("panel reloaded document", document, js(view, "performance.timeOrigin"))
+                    assertGboardChineseField(state)
+                    assertEquals("panel text mismatch", value, state.getString("value"))
+                    assertEquals("panel UTF16 mismatch", value.length, state.getInt("valueLength"))
+                    assertEquals("panel left composition open", state.getInt("starts"), state.getInt("ends"))
+                    assertEquals("panel blurred field", 0, state.getInt("focusout"))
+                    assertEquals("panel blurred document field", 0, state.getInt("documentFocusout"))
+                    return state
+                }
+                val before = snapshot("before", "")
+                for (key in listOf("inputs", "starts", "updates", "ends"))
+                    assertEquals("unexpected input before panel", 0, before.getInt(key))
+                evidence.put("pasteObservationSchema", 1)
+                val controls = GboardPanelControls(auto, evidence, view, document)
+                instrumentation.runOnMainSync { evidence.put("clipboardInitiallyEmpty", !manager.hasPrimaryClip()) }
+                assertTrue("unknown clipboard must remain untouched", evidence.getBoolean("clipboardInitiallyEmpty"))
+                controls.action("open_clipboard_panel", setOf("Clipboard"))
+                controls.enableClipboard(onboardingButton = true)
+                assertEquals("panel navigation typed text", 0, snapshot("panelReady", "").getInt("inputs"))
+                instrumentation.runOnMainSync {
+                    wroteClipboard = true
+                    manager.setPrimaryClip(android.content.ClipData.newPlainText(clipboardLabel, expected))
+                    evidence.put("clipboardWritten", true)
+                }
+                controls.action("paste_clipboard_tile", setOf(expected), inClipboard = true)
+                evidence.put("phase", "panel_delivery")
+                waitFor("single panel action did not deliver text") {
+                    jsString(view, "document.getElementById('${target.id}').${target.valueProperty}") == expected
+                }
+                val delivered = snapshot("delivered", expected)
+                assertTrue("no panel input event", delivered.getInt("inputs") > before.getInt("inputs"))
+                assertEquals(expected.length, delivered.getInt("selectionStart"))
+                assertEquals(expected.length, delivered.getInt("selectionEnd"))
+                evidence.put("singlePanelDeliveryVerified", true)
+                evidence.put("phase", "panel_hide")
+                instrumentation.runOnMainSync {
+                    context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
+                }
+                waitFor("panel keyboard did not hide") { !gboardKeyImeVisible(view) }
+                val hidden = snapshot("hidden", expected)
+                evidence.put("phase", "panel_reopen")
+                withFocusedGboardChineseField(auto, view, evidence, target) { field ->
+                    evidence.put("reopenActions", 1)
+                    assertTrue("panel reopen refused", field.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    waitFor("panel keyboard did not reopen") { gboardKeyImeVisible(view) }
+                }
+                val reopened = snapshot("reopened", expected)
+                for (state in listOf(hidden, reopened)) for (key in listOf("starts", "updates", "ends", "inputs",
+                    "selectionStart", "selectionEnd", "focusout", "documentFocusout"))
+                    assertEquals("panel reopen changed $key", delivered.get(key), state.get(key))
+                evidence.put("sameDocument", true).put("draftReopenVerified", true).put("phase", "complete")
+            }
+        } catch (failure: Throwable) {
+            primary = failure
+            evidence.put("failurePhase", evidence.getString("phase")).put("failureType", failure.javaClass.simpleName)
+        } finally {
+            if (wroteClipboard) try {
+                instrumentation.runOnMainSync {
+                    val clip = manager.primaryClip
+                    check(clip == null || (clip.itemCount == 1 && clip.description.label?.toString() == clipboardLabel &&
+                        clip.getItemAt(0).text?.toString() == expected)) { "Clipboard ownership changed" }
+                    manager.clearPrimaryClip()
+                    evidence.put("clipboardCleared", true).put("clipboardEmptyAfter", !manager.hasPrimaryClip())
+                    check(evidence.getBoolean("clipboardEmptyAfter"))
+                }
+            } catch (failure: Throwable) {
+                evidence.put("cleanupFailureType", failure.javaClass.simpleName)
+                if (primary == null) primary = failure else primary!!.addSuppressed(failure)
+            }
+            evidence.put("status", if (primary == null) "passed" else "failed")
+            try {
+                val output = evidence.toString()
+                check(output.toByteArray(Charsets.UTF_8).size <= 32 * 1024)
+                instrumentation.sendStatus(2, Bundle().apply { putString("gboard_panel_result", output) })
+            } catch (failure: Throwable) {
+                if (primary == null) primary = failure else primary!!.addSuppressed(failure)
+            }
+        }
+        primary?.let { throw it }
+    }
+
     /** Read only; field counts are scoped by id; documentFocusout retains the legacy whole-page guard. */
     private fun gboardChineseSnapshot(view: WebView, target: GboardChineseTarget): JSONObject {
         val state = JSONObject(requireNotNull(jsString(view, """
