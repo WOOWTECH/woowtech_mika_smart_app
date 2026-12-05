@@ -37,28 +37,37 @@ def stop_both():
 def parse(raw,host):
     expected={audit.CLASS+'#'+audit.METHODS[host]}
     observed,problems=RESULTS.parse_results(raw,expected)
-    diagnostic=audit.audit(raw,host)
+    diagnostic=audit.audit(raw,host,expected_schema=2 if host in audit.WEB_CLASSES else 1)
     problems.extend(diagnostic['errors'])
     # Complete negative diagnostic retains its failed JUnit terminal/runner exit.
     if not diagnostic['methodPassed']:problems.append('Original method did not pass')
     return {'expected':sorted(expected),'observed':observed,'missingMethods':sorted(expected-set(observed)),
             'problems':problems,'enableDiagnostic':diagnostic}
 
+def instrumentation_command(args,host):
+    if host not in audit.METHODS:raise ValueError('Unknown preselected host')
+    if isinstance(args,list) and args[:len(base.ADB)]==base.ADB and 'instrument' in args:
+        positions=[i for i in range(len(args)-2) if args[i:i+2]==['-e','expectedProductWebView']]
+        if len(positions)!=1 or args[positions[0]+2]!='preserving':
+            raise ValueError('Unexpected original WebView admission')
+        args=list(args)
+        args[positions[0]+2]='platform' if host=='platform' else 'preserving'
+        return args[:-1]+['-e','observeClipboardEnable','true','-e','clipboardHost',host]+args[-1:]
+    return args
+
 def main(apk_dir,host):
-    if host not in audit.METHODS:raise ValueError('Host must be preselected product or native')
+    if host not in audit.METHODS:raise ValueError('Host must be preselected product, platform or native')
     base.CLASS=audit.CLASS;base.METHOD=audit.METHODS[host]
     base.parse_output=lambda raw,*_:parse(raw,host)
     base.stop_qa=stop_both
     # Reuse the fixed emulator/service/version/restore protocol, adding two explicit instrumentation args.
     original_run=base.subprocess.run
     def instrument_args(args,*a,**kw):
-        if isinstance(args,list) and args[:len(base.ADB)]==base.ADB and 'instrument' in args:
-            args=args[:-1]+['-e','observeClipboardEnable','true','-e','clipboardHost',host]+args[-1:]
-        return original_run(args,*a,**kw)
+        return original_run(instrumentation_command(args,host),*a,**kw)
     base.subprocess.run=instrument_args
     try:
         code=base.main(apk_dir,receipt_scope='Preselected '+host+' host Gboard body onboarding diagnostic; no toolbar repair, action retry, speech/gesture or POCO claim',
-            receipt_identity={'host':host,'diagnosticOnly':True,'productAcceptance':False,'diagnosticSchema':1})
+            receipt_identity={'host':host,'diagnosticOnly':True,'productAcceptance':False,'diagnosticSchema':2 if host in audit.WEB_CLASSES else 1})
     finally:base.subprocess.run=original_run
     path=Path('talkback-receipt.json');receipt=json.loads(path.read_text())
     receipt['observationEligible']=bool(receipt.get('enableDiagnostic',{}).get('observationEligible') is True and

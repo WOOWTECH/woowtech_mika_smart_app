@@ -25,9 +25,12 @@ def fixtures(host,accepted=True,reopen=True):
  obs=dict(schema=1,host=host,stage='clipboard_enable_onboarding',sequence=3,windowId=tree['windowId'],action=copy.deepcopy(action),
   originalFailureRetained=not accepted,additionalActions=0,atomic=False,mayUseCachedNodes=True,delay='none',readMode='accessibility_snapshot_no_cache_clear',
   waitBudgetMs=2000,startedElapsedRealtimeMs=1011,status='collected',inFlight=False,elapsedMs=30,hostState=hs,panelState=dict(status='observed',snapshot=tree))
- summary=dict(schema=1,host=host,method=A.METHODS[host],productAcceptance=False,diagnosticOnly=True,manualConnections=0,actionRetries=0,
+ summary=dict(schema=2 if host in A.WEB_CLASSES else 1,host=host,method=A.METHODS[host],productAcceptance=False,diagnosticOnly=True,manualConnections=0,actionRetries=0,
   cleanup=dict(readerAfter=True,observationQuiescent=True,hostClosed=True,readerAfterCleanup=True,settingsUnchanged=True),
   observation=dict(invoked=True,inFlight=False,status='collected'),status='passed' if accepted else 'failed')
+ if host in A.WEB_CLASSES:
+  summary['webViewIdentity']=dict(activityClass='com.wangzan101.mika.woowbot.BotServiceActivity',
+   webViewClass=A.WEB_CLASSES[host],platformOverride=host=='platform')
  if host=='native':
   summary.update(nativeIdentity=dict(differentProcess=True,differentUid=True,savedStateNull=True,pid=123,instance='a'*36,testPackage='io.woowtech.assistant.dev.test'),
    nativeCleanup=dict(destroyed=True,detached=True,cleared=True,superDone=True))
@@ -51,12 +54,12 @@ def raw(host,f=None,code=None):
  if f is None:f=fixtures(host)
  r,stages,obs,summary=f
  if code is None:code=0 if summary['status']=='passed' else -2
- phases=['before-WebView','product-ready','after-assertions','after-WebView-cleanup'] if host=='product' else ['before-native','native-ready','after-assertions','after-native-cleanup']
+ phases=A.PHASES[host]
  s=status(host,1)+phase(phases[0])+phase(phases[1])
  for i,stage in enumerate(stages):
   if i==3:s+=payload(A.KEY,obs)
   s+=payload('gboard_panel_stage',stage)
- s+=payload('gboard_panel_result' if host=='product' else 'gboard_native_clipboard_result',r)
+ s+=payload('gboard_panel_result' if host in A.WEB_CLASSES else 'gboard_native_clipboard_result',r)
  s+=phase(phases[2])+phase(phases[3])+payload(A.RESULT,summary)+status(host,code)+'INSTRUMENTATION_CODE: -1\n'
  return s
 
@@ -135,7 +138,7 @@ class HostTests(unittest.TestCase):
   for h in A.METHODS:
    for key,value in [('clipboardInitiallyEmpty',False),('clipboardInitiallyEmpty',1)]:
     f=fixtures(h,False);f[0][key]=value;self.assertFalse(A.audit(raw(h,f),h)['valid'])
-   f=fixtures(h,False);f[0]['states'][0]['dom' if h=='product' else 'native']['inputs']=1
+   f=fixtures(h,False);f[0]['states'][0]['dom' if h in A.WEB_CLASSES else 'native']['inputs']=1
    self.assertFalse(A.audit(raw(h,f),h)['valid'])
   f=fixtures('native',False);f[0]['clipboardAccessProcess']='background_instrumentation'
   self.assertFalse(A.audit(raw('native',f),'native')['valid'])
@@ -185,12 +188,76 @@ class HostTests(unittest.TestCase):
  def test_dispatch_matrix_exact_hosts_and_pinned_product(self):
   workflow=(HERE.parents[1]/'.github/workflows/play-clipboard-host-comparison.yml').read_text()
   self.assertIn('on:\n  push:\n    branches: [codex/play-clipboard-integration-1205]\n  workflow_dispatch:\npermissions:',workflow)
-  self.assertIn('fail-fast: false\n      matrix:\n        host: [product, native]',workflow)
+  self.assertIn('fail-fast: false\n      matrix:\n        host: [product, platform]',workflow)
   self.assertEqual(workflow.count('api-level: 35'),1)
   self.assertEqual(workflow.count('target: google_apis_playstore'),1)
   self.assertEqual(workflow.count('script: python3 .github/scripts/play-clipboard-host-comparison.py device-apks ${{ matrix.host }}'),1)
   self.assertEqual(R.base.PRODUCT_BASELINE,'9f7b1e4de3d1d328d0ca9861e87b2d559e00a448')
   self.assertFalse(R.base.USE_TEST_IME)
+ def test_exact_activity_webview_class_and_override(self):
+  for h in A.WEB_CLASSES:
+   for key,value in [('activityClass','android.app.Activity'),('webViewClass','android.webkit.WebView' if h=='product' else A.WEB_CLASSES['product']),
+       ('platformOverride',1 if h=='platform' else 0),('platformOverride',h!='platform')]:
+    f=fixtures(h);f[3]['webViewIdentity'][key]=value
+    self.assertFalse(A.audit(raw(h,f),h)['valid'],(h,key,value))
+   f=fixtures(h);del f[3]['webViewIdentity']
+   self.assertFalse(A.audit(raw(h,f),h)['valid'])
+   f=fixtures(h);f[3]['nativeIdentity']=fixtures('native')[3]['nativeIdentity']
+   self.assertFalse(A.audit(raw(h,f),h)['valid'])
+ def test_new_runner_rejects_historical_web_schema_but_history_replays(self):
+  f=fixtures('product',False);f[3]['schema']=1;del f[3]['webViewIdentity']
+  historical=A.audit(raw('product',f),'product')
+  self.assertTrue(historical['valid'],historical);self.assertFalse(historical['methodPassed'])
+  self.assertFalse(R.parse(raw('product',f),'product')['enableDiagnostic']['valid'])
+  for h in A.WEB_CLASSES:
+   f=fixtures(h);f[3]['schema']=True
+   self.assertFalse(A.audit(raw(h,f),h)['valid'])
+  f=fixtures('platform');f[3]['schema']=1;del f[3]['webViewIdentity']
+  self.assertFalse(A.audit(raw('platform',f),'platform')['valid'])
+ def test_platform_host_method_observer_and_phases_cannot_claim_product(self):
+  s=raw('platform');f=fixtures('platform')
+  for bad in [s.replace(A.METHODS['platform'],A.METHODS['product']),
+      s.replace('before-platform-WebView','before-WebView'),s.replace('platform-ready','product-ready'),
+      s.replace('after-platform-WebView-cleanup','after-WebView-cleanup')]:
+   self.assertFalse(A.audit(bad,'platform')['valid'])
+  for index in (2,3):
+   f=fixtures('platform');f[index]['host']='product'
+   self.assertFalse(A.audit(raw('platform',f),'platform')['valid'])
+  f=fixtures('platform');f[3]['productAcceptance']=True
+  self.assertFalse(A.audit(raw('platform',f),'platform')['valid'])
+ def test_web_controls_keep_delivery_selection_draft_and_cleanup(self):
+  for h in A.WEB_CLASSES:
+   for state,key,value in [(2,'value',''),(2,'inputs',0),(3,'selectionEnd',0),(4,'inputs',2),(4,'focusout',1),(4,'otherFieldEmpty',False)]:
+    f=fixtures(h);f[0]['states'][state]['dom'][key]=value
+    self.assertFalse(A.audit(raw(h,f),h)['valid'],(h,state,key))
+   for key in ('clipboardCleared','clipboardEmptyAfter'):
+    f=fixtures(h);f[0][key]=False
+    self.assertFalse(A.audit(raw(h,f),h)['valid'])
+ def test_runner_adds_one_exact_host_and_expected_class(self):
+  original=R.base.ADB+['shell','am','instrument','-w','-e','expectedProductWebView','preserving','fixed.runner']
+  for h in A.METHODS:
+   command=R.instrumentation_command(original,h)
+   self.assertEqual(command.count('instrument'),1)
+   self.assertEqual(command.count('clipboardHost'),1)
+   i=command.index('clipboardHost');self.assertEqual(command[i+1],h)
+   i=command.index('expectedProductWebView');self.assertEqual(command[i+1],'platform' if h=='platform' else 'preserving')
+   self.assertEqual(command[-1],'fixed.runner')
+  self.assertEqual(original[-2:],["preserving","fixed.runner"])
+  for bad in [R.base.ADB+['shell','am','instrument','fixed.runner'],
+      original[:-1]+['-e','expectedProductWebView','preserving','fixed.runner'],
+      [x if x!='preserving' else 'platform' for x in original]]:
+   with self.assertRaises(ValueError):R.instrumentation_command(bad,'platform')
+ def test_same_host_source_uses_existing_override_and_actual_class_proof(self):
+  directory=HERE.parents[1]/'app/src/androidTest/java/com/wangzan101/mika/woowbot'
+  kotlin=(directory/'GboardClipboardHostComparisonDeviceTest.kt').read_text()
+  fixture=(directory/'BotWebImeAccessibilityDeviceTest.kt').read_text()
+  self.assertIn('@Test fun platformTextareaBodyOnboarding() = runHost("platform")',kotlin)
+  self.assertIn('usePlatformWebViewForFixture = platform',kotlin)
+  self.assertIn('expectedWebViewClass = if (platform) WebView::class.java else BotInputPreservingWebView::class.java',kotlin)
+  self.assertIn('result.put("webViewIdentity", product.clipboardWebViewIdentity())',kotlin)
+  self.assertIn('check(activity.javaClass == BotServiceActivity::class.java)',fixture)
+  self.assertIn('check((view.javaClass == WebView::class.java) == usePlatformWebViewForFixture)',fixture)
+  self.assertIn('attempt { BotServiceActivity.debugUsePlatformWebViewForFixture = false }',fixture)
  def test_cleanup_test_process_prefix_unknown_dump_rejected(self):
   good={'stopped':True,'errors':[]};header='ACTIVITY MANAGER RUNNING PROCESSES (dumpsys activity processes)'
   with patch.object(R,'original_stop',return_value=good),patch.object(R.base,'adb',side_effect=['','NAME',header]):self.assertTrue(R.stop_both()['stopped'])

@@ -21,8 +21,11 @@ internal class GboardEnableObservation(val host: String) {
     private var result: JSONObject? = null
     private var emissionFailure: Throwable? = null
 
-    fun bindNative(read: (Long, AtomicBoolean, (JSONObject) -> Unit) -> Unit) { sample = read }
+    fun bindNative(read: (Long, AtomicBoolean, (JSONObject) -> Unit) -> Unit) {
+        check(host == "native"); sample = read
+    }
     fun bindWeb(web: WebView, document: String) {
+        check(host == "product" || host == "platform")
         val origin = requireNotNull(document.toDoubleOrNull())
         check(origin.isFinite() && origin > 0)
         sample = { deadline, active, receive ->

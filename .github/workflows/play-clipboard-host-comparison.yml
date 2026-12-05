@@ -1,4 +1,4 @@
-name: Play 9f clipboard enable host comparison
+name: Play 9f same-Activity clipboard WebView comparison
 on:
   push:
     branches: [codex/play-clipboard-integration-1205]
@@ -125,7 +125,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [product, native]
+        host: [product, platform]
     name: play-clipboard-host (${{ matrix.host }})
     needs: build
     runs-on: ubuntu-24.04

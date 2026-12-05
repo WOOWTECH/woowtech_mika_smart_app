@@ -6,7 +6,13 @@ from pathlib import Path
 import re
 
 CLASS='com.wangzan101.mika.woowbot.GboardClipboardHostComparisonDeviceTest'
-METHODS={'product':'productTextareaBodyOnboarding','native':'nativeEditTextBodyOnboarding'}
+METHODS={'product':'productTextareaBodyOnboarding','native':'nativeEditTextBodyOnboarding','platform':'platformTextareaBodyOnboarding'}
+WEB_CLASSES={'product':'com.wangzan101.mika.woowbot.BotInputPreservingWebView','platform':'android.webkit.WebView'}
+PHASES={
+ 'product':['before-WebView','product-ready','after-assertions','after-WebView-cleanup'],
+ 'platform':['before-platform-WebView','platform-ready','after-assertions','after-platform-WebView-cleanup'],
+ 'native':['before-native','native-ready','after-assertions','after-native-cleanup'],
+}
 KEY='gboard_clipboard_enable_observation'
 RESULT='gboard_clipboard_host_result'
 CAPS={KEY:160*1024,RESULT:16*1024,'gboard_panel_stage':192*1024,'gboard_panel_result':32*1024,
@@ -54,11 +60,10 @@ def records(raw,host):
         elif line.startswith(('INSTRUMENTATION_FAILED:','INSTRUMENTATION_ABORTED:','INSTRUMENTATION_RESULT: shortMsg=')):
             raise ValueError('Instrumentation abort')
     require(terminal and not active and not block,'Incomplete stream')
-    require(phases==(['before-WebView','product-ready','after-assertions','after-WebView-cleanup'] if host=='product' else
-                     ['before-native','native-ready','after-assertions','after-native-cleanup']),'Four service phases')
+    require(phases==PHASES[host],'Four service phases')
     return out,code
 
-def audit(raw,host):
+def audit(raw,host,expected_schema=None):
     result={'valid':False,'observationEligible':False,'methodPassed':False,'errors':[],'host':host,'productAcceptance':False}
     def require(value,message):
         if not value:raise ValueError(message)
@@ -71,7 +76,17 @@ def audit(raw,host):
             values=[o for k,o in out if k==key];require(len(values)==1,'Exactly one '+key);return values[0]
         summary=single(RESULT);obs=single(KEY)
         require(out[-1][0]==RESULT,'Summary must be last payload')
-        for key,value in dict(schema=1,host=host,method=METHODS[host],productAcceptance=False,diagnosticOnly=True,
+        schema=summary.get('schema')
+        require(type(schema) is int and schema in ((1,2) if host=='product' else (2,) if host=='platform' else (1,)), 'Host summary schema')
+        if expected_schema is not None:require(type(expected_schema) is int and schema==expected_schema,'Current runner requires exact host schema')
+        if schema==2:
+            ident=summary['webViewIdentity']
+            require(set(ident)=={'activityClass','webViewClass','platformOverride'},'Exact WebView identity fields')
+            eq(ident,'activityClass','com.wangzan101.mika.woowbot.BotServiceActivity')
+            eq(ident,'webViewClass',WEB_CLASSES[host]);eq(ident,'platformOverride',host=='platform')
+        else:require('webViewIdentity' not in summary,'Legacy/native receipt cannot claim new WebView proof')
+        if host in WEB_CLASSES:require('nativeIdentity' not in summary and 'nativeCleanup' not in summary,'WebView host claims native identity')
+        for key,value in dict(host=host,method=METHODS[host],productAcceptance=False,diagnosticOnly=True,
                               manualConnections=0,actionRetries=0,status='passed' if code==0 else 'failed').items():eq(summary,key,value)
         if code!=0:require(isinstance(summary.get('failureType'),str) and re.fullmatch(r'[A-Za-z_$][A-Za-z0-9_$]{0,95}',summary['failureType']),'Missing original failure type')
         cleanup=summary['cleanup']
@@ -117,19 +132,19 @@ def audit(raw,host):
         for key in ('viewFocus','attached','shown','windowFocus','imeKnown','imeVisible','valueEmpty'):
             require(type(hs.get(key)) is bool,'Host observation boolean '+key)
         for key in ('valueLength','inputs','focusout'): require(integer(hs.get(key)),'Host numeric '+key)
-        if host=='product':eq(hs,'sameDocument',True)
+        if host in WEB_CLASSES:eq(hs,'sameDocument',True)
         else: require(integer(hs.get('windowId')),'Native host window')
         ps=obs['panelState'];eq(ps,'status','observed');tree=ps['snapshot']
         require(P._screen(tree,True),'Post tree incomplete')
         for key,value in dict(windowId=obs['windowId'],windowType=2,packageMatchesGboard=True,sameWindow=True,polls=1,incompletePolls=0).items():eq(tree,key,value)
-        functional_key='gboard_panel_result' if host=='product' else 'gboard_native_clipboard_result'
+        functional_key='gboard_panel_result' if host in WEB_CLASSES else 'gboard_native_clipboard_result'
         functional=single(functional_key)
         require(not any(k in functional for k in ('ownedHistoryTileRemoved','cleanupReopenRequired')),'History scope')
         eq(functional,'historyCleanupRequested',False);eq(functional,'clipboardEnableControl','onboarding-button');eq(functional,'clipboardOptInRequired',True)
         eq(functional,'clipboardInitiallyEmpty',True)
         eq(functional,'panelStageCount',len(stages));require(type(functional.get('clipboardWritten')) is bool,'Clipboard write bool')
         require(functional['states'][0]['name']=='before','Initial host state absent')
-        before=functional['states'][0]['dom' if host=='product' else 'native']
+        before=functional['states'][0]['dom' if host in WEB_CLASSES else 'native']
         for k,v in dict(value='',valueLength=0,inputs=0,focusout=0).items():eq(before,k,v)
         if host=='native':
             eq(functional,'clipboardAccessProcess','native_foreground_host')
@@ -148,7 +163,7 @@ def audit(raw,host):
             require('clipboardCleared' not in functional and 'clipboardEmptyAfter' not in functional,'Unwritten cleanup claim')
             result['originalFailureRetained']=True
         elif code==0:
-            if host=='product':
+            if host in WEB_CLASSES:
                 panel=load_panel();panel._framing.CLASS=CLASS;panel.ONBOARDING_METHOD=METHODS[host]
                 checked=panel.audit(raw,'textarea','clipboard-onboarding');require(checked['valid'],'Product assertions/audit: '+','.join(checked['errors']))
             else:

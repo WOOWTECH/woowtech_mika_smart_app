@@ -1253,9 +1253,17 @@ class BotWebImeAccessibilityDeviceTest {
             check(args.getString("gboardClipboardOnboardingButton") == "true")
             val selected = if (enableObservation == null)
                 "com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest#actualGboardTextareaClipboardDraftViaOnboardingButton"
-            else "com.wangzan101.mika.woowbot.GboardClipboardHostComparisonDeviceTest#productTextareaBodyOnboarding"
+            else when (enableObservation.host) {
+                "product" -> "com.wangzan101.mika.woowbot.GboardClipboardHostComparisonDeviceTest#productTextareaBodyOnboarding"
+                "platform" -> "com.wangzan101.mika.woowbot.GboardClipboardHostComparisonDeviceTest#platformTextareaBodyOnboarding"
+                else -> error("Only a preselected WebView host may use this fixture")
+            }
             check(args.getString("class") == selected)
-            if (enableObservation != null) check(args.getString("observeClipboardEnable") == "true")
+            if (enableObservation != null) {
+                check(args.getString("observeClipboardEnable") == "true")
+                check(args.getString("clipboardHost") == enableObservation.host)
+                check(usePlatformWebViewForFixture == (enableObservation.host == "platform"))
+            }
             assertEquals("explicit panel opt-in required", "true",
                 InstrumentationRegistry.getArguments().getString("gboardPanelsDisposable"))
             requireGboardKeyInputAdmission(evidence)
@@ -1349,6 +1357,22 @@ class BotWebImeAccessibilityDeviceTest {
             }
         }
         primary?.let { throw it }
+    }
+
+    /** Exact runtime class proof for the separately selected same-Activity control. */
+    internal fun clipboardWebViewIdentity(): JSONObject {
+        var identity: JSONObject? = null
+        requireNotNull(scenario).onActivity { activity ->
+            check(activity.javaClass == BotServiceActivity::class.java)
+            val view = requireNotNull(findWeb(activity.window.decorView))
+            requireExpectedHost(view)
+            check(BotServiceActivity.debugUsePlatformWebViewForFixture == usePlatformWebViewForFixture)
+            check((view.javaClass == WebView::class.java) == usePlatformWebViewForFixture)
+            identity = JSONObject().put("activityClass", activity.javaClass.name)
+                .put("webViewClass", view.javaClass.name)
+                .put("platformOverride", usePlatformWebViewForFixture)
+        }
+        return requireNotNull(identity)
     }
 
     /** Read only; field counts are scoped by id; documentFocusout retains the legacy whole-page guard. */

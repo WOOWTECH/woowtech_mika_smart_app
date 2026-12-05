@@ -7,6 +7,7 @@ import android.os.*
 import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.BuildConfig
@@ -20,28 +21,37 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/** Preselected hosts in separate fresh AVDs. Native is a diagnostic, never product acceptance. */
+/** Preselected hosts in separate fresh AVDs. Controls never substitute for product acceptance. */
 @RunWith(AndroidJUnit4::class)
 class GboardClipboardHostComparisonDeviceTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val context = inst.targetContext
     @Test fun productTextareaBodyOnboarding() = runHost("product")
     @Test fun nativeEditTextBodyOnboarding() = runHost("native")
+    @Test fun platformTextareaBodyOnboarding() = runHost("platform")
 
     private fun runHost(host: String) {
         val args = InstrumentationRegistry.getArguments()
-        val method = if (host == "product") "productTextareaBodyOnboarding" else "nativeEditTextBodyOnboarding"
+        val method = when (host) {
+            "product" -> "productTextareaBodyOnboarding"
+            "native" -> "nativeEditTextBodyOnboarding"
+            "platform" -> "platformTextareaBodyOnboarding"
+            else -> error("Unknown preselected host")
+        }
+        val webHost = host != "native"
+        val platform = host == "platform"
         check(args.getString("class") == javaClass.name + "#" + method)
         for (flag in listOf("observeClipboardEnable", "gboardClipboardOnboardingButton", "gboardPanelsDisposable",
             "observeGboardKeyboard", "gboardProbeFreshEmulator", "gboardProbeSyntheticImeDisabled")) check(args.getString(flag) == "true")
         check(args.getString("clipboardHost") == host)
+        if (webHost) check(args.getString("expectedProductWebView") == if (platform) "platform" else "preserving")
         check(BuildConfig.DEBUG && BuildConfig.PLAY_EDITION && Build.VERSION.SDK_INT == 35)
         check(Build.HARDWARE in setOf("ranchu", "goldfish") && context.packageName == "io.woowtech.assistant.dev")
         check(inst.context.packageName == context.packageName + ".test")
         selectedIme()
         val reader = ExistingTalkBackFixture()
         val observation = GboardEnableObservation(host)
-        val result = JSONObject().put("schema", 1).put("host", host).put("method", method)
+        val result = JSONObject().put("schema", if (webHost) 2 else 1).put("host", host).put("method", method)
             .put("productAcceptance", false).put("diagnosticOnly", true)
             .put("manualConnections", 0).put("actionRetries", 0)
         val cleanup = JSONObject(); result.put("cleanup", cleanup)
@@ -51,14 +61,16 @@ class GboardClipboardHostComparisonDeviceTest {
         var readerStarted = false
         try {
             readerStarted = true
-            reader.setUp(if (host == "product") "before-WebView" else "before-native")
-            if (host == "product") {
+            reader.setUp(when (host) { "product" -> "before-WebView"; "platform" -> "before-platform-WebView"; else -> "before-native" })
+            if (webHost) {
                 product = BotWebImeAccessibilityDeviceTest().apply {
                     automationFlags = ExistingTalkBackFixture.AUTOMATION_FLAGS
-                    expectedWebViewClass = BotInputPreservingWebView::class.java
+                    usePlatformWebViewForFixture = platform
+                    expectedWebViewClass = if (platform) WebView::class.java else BotInputPreservingWebView::class.java
                 }
                 product.setUp(); product.requireExpectedHost()
-                reader.assertReady("product-ready")
+                result.put("webViewIdentity", product.clipboardWebViewIdentity())
+                reader.assertReady(if (platform) "platform-ready" else "product-ready")
                 product.gboardTextareaClipboardOnboardingDraft(observation)
             } else {
                 native = NativeClient()
@@ -80,7 +92,9 @@ class GboardClipboardHostComparisonDeviceTest {
             attempt("observationQuiescent") { observation.assertQuiescent() }
             attempt("hostClosed") { product?.tearDown(); native?.close() }
             if (native != null) result.put("nativeCleanup", native.cleanup)
-            if (readerStarted) attempt("readerAfterCleanup") { reader.assertReady(if (host == "product") "after-WebView-cleanup" else "after-native-cleanup") }
+            if (readerStarted) attempt("readerAfterCleanup") { reader.assertReady(when (host) {
+                "product" -> "after-WebView-cleanup"; "platform" -> "after-platform-WebView-cleanup"; else -> "after-native-cleanup"
+            }) }
             attempt("settingsUnchanged") { reader.verifyUnchanged(); selectedIme() }
             result.put("observation", observation.summary()).put("status", if (primary == null) "passed" else "failed")
             if (primary != null) result.put("failureType", primary!!.javaClass.simpleName)
