@@ -81,12 +81,25 @@ try {
     '要下載這個檔案嗎？', 'Download this file?',
     '「需要你處理：下載檔案」', '“Needs you: Download a file”',
     '助理建立的檔案：', 'Files the assistant makes:',
-    '分享完成後約 30 秒刪除', 'after a completed share, about 30 seconds later'])
+    '分享完成後約 30 秒刪除', 'after a completed share, about 30 seconds later',
+    'woowtechbot 網站設定檔與服務資料', 'woowtechbot website profiles and service data',
+    '網站可能透過 iOS 與 WebKit 請求定位授權', 'A website may request location access through iOS and WebKit',
+    '不代表刪除遠端帳戶', 'does not mean deletion of a remote account',
+    '服務端資料庫', 'stored in the service database',
+    '不保證移除座標', 'does not guarantee removal of coordinates',
+    'Firebase 訊息自動初始化與分析資料收集設定為停用', 'Firebase messaging auto-initialization and analytics collection are disabled',
+    '一般內建瀏覽器的下載', 'General built-in browser downloads',
+    '單一檔案最多 2 GiB、暫存合計最多 4 GiB、一次 1 個', 'Each file is limited to 2 GiB',
+    '不包括各自獨立的 woowtechbot 網站設定檔', 'does not include the independent woowtechbot website profiles',
+    '不保證第一次啟動已清除', 'clearance on the first launch is not guaranteed',
+    '該標記本身不保證模型供應商已收到內容', 'the marker alone does not guarantee that the model provider received it',
+    '處理結果為空的 HA context 更新', 'An HA context update whose processed result is empty'])
     assert.ok(iosPrivacy.includes(text), 'iOS privacy policy covers: ' + text);
   assert.doesNotMatch(iosPrivacy, /<style|<script|<!--|OWNER_KEY|REPORT_ADMIN_KEY|xAI 帳號|xAI account|Baidu|百度/,
     'no inline style or script, no draft notes, no feature the App Store build lacks');
   assert.doesNotMatch(iosPrivacy, /內建瀏覽器不下載檔案|does not download files|任務分頁不下載檔案|App 不接受 HTTP 位址|does not accept HTTP addresses,/,
     'no sentence from before 0.2.0 that says the app never downloads or never takes an HTTP address');
+  assert.doesNotMatch(iosPrivacy, /App 不要求定位|does not ask for location|iOS 版沒有內建分析|iOS app includes no analytics/, 'no obsolete location or SDK absence claim');
   const iosArticles = ['zh', 'en'].map((id) => iosPrivacy.match(new RegExp(`<article id="${id}"[\\s\\S]*?</article>`))?.[0] ?? '');
   for (const tag of ['<h2>', '<p>', '<li>'])
     assert.equal(iosArticles[0].split(tag).length, iosArticles[1].split(tag).length, 'iOS policy articles mirror each other: ' + tag);
