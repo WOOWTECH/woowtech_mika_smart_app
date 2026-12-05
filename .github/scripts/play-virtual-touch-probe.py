@@ -19,7 +19,7 @@ import time
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('touch_preflight', HERE/'play-virtual-touch-preflight.py')
 p = importlib.util.module_from_spec(spec); spec.loader.exec_module(p)
-WORKFLOW = '.github/workflows/play-virtual-touch-probe.yml'
+WORKFLOW = '.github/workflows/play-clipboard-host-comparison.yml'
 FILES = ('.github/scripts/play-virtual-touch-probe.py',
          '.github/scripts/test-play-virtual-touch-probe.py', WORKFLOW)
 ALL_SOURCES = p.FILES + FILES
