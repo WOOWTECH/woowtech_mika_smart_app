@@ -10,6 +10,10 @@
         </intent>
     </queries>
     <application>
+        <!-- Disposable API35 synthetic native host; no product activity or permissions. -->
+        <activity android:name="com.wangzan101.mika.woowbot.NativeClipboardControlActivity"
+            android:exported="true" android:process=":clipboard_native"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <activity android:name="com.wangzan101.mika.woowbot.BotWebShareReceiverActivity"
             android:exported="true" android:label="Website share test receiver">
             <intent-filter>

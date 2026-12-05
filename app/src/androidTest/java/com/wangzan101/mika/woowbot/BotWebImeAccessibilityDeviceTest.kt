@@ -1233,7 +1233,7 @@ class BotWebImeAccessibilityDeviceTest {
     /** 37b body-onboarding candidate on the 9f Play product. Exactly one real tile
      * paste, no history management, no toolbar fallback. Fresh disposable API35 only.
      */
-    internal fun gboardTextareaClipboardOnboardingDraft() {
+    internal fun gboardTextareaClipboardOnboardingDraft(enableObservation: GboardEnableObservation? = null) {
         val target = GboardChineseTarget.TEXTAREA
         val panel = "clipboard-draft"
         val evidence = JSONObject().put("schema", 1).put("panel", panel)
@@ -1251,7 +1251,11 @@ class BotWebImeAccessibilityDeviceTest {
         try {
             val args = InstrumentationRegistry.getArguments()
             check(args.getString("gboardClipboardOnboardingButton") == "true")
-            check(args.getString("class") == "com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest#actualGboardTextareaClipboardDraftViaOnboardingButton")
+            val selected = if (enableObservation == null)
+                "com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest#actualGboardTextareaClipboardDraftViaOnboardingButton"
+            else "com.wangzan101.mika.woowbot.GboardClipboardHostComparisonDeviceTest#productTextareaBodyOnboarding"
+            check(args.getString("class") == selected)
+            if (enableObservation != null) check(args.getString("observeClipboardEnable") == "true")
             assertEquals("explicit panel opt-in required", "true",
                 InstrumentationRegistry.getArguments().getString("gboardPanelsDisposable"))
             requireGboardKeyInputAdmission(evidence)
@@ -1278,7 +1282,8 @@ class BotWebImeAccessibilityDeviceTest {
                 for (key in listOf("inputs", "starts", "updates", "ends"))
                     assertEquals("unexpected input before panel", 0, before.getInt(key))
                 evidence.put("pasteObservationSchema", 1)
-                val controls = GboardPanelControls(auto, evidence, view, document)
+                enableObservation?.bindWeb(view, requireNotNull(document))
+                val controls = GboardPanelControls(auto, evidence, view, document, enableObservation)
                 instrumentation.runOnMainSync { evidence.put("clipboardInitiallyEmpty", !manager.hasPrimaryClip()) }
                 assertTrue("unknown clipboard must remain untouched", evidence.getBoolean("clipboardInitiallyEmpty"))
                 controls.action("open_clipboard_panel", setOf("Clipboard"))

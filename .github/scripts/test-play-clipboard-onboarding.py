@@ -122,8 +122,13 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(now.replace(addition,''),old(wrapper))
         self.assertIn('BuildConfig.PLAY_EDITION',now)
         for path in ['.github/workflows/play-web-viewport-regression.yml','.github/scripts/play-viewport-regression-emulator.py',
-                     kt+'GboardLanguageInventory.kt',kt+'ExistingTalkBackFixture.kt']:
+                     kt+'GboardLanguageInventory.kt']:
             self.assertEqual((ROOT/path).read_bytes(),subprocess.check_output(['git','show',runner.PRODUCT_BASELINE+':'+path],cwd=ROOT))
+
+    def test_reader_default_semantics_preserved(self):
+        path='app/src/androidTest/java/com/wangzan101/mika/woowbot/ExistingTalkBackFixture.kt'
+        current=(ROOT/path).read_text().replace('fun setUp(beforePhase: String = "before-WebView") {','fun setUp() {').replace('assertReady(beforePhase)','assertReady("before-WebView")')
+        self.assertEqual(current,subprocess.check_output(['git','show',runner.PRODUCT_BASELINE+':'+path],cwd=ROOT,text=True))
 
     def test_workflow_only_dispatch_one_api35_play_case(self):
         w=(ROOT/'.github/workflows/play-clipboard-onboarding.yml').read_text()

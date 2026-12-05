@@ -1,0 +1,195 @@
+"""Bounded comparison receipts. Complete negative observation never becomes JUnit pass."""
+import copy
+import importlib.util
+import json
+from pathlib import Path
+import re
+
+CLASS='com.wangzan101.mika.woowbot.GboardClipboardHostComparisonDeviceTest'
+METHODS={'product':'productTextareaBodyOnboarding','native':'nativeEditTextBodyOnboarding'}
+KEY='gboard_clipboard_enable_observation'
+RESULT='gboard_clipboard_host_result'
+CAPS={KEY:160*1024,RESULT:16*1024,'gboard_panel_stage':192*1024,'gboard_panel_result':32*1024,
+      'gboard_native_clipboard_result':32*1024,'gboard_panel_paste_observation':160*1024}
+
+def load_panel():
+    spec=importlib.util.spec_from_file_location('_host_panel',Path(__file__).with_name('gboard-panel-results.py'))
+    m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
+P=load_panel()
+def integer(v,lo=0,hi=2**53-1): return type(v) is int and lo<=v<=hi
+
+def records(raw,host):
+    expected=CLASS+'#'+METHODS[host]; active=False;terminal=False;starts=ends=0;code=None
+    block={};out=[];phases=[]
+    def require(v,msg):
+        if not v:raise ValueError(msg)
+    require(isinstance(raw,str) and len(raw.encode())<=8*1024*1024,'Raw size/type')
+    for line in raw.splitlines():
+        m=re.fullmatch(r'INSTRUMENTATION_STATUS: ([^=]+)=(.*)',line)
+        if m:
+            require(not terminal and m[1] not in block,'Duplicate/postterminal field');block[m[1]]=m[2]
+        elif line.startswith('INSTRUMENTATION_STATUS_CODE:'):
+            c=line.removeprefix('INSTRUMENTATION_STATUS_CODE: ')
+            require(not terminal and c in ('1','2','0','-1','-2','-3','-4'),'Status code')
+            ident=block.get('class','')+'#'+block.get('test','')
+            if 'class' in block or 'test' in block: require(ident==expected,'Wrong method')
+            if c=='1':
+                require(not active and starts==ends==0 and ident==expected and block.get('numtests')=='1','Start framing');active=True;starts+=1
+            for k in CAPS:
+                if k in block:
+                    require(active and c=='2' and len(block)==1,'Observation framing')
+                    require(len(block[k].encode())<=CAPS[k],'Receipt cap')
+                    obj=json.loads(block[k],object_pairs_hook=P._framing._unique_object,parse_constant=P._framing._no_constant)
+                    require(isinstance(obj,dict),'Object expected');out.append((k,obj))
+            if 'existing_talkback_phase' in block:
+                require(active and c=='2','Service framing')
+                require(all(block.get(k)=='true' for k in ('talkback_ready','talkback_visible_to_app','touch_exploration_enabled')) and block.get('automation_flags')=='1','Service state')
+                phases.append(block['existing_talkback_phase'])
+            if c not in ('1','2'):
+                require(active and starts==1 and ends==0 and ident==expected and block.get('numtests')=='1','Method terminal')
+                active=False;ends+=1;code=int(c)
+            block={}
+        elif line.startswith('INSTRUMENTATION_CODE:'):
+            require(line=='INSTRUMENTATION_CODE: -1' and not terminal and not active and not block and starts==ends==1,'Final terminal');terminal=True
+        elif line.startswith(('INSTRUMENTATION_FAILED:','INSTRUMENTATION_ABORTED:','INSTRUMENTATION_RESULT: shortMsg=')):
+            raise ValueError('Instrumentation abort')
+    require(terminal and not active and not block,'Incomplete stream')
+    require(phases==(['before-WebView','product-ready','after-assertions','after-WebView-cleanup'] if host=='product' else
+                     ['before-native','native-ready','after-assertions','after-native-cleanup']),'Four service phases')
+    return out,code
+
+def audit(raw,host):
+    result={'valid':False,'observationEligible':False,'methodPassed':False,'errors':[],'host':host,'productAcceptance':False}
+    def require(value,message):
+        if not value:raise ValueError(message)
+    def eq(obj,key,value): require(type(obj.get(key)) is type(value) and obj[key]==value,'Invalid '+key)
+    try:
+        require(host in METHODS,'Unknown host')
+        out,code=records(raw,host);result['methodPassed']=code==0
+        require(code in (0,-1,-2),'Skipped/assumption terminal is not a comparison')
+        def single(key):
+            values=[o for k,o in out if k==key];require(len(values)==1,'Exactly one '+key);return values[0]
+        summary=single(RESULT);obs=single(KEY)
+        require(out[-1][0]==RESULT,'Summary must be last payload')
+        for key,value in dict(schema=1,host=host,method=METHODS[host],productAcceptance=False,diagnosticOnly=True,
+                              manualConnections=0,actionRetries=0,status='passed' if code==0 else 'failed').items():eq(summary,key,value)
+        if code!=0:require(isinstance(summary.get('failureType'),str) and re.fullmatch(r'[A-Za-z_$][A-Za-z0-9_$]{0,95}',summary['failureType']),'Missing original failure type')
+        cleanup=summary['cleanup']
+        require(set(cleanup)=={'readerAfter','observationQuiescent','hostClosed','readerAfterCleanup','settingsUnchanged'} and all(v is True for v in cleanup.values()),'Cleanup unknown/failed')
+        require(summary['observation']=={'invoked':True,'inFlight':False,'status':'collected'},'Incomplete observer summary')
+        if host=='native':
+            ident=summary['nativeIdentity'];eq(ident,'differentProcess',True);eq(ident,'differentUid',True);eq(ident,'savedStateNull',True)
+            eq(ident,'testPackage','io.woowtech.assistant.dev.test');require(integer(ident.get('pid'),1),'Native PID')
+            require(isinstance(ident.get('instance'),str) and re.fullmatch(r'[0-9a-f-]{36}',ident['instance']),'Native instance')
+            require(summary['nativeCleanup']==dict(destroyed=True,detached=True,cleared=True,superDone=True),'Native destroy ACK')
+        for key,value in dict(schema=1,host=host,stage='clipboard_enable_onboarding',sequence=3,additionalActions=0,
+            atomic=False,mayUseCachedNodes=True,delay='none',readMode='accessibility_snapshot_no_cache_clear',waitBudgetMs=2000,status='collected',inFlight=False).items():eq(obs,key,value)
+        require(integer(obs.get('windowId')) and integer(obs.get('elapsedMs')) and integer(obs.get('startedElapsedRealtimeMs')),'Observation clock/window')
+        require('errorType' not in obs and obs.get('truncated',False) is False,'Observation error/cap')
+        stages=[o for k,o in out if k=='gboard_panel_stage'];require(len(stages)>=4,'Missing initial stages')
+        names=['open_clipboard_panel','clipboard_admission','clipboard_focus_onboarding','clipboard_enable_onboarding']
+        for i in range(4):
+            s=stages[i];eq(s,'sequence',i);eq(s,'stage',names[i]);require(P._screen(s.get('screen'),True),'Incomplete action tree')
+            if i!=3:eq(s,'status','observed')
+        screen=stages[3]['screen'];action=screen['action'];accepted=action.get('accepted')
+        require(type(accepted) is bool,'Accepted bool');result['enableAccepted']=accepted
+        eq(obs,'originalFailureRetained',not accepted);require(obs['action']==action and obs['windowId']==screen['windowId'],'Action/observation lineage')
+        stage_index=[i for i,(k,o) in enumerate(out) if k=='gboard_panel_stage' and o.get('sequence')==3][0]
+        oi=[i for i,(k,_) in enumerate(out) if k==KEY][0]
+        require(oi==stage_index-1 and out[oi-1][0]=='gboard_panel_stage' and out[oi-1][1]['sequence']==2,'Post enable observation ordering')
+        for i,labels,aid in [(0,('Clipboard',),16),(2,('Turn on Clipboard',),64),(3,('Turn on Clipboard',),16)]:
+            s=copy.deepcopy(stages[i]['screen'])
+            # Structural lineage check only. Original false is independently required to stay failed below.
+            if i==3:s['action']['accepted']=True
+            require(P._action(s,labels,aid,True,i==3),'Invalid action lineage/refresh')
+            if i in (2,3):
+                candidates=[n['index'] for n in s['nodes'] if n['visible'] and n['enabled'] and n['class']=='android.widget.Button' and n['text']==n['description']=='Turn on Clipboard']
+                require(P._clipboard_header(s['nodes']) and len(candidates)==1 and s['action']['labelIndices']==candidates and s['action']['actionIndex']==candidates[0],'Wrong body button')
+        require(P._clipboard_header(stages[1]['screen']['nodes']),'Admission header')
+        require('action' not in stages[1]['screen'],'Admission must be read only')
+        require(not any(k.endswith('ErrorType') for k in action),'Action or observer exception')
+        timing=action['timing'];eq(timing,'schema',1);eq(timing,'timeoutCauseEstablished',False)
+        for suffix,duration in [('ElapsedRealtimeMs','elapsedMs'),('UptimeMs','uptimeMs')]:
+            start=timing.get('started'+suffix);end=timing.get('ended'+suffix)
+            require(integer(start) and integer(end,start) and integer(timing.get(duration)) and end-start==timing[duration],'Action timing')
+        require(obs['startedElapsedRealtimeMs']>=timing['endedElapsedRealtimeMs'],'Post read before action end')
+        hs=obs['hostState'];eq(hs,'status','observed')
+        for key in ('viewFocus','attached','shown','windowFocus','imeKnown','imeVisible','valueEmpty'):
+            require(type(hs.get(key)) is bool,'Host observation boolean '+key)
+        for key in ('valueLength','inputs','focusout'): require(integer(hs.get(key)),'Host numeric '+key)
+        if host=='product':eq(hs,'sameDocument',True)
+        else: require(integer(hs.get('windowId')),'Native host window')
+        ps=obs['panelState'];eq(ps,'status','observed');tree=ps['snapshot']
+        require(P._screen(tree,True),'Post tree incomplete')
+        for key,value in dict(windowId=obs['windowId'],windowType=2,packageMatchesGboard=True,sameWindow=True,polls=1,incompletePolls=0).items():eq(tree,key,value)
+        functional_key='gboard_panel_result' if host=='product' else 'gboard_native_clipboard_result'
+        functional=single(functional_key)
+        require(not any(k in functional for k in ('ownedHistoryTileRemoved','cleanupReopenRequired')),'History scope')
+        eq(functional,'historyCleanupRequested',False);eq(functional,'clipboardEnableControl','onboarding-button');eq(functional,'clipboardOptInRequired',True)
+        eq(functional,'clipboardInitiallyEmpty',True)
+        eq(functional,'panelStageCount',len(stages));require(type(functional.get('clipboardWritten')) is bool,'Clipboard write bool')
+        require(functional['states'][0]['name']=='before','Initial host state absent')
+        before=functional['states'][0]['dom' if host=='product' else 'native']
+        for k,v in dict(value='',valueLength=0,inputs=0,focusout=0).items():eq(before,k,v)
+        if host=='native':
+            eq(functional,'clipboardAccessProcess','native_foreground_host')
+            require(integer(before.get('windowId')),'Initial native window')
+            eq(hs,'windowId',before['windowId'])
+            for k,v in dict(status='observed',unexpectedText=False,viewFocus=True,windowFocus=True,
+                attached=True,shown=True,imeKnown=True,imeVisible=True).items():eq(before,k,v)
+        else:
+            for k,v in dict(fieldId='composer',fieldKind='textarea',activeField=True,documentFocused=True,
+                otherFieldEmpty=True,otherFieldEvents=0,valueTruncated=False,starts=0,updates=0,ends=0,
+                documentFocusout=0,submitCount=0,buttonCount=0).items():eq(before,k,v)
+        if not accepted:
+            require(code in (-1,-2) and len(stages)==4,'False enable advanced or passed')
+            eq(stages[3],'status','failed');eq(functional,'status','failed');eq(functional,'phase','clipboard_enable_onboarding');eq(functional,'clipboardWritten',False)
+            require([s['name'] for s in functional['states']]==['before'],'False enable reached panel/paste')
+            require('clipboardCleared' not in functional and 'clipboardEmptyAfter' not in functional,'Unwritten cleanup claim')
+            result['originalFailureRetained']=True
+        elif code==0:
+            if host=='product':
+                panel=load_panel();panel._framing.CLASS=CLASS;panel.ONBOARDING_METHOD=METHODS[host]
+                checked=panel.audit(raw,'textarea','clipboard-onboarding');require(checked['valid'],'Product assertions/audit: '+','.join(checked['errors']))
+            else:
+                native_pass(functional,stages,eq,require)
+        else:
+            require(functional.get('status')=='failed' or 'failureType' in summary,'Missing later failure')
+        if host=='native':
+            eq(functional,'automationRestoreVerified',True);eq(functional,'fieldActivationAttempts',1)
+        else:eq(functional['automationRestore'],'verified',True)
+        require(not any(k.endswith('ErrorType') for k in functional if 'Restore' in k or 'Verify' in k or 'Cleanup' in k),'Restoration error')
+        result.update(valid=True,observationEligible=True)
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError,RecursionError) as failure:
+        result['errors'].append(str(failure))
+    return result
+
+def native_pass(o,stages,eq,require):
+    for k,v in dict(status='passed',phase='complete',clipboardWritten=True,clipboardInitiallyEmpty=True,clipboardCleared=True,clipboardEmptyAfter=True).items():eq(o,k,v)
+    eq(o,'reopenActions',1)
+    require(type(o.get('optInReopenRequired')) is bool,'Native location branch')
+    names=['open_clipboard_panel','clipboard_admission','clipboard_focus_onboarding','clipboard_enable_onboarding','clipboard_post_enable_location']
+    if o['optInReopenRequired']:names+=['clipboard_reopen_after_enable']
+    names+=['clipboard_enabled','paste_clipboard_tile']
+    require([s['stage'] for s in stages]==names,'Native complete stage sequence')
+    for i,s in enumerate(stages):
+        eq(s,'sequence',i);eq(s,'status','observed');screen=s['screen'];require(P._screen(screen,True),'Native stage tree')
+        if s['stage'] in ('clipboard_admission','clipboard_post_enable_location','clipboard_enabled'):
+            require('action' not in screen,'Observation stage has action')
+        if s['stage']=='clipboard_post_enable_location':
+            inside=P._clipboard_enabled(screen['nodes']);outside=not P._clipboard_header(screen['nodes']) and any(n['visible'] and n['description']=='Clipboard' for n in screen['nodes'])
+            require((inside and not o['optInReopenRequired']) or (outside and o['optInReopenRequired']),'Native location proof')
+        if s['stage']=='clipboard_reopen_after_enable':require(not P._clipboard_header(screen['nodes']) and P._action(screen,('Clipboard',),16,True),'Native reopen action')
+        if s['stage'] in ('clipboard_enabled','paste_clipboard_tile'):require(P._clipboard_enabled(screen['nodes']),'Actual panel proof')
+        if s['stage']=='paste_clipboard_tile':require(P._action(screen,('面板測試🙂',),16,True),'Native paste action')
+    require([s['name'] for s in o['states']]==['before','panelReady','delivered','hidden','reopened'],'Native states')
+    states=[s['native'] for s in o['states']];window=states[0]['windowId']
+    for i,s in enumerate(states):
+        for k,v in dict(status='observed',windowId=window,value='' if i<2 else '面板測試🙂',valueLength=0 if i<2 else 6,
+            unexpectedText=False,viewFocus=True,windowFocus=True,attached=True,shown=True,focusout=0).items():eq(s,k,v)
+        eq(s,'imeKnown',True);eq(s,'imeVisible',i!=3)
+        require(integer(s.get('inputs')),'Native inputs')
+        if i<2:eq(s,'inputs',0)
+        else:require(s['inputs']>0,'No native input');eq(s,'selectionStart',6);eq(s,'selectionEnd',6)
+    for s in states[3:]:
+        for k in ('value','valueLength','inputs','focusout','selectionStart','selectionEnd'):eq(s,k,states[2][k])

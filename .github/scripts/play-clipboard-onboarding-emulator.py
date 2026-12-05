@@ -176,7 +176,7 @@ def stop_qa():
     return {'stopped': False, 'errors': errors}
 
 
-def main(apk_dir, chinese_field='textarea', scenario='clipboard-onboarding'):
+def main(apk_dir, chinese_field='textarea', scenario='clipboard-onboarding', *, receipt_scope=None, receipt_identity=None):
     if scenario not in SCENARIOS:
         raise ValueError('Unknown keyboard scenario')
     method = selected_method(chinese_field, scenario)
@@ -190,6 +190,12 @@ def main(apk_dir, chinese_field='textarea', scenario='clipboard-onboarding'):
                'gboardPrivatePreferencesRestored': False, 'disposableAvdRequired': True,
                'chineseField': chinese_field, 'scenario': scenario, 'selectedMethod': CLASS + '#' + method,
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
+    if receipt_scope is not None:
+        receipt['scope'] = receipt_scope
+    if receipt_identity is not None:
+        if set(receipt_identity) & set(receipt):
+            raise ValueError('Diagnostic identity cannot replace source/selection gates')
+        receipt.update(receipt_identity)
     before = None
     test_ime = None
     test_package = None

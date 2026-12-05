@@ -16,7 +16,7 @@ internal class ExistingTalkBackFixture {
     private val context = inst.targetContext
     private var baseline: Map<String, String?>? = null
 
-    fun setUp() {
+    fun setUp(beforePhase: String = "before-WebView") {
         assertEquals("Owner must enable TalkBack first and explicitly select this cohort", "true",
             InstrumentationRegistry.getArguments().getString("observeExistingTalkBack"))
         assertTrue("Only isolated QA packages may run the TalkBack fixture",
@@ -24,7 +24,7 @@ internal class ExistingTalkBackFixture {
         baseline = settings()
         // Connecting ordinary UiAutomation would suppress the service being measured.
         inst.getUiAutomation(AUTOMATION_FLAGS)
-        assertReady("before-WebView")
+        assertReady(beforePhase)
     }
 
     fun assertReady(phase: String) {

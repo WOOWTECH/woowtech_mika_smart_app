@@ -21,7 +21,8 @@ import java.util.concurrent.atomic.AtomicReference
  * controls fail with the last bounded tree, never a guessed coordinate/retry.
  */
 internal class GboardPanelControls(private val auto: UiAutomation, private val evidence: JSONObject,
-    private val pasteObservationWeb: WebView? = null, private val expectedDocument: String? = null) {
+    private val pasteObservationWeb: WebView? = null, private val expectedDocument: String? = null,
+    private val enableObservation: GboardEnableObservation? = null) {
     private fun isClipboardPanel() = evidence.getString("panel") in setOf("clipboard", "clipboard-draft")
     private fun matches(node: AccessibilityNodeInfo, labels: Set<String>) = node.isVisibleToUser &&
         listOfNotNull(node.text?.toString(), node.contentDescription?.toString()).any { value ->
@@ -85,15 +86,17 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         }
         record.put("attempts", 1)
         val observePaste = stage == "paste_clipboard_tile" && pasteObservationWeb != null
-        val started = if (observePaste) SystemClock.elapsedRealtime() else 0L
-        val startedUptime = if (observePaste) SystemClock.uptimeMillis() else 0L
+        val observeEnable = stage == "clipboard_enable_onboarding" && enableObservation != null
+        val timed = observePaste || observeEnable
+        val started = if (timed) SystemClock.elapsedRealtime() else 0L
+        val startedUptime = if (timed) SystemClock.uptimeMillis() else 0L
         try {
             record.put("accepted", node.performAction(action))
         } catch (failure: Throwable) {
-            if (observePaste) record.put("actionErrorType", failure.javaClass.simpleName)
+            if (timed) record.put("actionErrorType", failure.javaClass.simpleName)
             throw failure
         } finally {
-            if (observePaste) {
+            if (timed) {
                 val ended = SystemClock.elapsedRealtime()
                 val endedUptime = SystemClock.uptimeMillis()
                 record.put("timing", JSONObject().put("schema", 1)
@@ -102,6 +105,10 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
                     .put("elapsedMs", ended - started).put("uptimeMs", endedUptime - startedUptime)
                     .put("timeoutCauseEstablished", false))
             }
+            if (observeEnable) try { enableObservation!!.record(screen.receipt.getInt("windowId"),
+                evidence.getInt("panelStageCount") - 1, record) { window, deadline, active ->
+                rejectedActionSnapshot(window, deadline, active)
+            } } catch (failure: Throwable) { record.put("observationErrorType", failure.javaClass.simpleName) }
         }
         if (observePaste && !record.getBoolean("accepted")) {
             val original = IllegalStateException("Panel action refused")
