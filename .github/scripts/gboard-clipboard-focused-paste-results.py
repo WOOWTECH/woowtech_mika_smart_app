@@ -55,6 +55,14 @@ def audit(raw,host):
         def single(key):
             values=[v for k,v in rows if k==key];require(len(values)==1,'Exactly one '+key);return values[0]
         summary=single(RESULT);functional=single('gboard_panel_result')
+        # A failure-only witness never supplies readiness or a missing functional phase.
+        require(not any(k=='gboard_clipboard_setup_failure' for k,_ in rows),'Setup failure cannot be functional evidence')
+        if 'setupWitness' in summary or 'setupWitnessQuiescent' in summary:
+            witness=summary.get('setupWitness')
+            require(type(witness) is dict and set(witness)=={'schema','status','invoked','inFlight','uncertainWork'} and
+                    type(witness.get('schema')) is int and witness['schema']==1 and witness.get('status')=='notInvoked' and
+                    all(witness.get(k) is False for k in ('invoked','inFlight','uncertainWork')) and
+                    summary.get('setupWitnessQuiescent') is True,'Setup witness incomplete/unknown')
         for obj in (summary,functional):
             require(type(obj.get('focusedPasteRevision')) is int and obj['focusedPasteRevision']==REVISION,'Focused paste revision')
             require(not any(k in obj for k in ('refreshComparison','focusIdentityRevision','focusIdentityCleanup')),'Mixed diagnostic scope')

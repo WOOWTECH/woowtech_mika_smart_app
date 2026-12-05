@@ -16,7 +16,8 @@ PHASES={
 KEY='gboard_clipboard_enable_observation'
 RESULT='gboard_clipboard_host_result'
 CAPS={KEY:160*1024,RESULT:16*1024,'gboard_panel_stage':192*1024,'gboard_panel_result':32*1024,
-      'gboard_native_clipboard_result':32*1024,'gboard_panel_paste_observation':160*1024}
+      'gboard_native_clipboard_result':32*1024,'gboard_panel_paste_observation':160*1024,
+      'gboard_clipboard_setup_failure':48*1024}
 
 def load_panel():
     spec=importlib.util.spec_from_file_location('_host_panel',Path(__file__).with_name('gboard-panel-results.py'))

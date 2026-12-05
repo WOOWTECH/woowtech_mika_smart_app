@@ -34,6 +34,7 @@ CHANGES=[
  '                controls.action("paste_clipboard_tile", setOf(expected), inClipboard = true)'),
 ('                if (focusedPaste) assertEquals("focused paste must deliver exactly one input", 1, delivered.getInt("inputs"))\n','')]
 def normalize_fixture(text):
+    text=load('setup_witness_guard','test-play-clipboard-onboarding.py').strip_failure_witness(text.encode()).decode()
     for new,old in CHANGES:
         if text.count(new)!=1:raise ValueError('Exact focused fixture addition missing/modified')
         text=text.replace(new,old,1)
@@ -67,6 +68,40 @@ def refuse_focus(f):
     r.update(status='failed',phase=A.FOCUS,panelStageCount=len(s),states=r['states'][:2]);h.update(status='failed',failureType='IllegalStateException')
 
 class FocusedTests(unittest.TestCase):
+    def test_setup_witness_quiescence_is_separate_and_fail_closed(self):
+        f=fixtures();f[3]['setupWitness']=dict(schema=1,status='notInvoked',invoked=False,inFlight=False,uncertainWork=False)
+        f[3]['setupWitnessQuiescent']=True
+        self.assertTrue(A.audit(raw(f=f),'product')['valid'])
+        for key,value in [('schema',True),('status','timeout'),('invoked',True),('inFlight',True),('uncertainWork',True),('inFlight',0)]:
+            g=copy.deepcopy(f);g[3]['setupWitness'][key]=value
+            self.assertFalse(A.audit(raw(f=g),'product')['valid'])
+        for value in (False,None,1,'true'):
+            g=copy.deepcopy(f);g[3]['setupWitnessQuiescent']=value
+            self.assertFalse(A.audit(raw(f=g),'product')['valid'])
+
+    def test_setup_witness_separate_cap_framing_and_no_functional_repair(self):
+        text=raw();key='gboard_clipboard_setup_failure'
+        boundary=F.payload(A.RESULT,fixtures()[3])
+        self.assertIn(boundary,text)
+        payload=F.payload(key,dict(schema=1,status='incomplete',complete=False))
+        altered=text.replace(boundary,payload+boundary)
+        rows,code=A.H.records(altered,'product',method=A.METHODS['product'],result_key=A.RESULT)
+        self.assertEqual(code,0);self.assertEqual(sum(k==key for k,_ in rows),1)
+        self.assertFalse(A.audit(altered,'product')['valid'])
+        phase=F.phase(A.H.PHASES['product'][1])
+        failed=altered.replace(phase,'').replace('INSTRUMENTATION_STATUS_CODE: 0','INSTRUMENTATION_STATUS_CODE: -2')
+        parsed=R.parse(failed,'product',focused_paste=True)
+        self.assertTrue(parsed['problems']);self.assertFalse(parsed['enableDiagnostic']['valid'])
+        cap=A.H.CAPS[key]
+        at_cap='{"pad":"'+'x'*(cap-10)+'"}'
+        self.assertEqual(len(at_cap.encode()),cap)
+        def framed(value):return 'INSTRUMENTATION_STATUS: '+key+'='+value+'\nINSTRUMENTATION_STATUS_CODE: 2\n'
+        A.H.records(text.replace(boundary,framed(at_cap)+boundary),'product',method=A.METHODS['product'],result_key=A.RESULT)
+        for malformed in [at_cap+' ', '{"schema":1,"schema":1}']:
+            with self.assertRaises(ValueError):A.H.records(text.replace(boundary,framed(malformed)+boundary),'product',method=A.METHODS['product'],result_key=A.RESULT)
+        for invalid in [payload+text,text+payload,text.replace(boundary,payload.replace('CODE: 2','CODE: 1')+boundary)]:
+            with self.assertRaises(ValueError):A.H.records(invalid,'product',method=A.METHODS['product'],result_key=A.RESULT)
+
     def test_two_hosts_both_preselected_onboarding_branches(self):
         for h in A.METHODS:
             for reopen in (False,True):

@@ -132,7 +132,16 @@ class BotWebImeAccessibilityDeviceTest {
         // Editable virtual nodes can appear behind the host's startup overlay. The native
         // switch button is only composed after the fixture has actually been revealed.
         val switchLabel = context.getString(R.string.bot_services_switch)
-        waitForHostReveal(switchLabel)
+        try {
+            waitForHostReveal(switchLabel)
+        } catch (failure: Throwable) {
+            // The original predicate has finished/frozen; this cannot make setup ready.
+            if (observeClipboardSetupReadiness) ClipboardSetupFailureObservation.rethrow(failure) {
+                ClipboardSetupFailureObservation.record(instrumentation, { automation }, scenario,
+                    expectedWebViewClass, switchLabel)
+            }
+            throw failure
+        }
     }
 
     private fun waitForHostReveal(switchLabel: String) {

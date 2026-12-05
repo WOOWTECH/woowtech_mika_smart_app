@@ -42,7 +42,17 @@ def exact_range(source, start, end):
         raise ValueError('Source boundary order')
     return a, b, source[a:b]
 
+# Reverse only the exact failure-only call site, retaining all original predicate bytes.
+def strip_failure_witness(current):
+    start = b'        try {\n            waitForHostReveal(switchLabel)'
+    end = b'    private fun waitForHostReveal'
+    a, b, block = exact_range(current, start, end)
+    if hashlib.sha256(block).hexdigest() != 'c4e3af63d6d0bf425058e12a5fcf1989fd3ee264463682389d6222287b821fe0':
+        raise ValueError('Unreviewed failure witness call site')
+    return current[:a] + b'        waitForHostReveal(switchLabel)\n    }\n\n' + current[b:]
+
 def verify_fixture_bytes(current, baseline):
+    current = strip_failure_witness(current)
     for start, end, expected_hash, original_start in READINESS_RANGES:
         a, b, block = exact_range(current, start, end)
         if hashlib.sha256(block).hexdigest() != expected_hash:
@@ -159,6 +169,20 @@ class IntegrationTests(unittest.TestCase):
         for path in ['.github/workflows/play-web-viewport-regression.yml','.github/scripts/play-viewport-regression-emulator.py',
                      kt+'GboardLanguageInventory.kt']:
             self.assertEqual((ROOT/path).read_bytes(),subprocess.check_output(['git','show',runner.PRODUCT_BASELINE+':'+path],cwd=ROOT))
+
+    def test_failure_witness_exact_callsite_no_swallowed_or_changed_failure(self):
+        path='app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt'
+        current=(ROOT/path).read_bytes()
+        baseline=subprocess.check_output(['git','show',runner.PRODUCT_BASELINE+':'+path],cwd=ROOT)
+        for before, after in [
+            (b'if (observeClipboardSetupReadiness) ClipboardSetupFailureObservation.rethrow(failure)',
+             b'if (true) ClipboardSetupFailureObservation.rethrow(failure)'),
+            (b'            throw failure\n', b'            return\n'),
+            (b'ClipboardSetupFailureObservation.rethrow(failure)', b'ClipboardSetupFailureObservation.rethrow(AssertionError())'),
+            (b'            waitForHostReveal(switchLabel)\n', b'            waitForHostReveal(switchLabel)\n            waitForHostReveal(switchLabel)\n'),
+        ]:
+            self.assertIn(before,current)
+            with self.assertRaises(ValueError): verify_fixture_bytes(current.replace(before,after,1),baseline)
 
     def test_readiness_allowance_rejects_predicate_wait_and_unrelated_changes(self):
         path='app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt'

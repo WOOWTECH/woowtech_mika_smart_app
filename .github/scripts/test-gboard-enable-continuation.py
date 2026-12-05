@@ -53,6 +53,10 @@ def main():
     reveal = method(fixture, 'private fun waitForHostReveal(')
     native_ready = method(fixture, 'private fun webReady(')
     wait = method(fixture, 'private fun waitFor(')
+    host = (KT / 'GboardClipboardHostComparisonDeviceTest.kt').read_text()
+    witness = method(host, 'internal class WitnessState(')
+    preserve = method(host, 'internal fun rethrow(')
+    complete_tree = method(host, 'internal fun treeComplete(')
     harness = r'''
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -113,6 +117,11 @@ internal class SetupHarness(var observeClipboardSetupReadiness: Boolean, var sce
     /* EXACT_WAIT */
     fun run() = waitForHostReveal("synthetic-label")
     fun summary() = setupReadiness?.summary()
+}
+internal object FailureWitness {
+    /* EXACT_WITNESS */
+    /* EXACT_PRESERVE */
+    /* EXACT_COMPLETE_TREE */
 }
 class GboardEnableObservation { /* EXACT_PROGRESS */ }
 class AccessibilityNodeInfo(val trace: MutableList<String>, val kids: List<AccessibilityNodeInfo> = emptyList()) {
@@ -604,6 +613,56 @@ fun main() {
     }
     println("focusedPasteCases=$focusedCases")
 
+    var witnessCases=0
+    fun witnessCase(block: () -> Unit) { block(); witnessCases++ }
+    witnessCase {
+        val s=FailureWitness.WitnessState(100)
+        s.publish(true,"native",false,10);s.publish(false,"partial",false,20)
+        val frozen=s.freeze();check(frozen.native=="native" && frozen.tree=="partial" && !frozen.treeDone)
+        s.publish(false,"late-success",true,30);check(s.freeze()===frozen && !s.active(30))
+    }
+    for(now in listOf(100L,101L,10000L)) witnessCase {
+        val s=FailureWitness.WitnessState(100);s.publish(true,"on-time",true,99)
+        s.publish(false,"late",true,now);val r=s.freeze()
+        check(r.nativeDone && !r.treeDone && r.tree==null && !s.active(now))
+    }
+    witnessCase {
+        val s=FailureWitness.WitnessState(100);val r=s.freeze()
+        check(r.native==null && r.tree==null && !r.nativeDone && !r.treeDone)
+    }
+    witnessCase {
+        val s=FailureWitness.WitnessState(100);s.publish(false,"partial",false,10)
+        s.publish(false,"complete",true,11);s.publish(true,"native",true,12)
+        val r=s.freeze();check(r.tree=="complete" && r.nativeDone && r.treeDone)
+    }
+    witnessCase {
+        val s=FailureWitness.WitnessState(100);val ready=CountDownLatch(1);val release=CountDownLatch(1)
+        val worker=Thread { ready.countDown();release.await();s.publish(false,"late-thread",true,20) }
+        worker.start();check(ready.await(1,TimeUnit.SECONDS));val r=s.freeze();release.countDown();worker.join(1000)
+        check(!worker.isAlive && s.freeze()===r && r.tree==null)
+    }
+    for(kind in listOf("ok","extra","self")) witnessCase {
+        val primary=AssertionError("original");val extra=IllegalStateException("diagnostic")
+        val seen=failureOf { FailureWitness.rethrow(primary) {
+            if(kind=="extra")throw extra
+            if(kind=="self")throw primary
+        } }
+        check(seen===primary)
+        check(primary.suppressed.toList()==if(kind=="extra")listOf(extra) else emptyList<Throwable>())
+    }
+    // The complete predicate actually used by the observer rejects caps, missing children,
+    // null roots, absent/disabled window enumeration and query errors.
+    witnessCase { check(FailureWitness.treeComplete(true,false,0,0,1,false)) }
+    for(retrieve in listOf<Boolean?>(false,null)) witnessCase {
+        check(!FailureWitness.treeComplete(retrieve,false,0,0,1,false))
+    }
+    for(kind in 0..4) witnessCase {
+        check(!FailureWitness.treeComplete(true,kind==0,if(kind==1)1 else 0,
+            if(kind==2)1 else 0,if(kind==3)0 else 1,kind==4))
+    }
+    println("setupFailureWitnessCases=$witnessCases")
+
+
 
 }
 '''
@@ -616,7 +675,8 @@ fun main() {
                               ('/* EXACT_IDENTITY_SCOPE */', identity_scope.replace('AccessibilityNodeInfo', 'Node')), ('/* EXACT_PROGRESS */', progress),
                               ('/* EXACT_TRAVERSAL */', traversal), ('/* EXACT_SETUP */', setup),
                               ('/* EXACT_REVEAL */', reveal), ('/* EXACT_NATIVE_READY */', native_ready),
-                              ('/* EXACT_WAIT */', wait)]:
+                              ('/* EXACT_WAIT */', wait), ('/* EXACT_WITNESS */', witness),
+                              ('/* EXACT_PRESERVE */', preserve), ('/* EXACT_COMPLETE_TREE */', complete_tree)]:
         assert harness.count(placeholder) == 1
         harness = harness.replace(placeholder, code)
     lib = args.compiler_lib.resolve()
@@ -636,10 +696,10 @@ fun main() {
                                  'GateHarnessKt'], capture_output=True, text=True, timeout=15)
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)
-        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12\nsetupReadinessCases=16\nrefreshCases=32\nidentityCases=21\nfocusedPasteCases=20', result.stdout
-    print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'setupReadinessCasesPassed': 16, 'refreshCasesPassed': 32, 'identityCasesPassed': 21, 'focusedPasteCasesPassed': 20,
+        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12\nsetupReadinessCases=16\nrefreshCases=32\nidentityCases=21\nfocusedPasteCases=20\nsetupFailureWitnessCases=18', result.stdout
+    print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'setupReadinessCasesPassed': 16, 'refreshCasesPassed': 32, 'identityCasesPassed': 21, 'focusedPasteCasesPassed': 20, 'setupFailureWitnessCasesPassed': 18,
                       'compileExitCode': 0, 'executionExitCode': 0,
-                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait + refresh_enum + refresh_policy + identity_class + identity_scope + focused_flow + focused_guard).encode()).hexdigest(),
+                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait + refresh_enum + refresh_policy + identity_class + identity_scope + focused_flow + focused_guard + witness + preserve + complete_tree).encode()).hexdigest(),
                       'androidRuntime': False, 'gradle': False, 'device': False,
                       'identityApiMappedToFakeNode': True}))
 

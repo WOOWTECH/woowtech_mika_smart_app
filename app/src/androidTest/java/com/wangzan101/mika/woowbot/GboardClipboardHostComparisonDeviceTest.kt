@@ -1,6 +1,7 @@
 package com.wangzan101.mika.woowbot
 
 import android.app.UiAutomation
+import android.app.Instrumentation
 import android.content.ComponentName
 import android.content.Intent
 import android.os.*
@@ -8,6 +9,9 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.webkit.WebView
+import android.view.View
+import android.view.ViewGroup
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.BuildConfig
@@ -113,6 +117,16 @@ class GboardClipboardHostComparisonDeviceTest {
             }
             if (readerStarted) attempt("readerAfter") { reader.assertReady("after-assertions") }
             attempt("observationQuiescent") { observation.assertQuiescent() }
+            if (focusedPaste) {
+                result.put("setupWitness", ClipboardSetupFailureObservation.summary())
+                try {
+                    ClipboardSetupFailureObservation.assertQuiescent()
+                    result.put("setupWitnessQuiescent", true)
+                } catch (failure: Throwable) {
+                    result.put("setupWitnessQuiescent", false)
+                    if (primary == null) primary = failure else primary!!.addSuppressed(failure)
+                }
+            }
             attempt("hostClosed") { product?.tearDown(); native?.close() }
             if (native != null) result.put("nativeCleanup", native.cleanup)
             if (readerStarted) attempt("readerAfterCleanup") { reader.assertReady(when (host) {
@@ -320,5 +334,276 @@ class GboardClipboardHostComparisonDeviceTest {
                 check(count==1);check(requireNotNull(candidate).performAction(16)) { "Native single field click refused" }
             } finally { candidate?.recycle(); windows.forEach { it.recycle() } }
         }
+    }
+}
+
+/** Failure-only witness; no serviceInfo/listener changes, JS, focus, refresh or actions. */
+internal object ClipboardSetupFailureObservation {
+    private const val BUDGET_MS = 2_000L
+    private const val MAX_NODES = 64
+    private const val MAX_DEPTH = 16
+    private const val MAX_WINDOWS = 8
+    private const val RECEIPT_BYTES = 48 * 1024
+    private val busy = AtomicBoolean(false) // A timed-out worker poisons this process; never reused.
+    private val outcome = AtomicReference("notInvoked")
+
+    fun summary(): JSONObject = JSONObject().put("schema", 1).put("status", outcome.get())
+        .put("invoked", outcome.get() != "notInvoked").put("inFlight", busy.get()).put("uncertainWork", busy.get())
+
+    fun assertQuiescent() { check(!busy.get()) { "Setup witness work uncertain" } }
+
+    internal fun rethrow(primary: Throwable, observe: () -> Unit): Nothing {
+        try { observe() } catch (extra: Throwable) { if (extra !== primary) primary.addSuppressed(extra) }
+        throw primary
+    }
+
+    internal fun treeComplete(retrieve: Boolean?, truncated: Boolean, missingChildren: Int,
+        nullRoots: Int, windows: Int, queryFailed: Boolean): Boolean {
+        return retrieve == true && !truncated && missingChildren == 0 && nullRoots == 0 && windows > 0 && !queryFailed
+    }
+
+    /** Only immutable serialized snapshots cross threads. Expired/late publications are ignored. */
+    internal class WitnessState(private val deadline: Long) {
+        internal data class Snapshot(val native: String?, val tree: String?,
+            val nativeDone: Boolean, val treeDone: Boolean)
+        private var state = Snapshot(null, null, false, false)
+        private var frozen: Snapshot? = null
+        @Synchronized fun active(now: Long) = frozen == null && now < deadline
+        @Synchronized fun publish(native: Boolean, value: String, done: Boolean, now: Long) {
+            if (!active(now)) return
+            state = if (native) state.copy(native = value, nativeDone = done)
+                else state.copy(tree = value, treeDone = done)
+        }
+        @Synchronized fun freeze(): Snapshot = frozen ?: state.also { frozen = it }
+    }
+
+    @Suppress("DEPRECATION")
+    fun record(inst: Instrumentation, automation: () -> UiAutomation,
+        scenario: ActivityScenario<BotServiceActivity>?, expected: Class<out WebView>, switchLabel: String) {
+        val args = InstrumentationRegistry.getArguments()
+        val selector = args.getString("class")
+        val host = when (selector) {
+            GboardClipboardHostComparisonDeviceTest::class.java.name + "#productFocusedClipboardPaste" -> "product"
+            GboardClipboardHostComparisonDeviceTest::class.java.name + "#platformFocusedClipboardPaste" -> "platform"
+            else -> return // Historical methods/other fixtures have no new observer.
+        }
+        val started = SystemClock.elapsedRealtime()
+        outcome.set("started")
+        val receipt = JSONObject().put("schema", 1).put("method", selector).put("host", host)
+            .put("diagnosticOnly", true).put("originalFailureRetained", true).put("readinessRecovered", false)
+            .put("readMode", "accessibility_snapshot_no_cache_clear").put("nonAtomic", true)
+            .put("priorTitleGatePassed", true).put("currentDomQueried", false)
+            .put("startedElapsedMs", started).put("budgetMs", BUDGET_MS)
+            .put("maxNodes", MAX_NODES).put("maxDepth", MAX_DEPTH).put("maxWindows", MAX_WINDOWS)
+            .put("nativeMaxNodes", 256).put("nativeMaxDepth", 24).put("receiptCapBytes", RECEIPT_BYTES)
+            .put("status", "unavailable").put("complete", false).put("inFlight", false)
+        try {
+            check(BuildConfig.DEBUG && BuildConfig.PLAY_EDITION && Build.VERSION.SDK_INT == 35)
+            check(Build.HARDWARE in setOf("ranchu", "goldfish"))
+            check(inst.targetContext.packageName == "io.woowtech.assistant.dev")
+            check(inst.context.packageName == inst.targetContext.packageName + ".test")
+            check(args.getString("gboardProbeFreshEmulator") == "true" && args.getString("focusedClipboardPaste") == "true")
+            check(args.getString("observeClipboardEnable") == "true" && args.getString("clipboardHost") == host)
+            check(args.getString("expectedProductWebView") == if (host == "platform") "platform" else "preserving")
+            check(BotServiceActivity.debugWebFixture != null)
+            check(busy.compareAndSet(false, true)) { "Previous setup witness still uncertain" }
+            val state = WitnessState(started + BUDGET_MS)
+            val done = CountDownLatch(2)
+            fun active() = state.active(SystemClock.elapsedRealtime())
+            fun publish(native: Boolean, value: JSONObject, finished: Boolean = false) {
+                state.publish(native, value.toString(), finished, SystemClock.elapsedRealtime())
+            }
+            fun launch(native: Boolean, read: (JSONObject) -> Unit) {
+                Thread({
+                    val sample = JSONObject().put("status", "incomplete").put("complete", false)
+                        .put("startedElapsedMs", SystemClock.elapsedRealtime()).put("truncated", false)
+                    try { if (active()) read(sample) }
+                    catch (failure: Throwable) {
+                        sample.put("status", if (active()) "unavailable" else "timeout")
+                            .put("complete", false).put("errorType", failure.javaClass.simpleName.take(80))
+                    } finally {
+                        sample.put("returnedElapsedMs", SystemClock.elapsedRealtime())
+                        try { publish(native, sample, true) } finally { done.countDown() }
+                    }
+                }, if (native) "clipboard-setup-native" else "clipboard-setup-ax").apply { isDaemon = true }.start()
+            }
+            launch(true) { sample ->
+                // onActivity is used from this worker, never blocking the instrumentation deadline.
+                // Catch inside the callback as well: diagnostics cannot throw onto the app main thread.
+                requireNotNull(scenario).onActivity { activity ->
+                    if (active()) try {
+                        val root = activity.window.decorView
+                        sample.put("sampleElapsedMs", SystemClock.elapsedRealtime())
+                            .put("runtimeActivityClass", activity.javaClass.name.take(160))
+                            .put("lifecycle", activity.lifecycle.currentState.name)
+                            .put("expectedLabelResourceMatches", activity.getString(com.wangzan101.mika.R.string.bot_services_switch) == switchLabel)
+                            .put("root", nativeMetadata(root))
+                        publish(true, sample)
+                        var count = 0
+                        var webCount = 0
+                        fun visit(view: View, depth: Int) {
+                            check(active()) { "Deadline" }
+                            if (count >= 256 || depth > 24) {
+                                sample.put("truncated", true); error("Native limit")
+                            }
+                            count++
+                            if (view is WebView) {
+                                webCount++
+                                if (webCount == 1) sample.put("web", nativeMetadata(view))
+                                    .put("runtimeHostClass", view.javaClass.name.take(160))
+                                    .put("expectedHostClassMatches", view.javaClass == expected)
+                            }
+                            if (view is ViewGroup) for (i in 0 until view.childCount) visit(view.getChildAt(i), depth + 1)
+                        }
+                        try { visit(root, 0) } finally { sample.put("visitedNodes", count).put("webViewCount", webCount) }
+                        if (webCount != 1) sample.put("runtimeHostClass", JSONObject.NULL)
+                            .put("expectedHostClassMatches", JSONObject.NULL)
+                        sample.put("status", "observed").put("complete", true)
+                    } catch (failure: Throwable) {
+                        sample.put("status", if (active()) "unavailable" else "timeout")
+                            .put("complete", false).put("errorType", failure.javaClass.simpleName.take(80))
+                    }
+                }
+            }
+            launch(false) { sample ->
+                check(active())
+                val auto = automation()
+                val nodes = JSONArray(); val windows = JSONArray()
+                sample.put("nodes", nodes).put("windows", windows).put("missingChildren", 0)
+                    .put("nullRoots", 0).put("visitedNodes", 0).put("phase", "service_info")
+                publish(false, sample)
+                val flags = auto.serviceInfo?.flags
+                val retrieve = flags?.let {
+                    it and android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS != 0
+                }
+                sample.put("serviceInfoFlags", flags ?: JSONObject.NULL)
+                    .put("retrieveInteractiveWindows", retrieve ?: JSONObject.NULL)
+                    .put("windowEnumerationStatus", if (retrieve == true) "pending" else if (retrieve == false) "not_enabled" else "unknown")
+                var visited = 0
+                var childReads = 0
+                fun checkpoint() { check(active()) { "Deadline" } }
+                fun visit(node: AccessibilityNodeInfo, depth: Int, parent: Int, origin: Int) {
+                    checkpoint()
+                    if (visited >= MAX_NODES || depth > MAX_DEPTH) {
+                        sample.put("truncated", true); error("Tree limit")
+                    }
+                    val index = visited++
+                    val bucket = packageBucket(node.packageName)
+                    val children = node.childCount
+                    val className = node.className?.toString()
+                    if ((className?.length ?: 0) > 160) { sample.put("truncated", true); error("Class limit") }
+                    nodes.put(JSONObject().put("index", index).put("parent", parent).put("depth", depth)
+                        .put("sampleElapsedMs", SystemClock.elapsedRealtime())
+                        .put("originWindow", origin).put("package", bucket).put("class", className ?: JSONObject.NULL)
+                        .put("windowId", node.windowId).put("visible", node.isVisibleToUser).put("childCount", children)
+                        // No arbitrary text is serialized; foreign package text is never read.
+                        .put("switchLabelMatches", if (bucket == "host") switchMatches(node, switchLabel) else JSONObject.NULL))
+                    sample.put("visitedNodes", visited)
+                    publish(false, sample)
+                    for (i in 0 until children) {
+                        checkpoint()
+                        if (childReads >= MAX_NODES) { sample.put("truncated", true); error("Child read limit") }
+                        childReads++; sample.put("childReads", childReads)
+                        val child = node.getChild(i)
+                        if (child == null) sample.put("missingChildren", sample.getInt("missingChildren") + 1)
+                        else try { visit(child, depth + 1, index, origin) } finally { child.recycle() }
+                    }
+                }
+                checkpoint(); sample.put("phase", "active_root"); publish(false, sample)
+                var queryFailed = false
+                val root = try { auto.rootInActiveWindow } catch (failure: Throwable) {
+                    queryFailed = true
+                    sample.put("activeRootErrorType", failure.javaClass.simpleName.take(80)); null
+                }
+                sample.put("activeRootPresent", if (queryFailed) JSONObject.NULL else root != null)
+                    .put("activeRootWindowId", root?.windowId ?: JSONObject.NULL)
+                    .put("activeRootSampleElapsedMs", SystemClock.elapsedRealtime())
+                var allWindows: List<AccessibilityWindowInfo> = emptyList()
+                try {
+                    checkpoint(); sample.put("phase", "windows"); publish(false, sample)
+                    try { allWindows = auto.windows } catch (failure: Throwable) {
+                        queryFailed = true
+                        sample.put("windowEnumerationStatus", "unavailable")
+                            .put("windowsErrorType", failure.javaClass.simpleName.take(80))
+                    }
+                    sample.put("reportedWindowCount", allWindows.size)
+                    if (retrieve == true && !sample.has("windowsErrorType"))
+                        sample.put("windowEnumerationStatus", if (allWindows.isEmpty()) "empty_observation" else "observed")
+                    if (allWindows.size > MAX_WINDOWS) sample.put("truncated", true)
+                    // Window identities survive even if subsequent traversal reaches its cap.
+                    for (window in allWindows.take(MAX_WINDOWS)) {
+                        checkpoint()
+                        val item = JSONObject().put("id", window.id).put("type", window.type)
+                            .put("sampleElapsedMs", SystemClock.elapsedRealtime())
+                            .put("active", window.isActive).put("focused", window.isFocused)
+                        windows.put(item)
+                    }
+                    checkpoint(); sample.put("phase", "active_root_traversal"); publish(false, sample)
+                    if (root == null) sample.put("nullRoots", 1) else visit(root, 0, -1, -1)
+                    sample.put("activeRootTraversalComplete", root != null && sample.getInt("missingChildren") == 0)
+                    for ((index, window) in allWindows.take(MAX_WINDOWS).withIndex()) {
+                        checkpoint(); sample.put("phase", "window_root"); publish(false, sample)
+                        val item = windows.getJSONObject(index)
+                        val windowRoot = window.root
+                        try {
+                            item.put("rootPresent", windowRoot != null)
+                            if (windowRoot == null) sample.put("nullRoots", sample.getInt("nullRoots") + 1)
+                            else { item.put("rootPackage", packageBucket(windowRoot.packageName)); visit(windowRoot, 0, -1, window.id) }
+                        } finally { windowRoot?.recycle() }
+                    }
+                } finally {
+                    try { root?.recycle() } finally { allWindows.forEach { it.recycle() } }
+                }
+                val complete = treeComplete(retrieve, sample.getBoolean("truncated"), sample.getInt("missingChildren"),
+                    sample.getInt("nullRoots"), allWindows.size, queryFailed)
+                sample.put("phase", "returned").put("status", if (complete) "observed" else "incomplete").put("complete", complete)
+            }
+            done.await((started + BUDGET_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            val snapshot = state.freeze()
+            val finished = done.count == 0L && snapshot.nativeDone && snapshot.treeDone
+            if (finished) busy.set(false) // Never clear poison on a late worker return.
+            val native = snapshot.native?.let(::JSONObject)
+            val tree = snapshot.tree?.let(::JSONObject)
+            val complete = finished && native?.optBoolean("complete") == true && tree?.optBoolean("complete") == true
+            receipt.put("native", native ?: JSONObject.NULL).put("automation", tree ?: JSONObject.NULL)
+                .put("complete", complete).put("inFlight", !finished).put("uncertainWork", !finished)
+                .put("status", if (!finished) "timeout" else if (complete) "observed" else "incomplete")
+        } catch (failure: Throwable) {
+            receipt.put("errorType", failure.javaClass.simpleName.take(80)).put("inFlight", busy.get())
+                .put("uncertainWork", busy.get()).put("complete", false)
+        }
+        receipt.put("returnedElapsedMs", SystemClock.elapsedRealtime())
+        if (receipt.toString().toByteArray(Charsets.UTF_8).size > RECEIPT_BYTES) {
+            receipt.remove("native"); receipt.remove("automation")
+            receipt.put("status", "receipt_limit").put("complete", false).put("truncated", true)
+        }
+        outcome.set(receipt.getString("status"))
+        inst.sendStatus(2, Bundle().apply { putString("gboard_clipboard_setup_failure", receipt.toString()) })
+    }
+
+    @Suppress("DEPRECATION")
+    private fun nativeMetadata(view: View): JSONObject {
+        val node = AccessibilityNodeInfo.obtain(view) // Public native window identity; no provider/root lookup.
+        val window = try { node.windowId } finally { node.recycle() }
+        return JSONObject().put("class", view.javaClass.name.take(160)).put("windowId", window)
+            .put("attached", view.isAttachedToWindow).put("shown", view.isShown)
+            .put("windowFocus", view.hasWindowFocus()).put("viewFocus", view.hasFocus())
+            .put("width", view.width).put("height", view.height)
+    }
+
+    private fun packageBucket(value: CharSequence?): String = when (value?.toString()) {
+        "io.woowtech.assistant.dev" -> "host"
+        "com.google.android.inputmethod.latin" -> "keyboard"
+        "com.google.android.marvin.talkback" -> "talkback"
+        null -> "unknown"
+        else -> "other"
+    }
+
+    @Suppress("DEPRECATION")
+    private fun switchMatches(node: AccessibilityNodeInfo, label: String): Boolean {
+        if (WebFocusNodeLabels.ownLabel(node, label)) return true
+        val linked = node.labeledBy ?: return false
+        return try { packageBucket(linked.packageName) == "host" && WebFocusNodeLabels.ownLabel(linked, label) }
+        finally { linked.recycle() }
     }
 }
