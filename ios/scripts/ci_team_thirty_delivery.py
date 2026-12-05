@@ -22,6 +22,7 @@ TEAM = {
     'BotWebRequestCompatibilityTests': 4,
 }
 RELEASE_UI = 'WoowAssistantUITests/WoowAssistantUITests/testSettingsAboutShowsInstalledVersionAndReturnsToSettings'
+DELAYED_CANCEL_UI = 'WoowAssistantUITests/WoowAssistantUITests/testDelayedConnectionCancelSaveAndLeaveCannotPublishOldResult'
 MAXIMUM = {'focused': 300, 'remaining-wk': 240, 'remaining-ui': 300}
 # Run47465563975 spent2077s in the first20 of22 UI cases, then the
 # 36-minute outer boundary interrupted the next case and its result bundle.
@@ -66,8 +67,12 @@ def make_plan():
     focused = [s for s in team if '/BotWebReading' in s]
     focused += methods('BotWebFixedEditorFocusCaptureTests', 4)
     focused += methods('BotWebRequestCompatibilityTests', 4)
+    # Run47479871783 reached this failure after the rest of the UI group.
+    # Gate on the same case first, removing it from the remainder so that
+    # every selected method still runs exactly once in this build.
+    focused.append(DELAYED_CANCEL_UI)
     wk, ui = existing['scopes']['wk'], existing['scopes']['ui']
-    if len(focused) != 13 or len(team) != 60 or any(len(s) != len(set(s)) for s in (wk, ui)):
+    if DELAYED_CANCEL_UI not in ui or len(focused) != 14 or len(team) != 60 or any(len(s) != len(set(s)) for s in (wk, ui)):
         raise ValueError('Invalid or duplicate source inventory')
     remaining = (set(team) | set(wk) | set(ui)) - set(focused)
     scopes = {'focused': sorted(focused),

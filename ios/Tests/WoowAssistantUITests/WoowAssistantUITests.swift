@@ -1367,6 +1367,11 @@ final class WoowAssistantUITests: XCTestCase {
         waitUntilHittable(field)
         field.tap()
         field.typeText(text)
+        // Run47479871783 read "Saved after" immediately after typeText;
+        // its failure screenshot already contains the complete draft. Wait
+        // for that exact value without typing again or accepting a prefix.
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 5), .completed)
         XCTAssertEqual(field.value as? String, text)
         let done = app.buttons["chat.dismissKeyboard"]
         waitUntilHittable(done)

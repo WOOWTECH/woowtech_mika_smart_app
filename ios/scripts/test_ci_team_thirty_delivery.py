@@ -48,7 +48,7 @@ class TeamDeliveryTests(unittest.TestCase):
     def test_source_union_preserves_all_team_and_candidate_methods_once(self):
         plan = self.source_plan()
         self.assertEqual(set(plan['scopes']), set(ci.SCOPES))
-        self.assertEqual([len(plan['scopes'][s]) for s in ci.SCOPES], [13, 160, 22])
+        self.assertEqual([len(plan['scopes'][s]) for s in ci.SCOPES], [14, 160, 21])
         actual = [s for scope in ci.SCOPES for s in plan['scopes'][scope]]
         team = {s for name, count in ci.TEAM.items() for s in ci.methods(name, count)}
         team.add(ci.RELEASE_UI)
@@ -58,6 +58,8 @@ class TeamDeliveryTests(unittest.TestCase):
         self.assertEqual(len(actual), len(set(actual)))
         self.assertEqual(plan['expected_count'], 195)
         self.assertIn(ci.RELEASE_UI, plan['scopes']['remaining-ui'])
+        self.assertIn(ci.DELAYED_CANCEL_UI, plan['scopes']['focused'])
+        self.assertNotIn(ci.DELAYED_CANCEL_UI, plan['scopes']['remaining-ui'])
         compatibility = ci.methods('BotWebRequestCompatibilityTests', 4)
         self.assertTrue(set(compatibility).issubset(plan['scopes']['focused']))
         self.assertEqual(len(team & (set(candidate['wk']) | set(candidate['ui']))), 18)
