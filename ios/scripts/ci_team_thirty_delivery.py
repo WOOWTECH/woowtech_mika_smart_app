@@ -22,7 +22,8 @@ TEAM = {
     'BotWebRequestCompatibilityTests': 4,
 }
 RELEASE_UI = 'WoowAssistantUITests/WoowAssistantUITests/testSettingsAboutShowsInstalledVersionAndReturnsToSettings'
-DELAYED_CANCEL_UI = 'WoowAssistantUITests/WoowAssistantUITests/testDelayedConnectionCancelSaveAndLeaveCannotPublishOldResult'
+DELAYED_CANCEL_UI = 'WoowAssistantUITests/WoowAssistantUITests/testDelayedConnectionCancelThenRetestCannotPublishOldResult'
+DELAYED_LEAVE_UI = 'WoowAssistantUITests/WoowAssistantUITests/testDelayedConnectionLeaveCannotPublishOldResultAndLaterSaveWorks'
 NATIVE_PAIRING_UI = tuple('WoowAssistantUITests/BotNativePairingUITests/' + method for method in (
     'testIncomingNativeReplyDoesNotMoveOlderHistoryAndLatestButtonReachesIt',
     'testLongNativeHistoryKeepsReplyAboveKeyboardAndRestoresLatestAfterRelaunch',
@@ -76,13 +77,16 @@ def make_plan():
     # Gate on the same case first, removing it from the remainder so that
     # every selected method still runs exactly once in this build.
     focused.append(DELAYED_CANCEL_UI)
+    # Keep both halves of the previous combined case required and once-only.
+    # Splitting retains the300s ceiling and the complete late-result checks.
+    focused.append(DELAYED_LEAVE_UI)
     # Run47491360843 completed14/160 before discovering these three failures.
     # Include them in the first scope; a failed scope blocks the remainder.
-    # Xcode controls case order within that scope. Keep all195 exactly once.
+    # Xcode controls case order within that scope. Keep all196 exactly once.
     focused.extend(NATIVE_PAIRING_UI)
     wk, ui = existing['scopes']['wk'], existing['scopes']['ui']
-    if (DELAYED_CANCEL_UI not in ui or not set(NATIVE_PAIRING_UI).issubset(ui)
-            or len(focused) != 17 or len(team) != 60 or any(len(s) != len(set(s)) for s in (wk, ui))):
+    if (DELAYED_CANCEL_UI not in ui or DELAYED_LEAVE_UI not in ui or not set(NATIVE_PAIRING_UI).issubset(ui)
+            or len(focused) != 18 or len(team) != 60 or any(len(s) != len(set(s)) for s in (wk, ui))):
         raise ValueError('Invalid or duplicate source inventory')
     remaining = (set(team) | set(wk) | set(ui)) - set(focused)
     scopes = {'focused': sorted(focused),

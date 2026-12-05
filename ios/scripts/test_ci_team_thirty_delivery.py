@@ -48,7 +48,7 @@ class TeamDeliveryTests(unittest.TestCase):
     def test_source_union_preserves_all_team_and_candidate_methods_once(self):
         plan = self.source_plan()
         self.assertEqual(set(plan['scopes']), set(ci.SCOPES))
-        self.assertEqual([len(plan['scopes'][s]) for s in ci.SCOPES], [17, 160, 18])
+        self.assertEqual([len(plan['scopes'][s]) for s in ci.SCOPES], [18, 160, 18])
         actual = [s for scope in ci.SCOPES for s in plan['scopes'][scope]]
         team = {s for name, count in ci.TEAM.items() for s in ci.methods(name, count)}
         team.add(ci.RELEASE_UI)
@@ -56,10 +56,12 @@ class TeamDeliveryTests(unittest.TestCase):
         expected = team | set(candidate['wk']) | set(candidate['ui']) | set(plan['scopes']['focused'])
         self.assertEqual(set(actual), expected)
         self.assertEqual(len(actual), len(set(actual)))
-        self.assertEqual(plan['expected_count'], 195)
+        self.assertEqual(plan['expected_count'], 196)
         self.assertIn(ci.RELEASE_UI, plan['scopes']['remaining-ui'])
         self.assertIn(ci.DELAYED_CANCEL_UI, plan['scopes']['focused'])
         self.assertNotIn(ci.DELAYED_CANCEL_UI, plan['scopes']['remaining-ui'])
+        self.assertIn(ci.DELAYED_LEAVE_UI, plan['scopes']['focused'])
+        self.assertNotIn(ci.DELAYED_LEAVE_UI, plan['scopes']['remaining-ui'])
         self.assertTrue(set(ci.NATIVE_PAIRING_UI).issubset(plan['scopes']['focused']))
         self.assertTrue(set(ci.NATIVE_PAIRING_UI).isdisjoint(plan['scopes']['remaining-ui']))
         focused_ui = [s for s in plan['scopes']['focused'] if s.startswith('WoowAssistantUITests/')]
@@ -244,8 +246,8 @@ class CandidatePlatformSliceTests(unittest.TestCase):
         self.assertEqual(set(slices['macos']) | set(slices['simulator']), previous)
         plan = ci.make_plan()
         self.assertEqual(plan['scopes']['remaining-wk'].count(candidate.SIMULATOR_ONLY), 1)
-        self.assertEqual(plan['candidate_counts'], {'wk': 130, 'ui': 19})
-        self.assertEqual(plan['expected_count'], 195)
+        self.assertEqual(plan['candidate_counts'], {'wk': 130, 'ui': 20})
+        self.assertEqual(plan['expected_count'], 196)
 
     def test_missing_changed_nested_and_unknown_declaration_guards_fail_closed(self):
         candidate = ci.candidate

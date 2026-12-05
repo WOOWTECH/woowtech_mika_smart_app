@@ -130,7 +130,8 @@ def plan():
     ui += [f'WoowAssistantUITests/WoowAssistantUITests/{method}' for method in (
         'testDelayedConnectionAddressAndModelEditsCannotPublishOldResult',
         'testDelayedConnectionBackgroundCannotPublishOldResult',
-        'testDelayedConnectionCancelSaveAndLeaveCannotPublishOldResult',
+        'testDelayedConnectionCancelThenRetestCannotPublishOldResult',
+        'testDelayedConnectionLeaveCannotPublishOldResultAndLaterSaveWorks',
         'testDelayedConnectionKeyEditCannotPublishOldResultAndLaterPassSaves')]
     for selector in wk + ui:
         target, name, method = selector.split('/')

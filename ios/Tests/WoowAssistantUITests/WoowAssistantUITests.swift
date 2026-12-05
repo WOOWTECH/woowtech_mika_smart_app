@@ -896,7 +896,7 @@ final class WoowAssistantUITests: XCTestCase {
         app.terminate()
     }
 
-    func testDelayedConnectionCancelSaveAndLeaveCannotPublishOldResult() throws {
+    func testDelayedConnectionLeaveCannotPublishOldResultAndLaterSaveWorks() throws {
         #if !targetEnvironment(simulator)
         throw XCTSkip("The delayed connection fixture requires an isolated simulator")
         #else
@@ -909,9 +909,26 @@ final class WoowAssistantUITests: XCTestCase {
         waitConnectionFixture(in: app, started: 1, cancelled: 1, released: 0, settled: 0)
         releaseDelayedConnection(in: app, started: 1, cancelled: 1, released: 1, settled: 1)
         assertNothingSaved(in: app, "after leaving the page")
+        // Keep the original leave -> late reply -> later save sequence. The
+        // independent cancel/retest sequence has its own isolated launch below.
+        fillForm(in: app)
+        save(in: app); confirmModelSave(in: app); assertSaved(in: app, tested: false)
+        waitConnectionFixture(in: app, started: 1, cancelled: 1, released: 1, settled: 1)
+        #endif
+    }
+
+    func testDelayedConnectionCancelThenRetestCannotPublishOldResult() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("The delayed connection fixture requires an isolated simulator")
+        #else
+        // Run47509042530 completed both cancellation paths and the retest,
+        // then crossed300s while returning to chat. Keep the same per-case
+        // limit and every check, with the leave path in its own case above.
+        executionTimeAllowance = 300
+        let app = launchApp(delayedConnection: true)
         // Saved without a test, then added again and the form cancelled while
         // its test is pending: the late pass neither saves nor marks it tested.
-        fillForm(in: app)
+        fillConfiguration(in: app)
         save(in: app); confirmModelSave(in: app); assertSaved(in: app, tested: false)
         let add = app.buttons["models.addProvider"]
         revealSettings(add, in: app)
@@ -920,12 +937,12 @@ final class WoowAssistantUITests: XCTestCase {
         revealSettings(custom, in: app)
         custom.tap()
         fillForm(in: app)
-        startDelayedConnection(in: app, started: 2, released: 1, settled: 1)
+        startDelayedConnection(in: app, started: 1, released: 0, settled: 0)
         let cancel = app.buttons["setup.cancel"]
         revealSettings(cancel, in: app, upward: false)
         cancel.tap()
-        waitConnectionFixture(in: app, started: 2, cancelled: 2, released: 1, settled: 1)
-        releaseDelayedConnection(in: app, started: 2, cancelled: 2, released: 2, settled: 2)
+        waitConnectionFixture(in: app, started: 1, cancelled: 1, released: 0, settled: 0)
+        releaseDelayedConnection(in: app, started: 1, cancelled: 1, released: 1, settled: 1)
         XCTAssertFalse(app.buttons["consent.agree"].exists, "A cancelled test must not ask to save")
         openModelProvider("model.example.invalid", in: app)
         XCTAssertTrue(app.staticTexts["provider.untested"].exists)
@@ -941,13 +958,13 @@ final class WoowAssistantUITests: XCTestCase {
         useAsMain.tap()
         agreeToModelConsent(in: app)
         XCTAssertTrue(app.staticTexts["provider.untested"].exists)
-        waitConnectionFixture(in: app, started: 2, cancelled: 2, released: 2, settled: 2)
+        waitConnectionFixture(in: app, started: 1, cancelled: 1, released: 1, settled: 1)
         // 重新測試 on the provider's page uses its saved address, model and key.
         let retest = app.buttons["provider.retest"]
         revealSettings(retest, in: app)
         retest.tap()
-        waitConnectionFixture(in: app, started: 3, cancelled: 2, released: 2, settled: 2)
-        releaseDelayedConnection(in: app, started: 3, cancelled: 2, released: 3, settled: 3)
+        waitConnectionFixture(in: app, started: 2, cancelled: 1, released: 1, settled: 1)
+        releaseDelayedConnection(in: app, started: 2, cancelled: 1, released: 2, settled: 2)
         // As on Play, a successful retest removes the warning and retest
         // action without a success notice. The status is reserved for errors.
         XCTAssertTrue(retest.waitForNonExistence(timeout: 10))
