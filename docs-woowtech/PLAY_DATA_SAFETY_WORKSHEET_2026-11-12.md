@@ -41,3 +41,18 @@ Google 將從 App 傳出手機的資料視為「收集」，即使接收方是�
 此增量只描述候選資料流，不替 Console 決定收集／分享例外，也不表示已更新公開政策。
 正式提交前需核對最終 AAB、實際網站資料流、公開政策及 Console 答案的一致性；測試範圍見
 [定位候選驗證說明](../tools/web-geolocation-test/README.md)。
+
+## 2026-12-05 網站影音、分享與政策來源增量（尚未部署／提交）
+
+候選公開政策來源 [privacy-play.ts](../tools/woowtech-relay-worker/src/privacy-play.ts) 已補中英文：
+網站相機／麥克風的站點及 Android 同意、大略位置接收者、網站可能對外傳輸、頁面離開後重新載入及草稿限制，
+以及照片／文件上傳、分享接收 App、私有暫存與短期讀取授權。來源修改不表示公開網址或 Play Console 已更新。
+目前 Worker 的最新部署來源及管理 ownership 尚未確認；整合時僅移植這個政策檔與對應 smoke assertions，
+不得將本分支的整份舊 Worker 覆蓋現行服務，也不能因此宣稱商店審查通過。
+
+實作核對來源：
+[影音權限](../app/src/main/java/com/wangzan101/mika/woowbot/BotWebMediaPermissions.kt)、
+[Activity 生命週期](../app/src/main/java/com/wangzan101/mika/woowbot/BotServiceActivity.kt)、
+[分享接線](../app/src/main/java/com/wangzan101/mika/woowbot/BotWebShareBridge.kt)、
+[暫存清理](../app/src/main/java/com/wangzan101/mika/woowbot/BotWebShareStore.kt)。
+此文字描述候選行為，不將模擬器權限、分享及清理案例當作實機影音或完整第三方登入驗收。
