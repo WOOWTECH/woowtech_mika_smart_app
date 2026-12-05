@@ -34,9 +34,15 @@ class GboardClipboardHostComparisonDeviceTest {
     @Test fun platformBodyEnableSnapshotOnly() = runHost("platform", GboardPanelControls.EnableRefreshArm.SNAPSHOT_ONLY)
     @Test fun platformBodyEnableFocusIdentity() = runHost("platform", GboardPanelControls.EnableRefreshArm.IDENTITY_REFRESH)
 
-    private fun runHost(host: String, refreshArm: GboardPanelControls.EnableRefreshArm? = null) {
+    @Test fun productFocusedClipboardPaste() = runHost("product", focusedPaste = true)
+    @Test fun platformFocusedClipboardPaste() = runHost("platform", focusedPaste = true)
+
+    private fun runHost(host: String, refreshArm: GboardPanelControls.EnableRefreshArm? = null,
+        focusedPaste: Boolean = false) {
         val args = InstrumentationRegistry.getArguments()
-        val method = refreshArm?.method ?: when (host) {
+        check(!focusedPaste || (host in setOf("product", "platform") && refreshArm == null))
+        check(args.getString("focusedClipboardPaste") == if (focusedPaste) "true" else null)
+        val method = if (focusedPaste) host + "FocusedClipboardPaste" else refreshArm?.method ?: when (host) {
             "product" -> "productTextareaBodyOnboarding"
             "native" -> "nativeEditTextBodyOnboarding"
             "platform" -> "platformTextareaBodyOnboarding"
@@ -68,6 +74,7 @@ class GboardClipboardHostComparisonDeviceTest {
             .put("manualConnections", 0).put("actionRetries", 0)
         if (refreshArm != null) result.put("refreshComparison", refreshArm.receipt())
         if (identity) result.put("focusIdentityRevision", 1)
+        if (focusedPaste) result.put("focusedPasteRevision", 1)
         val cleanup = JSONObject(); result.put("cleanup", cleanup)
         var product: BotWebImeAccessibilityDeviceTest? = null
         var native: NativeClient? = null
@@ -87,7 +94,7 @@ class GboardClipboardHostComparisonDeviceTest {
                 product.setUp(); product.requireExpectedHost()
                 result.put("webViewIdentity", product.clipboardWebViewIdentity())
                 reader.assertReady(if (platform) "platform-ready" else "product-ready")
-                product.gboardTextareaClipboardOnboardingDraft(observation, refreshArm)
+                product.gboardTextareaClipboardOnboardingDraft(observation, refreshArm, focusedPaste)
             } else {
                 native = NativeClient()
                 native.launch()
@@ -123,7 +130,7 @@ class GboardClipboardHostComparisonDeviceTest {
             try {
                 check(result.toString().toByteArray().size <= 16*1024)
                 inst.sendStatus(2, Bundle().apply {
-                    putString(if (identity) "gboard_clipboard_identity_result" else if (refreshArm == null)
+                    putString(if (focusedPaste) "gboard_clipboard_focused_paste_result" else if (identity) "gboard_clipboard_identity_result" else if (refreshArm == null)
                         "gboard_clipboard_host_result" else "gboard_clipboard_refresh_result", result.toString())
                 })
             } catch (failure: Throwable) { if (primary == null) primary = failure else primary!!.addSuppressed(failure) }

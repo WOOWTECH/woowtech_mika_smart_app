@@ -44,6 +44,8 @@ def main():
     refresh_policy = method(controls, 'private fun skipEnableRefresh(')
     identity_class = method(controls, 'internal class FocusTargetIdentity<')
     identity_scope = method(controls, 'private fun withFocusIdentity(')
+    focused_flow = method(controls, 'fun focusedPaste(')
+    focused_guard = method(controls, 'internal fun requireFocusedPasteTarget(')
     progress = method(observation, 'internal class PanelProgress(')
     traversal = method(controls, 'private fun rejectedActionSnapshot(')
     fixture = (KT / 'BotWebImeAccessibilityDeviceTest.kt').read_text()
@@ -67,6 +69,7 @@ class JSONObject {
     fun remove(key: String) { fields.remove(key) }
     fun getBoolean(key: String) = fields[key] as Boolean
     fun getInt(key: String) = fields[key] as Int
+    fun optInt(key: String) = fields[key] as? Int ?: 0
     override fun toString() = fields.toString()
 }
 class JSONArray(val values: MutableList<Any?> = mutableListOf()) {
@@ -137,24 +140,29 @@ internal class TreeProbe(private val auto: Automation) {
     fun read(active: AtomicBoolean, progress: GboardEnableObservation.PanelProgress?) = rejectedActionSnapshot(7,2100,active,progress)
 }
 class Node(val accepted: Boolean, val actionFailure: Throwable?, val nodeId: Int = 1, val window: Int = 7) {
-    var copies=0; var releases=0; var releaseFailure: Throwable?=null
+    var copies=0; var copyAfterRefresh=-1; var releases=0; var releaseFailure: Throwable?=null
     private var original: Node?=null
     constructor(other: Node) : this(other.accepted, other.actionFailure, other.nodeId, other.window) {
-        other.copies++; original=other
+        other.copies++; other.copyAfterRefresh=other.refreshes; original=other
     }
     fun recycle() { original?.let { it.releases++; it.releaseFailure?.let { error -> throw error } } }
     override fun equals(other: Any?) = other is Node && nodeId==other.nodeId && window==other.window
     override fun hashCode() = nodeId*31+window
-    val isVisibleToUser = true; val isEnabled = true; val isAccessibilityFocused = true
+    var isVisibleToUser = true; var isEnabled = true; var isAccessibilityFocused = true
+    val windowId get() = window
+    var label: String? = null
+    class Action(val id: Int)
+    var actionList = listOf(Action(16), Action(64))
+    val actionIds = mutableListOf<Int>()
     var actions = 0; var refreshes = 0
     fun refresh(): Boolean { refreshes++; return true }
     fun performAction(action: Int): Boolean {
-        check(action == 16 || action == 64); actions++
+        check(action == 16 || action == 64); actions++; actionIds.add(action)
         actionFailure?.let { throw it }; return accepted
     }
 }
 class GboardLanguageInventory {
-    class Screen(val nodes: List<Node>, val receipt: JSONObject)
+    class Screen(val nodes: List<Node>, val receipt: JSONObject, val parents: List<Int> = nodes.map { -1 })
 }
 internal class Observer(var result: JSONObject?, var called: Boolean = true,
                val inFlight: AtomicBoolean = AtomicBoolean(false),
@@ -176,11 +184,28 @@ internal class Controls(private val enableObservation: Observer?, private val en
     private var focusIdentity: FocusTargetIdentity<Node>? = null
     /* EXACT_IDENTITY_SCOPE */
     private val pasteObservationWeb: Any? = null
-    private val evidence = JSONObject().put("panelStageCount", 4)
+    private val evidence = JSONObject().put("panelStageCount", 4).put("focusedPasteRevision", 1)
     private fun isClipboardPanel() = true
     private fun identity(node: Node): Any = node
-    private fun clipboardHeader(node: Node) = false
-    private fun matches(node: Node, labels: Set<String>) = false
+    private fun clipboardHeader(node: Node) = node.label == "Clipboard"
+    private fun matches(node: Node, labels: Set<String>) = node.label in labels
+    private fun clipboardEnabled(nodes: List<Node>) = nodes.any { it.label == "Clipboard" } && nodes.any { it.label == "Turn off clipboard" }
+    val screens = mutableListOf<GboardLanguageInventory.Screen>()
+    var captures = 0
+    private fun observe(name: String, accept: (List<Node>) -> Boolean,
+        parentAccept: ((List<Node>, List<Int>) -> Boolean)? = null,
+        action: (GboardLanguageInventory.Screen) -> Unit = {}) {
+        while (screens.isNotEmpty()) {
+            val screen=screens.removeAt(0); captures++
+            if (accept(screen.nodes) && (parentAccept?.invoke(screen.nodes,screen.parents) ?: true)) {
+                action(screen); return
+            }
+        }
+        error("bounded fake capture timeout")
+    }
+    /* EXACT_FOCUSED_FLOW */
+    /* EXACT_FOCUSED_GUARD */
+    fun focusedCopyReleased() = evidence.opt("focusedPasteCopyReleased")
     private fun rejectedActionSnapshot(window: Int, deadline: Long, active: AtomicBoolean, progress: GboardEnableObservation.PanelProgress) = JSONObject()
     private fun recordPasteRefusal(screen: GboardLanguageInventory.Screen, action: JSONObject, original: Throwable) {
         error("Enable failure must never enter paste diagnostics")
@@ -537,6 +562,48 @@ fun main() {
         check(failureOf{i.capture(n)}===original);i.close();check(n.actions==0 && n.releases==0)
     }
     println("identityCases=$identityCases")
+    var focusedCases=0
+    fun focusedCase(name:String, block:()->Unit) { try { block() } catch(e:Throwable) { throw IllegalStateException(name,e) }; focusedCases++ }
+    fun focusedScreen(focused:Boolean=true, accepted:Boolean=true, id:Int=2, window:Int=7):GboardLanguageInventory.Screen {
+        val root=Node(true,null,0,window).apply { actionList=emptyList() }
+        val target=Node(accepted,null,id,window).apply { isAccessibilityFocused=focused }
+        val label=Node(true,null,3,window).apply { this.label="面板測試🙂"; actionList=listOf(Node.Action(64)); isAccessibilityFocused=false }
+        val header=Node(true,null,4,window).apply { this.label="Clipboard" }
+        val off=Node(true,null,5,window).apply { this.label="Turn off clipboard" }
+        return GboardLanguageInventory.Screen(listOf(root,target,label,header,off),JSONObject().put("windowId",window),listOf(-1,0,1,0,0))
+    }
+    for(lag in listOf(false,true)) focusedCase("same-click-ancestor-async-$lag") {
+        val c=Controls(null); val a=focusedScreen(false);val b=focusedScreen(true)
+        c.screens.add(a);if(lag)c.screens.add(focusedScreen(false));c.screens.add(b)
+        c.focusedPaste(setOf("面板測試🙂"))
+        check(a.nodes[1].actionIds==listOf(64) && b.nodes[1].actionIds==listOf(16))
+        check(a.nodes[2].actions==0 && b.nodes[2].actions==0 && c.captures==if(lag)3 else 2)
+        check(a.nodes[1].copyAfterRefresh==1 && a.nodes[1].copies==1 && a.nodes[1].releases==1)
+        check(c.focusedCopyReleased()==true)
+    }
+    for(mode in listOf("focus-false","identity-change","window-change","never-focused","missing-label","ambiguous","no-64","click-false","refresh-copy-cleanup-error")) focusedCase(mode) {
+        val c=Controls(null); val a=focusedScreen(false,mode!="focus-false");val b=focusedScreen(mode!="never-focused",mode!="click-false",if(mode=="identity-change")8 else 2,if(mode=="window-change")8 else 7)
+        if(mode=="missing-label")b.nodes[2].label=null
+        if(mode=="ambiguous")b.nodes[4].label="面板測試🙂"
+        if(mode=="no-64")a.nodes[1].actionList=listOf(Node.Action(16))
+        if(mode=="refresh-copy-cleanup-error")a.nodes[1].releaseFailure=IllegalStateException("release")
+        c.screens.addAll(listOf(a,b));val failure=failureOf { c.focusedPaste(setOf("面板測試🙂")) };check(failure!=null)
+        check(a.nodes[1].actions==if(mode=="no-64")0 else 1)
+        check(b.nodes[1].actions==if(mode in listOf("click-false","refresh-copy-cleanup-error"))1 else 0)
+        check(a.nodes[2].actions==0 && b.nodes[2].actions==0)
+        check(a.nodes[1].releases==if(mode=="no-64")0 else 1)
+    }
+    for(same in listOf(false,true))for(window in listOf(false,true))for(focus in listOf(false,true)) focusedCase("guard-$same-$window-$focus") {
+        check((failureOf { Controls(null).requireFocusedPasteTarget(same,window,focus) }==null)==(same&&window&&focus))
+    }
+    focusedCase("refused-focus-primary-survives-copy-cleanup-error") {
+        val c=Controls(null);val a=focusedScreen(false,false);a.nodes[1].releaseFailure=IllegalStateException("cleanup")
+        c.screens.add(a);val failure=failureOf { c.focusedPaste(setOf("面板測試🙂")) }!!
+        check(failure.message=="Panel action refused" && failure.suppressed.single()===a.nodes[1].releaseFailure)
+        check(a.nodes[1].releases==1 && c.focusedCopyReleased()==false && a.nodes[1].actionIds==listOf(64))
+    }
+    println("focusedPasteCases=$focusedCases")
+
 
 }
 '''
@@ -544,6 +611,8 @@ fun main() {
                               ('/* EXACT_ACTION */', perform), ('/* EXACT_REFRESH_ENUM */', refresh_enum),
                               ('/* EXACT_REFRESH_POLICY */', refresh_policy),
                               ('/* EXACT_IDENTITY_CLASS */', identity_class),
+                              ('/* EXACT_FOCUSED_FLOW */', focused_flow.replace('AccessibilityNodeInfo', 'Node')),
+                              ('/* EXACT_FOCUSED_GUARD */', focused_guard),
                               ('/* EXACT_IDENTITY_SCOPE */', identity_scope.replace('AccessibilityNodeInfo', 'Node')), ('/* EXACT_PROGRESS */', progress),
                               ('/* EXACT_TRAVERSAL */', traversal), ('/* EXACT_SETUP */', setup),
                               ('/* EXACT_REVEAL */', reveal), ('/* EXACT_NATIVE_READY */', native_ready),
@@ -567,10 +636,10 @@ fun main() {
                                  'GateHarnessKt'], capture_output=True, text=True, timeout=15)
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)
-        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12\nsetupReadinessCases=16\nrefreshCases=32\nidentityCases=21', result.stdout
-    print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'setupReadinessCasesPassed': 16, 'refreshCasesPassed': 32, 'identityCasesPassed': 21,
+        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12\nsetupReadinessCases=16\nrefreshCases=32\nidentityCases=21\nfocusedPasteCases=20', result.stdout
+    print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'setupReadinessCasesPassed': 16, 'refreshCasesPassed': 32, 'identityCasesPassed': 21, 'focusedPasteCasesPassed': 20,
                       'compileExitCode': 0, 'executionExitCode': 0,
-                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait + refresh_enum + refresh_policy + identity_class + identity_scope).encode()).hexdigest(),
+                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait + refresh_enum + refresh_policy + identity_class + identity_scope + focused_flow + focused_guard).encode()).hexdigest(),
                       'androidRuntime': False, 'gradle': False, 'device': False,
                       'identityApiMappedToFakeNode': True}))
 

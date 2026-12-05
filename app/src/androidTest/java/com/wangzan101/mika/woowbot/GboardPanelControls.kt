@@ -48,6 +48,10 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             check(!closed && saved != null && accepted == null)
             accepted = value
         }
+        fun sameTarget(node: T): Boolean {
+            check(!closed && accepted == true && !compared)
+            return equal(requireNotNull(saved), node)
+        }
         fun compare(node: T): JSONObject {
             check(!closed && accepted == true && !compared)
             val original = requireNotNull(saved)
@@ -130,9 +134,72 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         }
     }
 
+    /** Separate functional path: resolve CLICK ancestor first, focus that same target once.
+     * The second complete tree is not a delivery/freshness claim; refresh and all old gates remain.
+     */
+    fun focusedPaste(labels: Set<String>) {
+        check(evidence.optInt("focusedPasteRevision") == 1 && enableRefreshArm == null)
+        val identity = FocusTargetIdentity<AccessibilityNodeInfo>(
+            { AccessibilityNodeInfo(it) }, { first, second -> first.equals(second) }, { it.recycle() })
+        var window: Int? = null
+        var primary: Throwable? = null
+        fun target(nodes: List<AccessibilityNodeInfo>, parents: List<Int>): Pair<List<Int>, Int> {
+            val indices = nodes.indices.filter { matches(nodes[it], labels) }
+            check(indices.isNotEmpty())
+            val targets = indices.map { source ->
+                var index = source
+                while (index >= 0 && nodes[index].actionList.none { it.id == 16 })
+                    index = parents[index]
+                check(index >= 0) { "Clipboard label has no CLICK ancestor" }
+                index
+            }.distinct()
+            check(targets.size == 1) { "Clipboard CLICK target ambiguous" }
+            return indices to targets.single()
+        }
+        try {
+            observe("clipboard_focus_paste", { clipboardEnabled(it) && it.any { node -> matches(node, labels) } }) { screen ->
+                val (indices, index) = target(screen.nodes, screen.parents)
+                val node = screen.nodes[index]
+                check(node.actionList.any { it.id == 64 }) { "CLICK target cannot take accessibility focus" }
+                window = screen.receipt.getInt("windowId")
+                screen.receipt.put("focusedPaste", JSONObject().put("schema", 1).put("role", "focus_click_target"))
+                performRecordedAction(screen, "clipboard_focus_paste", labels, indices, index, 64, false) { identity.capture(node) }
+                identity.focusResult(true)
+            }
+            observe("paste_clipboard_tile", { clipboardEnabled(it) && it.any { node -> matches(node, labels) } },
+                parentAccept = { nodes, parents ->
+                    val (_, index) = target(nodes, parents)
+                    val node = nodes[index]
+                    check(window == node.windowId && identity.sameTarget(node)) { "Clipboard CLICK identity changed" }
+                    node.isVisibleToUser && node.isEnabled && node.isAccessibilityFocused
+                }) { screen ->
+                val (indices, index) = target(screen.nodes, screen.parents)
+                val node = screen.nodes[index]
+                val comparison = identity.compare(node)
+                val sameWindow = window == screen.receipt.getInt("windowId")
+                screen.receipt.put("focusedPaste", JSONObject().put("schema", 1).put("role", "click_focused_target")
+                    .put("sameWindow", sameWindow).put("identity", comparison)
+                    .put("targetFocused", node.isAccessibilityFocused))
+                requireFocusedPasteTarget(comparison.getBoolean("same"), sameWindow, node.isAccessibilityFocused)
+                performRecordedAction(screen, "paste_clipboard_tile", labels, indices, index, 16, true)
+            }
+        } catch (failure: Throwable) { primary = failure; throw failure }
+        finally {
+            try { identity.close(); evidence.put("focusedPasteCopyReleased", true) }
+            catch (failure: Throwable) {
+                evidence.put("focusedPasteCopyReleased", false)
+                if (primary == null) throw failure else primary.addSuppressed(failure)
+            }
+        }
+    }
+
+    internal fun requireFocusedPasteTarget(sameIdentity: Boolean, sameWindow: Boolean, focused: Boolean) {
+        check(sameIdentity && sameWindow && focused) { "Focused clipboard CLICK target changed or is not focused" }
+    }
+
     private fun performRecordedAction(screen: GboardLanguageInventory.Screen, stage: String,
         labels: Set<String>, indices: List<Int>, index: Int, action: Int,
-        requireAccessibilityFocus: Boolean) {
+        requireAccessibilityFocus: Boolean, beforeAction: (() -> Unit)? = null) {
         val node = screen.nodes[index]
         check(node.isVisibleToUser && node.isEnabled)
         check(!requireAccessibilityFocus || node.isAccessibilityFocused)
@@ -164,6 +231,7 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         if (stage == "clipboard_enable_onboarding") focusIdentity?.let {
             record.put("focusIdentity", it.compare(node))
         }
+        beforeAction?.invoke()
         record.put("attempts", 1)
         val observePaste = stage == "paste_clipboard_tile" && pasteObservationWeb != null
         val timed = observePaste || observeEnable
@@ -427,6 +495,7 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
     }
 
     private fun observe(name: String, accept: (List<AccessibilityNodeInfo>) -> Boolean,
+        parentAccept: ((List<AccessibilityNodeInfo>, List<Int>) -> Boolean)? = null,
         action: (GboardLanguageInventory.Screen) -> Unit = {}) {
         evidence.put("phase", name)
         val sequence = evidence.optInt("panelStageCount")
@@ -435,7 +504,7 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         var primary: Throwable? = null
         try {
             GboardLanguageInventory.capture(auto, name, AccessibilityWindowInfo.TYPE_INPUT_METHOD,
-                lastObserved = last, accept = { nodes, _ -> accept(nodes) }).use { screen ->
+                lastObserved = last, accept = { nodes, parents -> accept(nodes) && (parentAccept?.invoke(nodes, parents) ?: true) }).use { screen ->
                 last.put("screen", screen.receipt); last.remove("nodes")
                 action(screen)
                 last.put("status", "observed")

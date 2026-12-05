@@ -383,7 +383,7 @@ def audit(raw, field, panel):
     return _audit(raw, field, panel)
 
 
-def _audit(raw, field, panel, *, action_contract=None):
+def _audit(raw, field, panel, *, action_contract=None, focused_paste=False):
     """Return {valid, errors}; never convert failed/missing JUnit results to pass."""
     errors = []
     result = {'valid': False, 'errors': errors}
@@ -440,6 +440,13 @@ def _audit(raw, field, panel, *, action_contract=None):
         expect(receipt, 'clipboardOptInRequired', True, 'result')
     elif 'clipboardEnableControl' in receipt:
         errors.append('Onboarding receipt cannot replace the toolbar case')
+    if focused_paste:
+        if not onboarding or action_contract is None:
+            errors.append('Focused paste requires its independent contract')
+        expect(receipt, 'focusedPasteRevision', 1, 'result')
+        expect(receipt, 'focusedPasteCopyReleased', True, 'result')
+    elif 'focusedPasteRevision' in receipt:
+        errors.append('Focused paste cannot impersonate the original method')
     focus_stage = 'clipboard_focus_onboarding' if onboarding else 'clipboard_focus_enable'
     enable_stage = 'clipboard_enable_onboarding' if onboarding else 'clipboard_enable'
     actions = dict(ACTIONS)
@@ -447,6 +454,8 @@ def _audit(raw, field, panel, *, action_contract=None):
         del actions['clipboard_focus_enable'], actions['clipboard_enable']
         actions[focus_stage] = (('Turn on Clipboard',), 64)
         actions[enable_stage] = (('Turn on Clipboard',), 16)
+    if focused_paste:
+        actions['clipboard_focus_paste'] = ((TEXT['clipboard'],), 64)
     restore = receipt.get('automationRestore')
     if not isinstance(restore, dict) or restore.get('verified') is not True:
         errors.append('UiAutomation restoration not verified')
@@ -479,7 +488,7 @@ def _audit(raw, field, panel, *, action_contract=None):
                 names.append('clipboard_reopen_after_enable')
         elif 'optInReopenRequired' in receipt:
             errors.append('optInReopenRequired requires actual opt-in')
-        names += ['clipboard_enabled', 'paste_clipboard_tile']
+        names += ['clipboard_enabled'] + (['clipboard_focus_paste'] if focused_paste else []) + ['paste_clipboard_tile']
         if history:
             names += ['clipboard_cleanup_location']
             if receipt.get('cleanupReopenRequired') is True:
@@ -596,6 +605,8 @@ def _audit(raw, field, panel, *, action_contract=None):
             errors.append(STATES[i] + ' has open composition')
         if i < 2 and any(dom[key] for key in COUNTERS):
             errors.append(STATES[i] + ' must precede all input/composition events')
+        if focused_paste and i >= 2 and dom['inputs'] != 1:
+            errors.append(STATES[i] + ' must have exactly one input')
         if i >= 2 and dom['inputs'] < 1:
             errors.append(STATES[i] + ' has no delivered input event')
     for i in (3, 4):

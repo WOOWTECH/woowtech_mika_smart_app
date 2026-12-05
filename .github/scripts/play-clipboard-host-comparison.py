@@ -16,6 +16,7 @@ base=load('_clipboard_runner','play-clipboard-onboarding-emulator.py')
 audit=load('_clipboard_host_audit','gboard-clipboard-host-results.py')
 refresh_audit=load('_clipboard_refresh_audit','gboard-clipboard-refresh-results.py')
 identity_audit=load('_clipboard_identity_audit','gboard-clipboard-identity-results.py')
+focused_audit=load('_clipboard_focused_audit','gboard-clipboard-focused-paste-results.py')
 RESULTS=load('_junit','web-share-results.py')
 original_stop=base.stop_qa
 
@@ -36,9 +37,13 @@ def stop_both():
         time.sleep(1)
     return {'stopped':qa['stopped'] and stopped,'qaStopped':qa['stopped'],'testStopped':stopped,'errors':errors}
 
-def selection(host,refresh_arm=None,focus_identity=False):
+def selection(host,refresh_arm=None,focus_identity=False,focused_paste=False):
     if host not in audit.METHODS:raise ValueError('Unknown preselected host')
-    if type(focus_identity) is not bool:raise ValueError('Identity opt-in must be boolean')
+    if type(focus_identity) is not bool or type(focused_paste) is not bool:raise ValueError('Opt-in must be boolean')
+    if focused_paste:
+        if host not in focused_audit.METHODS or refresh_arm is not None or focus_identity:
+            raise ValueError('Focused paste requires a preselected WebView and the original refresh policy')
+        return focused_audit.METHODS[host]
     if focus_identity:
         if host!='platform' or refresh_arm is not None:raise ValueError('Identity diagnostic requires platform and its fixed refresh path')
         return identity_audit.METHOD
@@ -48,10 +53,10 @@ def selection(host,refresh_arm=None,focus_identity=False):
     return refresh_audit.METHODS[refresh_arm]
 
 
-def parse(raw,host,refresh_arm=None,focus_identity=False):
-    expected={audit.CLASS+'#'+selection(host,refresh_arm,focus_identity)}
+def parse(raw,host,refresh_arm=None,focus_identity=False,focused_paste=False):
+    expected={audit.CLASS+'#'+selection(host,refresh_arm,focus_identity,focused_paste)}
     observed,problems=RESULTS.parse_results(raw,expected)
-    diagnostic=(identity_audit.audit(raw) if focus_identity else
+    diagnostic=(focused_audit.audit(raw,host) if focused_paste else identity_audit.audit(raw) if focus_identity else
                 audit.audit(raw,host,expected_schema=2 if host in audit.WEB_CLASSES else 1) if refresh_arm is None else
                 refresh_audit.audit(raw,refresh_arm))
     problems.extend(diagnostic['errors'])
@@ -60,8 +65,8 @@ def parse(raw,host,refresh_arm=None,focus_identity=False):
     return {'expected':sorted(expected),'observed':observed,'missingMethods':sorted(expected-set(observed)),
             'problems':problems,'enableDiagnostic':diagnostic}
 
-def instrumentation_command(args,host,refresh_arm=None,focus_identity=False):
-    method=selection(host,refresh_arm,focus_identity)
+def instrumentation_command(args,host,refresh_arm=None,focus_identity=False,focused_paste=False):
+    method=selection(host,refresh_arm,focus_identity,focused_paste)
     if isinstance(args,list) and args[:len(base.ADB)]==base.ADB and 'instrument' in args:
         positions=[i for i in range(len(args)-2) if args[i:i+2]==['-e','expectedProductWebView']]
         if len(positions)!=1 or args[positions[0]+2]!='preserving':
@@ -69,6 +74,11 @@ def instrumentation_command(args,host,refresh_arm=None,focus_identity=False):
         args=list(args)
         args[positions[0]+2]='platform' if host=='platform' else 'preserving'
         extra=['-e','observeClipboardEnable','true','-e','clipboardHost',host]
+        if focused_paste:
+            selectors=[args[i+2] for i in range(len(args)-2) if args[i:i+2]==['-e','class']]
+            if selectors!=[audit.CLASS+'#'+method] or any(x in args for x in ('focusedClipboardPaste','observeClipboardRefresh','clipboardEnableRefreshArm','observeClipboardFocusIdentity')):
+                raise ValueError('Focused paste selector/argument collision')
+            extra+=['-e','focusedClipboardPaste','true']
         if refresh_arm is not None or focus_identity:
             selectors=[args[i+2] for i in range(len(args)-2) if args[i:i+2]==['-e','class']]
             if selectors!=[audit.CLASS+'#'+method] or any(x in args for x in ('observeClipboardRefresh','clipboardEnableRefreshArm','observeClipboardFocusIdentity')):
@@ -78,18 +88,19 @@ def instrumentation_command(args,host,refresh_arm=None,focus_identity=False):
         return args[:-1]+extra+args[-1:]
     return args
 
-def main(apk_dir,host,refresh_arm=None,focus_identity=False):
-    method=selection(host,refresh_arm,focus_identity)  # Reject before any adb/settings side effect.
+def main(apk_dir,host,refresh_arm=None,focus_identity=False,focused_paste=False):
+    method=selection(host,refresh_arm,focus_identity,focused_paste)  # Reject before any adb/settings side effect.
     base.CLASS=audit.CLASS;base.METHOD=method
-    base.parse_output=lambda raw,*_:parse(raw,host,refresh_arm,focus_identity)
+    base.parse_output=lambda raw,*_:parse(raw,host,refresh_arm,focus_identity,focused_paste)
     base.stop_qa=stop_both
     # Reuse the fixed emulator/service/version/restore protocol, adding two explicit instrumentation args.
     original_run=base.subprocess.run
     def instrument_args(args,*a,**kw):
-        return original_run(instrumentation_command(args,host,refresh_arm,focus_identity),*a,**kw)
+        return original_run(instrumentation_command(args,host,refresh_arm,focus_identity,focused_paste),*a,**kw)
     base.subprocess.run=instrument_args
     identity={'host':host,'diagnosticOnly':True,'productAcceptance':False,'diagnosticSchema':2 if host in audit.WEB_CLASSES else 1}
     if refresh_arm is not None:identity['refreshComparison']=refresh_audit.contract(refresh_arm)
+    if focused_paste:identity.update(focusedPasteRevision=1,scope='explicit accessibility focus then single clipboard paste; no gesture/speech claim')
     if focus_identity:identity.update(refreshComparison=refresh_audit.contract('refresh'),focusIdentityRevision=identity_audit.REVISION)
     try:
         code=base.main(apk_dir,receipt_scope='Preselected '+host+' host Gboard body onboarding diagnostic; no toolbar repair, action retry, speech/gesture or POCO claim',
@@ -107,4 +118,5 @@ if __name__=='__main__':
     mode=cli.add_mutually_exclusive_group()
     mode.add_argument('--refresh-arm',choices=tuple(refresh_audit.METHODS))
     mode.add_argument('--focus-identity',action='store_true')
-    args=cli.parse_args();raise SystemExit(main(args.apk_dir,args.host,args.refresh_arm,args.focus_identity))
+    mode.add_argument('--focused-paste',action='store_true')
+    args=cli.parse_args();raise SystemExit(main(args.apk_dir,args.host,args.refresh_arm,args.focus_identity,args.focused_paste))

@@ -1312,7 +1312,7 @@ class BotWebImeAccessibilityDeviceTest {
      * paste, no history management, no toolbar fallback. Fresh disposable API35 only.
      */
     internal fun gboardTextareaClipboardOnboardingDraft(enableObservation: GboardEnableObservation? = null,
-        enableRefreshArm: GboardPanelControls.EnableRefreshArm? = null) {
+        enableRefreshArm: GboardPanelControls.EnableRefreshArm? = null, focusedPaste: Boolean = false) {
         val target = GboardChineseTarget.TEXTAREA
         val panel = "clipboard-draft"
         val evidence = JSONObject().put("schema", 1).put("panel", panel)
@@ -1330,7 +1330,13 @@ class BotWebImeAccessibilityDeviceTest {
         try {
             val args = InstrumentationRegistry.getArguments()
             check(args.getString("gboardClipboardOnboardingButton") == "true")
-            val selected = if (enableRefreshArm != null) {
+            check(args.getString("focusedClipboardPaste") == if (focusedPaste) "true" else null)
+            val selected = if (focusedPaste) {
+                check(enableRefreshArm == null && enableObservation?.host in setOf("product", "platform"))
+                evidence.put("focusedPasteRevision", 1)
+                "com.wangzan101.mika.woowbot.GboardClipboardHostComparisonDeviceTest#" +
+                    requireNotNull(enableObservation).host + "FocusedClipboardPaste"
+            } else if (enableRefreshArm != null) {
                 check(enableObservation?.host == "platform" && usePlatformWebViewForFixture)
                 check(args.getString("observeClipboardRefresh") == "true")
                 check(args.getString("clipboardEnableRefreshArm") == enableRefreshArm.wire)
@@ -1390,13 +1396,15 @@ class BotWebImeAccessibilityDeviceTest {
                     manager.setPrimaryClip(android.content.ClipData.newPlainText(clipboardLabel, expected))
                     evidence.put("clipboardWritten", true)
                 }
-                controls.action("paste_clipboard_tile", setOf(expected), inClipboard = true)
+                if (focusedPaste) controls.focusedPaste(setOf(expected))
+                else controls.action("paste_clipboard_tile", setOf(expected), inClipboard = true)
                 evidence.put("phase", "panel_delivery")
                 waitFor("single panel action did not deliver text") {
                     jsString(view, "document.getElementById('${target.id}').${target.valueProperty}") == expected
                 }
                 val delivered = snapshot("delivered", expected)
                 assertTrue("no panel input event", delivered.getInt("inputs") > before.getInt("inputs"))
+                if (focusedPaste) assertEquals("focused paste must deliver exactly one input", 1, delivered.getInt("inputs"))
                 assertEquals(expected.length, delivered.getInt("selectionStart"))
                 assertEquals(expected.length, delivered.getInt("selectionEnd"))
                 evidence.put("singlePanelDeliveryVerified", true)
