@@ -1,5 +1,22 @@
 # 渥屋助理商店版：送審進度與交接
 
+更新：2026-12-05，Asia/Taipei。當前候選為 `io.woowtech.assistant` / `0.1.37-play.9` / `versionCode=9` / target API 36，分支 `codex/play-release-candidate-9-1205`。**本次更新尚未發布到 Google Play；最終 AAB 與內部測試軌驗收尚未完成。** 檔名保留供既有連結使用。
+
+## 當前候選與阻擋
+
+| 項目 | 已核對結果與下一步 |
+| --- | --- |
+| 產品整合來源 | [PR #116](https://github.com/WOOWTECH/woowtech_mika_smart_app/pull/116) 固定 `9f7b1e4de3d1d328d0ca9861e87b2d559e00a448`，仍為草稿。候選 `c49cc2a14b63015d63e33387833e8da688c56536` 的 App／core 來源與它相同；版本、發布工作流及政策文件另有變更。來源相同不表示舊測試已在新版本執行。 |
+| Firebase 與最終建置 | [47478329408](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47478329408) 的 `efeb137f` 發布建置因缺少 `WOOWTECHBOT_PLAY_FIREBASE_CLIENT_PROPERTIES` 停在 App 編譯之前。尚缺可核對的 Android client 註冊來源與既有管理者。不可借用 Direct 或 iOS client，也不能把允許缺設定的 PR 建置當作發布包。取得正確設定後，從確定的最終 head 重建並核對簽章、manifest、版本、原生函式庫及產物雜湊。 |
+| 政策來源與 Worker 回歸 | `c49cc2a1` 的 [47485364554](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47485364554) 已完成型別檢查、政策 GET／HEAD 與 relay smoke、資料保留、雙帳號隔離及部署 dry-run。測試使用 GitHub Linux 的本地 workerd 與合成資料；**未部署正式 Worker**。網站手機權限／分享與 Bot 通知／QR 掃描的雙語政策增量尚待確認目前部署來源並整合，不能直接以舊 Worker 整份覆蓋正式服務。 |
+| 手機網站與無障礙 | 分享及多項 API 35／36 測試已有各自固定 head 的結果，但 API 35 無障礙節點與 Gboard 剪貼簿仍有失敗；最新對照不可視為問題已解決。POCO 完整 TalkBack 與網站手機功能驗收仍待，GitHub Direct `.38` 的保留資料安裝不等於 Play 套件或 Play 軌道驗收。 |
+| Play Console | 仍須以當前 Console 核對此套件草稿、版本碼、App Signing、內部測試與審查存取方式；2026-11 的帳戶／頁面觀察不當作今日狀態。不得因簽章不符直接移除 POCO 舊版或清除資料。 |
+| 資料揭露與營運 | 最新來源盤點在 [Data safety 工作表](PLAY_DATA_SAFETY_WORKSHEET_2026-11-12.md)，仍未提交答案。當前支援自訂模型與多種帳號登入，**不再適用下方歷史紀錄的「只准三家官方 API」說法**；QR 相關 ML Kit 與 Firebase 也仍在候選依賴中。審查員存取、最終實際資料流、政策部署與檢舉營運需完成核對。 |
+
+## 2026-11-13 歷史紀錄
+
+以下保留早期 `play.3` 的來源與實測界線，不代表當前候選已完成同樣驗收。其中供應商限制、套件內容、簽章包、裝置狀態與 Console 存取描述均不得直接沿用為新版結論。
+
 更新：2026-11-13，Asia/Taipei。套件 `io.woowtech.assistant`，候選版 `0.1.37-play.3`、`versionCode=3`、target API 36。**目前尚未經 Play Console 上傳或送審；是否已存在同套件草稿仍待 Console 確認。** 本檔只記已完成的實測及仍需執行的事項，不把模擬器安裝當作 Play 安裝。
 
 ## 已完成
