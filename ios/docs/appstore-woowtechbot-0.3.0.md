@@ -130,7 +130,14 @@ Apple 對內嵌網站流量與開放網頁瀏覽的資料揭露範圍另有說�
 三語權限用途及實際旗標。它仍不是 distribution archive。
 Simulator 的 10 個 WK 方法通過，但 UI runner 在初始化時發生 AX loaded notification
 逾時，三個 UI 方法未開始；後續 160 WK／22 UI 未執行，完整 gate 保留失敗。
-下一輪只新增正常 Simulator 前端與 framebuffer 前置，不放寬測試斷言或限時。
+其後 `8040bcdf`／run `47456742343` 的正常 Simulator 前端與 framebuffer 前置成功，
+UI 方法已實際開始；核心及 unsigned device gate 亦已通過。focused 的原始 xcresult
+為 13 項中 12 通過、1 失敗：長對話方法超過 180 秒，後續兩個 UI 方法出現 XCTest
+重啟與重複執行，仍不符合每方法一次通過；後續 160 WK／22 UI 未執行。
+長對話的原始附件已見最新按鈕，末次真實點擊計數亦已讀回，但不能覆蓋逾時失敗。
+接續修補僅合併中間沒有其他操作的 fresh native／DOM 觀察、減少拖曳座標重複查詢，
+並在已為直向時略過重複直向指定。180 秒、10 秒 waiter、真實拖曳／點擊、完整 live
+receipt 前後讀取及同次 AX correlation 均保留；仍待新固定來源編譯與動態驗證。
 
 隱私政策來源候選已固定為 `4c8e05aa`，獨立分支 `relay/ios-web-profile-privacy-1205`。
 雙語補充網站定位／錄音、獨立 profiles、Bot 下載的 Documents 副本、局部登出與

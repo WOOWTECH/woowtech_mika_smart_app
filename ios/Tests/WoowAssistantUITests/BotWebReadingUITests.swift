@@ -35,7 +35,9 @@ final class BotWebReadingUITests: XCTestCase {
             capture("bot-web-reading-failure")
         }
         app.terminate()
-        XCUIDevice.shared.orientation = .portrait
+        if XCUIDevice.shared.orientation != .portrait {
+            XCUIDevice.shared.orientation = .portrait
+        }
     }
 
     func testLongWebsiteHistoryScrollsAndLatestIsReachable() throws {
@@ -56,11 +58,18 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(appended.native).fullyVisible(.button, "READING_LATEST_029"))
 
         try tapPage("Return to latest")
-        assertLatestVisible("READING_LATEST_029")
-        let latest = try snapshot("latest-after-long-code")
+        // No page action separated the visibility wait and this receipt. Keep
+        // visibility, enabled state and real hittability on the same NEW tree,
+        // bracketed by the two complete live receipt reads, as in the keyboard case.
+        let latest = try snapshot("latest-after-long-code", requiring: {
+            self.latestVisibleMatches("READING_LATEST_029", in: $0)
+        })
         XCTAssertGreaterThan(latest.nativeOffsetY, reading.nativeOffsetY + 1_000)
         assertDocument(latest, equals: initial, draft: "")
-        try tapPage("READING_LATEST_029")
+        // The assertions above inspect only this observation's immutable values.
+        // With no intervening input, touch the control just proved hittable by
+        // that observation; do not perform another remote tree/hittability pass.
+        try touchPage("READING_LATEST_029", in: XCTUnwrap(latest.native))
         XCTAssertEqual(try snapshot("latest-real-tap").tailTaps, 1,
                        "The visible tail must receive a real XCUI tap")
         capture("long-website-latest-visible")
@@ -155,8 +164,10 @@ final class BotWebReadingUITests: XCTestCase {
         XCTAssertGreaterThan(resumed.visibleEvents, reading.visibleEvents)
         XCTAssertFalse(keyboard.exists)
         try tapPage("Return to latest")
-        assertLatestVisible("READING_LATEST_028")
-        assertDocument(try snapshot("resumed-latest"), equals: reading, draft: unsent)
+        let latest = try snapshot("resumed-latest", requiring: {
+            self.latestVisibleMatches("READING_LATEST_028", in: $0)
+        })
+        assertDocument(latest, equals: reading, draft: unsent)
         capture("website-background-return-latest")
     }
 
@@ -179,11 +190,18 @@ final class BotWebReadingUITests: XCTestCase {
         let bottom = try XCTUnwrap(beforeGeometry.element(.textView, "Website reading draft")).frame.minY - 20
         XCTAssertGreaterThan(bottom - top, 140)
         let endY = top + 16, startY = endY + 96
-        let start = web.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.width * 0.5, dy: startY - frame.minY))
-        let end = web.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: frame.width * 0.5, dy: endY - frame.minY))
-        XCTAssertTrue(frame.contains(start.screenPoint) && frame.contains(end.screenPoint))
+        // Both endpoints use this action's fresh native tree. App-root
+        // coordinates avoid re-resolving the WebView for each screenPoint;
+        // validate the actual screen points against that same WK/app viewport.
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(CGVector(dx: frame.midX - beforeGeometry.appFrame.minX,
+                                              dy: startY - beforeGeometry.appFrame.minY))
+        let end = origin.withOffset(CGVector(dx: frame.midX - beforeGeometry.appFrame.minX,
+                                            dy: endY - beforeGeometry.appFrame.minY))
+        let startPoint = start.screenPoint, endPoint = end.screenPoint
+        XCTAssertTrue(frame.contains(startPoint) && frame.contains(endPoint)
+                      && beforeGeometry.visibleWebFrame?.contains(startPoint) == true
+                      && beforeGeometry.visibleWebFrame?.contains(endPoint) == true)
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         let after = try snapshot("code-after-native-drag")
         XCTAssertGreaterThan(after.nativeOffsetY, before.nativeOffsetY + 32,
@@ -285,15 +303,10 @@ final class BotWebReadingUITests: XCTestCase {
     }
 
     private func latestVisibleMatches(_ label: String, in geometry: NativeGeometry) -> Bool {
-        guard let tailFrame = geometry.element(.button, label)?.frame,
+        guard let tail = geometry.element(.button, label), tail.isEnabled,
               let draftFrame = geometry.element(.textView, "Website reading draft")?.frame else { return false }
         return geometry.fullyVisible(.button, label) && pageButton(label).isHittable
-            && tailFrame.maxY <= draftFrame.minY - 4
-    }
-
-    private func assertLatestVisible(_ label: String) {
-        let result = waitForNativeGeometry("latest-visible-" + label) { self.latestVisibleMatches(label, in: $0) }
-        XCTAssertEqual(result, .completed, "Latest item must be wholly visible above the editor and any keyboard")
+            && tail.frame.maxY <= draftFrame.minY - 4
     }
 
     private func waitForNativeGeometry(_ phase: String,
@@ -502,8 +515,16 @@ final class BotWebReadingUITests: XCTestCase {
 
     private func tapPage(_ label: String) throws {
         let geometry = try ready(.button, named: label)
+        try touchPage(label, in: geometry)
+    }
+
+    // Only immediately after a fresh ready()/snapshot(requiring:) observation
+    // of this control. No action may occur between that observation and touch.
+    private func touchPage(_ label: String, in geometry: NativeGeometry) throws {
+        let control = try XCTUnwrap(geometry.element(.button, label))
+        XCTAssertTrue(control.isEnabled)
         XCTAssertTrue(geometry.fullyVisible(.button, label), "Never let XCUI auto-scroll an offscreen page control")
-        let frame = try XCTUnwrap(geometry.element(.button, label)).frame
+        let frame = control.frame
         let touch = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
             dx: frame.midX - geometry.appFrame.minX, dy: frame.midY - geometry.appFrame.minY))
         let point = touch.screenPoint
