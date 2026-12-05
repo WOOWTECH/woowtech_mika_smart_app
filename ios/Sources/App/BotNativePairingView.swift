@@ -59,7 +59,13 @@ struct BotNativePairingView: View {
          startWithCamera: Bool = false, connected: @escaping (UUID) -> Void) {
         self.workspace = workspace; self.localizer = localizer; self.initialOrigin = initialOrigin
         self.startWithCamera = startWithCamera; self.connected = connected
+        #if DEBUG && targetEnvironment(simulator)
+        let prepared = try? BotNativePairingUITestFixture.preparedHistoryInvitation(arguments: ProcessInfo.processInfo.arguments)
+        _origin = State(initialValue: initialOrigin ?? prepared?.origin ?? "")
+        _code = State(initialValue: prepared?.code ?? "")
+        #else
         _origin = State(initialValue: initialOrigin ?? "")
+        #endif
     }
 
     var body: some View {

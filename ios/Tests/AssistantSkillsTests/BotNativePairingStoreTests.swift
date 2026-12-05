@@ -180,7 +180,23 @@ import XCTest
         invalidArguments.append(args + ["-UITestLegacyServicesFixture"])
         let chat = BotNativePairingUITestFixture.chatFlag
         let history = BotNativePairingUITestFixture.historyFlag
+        let preparedInvitation = BotNativePairingUITestFixture.historyInvitationFlag
         let manual = BotNativePairingUITestFixture.manualReplyFlag
+        let preparedArgs = args + [chat, history, preparedInvitation]
+        XCTAssertNil(try BotNativePairingUITestFixture.preparedHistoryInvitation(arguments: []))
+        XCTAssertNil(try BotNativePairingUITestFixture.preparedHistoryInvitation(arguments: args + [chat, history]))
+        let prepared = try XCTUnwrap(BotNativePairingUITestFixture.preparedHistoryInvitation(arguments: preparedArgs))
+        XCTAssertEqual(prepared.origin, origin.value)
+        XCTAssertEqual(prepared.code, BotNativePairingUITestFixture.code)
+        XCTAssertEqual(try BotNativePairingUITestFixture.keychainService(arguments: preparedArgs),
+                       "io.woowtech.assistant.native-pair-fixture." + id)
+        invalidArguments += [[preparedInvitation], args + [preparedInvitation], args + [chat, preparedInvitation],
+                             args + [history, preparedInvitation], preparedArgs + [preparedInvitation],
+                             preparedArgs + [preparedInvitation + "=true"], preparedArgs + ["-LiveModelUITest"]]
+        for requiredFlag in required + [chat, history] {
+            invalidArguments.append(preparedArgs.filter { $0 != requiredFlag })
+            invalidArguments.append(preparedArgs + [requiredFlag])
+        }
         let manualArgs = args + [chat, history, manual]
         invalidArguments.append([manual])
         invalidArguments.append(args + [manual])
@@ -191,6 +207,9 @@ import XCTest
         for invalid in invalidArguments {
             XCTAssertThrowsError(try BotNativePairingUITestFixture.http(arguments: invalid, origin: origin))
             XCTAssertThrowsError(try BotNativePairingUITestFixture.keychainService(arguments: invalid))
+            if invalid.contains(where: { $0.hasPrefix(preparedInvitation) }) {
+                XCTAssertThrowsError(try BotNativePairingUITestFixture.preparedHistoryInvitation(arguments: invalid))
+            }
         }
         let manualBinding = try XCTUnwrap(BotNativePairingUITestFixture.chatBinding(arguments: manualArgs, origin: origin))
         XCTAssertTrue(manualBinding.hasManualReply)

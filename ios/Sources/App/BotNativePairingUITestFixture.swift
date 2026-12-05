@@ -8,6 +8,7 @@ enum BotNativePairingUITestFixture {
     static let diagnosticsFlag = "-UITestNativePairDiagnostics"
     static let chatFlag = "-UITestNativeChatSynthetic"
     static let historyFlag = "-UITestNativeLongHistory"
+    static let historyInvitationFlag = "-UITestNativeHistoryInvitationPreset"
     static let manualReplyFlag = "-UITestNativeManualReply"
     static let origin = "https://pairing.example.invalid"
     static let code = "23456789ABCD"
@@ -24,15 +25,18 @@ enum BotNativePairingUITestFixture {
     private static func namespace(arguments: [String]) throws -> UUID? {
         let wantsChat = arguments.contains(where: { $0.hasPrefix(chatFlag) })
         let wantsHistory = arguments.contains(where: { $0.hasPrefix(historyFlag) })
+        let wantsHistoryInvitation = arguments.contains(where: { $0.hasPrefix(historyInvitationFlag) })
         let wantsManualReply = arguments.contains(where: { $0.hasPrefix(manualReplyFlag) })
         // Incomplete diagnostic intent is invalid, not ordinary product mode:
         // storage and transport must never silently choose their live defaults.
-        guard wantsChat || wantsHistory || wantsManualReply || arguments.contains(where: { $0.hasPrefix(flag) || $0.hasPrefix(diagnosticsFlag) }) else { return nil }
+        guard wantsChat || wantsHistory || wantsHistoryInvitation || wantsManualReply || arguments.contains(where: { $0.hasPrefix(flag) || $0.hasPrefix(diagnosticsFlag) }) else { return nil }
         let required = [flag, "-UITestMode", "-UITestNamespace", diagnosticsFlag]
         guard required.allSatisfy({ item in arguments.filter { $0 == item }.count == 1 }),
               required.allSatisfy({ item in arguments.filter { $0.hasPrefix(item) }.count == 1 }),
               (!wantsHistory || (wantsChat && arguments.filter { $0 == historyFlag }.count == 1 &&
                                   arguments.filter { $0.hasPrefix(historyFlag) }.count == 1)),
+              (!wantsHistoryInvitation || (wantsHistory && arguments.filter { $0 == historyInvitationFlag }.count == 1 &&
+                                            arguments.filter { $0.hasPrefix(historyInvitationFlag) }.count == 1)),
               (!wantsChat || (arguments.filter { $0 == chatFlag }.count == 1 &&
                               arguments.filter { $0.hasPrefix(chatFlag) }.count == 1)),
               (!wantsManualReply || (wantsHistory && arguments.filter { $0 == manualReplyFlag }.count == 1 &&
@@ -42,6 +46,15 @@ enum BotNativePairingUITestFixture {
               let id = UUID(uuidString: arguments[index + 1]),
               id.uuidString.lowercased() == arguments[index + 1].lowercased() else { throw Invalid.arguments }
         return id
+    }
+
+    /// Fixed fake input for the history test's setup, never a credential,
+    /// automatic exchange or caller-supplied input. Ordinary synthetic pairing
+    /// tests still type both fields; this case still confirms/redeems/saves.
+    static func preparedHistoryInvitation(arguments: [String]) throws -> (origin: String, code: String)? {
+        guard arguments.contains(where: { $0.hasPrefix(historyInvitationFlag) }) else { return nil }
+        guard try namespace(arguments: arguments) != nil else { throw Invalid.arguments }
+        return (origin, code)
     }
 
     fileprivate static func chatEnabled(arguments: [String]) throws -> Bool {

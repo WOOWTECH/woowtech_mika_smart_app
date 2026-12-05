@@ -190,7 +190,11 @@ final class BotNativePairingUITests: XCTestCase {
     }
 
     func testLongNativeHistoryKeepsReplyAboveKeyboardAndRestoresLatestAfterRelaunch() {
-        launchLongHistory()
+        // This case verifies keyboard geometry and a real process relaunch.
+        // Prepare only its fixed fake input, then use the normal confirmation,
+        // exchange and save. Manual typing is covered by the pairing cases;
+        // all history/keyboard/relaunch assertions and180s remain unchanged.
+        launchLongHistory(preparedInvitation: true)
         assertMessageVisible("History message 50")
         let draft = app.descendants(matching: .any)["bot.native.draft"].firstMatch
         draft.tap(); draft.typeText("Hello native fixture")
@@ -278,18 +282,19 @@ final class BotNativePairingUITests: XCTestCase {
         assertMessageVisible("Synthetic reply confirmed")
     }
 
-    private func launchLongHistory(manualReply: Bool = false) {
+    private func launchLongHistory(manualReply: Bool = false, preparedInvitation: Bool = false) {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
                                "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
                                "-UITestNativePairDiagnostics", "-UITestNativePairSynthetic",
                                "-UITestNativeChatSynthetic", "-UITestNativeLongHistory"]
         if manualReply { app.launchArguments.append("-UITestNativeManualReply") }
+        if preparedInvitation { app.launchArguments.append("-UITestNativeHistoryInvitationPreset") }
         app.launchEnvironment = [:]
         app.launch()
         openInbox(in: app)
         tap("bot.serviceSwitcher")
         openManualPairing()
-        enterSyntheticInvitation(origin: "https://pairing.example.invalid")
+        enterSyntheticInvitation(origin: "https://pairing.example.invalid", prepared: preparedInvitation)
         tap("bot.nativePair.manual"); tap("bot.nativePair.confirm")
         XCTAssertTrue(app.descendants(matching: .any)["bot.nativePair.success"].firstMatch.waitForExistence(timeout: 30))
         tap("bot.nativePair.continue")
@@ -350,15 +355,21 @@ final class BotNativePairingUITests: XCTestCase {
         XCTAssertTrue(app.scrollViews["bot.nativePair.scroll"].waitForExistence(timeout: 15))
     }
 
-    private func enterSyntheticInvitation(origin: String) {
+    private func enterSyntheticInvitation(origin: String, prepared: Bool = false) {
         let address = app.textFields["bot.nativePair.origin"]
         XCTAssertTrue(address.waitForExistence(timeout: 15))
-        reveal(address, pairingField: true); address.tap(); address.typeText(origin); dismissKeyboard()
         let code = app.secureTextFields["bot.nativePair.code"]
-        XCTAssertTrue(code.waitForExistence(timeout: 10))
-        reveal(code, pairingField: true); code.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "Open the real keyboard before entering the synthetic code")
-        code.typeText("23456789ABCD"); dismissKeyboard()
+        if prepared {
+            XCTAssertEqual(address.value as? String, origin, "The isolated history fixture prepares only its exact synthetic origin")
+            XCTAssertTrue(code.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.keyboards.firstMatch.exists, "Prepared input must not open the keyboard")
+        } else {
+            reveal(address, pairingField: true); address.tap(); address.typeText(origin); dismissKeyboard()
+            XCTAssertTrue(code.waitForExistence(timeout: 10))
+            reveal(code, pairingField: true); code.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "Open the real keyboard before entering the synthetic code")
+            code.typeText("23456789ABCD"); dismissKeyboard()
+        }
         XCTAssertFalse(app.buttons["bot.nativePair.confirm"].exists)
     }
 
