@@ -7,3 +7,15 @@ The exact geolocation instrumentation source and fourteen controller unit tests 
 `.github/workflows/direct-web-permission-handoff.yml` builds separate Direct APKs and runs eight exact methods on API35/36 with trusted disposable HTTPS and synthetic location fixes. It includes the five existing location paths, the new ordering case, site-media denial and picker-cancel regression. It packages both required TLS asset paths, uses the existing bounded between-case process barrier and independently verifies methods and cleanup. Fresh data is used between cases, never to retry a failure within a case. Per-method teardown now aggregates registry, Activity, picker, server and monitor errors.
 
 No runtime result is claimed by this commit. Play c0ab seven-case results are not Direct acceptance. POCO hardware, actual TalkBack gestures and release signing remain separate. Location-granted pages still reload on background/leaving to stop watches; this may discard unsaved DOM state. Sharing/file picking first offers return-to-save or explicit reload.
+# Dependency-seed recovery
+
+Run47454143598 on67f116b7 stopped before APK compilation and device tests: nine
+Maven coordinates were reported missing after restoring only the original main
+dependency seed. No HTTP status was recorded, so this is not attributed to403/429
+or to the permission fix. The first build from that seed now uses Gradle's
+`--refresh-dependencies` and `--info` to invalidate cached missing-module metadata
+and retain repository diagnostics. This is a controlled recovery attempt, not a
+proven explanation of the original failure. Complete successful branch caches
+retain their existing offline path. Versions, repositories, checksums and the
+existing bounded429 retry policy are unchanged. The failed run remains evidence;
+new runtime results must come from the new source.

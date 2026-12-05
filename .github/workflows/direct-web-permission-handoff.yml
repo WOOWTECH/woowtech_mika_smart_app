@@ -77,7 +77,10 @@ jobs:
           if [[ "$COMPLETE_CACHE_HIT" == true ]]; then
             ./gradlew --offline "${build_args[@]}"
           else
-            bash .github/scripts/retry-maven-429.sh ./gradlew "${build_args[@]}"
+            # The original seed can contain cached missing-module metadata. Resolve
+            # it afresh through the declared repositories; keep existing versions
+            # and artifact verification. Info logs retain repository diagnostics.
+            bash .github/scripts/retry-maven-429.sh ./gradlew --refresh-dependencies --info "${build_args[@]}"
           fi
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.agent.pocomediaqa'"
           python3 - <<'PY'
