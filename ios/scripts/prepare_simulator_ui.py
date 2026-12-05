@@ -16,6 +16,7 @@ import plistlib
 import re
 import subprocess
 import sys
+import time
 
 from prepare_test_simulator import MAX_STATE_BYTES, OWNER, identifier
 
@@ -140,16 +141,35 @@ def simulator_app(environment, fs):
     return developer, app
 
 
-def bounded(run, argv, seconds, environment):
+def bounded(run, argv, seconds, environment, *, label, commands):
+    # Labels are fixed at the three call sites, never derived from native data.
+    # Keep only scalar diagnostics, including on failure; no exception text,
+    # stdout/stderr, argv or environment may enter the report.
+    diagnostic = {"label": label, "elapsed_seconds": None, "exit_code": None,
+                  "timed_out": False, "failure_kind": None}
+    started = time.monotonic()
     try:
         result = run(argv, check=True, capture_output=True, timeout=seconds,
                      env=environment, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        diagnostic.update(timed_out=True, failure_kind="timeout")
+        raise ValueError("Native command failed or exceeded its bound") from None
+    except subprocess.CalledProcessError as error:
+        diagnostic.update(exit_code=error.returncode if type(error.returncode) is int else None,
+                          failure_kind="nonzero_exit")
+        raise ValueError("Native command failed or exceeded its bound") from None
+    except OSError:
+        diagnostic["failure_kind"] = "os_error"
+        raise ValueError("Native command failed or exceeded its bound") from None
+    else:
+        diagnostic["exit_code"] = result.returncode if type(result.returncode) is int else None
         if result.returncode != 0:
+            diagnostic["failure_kind"] = "nonzero_exit"
             raise ValueError("Native command failed")
         return result.stdout
-    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        # Never replay native output, arguments or environment into CI logs.
-        raise ValueError("Native command failed or exceeded its bound") from None
+    finally:
+        diagnostic["elapsed_seconds"] = round(max(0.0, time.monotonic() - started), 3)
+        commands.append(diagnostic)
 
 
 def prepare(state, output, *, environment=None, run=None, fs=None):
@@ -170,16 +190,20 @@ def prepare(state, output, *, environment=None, run=None, fs=None):
     environment["DEVELOPER_DIR"] = str(developer)
     fs.mkdir_new(output)
     report = {**owned, "status": "failed", "phase": "inventory",
+              "commands": [],
               "frontend_requested": False, "framebuffer_captured": False,
               "capture_attempts": 0, "capture_limit": 1,
               "ax_readiness": "not_checked",
               "scope": "fresh-ci-preinstall; framebuffer is not AX readiness"}
     try:
         verify_booted(bounded(run, ["/usr/bin/xcrun", "simctl", "list", "devices", "--json"],
-                              LIST_SECONDS, environment), owned)
+                              LIST_SECONDS, environment, label="inventory", commands=report["commands"]), owned)
         report["phase"] = "frontend_request"
-        bounded(run, ["/usr/bin/open", "-a", str(app), "--args", "-CurrentDeviceUDID", owned["simulator_id"]],
-                OPEN_SECONDS, environment)
+        # Request a new frontend instance so --args is supplied at launch,
+        # rather than relying on an already-running Simulator's arguments.
+        # This does not establish which window is visible or that AX is ready.
+        bounded(run, ["/usr/bin/open", "-n", "-a", str(app), "--args", "-CurrentDeviceUDID", owned["simulator_id"]],
+                OPEN_SECONDS, environment, label="frontend_request", commands=report["commands"])
         report["frontend_requested"] = True
         report["phase"] = "framebuffer"
         image = output / "framebuffer.png"
@@ -187,7 +211,7 @@ def prepare(state, output, *, environment=None, run=None, fs=None):
             raise ValueError("Refusing to replace framebuffer")
         report["capture_attempts"] = 1
         bounded(run, ["/usr/bin/xcrun", "simctl", "io", owned["simulator_id"], "screenshot", "--type=png", str(image)],
-                SCREENSHOT_SECONDS, environment)
+                SCREENSHOT_SECONDS, environment, label="framebuffer", commands=report["commands"])
         data = fs.read_regular(image, MAX_FRAMEBUFFER_BYTES)
         if (len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR"
                 or int.from_bytes(data[16:20], "big") == 0 or int.from_bytes(data[20:24], "big") == 0):

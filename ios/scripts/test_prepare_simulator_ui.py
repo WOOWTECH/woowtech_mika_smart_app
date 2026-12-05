@@ -1,12 +1,14 @@
 """Source-only handoff tests: fake filesystem/subprocess; never launch native UI."""
 import copy
 import hashlib
+import io
 import json
 from pathlib import Path
 import plistlib
 import subprocess
+import traceback
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import prepare_simulator_ui as ui
 
@@ -59,6 +61,9 @@ class PrepareSimulatorUITests(unittest.TestCase):
     RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
     TYPE = "com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-16GB"
     NAME = "Woow-CI-" + "a" * 32
+    PRIVATE_OUTPUT = b"synthetic-private-native-output"
+    PRIVATE_ARGUMENT = "synthetic-private-argument"
+    PRIVATE_ENVIRONMENT = "synthetic-private-environment"
     # Synthetic PNG header only: native PNG/image validity is not tested here.
     PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" + b"\x00\x00\x00\x01" * 2 + b"\x00" * 9
 
@@ -70,7 +75,8 @@ class PrepareSimulatorUITests(unittest.TestCase):
         self.app = self.developer / "Applications/Simulator.app"
         self.plist_path = self.app / "Contents/Info.plist"
         self.executable = self.app / "Contents/MacOS/Simulator"
-        self.environment = {"GITHUB_ACTIONS": "true", "DEVELOPER_DIR": str(self.developer)}
+        self.environment = {"GITHUB_ACTIONS": "true", "DEVELOPER_DIR": str(self.developer),
+                            "PRIVATE_FIXTURE_ENV": self.PRIVATE_ENVIRONMENT}
         self.state = {
             "owner": ui.OWNER, "mode": "fresh", "creation_attempted": True,
             "phase": "ready_to_boot", "source_simulator_id": self.SOURCE,
@@ -92,6 +98,7 @@ class PrepareSimulatorUITests(unittest.TestCase):
         self.failure = None
         self.screenshot = self.PNG
         self.run = Mock(side_effect=self.native)
+        self.clock = Mock(side_effect=[10.0, 10.125, 20.0, 20.25, 30.0, 30.375])
 
     def write_state(self):
         self.fs.files[self.state_path] = json.dumps(self.state).encode()
@@ -106,23 +113,31 @@ class PrepareSimulatorUITests(unittest.TestCase):
         self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
         if argv == ["/usr/bin/xcrun", "simctl", "list", "devices", "--json"]:
             kind, seconds, data = "list", 60, json.dumps(self.inventory).encode()
-        elif argv == ["/usr/bin/open", "-a", str(self.app), "--args", "-CurrentDeviceUDID", self.OWN]:
-            kind, seconds, data = "open", 45, b""
+        elif argv == ["/usr/bin/open", "-n", "-a", str(self.app), "--args", "-CurrentDeviceUDID", self.OWN]:
+            kind, seconds, data = "open", 45, self.PRIVATE_OUTPUT
         elif argv == ["/usr/bin/xcrun", "simctl", "io", self.OWN, "screenshot", "--type=png", str(self.output / "framebuffer.png")]:
-            kind, seconds, data = "capture", 60, b""
+            kind, seconds, data = "capture", 60, self.PRIVATE_OUTPUT
         else:
             self.fail("Unexpected native command; no fallback/mutation is permitted")
         self.assertEqual(kwargs["timeout"], seconds)
         if self.failure == kind:
-            raise subprocess.CalledProcessError(1, argv, stderr=b"private native output")
+            raise subprocess.CalledProcessError(23, argv + [self.PRIVATE_ARGUMENT],
+                                                output=self.PRIVATE_OUTPUT, stderr=self.PRIVATE_OUTPUT)
         if self.failure == kind + "-timeout":
-            raise subprocess.TimeoutExpired(argv, seconds, stderr=b"private native output")
+            raise subprocess.TimeoutExpired(argv + [self.PRIVATE_ARGUMENT], seconds,
+                                            output=self.PRIVATE_OUTPUT, stderr=self.PRIVATE_OUTPUT)
+        if self.failure == kind + "-oserror":
+            raise OSError(2, self.PRIVATE_OUTPUT.decode(), self.PRIVATE_ARGUMENT)
+        if self.failure == kind + "-returned-nonzero":
+            return subprocess.CompletedProcess(argv, 23, stdout=self.PRIVATE_OUTPUT,
+                                               stderr=self.PRIVATE_OUTPUT)
         if kind == "capture" and self.screenshot is not None:
             self.fs.files[self.output / "framebuffer.png"] = self.screenshot
-        return subprocess.CompletedProcess(argv, 0, stdout=data)
+        return subprocess.CompletedProcess(argv, 0, stdout=data, stderr=self.PRIVATE_OUTPUT)
 
     def prepare(self):
-        return ui.prepare(self.state_path, self.output, environment=self.environment, run=self.run, fs=self.fs)
+        with patch.object(ui.time, "monotonic", self.clock):
+            return ui.prepare(self.state_path, self.output, environment=self.environment, run=self.run, fs=self.fs)
 
     def report(self):
         return self.fs.reports[self.output / "prepare-simulator-ui.json"]
@@ -148,6 +163,15 @@ class PrepareSimulatorUITests(unittest.TestCase):
         self.assertEqual(report["framebuffer_bytes"], len(self.PNG))
         self.assertEqual(report, self.report())
         self.assertEqual(self.fs.files[self.state_path], original)
+        self.assertEqual(report["commands"], [
+            {"label": label, "elapsed_seconds": elapsed, "exit_code": 0,
+             "timed_out": False, "failure_kind": None}
+            for label, elapsed in (("inventory", 0.125), ("frontend_request", 0.25), ("framebuffer", 0.375))])
+        self.assertEqual(self.clock.call_count, 6)
+        encoded = json.dumps(report)
+        for forbidden in (self.PRIVATE_OUTPUT.decode(), self.PRIVATE_ARGUMENT,
+                          self.PRIVATE_ENVIRONMENT, str(self.app), "/usr/bin/open"):
+            self.assertNotIn(forbidden, encoded)
 
     def test_missing_state_cannot_open_or_capture(self):
         del self.fs.files[self.state_path]
@@ -259,7 +283,7 @@ class PrepareSimulatorUITests(unittest.TestCase):
                 self.failure = failure
                 with self.assertRaisesRegex(ValueError, "Native command failed") as raised:
                     self.prepare()
-                self.assertNotIn("private native output", str(raised.exception))
+                self.assertNotIn(self.PRIVATE_OUTPUT.decode(), str(raised.exception))
                 self.assertEqual(self.run.call_count, 2)
                 self.assertFalse(self.report()["frontend_requested"])
                 self.assertFalse(self.report()["framebuffer_captured"])
@@ -278,6 +302,74 @@ class PrepareSimulatorUITests(unittest.TestCase):
                 self.assertEqual(self.report()["capture_attempts"], 1)
                 self.assertEqual(self.report()["status"], "failed")
 
+    def test_each_native_failure_records_phase_kind_and_elapsed_without_raw_data(self):
+        labels = ("inventory", "frontend_request", "framebuffer")
+        elapsed = (0.125, 0.25, 0.375)
+        for index, kind in enumerate(("list", "open", "capture")):
+            for suffix, failure_kind, exit_code, timed_out in (
+                    ("", "nonzero_exit", 23, False),
+                    ("-timeout", "timeout", None, True),
+                    ("-oserror", "os_error", None, False),
+                    ("-returned-nonzero", "nonzero_exit", 23, False)):
+                with self.subTest(command=kind, failure_kind=failure_kind, suffix=suffix):
+                    self.setUp()
+                    self.failure = kind + suffix
+                    with self.assertRaises(ValueError) as raised:
+                        self.prepare()
+                    report = self.report()
+                    self.assertEqual(report["status"], "failed")
+                    self.assertEqual(report["phase"], labels[index])
+                    expected = [
+                        {"label": labels[i], "elapsed_seconds": elapsed[i], "exit_code": 0,
+                         "timed_out": False, "failure_kind": None}
+                        for i in range(index)]
+                    expected.append({"label": labels[index], "elapsed_seconds": elapsed[index],
+                                     "exit_code": exit_code, "timed_out": timed_out,
+                                     "failure_kind": failure_kind})
+                    self.assertEqual(report["commands"], expected)
+                    self.assertEqual(self.run.call_count, index + 1)
+                    self.assertEqual(self.clock.call_count, 2 * (index + 1))
+                    self.assertEqual(report["frontend_requested"], index == 2)
+                    self.assertFalse(report["framebuffer_captured"])
+                    self.assertEqual(report["capture_attempts"], int(index == 2))
+                    self.assertEqual(report["ax_readiness"], "not_checked")
+                    # Exercise normal traceback rendering too: native exceptions
+                    # are suppressed, not serialized as report/error details.
+                    rendered = json.dumps(report) + "".join(traceback.format_exception(
+                        type(raised.exception), raised.exception, raised.exception.__traceback__))
+                    for forbidden in (self.PRIVATE_OUTPUT.decode(), self.PRIVATE_ARGUMENT,
+                                      self.PRIVATE_ENVIRONMENT, str(self.app), "/usr/bin/open",
+                                      "stdout", "stderr", "argv", "env", "errno"):
+                        self.assertNotIn(forbidden, rendered)
+
+    def test_main_failure_prints_only_fixed_message(self):
+        self.failure = "capture-timeout"
+        real_prepare = ui.prepare
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(ui.time, "monotonic", self.clock), \
+                patch.object(ui, "prepare", side_effect=lambda *args: real_prepare(
+                    *args, environment=self.environment, run=self.run, fs=self.fs)), \
+                patch.object(ui.sys, "argv", ["prepare_simulator_ui.py", "--state", str(self.state_path),
+                                              "--output", str(self.output)]), \
+                patch.object(ui.sys, "stdout", stdout), patch.object(ui.sys, "stderr", stderr):
+            self.assertEqual(ui.main(), 1)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertEqual(stderr.getvalue(),
+                         "Simulator frontend/framebuffer preflight failed; AX readiness was not checked\n")
+        self.assertEqual(self.report()["commands"][-1]["failure_kind"], "timeout")
+        self.assertEqual(self.run.call_count, 3)
+
+    def test_native_success_is_distinct_from_inventory_validation_failure(self):
+        self.inventory["devices"][self.RUNTIME][1]["state"] = "Shutdown"
+        with self.assertRaises(ValueError): self.prepare()
+        report = self.report()
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["phase"], "inventory")
+        self.assertEqual(report["commands"], [{"label": "inventory", "elapsed_seconds": 0.125,
+                                              "exit_code": 0, "timed_out": False, "failure_kind": None}])
+        self.assertFalse(report["frontend_requested"])
+        self.assertEqual(self.run.call_count, 1)
+
     def test_missing_empty_non_png_or_zero_dimension_framebuffer_is_not_success(self):
         for image in (None, b"", b"not a png", self.PNG[:16] + b"\x00" * 4 + self.PNG[20:]):
             with self.subTest(image=image):
@@ -287,6 +379,11 @@ class PrepareSimulatorUITests(unittest.TestCase):
                 self.assertEqual(self.run.call_count, 3)
                 self.assertFalse(self.report()["framebuffer_captured"])
                 self.assertEqual(self.report()["ax_readiness"], "not_checked")
+                self.assertEqual(self.report()["phase"], "framebuffer")
+                self.assertEqual(self.report()["status"], "failed")
+                self.assertEqual(len(self.report()["commands"]), 3)
+                self.assertTrue(all(item["exit_code"] == 0 and item["failure_kind"] is None
+                                    and item["timed_out"] is False for item in self.report()["commands"]))
 
     def test_success_output_is_not_reused_for_second_capture(self):
         self.prepare()
