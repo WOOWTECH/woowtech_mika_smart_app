@@ -1,0 +1,161 @@
+name: Android WebView AX host dwell comparison
+on:
+  push:
+    branches: ["codex/android-ax-host-dwell-1205"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Locate Gradle dependency cache
+        id: dependency-cache-path
+        # These two ordered paths reproduce the existing cache's version hash.
+        run: |
+          {
+            echo 'path<<CACHE_PATHS'
+            echo "$HOME/.gradle/caches"
+            echo "$HOME/.gradle/wrapper"
+            echo 'CACHE_PATHS'
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore complete branch dependency cache
+        id: dependency-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.dependency-cache-path.outputs.path }}
+          key: woow-direct-share-dependencies-v1-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'core/build.gradle.kts', 'gradle.properties', 'app/brand.gradle.kts', '.github/scripts/verified-compiler.init.gradle') }}
+      - name: Restore original dependency seed when complete cache is absent
+        id: dependency-seed
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        # Original trusted main cache lacks nine Android coordinates. Only a normal
+        # successful build can produce the complete cache; no new repository or mirror.
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.dependency-cache-path.outputs.path }}
+          key: setup-java-Linux-x64-gradle-5dd656b06eea68309204dfb3749b2ca2d43a0f6851822ffdd3605c3323d056ea
+          fail-on-cache-miss: true
+      - name: Record dependency cache lookup
+        env:
+          COMPLETE_CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
+          SEED_CACHE_HIT: ${{ steps.dependency-seed.outputs.cache-hit }}
+        run: |
+          echo "Complete dependency cache=${COMPLETE_CACHE_HIT:-false}; original seed=${SEED_CACHE_HIT:-false}"
+          test "$COMPLETE_CACHE_HIT" = true || test "$SEED_CACHE_HIT" = true
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: true
+      - run: python3 .github/scripts/bootstrap-gradle.py
+      - name: Prepare verified compiler
+        env:
+          COMPILER_DOWNLOAD_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/prepare-compiler-repository.py
+      - name: Build isolated test APKs
+        env:
+          COMPLETE_CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          export CI_DEBUG_KEYSTORE="$RUNNER_TEMP/woowtech-ci-debug.keystore"
+          umask 077
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$CI_DEBUG_KEYSTORE" \
+            -storepass android -keypass android -alias androiddebugkey \
+            -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1
+          unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
+          build_args=(--init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace)
+          if [[ "$COMPLETE_CACHE_HIT" == true ]]; then
+            ./gradlew --offline "${build_args[@]}"
+          else
+            # Same seed-only resolution as verified3b95: preserve repos/pins;
+            # full-cache builds stay offline. No new retry layer.
+            bash .github/scripts/retry-maven-429.sh ./gradlew --refresh-dependencies --info "${build_args[@]}"
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.agent.pocomediaqa'"
+      - name: Validate exact host dwell receipts
+        run: python3 .github/scripts/test-web-ax-host-dwell-results.py
+      - name: Save dependencies after a verified successful build
+        if: success() && steps.dependency-cache.outputs.cache-hit != 'true'
+        # Only Gradle caches/wrapper, never the temporary compiler repository,
+        # CI signing key, token configuration or APK artifacts.
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.dependency-cache-path.outputs.path }}
+          key: ${{ steps.dependency-cache.outputs.cache-primary-key }}
+      - name: Bind APK pair to build source
+        run: |
+          python3 - <<'PYCODE'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path('app/build/outputs/apk')
+          app = list((root/'woowtech/debug').glob('*-debug.apk'))
+          test = list((root/'androidTest/woowtech/debug').glob('*-androidTest.apk'))
+          assert len(app) == len(test) == 1
+          apks = [{'package': package, 'bytes': p.stat().st_size, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()}
+                  for p, package in zip(app + test, ('io.woowtech.agent.pocomediaqa', 'io.woowtech.agent.pocomediaqa.test'))]
+          Path('host-dwell-build-source.json').write_text(json.dumps({'schema': 1, 'source': os.environ['GITHUB_SHA'],
+              'runId': os.environ['GITHUB_RUN_ID'], 'runAttempt': os.environ['GITHUB_RUN_ATTEMPT'], 'apks': apks}))
+          PYCODE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-ax-host-dwell-apks-${{ github.sha }}
+          path: |
+            host-dwell-build-source.json
+            app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk
+            app/build/outputs/apk/androidTest/woowtech/debug/*-androidTest.apk
+          if-no-files-found: error
+          retention-days: 7
+  host-dwell:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [immediate, dwell9000]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools build-tools;35.0.0'
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-ax-host-dwell-apks-${{ github.sha }}
+          path: device-apks
+      - name: Check AX host dwell comparison receipts
+        run: python3 .github/scripts/test-web-ax-host-dwell-results.py
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle --timeout=10
+          test -r /dev/kvm && test -w /dev/kvm
+      - name: Fixed AX host dwell comparison (${{ matrix.arm }})
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
+          script: python3 .github/scripts/web-ax-host-dwell.py device-apks ${{ matrix.arm }}
+      - name: Preserve AX host dwell comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-ax-host-dwell-${{ matrix.arm }}-${{ github.sha }}
+          path: web-ax-host-dwell-*
+          retention-days: 7
+          if-no-files-found: error
