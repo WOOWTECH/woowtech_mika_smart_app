@@ -41,6 +41,54 @@ class BotWebImeAccessibilityDeviceTest {
     internal var automationFlags: Int = 0 // Historical tests retain default suppression.
     internal var expectedWebViewClass: Class<out WebView> = BotAccessibleWebView::class.java
     internal var usePlatformWebViewForFixture: Boolean = false
+    internal var observeClipboardSetupReadiness: Boolean = false
+    private var setupReadiness: SetupReadiness? = null
+
+    /** Fixed last-predicate metadata. No extra lookup, native callback, JS or failure recovery. */
+    internal class SetupReadiness {
+        internal data class Sample(
+            val startedMs: Long = 0, val returnedMs: Long? = null,
+            val labelFound: Boolean? = null, val labelVisible: Boolean? = null,
+            val webReadyEvaluated: Boolean = false, val nativeViewFound: Boolean? = null,
+            val attached: Boolean? = null, val shown: Boolean? = null, val windowFocus: Boolean? = null,
+            val width: Int? = null, val height: Int? = null,
+            val webReadyResult: Boolean? = null, val predicateResult: Boolean? = null)
+        private val started = SystemClock.elapsedRealtime()
+        private var polls = 0
+        private var last = Sample()
+        private var ended: Long? = null
+        private var ready = false
+        @Synchronized fun begin() {
+            if (ended == null) { polls++; last = Sample(startedMs = SystemClock.elapsedRealtime() - started) }
+        }
+        @Synchronized fun record(change: (Sample) -> Sample) {
+            if (ended == null) last = change(last)
+        }
+        @Synchronized fun returned(value: Boolean) {
+            if (ended == null) last = last.copy(returnedMs = SystemClock.elapsedRealtime() - started,
+                predicateResult = value)
+        }
+        @Synchronized fun finish(value: Boolean) {
+            if (ended == null) { ended = SystemClock.elapsedRealtime() - started; ready = value }
+        }
+        @Synchronized fun summary(): JSONObject {
+            fun value(v: Any?) = v ?: JSONObject.NULL
+            return JSONObject().put("schema", 1).put("invoked", true).put("diagnosticOnly", true)
+                .put("status", if (ended == null) "incomplete" else if (ready) "ready" else "failed")
+                .put("frozen", ended != null).put("waitBudgetMs", 35_000).put("pollIntervalMs", 200)
+                .put("polls", polls).put("elapsedMs", value(ended))
+                .put("last", JSONObject().put("startedMs", last.startedMs).put("returnedMs", value(last.returnedMs))
+                    .put("labelFound", value(last.labelFound)).put("labelVisible", value(last.labelVisible))
+                    .put("webReadyEvaluated", last.webReadyEvaluated).put("nativeViewFound", value(last.nativeViewFound))
+                    .put("attached", value(last.attached)).put("shown", value(last.shown))
+                    .put("windowFocus", value(last.windowFocus)).put("width", value(last.width)).put("height", value(last.height))
+                    .put("webReadyResult", value(last.webReadyResult)).put("predicateResult", value(last.predicateResult)))
+                .also { check(it.toString().toByteArray(Charsets.UTF_8).size <= 2048) }
+        }
+    }
+
+    internal fun clipboardSetupReadinessSummary(): JSONObject = setupReadiness?.summary()
+        ?: JSONObject().put("schema", 1).put("invoked", false).put("diagnosticOnly", true).put("status", "notInvoked")
     private val automation get() = instrumentation.getUiAutomation(automationFlags)
     private val context = instrumentation.targetContext
     private val services = mutableListOf<BotService>()
@@ -84,8 +132,31 @@ class BotWebImeAccessibilityDeviceTest {
         // Editable virtual nodes can appear behind the host's startup overlay. The native
         // switch button is only composed after the fixture has actually been revealed.
         val switchLabel = context.getString(R.string.bot_services_switch)
-        waitFor("host did not reveal the website") {
-            node(switchLabel)?.isVisibleToUser == true && webReady()
+        waitForHostReveal(switchLabel)
+    }
+
+    private fun waitForHostReveal(switchLabel: String) {
+        val observation = if (observeClipboardSetupReadiness) SetupReadiness() else null
+        setupReadiness = observation
+        var ready = false
+        try {
+            waitFor("host did not reveal the website") {
+                if (observation == null) node(switchLabel)?.isVisibleToUser == true && webReady()
+                else {
+                    observation.begin()
+                    val found = node(switchLabel)
+                    val visible = found?.isVisibleToUser
+                    observation.record { it.copy(labelFound = found != null, labelVisible = visible) }
+                    // Preserve the original short circuit and read each native value only once.
+                    val result = visible == true && webReady(observation)
+                    observation.returned(result)
+                    result
+                }
+            }
+            ready = true
+        } finally {
+            // No diagnostic decision replaces the original wait result/exception.
+            observation?.finish(ready)
         }
     }
 
@@ -140,13 +211,20 @@ class BotWebImeAccessibilityDeviceTest {
         scenario?.onActivity { result = findWeb(it.window.decorView) }
         return result
     }
-    private fun webReady(): Boolean {
+    private fun webReady(observation: SetupReadiness? = null): Boolean {
         var ready = false
+        observation?.record { it.copy(webReadyEvaluated = true) }
         scenario?.onActivity { activity ->
             val view = findWeb(activity.window.decorView)
-            ready = view != null && view.isAttachedToWindow && view.isShown && view.hasWindowFocus() &&
-                view.width > 0 && view.height > 0
+            observation?.record { it.copy(nativeViewFound = view != null) }
+            ready = view != null &&
+                view.isAttachedToWindow.also { value -> observation?.record { it.copy(attached = value) } } &&
+                view.isShown.also { value -> observation?.record { it.copy(shown = value) } } &&
+                view.hasWindowFocus().also { value -> observation?.record { it.copy(windowFocus = value) } } &&
+                view.width.also { value -> observation?.record { it.copy(width = value) } } > 0 &&
+                view.height.also { value -> observation?.record { it.copy(height = value) } } > 0
         }
+        observation?.record { it.copy(webReadyResult = ready) }
         return ready
     }
     private fun js(view: WebView, script: String): String? {

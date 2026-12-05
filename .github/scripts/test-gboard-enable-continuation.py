@@ -42,6 +42,11 @@ def main():
     perform = method(controls, 'private fun performRecordedAction(')
     progress = method(observation, 'internal class PanelProgress(')
     traversal = method(controls, 'private fun rejectedActionSnapshot(')
+    fixture = (KT / 'BotWebImeAccessibilityDeviceTest.kt').read_text()
+    setup = method(fixture, 'internal class SetupReadiness {')
+    reveal = method(fixture, 'private fun waitForHostReveal(')
+    native_ready = method(fixture, 'private fun webReady(')
+    wait = method(fixture, 'private fun waitFor(')
     harness = r'''
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -71,6 +76,36 @@ object SystemClock {
     @Volatile var hook: (() -> Unit)? = null
     fun elapsedRealtime(): Long { hook?.invoke(); return now }
     fun uptimeMillis() = now
+    fun sleep(ms: Long) { now += ms }
+}
+class ReadyNode(val visible: Boolean, val reads: MutableList<String>) {
+    val isVisibleToUser get(): Boolean { reads.add("visible"); return visible }
+}
+class ReadyView(val values: List<Any>, val reads: MutableList<String>) {
+    private fun read(index: Int): Any { reads.add(listOf("attached","shown","windowFocus","width","height")[index]); return values[index] }
+    val isAttachedToWindow get() = read(0) as Boolean
+    val isShown get() = read(1) as Boolean
+    fun hasWindowFocus() = read(2) as Boolean
+    val width get() = read(3) as Int
+    val height get() = read(4) as Int
+}
+class ReadyWindow(val decorView: ReadyView?)
+class ReadyActivity(val window: ReadyWindow)
+class ReadyScenario(val view: ReadyView?, val failure: Throwable? = null) {
+    var callbacks = 0
+    fun onActivity(action: (ReadyActivity) -> Unit) { callbacks++; failure?.let { throw it }; action(ReadyActivity(ReadyWindow(view))) }
+}
+internal class SetupHarness(var observeClipboardSetupReadiness: Boolean, var scenario: ReadyScenario?,
+                            val lookup: () -> ReadyNode?) {
+    /* EXACT_SETUP */
+    private var setupReadiness: SetupReadiness? = null
+    private fun node(label: String): ReadyNode? { check(label == "synthetic-label"); return lookup() }
+    private fun findWeb(view: ReadyView?) = view
+    /* EXACT_REVEAL */
+    /* EXACT_NATIVE_READY */
+    /* EXACT_WAIT */
+    fun run() = waitForHostReveal("synthetic-label")
+    fun summary() = setupReadiness?.summary()
 }
 class GboardEnableObservation { /* EXACT_PROGRESS */ }
 class AccessibilityNodeInfo(val trace: MutableList<String>, val kids: List<AccessibilityNodeInfo> = emptyList()) {
@@ -292,11 +327,94 @@ fun main() {
     }
     println("progressCases=$progressCases")
 
+    var setupCases=0
+    fun setupCase(name:String, body:()->Unit) {
+        SystemClock.hook=null;SystemClock.now=100
+        try { body() } catch(f:Throwable) { throw AssertionError(name,f) }
+        setupCases++
+    }
+    fun failureOf(body:()->Unit):Throwable? { try { body() } catch(f:Throwable){ return f };return null }
+    fun last(h:SetupHarness) = checkNotNull(h.summary()?.optJSONObject("last"))
+    fun timeout(f:Throwable?) { check(f is AssertionError && f.message=="host did not reveal the website") }
+    val good:List<Any> = listOf(true,true,true,320,100)
+    setupCase("missing-node-does-not-evaluate-native") {
+        var queries=0;val reads=mutableListOf<String>();val s=ReadyScenario(ReadyView(good,reads))
+        val h=SetupHarness(true,s){queries++;null};timeout(failureOf{h.run()})
+        val o=last(h);check(queries==175 && s.callbacks==0 && reads.isEmpty())
+        check(o.opt("labelFound")==false && o.opt("labelVisible")===JSONObject.NULL && o.opt("webReadyEvaluated")==false)
+        check(o.opt("nativeViewFound")===JSONObject.NULL && o.opt("webReadyResult")===JSONObject.NULL)
+        check(h.summary()!!.opt("elapsedMs")==35000L && h.summary()!!.opt("polls")==175)
+    }
+    setupCase("hidden-node-does-not-evaluate-native") {
+        val reads=mutableListOf<String>();val s=ReadyScenario(ReadyView(good,reads));var queries=0
+        val h=SetupHarness(true,s){queries++;ReadyNode(false,reads)};timeout(failureOf{h.run()})
+        check(queries==175 && reads==List(175){"visible"} && s.callbacks==0)
+        check(last(h).opt("labelFound")==true && last(h).opt("labelVisible")==false)
+    }
+    for(missingScenario in listOf(false,true)) setupCase("native-presence-$missingScenario") {
+        val reads=mutableListOf<String>();val s=if(missingScenario)null else ReadyScenario(null)
+        val h=SetupHarness(true,s){ReadyNode(true,reads)};timeout(failureOf{h.run()})
+        check(last(h).opt("webReadyEvaluated")==true && last(h).opt("webReadyResult")==false)
+        check(last(h).opt("nativeViewFound")==if(missingScenario)JSONObject.NULL else false)
+        check(last(h).opt("attached")===JSONObject.NULL)
+    }
+    for(index in good.indices) setupCase("native-short-circuit-$index") {
+        val values=good.toMutableList();values[index]=if(index<3)false else 0
+        val reads=mutableListOf<String>();val s=ReadyScenario(ReadyView(values,reads))
+        val h=SetupHarness(true,s){ReadyNode(true,reads)};timeout(failureOf{h.run()})
+        val fields=listOf("attached","shown","windowFocus","width","height")
+        check(reads==List(175){listOf("visible")+fields.take(index+1)}.flatten())
+        for(j in fields.indices) check(last(h).opt(fields[j])==if(j<=index)values[j] else JSONObject.NULL)
+        check(last(h).opt("webReadyResult")==false && last(h).opt("predicateResult")==false)
+    }
+    setupCase("ready-reads-once-without-extra-poll") {
+        val reads=mutableListOf<String>();val s=ReadyScenario(ReadyView(good,reads));var queries=0
+        val h=SetupHarness(true,s){queries++;ReadyNode(true,reads)};h.run()
+        check(queries==1 && s.callbacks==1 && reads==listOf("visible","attached","shown","windowFocus","width","height"))
+        check(h.summary()!!.opt("status")=="ready" && last(h).opt("predicateResult")==true)
+    }
+    setupCase("transient-missing-keeps-original-200ms-cadence") {
+        val reads=mutableListOf<String>();var queries=0
+        val h=SetupHarness(true,ReadyScenario(ReadyView(good,reads))){if(++queries==1)null else ReadyNode(true,reads)}
+        h.run();check(queries==2 && h.summary()!!.opt("elapsedMs")==200L && last(h).opt("startedMs")==200L)
+    }
+    setupCase("lookup-original-exception-identity") {
+        val original=AssertionError("synthetic lookup failure");val h=SetupHarness(true,null){throw original}
+        check(failureOf{h.run()}===original && h.summary()!!.opt("status")=="failed")
+        check(last(h).opt("labelFound")===JSONObject.NULL && last(h).opt("returnedMs")===JSONObject.NULL)
+    }
+    setupCase("native-callback-original-exception-identity") {
+        val original=IllegalStateException("synthetic native failure");val reads=mutableListOf<String>()
+        val h=SetupHarness(true,ReadyScenario(null,original)){ReadyNode(true,reads)}
+        check(failureOf{h.run()}===original && last(h).opt("webReadyEvaluated")==true)
+        check(last(h).opt("webReadyResult")===JSONObject.NULL && last(h).opt("returnedMs")===JSONObject.NULL)
+    }
+    setupCase("frozen-metadata-ignores-late-record-and-return") {
+        val r=SetupHarness.SetupReadiness();r.begin();r.record{it.copy(labelFound=false)};r.returned(false);r.finish(false)
+        val before=r.summary().toString();SystemClock.now+=500
+        r.begin();r.record{it.copy(labelFound=true,webReadyResult=true)};r.returned(true);r.finish(true)
+        check(r.summary().toString()==before)
+        r.summary().optJSONObject("last")!!.put("labelFound",true);check(r.summary().toString()==before)
+    }
+    for(pass in listOf(false,true)) setupCase("opt-in-keeps-read-order-and-original-outcome-$pass") {
+        fun run(optIn:Boolean):Triple<List<String>,Long,String?> {
+            SystemClock.now=100;val reads=mutableListOf<String>();var queries=0
+            val h=SetupHarness(optIn,ReadyScenario(ReadyView(good,reads))){queries++;ReadyNode(pass,reads)}
+            val error=failureOf{h.run()};check((error==null)==pass)
+            check((h.summary()!=null)==optIn && queries==if(pass)1 else 175)
+            return Triple(reads.toList(),SystemClock.now,error?.message)
+        }
+        check(run(false)==run(true))
+    }
+    println("setupReadinessCases=$setupCases")
+
 }
 '''
     for placeholder, code in [('/* EXACT_GATE */', gate), ('/* EXACT_QUIESCENT */', quiescent),
                               ('/* EXACT_ACTION */', perform), ('/* EXACT_PROGRESS */', progress),
-                              ('/* EXACT_TRAVERSAL */', traversal)]:
+                              ('/* EXACT_TRAVERSAL */', traversal), ('/* EXACT_SETUP */', setup),
+                              ('/* EXACT_REVEAL */', reveal), ('/* EXACT_NATIVE_READY */', native_ready),
+                              ('/* EXACT_WAIT */', wait)]:
         assert harness.count(placeholder) == 1
         harness = harness.replace(placeholder, code)
     lib = args.compiler_lib.resolve()
@@ -316,9 +434,10 @@ fun main() {
                                  'GateHarnessKt'], capture_output=True, text=True, timeout=15)
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)
-        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12', result.stdout
-    print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'compileExitCode': 0, 'executionExitCode': 0,
-                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal).encode()).hexdigest(),
+        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12\nsetupReadinessCases=16', result.stdout
+    print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'setupReadinessCasesPassed': 16,
+                      'compileExitCode': 0, 'executionExitCode': 0,
+                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait).encode()).hexdigest(),
                       'androidRuntime': False, 'gradle': False, 'device': False}))
 
 

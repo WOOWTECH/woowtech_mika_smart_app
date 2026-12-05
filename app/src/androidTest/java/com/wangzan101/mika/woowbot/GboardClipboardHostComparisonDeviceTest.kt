@@ -65,6 +65,8 @@ class GboardClipboardHostComparisonDeviceTest {
             if (webHost) {
                 product = BotWebImeAccessibilityDeviceTest().apply {
                     automationFlags = ExistingTalkBackFixture.AUTOMATION_FLAGS
+                    // Explicit comparison opt-in; the exact selector/observeClipboardEnable gates above apply.
+                    observeClipboardSetupReadiness = true
                     usePlatformWebViewForFixture = platform
                     expectedWebViewClass = if (platform) WebView::class.java else BotInputPreservingWebView::class.java
                 }
@@ -96,6 +98,12 @@ class GboardClipboardHostComparisonDeviceTest {
                 "product" -> "after-WebView-cleanup"; "platform" -> "after-platform-WebView-cleanup"; else -> "after-native-cleanup"
             }) }
             attempt("settingsUnchanged") { reader.verifyUnchanged(); selectedIme() }
+            if (product != null) try {
+                result.put("setupReadiness", product.clipboardSetupReadinessSummary())
+            } catch (failure: Throwable) {
+                result.put("setupReadiness", JSONObject().put("schema", 1).put("status", "unavailable"))
+                if (primary == null) primary = failure else primary!!.addSuppressed(failure)
+            }
             result.put("observation", observation.summary()).put("status", if (primary == null) "passed" else "failed")
             if (primary != null) result.put("failureType", primary!!.javaClass.simpleName)
             try {
