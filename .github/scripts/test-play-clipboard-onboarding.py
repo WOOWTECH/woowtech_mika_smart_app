@@ -1,5 +1,6 @@
 """Offline identity/framing/cleanup mutations. No adb or native build."""
 import copy
+import hashlib
 import importlib.util
 from pathlib import Path
 import subprocess
@@ -17,6 +18,41 @@ def load(name, file):
 runner = load('onboarding_runner', 'play-clipboard-onboarding-emulator.py')
 panel = load('panel_fixture', 'test-gboard-panel-results.py')
 PHASES = ['before-WebView', 'product-ready', 'after-assertions', 'after-WebView-cleanup']
+
+# Exact e366 diagnostic additions only. The product baseline below remains 9f;
+# no method bodies are ignored or accepted merely by their signatures.
+READINESS_RANGES = (
+    (b'    internal var observeClipboardSetupReadiness: Boolean = false\n',
+     b'    private val automation get()',
+     '214d94f783641e6e1410a373916efe9107f62f8279b5e21dd21dd5e770b173a5', None),
+    (b'        waitForHostReveal(switchLabel)\n', b'    @After fun tearDown()',
+     '25f92f1eeb96d5eefceb41de007c5cfea65a252df74ea989a190874fc955b1b5',
+     b'        waitFor("host did not reveal the website") {'),
+    (b'    private fun webReady(observation: SetupReadiness? = null): Boolean {\n',
+     b'    private fun js(view: WebView, script: String)',
+     'a6563050d4fbfd6dbc2f0977b10bcbed2f9ee469a912d79fe348ec7f8392de2a',
+     b'    private fun webReady(): Boolean {'),
+)
+
+def exact_range(source, start, end):
+    if source.count(start) != 1 or source.count(end) != 1:
+        raise ValueError('Source boundary missing/duplicated')
+    a, b = source.index(start), source.index(end)
+    if b <= a:
+        raise ValueError('Source boundary order')
+    return a, b, source[a:b]
+
+def verify_fixture_bytes(current, baseline):
+    for start, end, expected_hash, original_start in READINESS_RANGES:
+        a, b, block = exact_range(current, start, end)
+        if hashlib.sha256(block).hexdigest() != expected_hash:
+            raise ValueError('Unreviewed readiness diagnostic change')
+        original = b'' if original_start is None else exact_range(baseline, original_start, end)[2]
+        current = current[:a] + original + current[b:]
+    # Preserve the pre-existing body-onboarding allowance; nothing else is stripped.
+    a, b, _ = exact_range(current, b'    /** 37b body-onboarding candidate', b'    /** Read only;')
+    if current[:a] + current[b:] != baseline:
+        raise ValueError('Unchanged fixture bytes differ from product baseline')
 
 def service(phase):
     return (f'INSTRUMENTATION_STATUS: existing_talkback_phase={phase}\n'
@@ -113,17 +149,56 @@ class IntegrationTests(unittest.TestCase):
 
     def test_original_fixture_bytes_and_three_selectors_preserved(self):
         kt='app/src/androidTest/java/com/wangzan101/mika/woowbot/'
-        old=lambda f: subprocess.check_output(['git','show',runner.PRODUCT_BASELINE+':'+kt+f],cwd=ROOT,text=True)
-        name='BotWebImeAccessibilityDeviceTest.kt';now=(ROOT/kt/name).read_text()
-        start=now.index('    /** 37b body-onboarding candidate');end=now.index('    /** Read only;',start)
-        self.assertEqual(now[:start]+now[end:],old(name))
-        wrapper='BotWebExistingTalkBackDeviceTest.kt';now=(ROOT/kt/wrapper).read_text()
-        addition='\n    @Test fun '+runner.METHOD+'() = fixture.gboardTextareaClipboardOnboardingDraft()\n'
-        self.assertEqual(now.replace(addition,''),old(wrapper))
-        self.assertIn('BuildConfig.PLAY_EDITION',now)
+        old=lambda f: subprocess.check_output(['git','show',runner.PRODUCT_BASELINE+':'+kt+f],cwd=ROOT)
+        name='BotWebImeAccessibilityDeviceTest.kt';now=(ROOT/kt/name).read_bytes()
+        verify_fixture_bytes(now,old(name))
+        wrapper='BotWebExistingTalkBackDeviceTest.kt';now=(ROOT/kt/wrapper).read_bytes()
+        addition=('\n    @Test fun '+runner.METHOD+'() = fixture.gboardTextareaClipboardOnboardingDraft()\n').encode()
+        self.assertEqual(now.replace(addition,b''),old(wrapper))
+        self.assertIn(b'BuildConfig.PLAY_EDITION',now)
         for path in ['.github/workflows/play-web-viewport-regression.yml','.github/scripts/play-viewport-regression-emulator.py',
                      kt+'GboardLanguageInventory.kt']:
             self.assertEqual((ROOT/path).read_bytes(),subprocess.check_output(['git','show',runner.PRODUCT_BASELINE+':'+path],cwd=ROOT))
+
+    def test_readiness_allowance_rejects_predicate_wait_and_unrelated_changes(self):
+        path='app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt'
+        current=(ROOT/path).read_bytes()
+        baseline=subprocess.check_output(['git','show',runner.PRODUCT_BASELINE+':'+path],cwd=ROOT)
+        mutations = [
+            (b'val result = visible == true && webReady(observation)', b'val result = visible != true || webReady(observation)'),
+            (b'if (observation == null) node(switchLabel)?.isVisibleToUser == true && webReady()',
+             b'if (observation == null) webReady() && node(switchLabel)?.isVisibleToUser == true'),
+            (b'val found = node(switchLabel)', b'node(switchLabel)\n                    val found = node(switchLabel)'),
+            (b'private var ready = false', b'private var ready = true'),
+            (b'internal var observeClipboardSetupReadiness: Boolean = false', b'internal var observeClipboardSetupReadiness: Boolean = true'),
+            (b'view.height.also { value -> observation?.record { it.copy(height = value) } } > 0',
+             b'view.height.also { value -> observation?.record { it.copy(height = value) } } >= 0'),
+            (b'val deadline = SystemClock.elapsedRealtime() + 35_000', b'val deadline = SystemClock.elapsedRealtime() + 70_000'),
+            (b'SystemClock.sleep(200)', b'SystemClock.sleep(1)'),
+            (b'throw AssertionError(message)', b'return'),
+            (b'window.submitCount++;', b'window.submitCount += 2;'),
+            (b'private val automation get() = instrumentation.getUiAutomation(automationFlags)',
+             b'private val automation get() = instrumentation.getUiAutomation(0)'),
+            (b'findNode(automation.rootInActiveWindow, label, editable)',
+             b'findNode(automation.rootInActiveWindow, label, false)'),
+        ]
+        # Each mutation must really change an existing byte sequence, never pass as a no-op.
+        for before,after in mutations:
+            with self.subTest(before=before):
+                self.assertIn(before,current);self.assertNotEqual(before,after)
+                with self.assertRaises(ValueError):
+                    verify_fixture_bytes(current.replace(before,after,1),baseline)
+
+    def test_readiness_allowance_rejects_missing_duplicate_and_altered_blocks(self):
+        path='app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt'
+        current=(ROOT/path).read_bytes()
+        baseline=subprocess.check_output(['git','show',runner.PRODUCT_BASELINE+':'+path],cwd=ROOT)
+        for start,end,_,_ in READINESS_RANGES:
+            a,b,block=exact_range(current,start,end)
+            for altered in [current[:a]+current[b:], current[:a]+block+current[a:],
+                            current[:a]+block+b'    // unreviewed increment\n'+current[b:]]:
+                with self.subTest(start=start),self.assertRaises(ValueError):
+                    verify_fixture_bytes(altered,baseline)
 
     def test_reader_default_semantics_preserved(self):
         path='app/src/androidTest/java/com/wangzan101/mika/woowbot/ExistingTalkBackFixture.kt'
