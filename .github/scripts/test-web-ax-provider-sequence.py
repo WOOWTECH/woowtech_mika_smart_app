@@ -327,6 +327,89 @@ class Protocol(unittest.TestCase):
         self.assertEqual(1,len(calls))
         self.assertEqual({k.arg for k in calls[0].keywords},{'stdout','stderr','timeout'})
 
+    def test_stock_copy_complete_empty_truncated_and_offline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);fixture=root/'fixture.apk'
+            with zipfile.ZipFile(fixture,'w') as z:
+                z.writestr('AndroidManifest.xml',b'synthetic-manifest')
+                z.writestr('classes.dex',b'synthetic-bytecode')
+            data=fixture.read_bytes()
+            for kind,body in [('complete',data),('empty',b''),('truncated',data[:-22]),('offline',data[:12])]:
+                with self.subTest(kind=kind):
+                    calls=[];entry={};out=root/(kind+'.apk')
+                    def fake(*args,**kwargs):
+                        calls.append(args);kwargs['stdout'].write(body);kwargs['stdout'].flush()
+                        if kind=='offline':
+                            kwargs['stderr'].write(b'adb: device offline\n')
+                            raise subprocess.CalledProcessError(1,args)
+                        return subprocess.CompletedProcess(args,0)
+                    if kind=='complete':
+                        io.copy_stock(fake,'/product/app/webview/webview.apk',out,len(data),entry)
+                        proof={};io.stock_integrity(out,len(data),proof)
+                        self.assertTrue(proof['sizeMatches'] and proof['zipEndPresent'])
+                    else:
+                        with self.assertRaises((ValueError,subprocess.CalledProcessError)):
+                            io.copy_stock(fake,'/product/app/webview/webview.apk',out,len(data),entry)
+                    self.assertEqual(1,len(calls))
+                    self.assertEqual(('exec-out','cat','/product/app/webview/webview.apk'),calls[0])
+                    self.assertEqual(len(body),entry['bytes'])
+                    self.assertEqual(hashlib.sha256(body).hexdigest(),entry['sha256'])
+                    self.assertEqual(kind=='offline',entry['stderrDeviceOffline'])
+
+    def test_stock_integrity_cannot_accept_equal_sized_non_zip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'stock.apk';path.write_bytes(b'x'*200)
+            proof={}
+            with self.assertRaises(ValueError):io.stock_integrity(path,200,proof)
+            self.assertTrue(proof['sizeMatches']);self.assertFalse(proof['zipEndPresent'])
+            self.assertEqual(hashlib.sha256(b'x'*200).hexdigest(),proof['sha256'])
+
+    def test_truncated_stock_never_reaches_sign_or_install(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);provider=root/'SystemWebView.apk';provider.write_bytes(b'fixed-upstream')
+            calls=[]
+            def fake(*args,**kwargs):
+                calls.append(args)
+                if args[:3]==('shell','pm','path'):
+                    return subprocess.CompletedProcess(args,0,stdout='package:/product/app/webview/webview.apk\n')
+                if args[:2]==('shell','stat'):
+                    return subprocess.CompletedProcess(args,0,stdout='100\n')
+                if args[:2]==('exec-out','cat'):
+                    kwargs['stdout'].write(b'truncated');kwargs['stdout'].flush()
+                    return subprocess.CompletedProcess(args,0)
+                raise AssertionError('Unexpected action after incomplete copy')
+            with patch.dict('os.environ',{'ANDROID_HOME':'/synthetic-sdk'}), patch.object(io,'APK_SIZE',provider.stat().st_size), patch.object(io,'APK_SHA',io.digest(provider)), patch.object(io,'verify_certificate') as verify:
+                with self.assertRaises(ValueError):io.install_provider(fake,root)
+                self.assertEqual(1,verify.call_count)  # Upstream only. No stock/sign/install acceptance.
+            proof=json.loads((root/'provider-install-diagnostic.json').read_text())
+            self.assertEqual('failed',proof['status']);self.assertEqual('stock-copy',proof['phase'])
+            self.assertEqual(0,proof['actionRetries'])
+            self.assertLess((root/'provider-install-diagnostic.json').stat().st_size,io.PROVIDER_DIAGNOSTIC_CAP)
+            self.assertEqual(1,sum(c[:2]==('exec-out','cat') for c in calls))
+            self.assertFalse(any(c[0]=='install' for c in calls))
+
+    def test_provider_certificate_failure_records_subphase_without_message(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);trace=io.ProviderSetupTrace(root)
+            result=subprocess.CompletedProcess([],1,stdout='',stderr='Malformed APK: ZIP End of Central Directory record not found https://not-for-receipt.invalid/key')
+            with patch.object(io.subprocess,'run',return_value=result):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    with trace.step('stock-certificate') as entry:
+                        io.verify_certificate(Path('/synthetic/apksigner'),root/'stock.apk',io.AOSP_CERT,entry)
+            raw=(root/'provider-install-diagnostic.json').read_text();data=json.loads(raw)
+            self.assertEqual('stock-certificate',data['phase']);self.assertEqual('CalledProcessError',data['steps'][-1]['errorType'])
+            self.assertTrue(data['steps'][-1]['malformedApk'] and data['steps'][-1]['zipEndMissing'])
+            self.assertNotIn('https:',raw);self.assertNotIn('not-for-receipt',raw)
+
+    def test_trace_write_failure_does_not_replace_original_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            trace=io.ProviderSetupTrace(Path(tmp))
+            with patch.object(trace,'save',side_effect=[None,OSError('unavailable')]) as save:
+                with self.assertRaisesRegex(ValueError,'original failure'):
+                    with trace.step('stock-copy'):
+                        raise ValueError('original failure')
+                self.assertEqual(2,save.call_count)
+
     def test_build_identity_guard(self):
         pin=a.MANIFEST['build'];stamp='2026-12-05T01:00:00Z'
         run={'id':pin['run'],'head_sha':a.SOURCE,'run_attempt':1,'status':'completed','path':'.github/workflows/direct-web-share-focus.yml','head_branch':'codex/android-share-focus-integration-1203'}

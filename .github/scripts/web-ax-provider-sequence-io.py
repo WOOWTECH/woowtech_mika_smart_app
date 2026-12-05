@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Disposable-emulator I/O only. Cleanup copied from verified62616a; no action retry."""
 import base64
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -276,35 +277,166 @@ def payload(path):
         return result
 
 
+PROVIDER_DIAGNOSTIC_CAP = 16 * 1024
+STOCK_APK_CAP = 512 * 1024 * 1024
+STOCK_PATH = re.compile(r'/(?:product/app|system/app|system/product/app)/[A-Za-z0-9_./-]+\.apk')
+
+
+class ProviderSetupTrace:
+    """Fixed fields only; no command text, URLs, public-key bytes, or arbitrary stderr."""
+    def __init__(self, output):
+        self.path = output / 'provider-install-diagnostic.json'
+        self.started = time.monotonic()
+        self.data = {'schema':1, 'status':'incomplete', 'phase':'not-started', 'steps':[],
+                     'receiptCapBytes':PROVIDER_DIAGNOSTIC_CAP, 'actionRetries':0}
+
+    def save(self):
+        encoded = json.dumps(self.data, indent=2) + '\n'
+        require(len(encoded.encode()) <= PROVIDER_DIAGNOSTIC_CAP, 'Provider diagnostic cap')
+        self.path.write_text(encoded)
+
+    @contextmanager
+    def step(self, phase):
+        require(len(self.data['steps']) < 16, 'Provider diagnostic step cap')
+        entry = {'phase':phase, 'status':'started', 'elapsedMs':round((time.monotonic()-self.started)*1000)}
+        self.data['phase'] = phase
+        self.data['steps'].append(entry)
+        self.save()
+        start = time.monotonic()
+        try:
+            yield entry
+        except BaseException as error:
+            entry.update(status='failed', errorType=type(error).__name__)
+            if isinstance(error, subprocess.CalledProcessError):
+                entry['exitCode'] = error.returncode
+                for key in ('stdout','stderr'):
+                    value = getattr(error,key,None)
+                    if value is not None:
+                        entry[key+'Bytes'] = len(value.encode() if isinstance(value,str) else value)
+            if isinstance(error, subprocess.TimeoutExpired):
+                entry['timedOut'] = True
+            entry['durationMs'] = round((time.monotonic()-start)*1000)
+            self.data['status'] = 'failed'
+            try:
+                self.save()
+            except Exception:
+                pass  # Never replace the original transport/signature/install failure.
+            raise
+        else:
+            entry.update(status='completed', durationMs=round((time.monotonic()-start)*1000))
+            self.save()
+
+
+def copy_stock(run, stock_path, output_path, expected_size, entry):
+    """One exec-out transfer, same mechanism as e107. No pull fallback or copy retry."""
+    require(len(stock_path) <= 512 and STOCK_PATH.fullmatch(stock_path) and '..' not in Path(stock_path).parts,
+            'Stock APK path not in system image')
+    require(type(expected_size) is int and 0 < expected_size <= STOCK_APK_CAP, 'Stock size outside cap')
+    entry.update(expectedBytes=expected_size, transport='adb_exec_out_cat', exitCode=None,
+                 stderrBytes=0, stderrTruncated=False, stderrDeviceOffline=False)
+    with output_path.open('wb') as dst, tempfile.TemporaryFile() as stderr:
+        try:
+            result = run('exec-out','cat',stock_path,stdout=dst,stderr=stderr)
+            entry['exitCode'] = result.returncode
+        except subprocess.CalledProcessError as error:
+            entry['exitCode'] = error.returncode
+            raise
+        finally:
+            size = stderr.seek(0,2)
+            stderr.seek(0)
+            retained = stderr.read(4096)
+            entry.update(stderrBytes=size, stderrTruncated=size>4096,
+                         stderrDeviceOffline=b'device offline' in retained.lower())
+            entry['bytes'] = output_path.stat().st_size
+            if entry['bytes'] <= STOCK_APK_CAP:
+                entry.update(sha256=digest(output_path), zipEndPresent=zipfile.is_zipfile(output_path))
+    require(entry['exitCode'] == 0 and entry['stderrBytes'] == 0 and entry['bytes'] == expected_size,
+            'Stock transfer incomplete; no signature/install attempted')
+
+
+def stock_integrity(path, expected_size, entry):
+    size = path.stat().st_size
+    entry.update(bytes=size, expectedBytes=expected_size, sizeMatches=size==expected_size,
+                 sha256=digest(path), zipEndPresent=zipfile.is_zipfile(path))
+    require(0 < size == expected_size <= STOCK_APK_CAP and entry['zipEndPresent'],
+            'Stock APK empty/truncated/invalid ZIP')
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        entry['zipEntries'] = len(names)
+        require(names and len(names) == len(set(names)) and 'AndroidManifest.xml' in names,
+                'Stock APK ZIP structure invalid')
+
+
+def verify_certificate(signer, path, expected, entry):
+    result = subprocess.run([str(signer),'verify','--print-certs',str(path)],
+                            capture_output=True,text=True,timeout=60)
+    entry.update(exitCode=result.returncode, stdoutBytes=len(result.stdout.encode()),
+                 stderrBytes=len(result.stderr.encode()),
+                 malformedApk='Malformed APK' in result.stderr,
+                 zipEndMissing='ZIP End of Central Directory record not found' in result.stderr)
+    result.check_returncode()
+    require(entry['stdoutBytes'] <= 16*1024 and entry['stderrBytes'] <= 16*1024, 'Certificate output cap')
+    entry['certificateMatched'] = re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$', result.stdout, re.M) == [expected]
+    require(entry['certificateMatched'], 'Provider certificate differs')
+
+
 def install_provider(run, output):
+    trace = ProviderSetupTrace(output)
     provider = output / 'SystemWebView.apk'
-    require(provider.stat().st_size == APK_SIZE and digest(provider) == APK_SHA, 'Provider changed since download')
     signer = Path(os.environ['ANDROID_HOME']) / 'build-tools/35.0.0/apksigner'
-    def cert(path, expected):
-        result = subprocess.check_output([str(signer),'verify','--print-certs',str(path)], text=True, timeout=60)
-        require(re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$', result, re.M) == [expected], 'Provider certificate differs')
-    cert(provider, CERT_SHA)
-    paths = run('shell','pm','path','com.android.webview',capture_output=True).stdout.strip().splitlines()
-    require(len(paths) == 1 and re.fullmatch(r'package:/(?:product/app|system/app|system/product/app)/[A-Za-z0-9_./-]+\.apk',paths[0]),
-            'Not a fresh system provider')
+    with trace.step('upstream-bytes') as entry:
+        entry.update(bytes=provider.stat().st_size, sha256=digest(provider))
+        require(entry['bytes'] == APK_SIZE and entry['sha256'] == APK_SHA, 'Provider changed since download')
+    with trace.step('upstream-certificate') as entry:
+        verify_certificate(signer, provider, CERT_SHA, entry)
+    with trace.step('stock-path') as entry:
+        paths = run('shell','pm','path','com.android.webview',capture_output=True).stdout.strip().splitlines()
+        require(len(paths) == 1 and paths[0].startswith('package:'), 'Ambiguous stock provider path')
+        stock_path = paths[0][8:]
+        require(len(stock_path) <= 512 and STOCK_PATH.fullmatch(stock_path) and '..' not in Path(stock_path).parts, 'Not a fresh system provider')
+        entry['systemImagePath'] = stock_path
+    with trace.step('stock-size-read') as entry:
+        value = run('shell','stat','-c','%s',stock_path,capture_output=True,timeout=15).stdout.strip()
+        require(re.fullmatch('[0-9]{1,10}',value), 'Unknown stock file size')
+        expected_size = int(value)
+        require(0 < expected_size <= STOCK_APK_CAP, 'Stock size outside cap')
+        entry['bytes'] = expected_size
     stock = output / 'StockWebView.apk'
-    with stock.open('wb') as dst:
-        run('exec-out','cat',paths[0][8:],stdout=dst,stderr=subprocess.DEVNULL)
-    cert(stock, AOSP_CERT)
-    for name, pin in PUBLIC_TEST_FILES.items():
-        url = 'https://android.googlesource.com/platform/build/+/refs/tags/android-15.0.0_r1/target/product/security/' + name + '?format=TEXT'
-        with urllib.request.urlopen(url,timeout=60) as response:
-            data = base64.b64decode(response.read(64*1024),validate=True)
-        require(hashlib.sha256(data).hexdigest() == pin, 'Public test key pin mismatch')
-        (output / name).write_bytes(data)
+    with trace.step('stock-copy') as entry:
+        copy_stock(run,stock_path,stock,expected_size,entry)
+    with trace.step('stock-integrity') as entry:
+        stock_integrity(stock,expected_size,entry)
+    with trace.step('stock-certificate') as entry:
+        verify_certificate(signer,stock,AOSP_CERT,entry)
+    with trace.step('public-test-material') as entry:
+        for name, pin in PUBLIC_TEST_FILES.items():
+            url = 'https://android.googlesource.com/platform/build/+/refs/tags/android-15.0.0_r1/target/product/security/' + name + '?format=TEXT'
+            with urllib.request.urlopen(url,timeout=60) as response:
+                data = base64.b64decode(response.read(64*1024),validate=True)
+            require(hashlib.sha256(data).hexdigest() == pin, 'Public test key pin mismatch')
+            (output / name).write_bytes(data)
+        entry['pinsVerified'] = len(PUBLIC_TEST_FILES)
     signed = output / 'EmulatorWebView.apk'
-    subprocess.run([str(signer),'sign','--key',str(output/'testkey.pk8'),'--cert',str(output/'testkey.x509.pem'),
-                    '--out',str(signed),str(provider)],check=True,timeout=180)
-    before, after = payload(provider), payload(signed)
-    require(before == after and bool(before), 'Non-signature provider payload changed')
-    cert(signed,AOSP_CERT)
-    install_lines = run('install','-r',str(signed),capture_output=True).stdout.strip().splitlines()
-    require(install_lines and install_lines[-1] == 'Success' and install_lines.count('Success') == 1, 'Provider install failed')
-    run('shell','cmd','webviewupdate','set-webview-implementation','com.android.webview',capture_output=True)
+    with trace.step('sign') as entry:
+        subprocess.run([str(signer),'sign','--key',str(output/'testkey.pk8'),'--cert',str(output/'testkey.x509.pem'),
+                        '--out',str(signed),str(provider)],check=True,timeout=180,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        entry.update(bytes=signed.stat().st_size, sha256=digest(signed))
+    with trace.step('payload-equality') as entry:
+        before, after = payload(provider), payload(signed)
+        entry.update(payloadEntriesCompared=len(before), payloadUnchanged=before==after)
+        require(before == after and bool(before), 'Non-signature provider payload changed')
+    with trace.step('signed-certificate') as entry:
+        verify_certificate(signer,signed,AOSP_CERT,entry)
+    with trace.step('install') as entry:
+        result = run('install','-r',str(signed),capture_output=True)
+        lines = result.stdout.strip().splitlines()
+        entry.update(exitCode=result.returncode, stdoutBytes=len(result.stdout.encode()),
+                     stderrBytes=len(result.stderr.encode()), success=bool(lines) and lines[-1]=='Success' and lines.count('Success')==1)
+        require(entry['success'], 'Provider install failed')
+    with trace.step('select-provider') as entry:
+        result = run('shell','cmd','webviewupdate','set-webview-implementation','com.android.webview',capture_output=True)
+        entry['exitCode'] = result.returncode
+    trace.data['status'] = 'completed'
+    trace.save()
     return {'originalSha256':APK_SHA,'upstreamCertificate':CERT_SHA,'signedSha256':digest(signed),
             'publicAospTestCertificate':AOSP_CERT,'payloadEntriesCompared':len(before),'payloadUnchanged':True}
