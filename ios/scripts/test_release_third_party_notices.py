@@ -4,14 +4,51 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+import plistlib
 
 import release_ios as release
+from test_release_ios import MEDIA_PURPOSES, add_extension, copy_privacy_manifest
 
 
 RESOURCE = Path(__file__).resolve().parents[1] / "Sources/App/Resources/ThirdPartyNotices.json"
 
 
 class ThirdPartyNoticeReleaseTests(unittest.TestCase):
+    def app_fixture(self, root, variant):
+        bundle, extension_bundle, _ = release.VARIANTS[variant]
+        info = dict(CFBundleIdentifier=bundle, CFBundleExecutable="App", MinimumOSVersion="17.0",
+                    DTPlatformName="iphoneos", CFBundleVersion="308", CFBundleShortVersionString="0.3.0",
+                    UIFileSharingEnabled=True, LSSupportsOpeningDocumentsInPlace=True, **MEDIA_PURPOSES)
+        (root / "Info.plist").write_bytes(plistlib.dumps(info))
+        copy_privacy_manifest(root)
+        extension = add_extension(root, info)
+        info = plistlib.loads((extension / "Info.plist").read_bytes())
+        info["CFBundleIdentifier"] = extension_bundle
+        (extension / "Info.plist").write_bytes(plistlib.dumps(info))
+
+    def test_store_verify_app_rejects_missing_notices_before_binary_or_signing_tools(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder); self.app_fixture(root, "store")
+            (root / "ThirdPartyNotices.json").unlink()
+            with patch.object(release, "run") as run, self.assertRaises(release.ReleaseError):
+                release.verify_app(root)
+            run.assert_not_called()
+
+    def test_report_requires_store_resource_and_legacy_unsigned_inspection_still_works_without_it(self):
+        for variant in ("store", "bot"):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder); self.app_fixture(root, variant)
+                if variant == "bot":
+                    (root / "ThirdPartyNotices.json").unlink()
+                def tool(args, _label, **_kwargs):
+                    if "-archs" in args:
+                        return b"arm64"
+                    return b"Load command 1\ncmd LC_BUILD_VERSION\nplatform IOS\nminos 17.0\nsdk 26.2\n"
+                with patch.object(release, "run", side_effect=tool):
+                    report = release.verify_app(root, variant=variant)
+                self.assertIs(report["third_party_notices_verified"], variant == "store")
+
     def test_exact_resource_and_each_license_hash_match_the_Swift_loader(self):
         data = RESOURCE.read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(), release.THIRD_PARTY_NOTICES_SHA256)

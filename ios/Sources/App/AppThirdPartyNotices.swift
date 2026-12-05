@@ -44,3 +44,14 @@ struct AppThirdPartyNotices: Decodable {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 }
+
+/// Keep a readable notice available if the other independent resource fails.
+struct AppLicensePageState {
+    let mika: (license: String, notice: String)?
+    let thirdParty: [AppThirdPartyNotices.Component]?
+
+    static func load(mika: () throws -> (license: String, notice: String),
+                     thirdParty: () throws -> [AppThirdPartyNotices.Component]) -> Self {
+        Self(mika: try? mika(), thirdParty: try? thirdParty())
+    }
+}

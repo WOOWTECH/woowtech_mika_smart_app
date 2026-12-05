@@ -395,7 +395,7 @@
     "third_party_license_page": "Mika remains present plus five pinned vendor notice panels; resource integrity checked by the production Swift loader and all canonical release verify_app paths.",
     "local_validation": {
       "release_Python": {
-        "passed": 144,
+        "passed": 146,
         "skipped": 0
       },
       "production_notice_loader_host_test": {
@@ -418,6 +418,7 @@
       "added_selector": "WoowAssistantUITests/WoowAssistantUITests/testSettingsAboutShowsInstalledVersionAndReturnsToSettings"
     },
     "UI_timing_improved_verified": false,
-    "App_Store_ready": false
+    "App_Store_ready": false,
+    "license_failure_handling": "Mika and SDK resources load independently; either readable catalog remains visible if the other fails, with separate error state. Two directions and both failed are checked in the real Swift loader host program."
   }
 }

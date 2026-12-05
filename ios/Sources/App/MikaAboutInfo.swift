@@ -37,7 +37,7 @@ enum MikaAboutKey: CaseIterable {
     case feedback, feedbackDetail, feedbackSheetDetail, diagnosticsCopyTitle, diagnosticsCopyDetail
     case diagnostics, diagnosticsNote, diagnosticsCopy, diagnosticsCopied, diagnosticsShare, close
     case dataNote, copyright, privacyPolicy, privacyPolicyDetail
-    case releasedUnder, licenseLink, licenseTitle, thirdParty, upstreamNote, licenseUnavailable, licensesFooter
+    case releasedUnder, licenseLink, licenseTitle, thirdParty, upstreamNote, licenseUnavailable, thirdPartyUnavailable, licensesFooter
 
     var translations: (hant: String, en: String) {
         switch self {
@@ -83,6 +83,7 @@ enum MikaAboutKey: CaseIterable {
                                     "The memory, personal skill and route behavior is adapted for iOS from this revision, which is also the source of the built-in skills' original text.")
         case .licenseUnavailable: return ("授權條款文字目前無法讀取。上游 wangzan101/Mika 以 Apache-2.0 授權釋出。",
                                           "The license text can't be read right now. Upstream wangzan101/Mika is released under the Apache-2.0 license.")
+        case .thirdPartyUnavailable: return ("第三方元件聲明目前無法讀取。", "Third-party notices are currently unavailable.")
         case .licensesFooter: return ("這些授權條款與聲明隨 App 提供，取自所列元件的固定版本。",
                                       "These license texts and notices ship with the app and come from the listed components at pinned revisions.")
         }

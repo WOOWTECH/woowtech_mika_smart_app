@@ -133,9 +133,7 @@ import UIKit
 @MainActor struct MikaLicensesView: View {
     let language: AppDisplayLanguage
     @Environment(\.colorScheme) private var colorScheme
-    @State private var texts: (license: String, notice: String)?
-    @State private var thirdParty: [AppThirdPartyNotices.Component] = []
-    @State private var failed = false
+    @State private var contents: AppLicensePageState?
 
     private var palette: MikaSettingsPalette { MikaSettingsPalette(scheme: colorScheme) }
     private var copy: MikaAboutCopy { MikaAboutCopy(language: language) }
@@ -143,25 +141,31 @@ import UIKit
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if let texts {
-                    MikaSettingsCard { monospaced(texts.license).accessibilityIdentifier("settings.license.text") }
-                    Text(verbatim: copy.thirdParty(1 + thirdParty.count))
+                if let contents {
+                    Text(verbatim: copy.thirdParty((contents.mika == nil ? 0 : 1) + (contents.thirdParty?.count ?? 0)))
                         .font(.footnote.weight(.semibold)).foregroundStyle(palette.secondary)
                         .padding(.top, 8)
-                    MikaSettingsCard {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(verbatim: "wangzan101/Mika").font(.body.weight(.semibold)).foregroundStyle(palette.ink)
-                            Text(verbatim: "Apache-2.0 · " + String(BundledSkillCatalog.pinnedCommit.prefix(8)))
-                                .font(.footnote).foregroundStyle(palette.secondary)
-                            Text(verbatim: copy.text(.upstreamNote))
-                                .font(.footnote).foregroundStyle(palette.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            monospaced(texts.notice).padding(.top, 6).accessibilityIdentifier("settings.license.notice")
+                    if let texts = contents.mika {
+                        MikaSettingsCard { monospaced(texts.license).accessibilityIdentifier("settings.license.text") }
+                        MikaSettingsCard {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(verbatim: "wangzan101/Mika").font(.body.weight(.semibold)).foregroundStyle(palette.ink)
+                                Text(verbatim: "Apache-2.0 · " + String(BundledSkillCatalog.pinnedCommit.prefix(8)))
+                                    .font(.footnote).foregroundStyle(palette.secondary)
+                                Text(verbatim: copy.text(.upstreamNote))
+                                    .font(.footnote).foregroundStyle(palette.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                monospaced(texts.notice).padding(.top, 6).accessibilityIdentifier("settings.license.notice")
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
+                    } else {
+                        Text(verbatim: copy.text(.licenseUnavailable))
+                            .font(.footnote).foregroundStyle(palette.secondary)
+                            .accessibilityIdentifier("settings.license.error")
                     }
-                    ForEach(thirdParty) { component in
+                    ForEach(contents.thirdParty ?? []) { component in
                         MikaSettingsCard {
                             DisclosureGroup {
                                 Text(verbatim: component.source)
@@ -182,10 +186,11 @@ import UIKit
                             .accessibilityIdentifier("settings.license." + component.id)
                         }
                     }
-                } else if failed {
-                    Text(verbatim: copy.text(.licenseUnavailable))
-                        .font(.footnote).foregroundStyle(palette.secondary)
-                        .accessibilityIdentifier("settings.license.error")
+                    if contents.thirdParty == nil {
+                        Text(verbatim: copy.text(.thirdPartyUnavailable))
+                            .font(.footnote).foregroundStyle(palette.secondary)
+                            .accessibilityIdentifier("settings.license.thirdParty.error")
+                    }
                 }
                 Text(verbatim: copy.text(.licensesFooter))
                     .font(.caption).foregroundStyle(palette.hint)
@@ -199,12 +204,13 @@ import UIKit
         .navigationTitle(copy.text(.licenseTitle))
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            guard texts == nil, !failed else { return }
-            if let catalog = try? BundledSkillCatalog.bundled(),
-               let notices = try? AppThirdPartyNotices.bundled() {
-                texts = (catalog.license.content, catalog.notice.content)
-                thirdParty = notices.components
-            } else { failed = true }
+            guard contents == nil else { return }
+            contents = AppLicensePageState.load(mika: {
+                let catalog = try BundledSkillCatalog.bundled()
+                return (catalog.license.content, catalog.notice.content)
+            }, thirdParty: {
+                try AppThirdPartyNotices.bundled().components
+            })
         }
     }
 
