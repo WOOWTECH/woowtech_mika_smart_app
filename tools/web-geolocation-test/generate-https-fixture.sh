@@ -25,6 +25,10 @@ openssl x509 -req -in "$scratch/server.csr" -CA "$scratch/ca.pem" -CAkey "$scrat
 openssl x509 -in "$scratch/ca.pem" -outform DER -out "$res/raw/synthetic_geo_ca.der"
 openssl pkcs12 -export -inkey "$scratch/server.key" -in "$scratch/server.pem" -certfile "$scratch/ca.pem" \
   -name synthetic -passout pass:synthetic-only -out "$assets/server.p12"
+# The selected file-picker regression uses this existing asset path. Both local
+# fixture servers use the same ephemeral CA and IP SAN; no second trust policy.
+mkdir -p app/src/androidTest/assets/woowbot/web-login-tls
+cp "$assets/server.p12" app/src/androidTest/assets/woowbot/web-login-tls/server.p12
 cat > "$res/xml/network_security_config.xml" <<'EOF'
 <network-security-config><base-config cleartextTrafficPermitted="true"><trust-anchors>
     <certificates src="system"/><certificates src="@raw/synthetic_geo_ca"/>
