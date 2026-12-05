@@ -1,6 +1,7 @@
 package com.wangzan101.mika.woowbot
 
 import android.Manifest
+import android.app.Instrumentation
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.SystemClock
@@ -35,6 +36,7 @@ import java.security.KeyStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.UUID
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 
@@ -51,6 +53,8 @@ class BotWebGeolocationSyntheticDeviceTest {
     private var scenario: ActivityScenario<BotServiceActivity>? = null
     private lateinit var origin: String
     private lateinit var web: WebView
+    private lateinit var productChrome: WebChromeClient
+    private var pickerMonitor: Instrumentation.ActivityMonitor? = null
 
     @Before fun setUp() {
         var supported = false
@@ -105,6 +109,7 @@ class BotWebGeolocationSyntheticDeviceTest {
         }
         instrumentation.runOnMainSync {
             val product = requireNotNull(web.webChromeClient)
+            productChrome = product
             web.webChromeClient = object : WebChromeClient() {
                 override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
                     prompts.incrementAndGet()
@@ -129,9 +134,43 @@ class BotWebGeolocationSyntheticDeviceTest {
     }
 
     @After fun tearDown() {
-        scenario?.close()
-        services.forEach { runCatching { BotServices.registry(context).remove(it.id) } }
-        site.shutdown()
+        var failure: Throwable? = null
+        fun attempt(action: () -> Unit) {
+            try { action() } catch (error: Throwable) {
+                if (failure == null) failure = error else if (failure !== error) failure!!.addSuppressed(error)
+            }
+        }
+        // A failed ordering assertion may leave the real picker open. Cleanup is not a retry.
+        attempt {
+            if (systemPickerVisible()) {
+                assertTrue(instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                waitFor("picker dismissed during cleanup") { !systemPickerVisible() }
+            }
+        }
+        attempt { scenario?.close() }
+        services.forEach { service ->
+            attempt { instrumentation.runOnMainSync { BotServices.registry(context).remove(service.id) } }
+            attempt { assertNull("synthetic service remains registered", BotServices.registry(context).find(service.id)) }
+        }
+        attempt { site.shutdown() }
+        attempt { pickerMonitor?.let { instrumentation.removeMonitor(it) }; pickerMonitor = null }
+        // JUnit retains a body failure alongside this @After failure; no registry error is swallowed.
+        failure?.let { throw it }
+    }
+
+    private fun systemPickerVisible(): Boolean {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return false
+        return try { root.packageName?.toString() in setOf("com.android.documentsui", "com.google.android.documentsui") }
+        finally { root.recycle() }
+    }
+
+    private fun syntheticFileParams() = object : WebChromeClient.FileChooserParams() {
+        override fun getMode() = MODE_OPEN
+        override fun getAcceptTypes() = arrayOf("text/plain")
+        override fun isCaptureEnabled() = false
+        override fun getTitle(): CharSequence? = null
+        override fun getFilenameHint(): String? = null
+        override fun createIntent() = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
     }
 
     private fun findWeb(view: View): WebView? = when (view) {
@@ -374,5 +413,114 @@ class BotWebGeolocationSyntheticDeviceTest {
         waitFor("new document after reload") { js("document.title") == "\"Synthetic HTTPS geolocation\"" }
         assertEquals("\"\"", js("document.getElementById('draft').value"))
         assertTrue(BotWebShareChooser.entries.isEmpty())
+    }
+
+    /** Synthetic ordering of real product callbacks; real OS picker. Not a Web gesture/IME test. */
+    @Test fun pendingLocationAndPickerCallbacksRejectEachOther() {
+        assertFalse(granted())
+        val pickerLaunches = AtomicInteger()
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action == Intent.ACTION_OPEN_DOCUMENT) pickerLaunches.incrementAndGet()
+                return null
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        pickerMonitor = monitor
+
+        // Actual page watch and site consent are pending; native callback must decline once.
+        startWatch(); siteDialog()
+        assertTrue(replies.isEmpty())
+        val deniedFileReplies = AtomicInteger()
+        val deniedFileNonNull = AtomicInteger()
+        scenario!!.onActivity { activity ->
+            assertTrue(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            assertSame(web, findWeb(activity.window.decorView))
+            assertTrue(productChrome.onShowFileChooser(web, ValueCallback { value ->
+                deniedFileReplies.incrementAndGet()
+                if (value != null) deniedFileNonNull.incrementAndGet()
+            }, syntheticFileParams()))
+            assertEquals("pending consent rejects file callback synchronously", 1, deniedFileReplies.get())
+            assertEquals(0, deniedFileNonNull.get())
+            assertEquals("no picker was launched", 0, pickerLaunches.get())
+        }
+        siteDialog()
+        assertFalse(systemPickerVisible())
+        assertTrue(replies.isEmpty())
+        siteChoice(false)
+        waitFor("first real consent denied") { js("window.result")?.startsWith("\"error:") == true }
+        assertEquals(listOf("allow=false retain=false"), replies.toList())
+
+        // A different document avoids reusing the first document's cached denial.
+        val previousTimeOrigin = js("performance.timeOrigin")
+        load("picker-ordering")
+        assertNotEquals(previousTimeOrigin, js("performance.timeOrigin"))
+        assertEquals("\"idle\"", js("window.result"))
+        assertFalse(granted())
+        val nonce = UUID.randomUUID().toString()
+        js("window.orderingNonce='$nonce'; document.getElementById('draft').value='UNSAVED synthetic ordering draft'")
+        val document = js("JSON.stringify({nonce:window.orderingNonce,timeOrigin:performance.timeOrigin,draft:document.getElementById('draft').value})")
+        assertNotNull(document)
+        val old = web
+        val fileReplies = AtomicInteger()
+        val fileNonNull = AtomicInteger()
+        val lateGeoReplies = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val mediaDenials = AtomicInteger()
+        val mediaGrants = AtomicInteger()
+        val requestOrigin = Uri.parse(origin)
+        val mediaRequest = object : PermissionRequest() {
+            override fun getOrigin(): Uri = requestOrigin
+            override fun getResources() = arrayOf(RESOURCE_VIDEO_CAPTURE)
+            override fun grant(resources: Array<out String>?) { mediaGrants.incrementAndGet() }
+            override fun deny() { mediaDenials.incrementAndGet() }
+        }
+        val sitePromptCount = prompts.get()
+        assertNull(node(string(R.string.bot_web_location_title)))
+        assertNull(node(string(R.string.bot_web_media_title)))
+        scenario!!.onActivity { activity ->
+            assertSame(old, findWeb(activity.window.decorView))
+            assertTrue(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            assertTrue(productChrome.onShowFileChooser(web, ValueCallback { value ->
+                fileReplies.incrementAndGet()
+                if (value != null) fileNonNull.incrementAndGet()
+            }, syntheticFileParams()))
+            assertEquals("real chooser launched once", 1, pickerLaunches.get())
+            assertEquals("picker result not yet delivered", 0, fileReplies.get())
+            // Do not yield to the main loop: this proves admission before onPause can cancel.
+            assertTrue(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            productChrome.onGeolocationPermissionsShowPrompt(origin) { returnedOrigin, allow, retain ->
+                assertEquals(origin, returnedOrigin)
+                lateGeoReplies.add("allow=$allow retain=$retain")
+            }
+            assertEquals("in-flight picker rejects geo synchronously", listOf("allow=false retain=false"), lateGeoReplies.toList())
+            assertTrue(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+            productChrome.onPermissionRequest(mediaRequest)
+            assertEquals("in-flight picker denies media synchronously", 1, mediaDenials.get())
+            assertEquals("no media grant", 0, mediaGrants.get())
+        }
+        waitFor("real system picker after synthetic callback ordering") { systemPickerVisible() }
+        assertEquals(0, fileReplies.get())
+        assertNull("no site prompt may accompany picker", node(string(R.string.bot_web_location_title)))
+        assertNull("no media prompt may accompany picker", node(string(R.string.bot_web_media_title)))
+        assertTrue(instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+        waitFor("native picker cancellation callback and same host resumed") {
+            fileReplies.get() == 1 && scenario!!.state == Lifecycle.State.RESUMED && !systemPickerVisible()
+        }
+        scenario!!.onActivity { assertSame("cancel preserves WebView", old, findWeb(it.window.decorView)) }
+        assertEquals(document, js("JSON.stringify({nonce:window.orderingNonce,timeOrigin:performance.timeOrigin,draft:document.getElementById('draft').value})"))
+        assertEquals("0", js("document.getElementById('file').files.length"))
+        assertEquals(0, fileNonNull.get())
+        assertEquals(1, fileReplies.get())
+        assertEquals(1, deniedFileReplies.get())
+        assertEquals(0, deniedFileNonNull.get())
+        assertEquals(1, pickerLaunches.get())
+        assertEquals(sitePromptCount, prompts.get())
+        assertEquals(listOf("allow=false retain=false"), lateGeoReplies.toList())
+        assertEquals(1, mediaDenials.get())
+        assertEquals(0, mediaGrants.get())
+        assertNull(node(string(R.string.bot_web_location_title)))
+        assertNull(node(string(R.string.bot_web_media_title)))
+        assertFalse(granted())
+        assertEquals(0, events.get())
     }
 }

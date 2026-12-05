@@ -19,6 +19,7 @@ CASES = [PREFIX + 'BotWebGeolocationSyntheticDeviceTest#' + name for name in (
     'leavingDuringSystemPromptRejectsLateSystemGrant',
     'serviceSwitchStopsWatchAndRequiresNewSiteConsent',
     'grantedLocationSharePreservesDraftBeforeExplicitReload',
+    'pendingLocationAndPickerCallbacksRejectEachOther',
 )] + [
     PREFIX + 'BotWebMediaSyntheticDeviceTest#a_siteDenyAndUnrelatedOriginAreRejected',
     PREFIX + 'BotWebFilesSyntheticDeviceTest#cancellingTheSystemPickerWithoutMediaPreservesThePageAndDraft',

@@ -86,7 +86,7 @@ class BotServiceActivity : ComponentActivity() {
             !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
                 webView === view && selectedService == service.id && activeService?.profileName == service.profileName &&
                 current(service) && pageStarts == generation && service.policy.allows(view.url.orEmpty()) &&
-                shareBridges[view]?.hasHandoff != true
+                !filePickerInFlight && shareBridges[view]?.hasHandoff != true
         },
         launchCoarsePermission = { id ->
             check(locationSystemRequestId == null)
@@ -104,7 +104,7 @@ class BotServiceActivity : ComponentActivity() {
                 webView === view && selectedService == service.id &&
                 activeService?.profileName == service.profileName && current(service) &&
                 pageStarts == generation && service.policy.allows(view.url.orEmpty()) &&
-                shareBridges[view]?.hasHandoff != true
+                !filePickerInFlight && shareBridges[view]?.hasHandoff != true
         },
         launch = { permissions -> mediaPermissionLauncher.launch(permissions) },
     ) }
@@ -812,7 +812,8 @@ class BotServiceActivity : ComponentActivity() {
                 }
                 override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                     if (!current(service) || !service.policy.allows(view.url.orEmpty())) return false
-                    if (filePickerInFlight || webView !== view || selectedService != service.id) {
+                    if (filePickerInFlight || webView !== view || selectedService != service.id ||
+                        locationPermissions.hasPendingPermission() || mediaPermissions.hasPendingPermission()) {
                         callback.onReceiveValue(null)
                         return true
                     }
