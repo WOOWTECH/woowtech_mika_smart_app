@@ -223,6 +223,160 @@ def _action(screen, labels, action_id, require_freshness=False, require_accessib
     return target['visible'] and target['enabled']
 
 
+PASTE_KEY = 'gboard_panel_paste_observation'
+
+
+def _paste_records(raw, expected, errors):
+    block, records = {}, []
+    active = result_seen = terminal = False
+    for line in raw.splitlines():
+        match = re.fullmatch(r'INSTRUMENTATION_STATUS: ([^=]+)=(.*)', line)
+        if match:
+            if match[1] in block or terminal:
+                errors.append('Duplicate/post-terminal paste observation field')
+            block[match[1]] = match[2]
+        elif line.startswith('INSTRUMENTATION_STATUS_CODE:'):
+            code = line.removeprefix('INSTRUMENTATION_STATUS_CODE: ')
+            if PASTE_KEY in block:
+                if not active or code != '2' or result_seen or terminal or len(block) != 1:
+                    errors.append('Paste observation outside exact active method/status2')
+                try:
+                    payload = block[PASTE_KEY]
+                    if len(payload.encode('utf-8')) > 160 * 1024:
+                        raise ValueError('Paste observation cap')
+                    obj = json.loads(payload, object_pairs_hook=_framing._unique_object,
+                                     parse_constant=_framing._no_constant)
+                    if not isinstance(obj, dict):
+                        raise ValueError('Paste observation object')
+                    records.append(obj)
+                except (ValueError, RecursionError):
+                    errors.append('Malformed/oversized paste observation')
+            if _framing.KEY in block:
+                result_seen = True
+            if code == '1':
+                active = block.get('class', '') + '#' + block.get('test', '') == expected
+            elif code != '2':
+                active = False
+            block = {}
+        elif line.startswith('INSTRUMENTATION_CODE:'):
+            active = False
+            terminal = True
+    if PASTE_KEY in block:
+        errors.append('Unfinished paste observation')
+    return records
+
+
+def _timing(value):
+    if not isinstance(value, dict) or type(value.get('schema')) is not int or value['schema'] != 1:
+        return False
+    keys = ('startedElapsedRealtimeMs', 'endedElapsedRealtimeMs', 'startedUptimeMs',
+            'endedUptimeMs', 'elapsedMs', 'uptimeMs')
+    if not all(_integer(value.get(k)) for k in keys) or value.get('timeoutCauseEstablished') is not False:
+        return False
+    return (value['endedElapsedRealtimeMs'] - value['startedElapsedRealtimeMs'] == value['elapsedMs']
+            and value['endedUptimeMs'] - value['startedUptimeMs'] == value['uptimeMs'])
+
+
+def _paste_observation(raw, expected, receipt, stages, errors):
+    """Diagnostic only: never replace action refusal/JUnit failure with a pass."""
+    observations = _paste_records(raw, expected, errors)
+    enabled = 'pasteObservationSchema' in receipt
+    metadata = {'status': 'legacy_unavailable' if not enabled else 'notInvoked'}
+    if not enabled:
+        if observations:
+            errors.append('Paste observation without explicit source schema')
+        return metadata
+    if (type(receipt['pasteObservationSchema']) is not int or receipt['pasteObservationSchema'] != 1
+            or expected != _framing.CLASS + '#' + METHODS['textarea', 'clipboard-draft']):
+        errors.append('Paste observation schema/field/method mismatch')
+    attempts = [s for s in stages if s.get('stage') == 'paste_clipboard_tile']
+    if len(attempts) > 1:
+        errors.append('Duplicate paste stage')
+    stage = attempts[0] if attempts else {}
+    screen = stage.get('screen', {})
+    screen = screen if isinstance(screen, dict) else {}
+    action = screen.get('action', {})
+    action = action if isinstance(action, dict) else {}
+    attempted = type(action.get('attempts')) is int and action['attempts'] == 1
+    if attempted and not _timing(action.get('timing')):
+        errors.append('Single paste action timing missing/malformed')
+    refused = attempted and action.get('accepted') is False
+    if not refused:
+        if observations:
+            errors.append('Post-refusal observation without a refused paste')
+        return dict(metadata, status='action_observed' if attempted else 'notInvoked')
+    if (stage.get('status') != 'failed' or not _screen(screen, require_accessibility_focus=True)
+            or not _action(dict(screen, action=dict(action, accepted=True)), *ACTIONS['paste_clipboard_tile'],
+                           require_freshness=True) or not _clipboard_enabled(screen.get('nodes', []))):
+        errors.append('Refused paste source stage/lineage malformed')
+    if len(observations) != 1:
+        errors.append('Refused paste requires exactly one independent observation')
+        return dict(metadata, status='missing')
+    d = observations[0]
+    fixed = dict(schema=1, stage='paste_clipboard_tile', sequence=stage.get('sequence'),
+                 fieldId='composer', fieldKind='textarea', panel='clipboard-draft',
+                 expectedWindowId=screen.get('windowId'), actionIndex=action.get('actionIndex'),
+                 actionId=16, accepted=False, originalFailureRetained=True, additionalActions=0,
+                 readMode='accessibility_snapshot_no_cache_clear', delay='none', atomic=False,
+                 mayUseCachedNodes=True, waitBudgetMs=2000)
+    if any(type(d.get(k)) is not type(v) or d.get(k) != v for k, v in fixed.items()):
+        errors.append('Paste observation identity/scope mismatch')
+    if (not _integer(d.get('startedElapsedRealtimeMs')) or not _integer(d.get('elapsedMs'))
+            or type(d.get('inFlight')) is not bool
+            or d.get('status') not in ('collected', 'timeout', 'unavailable', 'capped')):
+        errors.append('Paste observation completion/timing malformed')
+    timing = action.get('timing', {})
+    if _timing(timing) and _integer(d.get('startedElapsedRealtimeMs')):
+        if d['startedElapsedRealtimeMs'] < timing['endedElapsedRealtimeMs']:
+            errors.append('Paste observation precedes original action completion')
+    if d.get('status') == 'capped':
+        if d.get('truncated') is not True or 'dom' in d or 'panelObservation' in d:
+            errors.append('Capped paste observation must explicitly omit both snapshots')
+        return dict(metadata, status='capped')
+    if d.get('truncated', False) is not False:
+        errors.append('Unmarked paste observation truncation')
+    observed = []
+    for key in ('dom', 'panelObservation'):
+        part = d.get(key)
+        if not isinstance(part, dict) or part.get('status') not in ('observed', 'unavailable'):
+            errors.append(key + ' observation status missing')
+            continue
+        if part['status'] == 'unavailable':
+            continue
+        stamp = part.get('capturedElapsedRealtimeMs')
+        if (not _integer(stamp) or not _integer(d.get('startedElapsedRealtimeMs'))
+                or not d['startedElapsedRealtimeMs'] <= stamp < d['startedElapsedRealtimeMs'] + 2000):
+            errors.append(key + ' observation outside active deadline')
+        observed.append(key)
+        if key == 'panelObservation':
+            tree = part.get('snapshot', {})
+            if (not _screen(tree, require_accessibility_focus=True)
+                    or tree.get('windowId') != d.get('expectedWindowId')
+                    or type(tree.get('windowType')) is not int or tree['windowType'] != 2
+                    or tree.get('sameWindow') is not True or tree.get('packageMatchesGboard') is not True):
+                errors.append('Post-refusal panel tree incomplete/wrong window')
+        else:
+            if (part.get('fieldId') != 'composer' or part.get('fieldKind') != 'textarea'
+                    or part.get('sameDocument') is not True):
+                errors.append('Post-refusal DOM identity mismatch')
+            for key in ('activeField', 'documentFocused', 'otherFieldEmpty', 'valueTruncated'):
+                if type(part.get(key)) is not bool:
+                    errors.append('Post-refusal DOM boolean missing')
+            try:
+                if (not isinstance(part.get('value'), str) or len(part['value'].encode('utf-16-le')) // 2 > 32
+                        or not _integer(part.get('valueLength'))):
+                    raise ValueError('DOM value bound')
+            except (UnicodeError, ValueError):
+                errors.append('Post-refusal DOM value bound malformed')
+            for key in COUNTERS + ('selectionStart', 'selectionEnd'):
+                if not _integer(part.get(key)):
+                    errors.append('Post-refusal DOM counter/selection malformed')
+    if d.get('status') == 'collected' and d.get('inFlight') is not False:
+        errors.append('Collected paste observation still in flight')
+    return dict(metadata, status='observed' if len(observed) == 2 else 'partial_or_unavailable',
+                originalFailureRetained=True)
+
+
 def audit(raw, field, panel):
     """Return {valid, errors}; never convert failed/missing JUnit results to pass."""
     errors = []
@@ -244,6 +398,10 @@ def audit(raw, field, panel):
     stages = _stages(raw, expected, errors)
     if receipt is None:
         return result
+
+    observation = _paste_observation(raw, expected, receipt, stages, errors)
+    if "pasteObservationSchema" in receipt or PASTE_KEY in raw:
+        result["pasteObservation"] = observation
 
     def expect(obj, key, value, path):
         if type(obj.get(key)) is not type(value) or obj[key] != value:

@@ -1313,7 +1313,10 @@ class BotWebImeAccessibilityDeviceTest {
                 val before = snapshot("before", "")
                 for (key in listOf("inputs", "starts", "updates", "ends"))
                     assertEquals("unexpected input before panel", 0, before.getInt(key))
-                val controls = GboardPanelControls(auto, evidence)
+                val observePaste = !emoji && !verifyOwnedHistory && target == GboardChineseTarget.TEXTAREA
+                if (observePaste) evidence.put("pasteObservationSchema", 1)
+                val controls = GboardPanelControls(auto, evidence,
+                    if (observePaste) view else null, if (observePaste) document else null)
                 if (emoji) {
                     // abb123's actual stock keyboard exposes this dedicated control.
                     // Its Sticker Keyboard toolbar did not expose the expected emoji tab.

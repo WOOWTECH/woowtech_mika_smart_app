@@ -123,6 +123,142 @@ def raw(receipt, stages, field='editor', panel='emoji'):
             record(panels._framing.KEY, receipt) + status(field, panel, 0) + 'INSTRUMENTATION_CODE: -1\n')
 
 
+def timed_refusal():
+    r, stages = fixtures(field='textarea', panel='clipboard-draft')
+    r.update(pasteObservationSchema=1, status='failed', phase='paste_clipboard_tile',
+             failurePhase='paste_clipboard_tile', failureType='IllegalStateException')
+    r['states'] = r['states'][:2]
+    for key in ('sameDocument', 'singlePanelDeliveryVerified', 'draftReopenVerified', 'reopenActions'):
+        r.pop(key)
+    stage = stages[-1]
+    stage.update(status='failed', failureType='IllegalStateException')
+    stage['screen']['action'].update(accepted=False, timing=dict(schema=1,
+        startedElapsedRealtimeMs=100, endedElapsedRealtimeMs=163,
+        startedUptimeMs=90, endedUptimeMs=153, elapsedMs=63, uptimeMs=63,
+        timeoutCauseEstablished=False))
+    dom = copy.deepcopy(r['states'][1]['dom'])
+    dom.update(status='observed', sameDocument=True, capturedElapsedRealtimeMs=170)
+    tree = copy.deepcopy(stage['screen']); tree.pop('action')
+    tree.update(windowType=2, packageMatchesGboard=True, sameWindow=True)
+    d = dict(schema=1, stage='paste_clipboard_tile', sequence=stage['sequence'],
+             fieldId='composer', fieldKind='textarea', panel='clipboard-draft',
+             expectedWindowId=71, actionIndex=1, actionId=16, accepted=False,
+             originalFailureRetained=True, additionalActions=0,
+             readMode='accessibility_snapshot_no_cache_clear', delay='none', atomic=False,
+             mayUseCachedNodes=True, waitBudgetMs=2000, startedElapsedRealtimeMs=164,
+             elapsedMs=30, inFlight=False, status='collected', dom=dom,
+             panelObservation=dict(status='observed', snapshot=tree, capturedElapsedRealtimeMs=175))
+    return r, stages, d
+
+
+def refusal_raw(r, stages, d):
+    return (status('textarea', 'clipboard-draft', 1) +
+            ''.join(record(panels.STAGE_KEY, s) for s in stages[:-1]) +
+            (record(panels.PASTE_KEY, d) if d is not None else '') +
+            record(panels.STAGE_KEY, stages[-1]) + record(panels._framing.KEY, r) +
+            status('textarea', 'clipboard-draft', -2) + 'INSTRUMENTATION_CODE: -1\n')
+
+
+class PasteObservationTests(unittest.TestCase):
+    def inspect(self, r, stages, d, output=None):
+        errors = []
+        result = panels._paste_observation(output or refusal_raw(r, stages, d),
+            panels._framing.CLASS + '#' + panels.METHODS['textarea', 'clipboard-draft'], r, stages, errors)
+        return result, errors
+
+    def test_refusal_observed_but_never_functional_pass(self):
+        r, s, d = timed_refusal()
+        observation, errors = self.inspect(r, s, d)
+        self.assertEqual([], errors)
+        self.assertEqual('observed', observation['status'])
+        result = panels.audit(refusal_raw(r, s, d), 'textarea', 'clipboard-draft')
+        self.assertFalse(result['valid'])
+        self.assertIn('Selected JUnit method did not pass', result['errors'])
+
+    def test_delivered_dom_after_refusal_still_not_pass(self):
+        r, s, d = timed_refusal()
+        d['dom'].update(value=panels.TEXT['clipboard'], valueLength=6, inputs=1,
+                        selectionStart=6, selectionEnd=6)
+        self.assertEqual([], self.inspect(r, s, d)[1])
+        self.assertFalse(panels.audit(refusal_raw(r, s, d), 'textarea', 'clipboard-draft')['valid'])
+
+    def test_missing_duplicate_late_wrong_code_and_wrong_method(self):
+        r, s, d = timed_refusal(); valid = refusal_raw(r, s, d)
+        for bad in (refusal_raw(r, s, None), valid.replace(record(panels.PASTE_KEY, d), record(panels.PASTE_KEY, d) * 2),
+                    valid.replace(record(panels.PASTE_KEY, d), '') + record(panels.PASTE_KEY, d),
+                    valid.replace(record(panels.PASTE_KEY, d), record(panels.PASTE_KEY, d).replace('CODE: 2', 'CODE: 0')),
+                    valid.replace('actualGboardTextareaClipboardDraft', 'actualGboardEditorClipboardDraft')):
+            with self.subTest(bad=bad[:40]):
+                self.assertTrue(self.inspect(r, s, d, bad)[1])
+                self.assertFalse(panels.audit(bad, 'textarea', 'clipboard-draft')['valid'])
+
+    def test_malformed_oversized_duplicate_json(self):
+        r, s, d = timed_refusal(); original = record(panels.PASTE_KEY, d)
+        for value in ('{', '{"schema":1,"schema":1}', '"' + 'a' * (160 * 1024) + '"'):
+            bad = refusal_raw(r, s, d).replace(original, f'INSTRUMENTATION_STATUS: {panels.PASTE_KEY}={value}\nINSTRUMENTATION_STATUS_CODE: 2\n')
+            self.assertTrue(self.inspect(r, s, d, bad)[1])
+
+    def test_timing_missing_type_order_arithmetic(self):
+        for key, value in (('elapsedMs', True), ('elapsedMs', -1), ('endedElapsedRealtimeMs', 99),
+                           ('uptimeMs', 64), ('startedUptimeMs', None), ('timeoutCauseEstablished', True)):
+            r, s, d = timed_refusal(); s[-1]['screen']['action']['timing'][key] = value
+            self.assertTrue(self.inspect(r, s, d)[1], key)
+        r, s, d = timed_refusal(); del s[-1]['screen']['action']['timing']
+        self.assertTrue(self.inspect(r, s, d)[1])
+
+    def test_scope_types_window_and_no_action_guards(self):
+        for key, value in (('schema', True), ('fieldId', 'editor'), ('expectedWindowId', 72),
+                           ('actionIndex', 2), ('accepted', True), ('additionalActions', 1),
+                           ('originalFailureRetained', False), ('atomic', True), ('inFlight', 0),
+                           ('startedElapsedRealtimeMs', 162), ('waitBudgetMs', 3000)):
+            r, s, d = timed_refusal(); d[key] = value
+            self.assertTrue(self.inspect(r, s, d)[1], key)
+
+    def test_incomplete_or_cross_window_panel_and_late_dom(self):
+        for key, value in (('complete', False), ('nodeCount', 99), ('windowId', 72), ('windowType', 1),
+                           ('packageMatchesGboard', False), ('sameWindow', False)):
+            r, s, d = timed_refusal(); d['panelObservation']['snapshot'][key] = value
+            self.assertTrue(self.inspect(r, s, d)[1], key)
+        for key, value in (('capturedElapsedRealtimeMs', 3000), ('sameDocument', False), ('inputs', True),
+                           ('activeField', 1), ('value', 'a' * 33)):
+            r, s, d = timed_refusal(); d['dom'][key] = value
+            self.assertTrue(self.inspect(r, s, d)[1], key)
+
+    def test_timeout_unknown_and_cap_remain_explicit(self):
+        r, s, d = timed_refusal()
+        d.update(status='timeout', inFlight=True, dom={'status':'unavailable'}, panelObservation={'status':'unavailable'})
+        result, errors = self.inspect(r, s, d)
+        self.assertEqual([], errors); self.assertEqual('partial_or_unavailable', result['status'])
+        d.update(status='capped', truncated=True); del d['dom'], d['panelObservation']
+        self.assertEqual([], self.inspect(r, s, d)[1])
+        d['truncated'] = False; self.assertTrue(self.inspect(r, s, d)[1])
+
+    def test_observation_cannot_accompany_accepted_action_or_legacy_receipt(self):
+        r, s, d = timed_refusal(); s[-1]['screen']['action']['accepted'] = True
+        self.assertTrue(self.inspect(r, s, d)[1])
+        r, s, d = timed_refusal(); del r['pasteObservationSchema']
+        self.assertTrue(self.inspect(r, s, d)[1])
+
+    def test_success_path_requires_timing_without_post_refusal_query(self):
+        r, s = fixtures('textarea', 'clipboard-draft'); r['pasteObservationSchema'] = 1
+        _, timed, _ = timed_refusal()
+        s[-1]['screen']['action']['timing'] = timed[-1]['screen']['action']['timing']
+        self.assertTrue(panels.audit(raw(r, s, 'textarea', 'clipboard-draft'), 'textarea', 'clipboard-draft')['valid'])
+        del s[-1]['screen']['action']['timing']
+        self.assertFalse(panels.audit(raw(r, s, 'textarea', 'clipboard-draft'), 'textarea', 'clipboard-draft')['valid'])
+
+    def test_new_cohort_is_single_textarea_draft_and_old_matrix_unchanged(self):
+        workflow = Path(__file__).parents[1] / 'workflows/webview-empty-subtree-emulator.yml'
+        text = workflow.read_text()
+        self.assertIn('clipboard-draft, textarea-clipboard-draft, draft-and-textarea-diagnostic', text)
+        fields = next(line for line in text.splitlines() if line.strip().startswith('field: ${{'))
+        scenarios = next(line for line in text.splitlines() if line.strip().startswith('scenario: ${{'))
+        self.assertIn("inputs.cohort == 'textarea-clipboard-draft' ||", fields)
+        self.assertIn("&& '[\"textarea\"]'", fields)
+        self.assertIn("inputs.cohort == 'textarea-clipboard-draft' && '[\"clipboard-draft\"]'", scenarios)
+        self.assertIn('c61401664d9b3041e43879a2c1c0fa28050b5431', text)
+
+
 class PanelAuditTests(unittest.TestCase):
     def test_history_flag_cannot_disable_history_in_original_method(self):
         r, s = fixtures(panel='clipboard')

@@ -5,7 +5,7 @@ on:
       cohort:
         description: Each field uses a fresh AVD; clipboard is explicit until its flow is verified
         type: choice
-        options: [editing-and-emoji, editing, emoji, clipboard, clipboard-draft, draft-and-textarea-diagnostic, viewport, layout-regression, viewport-and-editor-diagnostic, notice-layout, notice-interruption, dependency-diagnostic]
+        options: [editing-and-emoji, editing, emoji, clipboard, clipboard-draft, textarea-clipboard-draft, draft-and-textarea-diagnostic, viewport, layout-regression, viewport-and-editor-diagnostic, notice-layout, notice-interruption, dependency-diagnostic]
         default: editing-and-emoji
         required: true
       field:
@@ -119,8 +119,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        field: ${{ fromJSON((inputs.cohort == 'viewport' || inputs.cohort == 'notice-layout' || inputs.cohort == 'notice-interruption') && '["textarea"]' || (inputs.cohort == 'layout-regression' || inputs.cohort == 'viewport-and-editor-diagnostic') && '["editor","textarea"]' || inputs.field == 'both' && '["editor","textarea"]' || format('["{0}"]', inputs.field)) }}
-        scenario: ${{ fromJSON(inputs.cohort == 'notice-layout' && '["viewport","viewport-fit"]' || inputs.cohort == 'viewport-and-editor-diagnostic' && '["editing","viewport"]' || inputs.cohort == 'layout-regression' && '["editing","clipboard-draft","emoji","viewport"]' || inputs.cohort == 'editing-and-emoji' && '["editing","emoji"]' || inputs.cohort == 'draft-and-textarea-diagnostic' && '["clipboard-draft","editing"]' || format('["{0}"]', inputs.cohort)) }}
+        field: ${{ fromJSON((inputs.cohort == 'textarea-clipboard-draft' || inputs.cohort == 'viewport' || inputs.cohort == 'notice-layout' || inputs.cohort == 'notice-interruption') && '["textarea"]' || (inputs.cohort == 'layout-regression' || inputs.cohort == 'viewport-and-editor-diagnostic') && '["editor","textarea"]' || inputs.field == 'both' && '["editor","textarea"]' || format('["{0}"]', inputs.field)) }}
+        scenario: ${{ fromJSON(inputs.cohort == 'textarea-clipboard-draft' && '["clipboard-draft"]' || inputs.cohort == 'notice-layout' && '["viewport","viewport-fit"]' || inputs.cohort == 'viewport-and-editor-diagnostic' && '["editing","viewport"]' || inputs.cohort == 'layout-regression' && '["editing","clipboard-draft","emoji","viewport"]' || inputs.cohort == 'editing-and-emoji' && '["editing","emoji"]' || inputs.cohort == 'draft-and-textarea-diagnostic' && '["clipboard-draft","editing"]' || format('["{0}"]', inputs.cohort)) }}
         exclude: ${{ fromJSON((inputs.cohort == 'layout-regression' || inputs.cohort == 'viewport-and-editor-diagnostic') && '[{"field":"editor","scenario":"viewport"},{"field":"textarea","scenario":"editing"}]' || inputs.cohort == 'draft-and-textarea-diagnostic' && '[{"field":"editor","scenario":"editing"}]' || '[]') }}
     steps:
       - uses: actions/checkout@v7

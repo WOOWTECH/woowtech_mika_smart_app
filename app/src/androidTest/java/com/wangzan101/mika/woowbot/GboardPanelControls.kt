@@ -2,17 +2,26 @@ package com.wangzan101.mika.woowbot
 
 import android.app.UiAutomation
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.webkit.WebView
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Stock Gboard public panels on a disposable AVD. No coordinates or text injection.
  * Each action has one complete package/window-bound tree and one attempt. Unknown
  * controls fail with the last bounded tree, never a guessed coordinate/retry.
  */
-internal class GboardPanelControls(private val auto: UiAutomation, private val evidence: JSONObject) {
+internal class GboardPanelControls(private val auto: UiAutomation, private val evidence: JSONObject,
+    private val pasteObservationWeb: WebView? = null, private val expectedDocument: String? = null) {
     private fun isClipboardPanel() = evidence.getString("panel") in setOf("clipboard", "clipboard-draft")
     private fun matches(node: AccessibilityNodeInfo, labels: Set<String>) = node.isVisibleToUser &&
         listOfNotNull(node.text?.toString(), node.contentDescription?.toString()).any { value ->
@@ -68,10 +77,192 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
                 freshness.put("matched", true)
             }
             record.put("attempts", 1)
-            record.put("accepted", node.performAction(action))
+            val observePaste = stage == "paste_clipboard_tile" && pasteObservationWeb != null
+            val started = if (observePaste) SystemClock.elapsedRealtime() else 0L
+            val startedUptime = if (observePaste) SystemClock.uptimeMillis() else 0L
+            try {
+                record.put("accepted", node.performAction(action))
+            } catch (failure: Throwable) {
+                if (observePaste) record.put("actionErrorType", failure.javaClass.simpleName)
+                throw failure
+            } finally {
+                if (observePaste) {
+                    val ended = SystemClock.elapsedRealtime()
+                    val endedUptime = SystemClock.uptimeMillis()
+                    record.put("timing", JSONObject().put("schema", 1)
+                        .put("startedElapsedRealtimeMs", started).put("endedElapsedRealtimeMs", ended)
+                        .put("startedUptimeMs", startedUptime).put("endedUptimeMs", endedUptime)
+                        .put("elapsedMs", ended - started).put("uptimeMs", endedUptime - startedUptime)
+                        .put("timeoutCauseEstablished", false))
+                }
+            }
+            if (observePaste && !record.getBoolean("accepted")) {
+                val original = IllegalStateException("Panel action refused")
+                try { recordPasteRefusal(screen, record, original) }
+                catch (failure: Throwable) { original.addSuppressed(failure) }
+                throw original
+            }
             check(record.getBoolean("accepted")) { "Panel action refused" }
         }
     }
+
+    /** Failure-only reads, no delay/action/refresh/cache clear. The two-second wait is
+     * not an OS IPC cancellation guarantee. Late work cannot emit or initiate more reads.
+     * A complete tree is sequential and may be cached, not an atomic post-action truth.
+     */
+    private fun recordPasteRefusal(screen: GboardLanguageInventory.Screen, action: JSONObject, original: Throwable) {
+        val start = SystemClock.elapsedRealtime()
+        val deadline = start + 2_000
+        val active = AtomicBoolean(true)
+        val dom = AtomicReference<String?>(null)
+        val panel = AtomicReference<String?>(null)
+        val done = CountDownLatch(2)
+        val diagnostic = JSONObject().put("schema", 1).put("stage", "paste_clipboard_tile")
+            .put("sequence", evidence.getInt("panelStageCount") - 1)
+            .put("fieldId", "composer").put("fieldKind", "textarea").put("panel", "clipboard-draft")
+            .put("expectedWindowId", screen.receipt.getInt("windowId"))
+            .put("actionIndex", action.getInt("actionIndex")).put("actionId", action.getInt("actionId"))
+            .put("accepted", false).put("originalFailureRetained", true).put("additionalActions", 0)
+            .put("readMode", "accessibility_snapshot_no_cache_clear").put("delay", "none")
+            .put("atomic", false).put("mayUseCachedNodes", true).put("waitBudgetMs", 2_000)
+            .put("startedElapsedRealtimeMs", start).put("status", "unavailable")
+        fun finish() { done.countDown(); if (done.count == 0L) pasteReadInFlight.set(false) }
+        fun unknown(failure: Throwable) = JSONObject().put("status", "unavailable")
+            .put("errorType", failure.javaClass.simpleName).toString()
+        try {
+            check(Looper.myLooper() != Looper.getMainLooper())
+            val view = requireNotNull(pasteObservationWeb)
+            // Only this fixture's numeric document identity may enter the fixed script.
+            val origin = requireNotNull(expectedDocument?.toDoubleOrNull())
+            check(origin.isFinite() && origin > 0)
+            check(pasteReadInFlight.compareAndSet(false, true)) { "Previous diagnostic still in flight" }
+            val posted = Handler(Looper.getMainLooper()).post {
+                if (!active.get() || SystemClock.elapsedRealtime() >= deadline) { finish(); return@post }
+                try {
+                    view.evaluateJavascript("""
+                        (()=>{if(location.origin!=='https://web-entry-fixture.invalid'||performance.timeOrigin!==$origin)
+                          return {status:'unavailable',errorType:'DocumentMismatch'};
+                        const f=document.getElementById('composer'),o=document.getElementById('editor');
+                        if(!f||f.tagName!=='TEXTAREA'||!o||!Array.isArray(window.events)||!Array.isArray(window.focusTrace))
+                          return {status:'unavailable',errorType:'FixtureMismatch'};
+                        const e=window.events.filter(x=>x.id==='composer'),c=t=>e.filter(x=>x.type===t).length;
+                        return {status:'observed',sameDocument:true,fieldId:'composer',fieldKind:'textarea',
+                          value:f.value.slice(0,32),valueLength:f.value.length,valueTruncated:f.value.length>32,
+                          selectionStart:f.selectionStart,selectionEnd:f.selectionEnd,
+                          activeField:document.activeElement===f,documentFocused:document.hasFocus(),
+                          otherFieldEmpty:o.textContent==='',otherFieldEvents:window.events.filter(x=>x.id==='editor').length,
+                          starts:c('compositionstart'),updates:c('compositionupdate'),ends:c('compositionend'),inputs:c('input'),
+                          focusout:window.focusTrace.filter(x=>x.id==='composer'&&x.type==='focusout').length,
+                          documentFocusout:window.focusTrace.filter(x=>x.type==='focusout').length,
+                          submitCount:window.submitCount,buttonCount:window.buttonCount};})()
+                    """.trimIndent()) { raw ->
+                        try {
+                            if (active.get() && SystemClock.elapsedRealtime() < deadline) {
+                                check(raw.toByteArray(Charsets.UTF_8).size <= 4 * 1024)
+                                val value = JSONObject(raw).put("capturedElapsedRealtimeMs", SystemClock.elapsedRealtime())
+                                dom.set(value.toString())
+                            }
+                        } catch (failure: Throwable) { if (active.get()) dom.set(unknown(failure)) }
+                        finally { finish() }
+                    }
+                } catch (failure: Throwable) {
+                    if (active.get()) dom.set(unknown(failure))
+                    finish()
+                }
+            }
+            if (!posted) { dom.set(unknown(IllegalStateException())); finish() }
+            try {
+                Thread({
+                    try {
+                        val tree = rejectedActionSnapshot(screen.receipt.getInt("windowId"), deadline, active)
+                        if (active.get() && SystemClock.elapsedRealtime() < deadline)
+                            panel.set(JSONObject().put("status", "observed").put("snapshot", tree)
+                                .put("capturedElapsedRealtimeMs", SystemClock.elapsedRealtime()).toString())
+                    } catch (failure: Throwable) { if (active.get()) panel.set(unknown(failure)) }
+                    finally { finish() }
+                }, "gboard-refused-paste-read").apply { isDaemon = true }.start()
+            } catch (failure: Throwable) { panel.set(unknown(failure)); finish() }
+            val completed = done.await((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            active.set(false)
+            diagnostic.put("status", if (completed) "collected" else "timeout")
+        } catch (failure: Throwable) {
+            diagnostic.put("errorType", failure.javaClass.simpleName)
+        } finally {
+            active.set(false)
+            diagnostic.put("dom", JSONObject(dom.get() ?: "{\"status\":\"unavailable\"}"))
+                .put("panelObservation", JSONObject(panel.get() ?: "{\"status\":\"unavailable\"}"))
+                .put("inFlight", pasteReadInFlight.get()).put("elapsedMs", SystemClock.elapsedRealtime() - start)
+        }
+        try {
+            var output = diagnostic.toString()
+            if (output.toByteArray(Charsets.UTF_8).size > 160 * 1024) {
+                diagnostic.remove("dom"); diagnostic.remove("panelObservation")
+                diagnostic.put("status", "capped").put("truncated", true)
+                output = diagnostic.toString()
+            }
+            InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+                putString("gboard_panel_paste_observation", output)
+            })
+        } catch (failure: Throwable) {
+            original.addSuppressed(IllegalStateException("Paste diagnostic emission failed: ${failure.javaClass.simpleName}"))
+        }
+    }
+
+    private fun rejectedActionSnapshot(windowId: Int, deadline: Long, active: AtomicBoolean): JSONObject {
+        val start = SystemClock.elapsedRealtime()
+        val items = JSONArray()
+        var bytes = 2
+        fun live() { check(active.get() && SystemClock.elapsedRealtime() < deadline) { "Diagnostic expired" } }
+        fun text(value: CharSequence?): Any {
+            check(value == null || value.length <= 256) { "Diagnostic string cap" }
+            return value?.toString() ?: JSONObject.NULL
+        }
+        fun visit(node: AccessibilityNodeInfo, parent: Int, depth: Int) {
+            live()
+            check(items.length() < 256 && depth <= 32) { "Diagnostic tree cap" }
+            check(node.windowId == windowId && node.packageName?.toString() == "com.google.android.inputmethod.latin") {
+                "Diagnostic package/window mismatch"
+            }
+            val actions = node.actionList.map { it.id }
+            check(actions.size <= 32) { "Diagnostic action cap" }
+            val index = items.length()
+            val item = JSONObject().put("index", index).put("parent", parent).put("depth", depth)
+                .put("text", text(node.text)).put("description", text(node.contentDescription))
+                .put("resource", text(node.viewIdResourceName)).put("class", text(node.className))
+                .put("visible", node.isVisibleToUser).put("enabled", node.isEnabled)
+                .put("accessibilityFocused", node.isAccessibilityFocused).put("selected", node.isSelected)
+                .put("editable", node.isEditable).put("scrollable", node.isScrollable)
+                .put("checked", node.isChecked).put("checkable", node.isCheckable)
+                .put("childCount", node.childCount).put("actions", JSONArray(actions))
+            bytes += item.toString().toByteArray(Charsets.UTF_8).size + 1
+            check(bytes <= 128 * 1024) { "Diagnostic tree byte cap" }
+            items.put(item)
+            for (childIndex in 0 until node.childCount) {
+                live()
+                val child = requireNotNull(node.getChild(childIndex)) { "Diagnostic incomplete tree" }
+                try { visit(child, index, depth + 1) } finally { child.recycle() }
+            }
+        }
+        live()
+        val windows = auto.windows
+        try {
+            live()
+            check(windowId >= 0 && windows.size <= 16) { "Diagnostic window cap/identity" }
+            val matches = windows.filter { it.id == windowId && it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            check(matches.size == 1) { "Original IME window missing/ambiguous" }
+            live()
+            val root = requireNotNull(matches.single().root) { "Original IME root missing" }
+            try { visit(root, -1, 0) } finally { root.recycle() }
+        } finally { windows.forEach { it.recycle() } }
+        live()
+        return JSONObject().put("complete", true).put("truncated", false).put("windowId", windowId)
+            .put("windowType", AccessibilityWindowInfo.TYPE_INPUT_METHOD).put("packageMatchesGboard", true)
+            .put("sameWindow", true).put("nodeCount", items.length()).put("treeBytes", bytes).put("nodes", items)
+            .put("polls", 1).put("incompletePolls", 0).put("navigationObservations", JSONArray())
+            .put("queryElapsedMs", SystemClock.elapsedRealtime() - start)
+    }
+
+    private companion object { val pasteReadInFlight = AtomicBoolean(false) }
 
     fun enableClipboard() {
         // Fresh Gboard may require public opt-in. This preference belongs to the
