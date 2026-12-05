@@ -1,5 +1,7 @@
 name: Play 9f clipboard enable host comparison
 on:
+  push:
+    branches: [codex/play-clipboard-integration-1205]
   workflow_dispatch:
 permissions:
   contents: read

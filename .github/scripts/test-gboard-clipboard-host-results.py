@@ -170,7 +170,7 @@ class HostTests(unittest.TestCase):
    self.assertNotIn(action,source+kotlin)
  def test_dispatch_matrix_exact_hosts_and_pinned_product(self):
   workflow=(HERE.parents[1]/'.github/workflows/play-clipboard-host-comparison.yml').read_text()
-  self.assertIn('on:\n  workflow_dispatch:\npermissions:',workflow)
+  self.assertIn('on:\n  push:\n    branches: [codex/play-clipboard-integration-1205]\n  workflow_dispatch:\npermissions:',workflow)
   self.assertIn('fail-fast: false\n      matrix:\n        host: [product, native]',workflow)
   self.assertEqual(workflow.count('api-level: 35'),1)
   self.assertEqual(workflow.count('target: google_apis_playstore'),1)
