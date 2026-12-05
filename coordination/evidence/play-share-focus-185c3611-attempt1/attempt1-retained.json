@@ -1,0 +1,19 @@
+{
+  "head": "185c3611179822096d26a284ab798683435bc5b5",
+  "run": 47037619465,
+  "attempt": 1,
+  "api35": {
+    "complete": false,
+    "completedPass": 23,
+    "completedFail": 1,
+    "missing": 19,
+    "interruption": "adb device offline",
+    "earlierReadinessFailureRetained": true
+  },
+  "api36": {
+    "pass": 43,
+    "fail": 0,
+    "complete": true
+  },
+  "rerunReason": "Complete missing coverage after emulator offline; original failures not erased"
+}

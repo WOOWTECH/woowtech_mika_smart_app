@@ -1,0 +1,94 @@
+# Website input follow-up, 2026-12-03
+
+This investigation has not established a general first-click fix or full TalkBack
+support. The existing repeat-click workaround remains limited to explicitly reproduced
+emulator provider versions; Google WebView 158 on POCO still uses the original provider.
+
+## Fixed baseline results
+
+Direct `2bac41cc2da0c892bcd8c6d1af4e749515a39b67`, run `47062048808`:
+API 35 required 45/48, API 36 required 48/48.
+Play `98a295c888d4d2547af7e97dc125195c655ece60`, run `47062045321`:
+API 35 required 47/48, API 36 required 48/48.
+All four sharing subsets passed 10/10. The failed API 35 input cases timed out
+waiting for editable accessibility nodes. Independent plain-WebView comparisons
+also retained failures and are not included in the required pass counts.
+
+POCO at Direct `2bac41cc` (Android 15, Google WebView 158.0.8127.46):
+two touch-first Chinese composition/replacement/emoji methods passed. A separate
+plain-WebView control had both touch methods pass and both ACTION_CLICK methods
+fail to focus the editable. These calls used ordinary UiAutomation, which suppresses
+other accessibility services. They do not establish actual TalkBack behavior.
+Native InputConnection composition is not the full Chinese keyboard candidate UI.
+The owner app/data were retained; only a separate QA package was exercised.
+
+## Independent initialization experiment
+
+`BotWebAttachedNavigationDeviceTest` adds six strict diagnostic methods while the
+original 48 required selectors remain unchanged. It defers the first unrestored
+synthetic page until the WebView is attached and has nonzero size. Profile selection
+remains the first WebView operation. The callback checks current selection and host
+ownership before loading; detach and teardown remove pending callbacks/listeners.
+The hook requires DEBUG, the exact QA package, the reserved invalid fixture origin,
+an installed fixture and no pairing request. Real-site/release navigation is unchanged.
+
+The recorded invocation count belongs to the scheduled callback; document readiness
+is separately asserted. This is a controlled experiment, not evidence that calling
+loadUrl before attachment violates Android's API contract or caused the failure.
+New runtime results must be recorded against the new source head.
+
+## Existing TalkBack, manually selected physical cohort
+
+`BotWebExistingTalkBackDeviceTest` contains nine methods and is deliberately absent
+from automatic CI selectors. The owner first enables TalkBack through normal device
+controls. Run only the isolated QA package with `-e observeExistingTalkBack true`.
+The test uses `FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES` throughout and requires
+the exact Google TalkBack service, spoken feedback, window-content capability and
+touch exploration before and after the WebView, including cleanup. Missing service
+is a failure, never a skip or a switch to an emulator test service.
+
+The fixture only reads accessibility/keyboard settings and checks they are unchanged.
+It does not enable, disable, replace or restore a user service; the owner returns
+TalkBack to their preferred state after testing. Logs contain booleans rather than
+other enabled service names or settings. Even a passing run establishes native
+accessibility actions with TalkBack running, not spoken output, TalkBack gestures,
+or end-to-end website login/hardware behavior.
+
+## Fixed-count first-navigation comparison (pending runtime)
+
+The six attached-layout cases passed on each API/variant at Direct `16d5754e` and Play `00998bf7`, but the ordinary API 35 suites still failed one case per variant. This does not establish a first-navigation cause. `BotWebNavigationComparisonDeviceTest` now runs four fixed pairs for each of textarea ACTION_CLICK, contenteditable ACTION_CLICK and textarea ACTION_FOCUS: 24 trials per device, AB/BA/AB/BA order, fresh Activity/profile each time, one OS reader binding for the class. Both arms use the same guarded first-load callback; only waiting for attachment/nonzero layout differs. Original action/DOM assertions remain unchanged. Every failed trial stays failed, all trial records are emitted, cleanup failure stops the experiment. The 3 JUnit methods are independent diagnostics, not 24 independent product scenarios. No first-click repair or product navigation behavior is enabled by this experiment.
+
+## Independent vanilla host teardown correction (runtime pending)
+
+The plain WebView control previously sent a close broadcast without waiting for destruction. Its new test-only protocol waits for a posted acknowledgement after callback removal, receiver removal, detachment, WebView destruction and Activity destruction. The reply is bound to the launch nonce, actual Activity instance and a fresh close request ID. Early/configuration-change destruction is retained as failure and cannot be overwritten by a later reply. Each cleanup stage is attempted independently; a failed cleanup prevents more hosts in the same class. SDK Java compilation passes; this is not yet Android runtime evidence or an empty-accessibility-tree fix. The separate first-navigation experiment remains fixed at Direct `e7812795` / Play `4458bbbf`.
+
+## Completed teardown and engine comparison
+
+Direct `66217a90` run `47083419891`: API35 required46/48, API36 48/48;
+Play `2f77de18` run `47083424694`: API35 45/48, API36 48/48.
+All six basic/four repeat plain-host destruction acknowledgements completed per
+API/variant. API35 fixed navigation trials were Direct20/24 and Play18/24;
+both API36 arms24/24. Waiting for destruction did not eliminate missing subtrees.
+
+The same Direct662 app/test APK hashes and API35 system fingerprint were independently
+verified for stock124 (run47088430020) and public Chromium snapshot161.0.8199.0
+(run47090839581). Snapshot setup verified the original APK hash/signature and every
+non-signature payload entry before re-signing with the disposable emulator's public
+AOSP development certificate. No physical device/provider was changed.
+Stock: product17/19, vanilla5/6, first-navigation21/24. Snapshot: product13/19,
+vanilla1/6, first-navigation24/24. Independent diagnostics retain all failures.
+This is evidence of provider-dependent behavior, not proof of the suspected native
+leaf-cache cause. Snapshot161 is not a production WebView or POCO158 result.
+
+Snapshot vanilla failures contain visible editable nodes whose exact labels are in
+SUPPLEMENTAL_DESCRIPTION_KEY. The control's legacy locator read only text/description/
+hint. It now shares WebFocusNodeLabels with the product tests; no action or focus,
+composition, IME, timeout, cleanup, or DOM assertions are relaxed.
+
+Snapshot's six product failures separately reproduce repeated activation ending
+composition/blur-refocus and keyboard/draft restoration failures. The compatibility
+gate now includes only this exact API35/com.android.webview/161.0.8199.0 pair.
+Adjacent versions, API36 with161, and Google158 remain excluded. The documented
+tradeoff (intercepted repeat does not dispatch a DOM click) remains. This does not
+change first activation or establish full TalkBack support. New-source runtime
+results are pending; old failures are not replaced by a later passing run.

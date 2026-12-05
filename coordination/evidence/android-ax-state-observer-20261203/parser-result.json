@@ -1,0 +1,9 @@
+{
+  "exitCode": 0,
+  "parserFragmentSha256": "35202ab87fa8cf5cb84f4b1d14a10e65d27dd8abaf5acb10af1ab154daa44041",
+  "sourceSha256": "3a767b3d0d49ffacd21742e07f63fa1f11e43e04fed5365f8618a607f477d501",
+  "sourceExtractedWithoutChanges": true,
+  "positiveFormatSource": "https://android.googlesource.com/platform/system/logging/+/android-15.0.0_r1/liblog/logprint.cpp#1552",
+  "rejectionCases": 18,
+  "deviceExecuted": false
+}

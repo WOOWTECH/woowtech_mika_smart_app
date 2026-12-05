@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bot_web_share_title">分享來自 %1$s 的內容？</string>
+    <string name="bot_web_share_confirm">選擇應用程式</string>
+    <string name="bot_web_share_cancel">取消</string>
+    <string name="bot_web_share_after_permission_title">分享前請先保存內容</string>
+    <string name="bot_web_share_after_permission_message">這個頁面曾獲准使用相機、麥克風或位置。開啟系統分享面板會重新載入頁面，可能遺失尚未儲存的內容。請先返回網站保存內容。重新載入會停止此頁面的權限存取，之後可重新準備要分享的內容。</string>
+</resources>

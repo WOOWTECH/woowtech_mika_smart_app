@@ -102,6 +102,8 @@ internal class BotWebMediaPermissions(
         if (!systemPromptInFlight) invalidate(view)
     }
 
+    fun hasPendingPermission(): Boolean = pending != null || systemPromptInFlight
+
     fun hasGrantedMedia(view: WebView): Boolean = view in grantedViews
 
     fun destroyed(view: WebView) {

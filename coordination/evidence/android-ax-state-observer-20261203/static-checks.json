@@ -1,0 +1,17 @@
+{
+  "base": "6b7e497a101a53dcd32cbba8262ed85c37b89991",
+  "sourceSha256": "3a767b3d0d49ffacd21742e07f63fa1f11e43e04fed5365f8618a607f477d501",
+  "onlyChangedFile": "app/src/androidTest/java/com/wangzan101/mika/woowbot/WebFocusTreeDiagnostics.kt",
+  "originalFailureWindowCacheAssistCallOrderUnchanged": true,
+  "windowIdentityAndNativeObservationBodiesUnchanged": true,
+  "assistDomTreeBodiesUnchanged": true,
+  "cutoffCapturedBeforeWindowProbe": true,
+  "newLogCollectionAfterAssistOnly": true,
+  "mainAwaitMillis": 1000,
+  "captureAwaitMillis": 1500,
+  "captureBytesLimit": 65536,
+  "pidAndProcessLifetimeAndCutoffFilter": true,
+  "collectorErrorReturnsUnknown": true,
+  "noPermissionServiceOrProviderMutation": true,
+  "deviceExecuted": false
+}

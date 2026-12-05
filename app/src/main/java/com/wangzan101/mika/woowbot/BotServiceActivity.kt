@@ -18,6 +18,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Alignment
@@ -61,16 +63,38 @@ import kotlinx.coroutines.*
 import java.io.ByteArrayInputStream
 import kotlin.coroutines.resume
 
-/** Hosts the complete mobile website with two bounded, presentation-only host actions. No native JS interface. */
+/** Hosts the complete mobile website with bounded host actions and optional, origin-scoped website sharing. */
 class BotServiceActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var webView: WebView? = null
     private val fullscreen by lazy { BotWebFullscreen(window.decorView as android.view.ViewGroup) }
     private var pairingPage = false
     private var webLoginPrompt by mutableStateOf(false)
+    private val shareBridges = java.util.WeakHashMap<WebView, BotWebShareBridge>()
+    private val shareAdmission = java.util.WeakHashMap<WebView, Boolean>()
     private val destroyed = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>())
     private val owners = java.util.WeakHashMap<WebView, BotService>()
     private var activeService: BotService? = null
+    private var locationSystemRequestId: Long? = null
+    private val locationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val id = locationSystemRequestId
+        locationSystemRequestId = null
+        if (id != null) locationPermissions.systemResult(id, granted)
+    }
+    private val locationPermissions: BotWebGeolocationAndroid by lazy { BotWebGeolocationAndroid(this,
+        current = { view, service, generation ->
+            !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                webView === view && selectedService == service.id && activeService?.profileName == service.profileName &&
+                current(service) && pageStarts == generation && service.policy.allows(view.url.orEmpty()) &&
+                !filePickerInFlight && shareBridges[view]?.hasHandoff != true
+        },
+        launchCoarsePermission = { id ->
+            check(locationSystemRequestId == null)
+            locationSystemRequestId = id
+            try { locationPermissionLauncher.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION) }
+            catch (failure: Exception) { locationSystemRequestId = null; throw failure }
+        },
+    ) }
     private val mediaPermissionLauncher: ActivityResultLauncher<Array<String>> = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         mediaPermissions.systemResult()
     }
@@ -79,7 +103,8 @@ class BotServiceActivity : ComponentActivity() {
             !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
                 webView === view && selectedService == service.id &&
                 activeService?.profileName == service.profileName && current(service) &&
-                pageStarts == generation && service.policy.allows(view.url.orEmpty())
+                pageStarts == generation && service.policy.allows(view.url.orEmpty()) &&
+                !filePickerInFlight && shareBridges[view]?.hasHandoff != true
         },
         launch = { permissions -> mediaPermissionLauncher.launch(permissions) },
     ) }
@@ -173,6 +198,9 @@ class BotServiceActivity : ComponentActivity() {
         val state by registry.state.collectAsState()
         val service = state.services.find { it.id == selectedService }
         val isolated = remember { BotServices.supportsIsolation() }
+        LaunchedEffect(state, revealed, choosing, managing, confirmLogout, confirmRemove, externalUrl, foreignDownload) {
+            webView?.let(::refreshShareAdmission)
+        }
         LaunchedEffect(registry) { runCatching { BotServices.cleanRetired(registry) } }
         if (service == null) {
             BotUnavailableScreen(status ?: R.string.bot_services_missing) {
@@ -183,7 +211,10 @@ class BotServiceActivity : ComponentActivity() {
         BackHandler {
             if (!fullscreen.back()) {
                 val view = webView
-                if (!pairingPage && revealed && view?.canGoBack() == true) view.goBack() else finish()
+                if (!pairingPage && revealed && view?.canGoBack() == true) {
+                    shareBridges[view]?.historyNavigation()
+                    view.goBack()
+                } else finish()
             }
         }
         // While the transition page is up the page is asked every 0.2 s what it shows (structure only). It goes when the bot list
@@ -244,65 +275,79 @@ class BotServiceActivity : ComponentActivity() {
                 BotUiRoundButton(MikaIcons.More, stringResource(R.string.bot_services_more)) { managing = true }
             }
         }) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
-                status?.let { message ->
-                    Row(Modifier.padding(horizontal = 12.dp)) {
-                        Text(stringResource(message), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { status = null; retry() }) { Text(stringResource(R.string.bot_services_retry)) }
-                    }
-                }
-                if (BuildConfig.PLAY_EDITION && (webLoginPrompt || status == R.string.bot_services_navigation_blocked) && safeExternal(service.origin)) {
-                    Text(stringResource(R.string.bot_web_browser_option_help), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { if (current(service)) externalUrl = service.origin }) {
-                        Text(stringResource(R.string.bot_web_open_service_in_browser))
-                    }
-                }
-                if (BuildConfig.PLAY_EDITION && webLoginPrompt) Text(stringResource(R.string.bot_web_login_prompt),
-                    Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
-                download?.let { DownloadRow(it) }
-                if (!isolated) Text(stringResource(R.string.bot_services_unsupported), Modifier.padding(16.dp))
-                else if (!service.enabled) {
-                    Text(stringResource(R.string.bot_services_disconnected), Modifier.padding(16.dp))
-                    Button(onClick = {
-                        startTransition(list = true, R.string.bot_services_opening_list)
-                        runCatching { registry.setEnabled(service.id, true) }.onFailure { status = R.string.bot_services_action_error }
-                    }, modifier = Modifier.padding(16.dp)) { Text(stringResource(R.string.bot_services_connect)) }
-                } else {
-                    if (loading && revealed) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    // Notes the first touch (without taking it) so the list is never reopened against the user.
-                    Box(Modifier.fillMaxSize().pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) touchedAt = System.currentTimeMillis()
+            BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+                // A taller IME must not let login/error/download notices measure the WebView to zero.
+                // Keep every notice and action reachable by scrolling, while reserving page space.
+                val noticeMaxHeight = maxHeight / 2
+                Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = noticeMaxHeight).verticalScroll(rememberScrollState())) {
+                        status?.let { message ->
+                            Row(Modifier.padding(horizontal = 12.dp)) {
+                                Text(stringResource(message), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { status = null; retry() }) { Text(stringResource(R.string.bot_services_retry)) }
                             }
                         }
-                    }) {
-                    key(service.profileName, reload) {
-                        val view = remember(service.profileName, reload) {
-                            runCatching {
-                                parked.remove(service.profileName)?.also {
-                                    webView = it; activeService = service; it.onResume()
-                                    if (landOnList) { transitionFrom = pageStarts; it.loadUrl(BotWebTarget.url(service)) } else applyAppearance(it)
-                                }
-                                    ?: createWebView(service)
-                            }.getOrElse { status = R.string.bot_services_load_failed; null }
+                        if (BuildConfig.PLAY_EDITION && (webLoginPrompt || status == R.string.bot_services_navigation_blocked) && safeExternal(service.origin)) {
+                            Text(stringResource(R.string.bot_web_browser_option_help), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { if (current(service)) externalUrl = service.origin }) {
+                                Text(stringResource(R.string.bot_web_open_service_in_browser))
+                            }
                         }
-                        if (view != null) {
-                            AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
-                            DisposableEffect(view) { onDispose {
-                                fullscreen.invalidate(view)
-                                mediaPermissions.invalidate(view)
-                                cancelFileSelection(view)
-                                if (current(service) && !pairingPage && !isFinishing && !isDestroyed && !destroyed.contains(view) &&
-                                    !mediaPermissions.hasGrantedMedia(view)) {
-                                    (view.parent as? android.view.ViewGroup)?.removeView(view)
-                                    view.onPause()
-                                    parked[service.profileName] = view
-                                } else destroy(view)
-                            } }
-                        }
+                        if (BuildConfig.PLAY_EDITION && webLoginPrompt) Text(stringResource(R.string.bot_web_login_prompt),
+                            Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
+                        download?.let { DownloadRow(it) }
                     }
-                    ServiceTransitionOverlay(!revealed, service.name, stringResource(transitionText))
+                    if (!isolated) Text(stringResource(R.string.bot_services_unsupported), Modifier.padding(16.dp))
+                    else if (!service.enabled) {
+                        Text(stringResource(R.string.bot_services_disconnected), Modifier.padding(16.dp))
+                        Button(onClick = {
+                            startTransition(list = true, R.string.bot_services_opening_list)
+                            runCatching { registry.setEnabled(service.id, true) }.onFailure { status = R.string.bot_services_action_error }
+                        }, modifier = Modifier.padding(16.dp)) { Text(stringResource(R.string.bot_services_connect)) }
+                    } else {
+                        if (loading && revealed) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        // Notes the first touch (without taking it) so the list is never reopened against the user.
+                        Box(Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) touchedAt = System.currentTimeMillis()
+                                }
+                            }
+                        }) {
+                        key(service.profileName, reload) {
+                            val view = remember(service.profileName, reload) {
+                                runCatching {
+                                    parked.remove(service.profileName)?.also {
+                                        webView = it; activeService = service; it.onResume()
+                                        refreshShareAdmission(it)
+                                        if (landOnList) {
+                                            transitionFrom = pageStarts
+                                            shareBridges[it]?.beforeNavigation()
+                                            it.loadUrl(BotWebTarget.url(service))
+                                        } else applyAppearance(it)
+                                    }
+                                        ?: createWebView(service)
+                                }.getOrElse { status = R.string.bot_services_load_failed; null }
+                            }
+                            if (view != null) {
+                                AndroidView(factory = { view.post { refreshShareAdmission(view) }; view }, modifier = Modifier.fillMaxSize())
+                                DisposableEffect(view) { onDispose {
+                                    pauseShare(view)
+                                    fullscreen.invalidate(view)
+                                    mediaPermissions.invalidate(view)
+                                    if (webView === view) locationPermissions.cancelPending()
+                                    cancelFileSelection(view)
+                                    if (current(service) && !pairingPage && !isFinishing && !isDestroyed && !destroyed.contains(view) &&
+                                        !mediaPermissions.hasGrantedMedia(view) && !locationPermissions.hasGrantedLocation(view)) {
+                                        (view.parent as? android.view.ViewGroup)?.removeView(view)
+                                        view.onPause()
+                                        parked[service.profileName] = view
+                                    } else destroy(view)
+                                } }
+                            }
+                        }
+                        ServiceTransitionOverlay(!revealed, service.name, stringResource(transitionText))
+                        }
                     }
                 }
             }
@@ -315,6 +360,7 @@ class BotServiceActivity : ComponentActivity() {
             BotServicesScreen(registry, onLocal = { choosing = false; finish() }, onOpen = { id ->
                 choosing = false
                 if (id != selectedService) {
+                    webView?.let { pauseShare(it) }
                     webView?.let { fullscreen.invalidate(it) }
                     if (pairingPage) {
                         destroyWebView(); pairingPage = false
@@ -326,6 +372,7 @@ class BotServiceActivity : ComponentActivity() {
             }, onClose = { choosing = false }, selectedId = service.id, onManage = { id ->
                 choosing = false
                 if (id != selectedService) {
+                    webView?.let { pauseShare(it) }
                     webView?.let { fullscreen.invalidate(it) }
                     if (pairingPage) {
                         destroyWebView(); pairingPage = false
@@ -597,7 +644,11 @@ class BotServiceActivity : ComponentActivity() {
         check(BotServices.supportsIsolation())
         val requestedBot = intent.getStringExtra(EXTRA_BOT)
         val requestedThread = intent.getStringExtra(EXTRA_THREAD)
-        val view = WebView(this)
+        // Same-host instrumentation control only; all normal hosts retain the product subclass.
+        val usePlatformFixture = BuildConfig.DEBUG && packageName == "io.woowtech.assistant.dev" &&
+            service.origin == "https://web-entry-fixture.invalid" && debugWebFixture != null &&
+            debugUsePlatformWebViewForFixture
+        val view = if (usePlatformFixture) WebView(this) else BotInputPreservingWebView(this)
         try {
             // Must be the first call on this WebView. Never fall back to the default cookie profile.
             WebViewCompat.setProfile(view, service.profileName)
@@ -626,12 +677,15 @@ class BotServiceActivity : ComponentActivity() {
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 javaScriptCanOpenWindowsAutomatically = false
                 setSupportMultipleWindows(false)
-                setGeolocationEnabled(false)
+                setGeolocationEnabled(true)
                 mediaPlaybackRequiresUserGesture = true
                 builtInZoomControls = true
                 displayZoomControls = false
             }
             WebViewCompat.getProfile(view).cookieManager.setAcceptThirdPartyCookies(view, false)
+            BotWebShareBridge.install(this, view, service.id, service.profileName, service.origin,
+                isSelected = { shareEligible(view, service) },
+                canOpenChooser = { allowShareChooser(view, service) })?.let { shareBridges[view] = it }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) runCatching {
                 WebViewCompat.addDocumentStartJavaScript(view, BotWorkspaceDownloads.script(this), setOf(service.origin))
             }
@@ -660,13 +714,23 @@ class BotServiceActivity : ComponentActivity() {
                     val scheme = request.url.scheme
                     val allowed = if (request.isForMainFrame) service.policy.allows(request.url.toString())
                         else scheme == "https" || service.policy.allows(request.url.toString())
+                    if (allowed && BuildConfig.DEBUG && service.origin == "https://web-entry-fixture.invalid" &&
+                        service.policy.allows(request.url.toString())) {
+                        debugWebFixture?.invoke(request.url.toString())?.let { return it }
+                    }
                     return if (allowed) null else WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(byteArrayOf()))
                 }
+                override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    shareBridges[view]?.historyNavigation()
+                }
                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                    shareBridges[view]?.beforeNavigation()
                     fullscreen.invalidate(view)
                     if (webView === view) {
                         fileMediaWarning?.dismiss(); fileMediaWarning = null
                         mediaPermissions.invalidate(view)
+                        locationPermissions.cancelPending()
                         cancelFileSelection(view)
                         pageStarts++; loading = true; integrated = false; finishedAt = 0L; webLoginPrompt = false
                         // A sign-in page was shown; the next page is the workspace, whose list opens behind the transition page.
@@ -680,6 +744,10 @@ class BotServiceActivity : ComponentActivity() {
                             " targetQueryMatches=" + (requestedThread != null && uri?.getQueryParameter("thread") == requestedThread &&
                             uri?.getQueryParameter("bot") == requestedBot))
                     }
+                }
+                override fun onPageCommitVisible(view: WebView, url: String?) {
+                    super.onPageCommitVisible(view, url)
+                    shareBridges[view]?.bind(url)
                 }
                 override fun onPageFinished(view: WebView, url: String?) {
                     if (webView === view) {
@@ -736,21 +804,31 @@ class BotServiceActivity : ComponentActivity() {
                 override fun onPermissionRequestCanceled(request: PermissionRequest) {
                     mediaPermissions.cancelled(request)
                 }
-                override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) { callback.invoke(origin, false, false) }
+                override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+                    locationPermissions.request(view, service, pageStarts, origin, callback)
+                }
+                override fun onGeolocationPermissionsHidePrompt() {
+                    if (webView === view) locationPermissions.cancelPending()
+                }
                 override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                     if (!current(service) || !service.policy.allows(view.url.orEmpty())) return false
-                    if (filePickerInFlight || webView !== view || selectedService != service.id) {
+                    if (filePickerInFlight || webView !== view || selectedService != service.id ||
+                        locationPermissions.hasPendingPermission() || mediaPermissions.hasPendingPermission()) {
                         callback.onReceiveValue(null)
                         return true
                     }
-                    if (mediaPermissions.hasGrantedMedia(view)) {
-                        // Leaving for a picker would stop capture and destroy this page; let the user save first.
+                    if (mediaPermissions.hasGrantedMedia(view) || locationPermissions.hasGrantedLocation(view)) {
+                        // Leaving for a picker stops capture/location and destroys this page; let the user save first.
                         callback.onReceiveValue(null)
                         if (fileMediaWarning?.isShowing != true) {
                             val generation = pageStarts
                             val warning = AlertDialog.Builder(this@BotServiceActivity)
                                 .setTitle(R.string.bot_web_file_after_media_title)
-                                .setMessage(R.string.bot_web_file_after_media_message)
+                                .setMessage(when {
+                                    mediaPermissions.hasGrantedMedia(view) && locationPermissions.hasGrantedLocation(view) -> R.string.bot_web_file_after_media_and_location_message
+                                    mediaPermissions.hasGrantedMedia(view) -> R.string.bot_web_file_after_media_message
+                                    else -> R.string.bot_web_file_after_location_message
+                                })
                                 .setNegativeButton(R.string.bot_web_file_after_media_back, null)
                                 .setPositiveButton(R.string.bot_web_file_after_media_reload) { _, _ ->
                                     if (webView === view && pageStarts == generation && current(service)) {
@@ -803,7 +881,21 @@ class BotServiceActivity : ComponentActivity() {
             val restored = !pairingRequested && !explicitTarget && !landOnList && BotWebSessions.restore(service, view)
             if (BuildConfig.BOT_VIEWPORT_DIAGNOSTICS) android.util.Log.i("BotRouteQA",
                 "initial explicitTarget=$explicitTarget restored=$restored threadPresent=" + (requestedThread != null))
-            if (!restored) view.loadUrl(pairTarget ?: url)
+            if (!restored) {
+                // Isolated initialization-order experiment. Release and real sites retain
+                // their original navigation; the test hook never receives a pairing URL.
+                val schedule = debugInitialNavigationForFixture.takeIf {
+                    BuildConfig.DEBUG && packageName == "io.woowtech.assistant.dev" &&
+                        service.origin == "https://web-entry-fixture.invalid" && debugWebFixture != null && !pairingRequested
+                }
+                if (schedule == null) view.loadUrl(pairTarget ?: url)
+                else schedule(view) {
+                    if (webView === view && view !in destroyed && !isFinishing && !isDestroyed &&
+                        selectedService == service.id && activeService?.profileName == service.profileName && current(service)) {
+                        view.loadUrl(url)
+                    }
+                }
+            }
             // Consume only after choosing the initial page so later recreation restores the current route.
             intent.removeExtra(EXTRA_BOT); intent.removeExtra(EXTRA_THREAD)
             return view
@@ -838,10 +930,57 @@ class BotServiceActivity : ComponentActivity() {
         val latest = BotServices.registry(this).find(service.id)
         latest?.enabled == true && latest.profileName == service.profileName
     }.getOrDefault(false)
+
+    /** Rechecked at native confirmation and immediately before launching Android's chooser. */
+    private fun shareEligible(view: WebView, service: BotService): Boolean =
+        !isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            webView === view && view !in destroyed && view.isAttachedToWindow && view.isShown && revealed &&
+            selectedService == service.id && activeService?.profileName == service.profileName && current(service) &&
+            service.policy.allows(view.url.orEmpty()) && !choosing && !managing &&
+            !confirmLogout && !confirmRemove && externalUrl == null && foreignDownload == null &&
+            !filePickerInFlight && fileMediaWarning?.isShowing != true
+    /** Preserve the current document instead of silently destroying it when a chooser pauses us. */
+    private fun allowShareChooser(view: WebView, service: BotService): Boolean {
+        if (!shareEligible(view, service)) return false
+        if (mediaPermissions.hasPendingPermission() || locationPermissions.hasPendingPermission()) return false
+        if (!(mediaPermissions.hasGrantedMedia(view) || locationPermissions.hasGrantedLocation(view))) return true
+        if (fileMediaWarning?.isShowing != true) {
+            val generation = pageStarts
+            val target = view.url
+            val warning = AlertDialog.Builder(this)
+                .setTitle(R.string.bot_web_share_after_permission_title)
+                .setMessage(R.string.bot_web_share_after_permission_message)
+                .setNegativeButton(R.string.bot_web_file_after_media_back, null)
+                .setPositiveButton(R.string.bot_web_file_after_media_reload) { _, _ ->
+                    if (webView === view && view !in destroyed && selectedService == service.id &&
+                        activeService?.profileName == service.profileName && pageStarts == generation &&
+                        view.url == target && current(service)) {
+                        destroy(view)
+                        reload++
+                    }
+                }.create()
+            fileMediaWarning = warning
+            warning.setOnDismissListener { if (fileMediaWarning === warning) fileMediaWarning = null }
+            warning.show()
+        }
+        return false
+    }
+    private fun refreshShareAdmission(view: WebView) {
+        val bridge = shareBridges[view] ?: return
+        val allowed = activeService?.let { shareEligible(view, it) } == true
+        if (shareAdmission[view] == allowed) return
+        shareAdmission[view] = allowed
+        if (allowed) bridge.resume() else bridge.pause()
+    }
+    private fun pauseShare(view: WebView) {
+        shareAdmission[view] = false
+        shareBridges[view]?.pause()
+    }
     private fun destroyWebView() { webView?.let(::destroy) }
     private fun retry() {
         startTransition(list = false, R.string.bot_services_reloading)
         val view = webView
+        view?.let { shareBridges[it]?.beforeNavigation() }
         if (pairingPage && view != null) {
             // Keep Back and history disabled until the root page finishes and clears the pair entry.
             activeService?.let { view.loadUrl(BotWebTarget.url(it)) }
@@ -855,8 +994,12 @@ class BotServiceActivity : ComponentActivity() {
     }
     private fun destroy(view: WebView) {
         if (!destroyed.add(view)) return
+        shareAdmission.remove(view)
+        shareBridges.remove(view)?.close()
         fullscreen.invalidate(view)
         if (webView === view) { fileMediaWarning?.dismiss(); fileMediaWarning = null }
+        if (webView === view) locationPermissions.cancelPending()
+        locationPermissions.destroyed(view)
         mediaPermissions.destroyed(view)
         cancelFileSelection(view)
         parked.entries.removeAll { it.value === view }
@@ -884,9 +1027,11 @@ class BotServiceActivity : ComponentActivity() {
         sessionHints?.cancel()
         fileMediaWarning?.dismiss(); fileMediaWarning = null
         webView?.let { view ->
+            pauseShare(view)
             fullscreen.invalidate(view)
             mediaPermissions.activityPaused(view)
-            if (mediaPermissions.hasGrantedMedia(view)) {
+            locationPermissions.activityPaused()
+            if (mediaPermissions.hasGrantedMedia(view) || locationPermissions.hasGrantedLocation(view)) {
                 // A parked/background WebView may otherwise keep a media stream alive.
                 destroy(view)
                 reload++
@@ -897,10 +1042,12 @@ class BotServiceActivity : ComponentActivity() {
     override fun onStop() {
         // Backgrounding cancels a pending consent even when an OS permission prompt was launched.
         webView?.let { mediaPermissions.invalidate(it) }
+        locationPermissions.cancelPending()
         super.onStop()
     }
     override fun onResume() {
         super.onResume(); webView?.onResume(); webView?.let(::applyAppearance)
+        webView?.let { view -> view.post { refreshShareAdmission(view) } }
         // Pairing can complete inside the SPA without navigation. Parent may re-check /api/auth/session.
         sessionHints?.cancel()
         sessionHints = scope.launch {
@@ -919,6 +1066,10 @@ class BotServiceActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Debug instrumentation only: intercepted solely for the exact synthetic HTTPS service origin above. */
+        @Volatile internal var debugWebFixture: ((String) -> WebResourceResponse?)? = null
+        @Volatile internal var debugUsePlatformWebViewForFixture: Boolean = false
+        @Volatile internal var debugInitialNavigationForFixture: ((WebView, () -> Unit) -> Unit)? = null
         private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         const val EXTRA_MANAGE = "woowbot.manage"
         internal const val EXTRA_WEB_PAIR = "woowbot.webPair"

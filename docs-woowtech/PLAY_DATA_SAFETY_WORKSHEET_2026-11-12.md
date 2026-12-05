@@ -26,3 +26,18 @@ Google 將從 App 傳出手機的資料視為「收集」，即使接收方是�
 - **SDK：** 此版已將跨 App OCR 專用的 ML Kit 依賴移出商店變體，並移出沙箱執行檔與根檔案系統。最終 AAB 仍需掃描依賴、manifest、assets 和 native libs，以確認沒有遺留的第三方資料流。[Google ML Kit 資料揭露說明](https://developers.google.com/ml-kit/android-data-disclosure)。
 
 公開雙語政策：<https://assistant-relay.woowtech.io/privacy/play>。填答與政策、商店文案和審查員指引應一致。
+
+## 2026-12-05 網站定位候選增量（尚未提交）
+
+`io.woowtech.assistant` 新候選加入 `ACCESS_COARSE_LOCATION`，未加入精確或背景位置權限。
+使用者必須先同意所選 HTTPS 網站，再通過 Android 權限畫面，該頁面才會取得大略位置。
+位置交給使用者選中的網站；網站可能將它傳至其伺服器，不能因 App 沒有另建位置資料庫就宣稱沒有傳輸。
+原生接線不寫入座標日誌；頁面離開或服務切換後會停止已授權的 WebView。
+外部網站的後續保存／使用方式仍須依實際網站核對。
+
+來源為 [位置控制器](../app/src/main/java/com/wangzan101/mika/woowbot/BotWebGeolocationPermissions.kt)、
+[Android 權限接線](../app/src/main/java/com/wangzan101/mika/woowbot/BotWebGeolocationAndroid.kt) 與
+[網站 Activity](../app/src/main/java/com/wangzan101/mika/woowbot/BotServiceActivity.kt)。
+此增量只描述候選資料流，不替 Console 決定收集／分享例外，也不表示已更新公開政策。
+正式提交前需核對最終 AAB、實際網站資料流、公開政策及 Console 答案的一致性；測試範圍見
+[定位候選驗證說明](../tools/web-geolocation-test/README.md)。

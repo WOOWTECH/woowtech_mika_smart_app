@@ -1,0 +1,46 @@
+{
+  "BotWebDefaultAutomationVanillaDeviceTest": [
+    "contrastTextareaTouch",
+    "contrastTextareaActionClick",
+    "contrastEditorTouch",
+    "contrastEditorActionClick"
+  ],
+  "BotWebRealServiceVanillaRepeatDeviceTest": [
+    "vanillaRepeatedTextareaActionClickPreservesComposition",
+    "vanillaRepeatedEditorActionClickPreservesComposition",
+    "vanillaFocusedTextareaActionClickReopensIme",
+    "vanillaFocusedEditorActionClickReopensIme"
+  ],
+  "BotWebSameHostVanillaDeviceTest": [
+    "contrastTextareaTouch",
+    "contrastTextareaActionFocus",
+    "contrastTextareaActionClick",
+    "contrastEditorTouch",
+    "contrastEditorActionFocus",
+    "contrastEditorActionClick",
+    "chineseCompositionAndReplacementReachTextarea",
+    "chineseCompositionReachesContentEditable",
+    "accessibleControlsExposeStateAndCanSubmitChineseText",
+    "repeatedTextareaActionClickPreservesComposition",
+    "repeatedEditorActionClickPreservesComposition",
+    "nonEditableButtonActionClickActivatesExactlyOnce",
+    "nonEditableButtonTouchActivatesExactlyOnce",
+    "focusedTextareaActionClickReopensIme",
+    "focusedEditorActionClickReopensIme",
+    "committedTextareaDraftSurvivesImeReopen",
+    "committedEditorDraftSurvivesImeReopen"
+  ],
+  "BotWebAttachedNavigationDeviceTest": [
+    "textareaActionClickFocuses",
+    "editorActionClickFocuses",
+    "textareaChineseCompositionAndReplacement",
+    "editorChineseComposition",
+    "textareaDraftSurvivesKeyboardReopen",
+    "editorDraftSurvivesKeyboardReopen"
+  ],
+  "BotWebNavigationComparisonDeviceTest": [
+    "editorFirstClick",
+    "textareaFirstClick",
+    "textareaFirstFocus"
+  ]
+}
