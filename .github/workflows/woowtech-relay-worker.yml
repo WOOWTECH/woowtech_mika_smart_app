@@ -1,5 +1,6 @@
 name: WoowTech relay Worker checks
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths: ['tools/woowtech-relay-worker/**', '.github/workflows/woowtech-relay-worker.yml']
