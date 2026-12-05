@@ -61,6 +61,37 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Locate Gradle dependency cache
+        id: dependency-cache-path
+        # These two ordered paths reproduce the existing cache's version hash.
+        run: |
+          {
+            echo 'path<<CACHE_PATHS'
+            echo "$HOME/.gradle/caches"
+            echo "$HOME/.gradle/wrapper"
+            echo 'CACHE_PATHS'
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore complete branch dependency cache
+        id: dependency-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.dependency-cache-path.outputs.path }}
+          key: woow-direct-share-dependencies-v1-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'core/build.gradle.kts', 'gradle.properties', 'app/brand.gradle.kts', '.github/scripts/verified-compiler.init.gradle') }}
+      - name: Restore original dependency seed when complete cache is absent
+        id: dependency-seed
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        # Reuse the existing main dependency seed. Only a normal successful Direct
+        # build can produce the complete cache; no new repository or mirror.
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.dependency-cache-path.outputs.path }}
+          key: setup-java-Linux-x64-gradle-5dd656b06eea68309204dfb3749b2ca2d43a0f6851822ffdd3605c3323d056ea
+      - name: Record dependency cache lookup
+        env:
+          COMPLETE_CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
+          SEED_CACHE_HIT: ${{ steps.dependency-seed.outputs.cache-hit }}
+        run: |
+          echo "Complete dependency cache=${COMPLETE_CACHE_HIT:-false}; original seed=${SEED_CACHE_HIT:-false}"
       - uses: android-actions/setup-android@v4
         with:
           packages: "platform-tools platforms;android-36 build-tools;35.0.0"
@@ -86,10 +117,19 @@ jobs:
             echo 'Failed to generate runner debug keystore'; exit 1
           fi
       - name: Build dev-install debug APK and instrumentation
+        env:
+          COMPLETE_CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           unset WOOWTECH_SIGNING_PROPERTIES WOOWTECHBOT_FIREBASE_PROPERTIES
-          bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace
+          build_args=(--init-script .github/scripts/verified-compiler.init.gradle :app:assembleWoowtechDebug :app:assembleWoowtechDebugAndroidTest -PwoowtechbotTests -PdevInstall -PciDebugKeystore="$CI_DEBUG_KEYSTORE" -Pkotlin.daemon.jvmargs=-Xmx3g --stacktrace)
+          if [[ "$COMPLETE_CACHE_HIT" == true ]]; then
+            ./gradlew --offline "${build_args[@]}"
+          else
+            # Seed metadata may remember missing modules. Revalidate through the
+            # declared repositories with the existing bounded 429 retry only.
+            bash .github/scripts/retry-maven-429.sh ./gradlew --refresh-dependencies --info "${build_args[@]}"
+          fi
       - name: Verify APK identity, debug signature and source
         id: verify
         env:
