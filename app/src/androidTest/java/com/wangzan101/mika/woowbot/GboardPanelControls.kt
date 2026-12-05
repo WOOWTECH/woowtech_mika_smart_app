@@ -22,7 +22,25 @@ import java.util.concurrent.atomic.AtomicReference
  */
 internal class GboardPanelControls(private val auto: UiAutomation, private val evidence: JSONObject,
     private val pasteObservationWeb: WebView? = null, private val expectedDocument: String? = null,
-    private val enableObservation: GboardEnableObservation? = null) {
+    private val enableObservation: GboardEnableObservation? = null,
+    private val enableRefreshArm: EnableRefreshArm? = null) {
+    internal enum class EnableRefreshArm(val wire: String, val method: String) {
+        REFRESH("refresh", "platformBodyEnableWithRefresh"),
+        SNAPSHOT_ONLY("snapshot_only", "platformBodyEnableSnapshotOnly");
+
+        fun receipt() = JSONObject().put("schema", 1).put("arm", wire)
+            .put("stage", "clipboard_enable_onboarding").put("actionId", 16)
+    }
+
+    /** Only the new preselected platform experiment may omit enable CLICK refresh.
+     * Snapshot-only says nothing about current freshness or action delivery.
+     */
+    private fun skipEnableRefresh(stage: String, action: Int, observed: Boolean): Boolean {
+        if (enableRefreshArm == null || stage != "clipboard_enable_onboarding") return false
+        check(action == 16 && observed) { "Refresh comparison requires the observed body CLICK" }
+        return enableRefreshArm == EnableRefreshArm.SNAPSHOT_ONLY
+    }
+
     private fun isClipboardPanel() = evidence.getString("panel") in setOf("clipboard", "clipboard-draft")
     private fun matches(node: AccessibilityNodeInfo, labels: Set<String>) = node.isVisibleToUser &&
         listOfNotNull(node.text?.toString(), node.contentDescription?.toString()).any { value ->
@@ -69,7 +87,13 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         val record = JSONObject().put("labels", JSONArray(labels.toList())).put("labelIndices", JSONArray(indices))
             .put("actionIndex", index).put("actionId", action).put("attempts", 0)
         screen.receipt.put("action", record)
-        if (isClipboardPanel()) {
+        val observeEnable = stage == "clipboard_enable_onboarding" && enableObservation != null
+        val snapshotOnly = skipEnableRefresh(stage, action, observeEnable)
+        if (enableRefreshArm != null && observeEnable) record.put("refreshArm", enableRefreshArm.wire)
+        if (snapshotOnly) {
+            check(isClipboardPanel())
+            record.put("freshness", JSONObject().put("mode", "snapshot_only").put("refreshedIndices", JSONArray()))
+        } else if (isClipboardPanel()) {
             val checked = JSONArray()
             val freshness = JSONObject().put("refreshedIndices", checked).put("matched", false)
             record.put("freshness", freshness)
@@ -86,7 +110,6 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
         }
         record.put("attempts", 1)
         val observePaste = stage == "paste_clipboard_tile" && pasteObservationWeb != null
-        val observeEnable = stage == "clipboard_enable_onboarding" && enableObservation != null
         val timed = observePaste || observeEnable
         val started = if (timed) SystemClock.elapsedRealtime() else 0L
         val startedUptime = if (timed) SystemClock.uptimeMillis() else 0L

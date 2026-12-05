@@ -1311,7 +1311,8 @@ class BotWebImeAccessibilityDeviceTest {
     /** 37b body-onboarding candidate on the 9f Play product. Exactly one real tile
      * paste, no history management, no toolbar fallback. Fresh disposable API35 only.
      */
-    internal fun gboardTextareaClipboardOnboardingDraft(enableObservation: GboardEnableObservation? = null) {
+    internal fun gboardTextareaClipboardOnboardingDraft(enableObservation: GboardEnableObservation? = null,
+        enableRefreshArm: GboardPanelControls.EnableRefreshArm? = null) {
         val target = GboardChineseTarget.TEXTAREA
         val panel = "clipboard-draft"
         val evidence = JSONObject().put("schema", 1).put("panel", panel)
@@ -1329,7 +1330,13 @@ class BotWebImeAccessibilityDeviceTest {
         try {
             val args = InstrumentationRegistry.getArguments()
             check(args.getString("gboardClipboardOnboardingButton") == "true")
-            val selected = if (enableObservation == null)
+            val selected = if (enableRefreshArm != null) {
+                check(enableObservation?.host == "platform" && usePlatformWebViewForFixture)
+                check(args.getString("observeClipboardRefresh") == "true")
+                check(args.getString("clipboardEnableRefreshArm") == enableRefreshArm.wire)
+                evidence.put("refreshComparison", enableRefreshArm.receipt())
+                "com.wangzan101.mika.woowbot.GboardClipboardHostComparisonDeviceTest#" + enableRefreshArm.method
+            } else if (enableObservation == null)
                 "com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest#actualGboardTextareaClipboardDraftViaOnboardingButton"
             else when (enableObservation.host) {
                 "product" -> "com.wangzan101.mika.woowbot.GboardClipboardHostComparisonDeviceTest#productTextareaBodyOnboarding"
@@ -1369,7 +1376,7 @@ class BotWebImeAccessibilityDeviceTest {
                     assertEquals("unexpected input before panel", 0, before.getInt(key))
                 evidence.put("pasteObservationSchema", 1)
                 enableObservation?.bindWeb(view, requireNotNull(document))
-                val controls = GboardPanelControls(auto, evidence, view, document, enableObservation)
+                val controls = GboardPanelControls(auto, evidence, view, document, enableObservation, enableRefreshArm)
                 instrumentation.runOnMainSync { evidence.put("clipboardInitiallyEmpty", !manager.hasPrimaryClip()) }
                 assertTrue("unknown clipboard must remain untouched", evidence.getBoolean("clipboardInitiallyEmpty"))
                 controls.action("open_clipboard_panel", setOf("Clipboard"))

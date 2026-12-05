@@ -40,6 +40,8 @@ def main():
     gate = method(observation, 'fun requireCompleteBeforeNextStage()')
     quiescent = method(observation, 'fun assertQuiescent()')
     perform = method(controls, 'private fun performRecordedAction(')
+    refresh_enum = method(controls, 'internal enum class EnableRefreshArm(')
+    refresh_policy = method(controls, 'private fun skipEnableRefresh(')
     progress = method(observation, 'internal class PanelProgress(')
     traversal = method(controls, 'private fun rejectedActionSnapshot(')
     fixture = (KT / 'BotWebImeAccessibilityDeviceTest.kt').read_text()
@@ -137,7 +139,7 @@ class Node(val accepted: Boolean, val actionFailure: Throwable?) {
     var actions = 0; var refreshes = 0
     fun refresh(): Boolean { refreshes++; return true }
     fun performAction(action: Int): Boolean {
-        check(action == 16); actions++
+        check(action == 16 || action == 64); actions++
         actionFailure?.let { throw it }; return accepted
     }
 }
@@ -156,7 +158,9 @@ internal class Observer(var result: JSONObject?, var called: Boolean = true,
     /* EXACT_GATE */
     /* EXACT_QUIESCENT */
 }
-internal class Controls(private val enableObservation: Observer?) {
+internal class Controls(private val enableObservation: Observer?, private val enableRefreshArm: EnableRefreshArm? = null) {
+    /* EXACT_REFRESH_ENUM */
+    /* EXACT_REFRESH_POLICY */
     private val pasteObservationWeb: Any? = null
     private val evidence = JSONObject().put("panelStageCount", 4)
     private fun isClipboardPanel() = true
@@ -170,6 +174,8 @@ internal class Controls(private val enableObservation: Observer?) {
     /* EXACT_ACTION */
     fun run(screen: GboardLanguageInventory.Screen) = performRecordedAction(screen,
         "clipboard_enable_onboarding", setOf("Turn on Clipboard"), listOf(0), 0, 16, true)
+    fun stage(screen: GboardLanguageInventory.Screen, name: String, aid: Int) = performRecordedAction(screen,
+        name, setOf("Turn on Clipboard"), listOf(0), 0, aid, true)
 }
 fun ready() = JSONObject().put("status", "collected").put("inFlight", false)
     .put("hostState", JSONObject().put("status", "observed"))
@@ -407,11 +413,52 @@ fun main() {
         check(run(false)==run(true))
     }
     println("setupReadinessCases=$setupCases")
+    var refreshCases=0
+    for(arm in listOf(null,Controls.EnableRefreshArm.REFRESH,Controls.EnableRefreshArm.SNAPSHOT_ONLY)) {
+        for(stage in listOf("clipboard_enable_onboarding","clipboard_focus_onboarding","paste_clipboard_tile","open_clipboard_panel")) {
+            for(accepted in listOf(true,false)) {
+                val node=Node(accepted,null);val obs=Observer(ready())
+                val screen=GboardLanguageInventory.Screen(listOf(node),JSONObject().put("windowId",7))
+                val aid=if(stage=="clipboard_focus_onboarding")64 else 16
+                val error=failureOf { Controls(obs,arm).stage(screen,stage,aid) }
+                val skip=arm==Controls.EnableRefreshArm.SNAPSHOT_ONLY && stage=="clipboard_enable_onboarding"
+                check(node.actions==1 && node.refreshes==if(skip)0 else 1)
+                check(obs.records==if(stage=="clipboard_enable_onboarding")1 else 0)
+                check((error==null)==accepted)
+                if(!accepted)check(error!!.message=="Panel action refused")
+                val action=screen.receipt.optJSONObject("action")!!
+                val freshness=action.optJSONObject("freshness")!!
+                if(skip) check(freshness.opt("mode")=="snapshot_only" && !freshness.has("matched"))
+                else check(freshness.opt("matched")==true && !freshness.has("mode"))
+                check(action.has("refreshArm")== (arm!=null && stage=="clipboard_enable_onboarding"))
+                refreshCases++
+            }
+        }
+    }
+    for(arm in Controls.EnableRefreshArm.values()) {
+        for(bad in listOf("missing-observer","wrong-action")) {
+            val node=Node(true,null);val screen=GboardLanguageInventory.Screen(listOf(node),JSONObject().put("windowId",7))
+            val observer=if(bad=="missing-observer")null else Observer(ready())
+            check(failureOf { Controls(observer,arm).stage(screen,"clipboard_enable_onboarding",if(bad=="wrong-action")64 else 16) }!=null)
+            check(node.actions==0 && node.refreshes==0);refreshCases++
+        }
+        for(accepted in listOf(true,false)) {
+            val obs=Observer(ready().put("status","timeout"),inFlight=AtomicBoolean(true))
+            val node=Node(accepted,null);val screen=GboardLanguageInventory.Screen(listOf(node),JSONObject().put("windowId",7))
+            var continued=false
+            val error=failureOf { Controls(obs,arm).run(screen);continued=true }
+            check(error!=null && !continued && obs.inFlight.get() && node.actions==1)
+            check(error!!.message==if(accepted)"Post-enable work unresolved" else "Panel action refused")
+            refreshCases++
+        }
+    }
+    println("refreshCases=$refreshCases")
 
 }
 '''
     for placeholder, code in [('/* EXACT_GATE */', gate), ('/* EXACT_QUIESCENT */', quiescent),
-                              ('/* EXACT_ACTION */', perform), ('/* EXACT_PROGRESS */', progress),
+                              ('/* EXACT_ACTION */', perform), ('/* EXACT_REFRESH_ENUM */', refresh_enum),
+                              ('/* EXACT_REFRESH_POLICY */', refresh_policy), ('/* EXACT_PROGRESS */', progress),
                               ('/* EXACT_TRAVERSAL */', traversal), ('/* EXACT_SETUP */', setup),
                               ('/* EXACT_REVEAL */', reveal), ('/* EXACT_NATIVE_READY */', native_ready),
                               ('/* EXACT_WAIT */', wait)]:
@@ -434,10 +481,10 @@ fun main() {
                                  'GateHarnessKt'], capture_output=True, text=True, timeout=15)
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)
-        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12\nsetupReadinessCases=16', result.stdout
-    print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'setupReadinessCasesPassed': 16,
+        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12\nsetupReadinessCases=16\nrefreshCases=32', result.stdout
+    print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'setupReadinessCasesPassed': 16, 'refreshCasesPassed': 32,
                       'compileExitCode': 0, 'executionExitCode': 0,
-                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait).encode()).hexdigest(),
+                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait + refresh_enum + refresh_policy).encode()).hexdigest(),
                       'androidRuntime': False, 'gradle': False, 'device': False}))
 
 

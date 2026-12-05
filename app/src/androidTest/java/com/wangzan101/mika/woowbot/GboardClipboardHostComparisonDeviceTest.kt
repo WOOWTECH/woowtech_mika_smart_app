@@ -30,9 +30,12 @@ class GboardClipboardHostComparisonDeviceTest {
     @Test fun nativeEditTextBodyOnboarding() = runHost("native")
     @Test fun platformTextareaBodyOnboarding() = runHost("platform")
 
-    private fun runHost(host: String) {
+    @Test fun platformBodyEnableWithRefresh() = runHost("platform", GboardPanelControls.EnableRefreshArm.REFRESH)
+    @Test fun platformBodyEnableSnapshotOnly() = runHost("platform", GboardPanelControls.EnableRefreshArm.SNAPSHOT_ONLY)
+
+    private fun runHost(host: String, refreshArm: GboardPanelControls.EnableRefreshArm? = null) {
         val args = InstrumentationRegistry.getArguments()
-        val method = when (host) {
+        val method = refreshArm?.method ?: when (host) {
             "product" -> "productTextareaBodyOnboarding"
             "native" -> "nativeEditTextBodyOnboarding"
             "platform" -> "platformTextareaBodyOnboarding"
@@ -44,6 +47,12 @@ class GboardClipboardHostComparisonDeviceTest {
         for (flag in listOf("observeClipboardEnable", "gboardClipboardOnboardingButton", "gboardPanelsDisposable",
             "observeGboardKeyboard", "gboardProbeFreshEmulator", "gboardProbeSyntheticImeDisabled")) check(args.getString(flag) == "true")
         check(args.getString("clipboardHost") == host)
+        if (refreshArm == null) {
+            check(args.getString("observeClipboardRefresh") == null && args.getString("clipboardEnableRefreshArm") == null)
+        } else {
+            check(host == "platform" && args.getString("observeClipboardRefresh") == "true")
+            check(args.getString("clipboardEnableRefreshArm") == refreshArm.wire)
+        }
         if (webHost) check(args.getString("expectedProductWebView") == if (platform) "platform" else "preserving")
         check(BuildConfig.DEBUG && BuildConfig.PLAY_EDITION && Build.VERSION.SDK_INT == 35)
         check(Build.HARDWARE in setOf("ranchu", "goldfish") && context.packageName == "io.woowtech.assistant.dev")
@@ -54,6 +63,7 @@ class GboardClipboardHostComparisonDeviceTest {
         val result = JSONObject().put("schema", if (webHost) 2 else 1).put("host", host).put("method", method)
             .put("productAcceptance", false).put("diagnosticOnly", true)
             .put("manualConnections", 0).put("actionRetries", 0)
+        if (refreshArm != null) result.put("refreshComparison", refreshArm.receipt())
         val cleanup = JSONObject(); result.put("cleanup", cleanup)
         var product: BotWebImeAccessibilityDeviceTest? = null
         var native: NativeClient? = null
@@ -73,7 +83,7 @@ class GboardClipboardHostComparisonDeviceTest {
                 product.setUp(); product.requireExpectedHost()
                 result.put("webViewIdentity", product.clipboardWebViewIdentity())
                 reader.assertReady(if (platform) "platform-ready" else "product-ready")
-                product.gboardTextareaClipboardOnboardingDraft(observation)
+                product.gboardTextareaClipboardOnboardingDraft(observation, refreshArm)
             } else {
                 native = NativeClient()
                 native.launch()
@@ -108,7 +118,9 @@ class GboardClipboardHostComparisonDeviceTest {
             if (primary != null) result.put("failureType", primary!!.javaClass.simpleName)
             try {
                 check(result.toString().toByteArray().size <= 16*1024)
-                inst.sendStatus(2, Bundle().apply { putString("gboard_clipboard_host_result", result.toString()) })
+                inst.sendStatus(2, Bundle().apply {
+                    putString(if (refreshArm == null) "gboard_clipboard_host_result" else "gboard_clipboard_refresh_result", result.toString())
+                })
             } catch (failure: Throwable) { if (primary == null) primary = failure else primary!!.addSuppressed(failure) }
         }
         primary?.let { throw it }

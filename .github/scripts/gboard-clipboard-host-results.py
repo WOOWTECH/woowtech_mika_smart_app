@@ -58,8 +58,9 @@ def panel_progress(obs):
         else:require(p['readsStarted']==p['readsReturned'],'non-read balance')
     return p
 
-def records(raw,host):
-    expected=CLASS+'#'+METHODS[host]; active=False;terminal=False;starts=ends=0;code=None
+def records(raw,host,*,method=None,result_key=RESULT):
+    caps=dict(CAPS);caps[result_key]=16*1024
+    expected=CLASS+'#'+(METHODS[host] if method is None else method); active=False;terminal=False;starts=ends=0;code=None
     block={};out=[];phases=[]
     def require(v,msg):
         if not v:raise ValueError(msg)
@@ -75,10 +76,10 @@ def records(raw,host):
             if 'class' in block or 'test' in block: require(ident==expected,'Wrong method')
             if c=='1':
                 require(not active and starts==ends==0 and ident==expected and block.get('numtests')=='1','Start framing');active=True;starts+=1
-            for k in CAPS:
+            for k in caps:
                 if k in block:
                     require(active and c=='2' and len(block)==1,'Observation framing')
-                    require(len(block[k].encode())<=CAPS[k],'Receipt cap')
+                    require(len(block[k].encode())<=caps[k],'Receipt cap')
                     obj=json.loads(block[k],object_pairs_hook=P._framing._unique_object,parse_constant=P._framing._no_constant)
                     require(isinstance(obj,dict),'Object expected');out.append((k,obj))
             if 'existing_talkback_phase' in block:
@@ -98,19 +99,24 @@ def records(raw,host):
     return out,code
 
 def audit(raw,host,expected_schema=None):
+    return _audit(raw,host,expected_schema)
+
+
+def _audit(raw,host,expected_schema=None,*,method=None,result_key=RESULT,action_contract=None,functional_contract=None):
     result={'valid':False,'observationEligible':False,'methodPassed':False,'errors':[],'host':host,'productAcceptance':False}
     def require(value,message):
         if not value:raise ValueError(message)
     def eq(obj,key,value): require(type(obj.get(key)) is type(value) and obj[key]==value,'Invalid '+key)
     try:
         require(host in METHODS,'Unknown host')
-        out,code=records(raw,host);result['methodPassed']=code==0
+        selected=METHODS[host] if method is None else method
+        out,code=records(raw,host,method=selected,result_key=result_key);result['methodPassed']=code==0
         require(code in (0,-1,-2),'Skipped/assumption terminal is not a comparison')
         def single(key):
             values=[o for k,o in out if k==key];require(len(values)==1,'Exactly one '+key);return values[0]
-        summary=single(RESULT);obs=single(KEY)
+        summary=single(result_key);obs=single(KEY)
         if 'panelProgress' in obs:result['panelProgress']=panel_progress(obs)
-        require(out[-1][0]==RESULT,'Summary must be last payload')
+        require(out[-1][0]==result_key,'Summary must be last payload')
         schema=summary.get('schema')
         require(type(schema) is int and schema in ((1,2) if host=='product' else (2,) if host=='platform' else (1,)), 'Host summary schema')
         if expected_schema is not None:require(type(expected_schema) is int and schema==expected_schema,'Current runner requires exact host schema')
@@ -121,7 +127,7 @@ def audit(raw,host,expected_schema=None):
             eq(ident,'webViewClass',WEB_CLASSES[host]);eq(ident,'platformOverride',host=='platform')
         else:require('webViewIdentity' not in summary,'Legacy/native receipt cannot claim new WebView proof')
         if host in WEB_CLASSES:require('nativeIdentity' not in summary and 'nativeCleanup' not in summary,'WebView host claims native identity')
-        for key,value in dict(host=host,method=METHODS[host],productAcceptance=False,diagnosticOnly=True,
+        for key,value in dict(host=host,method=selected,productAcceptance=False,diagnosticOnly=True,
                               manualConnections=0,actionRetries=0,status='passed' if code==0 else 'failed').items():eq(summary,key,value)
         if code!=0:require(isinstance(summary.get('failureType'),str) and re.fullmatch(r'[A-Za-z_$][A-Za-z0-9_$]{0,95}',summary['failureType']),'Missing original failure type')
         cleanup=summary['cleanup']
@@ -151,7 +157,8 @@ def audit(raw,host,expected_schema=None):
             s=copy.deepcopy(stages[i]['screen'])
             # Structural lineage check only. Original false is independently required to stay failed below.
             if i==3:s['action']['accepted']=True
-            require(P._action(s,labels,aid,True,i==3),'Invalid action lineage/refresh')
+            require(P._action(s,labels,aid,True,i==3) if action_contract is None else
+                    action_contract(names[i],s,labels,aid,True,i==3),'Invalid action lineage/refresh')
             if i in (2,3):
                 candidates=[n['index'] for n in s['nodes'] if n['visible'] and n['enabled'] and n['class']=='android.widget.Button' and n['text']==n['description']=='Turn on Clipboard']
                 require(P._clipboard_header(s['nodes']) and len(candidates)==1 and s['action']['labelIndices']==candidates and s['action']['actionIndex']==candidates[0],'Wrong body button')
@@ -200,7 +207,8 @@ def audit(raw,host,expected_schema=None):
         elif code==0:
             if host in WEB_CLASSES:
                 panel=load_panel();panel._framing.CLASS=CLASS;panel.ONBOARDING_METHOD=METHODS[host]
-                checked=panel.audit(raw,'textarea','clipboard-onboarding');require(checked['valid'],'Product assertions/audit: '+','.join(checked['errors']))
+                checked=(panel.audit(raw,'textarea','clipboard-onboarding') if functional_contract is None else functional_contract(raw,selected))
+                require(checked['valid'],'Product assertions/audit: '+','.join(checked['errors']))
             else:
                 native_pass(functional,stages,eq,require)
         else:

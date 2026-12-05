@@ -1,4 +1,4 @@
-name: Play 9f same-Activity clipboard WebView comparison
+name: Play 9f platform clipboard enable refresh diagnostic
 on:
   push:
     branches: [codex/play-clipboard-integration-1205]
@@ -73,6 +73,7 @@ jobs:
           python3 .github/scripts/test-gboard-panel-results.py
           python3 .github/scripts/test-play-clipboard-onboarding.py
           python3 .github/scripts/test-gboard-clipboard-host-results.py
+          python3 .github/scripts/test-gboard-clipboard-refresh-results.py
           python3 - <<'PY'
           import importlib.util, os, subprocess, sys
           from pathlib import Path
@@ -140,8 +141,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [product, platform]
-    name: play-clipboard-host (${{ matrix.host }})
+        refresh_arm: [refresh, snapshot_only]
+    name: play-clipboard-refresh (${{ matrix.refresh_arm }})
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -177,12 +178,12 @@ jobs:
           profile: pixel_7
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
-          script: python3 .github/scripts/play-clipboard-host-comparison.py device-apks ${{ matrix.host }}
+          script: python3 .github/scripts/play-clipboard-host-comparison.py device-apks platform --refresh-arm ${{ matrix.refresh_arm }}
       - name: Preserve raw terminal, exact source, service and cleanup receipts
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: play-clipboard-host-${{ matrix.host }}-${{ github.sha }}-attempt${{ github.run_attempt }}
+          name: play-clipboard-refresh-${{ matrix.refresh_arm }}-${{ github.sha }}-attempt${{ github.run_attempt }}
           path: |
             talkback-*.json
             talkback-*.txt

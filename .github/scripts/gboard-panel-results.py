@@ -380,6 +380,10 @@ def _paste_observation(raw, expected, receipt, stages, errors):
 
 
 def audit(raw, field, panel):
+    return _audit(raw, field, panel)
+
+
+def _audit(raw, field, panel, *, action_contract=None):
     """Return {valid, errors}; never convert failed/missing JUnit results to pass."""
     errors = []
     result = {'valid': False, 'errors': errors}
@@ -504,8 +508,10 @@ def audit(raw, field, panel):
             continue
         clean(screen, name + '.screen')
         if name in actions:
-            if not _action(screen, *actions[name], require_freshness=clipboard,
-                           require_accessibility_focus=(name == enable_stage)):
+            valid_action = (_action(screen, *actions[name], require_freshness=clipboard,
+                                    require_accessibility_focus=(name == enable_stage)) if action_contract is None else
+                            action_contract(name, screen, *actions[name], clipboard, name == enable_stage))
+            if not valid_action:
                 errors.append(name + ' action/label lineage, focus or required freshness invalid')
             if onboarding and name in (focus_stage, enable_stage):
                 candidates = [n['index'] for n in screen['nodes'] if n['visible'] and n['enabled'] and
