@@ -1367,15 +1367,20 @@ final class WoowAssistantUITests: XCTestCase {
         waitUntilHittable(field)
         field.tap()
         field.typeText(text)
-        // Run47479871783 read "Saved after" immediately after typeText;
-        // its failure screenshot already contains the complete draft. Wait
-        // for that exact value without typing again or accepting a prefix.
-        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
-        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 5), .completed)
-        XCTAssertEqual(field.value as? String, text)
+        // Finish normal editing before inspecting the committed draft. In
+        // runs47479871783/47487086199, typeText returned while the focused
+        // field's AX value was still a prefix; later screenshots were complete.
+        // Never retype, accept a prefix or send before the exact-value check.
         let done = app.buttons["chat.dismissKeyboard"]
         waitUntilHittable(done)
         done.tap()
+        // One shared bound covers both editing ending and the exact value.
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !done.exists && field.value as? String == text
+        }, object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [typed], timeout: 5), .completed)
+        XCTAssertFalse(done.exists, "Done ends draft editing")
+        XCTAssertEqual(field.value as? String, text)
     }
 
     private func send(_ text: String, in app: XCUIApplication) {
