@@ -119,8 +119,10 @@ console.log('javascriptChecks=3');
         self.assertEqual(1, KOTLIN.count('.performAction('))
         self.assertIn('.put("first", admission)', sample)
         self.assertIn('.put("last", admission)', sample)
-        self.assertNotIn('sampleNumber', JAVA)
-        self.assertNotIn('sampleTimestamp', JAVA)
+        # Side-channel request metadata is allowed; the visible probe must stay stable.
+        visible = JAVA[JAVA.index('JSONObject observation ='):JAVA.index('String text = PROBE + observation;')]
+        self.assertNotIn('sampleNumber', visible)
+        self.assertNotIn('sampleTimestamp', visible)
 
 
 if __name__ == '__main__':

@@ -17,6 +17,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.ResultReceiver;
 import android.os.Process;
+import android.os.SystemClock;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.accessibility.AccessibilityManager;
@@ -62,6 +63,12 @@ public final class ReaderLikeWebViewControlActivity extends Activity {
     private boolean processLifetimeExperiment;
     private boolean exitAfterClose;
     private boolean savedStateNull;
+    // Separate opt-in protocol. No dynamic sampling fields are written to the visible probe.
+    private boolean axQueryHistoryExperiment;
+    private String latestObservation;
+    private long observationAt;
+    private int observationNumber;
+    private int lastSnapshotRequest;
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -73,6 +80,10 @@ public final class ReaderLikeWebViewControlActivity extends Activity {
                     if (!target.equals(getSentFromPackage()) ||
                         getSentFromUid() != getPackageManager().getApplicationInfo(target, 0).uid) return;
                 } catch (Exception ignored) { return; }
+                if (axQueryHistoryExperiment && "snapshot".equals(intent.getStringExtra("operation"))) {
+                    replySnapshot(intent);
+                    return;
+                }
                 if (!"close".equals(intent.getStringExtra("operation"))) return;
             }
             String operation = intent.getStringExtra("operation");
@@ -121,6 +132,9 @@ public final class ReaderLikeWebViewControlActivity extends Activity {
                 !nonce.matches("[0-9a-f-]{36}")) throw new IllegalArgumentException("Process fixture gate rejected");
             exitAfterClose = getIntent().getBooleanExtra("exitAfterClose", false);
         }
+        axQueryHistoryExperiment = getIntent().getBooleanExtra("axQueryHistoryOptIn", false);
+        if (axQueryHistoryExperiment && (!processLifetimeExperiment || exitAfterClose))
+            throw new IllegalArgumentException("Query-history fixture gate rejected");
         try (InputStream input = getAssets().open("web-focus-control/reader-like-ime.html");
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096];
@@ -199,12 +213,45 @@ public final class ReaderLikeWebViewControlActivity extends Activity {
                                 .put("imeKnown", web.getRootWindowInsets() != null));
                     }
                     String text = PROBE + observation;
+                    if (axQueryHistoryExperiment) {
+                        latestObservation = observation.toString();
+                        observationAt = SystemClock.elapsedRealtime();
+                        observationNumber++;
+                    }
                     if (!text.contentEquals(probe.getText())) probe.setText(text);
-                } catch (Exception failure) { probe.setText(PROBE + "{\"probeError\":\"" + failure.getClass().getSimpleName() + "\"}"); }
+                } catch (Exception failure) {
+                    if (axQueryHistoryExperiment) latestObservation = null;
+                    probe.setText(PROBE + "{\"probeError\":\"" + failure.getClass().getSimpleName() + "\"}");
+                }
                 finally { if (!destroyed) handler.postDelayed(this, 150); }
             });
         }
     };
+
+    /** Read the existing periodic sample only: no additional JS, AX query, action or focus. */
+    private void replySnapshot(Intent intent) {
+        long now = SystemClock.elapsedRealtime();
+        long deadline = intent.getLongExtra("deadline", -1);
+        int request = intent.getIntExtra("requestNumber", -1);
+        String requestId = intent.getStringExtra("requestId");
+        ResultReceiver reply = intent.getParcelableExtra("reply", ResultReceiver.class);
+        if (destroyed || closeRequestId != null || !instance.equals(intent.getStringExtra("instance")) ||
+            reply == null || requestId == null || !requestId.matches("[0-9a-f-]{36}") ||
+            request != lastSnapshotRequest + 1 || request > 1024 || deadline <= now || deadline - now > 1500) return;
+        lastSnapshotRequest = request;
+        Bundle result = processIdentity();
+        result.putString("requestId", requestId);
+        result.putInt("requestNumber", request);
+        result.putLong("replyAtElapsedRealtimeMs", now);
+        result.putLong("sampleAtElapsedRealtimeMs", observationAt);
+        result.putInt("sampleNumber", observationNumber);
+        boolean fresh = latestObservation != null && now >= observationAt && now - observationAt <= 500;
+        result.putString("status", fresh ? "observed" : "loading");
+        if (fresh && latestObservation.getBytes(StandardCharsets.UTF_8).length <= 8192)
+            result.putString("snapshot", latestObservation);
+        else if (fresh) result.putString("status", "oversize");
+        reply.send(0, result);
+    }
 
     private Bundle processIdentity() {
         Bundle identity = new Bundle();
