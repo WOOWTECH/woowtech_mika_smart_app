@@ -23,8 +23,11 @@ TEAM = {
 }
 RELEASE_UI = 'WoowAssistantUITests/WoowAssistantUITests/testSettingsAboutShowsInstalledVersionAndReturnsToSettings'
 MAXIMUM = {'focused': 300, 'remaining-wk': 240, 'remaining-ui': 300}
-# Keep existing per-stage bounds; these are not individual case allowances.
-BUDGET = {'focused': 37 * 60, 'remaining-wk': 15 * 60, 'remaining-ui': 36 * 60}
+# Run47465563975 spent2077s in the first20 of22 UI cases, then the
+# 36-minute outer boundary interrupted the next case and its result bundle.
+# Leave room for the complete group and finalization, keeping each case's
+# 180/300-second allowance, assertions and once-only review unchanged.
+BUDGET = {'focused': 37 * 60, 'remaining-wk': 15 * 60, 'remaining-ui': 48 * 60}
 
 
 def save(path, value):

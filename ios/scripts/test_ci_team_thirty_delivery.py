@@ -168,6 +168,23 @@ class TeamDeliveryTests(unittest.TestCase):
                              '240' if scope == 'remaining-wk' else '300')
             self.assertFalse(any('retry' in arg or 'iterations' in arg for arg in cmd))
 
+    def test_group_budget_leaves_finalization_room_without_extending_a_case(self):
+        self.assertEqual(ci.BUDGET, {'focused': 37 * 60, 'remaining-wk': 15 * 60,
+                                    'remaining-ui': 48 * 60})
+        self.assertEqual(ci.MAXIMUM, {'focused': 300, 'remaining-wk': 240, 'remaining-ui': 300})
+        from test_release_workflow_guard import jobs
+        workflow = ci.ROOT.parent / '.github/workflows/ios-mobile-capability-audit.yml'
+        job = jobs(workflow.read_text())['team-delivery-simulator']
+        # The job must outlive its bounded boot/frontend/build/test/cleanup
+        # stages and reserve time to publish failure evidence.
+        minutes = int(re.search(r'^    timeout-minutes: (\d+)$', job, re.M).group(1))
+        self.assertGreaterEqual(minutes * 60, sum(ci.BUDGET.values()) + (10 + 3 + 35 + 4 + 10) * 60)
+        summary, tree, log = evidence()
+        # A longer group window cannot turn incomplete or repeated evidence
+        # into a passing delivery, including a runner restart after timeout.
+        self.assertFalse(ci.completion([SELECTOR], summary, tree, log + log, DEVICE)['verified'])
+        self.assertFalse(ci.completion([SELECTOR], summary, tree, log.splitlines()[0], DEVICE)['verified'])
+
     def test_unusable_frontend_stops_before_build_and_keeps_failure_evidence(self):
         from test_release_workflow_guard import jobs, steps, condition
 

@@ -1412,7 +1412,11 @@ final class WoowAssistantUITests: XCTestCase {
     }
 
     private func revealSettings(_ element: XCUIElement, in app: XCUIApplication, upward: Bool = true) {
-        for _ in 0..<3 where !element.isHittable {
+        // A `where` filter checks all three iterations even when the first
+        // snapshot is already hittable. Return as soon as the target is ready;
+        // retain the same three-gesture bound and final readiness expectation.
+        for _ in 0..<3 {
+            if element.isHittable { return }
             if upward { app.scrollViews.firstMatch.swipeUp() }
             else { app.scrollViews.firstMatch.swipeDown() }
         }
@@ -1433,6 +1437,9 @@ final class WoowAssistantUITests: XCTestCase {
     }
 
     private func waitUntilHittable(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        // Avoid starting another delayed predicate poll for an already ready
+        // live element. A false snapshot still uses the original bounded wait.
+        if element.isHittable { return }
         // The expectation first checks about 1 s after the wait starts. In CI run
         // 43364763538 (16 Pro Max) a burst of simulator widget extensions made each
         // AX query take 2-4 s, and the on-screen base URL field's first check was

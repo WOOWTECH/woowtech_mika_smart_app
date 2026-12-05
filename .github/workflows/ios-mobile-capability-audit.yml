@@ -260,7 +260,8 @@ jobs:
     if: ${{ inputs.scope == 'team-delivery' }}
     runs-on: macos-15-intel
     # Sum of existing build/setup/stage bounds, not a larger per-test allowance.
-    timeout-minutes: 145
+    # Includes the complete22-case UI group and result/evidence finalization.
+    timeout-minutes: 165
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
       WOOW_XCODE_VERSION: '26.2'
