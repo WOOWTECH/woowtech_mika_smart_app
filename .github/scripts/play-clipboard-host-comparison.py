@@ -100,7 +100,7 @@ def main(apk_dir,host,refresh_arm=None,focus_identity=False,focused_paste=False)
     base.subprocess.run=instrument_args
     identity={'host':host,'diagnosticOnly':True,'productAcceptance':False,'diagnosticSchema':2 if host in audit.WEB_CLASSES else 1}
     if refresh_arm is not None:identity['refreshComparison']=refresh_audit.contract(refresh_arm)
-    if focused_paste:identity.update(focusedPasteRevision=1,scope='explicit accessibility focus then single clipboard paste; no gesture/speech claim')
+    if focused_paste:identity.update(focusedPasteRevision=1)
     if focus_identity:identity.update(refreshComparison=refresh_audit.contract('refresh'),focusIdentityRevision=identity_audit.REVISION)
     try:
         code=base.main(apk_dir,receipt_scope='Preselected '+host+' host Gboard body onboarding diagnostic; no toolbar repair, action retry, speech/gesture or POCO claim',

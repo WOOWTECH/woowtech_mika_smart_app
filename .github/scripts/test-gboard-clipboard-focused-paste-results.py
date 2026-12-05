@@ -1,5 +1,10 @@
 """Offline focused-ancestor protocol mutations; no Android runtime or actions."""
 import copy
+import contextlib
+import io
+import json
+import os
+import tempfile
 import importlib.util
 from pathlib import Path
 import subprocess
@@ -174,6 +179,49 @@ class FocusedTests(unittest.TestCase):
                 self.assertEqual(c.count(key),1);self.assertEqual(c[c.index(key)+1],value)
             for bad in (cmd+['-e','focusedClipboardPaste','true'],[x.replace(method,'wrong') for x in cmd]):
                 with self.assertRaises(ValueError):R.instrumentation_command(bad,host,focused_paste=True)
+    def test_real_runner_base_join_reaches_checkout_gate_without_adb(self):
+        # Execute both real main functions. Deliberate source mismatch stops before
+        # emulator admission; no fake APK, source bypass, or Android command.
+        for host in A.METHODS:
+            runner=load('focused_join_'+host,'play-clipboard-host-comparison.py')
+            with tempfile.TemporaryDirectory(prefix='focused-runner-join-') as temp:
+                previous=Path.cwd()
+                try:
+                    os.chdir(temp)
+                    with patch.dict(os.environ,{'GITHUB_ACTIONS':'true','GITHUB_SHA':'a'*40}), \
+                         patch.object(runner.base.subprocess,'check_output',return_value='b'*40+'\n') as source, \
+                         patch.object(runner.base.subprocess,'run') as command, \
+                         patch.object(runner.base,'adb') as adb, contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(runner.main('unused',host,focused_paste=True),1)
+                        source.assert_called_once_with(['git','rev-parse','HEAD'],text=True)
+                        adb.assert_not_called();command.assert_not_called()
+                    receipt=json.loads(Path('talkback-receipt.json').read_text())
+                    self.assertEqual(receipt['error'],'Checkout differs from workflow source')
+                    self.assertEqual(receipt['selectedMethod'],A.CLASS+'#'+A.METHODS[host])
+                    self.assertEqual(receipt['host'],host);self.assertEqual(receipt['focusedPasteRevision'],1)
+                    self.assertIn('Preselected '+host+' host',receipt['scope'])
+                    for key in ('testsStarted','setupComplete','settingsWritten','observationEligible'):
+                        self.assertIs(receipt[key],False)
+                finally:os.chdir(previous)
+
+    def test_real_base_still_rejects_reserved_identity_before_source_or_adb(self):
+        for host in A.METHODS:
+            for reserved in ('scope','workflowHead','apkSourceHead','selectedMethod','qaPackage','productSourceBaseline'):
+                runner=load('focused_reserved_join','play-clipboard-host-comparison.py')
+                real_main=runner.base.main
+                def inject(*args,**kwargs):
+                    self.assertNotIn('scope',kwargs['receipt_identity'])
+                    kwargs['receipt_identity']=dict(kwargs['receipt_identity'],**{reserved:'forbidden'})
+                    return real_main(*args,**kwargs)
+                with patch.dict(os.environ,{'GITHUB_ACTIONS':'true','GITHUB_SHA':'a'*40}), \
+                     patch.object(runner.base,'main',side_effect=inject) as joined, \
+                     patch.object(runner.base.subprocess,'check_output') as source, \
+                     patch.object(runner.base.subprocess,'run') as command, \
+                     patch.object(runner.base,'adb') as adb:
+                    with self.assertRaisesRegex(ValueError,'Diagnostic identity cannot replace source/selection gates'):
+                        runner.main('unused',host,focused_paste=True)
+                    joined.assert_called_once();source.assert_not_called();adb.assert_not_called();command.assert_not_called()
+
     def test_narrow_source_guard_and_only_new_two_arm_workflow(self):
         path='app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt'
         now=(ROOT/path).read_text();old=subprocess.check_output(['git','show','b1169b06f50238ff30e782b17cea4751c11a08da:'+path],cwd=ROOT,text=True)
