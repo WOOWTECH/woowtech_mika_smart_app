@@ -207,9 +207,40 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: "platform-tools platforms;android-36 build-tools;35.0.0"
+      - name: Locate Gradle dependency cache
+        id: dependency-cache-path
+        # These two ordered paths reproduce the existing cache's version hash.
+        run: |
+          {
+            echo 'path<<CACHE_PATHS'
+            echo "$HOME/.gradle/caches"
+            echo "$HOME/.gradle/wrapper"
+            echo 'CACHE_PATHS'
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore complete branch dependency cache
+        id: dependency-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.dependency-cache-path.outputs.path }}
+          key: woow-play-share-dependencies-v1-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'core/build.gradle.kts', 'gradle.properties', 'app/brand.gradle.kts', '.github/scripts/verified-compiler.init.gradle') }}
+      - name: Restore original dependency seed when complete cache is absent
+        id: dependency-seed
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        # Reuse the existing main dependency seed. Only a normal successful Play
+        # build can produce the complete cache; no new repository or mirror.
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.dependency-cache-path.outputs.path }}
+          key: setup-java-Linux-x64-gradle-5dd656b06eea68309204dfb3749b2ca2d43a0f6851822ffdd3605c3323d056ea
+      - name: Record dependency cache lookup
+        env:
+          COMPLETE_CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
+          SEED_CACHE_HIT: ${{ steps.dependency-seed.outputs.cache-hit }}
+        run: |
+          echo "Complete dependency cache=${COMPLETE_CACHE_HIT:-false}; original seed=${SEED_CACHE_HIT:-false}"
       - uses: gradle/actions/setup-gradle@v6
         with:
-          cache-provider: basic
+          cache-disabled: true
       - name: Bootstrap verified Gradle distribution
         timeout-minutes: 7
         run: python3 .github/scripts/bootstrap-gradle.py
@@ -222,7 +253,18 @@ jobs:
       - name: Unit tests, debug build and device-test compilation
         # WOOWTECH fork: 只跑 upstream flavor(woowtech 版由 woowtech.yml 建);两个 flavor 一起编会超出 2 GB 的编译内存
         # Compile device regressions too; execution remains a separate emulator/device check.
-        run: bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :app:testUpstreamDebugUnitTest :app:assembleUpstreamDebug :app:compileUpstreamDebugAndroidTestKotlin --stacktrace
+        env:
+          COMPLETE_CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          build_args=(--init-script .github/scripts/verified-compiler.init.gradle :app:testUpstreamDebugUnitTest :app:assembleUpstreamDebug :app:compileUpstreamDebugAndroidTestKotlin --stacktrace --info)
+          if [[ "$COMPLETE_CACHE_HIT" != true ]]; then
+            # Refresh the original seed's missing-module metadata normally.
+            build_args+=(--refresh-dependencies)
+          fi
+          # The shared App cache may lack upstream-flavor or relay-only inputs.
+          # Keep normal declared-repository resolution and the existing retry bound.
+          bash .github/scripts/retry-maven-429.sh ./gradlew "${build_args[@]}"
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7
@@ -249,9 +291,40 @@ jobs:
           go-version-file: tools/relay/go.mod
           cache: true
           cache-dependency-path: tools/relay/go.sum
+      - name: Locate Gradle dependency cache
+        id: dependency-cache-path
+        # These two ordered paths reproduce the existing cache's version hash.
+        run: |
+          {
+            echo 'path<<CACHE_PATHS'
+            echo "$HOME/.gradle/caches"
+            echo "$HOME/.gradle/wrapper"
+            echo 'CACHE_PATHS'
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore complete branch dependency cache
+        id: dependency-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.dependency-cache-path.outputs.path }}
+          key: woow-play-share-dependencies-v1-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', 'settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'core/build.gradle.kts', 'gradle.properties', 'app/brand.gradle.kts', '.github/scripts/verified-compiler.init.gradle') }}
+      - name: Restore original dependency seed when complete cache is absent
+        id: dependency-seed
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        # Reuse the existing main dependency seed. Only a normal successful Play
+        # build can produce the complete cache; no new repository or mirror.
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.dependency-cache-path.outputs.path }}
+          key: setup-java-Linux-x64-gradle-5dd656b06eea68309204dfb3749b2ca2d43a0f6851822ffdd3605c3323d056ea
+      - name: Record dependency cache lookup
+        env:
+          COMPLETE_CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
+          SEED_CACHE_HIT: ${{ steps.dependency-seed.outputs.cache-hit }}
+        run: |
+          echo "Complete dependency cache=${COMPLETE_CACHE_HIT:-false}; original seed=${SEED_CACHE_HIT:-false}"
       - uses: gradle/actions/setup-gradle@v6
         with:
-          cache-provider: basic
+          cache-disabled: true
       - name: Bootstrap verified Gradle distribution
         timeout-minutes: 7
         run: python3 .github/scripts/bootstrap-gradle.py
@@ -262,7 +335,18 @@ jobs:
         run: python3 .github/scripts/prepare-compiler-repository.py
       # relayTest 会先 go build 出真实网关，再在回环上跑 Kotlin→网关→隧道全链路。
       - name: Relay integration test
-        run: bash .github/scripts/retry-maven-429.sh ./gradlew --init-script .github/scripts/verified-compiler.init.gradle :core:relayTest --stacktrace
+        env:
+          COMPLETE_CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          build_args=(--init-script .github/scripts/verified-compiler.init.gradle :core:relayTest --stacktrace --info)
+          if [[ "$COMPLETE_CACHE_HIT" != true ]]; then
+            # Refresh the original seed's missing-module metadata normally.
+            build_args+=(--refresh-dependencies)
+          fi
+          # The shared App cache may lack upstream-flavor or relay-only inputs.
+          # Keep normal declared-repository resolution and the existing retry bound.
+          bash .github/scripts/retry-maven-429.sh ./gradlew "${build_args[@]}"
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7
