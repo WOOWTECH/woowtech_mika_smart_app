@@ -225,8 +225,8 @@ android {
             dimension = "brand"
             // Play edition lives beside the direct-download app instead of replacing its data or signature.
             applicationId = "io.woowtech.assistant"
-            versionCode = 8
-            versionName = "${defaultConfig.versionName}-play.8"
+            versionCode = 9
+            versionName = "${defaultConfig.versionName}-play.9"
             buildConfigField("boolean", "BETA", "false")
             buildConfigField("boolean", "PLAY_EDITION", "true")
             // woowtechbot, with this edition's own Firebase client from WOOWTECHBOT_FIREBASE_PROPERTIES when it is supplied
