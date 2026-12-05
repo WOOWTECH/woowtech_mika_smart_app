@@ -62,9 +62,13 @@ class Sandbox(unittest.TestCase):
         self.sources={f:Path(f).read_bytes() for f in p.FILES}
         self.config=Path('avds')/(p.AVD+'.avd/config.ini')
         self.config.parent.mkdir(parents=True); self.config.write_text(CONFIG)
+        self.binary=Path('sdk/emulator/emulator').resolve()
+        self.binary.parent.mkdir(parents=True); self.binary.write_bytes(b'\x7fELFsynthetic-launcher')
+        self.version=result('Android emulator version 36.2.10.0 (build_id 14182447) (CL:N/A)\n')
         self.env=dict(GITHUB_ACTIONS='true',RUNNER_OS='Linux',GITHUB_EVENT_NAME='workflow_dispatch',
                       GITHUB_REF='refs/heads/'+p.BRANCH,VIRTUAL_TOUCH_FRESH_AVD='true',GITHUB_SHA=HEAD,
-                      GITHUB_RUN_ID='12345',GITHUB_RUN_ATTEMPT='1',ANDROID_AVD_HOME=str(Path('avds').resolve()))
+                      GITHUB_RUN_ID='12345',GITHUB_RUN_ATTEMPT='1',ANDROID_AVD_HOME=str(Path('avds').resolve()),
+                      ANDROID_HOME=str(Path('sdk').resolve()))
         self.calls=[]; self.overrides={}
 
     def execute(self,argv,seconds,cap):
@@ -74,6 +78,7 @@ class Sandbox(unittest.TestCase):
         if argv[:2]==['git','show']:
             self.assertTrue(argv[2].startswith(HEAD+':'))
             return result(self.sources[argv[2][41:]])
+        if argv==[str(self.binary),'-version']: return dict(self.version)
         self.assertEqual(argv[:3],['adb','-s','emulator-5554'])
         matches=[alias for alias,args in p.COMMANDS.items() if list(args)==argv[3:]]
         self.assertEqual(len(matches),1,'unexpected or mutating command')
@@ -83,9 +88,10 @@ class Sandbox(unittest.TestCase):
         self.assertLessEqual(len(r['stdout'])+len(r['stderr']),cap)
         return r
 
-    def run_collect(self):
-        code=p.collect(self.env,self.execute)
-        raw=p.RECEIPT.read_bytes(); self.assertLessEqual(len(raw),p.JSON_CAP)
+    def run_collect(self, *, admission_only=False):
+        code=p.collect(self.env,self.execute,admission_only=admission_only)
+        raw=(p.OUT/'admission-preboot.json' if admission_only else p.RECEIPT).read_bytes()
+        self.assertLessEqual(len(raw),p.JSON_CAP)
         receipt=json.loads(raw)
         self.assertIs(receipt['hardwareInventoryOnly'],True)
         for key in FALSE_CLAIMS: self.assertIs(receipt[key],False)
@@ -130,6 +136,140 @@ class Sandbox(unittest.TestCase):
         self.config.write_text(CONFIG.replace(' = ','='))
         second=p.avd_config(self.env)
         self.assertEqual(first['target'],second['target']); self.assertNotEqual(first['sha256'],second['sha256'])
+
+    def test_config_failure_preserves_raw_allowlist_hash_and_host_version(self):
+        data=CONFIG.replace('PlayStore.enabled = true','PlayStore.enabled = false')+'secret.other = DO_NOT_SERIALIZE\n'
+        self.config.write_text(data)
+        code,r=self.run_collect(); self.assertEqual(code,1); self.assertEqual(r['errorCode'],'AvdImageMismatch')
+        avd=r['avd']; self.assertEqual(avd['sha256'],p.digest(data.encode()))
+        self.assertEqual(avd['rawValues']['PlayStore.enabled'],' false')
+        self.assertEqual(avd['rawValues']['hw.device.manufacturer'],None)
+        self.assertEqual(avd['checks'],{'tag.id':True,'abi.type':True,'PlayStore.enabled':False,'image.sysdir.1':True})
+        self.assertNotIn('DO_NOT_SERIALIZE',json.dumps(r)); self.assertNotIn('secret.other',json.dumps(r))
+        self.assertEqual(r['hostEmulator']['status'],'observed'); self.assertFalse(any(c[0]=='adb' for c in self.calls))
+
+    def test_missing_or_noncanonical_play_flag_still_rejected(self):
+        for flag in ('false','yes','TRUE','1',''):
+            with self.subTest(flag=flag):
+                self.config.write_text(CONFIG.replace('true',flag))
+                code,r=self.run_collect(); self.assertEqual(code,1)
+                self.assertFalse(r['avd']['checks']['PlayStore.enabled'])
+        self.config.write_text(CONFIG.replace('PlayStore.enabled = true\n',''))
+        code,r=self.run_collect(); self.assertEqual(code,1)
+        self.assertIsNone(r['avd']['rawValues']['PlayStore.enabled'])
+
+    def test_config_duplicate_and_invalid_encoding_preserve_hash_not_complete(self):
+        for data in (CONFIG.encode()+b'tag.id=other\n',b'\xff'):
+            with self.subTest(data=data[:20]):
+                self.config.write_bytes(data)
+                code,r=self.run_collect(); self.assertEqual(code,1)
+                self.assertEqual(r['avd']['sha256'],p.digest(data)); self.assertEqual(r['avd']['status'],'malformed')
+                self.assertIsNone(r['avd']['checks'])
+
+    def test_config_file_and_value_caps_never_publish_unbounded_value(self):
+        for data in (b'x'*(p.CONFIG_CAP+1),b'tag.id='+b'x'*(p.CONFIG_VALUE_CAP+1)):
+            with self.subTest(size=len(data)):
+                self.config.write_bytes(data)
+                code,r=self.run_collect(); self.assertEqual(code,1); self.assertTrue(r['avd']['truncated'])
+                self.assertIsNone(r['avd']['rawValues']['tag.id']); self.assertIsNone(r['avd']['checks'])
+                self.assertNotIn('x'*1100,json.dumps(r))
+
+    def test_sdk_launcher_digest_and_version_are_scoped_not_source_proof(self):
+        code,r=self.run_collect(); self.assertEqual(code,0)
+        sdk=r['hostEmulator']
+        self.assertEqual(sdk['binary'],{'sdkRelativePath':'emulator/emulator','bytes':len(self.binary.read_bytes()),'sha256':p.digest(self.binary.read_bytes())})
+        self.assertEqual((sdk['version'],sdk['buildId']),('36.2.10.0','14182447'))
+        self.assertEqual(sdk['binaryHashScope'],'sdk_launcher_only'); self.assertIs(sdk['sourceRevisionVerified'],False)
+        self.assertEqual(self.calls.count([str(self.binary),'-version']),1)
+
+    def test_sdk_version_missing_duplicate_failed_timeout_or_capped_reject(self):
+        original=self.version
+        values=[result('unknown'),result(original['stdout']*2),result('Android emulator version 1.0 (build_id '+'1'*33+')\n'),
+                result(original['stdout'],status='command_failed',code=1),
+                result(original['stdout'],status='timeout'),result(original['stdout'],status='output_limit')]
+        for value in values:
+            with self.subTest(status=value['status']):
+                self.calls.clear(); self.version=value
+                code,r=self.run_collect(); self.assertEqual(code,1)
+                self.assertNotEqual(r['hostEmulator']['status'],'observed'); self.assertFalse(any(c[0]=='adb' for c in self.calls))
+
+    def test_sdk_version_stderr_supported(self):
+        self.version=result(stderr=self.version['stdout'])
+        code,r=self.run_collect(); self.assertEqual(code,0); self.assertEqual(r['hostEmulator']['version'],'36.2.10.0')
+
+    def test_sdk_binary_missing_empty_nonelf_size_limit_rejected_without_execute(self):
+        for data in (b'',b'not executable',b'\x7fELF' + b'x'*50):
+            with self.subTest(data=data[:8]),patch.object(p,'EMULATOR_BINARY_CAP',32):
+                self.calls.clear(); self.binary.write_bytes(data)
+                code,r=self.run_collect(); self.assertEqual(code,1)
+                self.assertFalse(any(c[0] in ('adb',str(self.binary)) for c in self.calls))
+        self.binary.unlink(); self.calls.clear()
+        code,r=self.run_collect(); self.assertEqual(code,1); self.assertNotEqual(r['hostEmulator']['status'],'observed')
+
+    def test_sdk_binary_escape_rejected(self):
+        other=Path('outside-sdk').resolve(); other.write_bytes(self.binary.read_bytes())
+        self.binary.unlink(); self.binary.symlink_to(other)
+        code,r=self.run_collect(); self.assertEqual(code,1); self.assertEqual(r['errorCode'],'EmulatorPathOutsideSdk')
+        self.assertFalse(any(c[0]==str(other) for c in self.calls))
+
+    def test_sdk_fifo_rejected_without_blocking_open(self):
+        self.binary.unlink(); os.mkfifo(self.binary)
+        code,r=self.run_collect(); self.assertEqual(code,1); self.assertEqual(r['errorCode'],'EmulatorBinaryLimit')
+        self.assertFalse(any(c[0] in ('adb',str(self.binary)) for c in self.calls))
+
+    def test_sdk_binary_changed_during_version_rejected(self):
+        original=self.execute
+        def changed(argv,seconds,cap):
+            r=original(argv,seconds,cap)
+            if argv==[str(self.binary),'-version']: self.binary.write_bytes(b'\x7fELFchanged')
+            return r
+        with patch.object(self,'execute',changed): code,r=self.run_collect()
+        self.assertEqual(code,1); self.assertEqual(r['errorCode'],'EmulatorBinaryChanged')
+
+    def test_nonadb_source_or_version_strings_are_not_device_diagnostics(self):
+        # The actual source includes both diagnostic patterns; it must not be scanned.
+        self.version=result(self.version['stdout']+b'permission denied; device offline\n')
+        code,r=self.run_collect(); self.assertEqual(code,0)
+        for name,meta in r['commands'].items():
+            if name=='checkout' or name.startswith('source-') or name=='emulator-version':
+                self.assertEqual(meta['diagnosticScope'],'not_applicable')
+                self.assertNotIn('permissionDenied',meta); self.assertNotIn('deviceUnavailable',meta)
+        self.assertEqual(r['commands']['state']['diagnosticScope'],'adb')
+
+    def test_preboot_admission_ready_has_no_adb_or_inventory_claim(self):
+        code,r=self.run_collect(admission_only=True); self.assertEqual(code,0)
+        self.assertEqual(r['status'],'admission_ready'); self.assertFalse(r['inventoryComplete'])
+        self.assertTrue(r['admissionOnly']); self.assertFalse(p.RECEIPT.exists())
+        self.assertFalse(any(c[0]=='adb' for c in self.calls)); self.assertNotIn('inventory',r)
+
+    def test_preboot_mismatch_saves_failure_metadata_without_adb(self):
+        self.config.write_text(CONFIG.replace('true','false'))
+        code,r=self.run_collect(admission_only=True); self.assertEqual(code,1)
+        self.assertEqual(r['status'],'admission_failed'); self.assertEqual(r['errorCode'],'AvdImageMismatch')
+        self.assertEqual(r['hostEmulator']['status'],'observed'); self.assertFalse(any(c[0]=='adb' for c in self.calls))
+        self.assertEqual(r['avd']['rawValues']['PlayStore.enabled'],' false')
+
+    def test_two_phases_preserve_independent_raw_and_receipt_hashes(self):
+        self.version['stderr']=b'INFO time=100 preboot\n'
+        code,preboot=self.run_collect(admission_only=True); self.assertEqual(code,0)
+        json_before=(p.OUT/'admission-preboot.json').read_bytes()
+        saved={item['file']:Path(item['file']).read_bytes()
+               for command in preboot['commands'].values() for item in (command['stdout'],command['stderr'])}
+        self.version['stderr']=b'INFO time=200 after-boot\n'
+        code,full=self.run_collect(); self.assertEqual(code,0)
+        self.assertEqual((p.OUT/'admission-preboot.json').read_bytes(),json_before)
+        for file,data in saved.items(): self.assertEqual(Path(file).read_bytes(),data)
+        pre_paths=set(saved)
+        full_paths={item['file'] for command in full['commands'].values() for item in (command['stdout'],command['stderr'])}
+        self.assertTrue(pre_paths.isdisjoint(full_paths))
+        for receipt,parent in ((preboot,p.OUT/'admission-preboot'),(full,p.OUT)):
+            for command in receipt['commands'].values():
+                for stream in ('stdout','stderr'):
+                    item=command[stream]; path=Path(item['file']); data=path.read_bytes()
+                    self.assertEqual(path.parent,parent)
+                    self.assertEqual((len(data),p.digest(data)),(item['bytes'],item['sha256']))
+        self.assertNotEqual(preboot['commands']['emulator-version']['stderr']['sha256'],
+                            full['commands']['emulator-version']['stderr']['sha256'])
 
     def test_config_mismatch_duplicate_or_oversize_rejected(self):
         for value in [CONFIG.replace('android-35','android-36'),CONFIG.replace('google_apis_playstore','google_apis'),
@@ -281,6 +421,17 @@ class ProcessBounds(unittest.TestCase):
 
 
 class WorkflowContract(unittest.TestCase):
+    def test_preboot_gate_precedes_launch_and_uses_same_sdk_launcher(self):
+        w=(REPO/p.WORKFLOW).read_text()
+        create=w.index("printf 'no\\n' | avdmanager create avd")
+        gate=w.index('run: python3 -B .github/scripts/play-virtual-touch-preflight.py --admission-only')
+        boot=w.index('nohup "$ANDROID_HOME/emulator/emulator"')
+        inventory=w.index('      - name: Read inventory;')
+        self.assertLess(create,gate); self.assertLess(gate,boot); self.assertLess(boot,inventory)
+        self.assertNotIn('continue-on-error',w)
+        self.assertNotIn('if: always()',w[gate:inventory])
+        self.assertIn("steps.avd.outcome == 'failure'",w)
+
     def test_dispatch_only_single_job_and_fixed_artifact(self):
         w=(REPO/p.WORKFLOW).read_text()
         self.assertIn('on:\n  workflow_dispatch:\n',w); self.assertNotIn('  push:',w); self.assertNotIn('matrix:',w)

@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import selectors
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -25,6 +26,11 @@ OUT = Path('virtual-touch-preflight')
 RECEIPT = Path('virtual-touch-preflight.json')
 JSON_CAP = 64 * 1024
 TOTAL_SECONDS = 240
+CONFIG_CAP = 64 * 1024
+CONFIG_VALUE_CAP = 1024
+CONFIG_KEYS = ('tag.id', 'abi.type', 'PlayStore.enabled', 'image.sysdir.1',
+               'hw.device.name', 'hw.device.manufacturer')
+EMULATOR_BINARY_CAP = 128 * 1024 * 1024
 # Fixed argv only. In particular no event send, shell input, device write or settings command.
 COMMANDS = {
     'state': ('get-state',), 'avd-name': ('emu', 'avd', 'name'),
@@ -156,45 +162,112 @@ def admission_env(env):
     if any(not re.fullmatch('[1-9][0-9]{0,19}',env.get(k,'')) for k in ('GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT')): raise ValueError('RunIdentity')
 
 
-def avd_config(env):
+def avd_config(env, observation=None):
+    # AvdManager writes deviceHasPlayStore && systemImage.hasPlayStore(), not
+    # an independent proof of the image's package identity. Keep the existing
+    # strict gate until this run's actual values are available; never edit ini.
+    # Primary: tools/base b4d8133d8c0e3caca07e5e24dd91d0cd863afc8c
+    # sdklib/.../internal/avd/AvdManager.kt:440; tool/AvdManagerCli.java:900.
+    observation = {} if observation is None else observation
+    observation.update(status='unavailable', sha256=None, bytes=None, truncated=False,
+                       rawValues={k:None for k in CONFIG_KEYS}, checks=None)
     path = Path(env.get('ANDROID_AVD_HOME') or Path.home()/'.android/avd')/(AVD+'.avd/config.ini')
-    if path.stat().st_size > 64*1024: raise ValueError('AvdConfigLimit')
-    data=path.read_bytes(); pairs={}
-    if len(data)>64*1024: raise ValueError('AvdConfigLimit')
+    size=path.stat().st_size; observation['bytes']=size
+    if size>CONFIG_CAP:
+        observation.update(status='output_limit',truncated=True)
+        raise ValueError('AvdConfigLimit')
+    with path.open('rb') as stream: data=stream.read(CONFIG_CAP+1)
+    if len(data)>CONFIG_CAP:
+        observation.update(status='output_limit',truncated=True)
+        raise ValueError('AvdConfigLimit')
+    observation.update(sha256=digest(data),bytes=len(data),status='malformed')
+    pairs={}
     for line in text(data).splitlines():
-        line=line.strip()
-        if not line or line.startswith('#'): continue
+        if not line.strip() or line.lstrip().startswith('#'): continue
         if '=' not in line: raise ValueError('AvdConfigShape')
         k,v=line.split('=',1)
-        k,v=k.strip(),v.strip()
+        k=k.strip()
         if not k: raise ValueError('AvdConfigShape')
         if k in pairs: raise ValueError('DuplicateAvdProperty')
-        pairs[k]=v
+        if k in CONFIG_KEYS:
+            if len(v)>CONFIG_VALUE_CAP:
+                observation.update(status='value_limit',truncated=True)
+                raise ValueError('AvdConfigValueLimit')
+            observation['rawValues'][k]=v  # Exact RHS, including surrounding spaces.
+        pairs[k]=v.strip()
     image=pairs.get('image.sysdir.1','').rstrip('/')
-    if (pairs.get('tag.id')!='google_apis_playstore' or pairs.get('abi.type')!='x86_64' or
-        pairs.get('PlayStore.enabled')!='true' or not image.endswith('system-images/android-35/google_apis_playstore/x86_64')):
+    observation['checks']={
+        'tag.id':pairs.get('tag.id')=='google_apis_playstore',
+        'abi.type':pairs.get('abi.type')=='x86_64',
+        'PlayStore.enabled':pairs.get('PlayStore.enabled')=='true',
+        'image.sysdir.1':image.endswith('system-images/android-35/google_apis_playstore/x86_64')}
+    observation['status']='mismatch'
+    if not all(observation['checks'].values()):
         raise ValueError('AvdImageMismatch')
-    return dict(sha256=digest(data),apiLevel=35,target='google_apis_playstore',abi='x86_64',freshnessAttested=True)
+    observation.update(status='observed',apiLevel=35,target='google_apis_playstore',abi='x86_64',freshnessAttested=True)
+    return observation
 
 
-def collect(env=None, execute=bounded):
+def host_emulator(env, command, observation, deadline):
+    # Hash the SDK launcher actually used by this workflow. This is NOT a
+    # claim that its dynamically loaded libraries/QEMU engine match a source tag.
+    observation.update(status='unavailable',binaryHashScope='sdk_launcher_only',sourceRevisionVerified=False)
+    sdk_value=env.get('ANDROID_HOME','')
+    if not sdk_value or not Path(sdk_value).is_absolute(): raise ValueError('SdkRootMissing')
+    sdk=Path(sdk_value).resolve(strict=True)
+    binary=(sdk/'emulator/emulator').resolve(strict=True)
+    if not binary.is_relative_to(sdk): raise ValueError('EmulatorPathOutsideSdk')
+    initial=binary.stat()
+    if not stat.S_ISREG(initial.st_mode) or not 0<initial.st_size<=EMULATOR_BINARY_CAP:
+        raise ValueError('EmulatorBinaryLimit')
+    with binary.open('rb') as stream:
+        before=os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode) or not 0<before.st_size<=EMULATOR_BINARY_CAP:
+            raise ValueError('EmulatorBinaryLimit')
+        h=hashlib.sha256(); count=0
+        while True:
+            if time.monotonic()>=deadline: raise ValueError('TotalDeadline')
+            block=stream.read(1024*1024)
+            if not block: break
+            if count==0 and not block.startswith(b'\x7fELF'): raise ValueError('EmulatorBinaryFormat')
+            count+=len(block)
+            if count>EMULATOR_BINARY_CAP: raise ValueError('EmulatorBinaryLimit')
+            h.update(block)
+        stamp=lambda s:(s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
+        if count!=before.st_size or stamp(before)!=stamp(os.fstat(stream.fileno())):
+            raise ValueError('EmulatorBinaryChanged')
+    observation['binary']={'sdkRelativePath':'emulator/emulator','bytes':count,'sha256':h.hexdigest()}
+    stdout,stderr=command('emulator-version',[str(binary),'-version'],cap=16384,seconds=10)
+    if stamp(before)!=stamp(binary.stat()): raise ValueError('EmulatorBinaryChanged')
+    matches=re.findall(r'^Android emulator version ([0-9]+(?:\.[0-9]+){1,3}) \(build_id ([0-9]+)\)[^\r\n]*$',
+                       stdout+'\n'+stderr,re.M)
+    if len(matches)!=1 or len(matches[0][0])>64 or len(matches[0][1])>32: raise ValueError('EmulatorVersionShape')
+    observation.update(status='observed',version=matches[0][0],buildId=matches[0][1])
+
+
+def collect(env=None, execute=bounded, *, admission_only=False):
     env=dict(os.environ if env is None else env); start=time.monotonic()
     receipt=dict(schema=1,hardwareInventoryOnly=True,inputReaderMappingVerified=False,talkBackGesturesVerified=False,
                  inputEventsInjected=False,settingsChanged=False,apkInstalled=False,status='admission_failed',
-                 inventoryComplete=False,commands={},scope='fresh emulator hardware inventory; no gesture or app acceptance',workflowPath=WORKFLOW)
+                 inventoryComplete=False,admissionOnly=admission_only,commands={},scope='fresh emulator hardware inventory; no gesture or app acceptance',workflowPath=WORKFLOW)
     OUT.mkdir(exist_ok=True)
+    command_out=OUT/'admission-preboot' if admission_only else OUT
+    command_out.mkdir(exist_ok=True)
     def command(alias,argv,cap=16384,seconds=15):
         remaining=TOTAL_SECONDS-(time.monotonic()-start)
         if remaining<=0: raise ValueError('TotalDeadline')
         r=execute(argv,min(seconds,remaining),cap)
         meta={k:v for k,v in r.items() if k not in ('stdout','stderr')}
-        diagnostic=(r['stdout']+b'\n'+r['stderr']).decode('utf-8',errors='replace')
-        meta['permissionDenied']=bool(re.search(r'permission denied|operation not permitted',diagnostic,re.I))
-        meta['deviceUnavailable']=bool(re.search(r'device .*not found|device offline|no devices/emulators found',diagnostic,re.I))
+        is_adb=argv[:3]==['adb','-s',SERIAL]
+        meta['diagnosticScope']='adb' if is_adb else 'not_applicable'
+        if is_adb:
+            diagnostic=(r['stdout']+b'\n'+r['stderr']).decode('utf-8',errors='replace')
+            meta['permissionDenied']=bool(re.search(r'permission denied|operation not permitted',diagnostic,re.I))
+            meta['deviceUnavailable']=bool(re.search(r'device .*not found|device offline|no devices/emulators found',diagnostic,re.I))
         for stream in ('stdout','stderr'):
             data=r[stream]; name=alias+('.stderr' if stream=='stderr' else '')+'.txt'
-            (OUT/name).write_bytes(data)
-            meta[stream]=dict(file=str(OUT/name),bytes=len(data),sha256=digest(data))
+            (command_out/name).write_bytes(data)
+            meta[stream]=dict(file=str(command_out/name),bytes=len(data),sha256=digest(data))
         receipt['commands'][alias]=meta
         if r['status']!='observed': raise ValueError('Command_'+r['status'])
         return text(r['stdout']),text(r['stderr'])
@@ -212,29 +285,43 @@ def collect(env=None, execute=bounded):
             if source.encode()!=data:raise ValueError('DirtySource')
             receipt['sourceHashes'][file]=digest(data)
         receipt['scriptSHA256']=receipt['sourceHashes'][FILES[0]]
-        receipt['avd']=avd_config(env)
-        state,_=adb('state');name,_=adb('avd-name')
-        if state.strip()!='device' or [s.strip() for s in name.splitlines() if s.strip()]!=[AVD,'OK']:raise ValueError('FixedEmulatorMissing')
-        context={}
-        for alias in ('sdk','qemu','hardware','abi','boot','fingerprint'):
-            value,_=adb(alias);context[alias]=value.strip()
-        if (context['sdk']!='35' or context['qemu']!='1' or context['hardware'] not in ('ranchu','goldfish') or
-            context['abi']!='x86_64' or context['boot']!='1' or
-            not re.fullmatch(r'google/sdk_gphone64_x86_64/emu64xa:15/[A-Za-z0-9._-]+/[0-9]+:user/release-keys',context['fingerprint'])):
-            raise ValueError('EmulatorContextMismatch')
-        receipt.update(context=context,serial=SERIAL,status='incomplete',inventory={})
-        for alias,parser in [('event-types',lambda s:console_symbols(s,'types')),('event-codes-abs',lambda s:console_symbols(s,'abs')),
-                             ('event-codes-key',lambda s:console_symbols(s,'key')),('getevent-lp',getevent_inventory),('dumpsys-input',input_summary)]:
-            try:
-                value,err=adb(alias); item=parser(value)
-                if err.strip(): item.update(status='partial',stderrPresent=True,permissionDenied=bool(re.search(r'permission denied|operation not permitted',err,re.I)))
-                receipt['inventory'][alias]=item
+        # Both metadata records survive a config rejection; neither is an adb
+        # inventory command. Preserve the first admission error, never accept unknown.
+        receipt.update(admissionMetadataRevision=1,avd={},hostEmulator={})
+        admission_errors=[]
+        for key,read in [('avd',lambda:avd_config(env,receipt['avd'])),
+                         ('hostEmulator',lambda:host_emulator(env,command,receipt['hostEmulator'],start+TOTAL_SECONDS))]:
+            try: read()
             except (ValueError,UnicodeError,OSError) as failure:
-                receipt['inventory'][alias]=dict(status='unknown',errorType=type(failure).__name__,
-                    permissionDenied=receipt['commands'].get(alias,{}).get('permissionDenied',False),
-                    deviceUnavailable=receipt['commands'].get(alias,{}).get('deviceUnavailable',False))
-        receipt['inventoryComplete']=all(x.get('status')=='observed' for x in receipt['inventory'].values())
-        receipt['status']='complete' if receipt['inventoryComplete'] else 'incomplete'
+                receipt[key]['errorType']=type(failure).__name__
+                receipt[key]['errorCode']=str(failure) if isinstance(failure,ValueError) and re.fullmatch('[A-Za-z_]+',str(failure)) else 'MetadataUnavailable'
+                admission_errors.append(failure)
+        if admission_errors: raise admission_errors[0]
+        if admission_only:
+            receipt['status']='admission_ready'
+        else:
+            state,_=adb('state');name,_=adb('avd-name')
+            if state.strip()!='device' or [s.strip() for s in name.splitlines() if s.strip()]!=[AVD,'OK']:raise ValueError('FixedEmulatorMissing')
+            context={}
+            for alias in ('sdk','qemu','hardware','abi','boot','fingerprint'):
+                value,_=adb(alias);context[alias]=value.strip()
+            if (context['sdk']!='35' or context['qemu']!='1' or context['hardware'] not in ('ranchu','goldfish') or
+                context['abi']!='x86_64' or context['boot']!='1' or
+                not re.fullmatch(r'google/sdk_gphone64_x86_64/emu64xa:15/[A-Za-z0-9._-]+/[0-9]+:user/release-keys',context['fingerprint'])):
+                raise ValueError('EmulatorContextMismatch')
+            receipt.update(context=context,serial=SERIAL,status='incomplete',inventory={})
+            for alias,parser in [('event-types',lambda s:console_symbols(s,'types')),('event-codes-abs',lambda s:console_symbols(s,'abs')),
+                                 ('event-codes-key',lambda s:console_symbols(s,'key')),('getevent-lp',getevent_inventory),('dumpsys-input',input_summary)]:
+                try:
+                    value,err=adb(alias); item=parser(value)
+                    if err.strip(): item.update(status='partial',stderrPresent=True,permissionDenied=bool(re.search(r'permission denied|operation not permitted',err,re.I)))
+                    receipt['inventory'][alias]=item
+                except (ValueError,UnicodeError,OSError) as failure:
+                    receipt['inventory'][alias]=dict(status='unknown',errorType=type(failure).__name__,
+                        permissionDenied=receipt['commands'].get(alias,{}).get('permissionDenied',False),
+                        deviceUnavailable=receipt['commands'].get(alias,{}).get('deviceUnavailable',False))
+            receipt['inventoryComplete']=all(x.get('status')=='observed' for x in receipt['inventory'].values())
+            receipt['status']='complete' if receipt['inventoryComplete'] else 'incomplete'
     except (ValueError,UnicodeError,OSError) as failure:
         receipt.update(errorType=type(failure).__name__,errorCode=str(failure) if isinstance(failure,ValueError) and re.fullmatch('[A-Za-z_]+',str(failure)) else 'AdmissionUnavailable')
     receipt['elapsedMs']=round((time.monotonic()-start)*1000)
@@ -243,10 +330,12 @@ def collect(env=None, execute=bounded):
         receipt={k:v for k,v in receipt.items() if k not in ('inventory','commands')}
         receipt.update(status='receipt_limit',inventoryComplete=False,truncated=True)
         data=(json.dumps(receipt,indent=2)+'\n').encode()
-    RECEIPT.write_bytes(data)
-    return 0 if receipt['inventoryComplete'] else 1
+    (OUT/'admission-preboot.json' if admission_only else RECEIPT).write_bytes(data)
+    return 0 if receipt['inventoryComplete'] or (admission_only and receipt['status']=='admission_ready') else 1
 
 
 if __name__=='__main__':
-    argparse.ArgumentParser(description=__doc__).parse_args()
-    raise SystemExit(collect())
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--admission-only',action='store_true',help='Save metadata and validate before boot; never execute adb')
+    args=parser.parse_args()
+    raise SystemExit(collect(admission_only=args.admission_only))

@@ -44,12 +44,18 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle --timeout=10
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Create and boot one fresh AVD without automatic unlock or input
-        id: avd
+      - name: Create one fresh AVD; no emulator launched
         run: |
           mkdir -p "$ANDROID_AVD_HOME"
           test ! -e "$ANDROID_AVD_HOME/play-virtual-touch-api35.avd"
           printf 'no\n' | avdmanager create avd --force --name play-virtual-touch-api35 --package 'system-images;android-35;google_apis_playstore;x86_64' --device pixel_7
+      - name: Preserve strict source and SDK admission metadata before boot
+        env:
+          VIRTUAL_TOUCH_FRESH_AVD: 'true'
+        run: python3 -B .github/scripts/play-virtual-touch-preflight.py --admission-only
+      - name: Boot admitted AVD without automatic unlock or input
+        id: avd
+        run: |
           nohup "$ANDROID_HOME/emulator/emulator" -port 5554 -avd play-virtual-touch-api35 -accel on -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -wipe-data -camera-back none -camera-front none > /dev/null 2>&1 < /dev/null &
           python3 -B - <<'PYBOOT'
           import importlib.util, json, time
