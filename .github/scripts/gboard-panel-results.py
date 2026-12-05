@@ -315,11 +315,16 @@ def _paste_observation(raw, expected, receipt, stages, errors):
         errors.append('Refused paste requires exactly one independent observation')
         return dict(metadata, status='missing')
     d = observations[0]
+    late = 'lateDeliveryRevision' in d
+    if late and (type(d.get('lateDeliveryRevision')) is not int or d['lateDeliveryRevision'] != 1
+                 or receipt.get('focusedPasteRevision') != 1 or receipt.get('lateDeliveryRevision') != 1
+                 or not expected.endswith(('\u0023productFocusedClipboardPaste', '\u0023platformFocusedClipboardPaste'))):
+        errors.append('Late DOM observation requires the exact focused scope/revision')
     fixed = dict(schema=1, stage='paste_clipboard_tile', sequence=stage.get('sequence'),
                  fieldId='composer', fieldKind='textarea', panel='clipboard-draft',
                  expectedWindowId=screen.get('windowId'), actionIndex=action.get('actionIndex'),
                  actionId=16, accepted=False, originalFailureRetained=True, additionalActions=0,
-                 readMode='accessibility_snapshot_no_cache_clear', delay='none', atomic=False,
+                 readMode='accessibility_snapshot_no_cache_clear', delay='fixed_late_sample' if late else 'none', atomic=False,
                  mayUseCachedNodes=True, waitBudgetMs=2000)
     if any(type(d.get(k)) is not type(v) or d.get(k) != v for k, v in fixed.items()):
         errors.append('Paste observation identity/scope mismatch')
@@ -332,13 +337,13 @@ def _paste_observation(raw, expected, receipt, stages, errors):
         if d['startedElapsedRealtimeMs'] < timing['endedElapsedRealtimeMs']:
             errors.append('Paste observation precedes original action completion')
     if d.get('status') == 'capped':
-        if d.get('truncated') is not True or 'dom' in d or 'panelObservation' in d:
+        if d.get('truncated') is not True or 'dom' in d or 'panelObservation' in d or 'lateDom' in d:
             errors.append('Capped paste observation must explicitly omit both snapshots')
         return dict(metadata, status='capped')
     if d.get('truncated', False) is not False:
         errors.append('Unmarked paste observation truncation')
     observed = []
-    for key in ('dom', 'panelObservation'):
+    for key in (('dom', 'lateDom', 'panelObservation') if late else ('dom', 'panelObservation')):
         part = d.get(key)
         if not isinstance(part, dict) or part.get('status') not in ('observed', 'unavailable'):
             errors.append(key + ' observation status missing')
@@ -375,7 +380,7 @@ def _paste_observation(raw, expected, receipt, stages, errors):
                     errors.append('Post-refusal DOM counter/selection malformed')
     if d.get('status') == 'collected' and d.get('inFlight') is not False:
         errors.append('Collected paste observation still in flight')
-    return dict(metadata, status='observed' if len(observed) == 2 else 'partial_or_unavailable',
+    return dict(metadata, status='observed' if len(observed) == (3 if late else 2) else 'partial_or_unavailable',
                 originalFailureRetained=True)
 
 

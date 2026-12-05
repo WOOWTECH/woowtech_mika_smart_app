@@ -67,7 +67,94 @@ def refuse_focus(f):
     r,s,o,h=f;s.pop();s[-1]['status']='failed';s[-1]['screen']['action']['accepted']=False
     r.update(status='failed',phase=A.FOCUS,panelStageCount=len(s),states=r['states'][:2]);h.update(status='failed',failureType='IllegalStateException')
 
+def late_fixture(host='product'):
+    f=fixtures(host);r,stages,obs,summary=f
+    _,old,d=F.F.timed_refusal()
+    stages[-1].update(status='failed',failureType='IllegalStateException')
+    stages[-1]['screen']['action'].update(accepted=False,timing=old[-1]['screen']['action']['timing'])
+    r.update(status='failed',phase=A.PASTE,states=r['states'][:2],lateDeliveryRevision=1)
+    summary.update(status='failed',failureType='IllegalStateException',lateDeliveryRevision=1,
+        lateDelivery=dict(schema=1,status='collected',invoked=True,inFlight=False,uncertainWork=False,emissionFailed=False),
+        lateDeliveryQuiescent=True)
+    d.update(sequence=stages[-1]['sequence'],lateDeliveryRevision=1,delay='fixed_late_sample',initialSampleDelay='none',
+             lateSampleOffsetMs=1500,expectedDocumentTimeOriginMs=900000.5,elapsedMs=1600,uncertainWork=False)
+    d['dom'].update(requestElapsedRealtimeMs=165,requestUptimeMs=150,callbackElapsedRealtimeMs=170,callbackUptimeMs=155,
+                    jsSamplePerformanceNowMs=40.5,jsTimeOriginMs=900000.5)
+    d['lateDom']=copy.deepcopy(d['dom'])
+    d['lateDom'].update(requestElapsedRealtimeMs=1664,requestUptimeMs=1649,callbackElapsedRealtimeMs=1680,
+        capturedElapsedRealtimeMs=1680,callbackUptimeMs=1665,jsSamplePerformanceNowMs=1550.5)
+    return f,d
+
+def late_raw(f,d,host='product'):
+    stage=F.payload('gboard_panel_stage',f[1][-1])
+    return raw(host,f).replace(stage,F.payload(A.H.P.PASTE_KEY,d)+stage)
+
 class FocusedTests(unittest.TestCase):
+    def test_late_delivery_observation_never_repairs_false(self):
+        for host in A.METHODS:
+            for delivered in (False,True):
+                f,d=late_fixture(host)
+                if delivered:d['lateDom'].update(value='面板測試🙂',valueLength=6,inputs=1,selectionStart=6,selectionEnd=6)
+                o=A.audit(late_raw(f,d,host),host)
+                self.assertTrue(o['valid'],o);self.assertFalse(o['methodPassed']);self.assertFalse(o['pasteAccepted'])
+                self.assertTrue(o['originalFailureRetained'])
+    def test_late_clock_shape_deadline_document_and_delay_mutations(self):
+        for key,value in [('lateDeliveryRevision',True),('lateSampleOffsetMs',True),('lateSampleOffsetMs',1499),
+                          ('initialSampleDelay','fixed'),('delay','none'),('waitBudgetMs',4000),
+                          ('expectedDocumentTimeOriginMs',float('inf')),('uncertainWork',0),('elapsedMs',40),('status','timeout')]:
+            f,d=late_fixture();d[key]=value
+            self.assertFalse(A.audit(late_raw(f,d),'product')['valid'],(key,value))
+        for key,value in [('requestElapsedRealtimeMs',1663),('callbackElapsedRealtimeMs',2164),
+                          ('requestUptimeMs',True),('jsSamplePerformanceNowMs',True),
+                          ('jsSamplePerformanceNowMs',-1),('jsTimeOriginMs',900001),('capturedElapsedRealtimeMs',1679)]:
+            f,d=late_fixture();d['lateDom'][key]=value
+            self.assertFalse(A.audit(late_raw(f,d),'product')['valid'],(key,value))
+        for key in ('lateDom','initialSampleDelay','lateDeliveryRevision'):
+            f,d=late_fixture();d.pop(key)
+            self.assertFalse(A.audit(late_raw(f,d),'product')['valid'],key)
+    def test_late_unavailable_not_fabricated_and_pending_work_not_quiescent(self):
+        f,d=late_fixture();d['lateDom']={'status':'unavailable'}
+        self.assertTrue(A.audit(late_raw(f,d),'product')['valid'])
+        f,d=late_fixture();d.update(status='timeout',inFlight=True,uncertainWork=True)
+        d['panelObservation']={'status':'unavailable'}
+        f[3]['lateDelivery'].update(status='timeout',inFlight=True,uncertainWork=True)
+        f[3]['lateDeliveryQuiescent']=False
+        o=A.audit(late_raw(f,d),'product');self.assertFalse(o['valid']);self.assertFalse(o['methodPassed'])
+        self.assertFalse(o['pasteAccepted']);self.assertIn('Late observation unresolved',str(o['errors']))
+        f[3]['lateDeliveryQuiescent']=True
+        self.assertFalse(A.audit(late_raw(f,d),'product')['valid'])
+    def test_late_revision_binding_duplicate_and_outside_method(self):
+        f,d=late_fixture();text=late_raw(f,d);p=F.payload(A.H.P.PASTE_KEY,d)
+        for altered in (text.replace(p,''),text.replace(p,p+p),p+text,text+p,
+                        text.replace(p,p.replace('CODE: 2','CODE: 0'))):
+            self.assertFalse(A.audit(altered,'product')['valid'])
+        for target in (f[0],f[3]):
+            target.pop('lateDeliveryRevision')
+            self.assertFalse(A.audit(late_raw(f,d),'product')['valid'])
+    def test_new_revision_no_paste_is_explicitly_not_invoked(self):
+        for accepted in (False,True):
+            f=fixtures(enable=accepted)
+            f[3].update(lateDeliveryRevision=1,lateDeliveryQuiescent=True,
+                lateDelivery=dict(schema=1,invoked=False,status='notInvoked',inFlight=False,uncertainWork=False,emissionFailed=False))
+            self.assertTrue(A.audit(raw(f=f),'product')['valid'])
+            for key,value in [('invoked',True),('status','collected'),('inFlight',True),('emissionFailed',True)]:
+                g=copy.deepcopy(f);g[3]['lateDelivery'][key]=value
+                self.assertFalse(A.audit(raw(f=g),'product')['valid'])
+    def test_original_action_and_legacy_refusal_bytes_unchanged(self):
+        path='app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardPanelControls.kt'
+        old=subprocess.check_output(['git','show','df4105b0db5edae8bfb2f74d4dab7ccdcc64347b:'+path],cwd=ROOT,text=True)
+        current=(ROOT/path).read_text()
+        extract=load('late_exact_source','test-gboard-enable-continuation.py').method
+        for signature in ('private fun performRecordedAction(', 'fun focusedPaste(', 'private fun onboardingAction('):
+            self.assertEqual(extract(old,signature),extract(current,signature))
+        branch='''        if (evidence.optInt("focusedPasteRevision") == 1) {
+            recordLatePasteRefusal(screen, action, original)
+            return
+        }
+'''
+        legacy=extract(current,'private fun recordPasteRefusal(')
+        self.assertEqual(legacy.count(branch),1)
+        self.assertEqual(legacy.replace(branch,''),extract(old,'private fun recordPasteRefusal('))
     def test_setup_witness_quiescence_is_separate_and_fail_closed(self):
         f=fixtures();f[3]['setupWitness']=dict(schema=1,status='notInvoked',invoked=False,inFlight=False,uncertainWork=False)
         f[3]['setupWitnessQuiescent']=True

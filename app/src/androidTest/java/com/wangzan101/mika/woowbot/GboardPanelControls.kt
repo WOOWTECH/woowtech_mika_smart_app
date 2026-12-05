@@ -277,6 +277,10 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
      * A complete tree is sequential and may be cached, not an atomic post-action truth.
      */
     private fun recordPasteRefusal(screen: GboardLanguageInventory.Screen, action: JSONObject, original: Throwable) {
+        if (evidence.optInt("focusedPasteRevision") == 1) {
+            recordLatePasteRefusal(screen, action, original)
+            return
+        }
         val start = SystemClock.elapsedRealtime()
         val deadline = start + 2_000
         val active = AtomicBoolean(true)
@@ -438,7 +442,194 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             .put("queryElapsedMs", SystemClock.elapsedRealtime() - start)
     }
 
-    private companion object { val pasteReadInFlight = AtomicBoolean(false) }
+    /** Immutable strings cross threads. Freezing never waits for or cancels Android IPC.
+     * An unfinished slot poisons this observation permanently, including after a late return. */
+    internal class LateDeliveryState(val start: Long) {
+        val deadline = start + 2000
+        val lateAt = start + 1500
+        private val requested = arrayOfNulls<Long>(3)
+        private val values = arrayOfNulls<String>(3)
+        private var frozen: List<String?>? = null
+        private var frozenIncomplete = true
+        private var failed = false
+        @Synchronized fun unavailable(now: Long) {
+            if (frozen == null && now < deadline) failed = true
+        }
+        @Synchronized fun begin(slot: Int, now: Long): Boolean {
+            check(slot in 0..2 && requested[slot] == null)
+            if (frozen != null || now >= deadline) return false
+            check(now >= start && (slot != 1 || now >= lateAt))
+            requested[slot] = now
+            return true
+        }
+        @Synchronized fun publish(slot: Int, now: Long, value: String): Boolean {
+            check(slot in 0..2)
+            if (frozen != null || now >= deadline) return false
+            if (requested[slot] == null || now < requested[slot]!! || values[slot] != null) return false
+            check(value.toByteArray(Charsets.UTF_8).size <= if (slot == 2) 140*1024 else 6*1024)
+            values[slot] = value
+            return true
+        }
+        @Synchronized fun freeze(): List<String?> {
+            if (frozen == null) {
+                frozenIncomplete = failed || values.any { it == null }
+                frozen = values.toList()
+            }
+            return requireNotNull(frozen).toList()
+        }
+        @Synchronized fun uncertain(): Boolean = frozen == null || frozenIncomplete
+    }
+
+    /** Failure only. Keep the first sample and schedule exactly one end-window read;
+     * all three operations share the original 2s deadline. No input listener or DOM write. */
+    private fun recordLatePasteRefusal(screen: GboardLanguageInventory.Screen, action: JSONObject, original: Throwable) {
+        val start = SystemClock.elapsedRealtime()
+        val startedUptime = SystemClock.uptimeMillis()
+        val args = InstrumentationRegistry.getArguments()
+        val host = requireNotNull(enableObservation).host
+        check(host in setOf("product", "platform") && enableRefreshArm == null)
+        check(args.getString("class") == "com.wangzan101.mika.woowbot.GboardClipboardHostComparisonDeviceTest#" + host + "FocusedClipboardPaste")
+        for (flag in listOf("focusedClipboardPaste", "observeClipboardEnable", "gboardClipboardOnboardingButton",
+            "gboardPanelsDisposable", "observeGboardKeyboard", "gboardProbeFreshEmulator", "gboardProbeSyntheticImeDisabled"))
+            check(args.getString(flag) == "true")
+        check(args.getString("clipboardHost") == host && args.getString("expectedProductWebView") == if (host == "platform") "platform" else "preserving")
+        check(com.wangzan101.mika.BuildConfig.DEBUG && com.wangzan101.mika.BuildConfig.PLAY_EDITION &&
+            android.os.Build.VERSION.SDK_INT == 35 && android.os.Build.HARDWARE in setOf("ranchu", "goldfish") &&
+            InstrumentationRegistry.getInstrumentation().targetContext.packageName == "io.woowtech.assistant.dev")
+        check(evidence.getString("panel") == "clipboard-draft" && evidence.getString("fieldId") == "composer")
+        check(action.getBoolean("accepted") == false && action.getInt("actionId") == 16 && action.getInt("attempts") == 1)
+        check(Looper.myLooper() != Looper.getMainLooper())
+        val view = requireNotNull(pasteObservationWeb)
+        val origin = requireNotNull(expectedDocument?.toDoubleOrNull())
+        check(origin.isFinite() && origin > 0)
+        val state = LateDeliveryState(start)
+        check(latePasteState.compareAndSet(null, state)) { "Failure-only late observation already invoked" }
+        evidence.put("lateDeliveryRevision", 1)
+        val active = AtomicBoolean(true)
+        val done = CountDownLatch(3)
+        val handler = Handler(Looper.getMainLooper())
+        fun unknown(error: String) = JSONObject().put("status", "unavailable").put("errorType", error)
+        fun sample(slot: Int) = Runnable {
+            val received = AtomicBoolean(false)
+            fun finish() { if (received.compareAndSet(false, true)) done.countDown() }
+            try {
+                if (!active.get()) { finish(); return@Runnable }
+                val request = SystemClock.elapsedRealtime()
+                val requestUptime = SystemClock.uptimeMillis()
+                if (!state.begin(slot, request)) { finish(); return@Runnable }
+                fun receive(raw: String?, error: String? = null) {
+                    if (!received.compareAndSet(false, true)) return
+                    try {
+                        if (!active.get() || SystemClock.elapsedRealtime() >= state.deadline) return
+                        val callback = SystemClock.elapsedRealtime()
+                        val callbackUptime = SystemClock.uptimeMillis()
+                        val value = if (error != null) unknown(error) else {
+                            check(requireNotNull(raw).toByteArray(Charsets.UTF_8).size <= 4096)
+                            JSONObject(raw)
+                        }
+                        value.put("requestElapsedRealtimeMs", request).put("requestUptimeMs", requestUptime)
+                            .put("callbackElapsedRealtimeMs", callback).put("callbackUptimeMs", callbackUptime)
+                            // Legacy name is callback receipt time; renderer sample clock is separate.
+                            .put("capturedElapsedRealtimeMs", callback)
+                        state.publish(slot, SystemClock.elapsedRealtime(), value.toString())
+                    } catch (_: Throwable) {
+                        // No JSON construction or second publish in the error path.
+                        state.unavailable(SystemClock.elapsedRealtime())
+                    } finally { done.countDown() }
+                }
+                try {
+                    view.evaluateJavascript("""
+                    (()=>{if(location.origin!=='https://web-entry-fixture.invalid'||performance.timeOrigin!==$origin)
+                      return {status:'unavailable',errorType:'DocumentMismatch'};
+                    const f=document.getElementById('composer'),o=document.getElementById('editor');
+                    if(!f||f.tagName!=='TEXTAREA'||!o||!Array.isArray(window.events)||!Array.isArray(window.focusTrace))
+                      return {status:'unavailable',errorType:'FixtureMismatch'};
+                    const sampled=performance.now(),e=window.events.filter(x=>x.id==='composer'),c=t=>e.filter(x=>x.type===t).length;
+                    return {status:'observed',sameDocument:true,fieldId:'composer',fieldKind:'textarea',
+                      jsSamplePerformanceNowMs:sampled,jsTimeOriginMs:performance.timeOrigin,
+                      value:f.value.slice(0,32),valueLength:f.value.length,valueTruncated:f.value.length>32,
+                      selectionStart:f.selectionStart,selectionEnd:f.selectionEnd,
+                      activeField:document.activeElement===f,documentFocused:document.hasFocus(),
+                      otherFieldEmpty:o.textContent==='',otherFieldEvents:window.events.filter(x=>x.id==='editor').length,
+                      starts:c('compositionstart'),updates:c('compositionupdate'),ends:c('compositionend'),inputs:c('input'),
+                      focusout:window.focusTrace.filter(x=>x.id==='composer'&&x.type==='focusout').length,
+                      documentFocusout:window.focusTrace.filter(x=>x.type==='focusout').length,
+                      submitCount:window.submitCount,buttonCount:window.buttonCount};})()
+                    """.trimIndent()) { raw -> receive(raw) }
+                } catch (_: Throwable) { receive(null, "JavascriptRequestFailed") }
+            } catch (_: Throwable) { state.unavailable(SystemClock.elapsedRealtime()); finish() }
+        }
+        val initial = sample(0)
+        val late = sample(1)
+        val diagnostic = JSONObject().put("schema", 1).put("lateDeliveryRevision", 1)
+            .put("stage", "paste_clipboard_tile").put("sequence", evidence.getInt("panelStageCount") - 1)
+            .put("fieldId", "composer").put("fieldKind", "textarea").put("panel", "clipboard-draft")
+            .put("expectedWindowId", screen.receipt.getInt("windowId")).put("actionIndex", action.getInt("actionIndex"))
+            .put("actionId", 16).put("accepted", false).put("originalFailureRetained", true).put("additionalActions", 0)
+            .put("readMode", "accessibility_snapshot_no_cache_clear").put("delay", "fixed_late_sample")
+            .put("initialSampleDelay", "none").put("atomic", false)
+            .put("mayUseCachedNodes", true).put("waitBudgetMs", 2000).put("lateSampleOffsetMs", 1500)
+            .put("expectedDocumentTimeOriginMs", origin).put("startedElapsedRealtimeMs", start)
+        try {
+            check(handler.post(initial))
+            check(handler.postAtTime(late, startedUptime + 1500))
+            Thread({
+                try {
+                    if (state.begin(2, SystemClock.elapsedRealtime())) {
+                        val value = try {
+                            JSONObject().put("status", "observed")
+                                .put("snapshot", rejectedActionSnapshot(screen.receipt.getInt("windowId"), state.deadline, active))
+                                .put("capturedElapsedRealtimeMs", SystemClock.elapsedRealtime())
+                        } catch (_: Throwable) { unknown("PanelReadFailed") }
+                        state.publish(2, SystemClock.elapsedRealtime(), value.toString())
+                    }
+                } catch (_: Throwable) {
+                    state.unavailable(SystemClock.elapsedRealtime())
+                } finally { done.countDown() }
+            }, "gboard-late-paste-read").apply { isDaemon = true }.start()
+            done.await((state.deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+        } catch (failure: Throwable) {
+            diagnostic.put("errorType", failure.javaClass.simpleName)
+        } finally {
+            active.set(false)
+            val parts = state.freeze()
+            handler.removeCallbacks(initial); handler.removeCallbacks(late)
+            diagnostic.put("dom", JSONObject(parts[0] ?: "{\"status\":\"unavailable\"}"))
+                .put("lateDom", JSONObject(parts[1] ?: "{\"status\":\"unavailable\"}"))
+                .put("panelObservation", JSONObject(parts[2] ?: "{\"status\":\"unavailable\"}"))
+                .put("status", if (state.uncertain()) "timeout" else "collected")
+                .put("inFlight", state.uncertain()).put("uncertainWork", state.uncertain())
+                .put("elapsedMs", SystemClock.elapsedRealtime() - start)
+        }
+        try {
+            if (diagnostic.toString().toByteArray(Charsets.UTF_8).size > 160*1024) {
+                diagnostic.remove("dom"); diagnostic.remove("lateDom"); diagnostic.remove("panelObservation")
+                diagnostic.put("status", "capped").put("truncated", true)
+            }
+            InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+                putString("gboard_panel_paste_observation", diagnostic.toString())
+            })
+        } catch (failure: Throwable) {
+            latePasteEmissionFailed.set(true)
+            original.addSuppressed(IllegalStateException("Late paste diagnostic emission failed", failure))
+        }
+    }
+
+    internal companion object {
+        private val pasteReadInFlight = AtomicBoolean(false)
+        private val latePasteState = AtomicReference<LateDeliveryState?>(null)
+        private val latePasteEmissionFailed = AtomicBoolean(false)
+        fun lateDeliverySummary(): JSONObject {
+            val state = latePasteState.get()
+            return JSONObject().put("schema", 1).put("invoked", state != null)
+                .put("status", if (state == null) "notInvoked" else if (state.uncertain()) "timeout" else "collected")
+                .put("inFlight", state?.uncertain() ?: false).put("uncertainWork", state?.uncertain() ?: false)
+                .put("emissionFailed", latePasteEmissionFailed.get())
+        }
+        fun assertLateDeliveryQuiescent() {
+            check(latePasteState.get()?.uncertain() != true && !latePasteEmissionFailed.get()) { "Late paste observation unresolved" }
+        }
+    }
 
     private fun onboardingAction(stage: String, action: Int, requireFocus: Boolean) {
         fun bodyButton(node: AccessibilityNodeInfo) = node.isVisibleToUser && node.isEnabled &&

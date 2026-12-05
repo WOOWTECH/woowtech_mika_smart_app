@@ -118,6 +118,14 @@ class GboardClipboardHostComparisonDeviceTest {
             if (readerStarted) attempt("readerAfter") { reader.assertReady("after-assertions") }
             attempt("observationQuiescent") { observation.assertQuiescent() }
             if (focusedPaste) {
+                result.put("lateDeliveryRevision", 1).put("lateDelivery", GboardPanelControls.lateDeliverySummary())
+                try {
+                    GboardPanelControls.assertLateDeliveryQuiescent()
+                    result.put("lateDeliveryQuiescent", true)
+                } catch (failure: Throwable) {
+                    result.put("lateDeliveryQuiescent", false)
+                    if (primary == null) primary = failure else primary!!.addSuppressed(failure)
+                }
                 result.put("setupWitness", ClipboardSetupFailureObservation.summary())
                 try {
                     ClipboardSetupFailureObservation.assertQuiescent()

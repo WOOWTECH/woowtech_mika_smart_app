@@ -3,6 +3,7 @@ Complete negative evidence remains a failed method. Old host/panel audits retain
 """
 import copy
 import importlib.util
+import math
 from pathlib import Path
 
 spec=importlib.util.spec_from_file_location('_focused_host',Path(__file__).with_name('gboard-clipboard-host-results.py'))
@@ -14,6 +15,65 @@ FOCUS='clipboard_focus_paste'
 PASTE='paste_clipboard_tile'
 REVISION=1
 LABEL=('面板測試🙂',)
+
+def late_delivery_contract(panel, raw, method, summary, functional, stages, require):
+    """Revision 1 adds one fixed +1500ms DOM read within the original shared 2s.
+    Native callback receipt time is NOT renderer sample time. Values never turn a
+    refused action into success. Old raw without the additive revision remains legacy.
+    """
+    errors=[]
+    records=panel._paste_records(raw, CLASS+'#'+method, errors)
+    require(not errors, '; '.join(errors))
+    present='lateDeliveryRevision' in summary
+    if not present:
+        require('lateDeliveryRevision' not in functional and not any('lateDeliveryRevision' in r for r in records),
+                'Late delivery revision missing from host result')
+        require('lateDelivery' not in summary and 'lateDeliveryQuiescent' not in summary,'Unversioned late summary')
+        return
+    require(type(summary['lateDeliveryRevision']) is int and summary['lateDeliveryRevision']==1,'Late revision')
+    s=summary.get('lateDelivery')
+    require(type(s) is dict and set(s)=={'schema','invoked','status','inFlight','uncertainWork','emissionFailed'},'Late summary shape')
+    require(type(s['schema']) is int and s['schema']==1,'Late summary schema')
+    require(all(type(s[k]) is bool for k in ('invoked','inFlight','uncertainWork','emissionFailed')),'Late summary boolean')
+    require(type(summary.get('lateDeliveryQuiescent')) is bool,'Late quiescence boolean')
+    refused=any(x['stage']==PASTE and x.get('screen',{}).get('action',{}).get('accepted') is False for x in stages)
+    require(s['invoked'] is refused,'Late observation invocation differs from refused paste')
+    if not refused:
+        require(s['status']=='notInvoked' and not records and 'lateDeliveryRevision' not in functional and
+                not any(s[k] for k in ('inFlight','uncertainWork','emissionFailed')) and summary['lateDeliveryQuiescent'] is True,
+                'Uninvoked late observer claimed work')
+        return
+    require(type(functional.get('lateDeliveryRevision')) is int and functional['lateDeliveryRevision']==1 and len(records)==1,'Late refused receipt missing')
+    d=records[0]
+    require(type(d.get('lateDeliveryRevision')) is int and d['lateDeliveryRevision']==1,'Late receipt revision')
+    require(d.get('delay')=='fixed_late_sample' and d.get('initialSampleDelay')=='none' and
+            type(d.get('lateSampleOffsetMs')) is int and d['lateSampleOffsetMs']==1500,'Late schedule')
+    require(type(d.get('uncertainWork')) is bool and d['uncertainWork']==d.get('inFlight')==s['inFlight']==s['uncertainWork'],'Late uncertain work mismatch')
+    require(s['status']==('timeout' if s['inFlight'] else 'collected'),'Late frozen summary state')
+    require(summary['lateDeliveryQuiescent']==(not s['inFlight'] and not s['emissionFailed']),'Late quiescence mismatch')
+    require(d.get('status') in ('collected','timeout','capped'),'Late completion state')
+    require(d['status']=='capped' or d['status']==s['status'],'Late receipt/summary completion mismatch')
+    def number(v):return type(v) in (int,float) and math.isfinite(v) and v>=0
+    origin=d.get('expectedDocumentTimeOriginMs')
+    require(number(origin) and origin>0,'Late document origin')
+    start=d.get('startedElapsedRealtimeMs');require(type(start) is int and start>=0,'Late start clock')
+    if d['status']!='capped':
+        for key,offset in (('dom',0),('lateDom',1500)):
+            part=d.get(key);require(type(part) is dict and part.get('status') in ('observed','unavailable'),'Late sample missing')
+            if part['status']=='unavailable':continue
+            for clock in ('requestElapsedRealtimeMs','requestUptimeMs','callbackElapsedRealtimeMs','callbackUptimeMs','capturedElapsedRealtimeMs'):
+                require(type(part.get(clock)) is int and part[clock]>=0,'Late native clock')
+            require(start+offset<=part['requestElapsedRealtimeMs']<=part['callbackElapsedRealtimeMs']<start+2000 and
+                    part['callbackElapsedRealtimeMs']<=start+d['elapsedMs'] and
+                    part['requestUptimeMs']<=part['callbackUptimeMs'] and
+                    part['capturedElapsedRealtimeMs']==part['callbackElapsedRealtimeMs'],'Late sample outside shared deadline')
+            require(number(part.get('jsSamplePerformanceNowMs')) and type(part.get('jsTimeOriginMs')) in (int,float) and
+                    part['jsTimeOriginMs']==origin,'Late renderer clock/document')
+        first,last=d['dom'],d['lateDom']
+        if first['status']==last['status']=='observed':
+            require(last['jsSamplePerformanceNowMs']>=first['jsSamplePerformanceNowMs'],'Renderer sample order')
+    # Functional failure remains failure; unfinished observation cannot certify all work quiescent.
+    require(summary['lateDeliveryQuiescent'] is True,'Late observation unresolved or emission failed')
 
 def action_contract(stage,screen,labels,aid,fresh,focused):
     if stage not in (FOCUS,PASTE):
@@ -103,6 +163,7 @@ def audit(raw,host):
         errors=[]
         out['pasteObservation']=panel._paste_observation(raw,CLASS+'#'+method,functional,stages,errors)
         require(not errors,'; '.join(errors))
+        late_delivery_contract(panel,raw,method,summary,functional,stages,require)
         def full(raw,selected):
             return panel._audit(raw,'textarea','clipboard-onboarding',action_contract=action_contract,focused_paste=True)
         checked=H._audit(raw,host,expected_schema=2,method=method,result_key=RESULT,functional_contract=full)

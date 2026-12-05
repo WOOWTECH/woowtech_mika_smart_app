@@ -59,14 +59,17 @@ def main():
     complete_tree = method(host, 'internal fun treeComplete(')
     system_package = method(host, 'internal fun systemPackage(')
     resource_classification = method(host, 'internal fun resourceClassification(')
+    late_state = method(controls, 'internal class LateDeliveryState(')
+    late_receive = method(controls, 'fun receive(raw: String?, error: String? = null)')
     harness = r'''
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-class JSONObject {
-    companion object { val NULL = Any() }
+class JSONObject() {
+    constructor(raw: String): this() { check(raw != "bad") }
+    companion object { val NULL = Any(); var failSerialization = false }
     private val fields = linkedMapOf<String, Any?>()
     fun put(key: String, value: Any?): JSONObject { fields[key] = value; return this }
     fun opt(key: String): Any? = fields[key]
@@ -76,7 +79,7 @@ class JSONObject {
     fun getBoolean(key: String) = fields[key] as Boolean
     fun getInt(key: String) = fields[key] as Int
     fun optInt(key: String) = fields[key] as? Int ?: 0
-    override fun toString() = fields.toString()
+    override fun toString(): String { check(!failSerialization); return fields.toString() }
 }
 class JSONArray(val values: MutableList<Any?> = mutableListOf()) {
     constructor(items: Collection<*>) : this(items.toMutableList())
@@ -232,6 +235,17 @@ internal class Controls(private val enableObservation: Observer?, private val en
         "clipboard_enable_onboarding", setOf("Turn on Clipboard"), listOf(0), 0, 16, true)
     fun stage(screen: GboardLanguageInventory.Screen, name: String, aid: Int) = performRecordedAction(screen,
         name, setOf("Turn on Clipboard"), listOf(0), 0, aid, true)
+}
+/* EXACT_LATE_STATE */
+internal class LateCallback(val state: LateDeliveryState, val slot: Int) {
+    val active = AtomicBoolean(true)
+    val received = AtomicBoolean(false)
+    val done = CountDownLatch(1)
+    val request = SystemClock.now
+    val requestUptime = request
+    init { check(state.begin(slot,request)) }
+    fun unknown(error: String) = JSONObject().put("status","unavailable").put("errorType",error)
+    /* EXACT_LATE_RECEIVE */
 }
 fun ready() = JSONObject().put("status", "collected").put("inFlight", false)
     .put("hostState", JSONObject().put("status", "observed"))
@@ -714,6 +728,63 @@ fun main() {
     classificationCase { classification("private:id/credential_value","observed") }
     println("setupClassificationCases=$classificationCases")
 
+    var lateCases=0
+    fun lateCase(body:()->Unit) { body();lateCases++ }
+    lateCase {
+        val s=LateDeliveryState(100);check(s.deadline==2100L && s.lateAt==1600L)
+        check(s.begin(0,101));check(s.publish(0,110,"first"))
+        check(s.begin(2,102));check(s.publish(2,120,"panel"))
+        check(s.begin(1,1600));check(s.publish(1,1690,"late"))
+        val frozen=s.freeze();check(frozen==listOf("first","late","panel") && !s.uncertain())
+        check(!s.publish(1,1700,"replacement"));s.unavailable(1700)
+        check(s.freeze()==frozen && !s.uncertain())
+    }
+    for(slot in 0..2) lateCase {
+        val s=LateDeliveryState(100);check(s.begin(slot,if(slot==1)1600 else 101))
+        check(!s.publish(slot,2100,"expired"));val frozen=s.freeze();check(s.uncertain())
+        check(!s.publish(slot,2200,"late return"));check(s.freeze()==frozen && s.uncertain())
+    }
+    lateCase { val s=LateDeliveryState(100);check(!s.begin(1,2100));check(s.freeze().all{it==null} && s.uncertain()) }
+    lateCase { val s=LateDeliveryState(100);check(failureOf{s.begin(1,1599)}!=null) }
+    lateCase {
+        val s=LateDeliveryState(100);check(s.begin(0,101));check(failureOf{s.begin(0,102)}!=null)
+        check(s.publish(0,103,"first"));check(!s.publish(0,104,"duplicate"));check(s.freeze()[0]=="first")
+    }
+    lateCase { val s=LateDeliveryState(100);check(!s.publish(0,101,"unrequested"));check(s.freeze()[0]==null) }
+    for(bad in listOf("bad","x".repeat(4097))) lateCase {
+        SystemClock.now=100;val s=LateDeliveryState(100);val c=LateCallback(s,0)
+        c.receive(bad);check(c.done.count==0L && s.freeze()[0]==null && s.uncertain())
+    }
+    lateCase {
+        SystemClock.now=100;val s=LateDeliveryState(100);val c=LateCallback(s,0)
+        JSONObject.failSerialization=true
+        try { c.receive("valid") } finally { JSONObject.failSerialization=false }
+        check(c.done.count==0L && s.freeze()[0]==null && s.uncertain())
+    }
+    lateCase {
+        SystemClock.now=100;val s=LateDeliveryState(100);val c=LateCallback(s,0)
+        SystemClock.now=2100;c.receive("valid");check(c.done.count==0L && s.freeze()[0]==null && s.uncertain())
+    }
+    lateCase {
+        SystemClock.now=100;val s=LateDeliveryState(100);val c=LateCallback(s,0)
+        val frozen=s.freeze();SystemClock.now=120;c.receive("valid")
+        check(s.freeze()==frozen && s.uncertain() && c.done.count==0L)
+    }
+    lateCase {
+        SystemClock.now=100;val s=LateDeliveryState(100);val c=LateCallback(s,0)
+        c.active.set(false);c.receive("valid");check(s.freeze()[0]==null && c.done.count==0L)
+    }
+    lateCase {
+        SystemClock.now=100;val s=LateDeliveryState(100);val c=LateCallback(s,0)
+        c.receive("valid");c.receive("bad");check(s.freeze()[0]!=null && c.done.count==0L)
+    }
+    lateCase {
+        val s=LateDeliveryState(100);check(s.begin(2,101))
+        check(failureOf{s.publish(2,102,"x".repeat(140*1024+1))}!=null)
+        s.unavailable(102);check(s.freeze()[2]==null && s.uncertain())
+    }
+    println("lateDeliveryCases=$lateCases")
+
 
 
 }
@@ -729,7 +800,8 @@ fun main() {
                               ('/* EXACT_REVEAL */', reveal), ('/* EXACT_NATIVE_READY */', native_ready),
                               ('/* EXACT_WAIT */', wait), ('/* EXACT_WITNESS */', witness),
                               ('/* EXACT_PRESERVE */', preserve), ('/* EXACT_COMPLETE_TREE */', complete_tree),
-                              ('/* EXACT_SYSTEM_PACKAGE */', system_package), ('/* EXACT_RESOURCE_CLASSIFICATION */', resource_classification)]:
+                              ('/* EXACT_SYSTEM_PACKAGE */', system_package), ('/* EXACT_RESOURCE_CLASSIFICATION */', resource_classification),
+                              ('/* EXACT_LATE_STATE */', late_state), ('/* EXACT_LATE_RECEIVE */', late_receive)]:
         assert harness.count(placeholder) == 1
         harness = harness.replace(placeholder, code)
     lib = args.compiler_lib.resolve()
@@ -749,10 +821,10 @@ fun main() {
                                  'GateHarnessKt'], capture_output=True, text=True, timeout=15)
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)
-        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12\nsetupReadinessCases=16\nrefreshCases=32\nidentityCases=21\nfocusedPasteCases=20\nsetupFailureWitnessCases=18\nsetupClassificationCases=48', result.stdout
+        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12\nsetupReadinessCases=16\nrefreshCases=32\nidentityCases=21\nfocusedPasteCases=20\nsetupFailureWitnessCases=18\nsetupClassificationCases=48\nlateDeliveryCases=16', result.stdout
     print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'setupReadinessCasesPassed': 16, 'refreshCasesPassed': 32, 'identityCasesPassed': 21, 'focusedPasteCasesPassed': 20, 'setupFailureWitnessCasesPassed': 18, 'setupClassificationCasesPassed': 48,
-                      'compileExitCode': 0, 'executionExitCode': 0,
-                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait + refresh_enum + refresh_policy + identity_class + identity_scope + focused_flow + focused_guard + witness + preserve + complete_tree + system_package + resource_classification).encode()).hexdigest(),
+                      'lateDeliveryCasesPassed': 16, 'compileExitCode': 0, 'executionExitCode': 0,
+                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait + refresh_enum + refresh_policy + identity_class + identity_scope + focused_flow + focused_guard + witness + preserve + complete_tree + system_package + resource_classification + late_state + late_receive).encode()).hexdigest(),
                       'androidRuntime': False, 'gradle': False, 'device': False,
                       'identityApiMappedToFakeNode': True}))
 
