@@ -390,6 +390,7 @@ internal object ClipboardSetupFailureObservation {
         val started = SystemClock.elapsedRealtime()
         outcome.set("started")
         val receipt = JSONObject().put("schema", 1).put("method", selector).put("host", host)
+            .put("classificationRevision", 1)
             .put("diagnosticOnly", true).put("originalFailureRetained", true).put("readinessRecovered", false)
             .put("readMode", "accessibility_snapshot_no_cache_clear").put("nonAtomic", true)
             .put("priorTitleGatePassed", true).put("currentDomQueried", false)
@@ -488,13 +489,16 @@ internal object ClipboardSetupFailureObservation {
                         sample.put("truncated", true); error("Tree limit")
                     }
                     val index = visited++
-                    val bucket = packageBucket(node.packageName)
+                    val packageName = node.packageName
+                    val bucket = packageBucket(packageName)
                     val children = node.childCount
                     val className = node.className?.toString()
                     if ((className?.length ?: 0) > 160) { sample.put("truncated", true); error("Class limit") }
                     nodes.put(JSONObject().put("index", index).put("parent", parent).put("depth", depth)
                         .put("sampleElapsedMs", SystemClock.elapsedRealtime())
                         .put("originWindow", origin).put("package", bucket).put("class", className ?: JSONObject.NULL)
+                        .put("systemPackage", systemPackage(packageName))
+                        .put("resourceClassification", resourceClassification(node.viewIdResourceName))
                         .put("windowId", node.windowId).put("visible", node.isVisibleToUser).put("childCount", children)
                         // No arbitrary text is serialized; foreign package text is never read.
                         .put("switchLabelMatches", if (bucket == "host") switchMatches(node, switchLabel) else JSONObject.NULL))
@@ -548,7 +552,11 @@ internal object ClipboardSetupFailureObservation {
                         try {
                             item.put("rootPresent", windowRoot != null)
                             if (windowRoot == null) sample.put("nullRoots", sample.getInt("nullRoots") + 1)
-                            else { item.put("rootPackage", packageBucket(windowRoot.packageName)); visit(windowRoot, 0, -1, window.id) }
+                            else {
+                                val packageName = windowRoot.packageName
+                                item.put("rootPackage", packageBucket(packageName)).put("rootSystemPackage", systemPackage(packageName))
+                                visit(windowRoot, 0, -1, window.id)
+                            }
                         } finally { windowRoot?.recycle() }
                     }
                 } finally {
@@ -597,6 +605,37 @@ internal object ClipboardSetupFailureObservation {
         "com.google.android.marvin.talkback" -> "talkback"
         null -> "unknown"
         else -> "other"
+    }
+
+    /** Additive classification: keep legacy package buckets and never serialize arbitrary input. */
+    internal fun systemPackage(value: CharSequence?): String {
+        if (value == null) return "unknown"
+        if (value.length > 160) return "oversize"
+        return when (value.toString()) {
+            "android" -> "android"
+            "com.android.systemui" -> "systemui"
+            "com.android.permissioncontroller", "com.google.android.permissioncontroller" -> "permission_controller"
+            else -> "other"
+        }
+    }
+
+    /** Android 15 source markers only, not a runtime dialog identification or permission to act. */
+    internal fun resourceClassification(value: String?): JSONObject {
+        val status = when {
+            value.isNullOrEmpty() -> "missing"
+            value.length > 160 -> "oversize"
+            else -> "observed"
+        }
+        // The only retained values are enum literals and exact-match booleans. No prefix/substring matching.
+        val id = if (status == "observed") value else null
+        return JSONObject().put("status", status)
+            .put("anrWait", id == "android:id/aerr_wait")
+            .put("anrClose", id == "android:id/aerr_close")
+            .put("anrReport", id == "android:id/aerr_report")
+            .put("permissionAllow", id == "com.android.permissioncontroller:id/permission_allow_button" ||
+                id == "com.google.android.permissioncontroller:id/permission_allow_button")
+            .put("permissionDeny", id == "com.android.permissioncontroller:id/permission_deny_button" ||
+                id == "com.google.android.permissioncontroller:id/permission_deny_button")
     }
 
     @Suppress("DEPRECATION")

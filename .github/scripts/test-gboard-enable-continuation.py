@@ -57,6 +57,8 @@ def main():
     witness = method(host, 'internal class WitnessState(')
     preserve = method(host, 'internal fun rethrow(')
     complete_tree = method(host, 'internal fun treeComplete(')
+    system_package = method(host, 'internal fun systemPackage(')
+    resource_classification = method(host, 'internal fun resourceClassification(')
     harness = r'''
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -122,6 +124,8 @@ internal object FailureWitness {
     /* EXACT_WITNESS */
     /* EXACT_PRESERVE */
     /* EXACT_COMPLETE_TREE */
+    /* EXACT_SYSTEM_PACKAGE */
+    /* EXACT_RESOURCE_CLASSIFICATION */
 }
 class GboardEnableObservation { /* EXACT_PROGRESS */ }
 class AccessibilityNodeInfo(val trace: MutableList<String>, val kids: List<AccessibilityNodeInfo> = emptyList()) {
@@ -662,6 +666,54 @@ fun main() {
     }
     println("setupFailureWitnessCases=$witnessCases")
 
+    var classificationCases=0
+    fun classificationCase(block: () -> Unit) { block(); classificationCases++ }
+    for((input,expected) in listOf("android" to "android", "com.android.systemui" to "systemui",
+        "com.android.permissioncontroller" to "permission_controller",
+        "com.google.android.permissioncontroller" to "permission_controller")) classificationCase {
+        check(FailureWitness.systemPackage(input)==expected)
+    }
+    for(input in listOf("androidx","com.android.systemui.extra"," android","Android","private.example")) classificationCase {
+        check(FailureWitness.systemPackage(input)=="other")
+    }
+    classificationCase { check(FailureWitness.systemPackage(null)=="unknown") }
+    classificationCase {
+        val oversized=object : CharSequence {
+            override val length=161
+            override fun get(index:Int):Char=error("Must not read oversized input")
+            override fun subSequence(startIndex:Int,endIndex:Int):CharSequence=error("Must not slice oversized input")
+            override fun toString():String=error("Must not copy oversized input")
+        }
+        check(FailureWitness.systemPackage(oversized)=="oversize")
+    }
+    classificationCase { check(FailureWitness.systemPackage("x".repeat(160))=="other") }
+    val keys=listOf("anrWait","anrClose","anrReport","permissionAllow","permissionDeny")
+    val known=listOf("android:id/aerr_wait" to "anrWait", "android:id/aerr_close" to "anrClose",
+        "android:id/aerr_report" to "anrReport") + listOf("com.android.permissioncontroller", "com.google.android.permissioncontroller").flatMap {
+        listOf("$it:id/permission_allow_button" to "permissionAllow", "$it:id/permission_deny_button" to "permissionDeny") }
+    fun classification(input:String?,status:String,matched:String?=null) {
+        val result=FailureWitness.resourceClassification(input)
+        check(result.opt("status")==status)
+        for(key in keys)check(result.opt(key)==(key==matched))
+        check(!result.has("id") && !result.has("text") && !result.has("package"))
+        if(!input.isNullOrEmpty())check(!result.toString().contains(input))
+        check(result.toString().length<200)
+    }
+    for((input,matched) in known) classificationCase { classification(input,"observed",matched) }
+    for((input,_) in known) for(near in listOf("x$input", "$input.extra", input.uppercase())) classificationCase {
+        classification(near,"observed")
+    }
+    for(input in listOf("com.google.android.permissioncontroller:id/permission_allow_one_time_button",
+        "com.android.permissioncontroller:id/permission_allow_foreground_only_button",
+        "com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button")) classificationCase {
+        classification(input,"observed")
+    }
+    for(input in listOf(null,"")) classificationCase { classification(input,"missing") }
+    classificationCase { classification("android:id/aerr_wait"+"private".repeat(1000),"oversize") }
+    classificationCase { classification("x".repeat(160),"observed") }
+    classificationCase { classification("private:id/credential_value","observed") }
+    println("setupClassificationCases=$classificationCases")
+
 
 
 }
@@ -676,7 +728,8 @@ fun main() {
                               ('/* EXACT_TRAVERSAL */', traversal), ('/* EXACT_SETUP */', setup),
                               ('/* EXACT_REVEAL */', reveal), ('/* EXACT_NATIVE_READY */', native_ready),
                               ('/* EXACT_WAIT */', wait), ('/* EXACT_WITNESS */', witness),
-                              ('/* EXACT_PRESERVE */', preserve), ('/* EXACT_COMPLETE_TREE */', complete_tree)]:
+                              ('/* EXACT_PRESERVE */', preserve), ('/* EXACT_COMPLETE_TREE */', complete_tree),
+                              ('/* EXACT_SYSTEM_PACKAGE */', system_package), ('/* EXACT_RESOURCE_CLASSIFICATION */', resource_classification)]:
         assert harness.count(placeholder) == 1
         harness = harness.replace(placeholder, code)
     lib = args.compiler_lib.resolve()
@@ -696,10 +749,10 @@ fun main() {
                                  'GateHarnessKt'], capture_output=True, text=True, timeout=15)
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)
-        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12\nsetupReadinessCases=16\nrefreshCases=32\nidentityCases=21\nfocusedPasteCases=20\nsetupFailureWitnessCases=18', result.stdout
-    print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'setupReadinessCasesPassed': 16, 'refreshCasesPassed': 32, 'identityCasesPassed': 21, 'focusedPasteCasesPassed': 20, 'setupFailureWitnessCasesPassed': 18,
+        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12\nsetupReadinessCases=16\nrefreshCases=32\nidentityCases=21\nfocusedPasteCases=20\nsetupFailureWitnessCases=18\nsetupClassificationCases=48', result.stdout
+    print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'setupReadinessCasesPassed': 16, 'refreshCasesPassed': 32, 'identityCasesPassed': 21, 'focusedPasteCasesPassed': 20, 'setupFailureWitnessCasesPassed': 18, 'setupClassificationCasesPassed': 48,
                       'compileExitCode': 0, 'executionExitCode': 0,
-                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait + refresh_enum + refresh_policy + identity_class + identity_scope + focused_flow + focused_guard + witness + preserve + complete_tree).encode()).hexdigest(),
+                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait + refresh_enum + refresh_policy + identity_class + identity_scope + focused_flow + focused_guard + witness + preserve + complete_tree + system_package + resource_classification).encode()).hexdigest(),
                       'androidRuntime': False, 'gradle': False, 'device': False,
                       'identityApiMappedToFakeNode': True}))
 
