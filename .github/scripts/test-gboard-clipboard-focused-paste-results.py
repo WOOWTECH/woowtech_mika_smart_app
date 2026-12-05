@@ -89,7 +89,86 @@ def late_raw(f,d,host='product'):
     stage=F.payload('gboard_panel_stage',f[1][-1])
     return raw(host,f).replace(stage,F.payload(A.H.P.PASTE_KEY,d)+stage)
 
+POLICY='omit_after_accepted'
+
+def select_omission(f):
+    r,stages,obs,summary=f
+    summary['enableObservationPolicy']=POLICY
+    if obs['action']['accepted'] is True:
+        kept={k:obs[k] for k in ('schema','host','stage','sequence','windowId','action','originalFailureRetained','additionalActions','inFlight')}
+        kept.update(status='omitted_by_design',dataReadAttempted=False,enableObservationPolicy=POLICY,
+                    recordedElapsedRealtimeMs=obs['startedElapsedRealtimeMs'])
+        obs.clear();obs.update(kept);summary['observation']['status']='omitted_by_design'
+    else:obs.update(enableObservationPolicy=POLICY,dataReadAttempted=True)
+    return f
+
 class FocusedTests(unittest.TestCase):
+    def test_preselected_omission_preserves_full_functional_checks_and_false(self):
+        for host in A.METHODS:
+            for accepted in (False,True):
+                f=select_omission(fixtures(host,accepted))
+                o=A.audit(raw(host,f),host,enable_observation_policy=POLICY)
+                self.assertTrue(o['valid'],o);self.assertIs(o['methodPassed'],accepted)
+                self.assertFalse(o['productAcceptance'])
+                self.assertFalse(A.audit(raw(host,f),host)['valid'])
+                self.assertFalse(A.audit(raw(host),host,enable_observation_policy=POLICY)['valid'])
+                self.assertFalse(F.A.audit(raw(host,f),host)['valid'])
+        for field,value in [('clipboardCleared',False),('clipboardEmptyAfter',False),('focusedPasteCopyReleased',False)]:
+            f=select_omission(fixtures());f[0][field]=value
+            self.assertFalse(A.audit(raw(f=f),'product',enable_observation_policy=POLICY)['valid'])
+        f=select_omission(fixtures());f[0]['states'][2]['dom']['inputs']=2
+        self.assertFalse(A.audit(raw(f=f),'product',enable_observation_policy=POLICY)['valid'])
+
+    def test_omission_strict_shape_poison_emission_and_no_fake_snapshot(self):
+        for key,value in [('dataReadAttempted',True),('dataReadAttempted',0),('inFlight',True),('inFlight',0),
+                          ('status','collected'),('enableObservationPolicy','full'),('originalFailureRetained',True),
+                          ('schema',True),('recordedElapsedRealtimeMs',True),('recordedElapsedRealtimeMs',0),
+                          ('hostState',{}),('panelState',{}),('panelProgress',{}),('complete',True),
+                          ('errorType','Synthetic'),('truncated',False),('elapsedMs',0)]:
+            f=select_omission(fixtures());f[2][key]=value
+            self.assertFalse(A.audit(raw(f=f),'product',enable_observation_policy=POLICY)['valid'],(key,value))
+        for key in ('dataReadAttempted','enableObservationPolicy','recordedElapsedRealtimeMs','action'):
+            f=select_omission(fixtures());f[2].pop(key)
+            self.assertFalse(A.audit(raw(f=f),'product',enable_observation_policy=POLICY)['valid'],key)
+        f=select_omission(fixtures());f[3]['observation']['status']='collected'
+        self.assertFalse(A.audit(raw(f=f),'product',enable_observation_policy=POLICY)['valid'])
+        f=select_omission(fixtures());f[1][3]['screen']['action']['observationErrorType']='Synthetic'
+        self.assertFalse(A.audit(raw(f=f),'product',enable_observation_policy=POLICY)['valid'])
+        f=select_omission(fixtures());f[3]['cleanup']['observationQuiescent']=False
+        self.assertFalse(A.audit(raw(f=f),'product',enable_observation_policy=POLICY)['valid'])
+
+    def test_omission_framing_false_and_late_failure_cannot_turn_pass(self):
+        f=select_omission(fixtures());text=raw(f=f);payload=F.payload(A.H.KEY,f[2])
+        for altered in (text.replace(payload,''),text.replace(payload,payload*2),payload+text,text+payload,
+                        text.replace(payload,payload.replace('CODE: 2','CODE: 0')),text.replace(A.METHODS['product'],A.METHODS['platform'])):
+            self.assertFalse(A.audit(altered,'product',enable_observation_policy=POLICY)['valid'])
+        f=select_omission(fixtures(enable=False));f[2]['status']='omitted_by_design';f[2]['dataReadAttempted']=False
+        f[3]['observation']['status']='omitted_by_design'
+        self.assertFalse(A.audit(raw(f=f),'product',enable_observation_policy=POLICY)['valid'])
+        f,d=late_fixture();select_omission(f)
+        o=A.audit(late_raw(f,d),'product',enable_observation_policy=POLICY)
+        self.assertTrue(o['valid'],o);self.assertFalse(o['methodPassed']);self.assertFalse(o['pasteAccepted'])
+        f[1][-1]['screen']['action']['freshness']['matched']=False
+        self.assertFalse(A.audit(late_raw(f,d),'product',enable_observation_policy=POLICY)['valid'])
+        # Private shared entry also forbids applying the exemption to legacy/non-focused methods.
+        self.assertFalse(A.H._audit(F.raw('product'),'product',enable_observation_policy=POLICY)['valid'])
+
+    def test_omission_runner_scope_and_argument_collision_before_adb(self):
+        with patch.object(R.base,'adb') as adb,patch.object(R.base,'main') as main:
+            for host,focused,policy in [('product',False,POLICY),('native',True,POLICY),('platform',True,None),
+                                       ('platform',True,True),('platform',True,'other')]:
+                with self.assertRaises(ValueError):R.main('unused',host,focused_paste=focused,enable_observation_policy=policy)
+            adb.assert_not_called();main.assert_not_called()
+        for host,method in A.METHODS.items():
+            cmd=R.base.ADB+['shell','am','instrument','-e','class',A.CLASS+'#'+method,'-e','expectedProductWebView','preserving','fixed.runner']
+            c=R.instrumentation_command(cmd,host,focused_paste=True,enable_observation_policy=POLICY)
+            self.assertEqual(c.count('enableObservationPolicy'),1);self.assertEqual(c[c.index('enableObservationPolicy')+1],POLICY)
+            with self.assertRaises(ValueError):R.instrumentation_command(c,host,focused_paste=True,enable_observation_policy=POLICY)
+            self.assertNotIn('enableObservationPolicy',R.instrumentation_command(cmd,host,focused_paste=True))
+            parsed=R.parse(raw(host,select_omission(fixtures(host,False))),host,focused_paste=True,enable_observation_policy=POLICY)
+            self.assertTrue(parsed['problems']);self.assertTrue(parsed['enableDiagnostic']['valid'])
+            self.assertFalse(parsed['enableDiagnostic']['methodPassed'])
+
     def test_late_delivery_observation_never_repairs_false(self):
         for host in A.METHODS:
             for delivered in (False,True):
@@ -314,13 +393,14 @@ class FocusedTests(unittest.TestCase):
                          patch.object(runner.base.subprocess,'check_output',return_value='b'*40+'\n') as source, \
                          patch.object(runner.base.subprocess,'run') as command, \
                          patch.object(runner.base,'adb') as adb, contextlib.redirect_stdout(io.StringIO()):
-                        self.assertEqual(runner.main('unused',host,focused_paste=True),1)
+                        self.assertEqual(runner.main('unused',host,focused_paste=True,enable_observation_policy=POLICY),1)
                         source.assert_called_once_with(['git','rev-parse','HEAD'],text=True)
                         adb.assert_not_called();command.assert_not_called()
                     receipt=json.loads(Path('talkback-receipt.json').read_text())
                     self.assertEqual(receipt['error'],'Checkout differs from workflow source')
                     self.assertEqual(receipt['selectedMethod'],A.CLASS+'#'+A.METHODS[host])
                     self.assertEqual(receipt['host'],host);self.assertEqual(receipt['focusedPasteRevision'],1)
+                    self.assertEqual(receipt['enableObservationPolicy'],POLICY)
                     self.assertIn('Preselected '+host+' host',receipt['scope'])
                     for key in ('testsStarted','setupComplete','settingsWritten','observationEligible'):
                         self.assertIs(receipt[key],False)
@@ -356,5 +436,6 @@ class FocusedTests(unittest.TestCase):
         self.assertIn('host: [product, platform]',w);self.assertIn('name: play-clipboard-focused-paste (${{ matrix.host }})',w)
         self.assertEqual(w.count('script: python3 .github/scripts/play-clipboard-host-comparison.py device-apks ${{ matrix.host }} --focused-paste'),1)
         self.assertNotIn('--focus-identity',w);self.assertNotIn('--refresh-arm',w)
+        self.assertEqual(w.count('--enable-observation-policy omit_after_accepted'),1)
 
 if __name__=='__main__':unittest.main()

@@ -44,6 +44,9 @@ class GboardClipboardHostComparisonDeviceTest {
     private fun runHost(host: String, refreshArm: GboardPanelControls.EnableRefreshArm? = null,
         focusedPaste: Boolean = false) {
         val args = InstrumentationRegistry.getArguments()
+        val policyArg = args.getString("enableObservationPolicy")
+        val policy = GboardEnableObservation.Policy.values().single { it.wire == (policyArg ?: "full") }
+        check(policyArg == null || focusedPaste) { "Observation policy is focused-method only" }
         check(!focusedPaste || (host in setOf("product", "platform") && refreshArm == null))
         check(args.getString("focusedClipboardPaste") == if (focusedPaste) "true" else null)
         val method = if (focusedPaste) host + "FocusedClipboardPaste" else refreshArm?.method ?: when (host) {
@@ -72,13 +75,14 @@ class GboardClipboardHostComparisonDeviceTest {
         check(inst.context.packageName == context.packageName + ".test")
         selectedIme()
         val reader = ExistingTalkBackFixture()
-        val observation = GboardEnableObservation(host)
+        val observation = GboardEnableObservation(host, policy)
         val result = JSONObject().put("schema", if (webHost) 2 else 1).put("host", host).put("method", method)
             .put("productAcceptance", false).put("diagnosticOnly", true)
             .put("manualConnections", 0).put("actionRetries", 0)
         if (refreshArm != null) result.put("refreshComparison", refreshArm.receipt())
         if (identity) result.put("focusIdentityRevision", 1)
         if (focusedPaste) result.put("focusedPasteRevision", 1)
+        if (policy != GboardEnableObservation.Policy.FULL) result.put("enableObservationPolicy", policy.wire)
         val cleanup = JSONObject(); result.put("cleanup", cleanup)
         var product: BotWebImeAccessibilityDeviceTest? = null
         var native: NativeClient? = null

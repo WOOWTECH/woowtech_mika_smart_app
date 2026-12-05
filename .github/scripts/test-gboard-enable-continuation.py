@@ -38,6 +38,8 @@ def main():
     observation = (KT / 'GboardEnableObservation.kt').read_text()
     controls = (KT / 'GboardPanelControls.kt').read_text()
     gate = method(observation, 'fun requireCompleteBeforeNextStage()')
+    omission = method(observation, 'internal fun recordOmissionIfSelected(')
+    observation_policy = method(observation, 'internal enum class Policy(')
     quiescent = method(observation, 'fun assertQuiescent()')
     perform = method(controls, 'private fun performRecordedAction(')
     refresh_enum = method(controls, 'internal enum class EnableRefreshArm(')
@@ -182,12 +184,21 @@ class GboardLanguageInventory {
 }
 internal class Observer(var result: JSONObject?, var called: Boolean = true,
                val inFlight: AtomicBoolean = AtomicBoolean(false),
-               val emissionFailure: Throwable? = null, val recordFailure: Throwable? = null) {
+               var emissionFailure: Throwable? = null, val recordFailure: Throwable? = null,
+               val policy: Policy = Policy.FULL, val emitFailure: Throwable? = null) {
+    /* EXACT_OBSERVATION_POLICY */
+    /* EXACT_OMISSION */
     val host="platform"
     var records = 0
+    var fullReads = 0
+    var emissions = 0
     fun record(window: Int, sequence: Int, action: JSONObject,
                tree: (Int, Long, AtomicBoolean, GboardEnableObservation.PanelProgress) -> JSONObject) {
         check(window == 7 && sequence == 3); records++
+        if (recordOmissionIfSelected(action, {
+            JSONObject().put("action", action).put("windowId", window).put("sequence", sequence)
+        }, { emissions++; emitFailure?.let { throw it } })) return
+        fullReads++
         recordFailure?.let { throw it }
     }
     /* EXACT_GATE */
@@ -325,6 +336,55 @@ fun main() {
     }
     runCase("false-complete", false, Observer(ready()))
     println("continuationCases=$cases")
+
+    val originalCases=cases
+    fun selected(poison: Boolean=false, emitFailure: Throwable?=null) = Observer(ready(),called=false,
+        inFlight=AtomicBoolean(poison),policy=Observer.Policy.OMIT_AFTER_ACCEPTED,emitFailure=emitFailure)
+    val omitted=selected()
+    runCase("omit-accepted",true,omitted,pass=true)
+    check(omitted.fullReads==0 && omitted.emissions==1 && omitted.result?.opt("dataReadAttempted")==false)
+    check(omitted.result?.opt("status")=="omitted_by_design")
+    val poison=selected(poison=true)
+    runCase("omit-poison",true,poison)
+    check(poison.fullReads==0 && poison.emissions==1 && poison.inFlight.get())
+    val failedEmission=selected(emitFailure=IllegalArgumentException("synthetic emission"))
+    runCase("omit-emission",true,failedEmission)
+    check(failedEmission.fullReads==0 && failedEmission.emissions==1)
+    val refused=selected(); runCase("omit-false-reads-full",false,refused)
+    check(refused.fullReads==1 && refused.emissions==0)
+    val thrown=selected();val original=UnsupportedOperationException("synthetic action")
+    runCase("omit-action-exception-reads-full",true,thrown,actionFailure=original)
+    check(thrown.fullReads==1 && thrown.emissions==0)
+    val duplicate=selected();duplicate.called=true
+    runCase("omit-duplicate",true,duplicate)
+    check(duplicate.fullReads==0 && duplicate.emissions==1)
+    var omissionCases=cases-originalCases
+    // Directly exercise the exact omission route: non-true action/full policy never calls
+    // either receipt closure; guards are also replayed with forged receipt mutations.
+    for (value in listOf<Any?>(false,null,1,"true")) {
+        val o=selected();var touched=false
+        check(!o.recordOmissionIfSelected(JSONObject().put("accepted",value),{ touched=true;JSONObject() },{ touched=true }))
+        check(!touched && !o.called && !o.inFlight.get());omissionCases++
+    }
+    val defaultObserver=Observer(null,called=false)
+    check(!defaultObserver.recordOmissionIfSelected(JSONObject().put("accepted",true),{ error("default emitted") },{ error("default emitted") }))
+    omissionCases++
+    val mutations:List<(JSONObject)->Unit> = listOf(
+        { it.put("dataReadAttempted",true) },{ it.put("dataReadAttempted",0) },
+        { it.put("inFlight",true) },{ it.put("enableObservationPolicy","full") },
+        { it.optJSONObject("action")!!.put("accepted",false) },{ it.put("hostState",JSONObject()) },
+        { it.put("panelState",JSONObject()) },{ it.put("panelProgress",JSONObject()) },
+        { it.put("errorType","Synthetic") },{ it.put("truncated",false) })
+    for (mutate in mutations) {
+        val o=selected()
+        check(o.recordOmissionIfSelected(JSONObject().put("accepted",true),{ JSONObject().put("action",JSONObject().put("accepted",true)) },{}))
+        mutate(o.result!!)
+        check(runCatching { o.requireCompleteBeforeNextStage() }.isFailure)
+        omissionCases++
+    }
+    val forged=Observer(omitted.result,called=true)
+    check(runCatching { forged.requireCompleteBeforeNextStage() }.isFailure);omissionCases++
+    println("omissionCases=$omissionCases")
 
     var progressCases = 0
     fun progressCase(name: String, body: () -> Unit) {
@@ -789,7 +849,7 @@ fun main() {
 
 }
 '''
-    for placeholder, code in [('/* EXACT_GATE */', gate), ('/* EXACT_QUIESCENT */', quiescent),
+    for placeholder, code in [('/* EXACT_GATE */', gate), ('/* EXACT_OMISSION */', omission), ('/* EXACT_OBSERVATION_POLICY */', observation_policy), ('/* EXACT_QUIESCENT */', quiescent),
                               ('/* EXACT_ACTION */', perform), ('/* EXACT_REFRESH_ENUM */', refresh_enum),
                               ('/* EXACT_REFRESH_POLICY */', refresh_policy),
                               ('/* EXACT_IDENTITY_CLASS */', identity_class),
@@ -821,10 +881,10 @@ fun main() {
                                  'GateHarnessKt'], capture_output=True, text=True, timeout=15)
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)
-        assert result.stdout.strip() == 'continuationCases=87\nprogressCases=12\nsetupReadinessCases=16\nrefreshCases=32\nidentityCases=21\nfocusedPasteCases=20\nsetupFailureWitnessCases=18\nsetupClassificationCases=48\nlateDeliveryCases=16', result.stdout
-    print(json.dumps({'continuationCasesPassed': 87, 'progressCasesPassed': 12, 'setupReadinessCasesPassed': 16, 'refreshCasesPassed': 32, 'identityCasesPassed': 21, 'focusedPasteCasesPassed': 20, 'setupFailureWitnessCasesPassed': 18, 'setupClassificationCasesPassed': 48,
+        assert result.stdout.strip() == 'continuationCases=87\nomissionCases=22\nprogressCases=12\nsetupReadinessCases=16\nrefreshCases=32\nidentityCases=21\nfocusedPasteCases=20\nsetupFailureWitnessCases=18\nsetupClassificationCases=48\nlateDeliveryCases=16', result.stdout
+    print(json.dumps({'continuationCasesPassed': 87, 'omissionCasesPassed': 22, 'progressCasesPassed': 12, 'setupReadinessCasesPassed': 16, 'refreshCasesPassed': 32, 'identityCasesPassed': 21, 'focusedPasteCasesPassed': 20, 'setupFailureWitnessCasesPassed': 18, 'setupClassificationCasesPassed': 48,
                       'lateDeliveryCasesPassed': 16, 'compileExitCode': 0, 'executionExitCode': 0,
-                      'extractedMethodsSha256': hashlib.sha256((gate + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait + refresh_enum + refresh_policy + identity_class + identity_scope + focused_flow + focused_guard + witness + preserve + complete_tree + system_package + resource_classification + late_state + late_receive).encode()).hexdigest(),
+                      'extractedMethodsSha256': hashlib.sha256((gate + omission + observation_policy + quiescent + perform + progress + traversal + setup + reveal + native_ready + wait + refresh_enum + refresh_policy + identity_class + identity_scope + focused_flow + focused_guard + witness + preserve + complete_tree + system_package + resource_classification + late_state + late_receive).encode()).hexdigest(),
                       'androidRuntime': False, 'gradle': False, 'device': False,
                       'identityApiMappedToFakeNode': True}))
 

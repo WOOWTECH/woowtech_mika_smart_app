@@ -98,7 +98,7 @@ def action_contract(stage,screen,labels,aid,fresh,focused):
             type(identity.get('schema')) is int and identity['schema']==1 and
             all(identity[k] is True for k in ('captured','focusAccepted','compared','same')))
 
-def audit(raw,host):
+def audit(raw,host,enable_observation_policy="full"):
     out=dict(valid=False,observationEligible=False,methodPassed=False,errors=[],host=host,
              productAcceptance=False,diagnosticOnly=True,focusedPasteRevision=REVISION,
              focusAttempted=False,pasteAttempted=False)
@@ -106,6 +106,7 @@ def audit(raw,host):
         if not ok:raise ValueError(msg)
     try:
         require(type(host) is str and host in METHODS,'Exact product/platform host required')
+        require(type(enable_observation_policy) is str and enable_observation_policy in ('full','omit_after_accepted'),'Exact observation policy required')
         method=METHODS[host]
         # Unknown legacy payloads must not hide beside the one new result.
         forbidden=(H.RESULT,'gboard_clipboard_identity_result','gboard_clipboard_refresh_result','gboard_native_clipboard_result')
@@ -166,7 +167,7 @@ def audit(raw,host):
         late_delivery_contract(panel,raw,method,summary,functional,stages,require)
         def full(raw,selected):
             return panel._audit(raw,'textarea','clipboard-onboarding',action_contract=action_contract,focused_paste=True)
-        checked=H._audit(raw,host,expected_schema=2,method=method,result_key=RESULT,functional_contract=full)
+        checked=H._audit(raw,host,expected_schema=2,method=method,result_key=RESULT,functional_contract=full,enable_observation_policy=enable_observation_policy)
         out.update(checked)
         if code==0:
             require(len(stages)==len(expected) and out.get('pasteAccepted') is True,'Complete focused action sequence required')

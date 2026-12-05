@@ -103,13 +103,17 @@ def audit(raw,host,expected_schema=None):
     return _audit(raw,host,expected_schema)
 
 
-def _audit(raw,host,expected_schema=None,*,method=None,result_key=RESULT,action_contract=None,functional_contract=None):
+def _audit(raw,host,expected_schema=None,*,method=None,result_key=RESULT,action_contract=None,functional_contract=None,enable_observation_policy="full"):
     result={'valid':False,'observationEligible':False,'methodPassed':False,'errors':[],'host':host,'productAcceptance':False}
     def require(value,message):
         if not value:raise ValueError(message)
     def eq(obj,key,value): require(type(obj.get(key)) is type(value) and obj[key]==value,'Invalid '+key)
     try:
         require(host in METHODS,'Unknown host')
+        require(type(enable_observation_policy) is str and enable_observation_policy in ('full','omit_after_accepted'),'Invalid observation policy')
+        if enable_observation_policy!='full':
+            require(host in WEB_CLASSES and method==host+'FocusedClipboardPaste' and result_key=='gboard_clipboard_focused_paste_result',
+                    'Omission requires the exact focused method/key')
         selected=METHODS[host] if method is None else method
         out,code=records(raw,host,method=selected,result_key=result_key);result['methodPassed']=code==0
         require(code in (0,-1,-2),'Skipped/assumption terminal is not a comparison')
@@ -133,16 +137,15 @@ def _audit(raw,host,expected_schema=None,*,method=None,result_key=RESULT,action_
         if code!=0:require(isinstance(summary.get('failureType'),str) and re.fullmatch(r'[A-Za-z_$][A-Za-z0-9_$]{0,95}',summary['failureType']),'Missing original failure type')
         cleanup=summary['cleanup']
         require(set(cleanup)=={'readerAfter','observationQuiescent','hostClosed','readerAfterCleanup','settingsUnchanged'} and all(v is True for v in cleanup.values()),'Cleanup unknown/failed')
-        require(summary['observation']=={'invoked':True,'inFlight':False,'status':'collected'},'Incomplete observer summary')
+        if enable_observation_policy=='full':
+            require('enableObservationPolicy' not in summary and 'enableObservationPolicy' not in obs and 'dataReadAttempted' not in obs,
+                    'Unexpected non-default observation contract')
+        else:eq(summary,'enableObservationPolicy',enable_observation_policy)
         if host=='native':
             ident=summary['nativeIdentity'];eq(ident,'differentProcess',True);eq(ident,'differentUid',True);eq(ident,'savedStateNull',True)
             eq(ident,'testPackage','io.woowtech.assistant.dev.test');require(integer(ident.get('pid'),1),'Native PID')
             require(isinstance(ident.get('instance'),str) and re.fullmatch(r'[0-9a-f-]{36}',ident['instance']),'Native instance')
             require(summary['nativeCleanup']==dict(destroyed=True,detached=True,cleared=True,superDone=True),'Native destroy ACK')
-        for key,value in dict(schema=1,host=host,stage='clipboard_enable_onboarding',sequence=3,additionalActions=0,
-            atomic=False,mayUseCachedNodes=True,delay='none',readMode='accessibility_snapshot_no_cache_clear',waitBudgetMs=2000,status='collected',inFlight=False).items():eq(obs,key,value)
-        require(integer(obs.get('windowId')) and integer(obs.get('elapsedMs')) and integer(obs.get('startedElapsedRealtimeMs')),'Observation clock/window')
-        require('errorType' not in obs and obs.get('truncated',False) is False,'Observation error/cap')
         stages=[o for k,o in out if k=='gboard_panel_stage'];require(len(stages)>=4,'Missing initial stages')
         names=['open_clipboard_panel','clipboard_admission','clipboard_focus_onboarding','clipboard_enable_onboarding']
         for i in range(4):
@@ -150,6 +153,25 @@ def _audit(raw,host,expected_schema=None,*,method=None,result_key=RESULT,action_
             if i!=3:eq(s,'status','observed')
         screen=stages[3]['screen'];action=screen['action'];accepted=action.get('accepted')
         require(type(accepted) is bool,'Accepted bool');result['enableAccepted']=accepted
+        omitted=enable_observation_policy=='omit_after_accepted' and accepted
+        status='omitted_by_design' if omitted else 'collected'
+        require(summary['observation']=={'invoked':True,'inFlight':False,'status':status},'Incomplete observer summary')
+        for key,value in dict(schema=1,host=host,stage='clipboard_enable_onboarding',sequence=3,
+                              additionalActions=0,status=status,inFlight=False).items():eq(obs,key,value)
+        require(integer(obs.get('windowId')),'Observation window')
+        require('errorType' not in obs and obs.get('truncated',False) is False,'Observation error/cap')
+        if enable_observation_policy!='full':
+            eq(obs,'enableObservationPolicy',enable_observation_policy);eq(obs,'dataReadAttempted',not omitted)
+        if omitted:
+            require(set(obs)=={'schema','host','stage','sequence','windowId','action','originalFailureRetained',
+                'additionalActions','recordedElapsedRealtimeMs','enableObservationPolicy','dataReadAttempted','status','inFlight'},
+                'Omission must not claim a snapshot, read timing or completeness')
+            require(integer(obs.get('recordedElapsedRealtimeMs')),'Omission record clock')
+            result.update(enableObservationPolicy=enable_observation_policy,enableSnapshotRead=False)
+        else:
+            for key,value in dict(atomic=False,mayUseCachedNodes=True,delay='none',
+                readMode='accessibility_snapshot_no_cache_clear',waitBudgetMs=2000).items():eq(obs,key,value)
+            require(integer(obs.get('elapsedMs')) and integer(obs.get('startedElapsedRealtimeMs')),'Observation clock')
         eq(obs,'originalFailureRetained',not accepted);require(obs['action']==action and obs['windowId']==screen['windowId'],'Action/observation lineage')
         stage_index=[i for i,(k,o) in enumerate(out) if k=='gboard_panel_stage' and o.get('sequence')==3][0]
         oi=[i for i,(k,_) in enumerate(out) if k==KEY][0]
@@ -170,16 +192,19 @@ def _audit(raw,host,expected_schema=None,*,method=None,result_key=RESULT,action_
         for suffix,duration in [('ElapsedRealtimeMs','elapsedMs'),('UptimeMs','uptimeMs')]:
             start=timing.get('started'+suffix);end=timing.get('ended'+suffix)
             require(integer(start) and integer(end,start) and integer(timing.get(duration)) and end-start==timing[duration],'Action timing')
-        require(obs['startedElapsedRealtimeMs']>=timing['endedElapsedRealtimeMs'],'Post read before action end')
-        hs=obs['hostState'];eq(hs,'status','observed')
-        for key in ('viewFocus','attached','shown','windowFocus','imeKnown','imeVisible','valueEmpty'):
-            require(type(hs.get(key)) is bool,'Host observation boolean '+key)
-        for key in ('valueLength','inputs','focusout'): require(integer(hs.get(key)),'Host numeric '+key)
-        if host in WEB_CLASSES:eq(hs,'sameDocument',True)
-        else: require(integer(hs.get('windowId')),'Native host window')
-        ps=obs['panelState'];eq(ps,'status','observed');tree=ps['snapshot']
-        require(P._screen(tree,True),'Post tree incomplete')
-        for key,value in dict(windowId=obs['windowId'],windowType=2,packageMatchesGboard=True,sameWindow=True,polls=1,incompletePolls=0).items():eq(tree,key,value)
+        if omitted:
+            require(obs['recordedElapsedRealtimeMs']>=timing['endedElapsedRealtimeMs'],'Omission before action end')
+        else:
+            require(obs['startedElapsedRealtimeMs']>=timing['endedElapsedRealtimeMs'],'Post read before action end')
+            hs=obs['hostState'];eq(hs,'status','observed')
+            for key in ('viewFocus','attached','shown','windowFocus','imeKnown','imeVisible','valueEmpty'):
+                require(type(hs.get(key)) is bool,'Host observation boolean '+key)
+            for key in ('valueLength','inputs','focusout'): require(integer(hs.get(key)),'Host numeric '+key)
+            if host in WEB_CLASSES:eq(hs,'sameDocument',True)
+            else: require(integer(hs.get('windowId')),'Native host window')
+            ps=obs['panelState'];eq(ps,'status','observed');tree=ps['snapshot']
+            require(P._screen(tree,True),'Post tree incomplete')
+            for key,value in dict(windowId=obs['windowId'],windowType=2,packageMatchesGboard=True,sameWindow=True,polls=1,incompletePolls=0).items():eq(tree,key,value)
         functional_key='gboard_panel_result' if host in WEB_CLASSES else 'gboard_native_clipboard_result'
         functional=single(functional_key)
         require(not any(k in functional for k in ('ownedHistoryTileRemoved','cleanupReopenRequired')),'History scope')

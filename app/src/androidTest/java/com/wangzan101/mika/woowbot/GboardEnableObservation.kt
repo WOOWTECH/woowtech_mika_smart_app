@@ -15,7 +15,8 @@ import java.util.concurrent.atomic.AtomicReference
 /** Test-only, once after the existing enable action. No delayed action, retry or cache clear.
  * 2s is a caller wait bound, not cancellation of an OS accessibility IPC. Snapshots are non-atomic.
  */
-internal class GboardEnableObservation(val host: String) {
+internal class GboardEnableObservation(val host: String, val policy: Policy = Policy.FULL) {
+    internal enum class Policy(val wire: String) { FULL("full"), OMIT_AFTER_ACCEPTED("omit_after_accepted") }
     /** Latest boundary only, never a tree/history. CAS freezes an immutable value before
      * emission, so a late IPC return cannot rewrite delivered evidence. Times bracket
      * Java calls (including scheduling), not time attributed solely to Android/Gboard. */
@@ -115,9 +116,39 @@ internal class GboardEnableObservation(val host: String) {
         }
     }
 
+    /** The preselected omission does not acquire or release the process-wide work guard.
+     * A prior unresolved read and an emission failure still prevent continuation. */
+    internal fun recordOmissionIfSelected(action: JSONObject, create: () -> JSONObject,
+        emit: (JSONObject) -> Unit): Boolean {
+        if (policy != Policy.OMIT_AFTER_ACCEPTED || action.opt("accepted") != true) return false
+        val out = create().put("enableObservationPolicy", policy.wire).put("dataReadAttempted", false)
+        try {
+            check(!called); called = true
+            check(!inFlight.get()) { "Previous post-enable observation unresolved" }
+            out.put("status", "omitted_by_design")
+        } catch (failure: Throwable) {
+            out.put("status", "unavailable").put("errorType", failure.javaClass.simpleName)
+        }
+        out.put("inFlight", inFlight.get())
+        result = out
+        try { emit(out) } catch (failure: Throwable) { emissionFailure = failure }
+        return true
+    }
+
     fun record(window: Int, sequence: Int, action: JSONObject,
                tree: (Int, Long, AtomicBoolean, PanelProgress) -> JSONObject) {
         // Observation cannot change the native result or replace the original exception.
+        if (recordOmissionIfSelected(action, {
+            JSONObject().put("schema", 1).put("host", host).put("stage", "clipboard_enable_onboarding")
+                .put("sequence", sequence).put("windowId", window).put("action", JSONObject(action.toString()))
+                .put("originalFailureRetained", false).put("additionalActions", 0)
+                .put("recordedElapsedRealtimeMs", SystemClock.elapsedRealtime())
+        }, { out ->
+            check(out.toString().toByteArray().size <= 4096)
+            InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+                putString("gboard_clipboard_enable_observation", out.toString())
+            })
+        })) return
         val start = SystemClock.elapsedRealtime()
         val deadline = start + 2000
         val active = AtomicBoolean(true)
@@ -133,6 +164,7 @@ internal class GboardEnableObservation(val host: String) {
             .put("additionalActions", 0).put("atomic", false).put("mayUseCachedNodes", true)
             .put("delay", "none").put("readMode", "accessibility_snapshot_no_cache_clear")
             .put("waitBudgetMs", 2000).put("startedElapsedRealtimeMs", start)
+        if (policy != Policy.FULL) out.put("enableObservationPolicy", policy.wire).put("dataReadAttempted", true)
         try {
             check(!called); called = true
             check(inFlight.compareAndSet(false, true)) { "Previous post-enable observation unresolved" }
@@ -188,6 +220,15 @@ internal class GboardEnableObservation(val host: String) {
         emissionFailure?.let { throw IllegalStateException("Post-enable observation emission failed", it) }
         check(!inFlight.get()) { "Post-enable work unresolved" }
         val out = result
+        if (out?.opt("status") == "omitted_by_design") {
+            check(policy == Policy.OMIT_AFTER_ACCEPTED && called && out.opt("enableObservationPolicy") == policy.wire &&
+                out.opt("dataReadAttempted") == false && out.opt("inFlight") == false &&
+                out.optJSONObject("action")?.opt("accepted") == true && !out.has("errorType") &&
+                !out.has("truncated") && !out.has("hostState") && !out.has("panelState") && !out.has("panelProgress")) {
+                "Invalid post-enable omission"
+            }
+            return
+        }
         val hostState = out?.optJSONObject("hostState")
         val panelState = out?.optJSONObject("panelState")
         val tree = panelState?.optJSONObject("snapshot")

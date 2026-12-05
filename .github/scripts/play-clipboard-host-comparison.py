@@ -37,8 +37,12 @@ def stop_both():
         time.sleep(1)
     return {'stopped':qa['stopped'] and stopped,'qaStopped':qa['stopped'],'testStopped':stopped,'errors':errors}
 
-def selection(host,refresh_arm=None,focus_identity=False,focused_paste=False):
+def selection(host,refresh_arm=None,focus_identity=False,focused_paste=False,enable_observation_policy="full"):
     if host not in audit.METHODS:raise ValueError('Unknown preselected host')
+    if type(enable_observation_policy) is not str or enable_observation_policy not in ('full','omit_after_accepted'):
+        raise ValueError('Unknown enable observation policy')
+    if enable_observation_policy!='full' and focused_paste is not True:
+        raise ValueError('Observation policy requires the focused method')
     if type(focus_identity) is not bool or type(focused_paste) is not bool:raise ValueError('Opt-in must be boolean')
     if focused_paste:
         if host not in focused_audit.METHODS or refresh_arm is not None or focus_identity:
@@ -53,10 +57,10 @@ def selection(host,refresh_arm=None,focus_identity=False,focused_paste=False):
     return refresh_audit.METHODS[refresh_arm]
 
 
-def parse(raw,host,refresh_arm=None,focus_identity=False,focused_paste=False):
-    expected={audit.CLASS+'#'+selection(host,refresh_arm,focus_identity,focused_paste)}
+def parse(raw,host,refresh_arm=None,focus_identity=False,focused_paste=False,enable_observation_policy="full"):
+    expected={audit.CLASS+'#'+selection(host,refresh_arm,focus_identity,focused_paste,enable_observation_policy)}
     observed,problems=RESULTS.parse_results(raw,expected)
-    diagnostic=(focused_audit.audit(raw,host) if focused_paste else identity_audit.audit(raw) if focus_identity else
+    diagnostic=(focused_audit.audit(raw,host,enable_observation_policy=enable_observation_policy) if focused_paste else identity_audit.audit(raw) if focus_identity else
                 audit.audit(raw,host,expected_schema=2 if host in audit.WEB_CLASSES else 1) if refresh_arm is None else
                 refresh_audit.audit(raw,refresh_arm))
     problems.extend(diagnostic['errors'])
@@ -65,8 +69,8 @@ def parse(raw,host,refresh_arm=None,focus_identity=False,focused_paste=False):
     return {'expected':sorted(expected),'observed':observed,'missingMethods':sorted(expected-set(observed)),
             'problems':problems,'enableDiagnostic':diagnostic}
 
-def instrumentation_command(args,host,refresh_arm=None,focus_identity=False,focused_paste=False):
-    method=selection(host,refresh_arm,focus_identity,focused_paste)
+def instrumentation_command(args,host,refresh_arm=None,focus_identity=False,focused_paste=False,enable_observation_policy="full"):
+    method=selection(host,refresh_arm,focus_identity,focused_paste,enable_observation_policy)
     if isinstance(args,list) and args[:len(base.ADB)]==base.ADB and 'instrument' in args:
         positions=[i for i in range(len(args)-2) if args[i:i+2]==['-e','expectedProductWebView']]
         if len(positions)!=1 or args[positions[0]+2]!='preserving':
@@ -76,9 +80,10 @@ def instrumentation_command(args,host,refresh_arm=None,focus_identity=False,focu
         extra=['-e','observeClipboardEnable','true','-e','clipboardHost',host]
         if focused_paste:
             selectors=[args[i+2] for i in range(len(args)-2) if args[i:i+2]==['-e','class']]
-            if selectors!=[audit.CLASS+'#'+method] or any(x in args for x in ('focusedClipboardPaste','observeClipboardRefresh','clipboardEnableRefreshArm','observeClipboardFocusIdentity')):
+            if selectors!=[audit.CLASS+'#'+method] or any(x in args for x in ('focusedClipboardPaste','observeClipboardRefresh','clipboardEnableRefreshArm','observeClipboardFocusIdentity','enableObservationPolicy')):
                 raise ValueError('Focused paste selector/argument collision')
             extra+=['-e','focusedClipboardPaste','true']
+            if enable_observation_policy!='full':extra+=['-e','enableObservationPolicy',enable_observation_policy]
         if refresh_arm is not None or focus_identity:
             selectors=[args[i+2] for i in range(len(args)-2) if args[i:i+2]==['-e','class']]
             if selectors!=[audit.CLASS+'#'+method] or any(x in args for x in ('observeClipboardRefresh','clipboardEnableRefreshArm','observeClipboardFocusIdentity')):
@@ -88,19 +93,19 @@ def instrumentation_command(args,host,refresh_arm=None,focus_identity=False,focu
         return args[:-1]+extra+args[-1:]
     return args
 
-def main(apk_dir,host,refresh_arm=None,focus_identity=False,focused_paste=False):
-    method=selection(host,refresh_arm,focus_identity,focused_paste)  # Reject before any adb/settings side effect.
+def main(apk_dir,host,refresh_arm=None,focus_identity=False,focused_paste=False,enable_observation_policy="full"):
+    method=selection(host,refresh_arm,focus_identity,focused_paste,enable_observation_policy)  # Reject before any adb/settings side effect.
     base.CLASS=audit.CLASS;base.METHOD=method
-    base.parse_output=lambda raw,*_:parse(raw,host,refresh_arm,focus_identity,focused_paste)
+    base.parse_output=lambda raw,*_:parse(raw,host,refresh_arm,focus_identity,focused_paste,enable_observation_policy)
     base.stop_qa=stop_both
     # Reuse the fixed emulator/service/version/restore protocol, adding two explicit instrumentation args.
     original_run=base.subprocess.run
     def instrument_args(args,*a,**kw):
-        return original_run(instrumentation_command(args,host,refresh_arm,focus_identity,focused_paste),*a,**kw)
+        return original_run(instrumentation_command(args,host,refresh_arm,focus_identity,focused_paste,enable_observation_policy),*a,**kw)
     base.subprocess.run=instrument_args
     identity={'host':host,'diagnosticOnly':True,'productAcceptance':False,'diagnosticSchema':2 if host in audit.WEB_CLASSES else 1}
     if refresh_arm is not None:identity['refreshComparison']=refresh_audit.contract(refresh_arm)
-    if focused_paste:identity.update(focusedPasteRevision=1)
+    if focused_paste:identity.update(focusedPasteRevision=1,enableObservationPolicy=enable_observation_policy)
     if focus_identity:identity.update(refreshComparison=refresh_audit.contract('refresh'),focusIdentityRevision=identity_audit.REVISION)
     try:
         code=base.main(apk_dir,receipt_scope='Preselected '+host+' host Gboard body onboarding diagnostic; no toolbar repair, action retry, speech/gesture or POCO claim',
@@ -119,4 +124,5 @@ if __name__=='__main__':
     mode.add_argument('--refresh-arm',choices=tuple(refresh_audit.METHODS))
     mode.add_argument('--focus-identity',action='store_true')
     mode.add_argument('--focused-paste',action='store_true')
-    args=cli.parse_args();raise SystemExit(main(args.apk_dir,args.host,args.refresh_arm,args.focus_identity,args.focused_paste))
+    cli.add_argument('--enable-observation-policy',choices=('full','omit_after_accepted'),default='full')
+    args=cli.parse_args();raise SystemExit(main(args.apk_dir,args.host,args.refresh_arm,args.focus_identity,args.focused_paste,args.enable_observation_policy))
