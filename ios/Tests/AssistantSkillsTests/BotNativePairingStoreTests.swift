@@ -190,9 +190,13 @@ import XCTest
         XCTAssertEqual(prepared.code, BotNativePairingUITestFixture.code)
         XCTAssertEqual(try BotNativePairingUITestFixture.keychainService(arguments: preparedArgs),
                        "io.woowtech.assistant.native-pair-fixture." + id)
-        invalidArguments += [[preparedInvitation], args + [preparedInvitation], args + [chat, preparedInvitation],
-                             args + [history, preparedInvitation], preparedArgs + [preparedInvitation],
-                             preparedArgs + [preparedInvitation + "=true"], preparedArgs + ["-LiveModelUITest"]]
+        invalidArguments.append([preparedInvitation])
+        invalidArguments.append(args + [preparedInvitation])
+        invalidArguments.append(args + [chat, preparedInvitation])
+        invalidArguments.append(args + [history, preparedInvitation])
+        invalidArguments.append(preparedArgs + [preparedInvitation])
+        invalidArguments.append(preparedArgs + [preparedInvitation + "=true"])
+        invalidArguments.append(preparedArgs + ["-LiveModelUITest"])
         for requiredFlag in required + [chat, history] {
             invalidArguments.append(preparedArgs.filter { $0 != requiredFlag })
             invalidArguments.append(preparedArgs + [requiredFlag])
