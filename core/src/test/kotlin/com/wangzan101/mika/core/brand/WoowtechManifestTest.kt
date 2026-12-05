@@ -33,10 +33,10 @@ class WoowtechManifestTest {
         return all.toMap()
     }
 
-    /** WOOWTECH alone needs the framework device-credential prompt for store recovery. */
+    /** WOOWTECH alone needs device-credential recovery and foreground approximate website location. */
     @Test
     fun woowtechFlavorManifestAddsNoOtherPermission() {
-        assertOnlyRemovesDataSync("woowtech/AndroidManifest.xml", biometric = true)
+        assertOnlyRemovesDataSync("woowtech/AndroidManifest.xml", biometric = true, coarseLocation = true)
     }
 
     /** Same for apporoplay: src/apporo's exact-alarm permissions must not come along. */
@@ -45,13 +45,22 @@ class WoowtechManifestTest {
         assertOnlyRemovesDataSync("apporoplay/AndroidManifest.xml")
     }
 
-    private fun assertOnlyRemovesDataSync(path: String, biometric: Boolean = false) {
+    private fun assertOnlyRemovesDataSync(path: String, biometric: Boolean = false, coarseLocation: Boolean = false) {
         val expected = mutableSetOf("android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.CAMERA", "android.permission.MODIFY_AUDIO_SETTINGS")
         if (biometric) expected.add("android.permission.USE_BIOMETRIC")
+        if (coarseLocation) expected.add("android.permission.ACCESS_COARSE_LOCATION")
         assertEquals(expected, permissions(path).keys)
         assertEquals("", permissions(path).getValue("android.permission.MODIFY_AUDIO_SETTINGS"))
         assertFalse("audio settings belong to browser flavors", "android.permission.MODIFY_AUDIO_SETTINGS" in permissions("main/AndroidManifest.xml"))
         if (biometric) assertEquals("", permissions(path).getValue("android.permission.USE_BIOMETRIC"))
+        if (coarseLocation) assertEquals("", permissions(path).getValue("android.permission.ACCESS_COARSE_LOCATION"))
+        assertFalse("location must not reach other flavors through the shared manifest",
+            "android.permission.ACCESS_COARSE_LOCATION" in permissions("main/AndroidManifest.xml"))
+        for (manifestPath in listOf("main/AndroidManifest.xml", path)) {
+            for (forbidden in listOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_BACKGROUND_LOCATION")) {
+                assertFalse("$manifestPath must not request $forbidden", forbidden in permissions(manifestPath))
+            }
+        }
         val nodes = manifest(path).getElementsByTagName("uses-permission")
         val removed = (0 until nodes.length).map { nodes.item(it) as Element }
             .single { it.getAttributeNS(androidNs, "name") == "android.permission.FOREGROUND_SERVICE_DATA_SYNC" }
@@ -60,6 +69,11 @@ class WoowtechManifestTest {
         val camera = (0 until features.length).map { features.item(it) as Element }
             .single { it.getAttributeNS(androidNs, "name") == "android.hardware.camera" }
         assertEquals("false", camera.getAttributeNS(androidNs, "required"))
+        if (coarseLocation) {
+            val location = (0 until features.length).map { features.item(it) as Element }
+                .single { it.getAttributeNS(androidNs, "name") == "android.hardware.location" }
+            assertEquals("false", location.getAttributeNS(androidNs, "required"))
+        }
         // The flavor manifest has a higher priority than src/main; the package comes from the module's namespace.
         assertFalse(manifest(path).hasAttribute("package"))
     }
