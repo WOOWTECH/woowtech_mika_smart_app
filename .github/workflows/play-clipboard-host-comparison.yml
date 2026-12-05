@@ -73,6 +73,21 @@ jobs:
           python3 .github/scripts/test-gboard-panel-results.py
           python3 .github/scripts/test-play-clipboard-onboarding.py
           python3 .github/scripts/test-gboard-clipboard-host-results.py
+          python3 - <<'PY'
+          import importlib.util, os, subprocess, sys
+          from pathlib import Path
+          spec = importlib.util.spec_from_file_location('bootstrap', '.github/scripts/bootstrap-gradle.py')
+          bootstrap = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(bootstrap)
+          bootstrap.check_properties(Path('gradle/wrapper/gradle-wrapper.properties'))
+          cache = Path(os.environ.get('GRADLE_USER_HOME') or Path.home() / '.gradle')
+          archive = bootstrap.cache_zip(cache)
+          assert bootstrap.installed_cache(archive), 'Expected the verified bootstrap distribution'
+          compiler = archive.parent / ('gradle-' + bootstrap.VERSION) / 'lib'
+          subprocess.run([sys.executable, '.github/scripts/test-gboard-enable-continuation.py',
+                          '--java', str(Path(os.environ['JAVA_HOME']) / 'bin/java'),
+                          '--compiler-lib', str(compiler)], check=True)
+          PY
       - name: Build isolated test APKs
         env:
           COMPLETE_CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}

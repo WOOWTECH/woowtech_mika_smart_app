@@ -99,6 +99,26 @@ class HostTests(unittest.TestCase):
  def test_nonatomic_post_changed_does_not_rescue_false(self):
   f=fixtures('product',False);f[2]['hostState'].update(valueEmpty=False,valueLength=6,inputs=1)
   o=A.audit(raw('product',f),'product');self.assertTrue(o['valid'],o);self.assertFalse(o['methodPassed'])
+ def test_accepted_enable_stopped_on_incomplete_observer_is_not_functional_pass(self):
+  for h in A.METHODS:
+   for reason in ('timeout','unavailable','capped'):
+    f=fixtures(h,False)
+    f[1][3]['screen']['action']['accepted']=True
+    f[2]['action']=copy.deepcopy(f[1][3]['screen']['action'])
+    f[2].update(status=reason,originalFailureRetained=False,inFlight=reason=='timeout')
+    f[3]['observation'].update(status=reason,inFlight=reason=='timeout')
+    parsed=R.parse(raw(h,f),h)
+    self.assertFalse(parsed['enableDiagnostic']['methodPassed'])
+    self.assertFalse(parsed['enableDiagnostic']['observationEligible'])
+    self.assertTrue(parsed['problems'])
+    self.assertEqual([s['name'] for s in f[0]['states']],['before'])
+    self.assertFalse(f[0]['clipboardWritten'])
+ def test_later_success_or_missing_emission_cannot_rescue_incomplete_observer(self):
+  for h in A.METHODS:
+   f=fixtures(h);f[2].update(status='timeout',inFlight=True)
+   self.assertFalse(A.audit(raw(h,f),h)['valid'])
+   f=fixtures(h);s=raw(h,f).replace(payload(A.KEY,f[2]),'')
+   self.assertFalse(A.audit(s,h)['valid'])
  def test_false_cannot_paste_or_pass(self):
   for h in A.METHODS:
    f=fixtures(h,False)

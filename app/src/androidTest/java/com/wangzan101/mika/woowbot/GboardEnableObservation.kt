@@ -118,6 +118,24 @@ internal class GboardEnableObservation(val host: String) {
     }
     fun summary() = JSONObject().put("invoked", called).put("inFlight", inFlight.get())
         .put("status", result?.optString("status") ?: "notInvoked")
+    /** Called only after accepted=true, before any subsequent panel read or action. */
+    fun requireCompleteBeforeNextStage() {
+        // Keep the stored emission error for teardown. Rethrowing the same instance here
+        // would make outer cleanup try to add that Throwable as its own suppressed error.
+        emissionFailure?.let { throw IllegalStateException("Post-enable observation emission failed", it) }
+        check(!inFlight.get()) { "Post-enable work unresolved" }
+        val out = result
+        val hostState = out?.optJSONObject("hostState")
+        val panelState = out?.optJSONObject("panelState")
+        val tree = panelState?.optJSONObject("snapshot")
+        check(called && out?.opt("status") == "collected" && out.opt("inFlight") == false &&
+            !out.has("errorType") && (!out.has("truncated") || out.opt("truncated") == false) &&
+            hostState?.opt("status") == "observed" && !hostState.has("errorType") &&
+            panelState?.opt("status") == "observed" && !panelState.has("errorType") &&
+            tree?.opt("complete") == true && tree.opt("truncated") == false && !tree.has("errorType")) {
+            "Post-enable observation incomplete"
+        }
+    }
     fun assertQuiescent() { emissionFailure?.let { throw it }; check(!inFlight.get()) { "Post-enable work unresolved" } }
     private fun unknown(failure: Throwable) = JSONObject().put("status", "unavailable").put("errorType", failure.javaClass.simpleName)
     private companion object { val inFlight = AtomicBoolean(false) }

@@ -117,6 +117,10 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             throw original
         }
         check(record.getBoolean("accepted")) { "Panel action refused" }
+        if (observeEnable) {
+            check(!record.has("observationErrorType")) { "Post-enable observation failed" }
+            enableObservation!!.requireCompleteBeforeNextStage()
+        }
     }
 
     /** Failure-only reads, no delay/action/refresh/cache clear. The two-second wait is
