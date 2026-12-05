@@ -168,6 +168,33 @@ class TeamDeliveryTests(unittest.TestCase):
                              '240' if scope == 'remaining-wk' else '300')
             self.assertFalse(any('retry' in arg or 'iterations' in arg for arg in cmd))
 
+    def test_unusable_frontend_stops_before_build_and_keeps_failure_evidence(self):
+        from test_release_workflow_guard import jobs, steps, condition
+
+        workflow = ci.ROOT.parent / '.github/workflows/ios-mobile-capability-audit.yml'
+        job = jobs(workflow.read_text())['team-delivery-simulator']
+        ordered = steps(job)
+        select = lambda text: next(s for s in ordered if text in s.splitlines()[0])
+        prepare = select("Prepare this job's disposable iPad A16")
+        frontend = select('Start the owned Simulator frontend')
+        build = select('Build Simulator app and tests exactly once')
+        focused = select('Gate on reading5')
+        cleanup = select('Delete only the owned simulator')
+        evidence = select('Preserve complete Simulator evidence')
+        self.assertLess(ordered.index(prepare), ordered.index(frontend))
+        self.assertLess(ordered.index(frontend), ordered.index(build))
+        self.assertLess(ordered.index(build), ordered.index(focused))
+        for step, minutes in ((prepare, 10), (frontend, 3), (build, 35)):
+            self.assertIsNone(condition(step, 8), 'Keep implicit success() gating')
+            self.assertNotIn('continue-on-error', step)
+            self.assertIn(f'timeout-minutes: {minutes}', step)
+        self.assertNotIn('prepare_simulator_webkit.py', prepare)
+        self.assertLess(build.index('bind-build'), build.index('prepare_simulator_webkit.py'))
+        self.assertEqual(condition(cleanup, 8), 'always()')
+        self.assertEqual(condition(evidence, 8), 'always()')
+        self.assertLess(ordered.index(focused), ordered.index(cleanup))
+        self.assertLess(ordered.index(cleanup), ordered.index(evidence))
+
 
 class CandidatePlatformSliceTests(unittest.TestCase):
     def test_only_simulator_guarded_method_moves_out_of_mac_core(self):

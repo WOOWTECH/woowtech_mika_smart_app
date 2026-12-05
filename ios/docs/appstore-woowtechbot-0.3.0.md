@@ -139,6 +139,19 @@ UI 方法已實際開始；核心及 unsigned device gate 亦已通過。focused
 並在已為直向時略過重複直向指定。180 秒、10 秒 waiter、真實拖曳／點擊、完整 live
 receipt 前後讀取及同次 AX correlation 均保留；仍待新固定來源編譯與動態驗證。
 
+`6c4489c0`／run `47462165117` 的核心與 unsigned device 原包已核對通過，Simulator
+亦已編譯成功，但 frontend 前置留下 0-byte 截圖並失敗，195 個測試全未開始。
+這不是新一輪 App 方法失敗，也未驗證上述長對話修補。後續將 owned Simulator 的
+開機與 frontend 檢查移到 App 編譯之前，環境失敗時仍清理自有裝置及保存證據，
+原 10／3／35 分鐘與逐方法限制不變，避免這類錯誤在編譯後才被發現。
+
+三語上架草稿的欄位長度已另核對，keywords 以 UTF-8 bytes 計算；仍是草稿，沒有
+同步至 App Store Connect。[Apple 規格](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
+目前要求的 iPad 13 吋截圖不能由 A16 測試附件代替，須另擷取最後候選的實際畫面。
+[審查登入說明](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/)
+要求登入必需的 demo 帳號不能到期；先前 20 分鐘 QA session 不當作正式審查登入。
+HA 來源已有 email 與一般 session 路徑，但正式可用安排及模型可回覆狀態尚未驗證。
+
 隱私政策來源候選已固定為 `4c8e05aa`，獨立分支 `relay/ios-web-profile-privacy-1205`。
 雙語補充網站定位／錄音、獨立 profiles、Bot 下載的 Documents 副本、局部登出與
 Keychain 清理界線，以及 HA context 的可能保存與轉送。經來源複核修正後，local
