@@ -258,11 +258,39 @@ class QueryHistoryAudit(unittest.TestCase):
                     text = ''
                 elif tail[:3] == ['shell', 'am', 'force-stop']: text = ''
                 elif tail == ['shell', 'ps', '-A', '-o', 'NAME']:
-                    text = '' if fault == 'unknown_ps' else 'NAME\ninit\n'
-                elif tail == ['shell', 'dumpsys', 'activity', 'instrumentation']:
-                    text = 'ACTIVITY MANAGER INSTRUMENTATION\n' + ('Active instrumentation\n' if fault == 'active' else '')
+                    text = 'NAME\ninit\n'
+                    if fault == 'unknown_ps': text = ''
+                    if fault == 'header_only_ps': text = 'NAME\n'
+                    if fault == 'process_present': text += runner.PACKAGE + '.test:reader_like\n'
+                    if fault == 'failed_ps':
+                        kwargs['stdout'].write(text.encode())
+                        kwargs['stderr'].write(b'synthetic ps failure')
+                        raise subprocess.CalledProcessError(1, cmd)
+                elif tail[:4] == ['shell', 'dumpsys', 'activity', 'processes']:
+                    self.assertIn(tail[4], (runner.PACKAGE, runner.PACKAGE + '.test'))
+                    text = runner.PROCESS_HEADER + '\n'
+                    if fault in ('active', 'total_cap') or (fault == 'active_test' and tail[4].endswith('.test')):
+                        text += '  Active instrumentation:\n    Instrumentation #0: synthetic\n'
+                    if fault == 'total_cap': text += ' ' * 60000 + '\n'
+                    text += '  mForceBackgroundCheck=false\n'
+                    if fault == 'unknown_dump': text = 'Unknown command: instrumentation\n'
+                    if fault == 'wrong_dump': text = 'ACTIVITY MANAGER INSTRUMENTATION\n'
+                    if fault == 'partial_dump': text = runner.PROCESS_HEADER + '\n'
+                    if fault == 'truncated_dump': text += 'x' * runner.STOP_STDOUT_LIMIT
+                    if fault == 'failed_dump':
+                        kwargs['stdout'].write(text.encode())
+                        kwargs['stderr'].write(b'synthetic dump failure')
+                        raise subprocess.CalledProcessError(2, cmd)
+                    if fault == 'timeout_dump':
+                        kwargs['stdout'].write(runner.PROCESS_HEADER.encode())
+                        raise subprocess.TimeoutExpired(cmd, kwargs['timeout'])
+                    if fault == 'stderr_dump': kwargs['stderr'].write(b'Permission Denial: synthetic')
+                    if fault == 'bad_encoding': kwargs['stdout'].write(b'\xff')
+                    if fault == 'large_stderr': kwargs['stderr'].write(b'x' * (runner.STOP_STDERR_LIMIT + 1))
                 elif tail[:1] == ['install']: text = 'Success'
                 else: raise AssertionError(cmd)
+                if 'stdout' in kwargs:
+                    kwargs['stdout'].write(text.encode())
                 return SimpleNamespace(returncode=0, stdout=text, stderr='')
             cwd = os.getcwd()
             try:
@@ -330,7 +358,9 @@ class QueryHistoryAudit(unittest.TestCase):
         self.assertEqual(2, sum(c[3:] == ['shell', 'settings', 'get', 'secure', 'enabled_accessibility_services'] for c in calls))
 
     def test_runner_unknown_or_active_process_evidence_cannot_claim_cleanup(self):
-        for fault in ('unknown_ps', 'active'):
+        for fault in ('unknown_ps', 'header_only_ps', 'active', 'active_test', 'process_present',
+                      'unknown_dump', 'wrong_dump', 'partial_dump', 'failed_ps', 'failed_dump',
+                      'timeout_dump', 'stderr_dump', 'bad_encoding', 'large_stderr', 'truncated_dump', 'total_cap'):
             calls, receipt = self.runner_fixture(fault=fault)
             self.assertFalse(receipt['valid'])
             self.assertFalse(receipt['contrastEligible'])
@@ -338,6 +368,118 @@ class QueryHistoryAudit(unittest.TestCase):
             self.assertFalse(receipt['cleanup']['verified'])
             self.assertTrue(all(not x['attempted'] for x in receipt['cleanup']['settingsRestored'].values()))
             self.assertLessEqual(sum(c[3:] == ['shell', 'ps', '-A', '-o', 'NAME'] for c in calls), 5)
+
+    def test_supported_process_dump_format_and_exact_process_boundaries(self):
+        spec = importlib.util.spec_from_file_location('stop_format_runner', HERE / 'web-ax-query-history.py')
+        runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner)
+        complete = runner.PROCESS_HEADER + '\n  mForceBackgroundCheck=false\n'
+        dumps = {p: complete for p in (runner.PACKAGE, runner.PACKAGE + '.test')}
+        self.assertTrue(runner.stopped('NAME\ninit\n', dumps))
+        # Similar package prefixes are not the exact QA or its colon-suffixed process.
+        for name in (runner.PACKAGE + 'other', runner.PACKAGE + '.testing', runner.PACKAGE + '.testx:reader'):
+            self.assertTrue(runner.stopped('NAME\ninit\n' + name, dumps))
+        for name in (runner.PACKAGE, runner.PACKAGE + ':sandboxed_process0', runner.PACKAGE + '.test',
+                     runner.PACKAGE + '.test:reader_like', runner.PACKAGE + '.test:web_host'):
+            self.assertFalse(runner.stopped('NAME\ninit\n' + name, dumps))
+        for ps in ('', 'Unknown command: ps', 'NAME', 'NAME\nError', 'PID NAME\n1 init',
+                   'NAME\ninit\nError: command failed', 'NAME\ninit\nbad\x00name'):
+            with self.subTest(ps=ps), self.assertRaises(ValueError): runner.stopped(ps, dumps)
+        for bad in ('', 'ACTIVITY MANAGER INSTRUMENTATION\n', runner.PROCESS_HEADER,
+                    complete + 'DUMP TIMEOUT', complete + 'Unknown command: processes',
+                    runner.PROCESS_HEADER + '\nException occurred while dumping\n  mForceBackgroundCheck=false',
+                    complete + complete, complete.replace('false', 'unknown')):
+            with self.subTest(dump=bad), self.assertRaises(ValueError):
+                runner.stopped('NAME\ninit', {**dumps, runner.PACKAGE: bad})
+        for missing in (runner.PACKAGE, runner.PACKAGE + '.test'):
+            with self.assertRaises(ValueError):
+                runner.stopped('NAME\ninit', {k: v for k, v in dumps.items() if k != missing})
+        self.assertFalse(runner.stopped('NAME\ninit', {**dumps, runner.PACKAGE + '.test':
+            complete.replace('  mForce', '  Active instrumentation:\n    Instrumentation #0: synthetic\n  mForce')}))
+
+    def test_stop_queries_are_package_filtered_and_raw_is_bounded(self):
+        calls, receipt = self.runner_fixture()
+        records = receipt['cleanup']['stopObservations']['records']
+        self.assertEqual(5, len(records))  # two stop commands plus ps and both package dumps
+        self.assertEqual([['shell', 'dumpsys', 'activity', 'processes', package]
+                          for package in ('io.woowtech.agent.pocomediaqa', 'io.woowtech.agent.pocomediaqa.test')],
+                         [c[3:] for c in calls if c[3:6] == ['shell', 'dumpsys', 'activity']])
+        for r in records:
+            self.assertEqual(0, r['exitCode'])
+            self.assertFalse(r['timedOut'] or r['truncated'])
+            self.assertIsNone(r['errorType'])
+            self.assertGreaterEqual(r['durationMs'], 0)
+            self.assertNotIn('settings', r['command'])
+        self.assertEqual('NAME\ninit\n', records[2]['stdout'])
+        self.assertTrue(records[3]['stdout'].endswith('mForceBackgroundCheck=false\n'))
+        self.assertNotIn('synthetic.reader/.Reader', json.dumps(receipt['cleanup']))
+
+    def test_failed_stop_commands_retain_exit_timeout_and_raw_without_restoration(self):
+        for fault, exit_code, timed_out in (('failed_ps', 1, False), ('failed_dump', 2, False),
+                                           ('timeout_dump', None, True)):
+            calls, receipt = self.runner_fixture(fault=fault)
+            r = receipt['cleanup']['stopObservations']['records'][-1]
+            self.assertEqual(exit_code, r['exitCode'])
+            self.assertEqual(timed_out, r['timedOut'])
+            self.assertTrue(r['stdout'])
+            self.assertEqual('TimeoutExpired' if timed_out else 'CalledProcessError', r['errorType'])
+            if not timed_out: self.assertIn('synthetic', r['stderr'])
+            self.assertTrue(receipt['methodAuditValid'] and receipt['targetPassed'])
+            self.assertFalse(receipt['valid'] or receipt['contrastEligible'])
+            self.assertFalse(any(c[3] == 'shell' and c[4].startswith('settings ') for c in calls))
+
+    def test_stop_raw_stream_and_total_caps_fail_closed(self):
+        for fault in ('truncated_dump', 'total_cap'):
+            _, receipt = self.runner_fixture(fault=fault)
+            obs = receipt['cleanup']['stopObservations']
+            self.assertLessEqual(obs['retainedBytes'], obs['totalLimitBytes'])
+            self.assertTrue(any(r['truncated'] for r in obs['records']))
+            self.assertLessEqual(len(obs['records']), 17)
+            for r in obs['records']:
+                self.assertLessEqual(len(r['stdout'].encode()), obs['stdoutLimitBytes'])
+                self.assertLessEqual(len(r['stderr'].encode()), obs['stderrLimitBytes'])
+            self.assertFalse(receipt['cleanup']['processesStopped'])
+            self.assertFalse(receipt['cleanup']['verified'])
+            self.assertTrue(all(not x['attempted'] for x in receipt['cleanup']['settingsRestored'].values()))
+
+    def test_unknown_output_is_retained_instead_of_being_reported_as_absence(self):
+        for fault, expected in (('unknown_dump', 'Unknown command: instrumentation\n'),
+                                ('partial_dump', 'ACTIVITY MANAGER RUNNING PROCESSES (dumpsys activity processes)\n'),
+                                ('unknown_ps', '')):
+            _, receipt = self.runner_fixture(fault=fault)
+            records = receipt['cleanup']['stopObservations']['records']
+            observed = [r for r in records if r['step'] == ('process-list' if fault == 'unknown_ps' else 'process-dump')]
+            self.assertTrue(observed)
+            self.assertEqual(expected, observed[0]['stdout'])
+            self.assertEqual(0, observed[0]['exitCode'])  # A successful exit alone proves no absence.
+            self.assertEqual([{'step': 'verify-stop', 'errorType': 'ValueError'}], receipt['cleanup']['errors'])
+            self.assertTrue(receipt['targetPassed'])
+            self.assertFalse(receipt['valid'] or receipt['contrastEligible'])
+
+    def test_cleanup_deadline_limits_commands_and_prevents_unconfirmed_restore(self):
+        spec = importlib.util.spec_from_file_location('deadline_runner', HERE / 'web-ax-query-history.py')
+        runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner)
+        clock = [0.0]
+        calls = []
+        def run(*args, **kwargs):
+            calls.append((args, kwargs['timeout']))
+            self.assertGreater(kwargs['timeout'], 0)
+            self.assertLessEqual(kwargs['timeout'], min(8, 45 - clock[0]))
+            clock[0] += kwargs['timeout']
+            if args[1:3] == ('am', 'force-stop'):
+                return SimpleNamespace(returncode=0)
+            text = 'NAME\ninit\n' if args[1] == 'ps' else (runner.PROCESS_HEADER +
+                '\n  Active instrumentation:\n  mForceBackgroundCheck=false\n')
+            kwargs['stdout'].write(text.encode())
+            return SimpleNamespace(returncode=0)
+        with mock.patch.object(runner.time, 'monotonic', side_effect=lambda: clock[0]), \
+             mock.patch.object(runner.time, 'sleep', side_effect=lambda value: clock.__setitem__(0, clock[0] + value)):
+            result = runner.cleanup(run, {key: 'null' for key in runner.SETTINGS})
+        self.assertLessEqual(clock[0], 45)
+        self.assertLessEqual(len(calls), 17)
+        self.assertFalse(result['processesStopped'] or result['verified'])
+        self.assertTrue(all(not x['attempted'] for x in result['settingsRestored'].values()))
+        self.assertTrue(result['errors'])
+        self.assertFalse(any('settings' in args for args, _ in calls))
 
     def test_runner_wrong_provider_refused_before_install(self):
         calls, receipt = self.runner_fixture(provider='161.0.8199.0')

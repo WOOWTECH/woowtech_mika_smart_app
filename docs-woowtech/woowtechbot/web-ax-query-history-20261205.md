@@ -1,6 +1,6 @@
 This candidate separates explicit predecessor AX traversal from warm WebView host
-lifetime. It is test-only and has no device result yet. It does not change the
-product, the previous warm/reset method, its parser, or its receipts.
+lifetime. It is test-only; the first recorded pair below was ineligible because
+runner cleanup failed. It does not change the product, the previous warm/reset method, its parser, or its receipts.
 
 Use two fresh default API35 GitHub AVDs with the same newly built APK pair and
 `com.android.webview` **124.0.6367.219**. The runner rejects other providers before
@@ -106,3 +106,66 @@ does not reproduce and provides no product fix. OS-initiated accessibility queri
 are not suppressed or measured. The periodic JS/probe and timing remain potential
 measurement effects shared by both arms. This is not a replay of cbe's schedule,
 physical POCO158 testing, actual TalkBack gestures or Chinese IME acceptance.
+
+Cleanup-only correction after run47452449809 (source8944ea8b): both target methods
+passed and measurement auditing accepted traverse33/no_query0. Both runner receipts
+reported `verify-stop: ValueError`, `processesStopped=false`, skipped setting
+restoration and `contrastEligible=false`. Preserve those complete-run failures.
+The old runner did not save stop command output, so the source mismatch below does
+not establish the unique cause of either actual ValueError.
+
+Android15r1 primary source supports `dumpsys activity processes <package>`:
+
+- [ActivityManagerService.java:10916–10926](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/am/ActivityManagerService.java#10916)
+  dispatches `processes`/`p` and accepts the exact package filter. Its unknown-command
+  branch at11040–11051 tries an activity/shell command; it is not an instrumentation
+  listing. The old `ACTIVITY MANAGER INSTRUMENTATION` header has no matching emitter.
+- [ProcessList.java:4441/4487/4520](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/am/ProcessList.java#4441)
+  emits `ACTIVITY MANAGER RUNNING PROCESSES (dumpsys activity processes)`, calls
+  `dumpActiveInstruments`, then delegates the final process details to AMS.
+- [AMS:11239–11262](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-15.0.0_r1/services/core/java/com/android/server/am/ActivityManagerService.java#11239)
+  includes an active instrument when either its instrumentation package or target
+  package matches, and emits `Active instrumentation:`. The unconditional
+  `mForceBackgroundCheck=true|false` at11501 terminates this process dump.
+
+Decoded official source SHA256 values (not runtime/provider attribution):
+AMS `e713ead4798bf56ec8b590202e3473384eb8d1f4986a2b05c5124c3acb824285`
+(949150 bytes, matching the locally saved android15-ams-source/source.json);
+ProcessList `f4ed9143138c6ef1120e53c4d019043ca0ab5763ba4b4cc2c96f0370893c7faf`
+(266437 bytes, fetched from the same fixed official tag).
+
+The corrected cleanup retains its45s overall deadline, <=8s command timeout and
+<=5 read-only polls. Each poll reads `ps -A -o NAME` and both exact QA/test package
+process dumps. A valid ps header and init row, complete exact process-dump framing,
+zero command exit code and empty stderr are required. Exact package names and their
+colon-suffixed child processes block restoration; unrelated prefix lookalikes do
+not. Either active-instrumentation section blocks restoration. Unknown output,
+missing footer, command error/timeout, invalid encoding or receipt truncation must
+never count as absence. The two settings are restored independently only after
+confirmed absence; cleanup failure still invalidates the comparison.
+
+`cleanup.stopObservations` is additive schema1 inside the existing runner receipt:
+fixed command/step/poll, exitCode, timedOut, errorType, durationMs, stdout/stderr,
+stream byte counts and truncated. Only the force-stop/ps/filtered-process-dump
+commands are captured, never the prior secure-setting values. Retained raw bytes
+are capped at64KiB stdout and4KiB stderr per command and256KiB total, with at most17
+records. Temporary command-output files avoid unbounded in-memory pipe capture;
+the byte caps govern the retained receipt, not an OS IPC hard limit or a disk quota.
+Any over-cap output invalidates cleanup rather than certifying a partial dump.
+Output/error observations are retained even on failed commands and timeouts.
+
+Offline checks cover the official header/footer, missing/unknown/duplicate framing,
+active instrumentation in either package, exact/colon process boundaries, failed
+commands and stderr, timeout, both byte caps, independently restored settings and
+preservation of the original method outcome. They use subprocess fakes, not an AVD.
+This change modifies only final runner cleanup and its diagnostics/tests; APKs,
+selectors, instrumentation scheduling, functional assertions and method parser are
+unchanged. New on-device cleanup verification remains pending the parent's CI.
+
+Local validation for this cleanup candidate:
+`python3 .github/scripts/test-web-ax-query-history-results.py` passed27 tests. Python syntax
+compilation and `git diff --check` passed. An AST comparison confirms the runner's
+`main()` is unchanged. Read-only replay of both8944 raw instrumentation logs still
+returns method-valid/target-passed, while their saved run receipts remain invalid
+and comparison-ineligible because cleanup failed. No old receipt was rewritten;
+no instrumentation, device, Gradle or CI was run locally.

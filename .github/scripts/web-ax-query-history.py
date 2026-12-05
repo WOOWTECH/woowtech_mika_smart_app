@@ -13,6 +13,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
@@ -23,6 +24,10 @@ SELECTOR = auditor.SELECTOR
 PACKAGE = 'io.woowtech.agent.pocomediaqa'
 PREFIX = 'web-ax-query-history-'
 SETTINGS = ('enabled_accessibility_services', 'accessibility_enabled')
+PROCESS_HEADER = 'ACTIVITY MANAGER RUNNING PROCESSES (dumpsys activity processes)'
+STOP_STDOUT_LIMIT = 64 * 1024
+STOP_STDERR_LIMIT = 4 * 1024
+STOP_TOTAL_LIMIT = 256 * 1024
 
 
 def require(value, reason):
@@ -30,13 +35,28 @@ def require(value, reason):
         raise ValueError(reason)
 
 
-def stopped(ps, instrumentation):
+def stopped(ps, process_dumps):
+    # Android 15 r1 ProcessList:4441/4487, AMS:11239-11262/11501.
+    # Both package filters are required; AMS matches instrumentation OR target package.
     lines = [line.strip() for line in ps.splitlines() if line.strip()]
-    require(lines and lines[0] == 'NAME', 'Unrecognized process list')
-    require(instrumentation.lstrip().startswith('ACTIVITY MANAGER INSTRUMENTATION'), 'Unknown instrumentation listing')
+    require(lines and lines[0] == 'NAME' and 'init' in lines[1:] and
+            all(re.fullmatch(r'[^\s\x00-\x1f\x7f]+', name) for name in lines[1:]),
+            'Unrecognized process list')
     packages = (PACKAGE, PACKAGE + '.test')
+    require(set(process_dumps) == set(packages), 'Both package process dumps required')
+    active = False
+    for dump in process_dumps.values():
+        rows = [line.strip() for line in dump.splitlines() if line.strip()]
+        require(rows and rows[0] == PROCESS_HEADER and rows.count(PROCESS_HEADER) == 1 and
+                re.fullmatch(r'mForceBackgroundCheck=(true|false)', rows[-1]),
+                'Unknown or incomplete process dump')
+        error_prefixes = ('unknown command', 'bad activity command', 'permission denial',
+                          'error:', 'exception occurred while dumping')
+        require(not any(row.lower().startswith(error_prefixes) for row in rows) and
+                'DUMP TIMEOUT' not in dump.upper(), 'Process dump reported an error')
+        active |= bool(re.search(r'Active instrumentation', dump, re.IGNORECASE))
     absent = not any(name == p or name.startswith(p + ':') for name in lines[1:] for p in packages)
-    return absent and not re.search(r'Active instrumentation', instrumentation, re.IGNORECASE)
+    return absent and not active
 
 
 def cleanup(run, saved):
@@ -44,21 +64,64 @@ def cleanup(run, saved):
     errors = []
     result = {'processesStopped': False, 'settingsRestored': {}, 'errors': errors, 'verified': False}
     deadline = time.monotonic() + 45
-    def call(*args):
+    observations = {'schema': 1, 'stdoutLimitBytes': STOP_STDOUT_LIMIT,
+                    'stderrLimitBytes': STOP_STDERR_LIMIT, 'totalLimitBytes': STOP_TOTAL_LIMIT,
+                    'retainedBytes': 0, 'records': []}
+    result['stopObservations'] = observations
+    def timeout():
         remaining = deadline - time.monotonic()
         require(remaining > 0, 'Cleanup deadline')
-        return run(*args, capture_output=True, timeout=min(8, remaining)).stdout
+        return min(8, remaining)
+    def call(*args):
+        return run(*args, capture_output=True, timeout=timeout()).stdout
+    def observe(step, poll, *args):
+        # Capture only fixed stop/read commands, never secure-setting values. Files avoid
+        # unbounded in-memory pipe capture; receipt bytes have per-stream and total caps.
+        entry = {'step': step, 'poll': poll, 'command': list(args), 'exitCode': None,
+                 'timedOut': False, 'truncated': False, 'errorType': None}
+        observations['records'].append(entry)
+        start = time.monotonic()
+        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+            try:
+                entry['exitCode'] = run(*args, stdout=stdout, stderr=stderr,
+                                        timeout=timeout()).returncode
+            except subprocess.CalledProcessError as error:
+                entry.update(exitCode=error.returncode, errorType=type(error).__name__)
+            except subprocess.TimeoutExpired as error:
+                entry.update(timedOut=True, errorType=type(error).__name__)
+            except Exception as error:
+                entry['errorType'] = type(error).__name__
+            finally:
+                entry['durationMs'] = round((time.monotonic() - start) * 1000)
+                for key, stream, cap in (('stdout', stdout, STOP_STDOUT_LIMIT),
+                                         ('stderr', stderr, STOP_STDERR_LIMIT)):
+                    size = stream.seek(0, 2)
+                    stream.seek(0)
+                    data = stream.read(min(cap, STOP_TOTAL_LIMIT - observations['retainedBytes']))
+                    observations['retainedBytes'] += len(data)
+                    entry[key + 'Bytes'] = size
+                    entry['truncated'] |= size > len(data)
+                    entry[key] = data.decode('utf-8', errors='replace')
+                    if '\ufffd' in entry[key]:
+                        entry['errorType'] = 'UnicodeDecodeError'
+        require(entry['exitCode'] == 0 and not entry['errorType'] and
+                not entry['timedOut'] and not entry['truncated'] and not entry['stderr'].strip(),
+                'Stop observation failed or incomplete')
+        return entry['stdout']
     for package in (PACKAGE, PACKAGE + '.test'):
+        step = 'stop-' + ('test' if package.endswith('.test') else 'qa')
         try:
-            call('shell', 'am', 'force-stop', package)
+            observe(step, 0, 'shell', 'am', 'force-stop', package)
         except Exception as error:
-            errors.append({'step': 'stop-' + ('test' if package.endswith('.test') else 'qa'), 'errorType': type(error).__name__})
+            errors.append({'step': step, 'errorType': type(error).__name__})
     for index in range(5):
+        result['stopPolls'] = index + 1
         try:
-            ps = call('shell', 'ps', '-A', '-o', 'NAME')
-            active = call('shell', 'dumpsys', 'activity', 'instrumentation')
-            result['processesStopped'] = stopped(ps, active)
-            result['stopPolls'] = index + 1
+            ps = observe('process-list', index + 1, 'shell', 'ps', '-A', '-o', 'NAME')
+            dumps = {package: observe('process-dump', index + 1, 'shell', 'dumpsys',
+                                      'activity', 'processes', package)
+                     for package in (PACKAGE, PACKAGE + '.test')}
+            result['processesStopped'] = stopped(ps, dumps)
             if result['processesStopped']:
                 break
         except Exception as error:
