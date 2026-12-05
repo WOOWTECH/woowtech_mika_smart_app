@@ -310,6 +310,9 @@ jobs:
           xcrun simctl bootstatus "$device_id" -b 2>&1 | tee build/team-delivery/boot.log
           xcrun simctl list runtimes -j | python3 scripts/prepare_simulator_webkit.py \
             --runtime iOS-26-2 --products build/DerivedData/Build/Products/Debug-iphonesimulator
+      - name: Start the owned Simulator frontend before UI testing
+        timeout-minutes: 3
+        run: python3 scripts/prepare_simulator_ui.py --state build/team-delivery/simulator.json --output build/team-delivery/ui-preflight
       - name: Gate on reading5, focus capture4 and request compatibility4
         run: python3 scripts/ci_team_thirty_delivery.py run --scope focused
       - name: Run remaining team and candidate WK union once

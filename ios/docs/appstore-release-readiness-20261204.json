@@ -226,7 +226,7 @@
         "POST /api/bots/{botId}/apps/{messageId}/context validates session/thread/bot/app and rate limits.",
         "setAppContext serializes, bounds and secret-redacts text/structuredContent; it does not guarantee location redaction.",
         "HA persists app.context in DATA_DIR/messages.db; an eligible normal send may include undelivered context in the selected model request.",
-        "delivered=true preserves context text. Empty new context clears the context field; thread deletion deletes associated message rows."
+        "delivered=true preserves text and does not prove provider receipt. An update whose processed result is empty clears that app message context field; deletion of a thread removes message rows, not proof of erasing other message/log/backup/provider copies."
       ],
       "source_locations": [
         "shared/app-frame/bridge.ts:333-347",
@@ -297,6 +297,21 @@
         "FirebaseAppID_empty": true
       },
       "remaining": "Verify actual configured SDK behavior, final archive privacy report, exact linked dependency graph and third-party notices. Do not equate source lock entries or manifest declarations with active collection."
+    },
+    "policy_source_candidate": {
+      "head": "4c8e05aa280bb0d495457fe78cb12a7deb0740e7",
+      "branch": "relay/ios-web-profile-privacy-1205",
+      "url": "https://github.com/WOOWTECH/woowtech_mika_smart_app/blob/4c8e05aa280bb0d495457fe78cb12a7deb0740e7/tools/woowtech-relay-worker/src/privacy-ios.ts",
+      "local_tests": [
+        "Wrangler local types",
+        "TypeScript noEmit",
+        "synthetic local Worker smoke incl GET/HEAD/CSS",
+        "report retention regression"
+      ],
+      "all_exit0": true,
+      "review_scope": "8eed native/profile/download/keychain statements and HA49c context semantics, source-only",
+      "published": false,
+      "remaining": "Confirm deployed Worker tree/operator and service data practices; integrate only reviewed policy/test changes, never deploy historical Worker wholesale. Read back public policy and verify actual ASC answers after owner approval."
     }
   },
   "screenshot_plan": {
@@ -419,6 +434,54 @@
     },
     "UI_timing_improved_verified": false,
     "App_Store_ready": false,
-    "license_failure_handling": "Mika and SDK resources load independently; either readable catalog remains visible if the other fails, with separate error state. Two directions and both failed are checked in the real Swift loader host program."
+    "license_failure_handling": "Mika and SDK resources load independently; either readable catalog remains visible if the other fails, with separate error state. Two directions and both failed are checked in the real Swift loader host program.",
+    "source_head": "f738158f2bbc6b3dc392a9b4e0cd522b2b89f282",
+    "run": 47451222449,
+    "attempt": 1,
+    "CI_conclusion": "failure",
+    "core_originals": {
+      "required": 168,
+      "observed_once_passed": 247,
+      "verified": true
+    },
+    "unsigned_device_originals": {
+      "build": "308",
+      "verified": true,
+      "third_party_notices_verified": true,
+      "resource_inventory": "evidence/packaged-app308-privacy-20261205.json"
+    },
+    "simulator_originals": {
+      "WK_methods_passed_once": 10,
+      "UI_methods_started": 0,
+      "error": "XCTDaemonErrorDomain18 Timed out waiting for AX loaded notification",
+      "focused_gate_verified": false,
+      "remaining_WK_UI_executed": false
+    },
+    "next_CI_preparation": "Normal owned Simulator frontend launch and framebuffer evidence; no assertion, retry or timeout policy change; not yet dynamically verified",
+    "normal_frontend_preflight": {
+      "source_commit": "5fa3c3973d223c9556bd2120a5f2efdadee05b53",
+      "mock_methods_passed": 14,
+      "ownership_regression_methods_passed": 19,
+      "delivery_plan_tests_passed": 11,
+      "native_execution": "pending new CI; no local GUI/Simulator invocation",
+      "commands_once": [
+        "simctl inventory",
+        "open specified Xcode Simulator for exact owned UUID",
+        "simctl screenshot exact owned UUID"
+      ],
+      "command_bounds_seconds": [
+        60,
+        45,
+        60
+      ],
+      "AX_readiness_claimed": false
+    }
+  },
+  "official_requirements_rechecked_20261205": {
+    "minimum_SDK_source": "https://developer.apple.com/support/upcoming-requirements/",
+    "observed": "Since April28 2026 Xcode26+/SDK26+; since September9 target iOS13+. Candidate unsigned build uses Xcode26.2/iOS26.2 and deployment17, actual distribution archive still needs verification.",
+    "xcode_support": "https://developer.apple.com/xcode/system-requirements",
+    "privacy_guidelines": "https://developer.apple.com/app-store/review/guidelines/#privacy",
+    "ASC_state_not_rechecked": true
   }
 }

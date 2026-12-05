@@ -120,5 +120,21 @@ Apple 對內嵌網站流量與開放網頁瀏覽的資料揭露範圍另有說�
 核對資源雜湊；原 Mika 文字仍保留。這不將先前 307 的打包結果轉算到 308。
 新測試選擇保留原有 194 項，再加現有 About／授權頁案例，共 195 項；核心仍為
 168 項。原生配對 UI 的 AX 查詢已減量，限時與斷言保留，是否解決逾時仍待新 CI。
-本輪本機 144 個發行 Python、真 Swift loader 與 About 各一組、11 個收件 gate
+本輪本機 146 個發行 Python、真 Swift loader 與 About 各一組、11 個收件 gate
 測試通過；不代表 Simulator、實機、distribution 或上架通過。
+
+
+308／`f738158f` 的 run `47451222449` 原始包已核對：核心 247 個方法各通過一次，
+涵蓋必要 168 項；unsigned iPhoneOS 包建置及五份 SDK 聲明完整性通過，
+[同版資源核對](evidence/packaged-app308-privacy-20261205.json)含 17 份隱私宣告、
+三語權限用途及實際旗標。它仍不是 distribution archive。
+Simulator 的 10 個 WK 方法通過，但 UI runner 在初始化時發生 AX loaded notification
+逾時，三個 UI 方法未開始；後續 160 WK／22 UI 未執行，完整 gate 保留失敗。
+下一輪只新增正常 Simulator 前端與 framebuffer 前置，不放寬測試斷言或限時。
+
+隱私政策來源候選已固定為 `4c8e05aa`，獨立分支 `relay/ios-web-profile-privacy-1205`。
+雙語補充網站定位／錄音、獨立 profiles、Bot 下載的 Documents 副本、局部登出與
+Keychain 清理界線，以及 HA context 的可能保存與轉送。經來源複核修正後，local
+Worker types／TypeScript／GET-HEAD-CSS 合成 smoke／保留期限回歸均通過。
+候選尚未部署；既有公開頁、服務資料保存事實與 ASC 回答仍須正式核對，不能把
+政策原碼或 local 測試當作公開政策已更新，也不能部署整個歷史 Worker 基底。

@@ -1,0 +1,413 @@
+{
+  "head": "f738158f2bbc6b3dc392a9b4e0cd522b2b89f282",
+  "build": "308",
+  "version": "0.3.0",
+  "artifact_sha256": "8ad84e883caec132f39c508e3ec4bd8b94dfcb4908fdd1ecceb9f2ef31528900",
+  "manifest_count": 17,
+  "privacy_manifests": [
+    {
+      "path": "WoowAssistant.app/Firebase_FirebaseCore.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 855,
+      "sha256": "11e31f5f6b60e80ebd5901549fce5043f9af3e683f874022945000b405306c3f",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "WoowAssistant.app/Firebase_FirebaseCoreInternal.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 855,
+      "sha256": "5b7fe979423dede3e08afc29a42f00f6086275dc548a84c29774235863eed3ef",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "1C8F.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "WoowAssistant.app/Firebase_FirebaseInstallations.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 1105,
+      "sha256": "cfbb3c4f76a66d53698bae91f7110c00f2148e6e6f13ad7d32592909bc010e51",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherDiagnosticData",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAnalytics"
+            ]
+          }
+        ],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "WoowAssistant.app/Firebase_FirebaseMessaging.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 2357,
+      "sha256": "98762096372ac27f5e888c7372d512f0d3f5cf3283c64006070f4cde1a72a071",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeDeviceID",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          },
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherDataTypes",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAnalytics"
+            ]
+          },
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherDiagnosticData",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          }
+        ],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "WoowAssistant.app/Frameworks/AssistantModels.framework/PrivacyInfo.xcprivacy",
+      "bytes": 611,
+      "sha256": "03980c92d18cd035a3351a53417b421797fe08b4ee3b81925d3e1e5411295e2f",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "WoowAssistant.app/Frameworks/AssistantSkills.framework/PrivacyInfo.xcprivacy",
+      "bytes": 611,
+      "sha256": "03980c92d18cd035a3351a53417b421797fe08b4ee3b81925d3e1e5411295e2f",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "WoowAssistant.app/GoogleDataTransport_GoogleDataTransport.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 1105,
+      "sha256": "cfbb3c4f76a66d53698bae91f7110c00f2148e6e6f13ad7d32592909bc010e51",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherDiagnosticData",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAnalytics"
+            ]
+          }
+        ],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "WoowAssistant.app/GoogleUtilities_GoogleUtilities-AppDelegateSwizzler.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 478,
+      "sha256": "1377eccedff8f8320f78040e9c9d3e17ecc0ea569594b56af0ef17be44197c7a",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "WoowAssistant.app/GoogleUtilities_GoogleUtilities-Environment.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 855,
+      "sha256": "b08273d687379394792f71c94c1083616a04af8afaa396d8058980f444cfb3d4",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "C56D.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "WoowAssistant.app/GoogleUtilities_GoogleUtilities-Logger.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 478,
+      "sha256": "1377eccedff8f8320f78040e9c9d3e17ecc0ea569594b56af0ef17be44197c7a",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "WoowAssistant.app/GoogleUtilities_GoogleUtilities-NSData.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 478,
+      "sha256": "1377eccedff8f8320f78040e9c9d3e17ecc0ea569594b56af0ef17be44197c7a",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "WoowAssistant.app/GoogleUtilities_GoogleUtilities-Network.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 856,
+      "sha256": "0ac00a0b7eff0079dce252e29ab41d71cf58c6c94fe4e44ea110cef5c62970e1",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "C617.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "WoowAssistant.app/GoogleUtilities_GoogleUtilities-Reachability.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 478,
+      "sha256": "1377eccedff8f8320f78040e9c9d3e17ecc0ea569594b56af0ef17be44197c7a",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": []
+      }
+    },
+    {
+      "path": "WoowAssistant.app/GoogleUtilities_GoogleUtilities-UserDefaults.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 911,
+      "sha256": "fac507c510aba7884e805fb5feff1a8a8d0c7f42c01d174f927a2bdfaa7130b4",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "1C8F.1",
+              "C56D.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "WoowAssistant.app/PrivacyInfo.xcprivacy",
+      "bytes": 1872,
+      "sha256": "1183e179af51e9986204eafa86d19a88b1f5c35d231b9fbe249a8e1a23869b14",
+      "manifest": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeOtherUserContent",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          }
+        ],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "35F9.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "3B52.1",
+              "C617.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "E174.1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "path": "WoowAssistant.app/Promises_FBLPromises.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 373,
+      "sha256": "74b0cd72fc23c1ef302f22ee2753f61817cdc5af0ff7a7f2d0632b524fb8acea",
+      "manifest": {
+        "NSPrivacyAccessedAPITypes": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": []
+      }
+    },
+    {
+      "path": "WoowAssistant.app/nanopb_nanopb.bundle/PrivacyInfo.xcprivacy",
+      "bytes": 374,
+      "sha256": "729ba3cbd0f458c78cd61edf17350edafe0e34ca86e314ec64c8cb22ccd21b54",
+      "manifest": {
+        "NSPrivacyAccessedAPITypes": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": []
+      }
+    }
+  ],
+  "localized_purposes": [
+    {
+      "language": "en",
+      "path": "WoowAssistant.app/en.lproj/InfoPlist.strings",
+      "sha256": "0ad8344e2c7107b94462cdee1fb1bbec62018200d87e4682ad15dca944353b81",
+      "purpose_strings": {
+        "NSCameraUsageDescription": "woowtech agent uses the camera when you scan the selected service's pairing QR, take a photo to attach in chat (for example, a school notice or a bill you want summarized), or allow a website to use it.",
+        "NSMicrophoneUsageDescription": "woowtech agent uses the microphone when you speak a message (for example, saying your shopping list) or when you allow a website to use it.",
+        "NSLocationWhenInUseUsageDescription": "woowtech agent provides your location only when you allow the current website to use it, for example to find nearby places.",
+        "NSSpeechRecognitionUsageDescription": "woowtech agent uses on-device speech recognition to turn what you say (for example, “plan our weekend”) into text in the chat draft.",
+        "NSPhotoLibraryAddUsageDescription": "woowtech agent saves a photo to your library only when you choose Save Image in the share menu of an attachment preview (for example, to keep a photo you attached).",
+        "NSLocalNetworkUsageDescription": "woowtech agent connects to a device on your local network only when you add a woowtechbot service on your local network, or set a model service or MCP server to a local address (for example, a model service on your home computer)."
+      }
+    },
+    {
+      "language": "zh-Hans",
+      "path": "WoowAssistant.app/zh-Hans.lproj/InfoPlist.strings",
+      "sha256": "b0cb43ca1bd5e023f0286c5b22a5dc10f8d9321c1f12e74af4a0ea3023fbceb6",
+      "purpose_strings": {
+        "NSCameraUsageDescription": "渥屋助理會在你掃描所選服務的配對 QR、於聊天中拍照附加（例如拍下學校通知單或繳費單，請助理整理重點），或允許網站使用相機時使用相機。",
+        "NSMicrophoneUsageDescription": "渥屋助理會在你用說的輸入訊息（例如用說的列出要買的東西），或允許網站使用麥克風時使用麥克風。",
+        "NSLocationWhenInUseUsageDescription": "渥屋助理只在你允許目前網站使用位置時提供位置，例如網站上的附近地點查詢。",
+        "NSSpeechRecognitionUsageDescription": "渥屋助理使用裝置上的語音辨識，把你主動說出的內容（例如「幫我排週末行程」）轉成聊天草稿裡的文字。",
+        "NSPhotoLibraryAddUsageDescription": "只有在你從附件預覽的分享選單選「儲存影像」時（例如把附上的照片存回相簿），渥屋助理才會把照片存到你的相簿。",
+        "NSLocalNetworkUsageDescription": "只有在你主動加入區域網路上的 woowtechbot 服務，或把模型服務、MCP 伺服器設成區域網路上的位址時（例如放在家裡電腦上的模型服務），渥屋助理才會連到你區網裡的那台裝置。"
+      }
+    },
+    {
+      "language": "zh-Hant",
+      "path": "WoowAssistant.app/zh-Hant.lproj/InfoPlist.strings",
+      "sha256": "b0cb43ca1bd5e023f0286c5b22a5dc10f8d9321c1f12e74af4a0ea3023fbceb6",
+      "purpose_strings": {
+        "NSCameraUsageDescription": "渥屋助理會在你掃描所選服務的配對 QR、於聊天中拍照附加（例如拍下學校通知單或繳費單，請助理整理重點），或允許網站使用相機時使用相機。",
+        "NSMicrophoneUsageDescription": "渥屋助理會在你用說的輸入訊息（例如用說的列出要買的東西），或允許網站使用麥克風時使用麥克風。",
+        "NSLocationWhenInUseUsageDescription": "渥屋助理只在你允許目前網站使用位置時提供位置，例如網站上的附近地點查詢。",
+        "NSSpeechRecognitionUsageDescription": "渥屋助理使用裝置上的語音辨識，把你主動說出的內容（例如「幫我排週末行程」）轉成聊天草稿裡的文字。",
+        "NSPhotoLibraryAddUsageDescription": "只有在你從附件預覽的分享選單選「儲存影像」時（例如把附上的照片存回相簿），渥屋助理才會把照片存到你的相簿。",
+        "NSLocalNetworkUsageDescription": "只有在你主動加入區域網路上的 woowtechbot 服務，或把模型服務、MCP 伺服器設成區域網路上的位址時（例如放在家裡電腦上的模型服務），渥屋助理才會連到你區網裡的那台裝置。"
+      }
+    }
+  ],
+  "flags": {
+    "FirebaseAppDelegateProxyEnabled": false,
+    "FirebaseMessagingAutoInitEnabled": false,
+    "FirebaseMessagingInstallationIdEnabled": false,
+    "FirebaseAnalyticsCollectionEnabled": false,
+    "WoowFeatureBotPush": false,
+    "WoowFeatureAskThisPage": false,
+    "WoowFeatureProviderSpeech": false,
+    "WoowFirebaseAppID": ""
+  },
+  "notices_components": [
+    {
+      "id": "firebase-ios-sdk",
+      "version": "13.2.0",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "googleutilities",
+      "version": "8.1.5",
+      "license": "Apache-2.0 and included notices"
+    },
+    {
+      "id": "googledatatransport",
+      "version": "10.1.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "promises",
+      "version": "2.4.1",
+      "license": "Apache-2.0"
+    },
+    {
+      "id": "nanopb",
+      "version": "2.30910.1",
+      "license": "zlib"
+    }
+  ],
+  "notices_sha256": "fa1a3054aaa68a2729906791c1f555843d82c1ff4f320dc45e9828604aa8486f",
+  "verified": true,
+  "distribution_archive": false,
+  "runtime_collection_verified": false,
+  "ASC_privacy_answers_updated": false,
+  "provenance": {
+    "repo": "WOOWTECH/woowtech_mika_smart_app",
+    "run": 47451222449,
+    "attempt": 1,
+    "producer_job": 145453200274,
+    "artifact_id": 15904165406,
+    "artifact_digest": "sha256:1a7b3a8b926c5171502166beda362f00e4e77fbef3c00005bdb85e890a5c3b6b",
+    "scope": "independent raw unsigned-device artifact verification, not a signed release or active collection proof"
+  }
+}
