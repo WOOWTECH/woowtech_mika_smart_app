@@ -76,3 +76,16 @@ each service removal/readback, server shutdown and monitor removal independently
 errors are aggregated instead of swallowing registry failures. Registry absence
 does not assert deletion of a loaded WebView profile. The new eighth method has no
 runtime result until a new exact-source CI artifact is collected.
+
+Exact58fc6f8d permission artifacts in run47453947818 have now been collected:
+each API35/36 completed8/8 required methods, and location14/share18 unit cases
+passed. Original archive SHA256, method logs, source and cleanup were verified.
+This supersedes only the new eighth method's pending status above.
+
+Integrated viewport run47455330861 then refused to build because its old
+eb864672 product pin correctly detected the location changes. Its three UI cases
+were not executed. The follow-up pins both workflow and runner to the independently
+reviewed58fc6f8d product and checks the entire app tree (removing the old fixture
+exceptions). APK/source/attempt binding and all three functional assertions remain
+unchanged. New viewport evidence must be collected independently; earlier Chinese
+input and notice passes are not carried forward as current results.

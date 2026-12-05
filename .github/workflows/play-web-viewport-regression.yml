@@ -1,7 +1,7 @@
 name: Play viewport integration regression
 on:
   push:
-    branches: [codex/play-web-share-focus-1203]
+    branches: [codex/play-web-share-focus-1203, codex/play-web-viewport-location-1205]
     paths:
       - '.github/workflows/play-web-viewport-regression.yml'
       - '.github/scripts/play-viewport-regression-emulator.py'
@@ -62,7 +62,7 @@ jobs:
         run: python3 .github/scripts/prepare-compiler-repository.py
       - name: Verify exact integrated Play product and limited fixture scope
         run: |
-          git diff --exit-code eb864672b04184abecf042f0bbb985fa36551cc5 -- app .github/scripts/web-share-results.py ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebImeAccessibilityDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/BotWebExistingTalkBackDeviceTest.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardLanguageInventory.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardChineseKeyboard.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/GboardFocusTimeline.kt' ':!app/src/androidTest/java/com/wangzan101/mika/woowbot/PlayNoticeViewportProbe.kt'
+          git diff --exit-code 58fc6f8d6f118a95396461b01fc3c83599c99b58 -- app .github/scripts/web-share-results.py
       - name: Validate strict offline auditors and exactly three selectors
         run: |
           python3 .github/scripts/test-web-share-results.py
@@ -87,7 +87,7 @@ jobs:
           assert app.is_file() and len(tests) == 1
           files = [app, tests[0]]
           assert len({p.name for p in files}) == 2
-          data = {'sourceHead': head, 'productSourceBaseline': 'eb864672b04184abecf042f0bbb985fa36551cc5',
+          data = {'sourceHead': head, 'productSourceBaseline': '58fc6f8d6f118a95396461b01fc3c83599c99b58',
                   'runId': os.environ['GITHUB_RUN_ID'], 'runAttempt': os.environ['GITHUB_RUN_ATTEMPT'],
                   'apkHashes': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}}
           Path('build-source.json').write_text(json.dumps(data, indent=2) + '\n')

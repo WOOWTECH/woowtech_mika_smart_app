@@ -183,7 +183,7 @@ class ViewportIntegrationTest(unittest.TestCase):
         self.assertIn('assertTrue("This cohort requires the Play APK variant", BuildConfig.PLAY_EDITION)',wrapper)
         workflow=(root/'.github/workflows/play-web-viewport-regression.yml').read_text()
         self.assertIn('  workflow_dispatch:', workflow)
-        self.assertIn('branches: [codex/play-web-share-focus-1203]',workflow)
+        self.assertIn('branches: [codex/play-web-share-focus-1203, codex/play-web-viewport-location-1205]',workflow)
         self.assertIn('scenario: [editing, viewport-fit, viewport]',workflow)
         self.assertIn('api-level: 35',workflow)
         self.assertIn('target: google_apis_playstore',workflow)
