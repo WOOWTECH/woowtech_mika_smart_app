@@ -40,6 +40,7 @@ COMMANDS = {
     'abi': ('shell', 'getprop', 'ro.product.cpu.abi'),
     'boot': ('shell', 'getprop', 'sys.boot_completed'),
     'fingerprint': ('shell', 'getprop', 'ro.build.fingerprint'),
+    'play-store-path': ('shell', 'pm', 'path', 'com.android.vending'),
     'event-types': ('emu', 'event', 'types'),
     'event-codes-abs': ('emu', 'event', 'codes', 'EV_ABS'),
     'event-codes-key': ('emu', 'event', 'codes', 'EV_KEY'),
@@ -155,6 +156,18 @@ def input_summary(value):
                 deviceSectionCount=len(re.findall(r'^\s*Device [0-9]+:', value, re.M)), mappingVerified=False)
 
 
+def play_store_package(value, stderr):
+    # Independent read-only package-manager evidence, not proof of APK contents,
+    # account setup, sign-in, or Play Store functionality.
+    lines=value.splitlines()
+    if (stderr.strip() or not 1<=len(lines)<=16 or len(set(lines))!=len(lines) or
+        any(not re.fullmatch(r'package:/(?:system|product|system_ext|data/app)/[A-Za-z0-9_./~+=-]+\.apk',line)
+            or any(part in ('.','..','') for part in line[len('package:/'):].split('/')) for line in lines)):
+        raise ValueError('PlayStorePackageUnknown')
+    return dict(package='com.android.vending',present=True,apkPathCount=len(lines),
+                verificationSource='adb_pm_path',apkContentsVerified=False)
+
+
 def admission_env(env):
     if env.get('GITHUB_ACTIONS') != 'true' or env.get('RUNNER_OS') != 'Linux' or env.get('GITHUB_EVENT_NAME') != 'workflow_dispatch': raise ValueError('GithubDispatchRequired')
     if env.get('GITHUB_REF') != 'refs/heads/'+BRANCH or env.get('VIRTUAL_TOUCH_FRESH_AVD') != 'true': raise ValueError('FreshBranchAttestation')
@@ -163,14 +176,15 @@ def admission_env(env):
 
 
 def avd_config(env, observation=None):
-    # AvdManager writes deviceHasPlayStore && systemImage.hasPlayStore(), not
-    # an independent proof of the image's package identity. Keep the existing
-    # strict gate until this run's actual values are available; never edit ini.
+    # AvdManager writes deviceHasPlayStore && systemImage.hasPlayStore(), while
+    # emulator hardware-properties declares this compatibility boolean's default
+    # as "no". Preserve it as known metadata, NOT the system-image identity gate.
+    # Never edit ini. Exact image/ABI/tag + runtime fingerprint/pm path stay required.
     # Primary: tools/base b4d8133d8c0e3caca07e5e24dd91d0cd863afc8c
     # sdklib/.../internal/avd/AvdManager.kt:440; tool/AvdManagerCli.java:900.
     observation = {} if observation is None else observation
     observation.update(status='unavailable', sha256=None, bytes=None, truncated=False,
-                       rawValues={k:None for k in CONFIG_KEYS}, checks=None)
+                       rawValues={k:None for k in CONFIG_KEYS}, checks=None, playStoreFlag=None)
     path = Path(env.get('ANDROID_AVD_HOME') or Path.home()/'.android/avd')/(AVD+'.avd/config.ini')
     size=path.stat().st_size; observation['bytes']=size
     if size>CONFIG_CAP:
@@ -199,11 +213,15 @@ def avd_config(env, observation=None):
     observation['checks']={
         'tag.id':pairs.get('tag.id')=='google_apis_playstore',
         'abi.type':pairs.get('abi.type')=='x86_64',
-        'PlayStore.enabled':pairs.get('PlayStore.enabled')=='true',
         'image.sysdir.1':image.endswith('system-images/android-35/google_apis_playstore/x86_64')}
+    flag=pairs.get('PlayStore.enabled')
+    known=flag in ('true','false','yes','no')
+    observation['playStoreFlag']=dict(known=known,enabled=flag in ('true','yes') if known else None,
+                                     requiredForImageIdentity=False,role='device_compatibility_metadata')
     observation['status']='mismatch'
     if not all(observation['checks'].values()):
         raise ValueError('AvdImageMismatch')
+    if not known: raise ValueError('AvdPlayStoreFlagUnknown')
     observation.update(status='observed',apiLevel=35,target='google_apis_playstore',abi='x86_64',freshnessAttested=True)
     return observation
 
@@ -237,7 +255,10 @@ def host_emulator(env, command, observation, deadline):
         if count!=before.st_size or stamp(before)!=stamp(os.fstat(stream.fileno())):
             raise ValueError('EmulatorBinaryChanged')
     observation['binary']={'sdkRelativePath':'emulator/emulator','bytes':count,'sha256':h.hexdigest()}
-    stdout,stderr=command('emulator-version',[str(binary),'-version'],cap=16384,seconds=10)
+    # main-emulator.cpp ae9d18d2:656/1300 selects qemu-system-*-headless for
+    # -no-window. A plain -version can load GUI libraries before reporting.
+    observation['versionArguments']=['-no-window','-version']
+    stdout,stderr=command('emulator-version',[str(binary),*observation['versionArguments']],cap=16384,seconds=10)
     if stamp(before)!=stamp(binary.stat()): raise ValueError('EmulatorBinaryChanged')
     matches=re.findall(r'^Android emulator version ([0-9]+(?:\.[0-9]+){1,3}) \(build_id ([0-9]+)\)[^\r\n]*$',
                        stdout+'\n'+stderr,re.M)
@@ -287,7 +308,7 @@ def collect(env=None, execute=bounded, *, admission_only=False):
         receipt['scriptSHA256']=receipt['sourceHashes'][FILES[0]]
         # Both metadata records survive a config rejection; neither is an adb
         # inventory command. Preserve the first admission error, never accept unknown.
-        receipt.update(admissionMetadataRevision=1,avd={},hostEmulator={})
+        receipt.update(admissionMetadataRevision=2,avd={},hostEmulator={})
         admission_errors=[]
         for key,read in [('avd',lambda:avd_config(env,receipt['avd'])),
                          ('hostEmulator',lambda:host_emulator(env,command,receipt['hostEmulator'],start+TOTAL_SECONDS))]:
@@ -309,7 +330,10 @@ def collect(env=None, execute=bounded, *, admission_only=False):
                 context['abi']!='x86_64' or context['boot']!='1' or
                 not re.fullmatch(r'google/sdk_gphone64_x86_64/emu64xa:15/[A-Za-z0-9._-]+/[0-9]+:user/release-keys',context['fingerprint'])):
                 raise ValueError('EmulatorContextMismatch')
-            receipt.update(context=context,serial=SERIAL,status='incomplete',inventory={})
+            receipt.update(context=context,serial=SERIAL)
+            value,err=adb('play-store-path')
+            receipt['playStorePackage']=play_store_package(value,err)
+            receipt.update(status='incomplete',inventory={})
             for alias,parser in [('event-types',lambda s:console_symbols(s,'types')),('event-codes-abs',lambda s:console_symbols(s,'abs')),
                                  ('event-codes-key',lambda s:console_symbols(s,'key')),('getevent-lp',getevent_inventory),('dumpsys-input',input_summary)]:
                 try:

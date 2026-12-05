@@ -38,6 +38,7 @@ RESPONSES = {
     'state': 'device\n', 'avd-name': p.AVD+'\nOK\n', 'sdk': '35\n', 'qemu': '1\n',
     'hardware': 'ranchu\n', 'abi': 'x86_64\n', 'boot': '1\n',
     'fingerprint': 'google/sdk_gphone64_x86_64/emu64xa:15/AP3A.241005.015/123456:user/release-keys\n',
+    'play-store-path': 'package:/product/priv-app/Phonesky/Phonesky.apk\n',
     'event-types': 'EV_SYN 0\nEV_KEY 1\nEV_ABS 3\nOK\n',
     'event-codes-abs': 'ABS_X 0\nABS_Y 1\nABS_MT_POSITION_X 53\nABS_MT_POSITION_Y 54\nOK\n',
     'event-codes-key': 'KEY_A 30\nBTN_TOUCH 330\nBTN_TOOL_FINGER 325\nOK\n',
@@ -78,7 +79,7 @@ class Sandbox(unittest.TestCase):
         if argv[:2]==['git','show']:
             self.assertTrue(argv[2].startswith(HEAD+':'))
             return result(self.sources[argv[2][41:]])
-        if argv==[str(self.binary),'-version']: return dict(self.version)
+        if argv==[str(self.binary),'-no-window','-version']: return dict(self.version)
         self.assertEqual(argv[:3],['adb','-s','emulator-5554'])
         matches=[alias for alias,args in p.COMMANDS.items() if list(args)==argv[3:]]
         self.assertEqual(len(matches),1,'unexpected or mutating command')
@@ -138,22 +139,37 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(first['target'],second['target']); self.assertNotEqual(first['sha256'],second['sha256'])
 
     def test_config_failure_preserves_raw_allowlist_hash_and_host_version(self):
-        data=CONFIG.replace('PlayStore.enabled = true','PlayStore.enabled = false')+'secret.other = DO_NOT_SERIALIZE\n'
+        data=CONFIG.replace('PlayStore.enabled = true','PlayStore.enabled = no').replace('tag.id = google_apis_playstore','tag.id = google_apis')+'secret.other = DO_NOT_SERIALIZE\n'
         self.config.write_text(data)
         code,r=self.run_collect(); self.assertEqual(code,1); self.assertEqual(r['errorCode'],'AvdImageMismatch')
         avd=r['avd']; self.assertEqual(avd['sha256'],p.digest(data.encode()))
-        self.assertEqual(avd['rawValues']['PlayStore.enabled'],' false')
+        self.assertEqual(avd['rawValues']['PlayStore.enabled'],' no')
         self.assertEqual(avd['rawValues']['hw.device.manufacturer'],None)
-        self.assertEqual(avd['checks'],{'tag.id':True,'abi.type':True,'PlayStore.enabled':False,'image.sysdir.1':True})
+        self.assertEqual(avd['checks'],{'tag.id':False,'abi.type':True,'image.sysdir.1':True})
         self.assertNotIn('DO_NOT_SERIALIZE',json.dumps(r)); self.assertNotIn('secret.other',json.dumps(r))
         self.assertEqual(r['hostEmulator']['status'],'observed'); self.assertFalse(any(c[0]=='adb' for c in self.calls))
 
-    def test_missing_or_noncanonical_play_flag_still_rejected(self):
-        for flag in ('false','yes','TRUE','1',''):
+    def test_known_compatibility_flag_preserved_without_forging_play_identity(self):
+        for flag,enabled in [('no',False),('false',False),('yes',True),('true',True)]:
+            with self.subTest(flag=flag):
+                self.config.write_text(CONFIG.replace('true',flag))
+                before=self.config.read_bytes()
+                code,r=self.run_collect(); self.assertEqual(code,0)
+                self.assertEqual(self.config.read_bytes(),before)
+                self.assertEqual(r['avd']['rawValues']['PlayStore.enabled'],' '+flag)
+                self.assertEqual(r['avd']['playStoreFlag'],{'known':True,'enabled':enabled,
+                                 'requiredForImageIdentity':False,'role':'device_compatibility_metadata'})
+                self.assertEqual(set(r['avd']['checks']),{'tag.id','abi.type','image.sysdir.1'})
+                self.assertEqual(r['playStorePackage']['verificationSource'],'adb_pm_path')
+                self.assertFalse(r['playStorePackage']['apkContentsVerified'])
+
+    def test_unknown_or_missing_compatibility_flag_rejected(self):
+        for flag in ('TRUE','1','', 'unknown'):
             with self.subTest(flag=flag):
                 self.config.write_text(CONFIG.replace('true',flag))
                 code,r=self.run_collect(); self.assertEqual(code,1)
-                self.assertFalse(r['avd']['checks']['PlayStore.enabled'])
+                self.assertFalse(r['avd']['playStoreFlag']['known'])
+                self.assertIsNone(r['avd']['playStoreFlag']['enabled'])
         self.config.write_text(CONFIG.replace('PlayStore.enabled = true\n',''))
         code,r=self.run_collect(); self.assertEqual(code,1)
         self.assertIsNone(r['avd']['rawValues']['PlayStore.enabled'])
@@ -180,7 +196,9 @@ class Sandbox(unittest.TestCase):
         self.assertEqual(sdk['binary'],{'sdkRelativePath':'emulator/emulator','bytes':len(self.binary.read_bytes()),'sha256':p.digest(self.binary.read_bytes())})
         self.assertEqual((sdk['version'],sdk['buildId']),('36.2.10.0','14182447'))
         self.assertEqual(sdk['binaryHashScope'],'sdk_launcher_only'); self.assertIs(sdk['sourceRevisionVerified'],False)
-        self.assertEqual(self.calls.count([str(self.binary),'-version']),1)
+        self.assertEqual(sdk['versionArguments'],['-no-window','-version'])
+        self.assertEqual(self.calls.count([str(self.binary),'-no-window','-version']),1)
+        self.assertNotIn([str(self.binary),'-version'],self.calls)
 
     def test_sdk_version_missing_duplicate_failed_timeout_or_capped_reject(self):
         original=self.version
@@ -221,7 +239,7 @@ class Sandbox(unittest.TestCase):
         original=self.execute
         def changed(argv,seconds,cap):
             r=original(argv,seconds,cap)
-            if argv==[str(self.binary),'-version']: self.binary.write_bytes(b'\x7fELFchanged')
+            if argv==[str(self.binary),'-no-window','-version']: self.binary.write_bytes(b'\x7fELFchanged')
             return r
         with patch.object(self,'execute',changed): code,r=self.run_collect()
         self.assertEqual(code,1); self.assertEqual(r['errorCode'],'EmulatorBinaryChanged')
@@ -243,11 +261,11 @@ class Sandbox(unittest.TestCase):
         self.assertFalse(any(c[0]=='adb' for c in self.calls)); self.assertNotIn('inventory',r)
 
     def test_preboot_mismatch_saves_failure_metadata_without_adb(self):
-        self.config.write_text(CONFIG.replace('true','false'))
+        self.config.write_text(CONFIG.replace('tag.id = google_apis_playstore','tag.id = google_apis'))
         code,r=self.run_collect(admission_only=True); self.assertEqual(code,1)
         self.assertEqual(r['status'],'admission_failed'); self.assertEqual(r['errorCode'],'AvdImageMismatch')
         self.assertEqual(r['hostEmulator']['status'],'observed'); self.assertFalse(any(c[0]=='adb' for c in self.calls))
-        self.assertEqual(r['avd']['rawValues']['PlayStore.enabled'],' false')
+        self.assertEqual(r['avd']['rawValues']['tag.id'],' google_apis')
 
     def test_two_phases_preserve_independent_raw_and_receipt_hashes(self):
         self.version['stderr']=b'INFO time=100 preboot\n'
@@ -273,7 +291,7 @@ class Sandbox(unittest.TestCase):
 
     def test_config_mismatch_duplicate_or_oversize_rejected(self):
         for value in [CONFIG.replace('android-35','android-36'),CONFIG.replace('google_apis_playstore','google_apis'),
-                      CONFIG.replace('PlayStore.enabled = true','PlayStore.enabled = false'),
+                      CONFIG.replace('PlayStore.enabled = true','PlayStore.enabled = unknown'),
                       CONFIG+' tag.id=google_apis_playstore\n',CONFIG+'bad line\n','x'*65537]:
             with self.subTest(size=len(value)):
                 self.config.write_text(value)
@@ -293,6 +311,27 @@ class Sandbox(unittest.TestCase):
         self.overrides['state']=result(stderr='error: device not found',status='command_failed',code=1)
         code,r=self.run_collect(); self.assertEqual(code,1)
         self.assertTrue(r['commands']['state']['deviceUnavailable'])
+
+    def test_missing_malformed_or_unavailable_play_package_rejects_inventory(self):
+        cases=[result(''),result('package:/product/priv-app/Phonesky/Phonesky.apk\nunknown\n'),
+               result(RESPONSES['play-store-path']*2),result('package:/product/../private.apk\n'),
+               result('package:/unapproved/Phonesky.apk\n'),result('package:/product/Phonesky.apk\n',stderr='Permission denied'),
+               result(status='timeout',code=1),result(status='command_failed',code=1)]
+        for response in cases:
+            with self.subTest(status=response['status'],stdout=response['stdout'][:32]):
+                self.calls.clear(); self.overrides['play-store-path']=response
+                code,r=self.run_collect(); self.assertEqual(code,1)
+                self.assertNotIn('playStorePackage',r); self.assertNotIn('inventory',r)
+                self.assertFalse(any('event' in call or 'getevent' in call for call in self.calls))
+
+    def test_false_compatibility_flag_does_not_bypass_image_context_or_package_gate(self):
+        self.config.write_text(CONFIG.replace('true','no'))
+        for alias,value in [('fingerprint','wrong-image'),('play-store-path','')]:
+            with self.subTest(alias=alias):
+                self.overrides={alias:result(value)}
+                code,r=self.run_collect(); self.assertEqual(code,1)
+                self.assertEqual(r['avd']['playStoreFlag']['enabled'],False)
+                self.assertFalse(r['inventoryComplete'])
 
     def test_permission_failure_preserves_raw_and_unknown(self):
         self.overrides['getevent-lp']=result(stderr='/dev/input/event0: Permission denied\n',status='command_failed',code=1)
@@ -449,10 +488,10 @@ class WorkflowContract(unittest.TestCase):
 
     def test_script_only_fixed_read_commands_and_cli(self):
         expected={('get-state',),('emu','avd','name'),('emu','event','types'),('emu','event','codes','EV_ABS'),
-                  ('emu','event','codes','EV_KEY'),('shell','getevent','-lp'),('shell','dumpsys','input')}
+                  ('emu','event','codes','EV_KEY'),('shell','getevent','-lp'),('shell','dumpsys','input'),('shell','pm','path','com.android.vending')}
         expected.update(('shell','getprop',key) for key in ('ro.build.version.sdk','ro.kernel.qemu','ro.hardware',
                         'ro.product.cpu.abi','sys.boot_completed','ro.build.fingerprint'))
-        self.assertEqual(set(p.COMMANDS.values()),expected); self.assertEqual(len(p.COMMANDS),13)
+        self.assertEqual(set(p.COMMANDS.values()),expected); self.assertEqual(len(p.COMMANDS),14)
         ast.parse((REPO/p.FILES[0]).read_text())
 
 
