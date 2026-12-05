@@ -8,14 +8,13 @@ jobs:
     if: github.ref == 'refs/heads/codex/play-virtual-touch-preflight-1205'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    env:
-      ANDROID_AVD_HOME: ${{ runner.temp }}/virtual-touch-avd
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Preserve invocation identity even if emulator preparation fails
         run: |
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/virtual-touch-avd" >> "$GITHUB_ENV"
           mkdir -p virtual-touch-preflight
           python3 - <<'PY'
           import json, os, subprocess

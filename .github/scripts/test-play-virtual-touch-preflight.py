@@ -287,6 +287,9 @@ class WorkflowContract(unittest.TestCase):
         self.assertIn('jobs:\n  preflight:\n',w)
         self.assertIn('play-virtual-touch-preflight-${{ github.sha }}-attempt${{ github.run_attempt }}',w)
         self.assertIn('virtual-touch-preflight.json',w); self.assertIn('virtual-touch-preflight/',w)
+        # runner is unavailable in jobs.<job>.env; resolve RUNNER_TEMP in a step.
+        self.assertNotIn('${{ runner.temp }}',w)
+        self.assertIn('echo "ANDROID_AVD_HOME=$RUNNER_TEMP/virtual-touch-avd" >> "$GITHUB_ENV"',w)
         for value in ('system-images;android-35;google_apis_playstore;x86_64','--name play-virtual-touch-api35',
                       '-port 5554','-no-snapshot -wipe-data','-accel on','< /dev/null &'):
             self.assertIn(value,w)
