@@ -1,0 +1,1201 @@
+{
+  "head": "eda272b733b0137adcad33dd8807f83d2c442895",
+  "scope": "Synthetic fixture only; original failures remain failures",
+  "device": {
+    "35": {
+      "receiptSha256": "92878126f00ff835212ec332b14abf1b6ccaa3f1f19f73da686dbbe546242971",
+      "totals": {
+        "passed": 40,
+        "failed": 3
+      },
+      "failed": [
+        "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#contrastTextareaActionClick",
+        "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#chineseCompositionAndReplacementReachTextarea",
+        "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest#repeatedTextareaActionClickPreservesComposition"
+      ],
+      "failureProbes": [
+        {
+          "beforeCacheClear": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            }
+          ],
+          "afterCacheClear": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            }
+          ],
+          "beforeAssist": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            }
+          ],
+          "collection": {
+            "status": "completed",
+            "completed": true,
+            "pendingAsync": 0,
+            "truncated": false,
+            "nodeCount": 13,
+            "controls": {
+              "editable": 2,
+              "button": 2
+            },
+            "syntheticIds": [
+              "composer",
+              "editor",
+              "send",
+              "status",
+              "plainButton"
+            ],
+            "dom": {
+              "status": "synthetic_fixture_matched",
+              "readyState": "complete",
+              "visibility": "visible",
+              "controls": [
+                {
+                  "id": "composer",
+                  "exists": true,
+                  "node": {
+                    "tag": "TEXTAREA",
+                    "rect": [
+                      72,
+                      8,
+                      170,
+                      51
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "editor",
+                  "exists": true,
+                  "node": {
+                    "tag": "DIV",
+                    "rect": [
+                      8,
+                      64,
+                      304,
+                      50
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "plainButton",
+                  "exists": true,
+                  "node": {
+                    "tag": "BUTTON",
+                    "rect": [
+                      8,
+                      165,
+                      69,
+                      25
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "send",
+                  "exists": true,
+                  "node": {
+                    "tag": "BUTTON",
+                    "rect": [
+                      8,
+                      115,
+                      69,
+                      25
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "afterAssist": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            }
+          ]
+        },
+        {
+          "beforeCacheClear": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            }
+          ],
+          "afterCacheClear": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            }
+          ],
+          "beforeAssist": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            }
+          ],
+          "collection": {
+            "status": "completed",
+            "completed": true,
+            "pendingAsync": 0,
+            "truncated": false,
+            "nodeCount": 13,
+            "controls": {
+              "editable": 2,
+              "button": 2
+            },
+            "syntheticIds": [
+              "composer",
+              "editor",
+              "send",
+              "status",
+              "plainButton"
+            ],
+            "dom": {
+              "status": "synthetic_fixture_matched",
+              "readyState": "complete",
+              "visibility": "visible",
+              "controls": [
+                {
+                  "id": "composer",
+                  "exists": true,
+                  "node": {
+                    "tag": "TEXTAREA",
+                    "rect": [
+                      72,
+                      8,
+                      170,
+                      51
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "editor",
+                  "exists": true,
+                  "node": {
+                    "tag": "DIV",
+                    "rect": [
+                      8,
+                      64,
+                      304,
+                      50
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "plainButton",
+                  "exists": true,
+                  "node": {
+                    "tag": "BUTTON",
+                    "rect": [
+                      8,
+                      165,
+                      69,
+                      25
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "send",
+                  "exists": true,
+                  "node": {
+                    "tag": "BUTTON",
+                    "rect": [
+                      8,
+                      115,
+                      69,
+                      25
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "afterAssist": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            }
+          ]
+        },
+        {
+          "beforeCacheClear": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            }
+          ],
+          "afterCacheClear": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            }
+          ],
+          "beforeAssist": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            }
+          ],
+          "collection": {
+            "status": "completed",
+            "completed": true,
+            "pendingAsync": 0,
+            "truncated": false,
+            "nodeCount": 13,
+            "controls": {
+              "editable": 2,
+              "button": 2
+            },
+            "syntheticIds": [
+              "composer",
+              "editor",
+              "send",
+              "status",
+              "plainButton"
+            ],
+            "dom": {
+              "status": "synthetic_fixture_matched",
+              "readyState": "complete",
+              "visibility": "visible",
+              "controls": [
+                {
+                  "id": "composer",
+                  "exists": true,
+                  "node": {
+                    "tag": "TEXTAREA",
+                    "rect": [
+                      72,
+                      8,
+                      170,
+                      51
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "editor",
+                  "exists": true,
+                  "node": {
+                    "tag": "DIV",
+                    "rect": [
+                      8,
+                      64,
+                      304,
+                      50
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "plainButton",
+                  "exists": true,
+                  "node": {
+                    "tag": "BUTTON",
+                    "rect": [
+                      8,
+                      165,
+                      69,
+                      25
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                },
+                {
+                  "id": "send",
+                  "exists": true,
+                  "node": {
+                    "tag": "BUTTON",
+                    "rect": [
+                      8,
+                      115,
+                      69,
+                      25
+                    ],
+                    "display": "inline-block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  "ancestors": [
+                    {
+                      "tag": "BODY",
+                      "rect": [
+                        8,
+                        8,
+                        304,
+                        182
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    },
+                    {
+                      "tag": "HTML",
+                      "rect": [
+                        0,
+                        0,
+                        320,
+                        198
+                      ],
+                      "display": "block",
+                      "visibility": "visible",
+                      "ariaHidden": null,
+                      "inert": false
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "afterAssist": [
+            {
+              "children": 1,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            },
+            {
+              "children": 0,
+              "visible": true,
+              "bounds": "[0,88][320,592]"
+            }
+          ]
+        }
+      ],
+      "positiveControls": [
+        {
+          "status": "completed",
+          "completed": true,
+          "pendingAsync": 0,
+          "truncated": false,
+          "nodeCount": 13,
+          "controls": {
+            "editable": 2,
+            "button": 2
+          },
+          "syntheticIds": [
+            "composer",
+            "editor",
+            "send",
+            "status",
+            "plainButton"
+          ],
+          "dom": {
+            "status": "synthetic_fixture_matched",
+            "readyState": "complete",
+            "visibility": "visible",
+            "controls": [
+              {
+                "id": "composer",
+                "exists": true,
+                "node": {
+                  "tag": "TEXTAREA",
+                  "rect": [
+                    72,
+                    8,
+                    170,
+                    51
+                  ],
+                  "display": "inline-block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              },
+              {
+                "id": "editor",
+                "exists": true,
+                "node": {
+                  "tag": "DIV",
+                  "rect": [
+                    8,
+                    64,
+                    304,
+                    50
+                  ],
+                  "display": "block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              },
+              {
+                "id": "plainButton",
+                "exists": true,
+                "node": {
+                  "tag": "BUTTON",
+                  "rect": [
+                    8,
+                    165,
+                    69,
+                    25
+                  ],
+                  "display": "inline-block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              },
+              {
+                "id": "send",
+                "exists": true,
+                "node": {
+                  "tag": "BUTTON",
+                  "rect": [
+                    8,
+                    115,
+                    69,
+                    25
+                  ],
+                  "display": "inline-block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "36": {
+      "receiptSha256": "b271669f4b282918c6b8f38f346af190a967c9cb3fdc3b7145c60dd48983fe3f",
+      "totals": {
+        "passed": 43
+      },
+      "failed": [],
+      "failureProbes": [],
+      "positiveControls": [
+        {
+          "status": "completed",
+          "completed": true,
+          "pendingAsync": 0,
+          "truncated": false,
+          "nodeCount": 13,
+          "controls": {
+            "editable": 2,
+            "button": 2
+          },
+          "syntheticIds": [],
+          "dom": {
+            "status": "synthetic_fixture_matched",
+            "readyState": "complete",
+            "visibility": "visible",
+            "controls": [
+              {
+                "id": "composer",
+                "exists": true,
+                "node": {
+                  "tag": "TEXTAREA",
+                  "rect": [
+                    72,
+                    8,
+                    170,
+                    51
+                  ],
+                  "display": "inline-block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              },
+              {
+                "id": "editor",
+                "exists": true,
+                "node": {
+                  "tag": "DIV",
+                  "rect": [
+                    8,
+                    64,
+                    304,
+                    50
+                  ],
+                  "display": "block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              },
+              {
+                "id": "plainButton",
+                "exists": true,
+                "node": {
+                  "tag": "BUTTON",
+                  "rect": [
+                    8,
+                    165,
+                    69,
+                    25
+                  ],
+                  "display": "inline-block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              },
+              {
+                "id": "send",
+                "exists": true,
+                "node": {
+                  "tag": "BUTTON",
+                  "rect": [
+                    8,
+                    115,
+                    69,
+                    25
+                  ],
+                  "display": "inline-block",
+                  "visibility": "visible",
+                  "ariaHidden": null,
+                  "inert": false
+                },
+                "ancestors": [
+                  {
+                    "tag": "BODY",
+                    "rect": [
+                      8,
+                      8,
+                      304,
+                      182
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  },
+                  {
+                    "tag": "HTML",
+                    "rect": [
+                      0,
+                      0,
+                      320,
+                      198
+                    ],
+                    "display": "block",
+                    "visibility": "visible",
+                    "ariaHidden": null,
+                    "inert": false
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

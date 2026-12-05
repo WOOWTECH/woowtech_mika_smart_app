@@ -1,0 +1,64 @@
+{
+  "WebFocusNodeLabelsDeviceTest": [
+    "supplementalLabelUsesPlatformOrCompatField",
+    "textDescriptionAndHintRemainExact",
+    "unrelatedExtrasAndAbsentLabelsDoNotMatch"
+  ],
+  "BotWebShareHostDeviceTest": [
+    "priorMediaGrantRejectsBeforeAllocationAndKeepsDraftNativePrecondition",
+    "mediaGrantDuringConsentAndPublishQueueRejectsNativePrecondition",
+    "chooserHandoffRejectsSyntheticMediaRequestBeforeHostPause",
+    "pendingSyntheticMediaConsentWhilePublishQueuedRejectsHandoff",
+    "nativeAndSystemCancellationSettleAndBackgroundResumeCanShareAgain",
+    "multiChunkCsvAndPngReachCrossUidReceiverWithReadOnlyBytesAfterChooserPause",
+    "iframeOpaqueOriginOversizeBadContentAndNavigationNeverLaunch",
+    "nativeChooserCopyActionResolvesOnApi35And36",
+    "sameDocumentBackRetiresApprovedPublishAndAllowsFreshShare"
+  ],
+  "BotWebShareProviderDeviceTest": [
+    "expiredOpenDescriptorsRejectReadsAndReleaseQuotaBeforeReceiverCloses"
+  ],
+  "BotWebRealServiceProductDeviceTest": [
+    "contrastTextareaTouch",
+    "contrastTextareaActionFocus",
+    "contrastTextareaActionClick",
+    "contrastEditorTouch",
+    "contrastEditorActionFocus",
+    "contrastEditorActionClick",
+    "chineseCompositionAndReplacementReachTextarea",
+    "chineseCompositionReachesContentEditable",
+    "touchChineseCompositionAndReplacementReachTextarea",
+    "touchChineseCompositionReachesContentEditable",
+    "accessibleControlsExposeStateAndCanSubmitChineseText",
+    "repeatedTextareaActionClickPreservesComposition",
+    "repeatedEditorActionClickPreservesComposition",
+    "nonEditableButtonActionClickActivatesExactlyOnce",
+    "nonEditableButtonTouchActivatesExactlyOnce",
+    "focusedTextareaActionClickReopensIme",
+    "focusedEditorActionClickReopensIme",
+    "committedTextareaDraftSurvivesImeReopen",
+    "committedEditorDraftSurvivesImeReopen"
+  ],
+  "BotWebRealServiceVanillaDeviceTest": [
+    "vanillaTextareaActionClick",
+    "vanillaEditorActionClick",
+    "vanillaTextareaChineseComposition",
+    "vanillaEditorChineseComposition",
+    "vanillaNonEditableButtonActionClick",
+    "vanillaChineseSubmitActionClickExactlyOnce"
+  ],
+  "BotInputPreservingWebViewProviderDeviceTest": [
+    "reproducedProviderPairsOnly",
+    "firstClickIsDelegatedExactlyIncludingFailure",
+    "focusedClickWithVisibleImeDoesNotRestartOrReplay",
+    "focusedClickWithHiddenImeRequestsShowOnceWithoutFocusAction",
+    "rejectedImeRequestStaysFalseWithoutProviderFallback",
+    "focusedNoneditableButtonClickIsDelegatedExactlyOnce",
+    "missingIneligibleBackgroundAndHostNodesRemainDelegated",
+    "focusSelectionTextAndAccessibilityActionsRemainDelegated",
+    "queriesAndExtraDataAreDelegatedUnchanged"
+  ],
+  "BotWebAssistSnapshotDeviceTest": [
+    "syntheticAssistSnapshotContainsEditableControlsAndButtons"
+  ]
+}

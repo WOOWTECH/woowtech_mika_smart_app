@@ -66,6 +66,8 @@ internal class BotWebGeolocationPermissions(private val host: Host) {
         settle(item, granted && runCatching { host.hasCoarseLocation() }.getOrDefault(false))
     }
 
+    fun hasPendingPermission(): Boolean = pending != null || systemInFlight != null
+
     /** Navigation, selection change, hidden prompt, background, destruction or owner replacement. */
     fun cancel() { pending?.let { settle(it, false) } }
 

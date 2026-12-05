@@ -97,4 +97,7 @@
     <string name="bot_web_tap_explain">請選擇此服務的網頁設定檔，並在網站確認登入的是同一帳號；如有需要，請先在網站登入。此通知不會自動開啟對話，請在網站中尋找；通知會保留。</string>
     <string name="bot_web_tap_unavailable">目前無法開啟此通知或服務，已儲存資料不受影響。</string>
     <string name="bot_web_tap_new">設定獨立網頁登入</string>
+    <string name="bot_web_text_share_title">要分享 %1$s 的內容嗎？</string>
+    <string name="bot_web_text_share_confirm">繼續分享</string>
+    <string name="bot_web_text_share_cancel">取消</string>
 </resources>

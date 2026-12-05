@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh-Hant"><head>
+        <meta name="viewport" content="width=device-width,initial-scale=1"><title>輸入測試</title></head><body>
+        <label for="composer">訊息輸入</label><textarea id="composer" rows="3"></textarea>
+        <div id="editor" role="textbox" contenteditable="true" aria-label="富文字輸入" style="min-height:48px;border:1px solid black"></div>
+        <button id="send" disabled>傳送訊息</button><div id="status" role="status" aria-live="polite">尚未傳送</div>
+        <button id="plainButton">控制按鈕</button>
+        <script>
+        window.events=[]; window.focusTrace=[]; window.submitCount=0; window.buttonCount=0;
+        const composer=document.querySelector('#composer');
+        for (const type of ['pointerdown','click','focusin','focusout'])
+          document.addEventListener(type, e => window.focusTrace.push({type:type,id:e.target.id || e.target.tagName}), true);
+        for (const element of [composer, document.querySelector('#editor')]) {
+          for (const type of ['compositionstart','compositionupdate','compositionend','input'])
+            element.addEventListener(type, e => { window.events.push({id:element.id,type:type,composing:!!e.isComposing});
+              document.querySelector('#send').disabled = !composer.value; });
+        }
+        document.querySelector('#send').addEventListener('click', () => {
+          window.submitCount++;
+          document.querySelector('#status').textContent='已傳送：'+composer.value;
+        });
+        document.querySelector('#plainButton').addEventListener('click', () => window.buttonCount++);
+        </script></body></html>

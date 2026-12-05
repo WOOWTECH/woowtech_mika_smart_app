@@ -73,6 +73,7 @@ internal class BotWebGeolocationAndroid(
     }
 
     fun systemResult(requestId: Long, granted: Boolean) = controller.systemResult(requestId, granted)
+    fun hasPendingPermission(): Boolean = controller.hasPendingPermission()
     fun cancelPending() = controller.cancel()
     fun activityPaused() = controller.activityPaused()
     fun hasGrantedLocation(view: WebView): Boolean = view in grantedViews

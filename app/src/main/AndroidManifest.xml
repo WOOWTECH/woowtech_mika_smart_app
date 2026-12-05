@@ -191,6 +191,18 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Website share: bounded, read-only process-local leases; explicit URI grants only. -->
+        <activity android:name=".woowbot.BotWebShareChooserActivity"
+            android:exported="false" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver android:name=".woowbot.BotWebShareChosenReceiver" android:exported="false" />
+        <provider
+            android:name=".woowbot.BotWebShareProvider"
+            android:authorities="${applicationId}.webshare"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <!-- 网页上传:把暂存的上传文件以只读 content:// 地址交给内置浏览器的文件选择框,不对外导出。
              FileProvider 要求 grantUriPermissions=true,否则进程启动时就抛异常;
              这里从不把地址授权给别的 App,读取方只有本进程里的 WebView。 -->

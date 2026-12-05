@@ -1,0 +1,193 @@
+{
+  "schema_version": 3,
+  "base_commit": "92e4c080c3040ee52efe638662dc7ab036c0221c",
+  "device_apis": [
+    35,
+    36
+  ],
+  "groups": [
+    {
+      "id": "original_ime_focus",
+      "selector": "com.wangzan101.mika.woowbot.BotWebImeAccessibilityDeviceTest",
+      "expected_methods": [
+        "contrastTextareaTouch",
+        "contrastTextareaActionFocus",
+        "contrastTextareaActionClick",
+        "contrastEditorTouch",
+        "contrastEditorActionFocus",
+        "contrastEditorActionClick",
+        "chineseCompositionAndReplacementReachTextarea",
+        "chineseCompositionReachesContentEditable",
+        "accessibleControlsExposeStateAndCanSubmitChineseText"
+      ],
+      "note": "Original nine tests; strict ACTION_CLICK, independent ACTION_FOCUS/touch and IME assertions."
+    },
+    {
+      "id": "product_regression",
+      "selector": "com.wangzan101.mika.woowbot.BotAccessibleWebViewRegressionDeviceTest",
+      "expected_methods": [
+        "repeatedTextareaActionClickPreservesComposition",
+        "repeatedEditorActionClickPreservesComposition",
+        "nonEditableButtonActionClickActivatesExactlyOnce",
+        "nonEditableButtonTouchActivatesExactlyOnce"
+      ],
+      "note": "Requires owner integration. Repeated composition, button ACTION_CLICK and touch, exact counts; never skip upstream failures."
+    },
+    {
+      "id": "provider_contract",
+      "selector": "com.wangzan101.mika.woowbot.BotAccessibleWebViewProviderDeviceTest",
+      "expected_methods": [
+        "affectedProviderGateIsExact",
+        "editableClickUsesOneFocusWithoutClickReplay",
+        "focusedEditableClickDoesNotRestartInput",
+        "rejectedFocusIsNotConvertedToSuccessOrRetried",
+        "nonEditableButtonClickIsForwardedExactlyOnceIncludingFailure",
+        "ineligibleNodesAndBackgroundHostKeepOriginalActions",
+        "focusSelectionTextAndAccessibilityFocusAreForwardedUnchanged",
+        "nodeQueriesFocusSearchAndExtraDataAreDelegated"
+      ],
+      "note": "Provider delegation contract; not DOM or real-service evidence."
+    },
+    {
+      "id": "default_host_control",
+      "selector": "com.wangzan101.mika.woowbot.BotWebFocusHostControlDeviceTest",
+      "expected_methods": [
+        "productTextareaActionClick",
+        "productEditorActionClick",
+        "vanillaTextareaActionClick",
+        "vanillaEditorActionClick"
+      ],
+      "note": "Historical control IDs. Vanilla API36 failures remain failures; a product patch is not expected to repair vanilla."
+    },
+    {
+      "id": "screen_reader_like_control",
+      "selector": "com.wangzan101.mika.woowbot.BotWebScreenReaderLikeControlDeviceTest",
+      "expected_methods": [
+        "vanillaTextareaScreenReaderLikeActionClick",
+        "vanillaEditorScreenReaderLikeActionClick"
+      ],
+      "note": "Independent UiAutomation serviceInfo experiment; strict ACTION_CLICK DOM focus/focusin. Does not claim TalkBack or actual Chromium AX-mode change."
+    },
+    {
+      "id": "default_ime_reopen",
+      "selector": "com.wangzan101.mika.woowbot.BotWebImeReopenDeviceTest",
+      "expected_methods": [
+        "focusedTextareaActionClickReopensIme",
+        "focusedEditorActionClickReopensIme"
+      ],
+      "instrumentation_args": {},
+      "note": "Additional default-automation keyboard regressions; requires the candidate subclass. Not part of the next platform-WebView acceptance run."
+    },
+    {
+      "id": "real_service_product",
+      "selector": "com.wangzan101.mika.woowbot.BotWebRealServiceProductDeviceTest",
+      "expected_methods": [
+        "contrastTextareaTouch",
+        "contrastTextareaActionFocus",
+        "contrastTextareaActionClick",
+        "contrastEditorTouch",
+        "contrastEditorActionFocus",
+        "contrastEditorActionClick",
+        "chineseCompositionAndReplacementReachTextarea",
+        "chineseCompositionReachesContentEditable",
+        "accessibleControlsExposeStateAndCanSubmitChineseText",
+        "repeatedTextareaActionClickPreservesComposition",
+        "repeatedEditorActionClickPreservesComposition",
+        "nonEditableButtonActionClickActivatesExactlyOnce",
+        "nonEditableButtonTouchActivatesExactlyOnce",
+        "focusedTextareaActionClickReopensIme",
+        "focusedEditorActionClickReopensIme"
+      ],
+      "instrumentation_args": {
+        "enableReaderLikeService": "true",
+        "expectedProductWebView": "preserving"
+      },
+      "note": "Same strict 15 cases. New repeat-only subclass requires expectedProductWebView=preserving. Raw product-host comparison remains runnable with expectedProductWebView=platform and a platform constructor; candidate denotes historical 270 first-click shim only."
+    },
+    {
+      "id": "real_service_vanilla",
+      "selector": "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaDeviceTest",
+      "expected_methods": [
+        "vanillaTextareaActionClick",
+        "vanillaEditorActionClick",
+        "vanillaTextareaChineseComposition",
+        "vanillaEditorChineseComposition",
+        "vanillaNonEditableButtonActionClick",
+        "vanillaChineseSubmitActionClickExactlyOnce"
+      ],
+      "instrumentation_args": {
+        "enableReaderLikeService": "true"
+      },
+      "note": "6 cases: textarea/editor AX_CLICK, native Chinese composition for both, independent noneditable button, Chinese send exactly once. Plain framework WebView and same HTML bytes as product fixture. Both app and vanilla process must see the OS-bound test service."
+    },
+    {
+      "id": "repeat_click_provider_contract",
+      "selector": "com.wangzan101.mika.woowbot.BotInputPreservingWebViewProviderDeviceTest",
+      "expected_methods": [
+        "reproducedProviderPairsOnly",
+        "firstClickIsDelegatedExactlyIncludingFailure",
+        "focusedClickWithVisibleImeDoesNotRestartOrReplay",
+        "focusedClickWithHiddenImeRequestsShowOnceWithoutFocusAction",
+        "rejectedImeRequestStaysFalseWithoutProviderFallback",
+        "focusedNoneditableButtonClickIsDelegatedExactlyOnce",
+        "missingIneligibleBackgroundAndHostNodesRemainDelegated",
+        "focusSelectionTextAndAccessibilityActionsRemainDelegated",
+        "queriesAndExtraDataAreDelegatedUnchanged"
+      ],
+      "instrumentation_args": {},
+      "note": "9 delegation contracts for the new repeated-click subclass; not real DOM/IME evidence."
+    },
+    {
+      "id": "real_service_vanilla_repeat",
+      "selector": "com.wangzan101.mika.woowbot.BotWebRealServiceVanillaRepeatDeviceTest",
+      "expected_methods": [
+        "vanillaRepeatedTextareaActionClickPreservesComposition",
+        "vanillaRepeatedEditorActionClickPreservesComposition",
+        "vanillaFocusedTextareaActionClickReopensIme",
+        "vanillaFocusedEditorActionClickReopensIme"
+      ],
+      "instrumentation_args": {
+        "enableReaderLikeService": "true"
+      },
+      "note": "4 strict raw platform repeated-click controls. Report actual failures independently; product repair cannot make these pass. No alternate action, touch, JS, or test-side IME show fallback."
+    }
+  ],
+  "next_ci_group_ids": [
+    "real_service_product",
+    "repeat_click_provider_contract",
+    "real_service_vanilla",
+    "real_service_vanilla_repeat"
+  ],
+  "next_ci_note": "Run separate instrumentation invocations and retain all results. Product host integration: BotInputPreservingWebView(context), expectedProductWebView=preserving. Preserve plain WebView vanilla controls and their strict failures as separate diagnostics. OS-bound synthetic reader-like service is not TalkBack. No workflow edit supplied.",
+  "repeat_click_product_class": "com.wangzan101.mika.woowbot.BotInputPreservingWebView",
+  "raw_platform_product_args": {
+    "enableReaderLikeService": "true",
+    "expectedProductWebView": "platform"
+  },
+  "baseline_run": {
+    "id": 47001925187,
+    "head": "6289ad0455af93faf4aa20feb46517f9151b61e5",
+    "product_host": "android.webkit.WebView",
+    "api35": {
+      "product_passed": 12,
+      "product_failed": 3,
+      "vanilla_passed": 5,
+      "vanilla_failed": 1
+    },
+    "api36": {
+      "product_passed": 11,
+      "product_failed": 4,
+      "vanilla_passed": 6,
+      "vanilla_failed": 0
+    }
+  },
+  "next_ci_acceptance_group_ids": [
+    "real_service_product",
+    "repeat_click_provider_contract"
+  ],
+  "next_ci_diagnostic_group_ids": [
+    "real_service_vanilla",
+    "real_service_vanilla_repeat"
+  ],
+  "historical_first_click_patch_commit": "2701961e"
+}

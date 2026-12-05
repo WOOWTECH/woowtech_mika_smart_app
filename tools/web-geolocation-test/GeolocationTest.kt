@@ -131,6 +131,35 @@ class GeolocationTest {
         assertEquals(1, host.launches)
     }
 
+    @Test fun pendingPermissionIncludesCancelledSystemRequestUntilItsResultIsConsumed() {
+        assertFalse(controller.hasPendingPermission())
+        request()
+        repeat(2) { assertTrue(controller.hasPendingPermission()) }
+        assertTrue(results.isEmpty())
+        assertEquals(0, host.launches) // Querying cannot advance the consent flow.
+
+        host.answer!!(true)
+        val id = host.requestId
+        assertTrue(controller.hasPendingPermission())
+        controller.cancel()
+        assertEquals(listOf(false), results)
+        assertTrue(controller.hasPendingPermission()) // The Android result still belongs to this launch.
+
+        host.coarse = true
+        controller.systemResult(id + 1, true)
+        assertTrue(controller.hasPendingPermission()) // A mismatched result cannot unlock admission.
+        controller.systemResult(id, true)
+        assertFalse(controller.hasPendingPermission())
+        assertEquals(listOf(false), results) // Cancellation cannot be converted into a late grant.
+
+        request()
+        assertTrue(controller.hasPendingPermission())
+        host.answer!!(true)
+        assertFalse(controller.hasPendingPermission())
+        assertEquals(listOf(false, true), results)
+        assertEquals(1, host.launches)
+    }
+
     @Test fun expiredSystemResultIsDeniedEvenWhenTimerHasNotRun() {
         request(); host.answer!!(true)
         host.clock = BotWebGeolocationPermissions.TIMEOUT_MS

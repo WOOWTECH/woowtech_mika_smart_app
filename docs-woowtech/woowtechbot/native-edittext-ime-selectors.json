@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "selector": "com.wangzan101.mika.woowbot.BotNativeEditTextImeLifecycleDeviceTest",
+  "expected_methods": [
+    "hiddenExternalCompositionSurvivesNativeImeReopen",
+    "committedDraftSurvivesNativeImeReopen"
+  ],
+  "instrumentation_args": {
+    "enableReaderLikeService": "true"
+  },
+  "activity": "com.wangzan101.mika.woowbot.ReaderLikeNativeEditTextControlActivity",
+  "owner_manifest_integration": "<activity android:name=\"com.wangzan101.mika.woowbot.ReaderLikeNativeEditTextControlActivity\" android:exported=\"true\" android:process=\":native_ime_control\" android:taskAffinity=\"io.woowtech.testing.nativeime\" android:theme=\"@android:style/Theme.Material.NoActionBar\" />",
+  "default_ime_required": "com.android.inputmethod.latin/.LatinIME",
+  "cohort": "Independent native EditText lifecycle sidecar. Both methods retain strict assertions and actual failed statuses. Neither replaces product ACTION_CLICK acceptance.",
+  "negative": "One external onCreateInputConnection retained through hide, composing ㄋ while hidden, explicit native showSoftInput(editor,0), unchanged active composing span/text/focus, replacement and exact commit 你好. Failure still records later commit/duplication when commands can complete.",
+  "positive": "Commit 草稿 before hide/show, assert preserved draft and cursor, then new ㄋ→你好 composition and exact 草稿你好 commit through the same external IC.",
+  "observations": "native_edittext_ime_observation: current native text/selection/composing span, WindowInsets IME visibility, nonce/command sequence, connection IDs, timestamped passive IC create/finishComposingText/setComposingText/commitText/closeConnection trace, focus and span changes. Trace overflow fails; final trace is emitted in teardown on assertion failures.",
+  "limits": [
+    "No WebView is created by this Activity. Native IMM.showSoftInput is an independent comparison, never an AX_CLICK fallback.",
+    "Keeps configured actual LatinIME; no default IME, hardware keyboard or system IME setting changes.",
+    "Passive wrappers delegate every observed IC call once. They do not expose internal LatinIME callbacks: framework-or-ime labels are not proof of the exact remote caller or lifecycle method.",
+    "A hidden WindowInsets value alone does not prove all asynchronous finish-input work has drained. The experiment intentionally retains the original ordering and records the race.",
+    "All text commands are limited to synthetic strings. No runner, workflow, manifest, product or existing focus helper edit supplied.",
+    "Both methods need device CI after parent manifest integration. SDK compile alone is not runtime evidence."
+  ],
+  "primary_sources": [
+    {
+      "url": "https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r1/core/java/android/inputmethodservice/InputMethodService.java#2682",
+      "finding": "Default onFinishInputView(false) invokes current InputConnection.finishComposingText."
+    },
+    {
+      "url": "https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/refs/tags/android-16.0.0_r1/java/src/com/android/inputmethod/latin/LatinIME.java#1121",
+      "finding": "LatinIME onFinishInputViewInternal calls the superclass then input cleanup."
+    },
+    {
+      "url": "https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/refs/tags/android-16.0.0_r1/java/src/com/android/inputmethod/latin/LatinIME.java#1012",
+      "finding": "onStartInputViewInternal calls InputLogic.startInput when software input is enabled."
+    },
+    {
+      "url": "https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/refs/tags/android-16.0.0_r1/java/src/com/android/inputmethod/latin/inputlogic/InputLogic.java#139",
+      "finding": "startInput resets IME-internal composing state; this alone does not demonstrate an app finishComposingText call."
+    }
+  ]
+}

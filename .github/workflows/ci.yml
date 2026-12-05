@@ -32,9 +32,15 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "22"
-      # Existing restricted compiler workaround; no Gradle execution or cache required.
+      # Compiler stays in its existing restricted path; only pinned public JARs are cached.
       - name: Check dependency verification
         run: python3 -m unittest discover -s tools/native-workspace-test -p "test_*.py" -v
+      - name: Restore pinned public candidate dependencies
+        id: candidate-dependencies-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/native-workspace-public-cache
+          key: native-workspace-public-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/native-workspace-test/dependencies.json', 'tools/native-workspace-test/dependencies.py', 'tools/native-workspace-test/prepare-ci.py') }}
       - name: Prepare verified compiler
         timeout-minutes: 6
         env:
@@ -42,13 +48,23 @@ jobs:
         run: python3 .github/scripts/prepare-compiler-repository.py
       - name: Prepare pinned candidate test dependencies
         timeout-minutes: 7
+        env:
+          CANDIDATE_PUBLIC_CACHE_HIT: ${{ steps.candidate-dependencies-cache.outputs.cache-hit }}
         run: python3 tools/native-workspace-test/prepare-ci.py
       - name: Candidate JVM harness
         run: python3 tools/native-workspace-test/run-jvm.py
       - name: Adapter wire regression
         run: node tools/native-workspace-test/adapter-wire-test.cjs
+      - name: Restore pinned public Direct pairing dependencies
+        id: pairing-dependencies-cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/direct-pairing-public-cache
+          key: direct-pairing-public-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/native-pairing-test/prepare-ci.py', 'tools/native-workspace-test/dependencies.py') }}
       - name: Prepare pinned Direct pairing test dependencies
         timeout-minutes: 4
+        env:
+          PAIRING_PUBLIC_CACHE_HIT: ${{ steps.pairing-dependencies-cache.outputs.cache-hit }}
         run: python3 tools/native-pairing-test/prepare-ci.py
       - name: Synthetic Direct store and native identity regression
         run: python3 tools/native-pairing-test/run-jvm.py
@@ -58,6 +74,18 @@ jobs:
         run: python3 tools/native-pairing-test/compatibility.py
       - name: Disabled entry and synthetic signed profile
         run: python3 tools/native-workspace-test/run-entry-signed-jvm.py
+      - name: Save verified public Direct pairing dependencies
+        if: ${{ success() && steps.pairing-dependencies-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/direct-pairing-public-cache
+          key: ${{ steps.pairing-dependencies-cache.outputs.cache-primary-key }}
+      - name: Save verified public candidate dependencies
+        if: ${{ success() && steps.candidate-dependencies-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/native-workspace-public-cache
+          key: ${{ steps.candidate-dependencies-cache.outputs.cache-primary-key }}
 
   core:
     name: core (JVM)

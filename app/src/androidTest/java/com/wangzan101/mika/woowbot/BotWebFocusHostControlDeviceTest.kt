@@ -6,7 +6,10 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.Parcel
 import android.os.SystemClock
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -24,7 +27,7 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 
-/** Four independent ACTION_CLICK experiments on one shared asset, never a focus fallback. */
+/** Independent ACTION_CLICK experiments on one shared asset, never a test-side focus fallback. */
 @RunWith(AndroidJUnit4::class)
 class BotWebFocusHostControlDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -36,9 +39,11 @@ class BotWebFocusHostControlDeviceTest {
     private var service: BotService? = null
     private var controlStarted = false
     private lateinit var fixture: ByteArray
+    private var originalServiceInfo: AccessibilityServiceInfo? = null
 
     @Before fun setUp() {
         val automation = instrumentation.uiAutomation
+        originalServiceInfo = copyServiceInfo(automation.serviceInfo)
         val serviceInfo = automation.serviceInfo
         serviceInfo.flags = serviceInfo.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         automation.serviceInfo = serviceInfo
@@ -46,17 +51,60 @@ class BotWebFocusHostControlDeviceTest {
     }
 
     @After fun tearDown() {
-        scenario?.close()
-        BotServiceActivity.debugWebFixture = null
-        service?.let { runCatching { BotServices.registry(context).remove(it.id) } }
-        if (controlStarted) {
-            // The first Back can dismiss the IME; a second closes the plain test activity.
-            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-            SystemClock.sleep(300)
-            if (instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == testContext.packageName) {
+        try {
+            scenario?.close()
+            BotServiceActivity.debugWebFixture = null
+            service?.let { runCatching { BotServices.registry(context).remove(it.id) } }
+            if (controlStarted) {
+                // The first Back can dismiss the IME; a second closes the plain test activity.
                 instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                SystemClock.sleep(300)
+                if (instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString() == testContext.packageName) {
+                    instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                }
             }
+        } finally {
+            originalServiceInfo?.let { instrumentation.uiAutomation.serviceInfo = it }
         }
+    }
+
+    private fun copyServiceInfo(info: AccessibilityServiceInfo): AccessibilityServiceInfo {
+        val parcel = Parcel.obtain()
+        return try {
+            info.writeToParcel(parcel, 0)
+            parcel.setDataPosition(0)
+            AccessibilityServiceInfo.CREATOR.createFromParcel(parcel)
+        } finally { parcel.recycle() }
+    }
+
+    private fun serviceState(): JSONObject {
+        fun describe(info: AccessibilityServiceInfo) = JSONObject()
+            .put("id", info.id).put("eventTypes", info.eventTypes).put("feedbackType", info.feedbackType)
+            .put("flags", info.flags).put("capabilities", info.capabilities)
+        val manager = context.getSystemService(AccessibilityManager::class.java)
+        val enabled = JSONArray()
+        manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .forEach { enabled.put(describe(it)) }
+        return JSONObject().put("uiAutomation", describe(instrumentation.uiAutomation.serviceInfo))
+            .put("managerEnabled", manager.isEnabled).put("touchExploration", manager.isTouchExplorationEnabled)
+            .put("enabledServicesVisibleToApp", enabled)
+    }
+
+    private fun configureScreenReaderLike() {
+        // Public UiAutomation configuration, not TalkBack. Chromium 133 classifies screen
+        // readers by selected/scrolled/announcement events, not spoken feedback alone.
+        // Do not request touch exploration: that changes gesture interpretation and requires
+        // a separately declared capability. See the pinned primary sources in the diagnosis.
+        val info = copyServiceInfo(instrumentation.uiAutomation.serviceInfo)
+        info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK
+        info.feedbackType = AccessibilityServiceInfo.FEEDBACK_SPOKEN
+        info.flags = info.flags or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
+            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        instrumentation.uiAutomation.serviceInfo = info
+        val readback = instrumentation.uiAutomation.serviceInfo
+        assertEquals("UiAutomation event configuration was not applied", info.eventTypes, readback.eventTypes)
+        assertEquals("UiAutomation spoken feedback was not applied", info.feedbackType, readback.feedbackType)
+        assertEquals("UiAutomation flags were not applied", info.flags, readback.flags)
     }
 
     private fun waitFor(message: String, condition: () -> Boolean) {
@@ -179,7 +227,14 @@ class BotWebFocusHostControlDeviceTest {
         throw AssertionError("$host fixture or visible editable node did not appear: $diagnostic")
     }
 
-    private fun compare(host: String, label: String, id: String) {
+    private fun compare(host: String, label: String, id: String, screenReaderLike: Boolean = false) {
+        val beforeMode = serviceState()
+        if (screenReaderLike) configureScreenReaderLike()
+        val mode = if (screenReaderLike) "screen-reader-like-ui-automation" else "default-ui-automation"
+        instrumentation.sendStatus(2, Bundle().apply {
+            putString("host_control_service_configuration", JSONObject().put("mode", mode)
+                .put("before", beforeMode).put("configured", serviceState()).toString())
+        })
         if (host == "product") launchProduct() else launchVanilla()
         val expectedPackage = if (host == "product") context.packageName else testContext.packageName
         waitForFixture(host, label, expectedPackage)
@@ -199,6 +254,7 @@ class BotWebFocusHostControlDeviceTest {
         val provider = WebView.getCurrentWebViewPackage()
         val hash = MessageDigest.getInstance("SHA-256").digest(fixture).joinToString("") { "%02x".format(it.toInt() and 0xff) }
         val observation = JSONObject().put("host", host).put("field", id).put("action", "ACTION_CLICK")
+            .put("serviceMode", mode).put("serviceState", serviceState())
             .put("accepted", accepted).put("api", Build.VERSION.SDK_INT)
             .put("webviewPackage", provider?.packageName).put("webviewVersion", provider?.versionName)
             .put("fixtureSha256", hash).put("before", before).put("after", after)
@@ -215,4 +271,5 @@ class BotWebFocusHostControlDeviceTest {
     @Test fun productEditorActionClick() = compare("product", "富文字輸入", "editor")
     @Test fun vanillaTextareaActionClick() = compare("vanilla", "訊息輸入", "composer")
     @Test fun vanillaEditorActionClick() = compare("vanilla", "富文字輸入", "editor")
+    internal fun screenReaderLikeVanilla(label: String, id: String) = compare("vanilla", label, id, true)
 }
