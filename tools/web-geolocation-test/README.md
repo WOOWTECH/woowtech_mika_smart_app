@@ -36,6 +36,15 @@ runner supplies only synthetic emulator fixes and stores no location coordinates
 from the page. Raw method results, exact source, APK hashes and cleanup results
 are retained, and every selected method must finish exactly once.
 
+The first run at `ba017937` (`47450164912`) passed all five location methods on
+API 35 and four on API 36; the API 36 service-switch instrumentation failed to
+attach before any test began. The existing file-picker method failed on both
+APIs because its test TLS asset was absent. These failures remain recorded.
+The follow-up packages the same temporary certificate at both fixture paths,
+verifies the assets in the APK, and requires two process-absent observations
+between independent cases. It never retries failed instrumentation. A passing
+follow-up alone cannot establish the cause of the earlier attach failure.
+
 The standalone `run.py` can run the same controller unit cases using the
 existing pinned Kotlin/JUnit cache. It is not Android runtime validation.
 The share and file draft fixtures seed text; they are not keyboard acceptance.

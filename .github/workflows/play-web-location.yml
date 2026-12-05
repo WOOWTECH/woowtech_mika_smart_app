@@ -76,6 +76,16 @@ jobs:
             bash .github/scripts/retry-maven-429.sh ./gradlew "${build_args[@]}"
           fi
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk | grep -F "package: name='io.woowtech.assistant.dev'"
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          apks = list(Path('app/build/outputs/apk/androidTest/woowtech/debug').glob('*-androidTest.apk'))
+          assert len(apks) == 1
+          with zipfile.ZipFile(apks[0]) as archive:
+              location = archive.read('assets/woowbot/geolocation-tls/server.p12')
+              files = archive.read('assets/woowbot/web-login-tls/server.p12')
+              assert location and location == files
+          PY
       - name: Verify merged permission and package scope
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions app/build/outputs/apk/woowtech/debug/app-woowtech-debug.apk > "$RUNNER_TEMP/permissions.txt"
@@ -84,7 +94,9 @@ jobs:
       - name: Run website share JavaScript boundary tests
         run: node tools/web-share-candidate/test-js.cjs
       - name: Verify exact instrumentation receipt parser
-        run: python3 .github/scripts/test-web-share-results.py
+        run: |
+          python3 .github/scripts/test-web-share-results.py
+          python3 .github/scripts/test-play-web-location-instrument.py
       - name: Run sharing policy, transfer and lifetime unit tests
         env:
           COMPLETE_CACHE_HIT: ${{ steps.dependency-cache.outputs.cache-hit }}

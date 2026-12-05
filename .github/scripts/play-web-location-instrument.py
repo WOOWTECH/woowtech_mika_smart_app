@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 
 TARGET = 'io.woowtech.assistant.dev'
 PREFIX = 'com.wangzan101.mika.woowbot.'
@@ -34,6 +35,25 @@ def main():
     def run(*args, timeout=180):
         return subprocess.run([*adb, *args], check=True, text=True, capture_output=True, timeout=timeout).stdout.strip()
 
+    def absent(target):
+        result = subprocess.run([*adb, 'shell', 'pidof', target], text=True, capture_output=True, timeout=10)
+        if result.returncode not in (0, 1):
+            raise RuntimeError('Cannot verify synthetic process state')
+        return result.returncode == 1 and not result.stdout.strip()
+
+    def wait_stopped(targets):
+        # Package clear/force-stop may return before the old process has exited.
+        # A new independent case starts only after two absent observations. This
+        # never retries a failed instrumentation call or resets within a case.
+        deadline = time.monotonic() + 10
+        consecutive = 0
+        while time.monotonic() < deadline:
+            consecutive = consecutive + 1 if all(absent(target) for target in targets) else 0
+            if consecutive == 2:
+                return True
+            time.sleep(.2)
+        raise RuntimeError('Synthetic process teardown did not complete')
+
     if run('shell', 'getprop', 'ro.kernel.qemu') != '1':
         raise SystemExit('Non-emulator refused')
     apks = list(Path(sys.argv[1]).rglob('*.apk'))
@@ -58,7 +78,7 @@ def main():
         'sdk': run('shell', 'getprop', 'ro.build.version.sdk'),
         'fingerprint': run('shell', 'getprop', 'ro.build.fingerprint'),
         'webview': run('shell', 'dumpsys', 'webviewupdate'),
-        'methods': {}, 'feedStopped': False, 'qaStopped': False,
+        'methods': {}, 'caseProcessBarriers': [], 'feedStopped': False, 'qaStopped': False,
     }
     if receipt['sdk'] not in ('35', '36'):
         raise SystemExit('Unsupported emulator API')
@@ -90,8 +110,11 @@ def main():
             # Every permission scenario starts from fresh synthetic app state. This is a
             # fixture boundary, never a recovery/reset inside the scenario under test.
             run('shell', 'am', 'force-stop', TARGET)
+            run('shell', 'am', 'force-stop', package)
             if run('shell', 'pm', 'clear', TARGET) != 'Success':
                 raise RuntimeError('Synthetic app reset failed')
+            wait_stopped((TARGET, package))
+            receipt['caseProcessBarriers'].append(case)
             output, code = '', None
             try:
                 result = subprocess.run([*adb, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', case,
@@ -123,10 +146,7 @@ def main():
         try:
             run('shell', 'am', 'force-stop', TARGET)
             run('shell', 'am', 'force-stop', package)
-            receipt['qaStopped'] = run('shell', 'pidof', TARGET) == ''
-        except subprocess.CalledProcessError as error:
-            # pidof exits 1 when the process is absent; no shell text is evaluated.
-            receipt['qaStopped'] = error.cmd[-2:] == ['pidof', TARGET] and error.returncode == 1
+            receipt['qaStopped'] = wait_stopped((TARGET, package))
         finally:
             Path('play-web-location-receipt.json').write_text(json.dumps(receipt, indent=2))
     if set(receipt['methods']) != set(CASES) or feed_count == 0 or feed_errors or not receipt['feedStopped'] or not receipt['qaStopped']:
