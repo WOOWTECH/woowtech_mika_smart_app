@@ -48,7 +48,7 @@ class TeamDeliveryTests(unittest.TestCase):
     def test_source_union_preserves_all_team_and_candidate_methods_once(self):
         plan = self.source_plan()
         self.assertEqual(set(plan['scopes']), set(ci.SCOPES))
-        self.assertEqual([len(plan['scopes'][s]) for s in ci.SCOPES], [14, 160, 21])
+        self.assertEqual([len(plan['scopes'][s]) for s in ci.SCOPES], [17, 160, 18])
         actual = [s for scope in ci.SCOPES for s in plan['scopes'][scope]]
         team = {s for name, count in ci.TEAM.items() for s in ci.methods(name, count)}
         team.add(ci.RELEASE_UI)
@@ -60,6 +60,10 @@ class TeamDeliveryTests(unittest.TestCase):
         self.assertIn(ci.RELEASE_UI, plan['scopes']['remaining-ui'])
         self.assertIn(ci.DELAYED_CANCEL_UI, plan['scopes']['focused'])
         self.assertNotIn(ci.DELAYED_CANCEL_UI, plan['scopes']['remaining-ui'])
+        self.assertTrue(set(ci.NATIVE_PAIRING_UI).issubset(plan['scopes']['focused']))
+        self.assertTrue(set(ci.NATIVE_PAIRING_UI).isdisjoint(plan['scopes']['remaining-ui']))
+        focused_ui = [s for s in plan['scopes']['focused'] if s.startswith('WoowAssistantUITests/')]
+        self.assertEqual(focused_ui[:3], sorted(ci.NATIVE_PAIRING_UI))
         compatibility = ci.methods('BotWebRequestCompatibilityTests', 4)
         self.assertTrue(set(compatibility).issubset(plan['scopes']['focused']))
         self.assertEqual(len(team & (set(candidate['wk']) | set(candidate['ui']))), 18)
@@ -197,7 +201,7 @@ class TeamDeliveryTests(unittest.TestCase):
         prepare = select("Prepare this job's disposable iPad A16")
         frontend = select('Start the owned Simulator frontend')
         build = select('Build Simulator app and tests exactly once')
-        focused = select('Gate on reading5')
+        focused = select('Gate on native pairing3')
         cleanup = select('Delete only the owned simulator')
         evidence = select('Preserve complete Simulator evidence')
         self.assertLess(ordered.index(prepare), ordered.index(frontend))

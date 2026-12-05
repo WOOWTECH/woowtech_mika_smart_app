@@ -117,16 +117,15 @@ final class BotNativePairingUITests: XCTestCase {
         tap("bot.nativePair.confirm")
         let success = app.descendants(matching: .any)["bot.nativePair.success"].firstMatch
         XCTAssertTrue(success.waitForExistence(timeout: 30))
-        tap("bot.nativePair.cancel")
-        XCTAssertTrue(app.buttons["bot.services.add"].waitForExistence(timeout: 10))
-        assertSingleSyntheticService()
-
-        // The diagnostic object is per-process; inspect it before terminating the app.
-        openManualPairing()
+        // The counter remains below the success card in this same view. Read
+        // this process's result before closing it, rather than opening a third
+        // pairing form solely to inspect the unchanged diagnostic object.
         XCTAssertTrue(counts.waitForExistence(timeout: 10))
         reveal(counts)
         XCTAssertEqual(counts.label, "authPair=1 legacyPair=0")
         tap("bot.nativePair.cancel")
+        XCTAssertTrue(app.buttons["bot.services.add"].waitForExistence(timeout: 10))
+        assertSingleSyntheticService()
         tap("bot.services.done")
         tap("bot.serviceSwitcher")
         assertSingleSyntheticService()
@@ -312,9 +311,28 @@ final class BotNativePairingUITests: XCTestCase {
 
     private func assertMessageVisible(_ text: String, timeout: TimeInterval = 15) {
         let element = app.staticTexts[text].firstMatch
-        let scroll = app.scrollViews["bot.native.messages"].firstMatch
-        let visible = expectation(for: NSPredicate { _, _ in self.fullyVisible(element, in: scroll) }, evaluatedWith: app)
-        wait(for: [visible], timeout: timeout)
+        var observations = 0
+        var readErrors = 0
+        var lastObservation = "No complete native tree"
+        let visible = expectation(for: NSPredicate { _, _ in
+            // Reply arrival replaces rows. Geometry/exists queries from
+            // different AX generations cannot prove one visible message.
+            // Empty or failed trees remain an unsuccessful observation.
+            guard let root = try? self.app.snapshot() else { readErrors += 1; return false }
+            let nodes = self.snapshotElements(root)
+            observations += 1
+            guard let scroll = nodes.first(where: {
+                $0.elementType == .scrollView && $0.identifier == "bot.native.messages"
+            }), let message = nodes.first(where: {
+                $0.elementType == .staticText && $0.label == text
+            }) else { lastObservation = "Required message or scroll absent"; return false }
+            lastObservation = "message=\(message.frame); scroll=\(scroll.frame)"
+            return self.fullyVisible(message.frame, in: scroll.frame) && element.isHittable
+        }, evaluatedWith: app)
+        let result = XCTWaiter.wait(for: [visible], timeout: timeout)
+        let observation = XCTAttachment(string: "observations=\(observations); readErrors=\(readErrors); \(lastObservation)")
+        observation.name = "native-message-visibility"; observation.lifetime = .keepAlways; add(observation)
+        XCTAssertEqual(result, .completed, "Message must be fully visible and hittable: \(lastObservation)")
     }
 
     private func assertSingleSyntheticService() {
@@ -338,7 +356,9 @@ final class BotNativePairingUITests: XCTestCase {
         reveal(address, pairingField: true); address.tap(); address.typeText(origin); dismissKeyboard()
         let code = app.secureTextFields["bot.nativePair.code"]
         XCTAssertTrue(code.waitForExistence(timeout: 10))
-        reveal(code, pairingField: true); code.tap(); code.typeText("23456789ABCD"); dismissKeyboard()
+        reveal(code, pairingField: true); code.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "Open the real keyboard before entering the synthetic code")
+        code.typeText("23456789ABCD"); dismissKeyboard()
         XCTAssertFalse(app.buttons["bot.nativePair.confirm"].exists)
     }
 
@@ -393,12 +413,20 @@ final class BotNativePairingUITests: XCTestCase {
         if !pairingField, element.exists, element.isHittable { return }
         let scroll = app.scrollViews["bot.nativePair.scroll"].firstMatch
         let inPairingPage = scroll.exists
+        let fieldIdentifier = inPairingPage && pairingField ? element.identifier : nil
         func reachable() -> Bool {
             guard element.exists, element.isHittable else { return false }
             // On iOS 18 a text field extending below the SE viewport was
             // reported hittable, yet its tap did not give it keyboard focus.
             guard inPairingPage, pairingField else { return true }
-            return pairingFieldFullyVisible(element.frame, scrollFrame: scroll.frame, appFrame: app.frame)
+            guard let identifier = fieldIdentifier, !identifier.isEmpty,
+                  let root = try? app.snapshot() else { return false }
+            let nodes = snapshotElements(root)
+            guard let field = nodes.first(where: { $0.identifier == identifier }),
+                  let viewport = nodes.first(where: {
+                      $0.elementType == .scrollView && $0.identifier == "bot.nativePair.scroll"
+                  }) else { return false }
+            return pairingFieldFullyVisible(field.frame, scrollFrame: viewport.frame, appFrame: root.frame)
         }
         for attempt in 0..<8 {
             if reachable() { return }
@@ -414,11 +442,24 @@ final class BotNativePairingUITests: XCTestCase {
 
     private func dismissKeyboard() {
         let done = app.buttons["bot.nativePair.keyboardDone"]
-        XCTAssertTrue(done.waitForExistence(timeout: 10), "Focused pairing field offers a keyboard dismiss action")
+        XCTAssertTrue(done.exists || done.waitForExistence(timeout: 10), "Focused pairing field offers a keyboard dismiss action")
         XCTAssertTrue(done.isHittable)
         done.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), "Done dismisses the keyboard")
-        XCTAssertTrue(done.waitForNonExistence(timeout: 10))
+        var keyboardAbsent = false
+        var doneAbsent = false
+        let dismissed = expectation(for: NSPredicate { _, _ in
+            // Use both real queries, not absence from a potentially partial
+            // app snapshot, within the same original10-second boundary.
+            keyboardAbsent = !self.app.keyboards.firstMatch.exists
+            doneAbsent = !done.exists
+            return keyboardAbsent && doneAbsent
+        }, evaluatedWith: app)
+        let result = XCTWaiter.wait(for: [dismissed], timeout: 10)
+        let observation = XCTAttachment(string: "result=\(result); keyboardAbsent=\(keyboardAbsent); doneAbsent=\(doneAbsent)")
+        observation.name = "native-pairing-keyboard-dismissal"; observation.lifetime = .keepAlways; add(observation)
+        XCTAssertEqual(result, .completed)
+        XCTAssertTrue(keyboardAbsent, "Done dismisses the keyboard")
+        XCTAssertTrue(doneAbsent, "The focused-field Done action disappears")
     }
 
     private func tap(_ identifier: String) {
