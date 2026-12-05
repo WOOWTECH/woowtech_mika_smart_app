@@ -194,7 +194,8 @@ class GboardClipboardHostComparisonDeviceTest {
             launched = true
             context.startActivity(Intent(NativeClipboardControlActivity.ACTION)
                 .setComponent(ComponentName(inst.context.packageName, NativeClipboardControlActivity::class.java.name))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("nonce", nonce).putExtra("created", reply))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("nonce", nonce)
+                .putExtra("created", NativeClipboardControlActivity.frameworkReceiver(reply)))
             try { check(latch.await(8, TimeUnit.SECONDS)) { "Native create ACK absent" } }
             finally { active.set(false) }
             val data = requireNotNull(response.get()); check(data.getString("nonce") == nonce && data.getString("request") == "created")
@@ -202,6 +203,7 @@ class GboardClipboardHostComparisonDeviceTest {
             pid = data.getInt("pid"); uid = data.getInt("uid")
             check(pid > 0 && pid != Process.myPid() && uid != Process.myUid())
             commands = requireNotNull(data.getParcelable("commands", ResultReceiver::class.java))
+            check(commands!!.javaClass == ResultReceiver::class.java)
         }
         fun identity() = JSONObject().put("differentProcess", pid > 0 && pid != Process.myPid()).put("differentUid", uid != Process.myUid())
             .put("savedStateNull", true).put("pid", pid).put("instance", instance).put("testPackage", inst.context.packageName)
@@ -217,7 +219,8 @@ class GboardClipboardHostComparisonDeviceTest {
             }
             requireNotNull(commands).send(code, Bundle().apply {
                 putString("nonce", nonce); putString("instance", instance); putString("request", request)
-                putLong("deadline", deadline); putParcelable("reply", reply)
+                putLong("deadline", deadline)
+                putParcelable("reply", NativeClipboardControlActivity.frameworkReceiver(reply))
             })
         }
         private fun command(code: Int): Bundle {

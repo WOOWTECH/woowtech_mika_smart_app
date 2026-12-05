@@ -168,6 +168,20 @@ class HostTests(unittest.TestCase):
   self.assertNotIn('ClipboardManager',kotlin)
   for action in ('requestFocus(', 'onCreateInputConnection(', 'setComposingText(', 'commitText('):
    self.assertNotIn(action,source+kotlin)
+ def test_all_receiver_hops_use_framework_base_and_typed_preflight(self):
+  directory=HERE.parents[1]/'app/src/androidTest/java/com/wangzan101/mika/woowbot'
+  java=(directory/'NativeClipboardControlActivity.java').read_text()
+  kotlin=(directory/'GboardClipboardHostComparisonDeviceTest.kt').read_text()
+  self.assertIn('out.putParcelable("commands", frameworkReceiver(commands))',java)
+  self.assertIn('putExtra("created", NativeClipboardControlActivity.frameworkReceiver(reply))',kotlin)
+  self.assertIn('putParcelable("reply", NativeClipboardControlActivity.frameworkReceiver(reply))',kotlin)
+  for raw in ('putExtra("created", reply)', 'putParcelable("commands", commands)', 'putParcelable("reply", reply)'):
+   self.assertNotIn(raw,java+kotlin)
+  self.assertIn('ResultReceiver.CREATOR.createFromParcel(binderParcel)',java)
+  self.assertIn('typedParcel.readParcelable(null, ResultReceiver.class)',java)
+  self.assertIn('checked.getClass() != ResultReceiver.class',java)
+  self.assertIn('check(commands!!.javaClass == ResultReceiver::class.java)',kotlin)
+  self.assertNotIn('setClassLoader',java+kotlin)
  def test_dispatch_matrix_exact_hosts_and_pinned_product(self):
   workflow=(HERE.parents[1]/'.github/workflows/play-clipboard-host-comparison.yml').read_text()
   self.assertIn('on:\n  push:\n    branches: [codex/play-clipboard-integration-1205]\n  workflow_dispatch:\npermissions:',workflow)

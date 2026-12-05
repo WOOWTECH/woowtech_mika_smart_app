@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Parcel;
 import android.os.Process;
 import android.os.ResultReceiver;
 import android.os.SystemClock;
@@ -38,7 +39,7 @@ public final class NativeClipboardControlActivity extends Activity {
     private final ResultReceiver commands = new ResultReceiver(main) {
         @Override protected void onReceiveResult(int code, Bundle data) {
             ResultReceiver reply = data == null ? null : data.getParcelable("reply", ResultReceiver.class);
-            if (reply == null) return;
+            if (reply == null || reply.getClass() != ResultReceiver.class) return;
             String request = data.getString("request");
             if (!nonce.equals(data.getString("nonce")) || !instance.equals(data.getString("instance")) ||
                 request == null || request.length() != 36 || destroying ||
@@ -61,7 +62,7 @@ public final class NativeClipboardControlActivity extends Activity {
             !ACTION.equals(getIntent().getAction())) { finish(); return; }
         ResultReceiver reply = getIntent().getParcelableExtra("created", ResultReceiver.class);
         nonce = getIntent().getStringExtra("nonce");
-        if (reply == null || nonce == null || nonce.length() != 36) { finish(); return; }
+        if (reply == null || reply.getClass() != ResultReceiver.class || nonce == null || nonce.length() != 36) { finish(); return; }
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -83,9 +84,32 @@ public final class NativeClipboardControlActivity extends Activity {
         root.addView(field, new LinearLayout.LayoutParams(-1,-2));
         setContentView(root);
         Bundle out = base("created");
-        out.putParcelable("commands", commands);
+        out.putParcelable("commands", frameworkReceiver(commands));
         out.putBoolean("savedStateNull", true);
         reply.send(0,out);
+    }
+    /** Preserve the receiver Binder but never marshal a test-only anonymous class name.
+     * The typed roundtrip uses the framework loader, like the remote Bundle reader.
+     * This checks serialization before IPC; it sends no callback or UI action.
+     */
+    public static ResultReceiver frameworkReceiver(ResultReceiver receiver) {
+        Parcel binderParcel = Parcel.obtain();
+        Parcel typedParcel = Parcel.obtain();
+        try {
+            receiver.writeToParcel(binderParcel, 0);
+            binderParcel.setDataPosition(0);
+            ResultReceiver base = ResultReceiver.CREATOR.createFromParcel(binderParcel);
+            if (base.getClass() != ResultReceiver.class) throw new IllegalStateException("Receiver is not framework base");
+            typedParcel.writeParcelable(base, 0);
+            typedParcel.setDataPosition(0);
+            ResultReceiver checked = typedParcel.readParcelable(null, ResultReceiver.class);
+            if (checked == null || checked.getClass() != ResultReceiver.class)
+                throw new IllegalStateException("Framework receiver typed roundtrip failed");
+            return checked;
+        } finally {
+            typedParcel.recycle();
+            binderParcel.recycle();
+        }
     }
     private Bundle base(String request) {
         Bundle b = new Bundle(); b.putString("nonce",nonce); b.putString("instance",instance);
