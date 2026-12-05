@@ -33,17 +33,20 @@ EDITING_METHODS = {
 PANEL_METHODS = {
     'clipboard': {'editor': 'actualGboardEditorClipboardPanel', 'textarea': 'actualGboardTextareaClipboardPanel'},
     'clipboard-draft': {'editor': 'actualGboardEditorClipboardDraft', 'textarea': 'actualGboardTextareaClipboardDraft'},
+    'clipboard-onboarding': {'textarea': 'actualGboardTextareaClipboardDraftViaOnboardingButton'},
     'emoji': {'editor': 'actualGboardEditorEmojiPanel', 'textarea': 'actualGboardTextareaEmojiPanel'},
 }
 NOTICE_SCALES = {'viewport': '2.0', 'viewport-fit': '1.0', 'notice-interruption': '1.0'}
 NOTICE_METHODS = {'viewport': 'playLoginNoticeScrollAndCancelPreservesDraft',
                   'viewport-fit': 'playLoginNoticeCancelPreservesDraft',
                   'notice-interruption': 'playLoginNoticePickerCancelAndHomeReturnPreserveDraft'}
-SCENARIOS = ('editing', 'clipboard', 'clipboard-draft', 'emoji', *NOTICE_SCALES)
+SCENARIOS = ('editing', 'clipboard', 'clipboard-draft', 'clipboard-onboarding', 'emoji', *NOTICE_SCALES)
 
 def selected_method(field, scenario):
     if scenario not in SCENARIOS:
         raise ValueError('Unknown keyboard scenario')
+    if scenario == 'clipboard-onboarding' and field != 'textarea':
+        raise ValueError('Play body-onboarding control is textarea-only')
     if scenario in NOTICE_SCALES:
         if field != 'textarea':
             raise ValueError('Portrait viewport regression requires textarea')
@@ -193,8 +196,10 @@ def main(apk_dir, chinese_field='editor', scenario='editing'):
                'setupComplete': False, 'testsStarted': False, 'settingsWritten': False}
     if scenario in PANEL_METHODS:
         receipt['scope'] = 'actual stock Gboard ' + scenario + ' panel, single text delivery and draft reopening; not gestures, speech, live login or POCO'
-        if scenario == 'clipboard-draft':
+        if scenario in ('clipboard-draft', 'clipboard-onboarding'):
             receipt['scope'] += '; Android primary clip cleanup only, no Gboard history-management claim'
+        if scenario == 'clipboard-onboarding':
+            receipt['scope'] += '; independent Play body onboarding control; toolbar refusal unresolved, no Direct result substitution'
     if scenario in NOTICE_SCALES:
         receipt['scope'] = ('portrait native notice scroll and browser confirmation cancellation with a seeded '
                             'synthetic draft and actual IME visible at fixed font scale ' + NOTICE_SCALES[scenario] +
@@ -318,6 +323,8 @@ def main(apk_dir, chinese_field='editor', scenario='editing'):
                      '-e', 'expectedGboardCharacter', GBOARD_EXPECTED_CHARACTER])
         if scenario in PANEL_METHODS:
             ime_args.extend(['-e', 'gboardPanelsDisposable', 'true'])
+        if scenario == 'clipboard-onboarding':
+            ime_args.extend(['-e', 'gboardClipboardOnboardingButton', 'true'])
         if scenario == 'editing':
             ime_args.extend(['-e', 'gboardEditingDisposable', 'true'])
         if scenario in NOTICE_SCALES:

@@ -70,6 +70,11 @@ class BotWebExistingTalkBackDeviceTest {
     @Test fun actualGboardTextareaClipboardDraft() = fixture.gboardPanelInput(false,
         BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA, verifyOwnedHistory = false)
 
+    // Independent body-onboarding control; toolbar failure/history results stay separate.
+    @Test fun actualGboardTextareaClipboardDraftViaOnboardingButton() = fixture.gboardPanelInput(false,
+        BotWebImeAccessibilityDeviceTest.GboardChineseTarget.TEXTAREA,
+        verifyOwnedHistory = false, onboardingButton = true)
+
     @Test fun playLoginNoticeCancelPreservesDraft() = fixture.playLoginNoticeScrollAndCancelPreservesDraft(requireScroll = false)
 
     @Test fun playLoginNoticeScrollAndCancelPreservesDraft() = fixture.playLoginNoticeScrollAndCancelPreservesDraft()

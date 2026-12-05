@@ -250,13 +250,122 @@ class PasteObservationTests(unittest.TestCase):
     def test_new_cohort_is_single_textarea_draft_and_old_matrix_unchanged(self):
         workflow = Path(__file__).parents[1] / 'workflows/webview-empty-subtree-emulator.yml'
         text = workflow.read_text()
-        self.assertIn('clipboard-draft, textarea-clipboard-draft, draft-and-textarea-diagnostic', text)
+        self.assertIn('clipboard-draft, textarea-clipboard-draft, textarea-clipboard-onboarding, draft-and-textarea-diagnostic', text)
         fields = next(line for line in text.splitlines() if line.strip().startswith('field: ${{'))
         scenarios = next(line for line in text.splitlines() if line.strip().startswith('scenario: ${{'))
         self.assertIn("inputs.cohort == 'textarea-clipboard-draft' ||", fields)
         self.assertIn("&& '[\"textarea\"]'", fields)
         self.assertIn("inputs.cohort == 'textarea-clipboard-draft' && '[\"clipboard-draft\"]'", scenarios)
         self.assertIn('c61401664d9b3041e43879a2c1c0fa28050b5431', text)
+
+
+def onboarding_fixtures(reopen=True):
+    r, stages = fixtures(field='textarea', panel='clipboard-draft', opt_in=True, opt_in_reopen=reopen)
+    r.update(clipboardEnableControl='onboarding-button', pasteObservationSchema=1)
+    _, timed, _ = timed_refusal()
+    stages[-1]['screen']['action']['timing'] = copy.deepcopy(timed[-1]['screen']['action']['timing'])
+    for stage in stages:
+        if stage['stage'] not in ('clipboard_focus_enable', 'clipboard_enable'):
+            continue
+        enable = stage['stage'] == 'clipboard_enable'
+        stage['stage'] = 'clipboard_enable_onboarding' if enable else 'clipboard_focus_onboarding'
+        action_id = 16 if enable else 64
+        nodes = [node(0, -1, 0, children=3), node(1, 0, 1, 'Turn on Clipboard', actions=(action_id,)),
+                 node(2, 0, 1, 'Clipboard'), node(3, 0, 1, 'Turn on clipboard.')]
+        nodes[1].update(description='Turn on Clipboard', accessibilityFocused=enable,
+                        **{'class': 'android.widget.Button'})
+        stage['screen'].update(nodes=nodes, nodeCount=4, action=dict(labels=['Turn on Clipboard'],
+            labelIndices=[1], actionIndex=1, actionId=action_id, attempts=1, accepted=True,
+            freshness={'refreshedIndices':[1,2,3], 'matched':True}))
+    return r, stages
+
+
+def onboarding_raw(r, stages):
+    return raw(r, stages, 'textarea', 'clipboard-draft').replace(
+        panels.METHODS['textarea', 'clipboard-draft'], panels.ONBOARDING_METHOD)
+
+
+class OnboardingAuditTests(unittest.TestCase):
+    def audit(self, r, stages):
+        return panels.audit(onboarding_raw(r, stages), 'textarea', 'clipboard-onboarding')
+
+    def rejects(self, r, stages):
+        result = self.audit(r, stages)
+        self.assertFalse(result['valid'], result)
+
+    def test_independent_body_positive_both_observed_transition_branches(self):
+        for reopen in (False, True):
+            r, stages = onboarding_fixtures(reopen)
+            self.assertTrue(self.audit(r, stages)['valid'], self.audit(r, stages))
+
+    def test_exact_method_field_and_old_toolbar_not_interchangeable(self):
+        r, stages = onboarding_fixtures()
+        self.assertFalse(panels.audit(onboarding_raw(r, stages), 'editor', 'clipboard-onboarding')['valid'])
+        self.assertFalse(panels.audit(onboarding_raw(r, stages), 'textarea', 'clipboard-draft')['valid'])
+        self.assertFalse(panels.audit(raw(r, stages, 'textarea', 'clipboard-draft'), 'textarea', 'clipboard-onboarding')['valid'])
+        r, stages = fixtures('textarea', 'clipboard-draft', opt_in=True)
+        self.assertFalse(self.audit(r, stages)['valid'])
+
+    def test_fresh_optin_and_control_marker_required(self):
+        for key, value in (('clipboardEnableControl', None), ('clipboardEnableControl', 'toolbar'),
+                           ('clipboardOptInRequired', False), ('clipboardOptInRequired', 1)):
+            r, stages = onboarding_fixtures(); r[key] = value; self.rejects(r, stages)
+
+    def test_no_old_toolbar_stage_and_no_fallback_or_duplicate_action(self):
+        for i in (2, 3):
+            for kind in ('old', 'duplicate', 'missing', 'rejected', 'twice', 'wrong_action'):
+                r, stages = onboarding_fixtures()
+                if kind == 'old': stages[i]['stage'] = ('clipboard_focus_enable', 'clipboard_enable')[i-2]
+                elif kind == 'duplicate': stages.insert(i, copy.deepcopy(stages[i])); r['panelStageCount'] += 1
+                elif kind == 'missing': stages.pop(i); r['panelStageCount'] -= 1
+                elif kind == 'rejected': stages[i]['screen']['action']['accepted'] = False
+                elif kind == 'twice': stages[i]['screen']['action']['attempts'] = 2
+                else: stages[i]['screen']['action']['actionId'] = 32
+                with self.subTest(stage=i,kind=kind): self.rejects(r, stages)
+
+    def test_exact_body_identity_not_toolbar_or_ancestor(self):
+        for key, value in (('class', 'android.widget.FrameLayout'), ('text', 'Turn on clipboard.'),
+                           ('description', 'Turn on clipboard.'), ('visible', False), ('enabled', False)):
+            r, stages = onboarding_fixtures(); stages[3]['screen']['nodes'][1][key] = value
+            self.rejects(r, stages)
+        r, stages = onboarding_fixtures()
+        screen_data = stages[3]['screen']; screen_data['nodes'][1]['actions'] = []
+        screen_data['nodes'][0]['actions'] = [16]
+        screen_data['action'].update(actionIndex=0, freshness={'refreshedIndices':[1,0,2,3],'matched':True})
+        self.rejects(r, stages)
+
+    def test_unique_body_focus_refresh_and_header_required(self):
+        r, stages = onboarding_fixtures(); stages[3]['screen']['nodes'][1]['accessibilityFocused']=False
+        self.rejects(r, stages)
+        for mutation in ('focus_type','refresh','header','duplicate_body'):
+            r, stages = onboarding_fixtures(); screen_data=stages[3]['screen']
+            if mutation=='focus_type': screen_data['nodes'][1]['accessibilityFocused']=1
+            elif mutation=='refresh': screen_data['action']['freshness']['matched']=False
+            elif mutation=='header': screen_data['nodes'][2]['text']='Other'
+            else:
+                copy_node=copy.deepcopy(screen_data['nodes'][1]); copy_node['index']=4
+                screen_data['nodes'].append(copy_node); screen_data['nodes'][0]['childCount']+=1
+                screen_data['nodeCount']+=1
+            self.rejects(r, stages)
+
+    def test_body_success_does_not_replace_panel_or_paste_and_draft_assertions(self):
+        for mutation in ('enabled','paste_refused','no_reopen','history_claim','cleanup'):
+            r, stages = onboarding_fixtures()
+            if mutation=='enabled': next(s for s in stages if s['stage']=='clipboard_enabled')['screen']['nodes'][2]['text']='Other'
+            elif mutation=='paste_refused': stages[-1]['screen']['action']['accepted']=False
+            elif mutation=='no_reopen': r['states'].pop()
+            elif mutation=='history_claim': r['ownedHistoryTileRemoved']=True
+            else: r['clipboardCleared']=False
+            self.rejects(r, stages)
+
+    def test_onboarding_paste_refusal_keeps_5fd_observation_and_failure(self):
+        r, stages, d = timed_refusal()
+        r['clipboardEnableControl']='onboarding-button'
+        output=refusal_raw(r, stages, d).replace(panels.METHODS['textarea','clipboard-draft'],panels.ONBOARDING_METHOD)
+        errors=[]
+        result=panels._paste_observation(output, panels._framing.CLASS+'#'+panels.ONBOARDING_METHOD, r, stages, errors)
+        self.assertEqual(errors,[]); self.assertEqual(result['status'],'observed')
+        self.assertFalse(panels.audit(output,'textarea','clipboard-onboarding')['valid'])
 
 
 class PanelAuditTests(unittest.TestCase):

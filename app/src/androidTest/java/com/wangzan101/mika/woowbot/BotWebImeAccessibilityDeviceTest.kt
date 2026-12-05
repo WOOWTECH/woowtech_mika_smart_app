@@ -1274,7 +1274,7 @@ class BotWebImeAccessibilityDeviceTest {
      * must deliver the value. Fresh disposable API35 only, no user clipboard/history.
      */
     internal fun gboardPanelInput(emoji: Boolean, target: GboardChineseTarget = GboardChineseTarget.EDITOR,
-        verifyOwnedHistory: Boolean = true) {
+        verifyOwnedHistory: Boolean = true, onboardingButton: Boolean = false) {
         val panel = if (emoji) "emoji" else if (verifyOwnedHistory) "clipboard" else "clipboard-draft"
         val evidence = JSONObject().put("schema", 1).put("panel", panel)
             .put("fieldId", target.id).put("fieldKind", target.kind).put("phase", "admission")
@@ -1282,12 +1282,19 @@ class BotWebImeAccessibilityDeviceTest {
             .put("disposableAvdRequired", true).put("privatePreferencesRestored", false)
             .put("clipboardWritten", false).put("states", org.json.JSONArray())
         if (!emoji) evidence.put("historyCleanupRequested", verifyOwnedHistory)
+        if (onboardingButton) evidence.put("clipboardEnableControl", "onboarding-button")
         val expected = if (emoji) "😀" else "面板測試🙂"
         val clipboardLabel = "WOOW synthetic panel"
         val manager = context.getSystemService(android.content.ClipboardManager::class.java)
         var wroteClipboard = false
         var primary: Throwable? = null
         try {
+            val args = InstrumentationRegistry.getArguments()
+            if (onboardingButton) {
+                check(!emoji && !verifyOwnedHistory && target == GboardChineseTarget.TEXTAREA)
+                check(args.getString("gboardClipboardOnboardingButton") == "true")
+                check(args.getString("class") == "com.wangzan101.mika.woowbot.BotWebExistingTalkBackDeviceTest#actualGboardTextareaClipboardDraftViaOnboardingButton")
+            } else check(args.getString("gboardClipboardOnboardingButton") == null)
             assertEquals("explicit panel opt-in required", "true",
                 InstrumentationRegistry.getArguments().getString("gboardPanelsDisposable"))
             requireGboardKeyInputAdmission(evidence)
@@ -1328,7 +1335,7 @@ class BotWebImeAccessibilityDeviceTest {
                     instrumentation.runOnMainSync { evidence.put("clipboardInitiallyEmpty", !manager.hasPrimaryClip()) }
                     assertTrue("unknown clipboard must remain untouched", evidence.getBoolean("clipboardInitiallyEmpty"))
                     controls.action("open_clipboard_panel", setOf("Clipboard"))
-                    controls.enableClipboard()
+                    controls.enableClipboard(onboardingButton)
                     assertEquals("panel navigation typed text", 0, snapshot("panelReady", "").getInt("inputs"))
                     instrumentation.runOnMainSync {
                         wroteClipboard = true

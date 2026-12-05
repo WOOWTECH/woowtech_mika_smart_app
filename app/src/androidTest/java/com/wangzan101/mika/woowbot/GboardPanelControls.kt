@@ -55,55 +55,61 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             }.distinct()
             check(targets.size == 1) { "Panel control ambiguous" }
             val index = targets.single()
-            val node = screen.nodes[index]
-            check(node.isVisibleToUser && node.isEnabled)
-            check(!requireAccessibilityFocus || node.isAccessibilityFocused)
-            val record = JSONObject().put("labels", JSONArray(labels.toList())).put("labelIndices", JSONArray(indices))
-                .put("actionIndex", index).put("actionId", action).put("attempts", 0)
-            screen.receipt.put("action", record)
-            if (isClipboardPanel()) {
-                val checked = JSONArray()
-                val freshness = JSONObject().put("refreshedIndices", checked).put("matched", false)
-                record.put("freshness", freshness)
-                val guards = screen.nodes.indices.filter { guard -> clipboardHeader(screen.nodes[guard]) ||
-                    matches(screen.nodes[guard], setOf("Turn on clipboard.", "Turn off clipboard")) }
-                for (freshIndex in (indices + index + guards).distinct()) {
-                    val freshNode = screen.nodes[freshIndex]
-                    val before = identity(freshNode)
-                    check(freshNode.refresh()) { "Clipboard control no longer exists" }
-                    checked.put(freshIndex)
-                    check(before == identity(freshNode)) { "Clipboard control changed before action" }
-                }
-                freshness.put("matched", true)
-            }
-            record.put("attempts", 1)
-            val observePaste = stage == "paste_clipboard_tile" && pasteObservationWeb != null
-            val started = if (observePaste) SystemClock.elapsedRealtime() else 0L
-            val startedUptime = if (observePaste) SystemClock.uptimeMillis() else 0L
-            try {
-                record.put("accepted", node.performAction(action))
-            } catch (failure: Throwable) {
-                if (observePaste) record.put("actionErrorType", failure.javaClass.simpleName)
-                throw failure
-            } finally {
-                if (observePaste) {
-                    val ended = SystemClock.elapsedRealtime()
-                    val endedUptime = SystemClock.uptimeMillis()
-                    record.put("timing", JSONObject().put("schema", 1)
-                        .put("startedElapsedRealtimeMs", started).put("endedElapsedRealtimeMs", ended)
-                        .put("startedUptimeMs", startedUptime).put("endedUptimeMs", endedUptime)
-                        .put("elapsedMs", ended - started).put("uptimeMs", endedUptime - startedUptime)
-                        .put("timeoutCauseEstablished", false))
-                }
-            }
-            if (observePaste && !record.getBoolean("accepted")) {
-                val original = IllegalStateException("Panel action refused")
-                try { recordPasteRefusal(screen, record, original) }
-                catch (failure: Throwable) { original.addSuppressed(failure) }
-                throw original
-            }
-            check(record.getBoolean("accepted")) { "Panel action refused" }
+            performRecordedAction(screen, stage, labels, indices, index, action, requireAccessibilityFocus)
         }
+    }
+
+    private fun performRecordedAction(screen: GboardLanguageInventory.Screen, stage: String,
+        labels: Set<String>, indices: List<Int>, index: Int, action: Int,
+        requireAccessibilityFocus: Boolean) {
+        val node = screen.nodes[index]
+        check(node.isVisibleToUser && node.isEnabled)
+        check(!requireAccessibilityFocus || node.isAccessibilityFocused)
+        val record = JSONObject().put("labels", JSONArray(labels.toList())).put("labelIndices", JSONArray(indices))
+            .put("actionIndex", index).put("actionId", action).put("attempts", 0)
+        screen.receipt.put("action", record)
+        if (isClipboardPanel()) {
+            val checked = JSONArray()
+            val freshness = JSONObject().put("refreshedIndices", checked).put("matched", false)
+            record.put("freshness", freshness)
+            val guards = screen.nodes.indices.filter { guard -> clipboardHeader(screen.nodes[guard]) ||
+                matches(screen.nodes[guard], setOf("Turn on clipboard.", "Turn off clipboard")) }
+            for (freshIndex in (indices + index + guards).distinct()) {
+                val freshNode = screen.nodes[freshIndex]
+                val before = identity(freshNode)
+                check(freshNode.refresh()) { "Clipboard control no longer exists" }
+                checked.put(freshIndex)
+                check(before == identity(freshNode)) { "Clipboard control changed before action" }
+            }
+            freshness.put("matched", true)
+        }
+        record.put("attempts", 1)
+        val observePaste = stage == "paste_clipboard_tile" && pasteObservationWeb != null
+        val started = if (observePaste) SystemClock.elapsedRealtime() else 0L
+        val startedUptime = if (observePaste) SystemClock.uptimeMillis() else 0L
+        try {
+            record.put("accepted", node.performAction(action))
+        } catch (failure: Throwable) {
+            if (observePaste) record.put("actionErrorType", failure.javaClass.simpleName)
+            throw failure
+        } finally {
+            if (observePaste) {
+                val ended = SystemClock.elapsedRealtime()
+                val endedUptime = SystemClock.uptimeMillis()
+                record.put("timing", JSONObject().put("schema", 1)
+                    .put("startedElapsedRealtimeMs", started).put("endedElapsedRealtimeMs", ended)
+                    .put("startedUptimeMs", startedUptime).put("endedUptimeMs", endedUptime)
+                    .put("elapsedMs", ended - started).put("uptimeMs", endedUptime - startedUptime)
+                    .put("timeoutCauseEstablished", false))
+            }
+        }
+        if (observePaste && !record.getBoolean("accepted")) {
+            val original = IllegalStateException("Panel action refused")
+            try { recordPasteRefusal(screen, record, original) }
+            catch (failure: Throwable) { original.addSuppressed(failure) }
+            throw original
+        }
+        check(record.getBoolean("accepted")) { "Panel action refused" }
     }
 
     /** Failure-only reads, no delay/action/refresh/cache clear. The two-second wait is
@@ -264,7 +270,22 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
 
     private companion object { val pasteReadInFlight = AtomicBoolean(false) }
 
-    fun enableClipboard() {
+    private fun onboardingAction(stage: String, action: Int, requireFocus: Boolean) {
+        fun bodyButton(node: AccessibilityNodeInfo) = node.isVisibleToUser && node.isEnabled &&
+            node.className?.toString() == "android.widget.Button" &&
+            node.text?.toString() == "Turn on Clipboard" && node.contentDescription?.toString() == "Turn on Clipboard"
+        observe(stage, { nodes -> nodes.any(::clipboardHeader) &&
+            nodes.any { bodyButton(it) && (!requireFocus || it.isAccessibilityFocused) } }) { screen ->
+            val indices = screen.nodes.indices.filter { bodyButton(screen.nodes[it]) }
+            check(indices.size == 1) { "Onboarding button missing or ambiguous" }
+            val index = indices.single()
+            check(screen.nodes[index].actionList.any { it.id == action })
+            // Preselected independent control, never a fallback after toolbar refusal.
+            performRecordedAction(screen, stage, setOf("Turn on Clipboard"), indices, index, action, requireFocus)
+        }
+    }
+
+    fun enableClipboard(onboardingButton: Boolean = false) {
         // Fresh Gboard may require public opt-in. This preference belongs to the
         // disposable AVD, not the user's phone; it is not claimed restored.
         var enable = false
@@ -272,13 +293,18 @@ internal class GboardPanelControls(private val auto: UiAutomation, private val e
             enable = screen.nodes.any { matches(it, setOf("Turn on clipboard.")) }
             evidence.put("clipboardOptInRequired", enable)
         }
-        // Pin the actual native header toggle, not the tutorial's body button.
+        if (onboardingButton) check(enable) { "Independent onboarding case requires fresh opt-in" }
+        // Existing methods retain the header toggle; the new method selects the body in advance.
         if (enable) {
             // 418274's fresh control refused direct activation in both fields.
             // This is a separately recorded focus-then-activation path, not a retry.
-            action("clipboard_focus_enable", setOf("Turn on clipboard."),
-                AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
-            action("clipboard_enable", setOf("Turn on clipboard."), requireAccessibilityFocus = true)
+            if (onboardingButton) {
+                onboardingAction("clipboard_focus_onboarding", AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, false)
+                onboardingAction("clipboard_enable_onboarding", AccessibilityNodeInfo.ACTION_CLICK, true)
+            } else {
+                action("clipboard_focus_enable", setOf("Turn on clipboard."), AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS)
+                action("clipboard_enable", setOf("Turn on clipboard."), requireAccessibilityFocus = true)
+            }
             // da73 returned to letter keys after opt-in. Observe which public
             // screen is now present; never toggle again to force a chosen screen.
             var reopen = false

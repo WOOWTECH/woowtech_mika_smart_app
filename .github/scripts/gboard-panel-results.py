@@ -27,6 +27,7 @@ METHODS = {
     ('editor', 'emoji'): 'actualGboardEditorEmojiPanel',
     ('textarea', 'emoji'): 'actualGboardTextareaEmojiPanel',
 }
+ONBOARDING_METHOD = 'actualGboardTextareaClipboardDraftViaOnboardingButton'
 TEXT = {'emoji': '😀', 'clipboard': '面板測試🙂', 'clipboard-draft': '面板測試🙂'}
 STATES = ('before', 'panelReady', 'delivered', 'hidden', 'reopened')
 COUNTERS = ('starts', 'updates', 'ends', 'inputs', 'focusout', 'documentFocusout',
@@ -287,7 +288,8 @@ def _paste_observation(raw, expected, receipt, stages, errors):
             errors.append('Paste observation without explicit source schema')
         return metadata
     if (type(receipt['pasteObservationSchema']) is not int or receipt['pasteObservationSchema'] != 1
-            or expected != _framing.CLASS + '#' + METHODS['textarea', 'clipboard-draft']):
+            or expected not in (_framing.CLASS + '#' + METHODS['textarea', 'clipboard-draft'],
+                                _framing.CLASS + '#' + ONBOARDING_METHOD)):
         errors.append('Paste observation schema/field/method mismatch')
     attempts = [s for s in stages if s.get('stage') == 'paste_clipboard_tile']
     if len(attempts) > 1:
@@ -381,6 +383,12 @@ def audit(raw, field, panel):
     """Return {valid, errors}; never convert failed/missing JUnit results to pass."""
     errors = []
     result = {'valid': False, 'errors': errors}
+    onboarding = panel == 'clipboard-onboarding'
+    if onboarding:
+        if field != 'textarea':
+            errors.append('Play body-onboarding control is textarea-only')
+            return result
+        panel = 'clipboard-draft'
     if not isinstance(field, str) or field not in FIELDS or not isinstance(panel, str) or panel not in TEXT:
         errors.append('Unknown field or panel')
         return result
@@ -393,7 +401,7 @@ def audit(raw, field, panel):
     except (UnicodeError, ValueError):
         errors.append('Invalid or oversized instrumentation output')
         return result
-    expected = _framing.CLASS + '#' + METHODS[field, panel]
+    expected = _framing.CLASS + '#' + (ONBOARDING_METHOD if onboarding else METHODS[field, panel])
     receipt = _framing._read_receipt(raw, expected, errors)
     stages = _stages(raw, expected, errors)
     if receipt is None:
@@ -423,6 +431,18 @@ def audit(raw, field, panel):
                            reopenActions=1, clipboardWritten=clipboard).items():
         expect(receipt, key, value, 'result')
     clean(receipt, 'result')
+    if onboarding:
+        expect(receipt, 'clipboardEnableControl', 'onboarding-button', 'result')
+        expect(receipt, 'clipboardOptInRequired', True, 'result')
+    elif 'clipboardEnableControl' in receipt:
+        errors.append('Onboarding receipt cannot replace the toolbar case')
+    focus_stage = 'clipboard_focus_onboarding' if onboarding else 'clipboard_focus_enable'
+    enable_stage = 'clipboard_enable_onboarding' if onboarding else 'clipboard_enable'
+    actions = dict(ACTIONS)
+    if onboarding:
+        del actions['clipboard_focus_enable'], actions['clipboard_enable']
+        actions[focus_stage] = (('Turn on Clipboard',), 64)
+        actions[enable_stage] = (('Turn on Clipboard',), 16)
     restore = receipt.get('automationRestore')
     if not isinstance(restore, dict) or restore.get('verified') is not True:
         errors.append('UiAutomation restoration not verified')
@@ -450,7 +470,7 @@ def audit(raw, field, panel):
         if receipt.get('clipboardOptInRequired') is True:
             if type(receipt.get('optInReopenRequired')) is not bool:
                 errors.append('optInReopenRequired boolean missing')
-            names += ['clipboard_focus_enable', 'clipboard_enable', 'clipboard_post_enable_location']
+            names += [focus_stage, enable_stage, 'clipboard_post_enable_location']
             if receipt.get('optInReopenRequired') is True:
                 names.append('clipboard_reopen_after_enable')
         elif 'optInReopenRequired' in receipt:
@@ -483,10 +503,18 @@ def audit(raw, field, panel):
             errors.append(name + ' requires a complete bounded tree')
             continue
         clean(screen, name + '.screen')
-        if name in ACTIONS:
-            if not _action(screen, *ACTIONS[name], require_freshness=clipboard,
-                           require_accessibility_focus=(name == 'clipboard_enable')):
+        if name in actions:
+            if not _action(screen, *actions[name], require_freshness=clipboard,
+                           require_accessibility_focus=(name == enable_stage)):
                 errors.append(name + ' action/label lineage, focus or required freshness invalid')
+            if onboarding and name in (focus_stage, enable_stage):
+                candidates = [n['index'] for n in screen['nodes'] if n['visible'] and n['enabled'] and
+                    n.get('class') == 'android.widget.Button' and n.get('text') == 'Turn on Clipboard' and
+                    n.get('description') == 'Turn on Clipboard']
+                action = screen.get('action', {})
+                if (not _clipboard_header(screen['nodes']) or len(candidates) != 1 or
+                    action.get('labelIndices') != candidates or action.get('actionIndex') != candidates[0]):
+                    errors.append(name + ' requires exact unique body button and header, no ancestor fallback')
             if name == 'clipboard_reopen_after_enable' and _clipboard_header(screen['nodes']):
                 errors.append('Post-enable reopen must start outside the clipboard panel')
             if name in ('paste_clipboard_tile', 'select_owned_clip', 'delete_owned_clip') and not _clipboard_enabled(screen['nodes']):
