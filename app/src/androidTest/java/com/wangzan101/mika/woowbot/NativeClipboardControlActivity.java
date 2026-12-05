@@ -45,11 +45,11 @@ public final class NativeClipboardControlActivity extends Activity {
                 data.getLong("deadline", 0) <= SystemClock.elapsedRealtime()) return;
             try {
                 if (code == 3) { closeReply = reply; closeId = request; finish(); return; }
-                if (code >= 4 && code <= 6) { send(reply, code, request, clipboard(code)); return; }
+                if (code >= 4 && code <= 6) { NativeClipboardControlActivity.this.send(reply, code, request, clipboard(code)); return; }
                 if (code == 2) getSystemService(InputMethodManager.class).hideSoftInputFromWindow(field.getWindowToken(), 0);
                 else if (code != 1) throw new IllegalArgumentException();
-                send(reply, code, request, snapshot());
-            } catch (Throwable failure) { send(reply, -1, request, error(failure)); }
+                NativeClipboardControlActivity.this.send(reply, code, request, snapshot());
+            } catch (Throwable failure) { NativeClipboardControlActivity.this.send(reply, -1, request, error(failure)); }
         }
     };
     @Override public void onCreate(Bundle state) {
