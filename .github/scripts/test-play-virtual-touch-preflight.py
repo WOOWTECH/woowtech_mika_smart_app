@@ -432,6 +432,42 @@ class Parsers(unittest.TestCase):
         self.assertEqual(p.input_summary(DUMP+'failed: 0\n')['status'],'unknown')
         self.assertFalse(p.input_summary('name Input Reader State:\nInput Dispatcher State:\n')['readerSectionPresent'])
 
+    def test_dump_old_and_observed_counted_headings(self):
+        headings=['Input Reader State:']+[
+            f'Input Reader State (Nums of device: {count}):' for count in (0,1,14,999)]
+        for heading in headings:
+            with self.subTest(heading=heading):
+                summary=p.input_summary(DUMP.replace('Input Reader State:', '\t'+heading+'  '))
+                self.assertEqual(summary['status'],'observed')
+                self.assertTrue(summary['readerSectionPresent'])
+                self.assertTrue(summary['dispatcherSectionPresent'])
+                self.assertTrue(summary['eventHubSectionPresent'])
+                self.assertFalse(summary['mappingVerified'])
+
+    def test_dump_counted_heading_near_names_and_unbounded_counts_reject(self):
+        observed='Input Reader State (Nums of device: 14):'
+        headings=[observed.replace('14',count) for count in
+                  ('-1','+14','014','1.4','1000','9'*200,'\u0661\u0664','','unknown')]
+        headings += ['prefix '+observed,observed+' suffix',observed[:-1],
+                     observed.replace('Nums','Num'),observed.replace('device:','devices:'),
+                     observed.replace('Reader','reader'),observed.replace('):',':'),
+                     observed.replace('device: ','device:\n'),
+                     observed.replace(' State ', ' State\n')]
+        for heading in headings:
+            with self.subTest(heading=heading):
+                summary=p.input_summary(DUMP.replace('Input Reader State:',heading))
+                self.assertFalse(summary['readerSectionPresent'])
+                self.assertEqual(summary['status'],'unknown')
+                self.assertFalse(summary['mappingVerified'])
+
+    def test_dump_counted_heading_does_not_override_missing_dispatcher_or_warning(self):
+        observed=DUMP.replace('Input Reader State:','Input Reader State (Nums of device: 14):')
+        for value in (observed.replace('Input Dispatcher State:','unknown section:'),observed+'failed: 0\n'):
+            summary=p.input_summary(value)
+            self.assertTrue(summary['readerSectionPresent'])
+            self.assertEqual(summary['status'],'unknown')
+            self.assertFalse(summary['mappingVerified'])
+
     def test_utf8_nul_and_long_line_rejected(self):
         for data in (b'\xff',b'a\x00b',b'x'*4097):
             with self.assertRaises((ValueError,UnicodeError)): p.text(data)

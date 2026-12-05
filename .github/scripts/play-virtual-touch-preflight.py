@@ -148,7 +148,9 @@ def getevent_inventory(value):
 
 
 def input_summary(value):
-    reader = bool(re.search(r'^\s*Input Reader State:\s*$',value,re.M))
+    # Recognize only the two observed whole-line headings; the bounded count is
+    # format metadata, not device mapping or event-delivery evidence.
+    reader = bool(re.search(r'^[ \t]*Input Reader State(?: \(Nums of device: (?:0|[1-9][0-9]{0,2})\))?:[ \t]*$',value,re.M))
     dispatcher = bool(re.search(r'^\s*Input Dispatcher State:\s*$',value,re.M))
     return dict(status='observed' if reader and dispatcher and not WARN.search(value) else 'unknown',
                 readerSectionPresent=reader, dispatcherSectionPresent=dispatcher,
