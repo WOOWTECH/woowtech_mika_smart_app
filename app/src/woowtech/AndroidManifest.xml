@@ -10,6 +10,8 @@
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- A scanner activity requests portrait, but the workspace also supports landscape-only devices. -->
+    <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
 
     <!-- The Play edition never prepares the executable sandbox. -->
     <uses-permission
