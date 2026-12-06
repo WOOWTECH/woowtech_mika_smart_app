@@ -98,6 +98,7 @@ def slop_sender_base_bytes(source):
         ('    return result\n',''),
         ('    movement=exploration_path(stage,mapping) if explore else None\n    if explore:r.update(movement)\n',''),
         ('{movement["movePoint"][0]}','{xy[0]+1}'),
+        ('time.sleep(1.0)','time.sleep(.10)'),
         ("touch_frames(probe.p.text(data['stdout']),mapping,ids,stage if explore else None)",
          "touch_frames(probe.p.text(data['stdout']),mapping,ids)"),
         ("'x','y','displayId','scaledTouchSlopPx'","'x','y'")],
@@ -721,6 +722,7 @@ class SlopSource(unittest.TestCase):
         source=(HERE/'play-talkback-hardware.py').read_text()
         for before,after in [('time.sleep(.18 if explore else .045)','time.sleep(.19 if explore else .045)'),
                              ('time.sleep(.075)','time.sleep(.1)'),
+                             ('time.sleep(1.0)','time.sleep(1.1)'),
                              ("host['clickCount']!=1","host['clickCount']<1"),
                              ('if may_down:','if False:')]:
             with self.subTest(before=before),self.assertRaises(ValueError):
@@ -1010,7 +1012,7 @@ class GesturePrimaryFailure(unittest.TestCase):
         with self.assertRaises(RuntimeError) as caught:m.gesture(stage('native_ready'),MAP,0)
         self.assertIs(caught.exception,finish_error)
         self.assertEqual(self.sender.call_count,3)  # down, one move, up; no extra release
-        self.assertEqual([c.args[0] for c in m.time.sleep.call_args_list],[.18,.10])
+        self.assertEqual([c.args[0] for c in m.time.sleep.call_args_list],[.18,1.0])
 
     def test_receipt_save_without_prior_send_failure_still_fails(self):
         failure=PermissionError('receipt not writable')
@@ -1027,7 +1029,7 @@ class GesturePrimaryFailure(unittest.TestCase):
         self.assertTrue(result['pressureFramesVerified']);self.assertEqual(result['pressure'],{'down':512,'up':0})
         self.assertEqual((result['pairAttempts'],result['releaseOnlyCleanupAttempts']),(1,0))
         self.assertEqual(self.sender.call_count,3)
-        self.assertEqual([c.args[0] for c in m.time.sleep.call_args_list],[.18,.10])
+        self.assertEqual([c.args[0] for c in m.time.sleep.call_args_list],[.18,1.0])
         self.capture.finish.assert_called_once_with()
         self.assertNotIn('captureCleanupErrorType',result)
         first,move,last=[c.args[0] for c in self.sender.call_args_list]

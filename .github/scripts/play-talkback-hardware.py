@@ -184,7 +184,7 @@ def gesture(stage,mapping,index):
             send(['EV_ABS:ABS_MT_SLOT:0',f'EV_ABS:ABS_MT_TRACKING_ID:{track}',f'EV_ABS:ABS_MT_POSITION_X:{xy[0]}',f'EV_ABS:ABS_MT_POSITION_Y:{xy[1]}',f'EV_ABS:ABS_MT_PRESSURE:{pressure}','EV_SYN:0:0'])
             time.sleep(.18 if explore else .045)
             if explore:
-                send([f'EV_ABS:ABS_MT_POSITION_X:{movement["movePoint"][0]}','EV_SYN:0:0']);time.sleep(.10)
+                send([f'EV_ABS:ABS_MT_POSITION_X:{movement["movePoint"][0]}','EV_SYN:0:0']);time.sleep(1.0)
             send(['EV_ABS:ABS_MT_SLOT:0','EV_ABS:ABS_MT_TRACKING_ID:-1','EV_ABS:ABS_MT_PRESSURE:0','EV_SYN:0:0']);may_down=False
             if i+1<len(ids):time.sleep(.075)
     except BaseException as error:
