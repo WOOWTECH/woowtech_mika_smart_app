@@ -35,6 +35,37 @@ def mapped(getevent=GET,dump=DUMP,pressure_known=True):
 
 def stage(name):return {'schema':1,'stage':name,'generation':1 if name.startswith('native_') else 2,'windowId':5,'x':540,'y':1200,'width':1080,'height':2400,'bounds':[500,1100,580,1300]}
 
+def interaction_base_bytes(source):
+    """Undo only this metadata delta; all other fixture bytes must remain 09063b."""
+    replacements=[
+        ('private val axReceived = IntArray(5)', 'private val axReceived = IntArray(3)'),
+        ('    private var axSubscriptions: List<Boolean>? = null\n', ''),
+        ('            val passiveMask = observed.serviceInfo.eventTypes\n'
+         '            axSubscriptions = listOf(AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_START,\n'
+         '                AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_END, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED,\n'
+         '                AccessibilityEvent.TYPE_TOUCH_INTERACTION_START, AccessibilityEvent.TYPE_TOUCH_INTERACTION_END)\n'
+         '                .map { passiveMask and it == it }\n'
+         '            check(axSubscriptions!!.drop(3).all { it }) { "Interaction events not configured" }\n', ''),
+        ('            .put("subscribedByType", axSubscriptions?.let { JSONArray(it) } ?: JSONObject.NULL)\n', ''),
+        ('emit("talkback_hardware_observation", JSONObject().put("schema", 2)',
+         'emit("talkback_hardware_observation", JSONObject().put("schema", 1)'),
+        ('            AccessibilityEvent.TYPE_TOUCH_INTERACTION_START -> 3\n'
+         '            AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> 4\n', ''),
+        ('            AccessibilityEvent.TYPE_TOUCH_INTERACTION_START, AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> {\n'
+         '                // Passive only: these events never satisfy exploration/focus or access a source.\n'
+         '                reason = "interaction_metadata"; return@synchronized\n'
+         '            }\n', ''),
+        ('AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_END, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED,\n'
+         '                AccessibilityEvent.TYPE_TOUCH_INTERACTION_START, AccessibilityEvent.TYPE_TOUCH_INTERACTION_END)))',
+         'AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_END, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)))'),
+    ]
+    for new,old_value in replacements:
+        if source.count(new)!=1:raise ValueError('InteractionMetadataDeltaMismatch')
+        source=source.replace(new,old_value,1)
+    if hashlib.sha256(source.encode()).hexdigest()!='efbaadf05ac634855e59ec18894015faeae38a33ffa07f9492b73856579cdd3c':
+        raise ValueError('OriginalHardwareFixtureChanged')
+    return source.encode()
+
 class Coordinates(unittest.TestCase):
     def test_read_only_stage_center_maps_to_verified_axis(self):
         self.assertEqual(m.point(stage('native_ready'),old.MAP),[16383,16383])
@@ -338,6 +369,153 @@ public class PassiveHarness extends BaseActivity {
             ran=subprocess.run([str(javac.with_name('java')),'-cp',tmp,'PassiveHarness'],capture_output=True,text=True,timeout=10)
             self.assertEqual(ran.returncode,0,ran.stderr)
             self.assertIn('passive native recorder semantics OK',ran.stdout)
+
+class InteractionMetadata(unittest.TestCase):
+    def setUp(self):
+        self.path=HERE.parent.parent/'app/src/androidTest/java/com/wangzan101/mika/woowbot'
+        self.source=(self.path/'TalkBackHardwareGestureDeviceTest.kt').read_text()
+
+    def test_only_exact_metadata_delta_restores_entire_original_fixture(self):
+        self.assertEqual(hashlib.sha256(interaction_base_bytes(self.source)).hexdigest(),
+                         'efbaadf05ac634855e59ec18894015faeae38a33ffa07f9492b73856579cdd3c')
+
+    def test_changed_wait_success_source_or_passive_branch_is_rejected(self):
+        changes=[('SystemClock.elapsedRealtime() + 20_000','SystemClock.elapsedRealtime() + 21_000'),
+                 ('check(focused && located.explorationStart','check(true || located.explorationStart'),
+                 ('if (event.windowId != t.window)','if (false)'),
+                 ('reason = "interaction_metadata"; return@synchronized','reason = "accepted"; return@synchronized'),
+                 ('IntArray(5)','IntArray(4)'),('JSONObject().put("schema", 2)','JSONObject().put("schema", 1)'),
+                 ('check(axSubscriptions!!.drop(3).all { it })','check(true)')]
+        for before,after in changes:
+            self.assertIn(before,self.source)
+            with self.subTest(before=before),self.assertRaises(ValueError):
+                interaction_base_bytes(self.source.replace(before,after,1))
+
+    def test_sender_workflow_and_native_host_are_original_bytes(self):
+        expected={HERE/'play-talkback-hardware.py':'93f90e6268253491f8f61983154a82954643b5e6a0871abc624b848f01ce4390',
+                  HERE.parent/'workflows/play-clipboard-host-comparison.yml':'d538031e3964f680d380e109ba07b82399994bf6067f78dc2ac519c9400c815b',
+                  self.path/'NativeTalkBackGestureActivity.java':'df40352e75c9ce97ccd2007b9d5eb4fd5cce780eeef151002ea266b1d78c3f5c'}
+        for path,digest in expected.items():
+            with self.subTest(file=path.name):self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),digest)
+
+    def test_actual_callback_counts_caps_freezes_and_never_promotes_interaction_on_plain_jvm(self):
+        # Run the actual Kotlin receiver/serializer with metadata-only API stand-ins.
+        # The compiler comes from the workflow's existing bootstrapped Gradle; never run Gradle.
+        data=self.source[self.source.index('    private data class AxObservation('):self.source.index('    private class Target(')]
+        callbacks=self.source[self.source.index('    private fun receive('):self.source.index('    private fun failureFocusObservation(')]
+        fields=self.source[self.source.index('    private val axObservations ='):self.source.index('    private var nativeMotionObservation')]
+        subscription=self.source[self.source.index('            val passiveMask ='):self.source.index('            // This dedicated method')]
+        kotlin=r'''
+class JSONObject {
+ val fields=linkedMapOf<String,Any?>()
+ fun put(key:String,value:Any?):JSONObject { fields[key]=value;return this }
+ companion object { val NULL=Any() }
+}
+class JSONArray(val values:List<Any?>)
+object SystemClock { var now=1000L;fun uptimeMillis()=now }
+class ServiceInfo(val eventTypes:Int)
+class Observed(val serviceInfo:ServiceInfo)
+class Node { var recycled=0;fun recycle(){recycled++} }
+class AccessibilityEvent(val eventType:Int,val eventTime:Long=950,val windowId:Int=12) {
+ var sourceReads=0;var backingSource:Node?=null;var packageName:CharSequence?="synthetic"
+ val source:Node? get(){sourceReads++;return backingSource}
+ companion object {
+  const val TYPE_TOUCH_EXPLORATION_GESTURE_START=512
+  const val TYPE_TOUCH_EXPLORATION_GESTURE_END=1024
+  const val TYPE_VIEW_ACCESSIBILITY_FOCUSED=32768
+  const val TYPE_TOUCH_INTERACTION_START=1048576
+  const val TYPE_TOUCH_INTERACTION_END=2097152
+ }
+}
+class InteractionHarness {
+ private val eventLock=Any()
+ private var phase="native-exploration"
+ private var eventFault:String?=null
+ private class Target {
+  val node=Node();val generation=1;val window=12;val packageName="synthetic"
+  var armedUptime=900L;var explorationStart=false;var explorationEnd=false;var focusEvent=false
+  var startTime=-1L;var endTime=-1L;var focusTime=-1L;var matchingEvents=0
+ }
+ private var target:Target?=Target()
+''' + fields + data + callbacks + '\n private fun verifySubscription(mask:Int) {\n val observed=Observed(ServiceInfo(mask))\n' + subscription + '\n }\n' + r'''
+ companion object {
+  @JvmStatic fun main(args:Array<String>) {
+   val start=AccessibilityEvent.TYPE_TOUCH_INTERACTION_START
+   val end=AccessibilityEvent.TYPE_TOUCH_INTERACTION_END
+   val h=InteractionHarness()
+   check(InteractionHarness().callbackObservation().fields["subscribedByType"]===JSONObject.NULL)
+   val allTypes=512 or 1024 or 32768 or start or end
+   h.verifySubscription(allTypes);check(h.axSubscriptions==listOf(true,true,true,true,true))
+   for(missing in listOf(start,end)) {
+    val missingSubscription=InteractionHarness()
+    try { missingSubscription.verifySubscription(allTypes and missing.inv());error("Missing subscription accepted") }
+    catch(expected:IllegalStateException) { check(expected.message=="Interaction events not configured") }
+    check(missingSubscription.axSubscriptions!![if(missing==start)3 else 4]==false)
+   }
+   for(type in listOf(start,end)) {
+    val event=AccessibilityEvent(type);h.receive(event);check(event.sourceReads==0)
+   }
+   check(h.axReceived.toList()==listOf(0,0,0,1,1))
+   val t=h.target!!
+   check(!t.explorationStart&&!t.explorationEnd&&!t.focusEvent&&t.matchingEvents==0)
+   val first=h.axObservations.first()
+   check(first.type==start&&first.eventUptimeMs==950L&&first.receivedUptimeMs==1000L)
+   check(first.phase=="native-exploration"&&first.generation==1&&first.armedUptimeMs==900L)
+   check(first.windowId==12&&first.reason=="interaction_metadata")
+   h.receive(AccessibilityEvent(32768));check(h.axObservations.last().reason=="awaiting_start")
+   check(h.axReceived.toList()==listOf(0,0,1,1,1)&&!t.focusEvent)
+   h.receive(AccessibilityEvent(start,899));check(h.axObservations.last().reason=="before_arm")
+   h.receive(AccessibilityEvent(end,1001));check(h.axObservations.last().reason=="future_time")
+   SystemClock.now=22000L;h.receive(AccessibilityEvent(start,950))
+   check(h.axObservations.last().reason=="expired");SystemClock.now=1000L
+   h.target=null;h.receive(AccessibilityEvent(end));check(h.axObservations.last().reason=="no_target")
+   check(h.axObservations.last().generation==0&&h.axObservations.last().armedUptimeMs==null)
+   h.target=t
+   val before=h.axObservations.size;val counts=h.axReceived.toList()
+   h.receive(AccessibilityEvent(1));check(h.axObservations.size==before&&h.axReceived.toList()==counts)
+   val old=InteractionHarness();old.receive(AccessibilityEvent(512));old.receive(AccessibilityEvent(1024))
+   val focus=AccessibilityEvent(32768);focus.backingSource=old.target!!.node;old.receive(focus)
+   check(old.target!!.explorationStart&&old.target!!.explorationEnd&&old.target!!.focusEvent)
+   check(old.target!!.matchingEvents==3&&focus.sourceReads==1&&focus.backingSource!!.recycled==1)
+   check(old.axReceived.toList()==listOf(1,1,1,0,0))
+   val cap=InteractionHarness();repeat(40){cap.receive(AccessibilityEvent(start))}
+   check(cap.axObservations.size==32&&cap.axDropped==8&&cap.axReceived[3]==40)
+   cap.axDropped=Int.MAX_VALUE;cap.axReceived[3]=Int.MAX_VALUE;cap.receive(AccessibilityEvent(start))
+   check(cap.axDropped==Int.MAX_VALUE&&cap.axReceived[3]==Int.MAX_VALUE)
+   val frozen=cap.callbackObservation();check(frozen.fields["cap"]==32&&frozen.fields["closed"]==true)
+   check(frozen.fields["truncated"]==true)
+   check((frozen.fields["events"] as JSONArray).values.size==32)
+   check((frozen.fields["typeOrder"] as JSONArray).values==listOf(512,1024,32768,1048576,2097152))
+   val observed=h.callbackObservation()
+   check((observed.fields["subscribedByType"] as JSONArray).values==listOf(true,true,true,true,true))
+   val snapshotCounts=(frozen.fields["receivedByType"] as JSONArray).values.toList()
+   cap.receive(AccessibilityEvent(end));check(cap.axReceived[4]==0)
+   check((frozen.fields["receivedByType"] as JSONArray).values==snapshotCounts)
+   for(field in AxObservation::class.java.declaredFields)check(java.lang.reflect.Modifier.isFinal(field.modifiers))
+   val partial=InteractionHarness();partial.eventFault="SyntheticFailure"
+   check(partial.callbackObservation().fields["status"]=="partial")
+   println("interaction callback semantics OK: counters, original gate, bounds, freeze")
+  }
+ }
+}
+'''
+        candidates=sorted((Path(os.environ.get('GRADLE_USER_HOME') or Path.home()/'.gradle')/'wrapper/dists/gradle-8.11.1-bin').glob('*/gradle-8.11.1/lib'))
+        self.assertEqual(len(candidates),1,'Existing bootstrap Gradle 8.11.1 compiler is required')
+        lib=candidates[0];self.assertEqual(len(list(lib.glob('kotlin-compiler-embeddable-*.jar'))),1)
+        stdlib=list(lib.glob('kotlin-stdlib-*.jar'));self.assertEqual(len(stdlib),1)
+        java=Path(os.environ.get('JAVA_HOME',''))/'bin/java'
+        if not java.is_file():java=Path(shutil.which('java') or '/missing-java')
+        self.assertTrue(java.is_file(),'Plain JVM source regression needs a JDK')
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/'InteractionHarness.kt';source.write_text(kotlin)
+            built=subprocess.run([str(java),'-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+                                  '-no-stdlib','-no-reflect','-classpath',str(stdlib[0]),'-jvm-target','17','-d',tmp,str(source)],
+                                 capture_output=True,text=True,timeout=45)
+            self.assertEqual(built.returncode,0,built.stderr)
+            ran=subprocess.run([str(java),'-cp',os.pathsep.join([tmp,str(stdlib[0])]),'InteractionHarness'],
+                               capture_output=True,text=True,timeout=10)
+            self.assertEqual(ran.returncode,0,ran.stderr)
+            self.assertIn('interaction callback semantics OK',ran.stdout)
 
 class GesturePrimaryFailure(unittest.TestCase):
     """Real gesture control flow with only IO mocked; no adb or actual sleep."""

@@ -50,7 +50,8 @@ class TalkBackHardwareGestureDeviceTest {
     private var eventFault: String? = null
     private var publishedStages = 0
     private val axObservations = ArrayList<AxObservation>(32)
-    private val axReceived = IntArray(3)
+    private val axReceived = IntArray(5)
+    private var axSubscriptions: List<Boolean>? = null
     private var axDropped = 0
     private var axObservationClosed = false
     private var nativeMotionObservation = JSONObject().put("status", "notInvoked")
@@ -108,6 +109,12 @@ class TalkBackHardwareGestureDeviceTest {
             val wanted = AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_START or
                 AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_END or AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED
             check(observed.serviceInfo.eventTypes and wanted == wanted) { "Required events not configured" }
+            val passiveMask = observed.serviceInfo.eventTypes
+            axSubscriptions = listOf(AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_START,
+                AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_END, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED,
+                AccessibilityEvent.TYPE_TOUCH_INTERACTION_START, AccessibilityEvent.TYPE_TOUCH_INTERACTION_END)
+                .map { passiveMask and it == it }
+            check(axSubscriptions!!.drop(3).all { it }) { "Interaction events not configured" }
             // This dedicated method calls no executeAndWaitForEvent or other listener writer.
             observed.setOnAccessibilityEventListener { event ->
                 try { receive(event) }
@@ -160,7 +167,7 @@ class TalkBackHardwareGestureDeviceTest {
             evidence.put("stageCount", publishedStages).put("cleanup", cleanup)
             if (primary != null) evidence.put("status", "failed")
             try {
-                emit("talkback_hardware_observation", JSONObject().put("schema", 1).put("metadataCap", 64)
+                emit("talkback_hardware_observation", JSONObject().put("schema", 2).put("metadataCap", 64)
                     .put("scope", "passive metadata; no event delivery or functional pass claim")
                     .put("axCallbacks", callbacks).put("nativeMotion", nativeMotionObservation)
                     .put("failureTargetFocus", failureFocus), 32 * 1024)
@@ -265,6 +272,8 @@ class TalkBackHardwareGestureDeviceTest {
             AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_START -> 0
             AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_END -> 1
             AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED -> 2
+            AccessibilityEvent.TYPE_TOUCH_INTERACTION_START -> 3
+            AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> 4
             else -> return@synchronized
         }
         if (axReceived[index] < Int.MAX_VALUE) axReceived[index]++
@@ -278,6 +287,10 @@ class TalkBackHardwareGestureDeviceTest {
             if (stamp > now) { reason = "future_time"; return@synchronized }
             if (now - stamp > 20_000) { reason = "expired"; return@synchronized }
             when (type) {
+            AccessibilityEvent.TYPE_TOUCH_INTERACTION_START, AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> {
+                // Passive only: these events never satisfy exploration/focus or access a source.
+                reason = "interaction_metadata"; return@synchronized
+            }
             AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_START -> {
                 t.explorationStart = true; t.startTime = stamp; t.matchingEvents++
             }
@@ -313,8 +326,10 @@ class TalkBackHardwareGestureDeviceTest {
         axObservationClosed = true
         JSONObject().put("status", if (eventFault == null) "observed" else "partial").put("cap", 32)
             .put("typeOrder", JSONArray(listOf(AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_START,
-                AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_END, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)))
+                AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_END, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED,
+                AccessibilityEvent.TYPE_TOUCH_INTERACTION_START, AccessibilityEvent.TYPE_TOUCH_INTERACTION_END)))
             .put("receivedByType", JSONArray(axReceived.toList())).put("dropped", axDropped)
+            .put("subscribedByType", axSubscriptions?.let { JSONArray(it) } ?: JSONObject.NULL)
             .put("truncated", axDropped > 0).put("closed", true)
             .put("events", JSONArray(axObservations.map { it.json() }))
     }
