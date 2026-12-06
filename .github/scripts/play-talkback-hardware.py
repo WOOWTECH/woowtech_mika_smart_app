@@ -54,7 +54,31 @@ def current_mapping():
     axes=probe.p.console_symbols(read_command('event-axes',['emu','event','codes','EV_ABS']),'abs')
     mapping=probe.device_mapping(get,dump,{'event-types':types,'event-codes-abs':axes})
     need(re.search(r'^  InputFilterEnabled: true$',dump,re.M) is not None,'AccessibilityInputFilterNotEnabled')
+    need(axes.get('status')=='observed' and 'ABS_MT_PRESSURE' in axes.get('knownSymbols',[]),'PressureConsoleUnknown')
+    blocks=re.findall(r'^add device [0-9]+: (/dev/input/event[0-9]+)\n(.*?)(?=^add device |\Z)',get,re.M|re.S)
+    selected=[body for path,body in blocks if path==mapping['path'] and
+              re.findall(r'^  name:[ \t]+"([^"\n]+)"$',body,re.M)==[mapping['name']]]
+    need(len(selected)==1,'PressureDeviceUnknown')
+    block=selected[0]
+    need(len(re.findall(r'\bABS_MT_PRESSURE\b',block))==1,'PressureAxisUnknown')
+    value,low,high=map(int,probe.one(r'\bABS_MT_PRESSURE[ \t]*: value (-?[0-9]{1,10}), min (-?[0-9]{1,10}), max (-?[0-9]{1,10}),',block,'PressureAxisUnknown'))
+    readers=re.findall(r'^  Device (-?[0-9]+): ([^\n]+)\n(.*?)(?=^  Device |^  Configuration:|^Input Dispatcher State:|\Z)',dump,re.M|re.S)
+    selected=[body for index,name,body in readers if name==mapping['name'] and int(index)==mapping['readerId']]
+    need(len(selected)==1,'PressureReaderUnknown')
+    raw_axes=probe.one(r'^      Raw Touch Axes:\n(.*?)^      Calibration:',selected[0],'PressureReaderUnknown',re.M|re.S)
+    need(len(re.findall(r'^        Pressure:',raw_axes,re.M))==1,'PressureReaderUnknown')
+    reader_low,reader_high=map(int,probe.one(r'^        Pressure: min=(-?[0-9]{1,10}), max=(-?[0-9]{1,10}),',raw_axes,'PressureReaderUnknown'))
+    need((low,high)==(reader_low,reader_high),'PressureReaderMismatch')
+    mapping['axes']['ABS_MT_PRESSURE']={'value':value,'min':low,'max':high}
+    contact_pressure(mapping)  # Reject before opening capture or sending any event.
     return mapping
+
+def contact_pressure(mapping):
+    axis=mapping.get('axes',{}).get('ABS_MT_PRESSURE',{})
+    need(type(axis) is dict and all(type(axis.get(k)) is int for k in ('value','min','max')),'PressureBoundsUnknown')
+    need(axis['min']==0 and 0<axis['max']<2**31 and axis['value']==0,'PressureBoundsInvalid')
+    # Derive the contact value from this device's admitted range, not a fixed guess.
+    return max(1,axis['max']//2)
 
 def point(stage,mapping):
     need(type(stage) is dict and stage.get('stage') in STAGES,'StageName')
@@ -71,6 +95,7 @@ def point(stage,mapping):
     return raw
 
 def touch_frames(value,mapping,contacts):
+    pressure=contact_pressure(mapping)
     need(probe.listener_ready(value,mapping),'CaptureHeader')
     frames=[];cur={};times=[]
     for line in value.replace('\r\n','\n').splitlines():
@@ -83,23 +108,32 @@ def touch_frames(value,mapping,contacts):
         if kind=='EV_SYN':
             need(code=='SYN_REPORT' and n==0 and cur,'UnexpectedSync');frames.append(cur);cur={}
         else:
-            need(code in ('ABS_MT_SLOT','ABS_MT_TRACKING_ID','ABS_MT_POSITION_X','ABS_MT_POSITION_Y') and code not in cur,'CaptureAxis');cur[code]=n
+            need(code in ('ABS_MT_SLOT','ABS_MT_TRACKING_ID','ABS_MT_POSITION_X','ABS_MT_POSITION_Y','ABS_MT_PRESSURE') and code not in cur,'CaptureAxis');cur[code]=n
     need(not cur and len(frames)>=2*len(contacts),'CaptureIncomplete')
     active=None;downs=[];ups=0
     for frame in frames:
         if 'ABS_MT_SLOT' in frame:need(frame['ABS_MT_SLOT']==0,'CaptureSlot')
         if 'ABS_MT_TRACKING_ID' in frame:
             n=frame['ABS_MT_TRACKING_ID']
-            if n==-1:need(active is not None,'UnpairedUp');active=None;ups+=1
-            else:need(active is None,'DuplicateDown');active=n;downs.append(n)
+            if n==-1:
+                need(active is not None,'UnpairedUp')
+                need(frame.get('ABS_MT_PRESSURE')==0,'ReleasePressureMissingOrInvalid')
+                active=None;ups+=1
+            else:
+                need(active is None,'DuplicateDown')
+                need(frame.get('ABS_MT_PRESSURE')==pressure,'ContactPressureMissingOrInvalid')
+                active=n;downs.append(n)
+        else:
+            need(active is not None,'FrameOutsideContact')
+            if 'ABS_MT_PRESSURE' in frame:need(frame['ABS_MT_PRESSURE']==pressure,'ContactPressureChanged')
     need(active is None and downs==contacts and ups==len(contacts),'ContactSequence')
     need(times and times[-1]-times[0]<=1500000,'GestureDuration')
-    return {'capturedContacts':len(contacts),'downIds':downs,'upCount':ups,'eventCount':len(times),'durationUs':times[-1]-times[0],'guestFramesVerified':True}
+    return {'capturedContacts':len(contacts),'downIds':downs,'upCount':ups,'eventCount':len(times),'durationUs':times[-1]-times[0],'guestFramesVerified':True,'pressureFramesVerified':True}
 
 def gesture(stage,mapping,index):
-    xy=point(stage,mapping);explore=stage['stage'].endswith('_ready')
+    xy=point(stage,mapping);pressure=contact_pressure(mapping);explore=stage['stage'].endswith('_ready')
     ids=[6000+index*10] if explore else [6000+index*10,6001+index*10]
-    r={'stage':stage['stage'],'pairAttempts':0,'releaseOnlyCleanupAttempts':0,'guestFramesVerified':False,'commands':[],'point':xy}
+    r={'stage':stage['stage'],'pairAttempts':0,'releaseOnlyCleanupAttempts':0,'guestFramesVerified':False,'pressureFramesVerified':False,'pressure':{'down':pressure,'up':0},'commands':[],'point':xy}
     cap=probe.Capture(mapping['path']);may_down=False;primary=None
     def send(tokens):
         result=probe.p.bounded(['adb','-s',probe.p.SERIAL,'emu','event','send',*tokens],.75,4096)
@@ -109,11 +143,11 @@ def gesture(stage,mapping,index):
         r['listener']=cap.wait_ready(mapping)
         for i,track in enumerate(ids):
             r['pairAttempts']+=1;may_down=True
-            send(['EV_ABS:ABS_MT_SLOT:0',f'EV_ABS:ABS_MT_TRACKING_ID:{track}',f'EV_ABS:ABS_MT_POSITION_X:{xy[0]}',f'EV_ABS:ABS_MT_POSITION_Y:{xy[1]}','EV_SYN:0:0'])
+            send(['EV_ABS:ABS_MT_SLOT:0',f'EV_ABS:ABS_MT_TRACKING_ID:{track}',f'EV_ABS:ABS_MT_POSITION_X:{xy[0]}',f'EV_ABS:ABS_MT_POSITION_Y:{xy[1]}',f'EV_ABS:ABS_MT_PRESSURE:{pressure}','EV_SYN:0:0'])
             time.sleep(.18 if explore else .045)
             if explore:
                 send([f'EV_ABS:ABS_MT_POSITION_X:{xy[0]+1}','EV_SYN:0:0']);time.sleep(.10)
-            send(['EV_ABS:ABS_MT_SLOT:0','EV_ABS:ABS_MT_TRACKING_ID:-1','EV_SYN:0:0']);may_down=False
+            send(['EV_ABS:ABS_MT_SLOT:0','EV_ABS:ABS_MT_TRACKING_ID:-1','EV_ABS:ABS_MT_PRESSURE:0','EV_SYN:0:0']);may_down=False
             if i+1<len(ids):time.sleep(.075)
     except BaseException as error:
         primary=error
@@ -121,7 +155,7 @@ def gesture(stage,mapping,index):
     finally:
         if may_down:
             r['releaseOnlyCleanupAttempts']=1
-            try:send(['EV_ABS:ABS_MT_SLOT:0','EV_ABS:ABS_MT_TRACKING_ID:-1','EV_SYN:0:0'])
+            try:send(['EV_ABS:ABS_MT_SLOT:0','EV_ABS:ABS_MT_TRACKING_ID:-1','EV_ABS:ABS_MT_PRESSURE:0','EV_SYN:0:0'])
             except Exception:r['releaseOnlyCleanupUnknown']=True
         cleanup_errors=[]
         try:
