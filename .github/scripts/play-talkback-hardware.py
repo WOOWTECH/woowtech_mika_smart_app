@@ -84,6 +84,9 @@ def point(stage,mapping):
     need(type(stage) is dict and stage.get('stage') in STAGES,'StageName')
     need(stage.get('schema')==1 and type(stage.get('generation')) is int and stage['generation']==(1 if stage['stage'].startswith('native_') else 2),'StageGeneration')
     need(type(stage.get('windowId')) is int and stage['windowId']>=0,'StageWindow')
+    need(type(stage.get('displayId')) is int and stage['displayId']==0 and
+         type(mapping.get('displayId')) is int and mapping['displayId']==stage['displayId'],'StageDisplayId')
+    need(type(stage.get('scaledTouchSlopPx')) is int and 0<stage['scaledTouchSlopPx']<2**30,'StageTouchSlop')
     for k in ('x','y','width','height'):need(type(stage.get(k)) is int,'StageCoordinateType')
     need([stage['width'],stage['height']]==mapping['displaySize'],'StageDisplayMismatch')
     bounds=stage.get('bounds');need(type(bounds) is list and len(bounds)==4 and all(type(x) is int for x in bounds),'StageBounds')
@@ -91,10 +94,29 @@ def point(stage,mapping):
     need(0<=l<x<r<=stage['width'] and 0<=t<y<b<=stage['height'],'StagePointNotInside')
     raw=[]
     for pixel,extent,axis in zip((x,y),mapping['displaySize'],('ABS_MT_POSITION_X','ABS_MT_POSITION_Y')):
-        a=mapping['axes'][axis];raw.append(a['min']+pixel*(a['max']-a['min'])//extent)
+        a=mapping.get('axes',{}).get(axis)
+        need(type(a) is dict and all(type(a.get(k)) is int for k in ('min','max')) and
+             0<=a['min']<a['max']<2**31,'CoordinateAxisRange')
+        raw.append(a['min']+pixel*(a['max']-a['min'])//extent)
     return raw
 
-def touch_frames(value,mapping,contacts):
+def exploration_path(stage,mapping):
+    start=point(stage,mapping)
+    need(stage['stage'].endswith('_ready'),'ExplorationStage')
+    distance=2*stage['scaledTouchSlopPx']
+    moved=dict(stage,x=stage['x']+distance)
+    end=point(moved,mapping)  # Reject insufficient room; never clamp or switch direction.
+    for value in (start,end):
+        for raw,extent,axis,low,high in zip(value,mapping['displaySize'],
+                ('ABS_MT_POSITION_X','ABS_MT_POSITION_Y'),stage['bounds'][:2],stage['bounds'][2:]):
+            a=mapping['axes'][axis];span=a['max']-a['min']
+            need(low*span<(raw-a['min'])*extent<high*span,'RoundTripOutsideButton')
+    axis=mapping['axes']['ABS_MT_POSITION_X']
+    need((end[0]-start[0])*stage['width']>stage['scaledTouchSlopPx']*(axis['max']-axis['min']),
+         'RoundTripDisplacementNotAboveSlop')
+    return {'movePoint':end,'displacementPixels':distance}
+
+def touch_frames(value,mapping,contacts,stage=None):
     pressure=contact_pressure(mapping)
     need(probe.listener_ready(value,mapping),'CaptureHeader')
     frames=[];cur={};times=[]
@@ -128,12 +150,28 @@ def touch_frames(value,mapping,contacts):
             if 'ABS_MT_PRESSURE' in frame:need(frame['ABS_MT_PRESSURE']==pressure,'ContactPressureChanged')
     need(active is None and downs==contacts and ups==len(contacts),'ContactSequence')
     need(times and times[-1]-times[0]<=1500000,'GestureDuration')
-    return {'capturedContacts':len(contacts),'downIds':downs,'upCount':ups,'eventCount':len(times),'durationUs':times[-1]-times[0],'guestFramesVerified':True,'pressureFramesVerified':True}
+    result={'capturedContacts':len(contacts),'downIds':downs,'upCount':ups,'eventCount':len(times),'durationUs':times[-1]-times[0],'guestFramesVerified':True,'pressureFramesVerified':True}
+    if stage is not None:
+        path=exploration_path(stage,mapping);start=point(stage,mapping)
+        need(len(frames)==3,'ExplorationFrameCount')
+        need([frames[0].get('ABS_MT_POSITION_X'),frames[0].get('ABS_MT_POSITION_Y')]==start,'ExplorationStartCoordinates')
+        need(frames[1].get('ABS_MT_POSITION_X')==path['movePoint'][0] and
+             frames[1].get('ABS_MT_POSITION_Y',start[1])==start[1],'ExplorationMoveCoordinates')
+        need('ABS_MT_TRACKING_ID' not in frames[1] and frames[2].get('ABS_MT_TRACKING_ID')==-1,'ExplorationMoveContact')
+        need(frames[2].get('ABS_MT_POSITION_X',path['movePoint'][0])==path['movePoint'][0] and
+             frames[2].get('ABS_MT_POSITION_Y',start[1])==start[1],'ExplorationUpCoordinates')
+        axis=mapping['axes']['ABS_MT_POSITION_X']
+        need((frames[1]['ABS_MT_POSITION_X']-frames[0]['ABS_MT_POSITION_X'])*stage['width']>
+             stage['scaledTouchSlopPx']*(axis['max']-axis['min']),'CapturedDisplacementNotAboveSlop')
+        result['explorationDisplacementVerified']=True
+    return result
 
 def gesture(stage,mapping,index):
     xy=point(stage,mapping);pressure=contact_pressure(mapping);explore=stage['stage'].endswith('_ready')
     ids=[6000+index*10] if explore else [6000+index*10,6001+index*10]
     r={'stage':stage['stage'],'pairAttempts':0,'releaseOnlyCleanupAttempts':0,'guestFramesVerified':False,'pressureFramesVerified':False,'pressure':{'down':pressure,'up':0},'commands':[],'point':xy}
+    movement=exploration_path(stage,mapping) if explore else None
+    if explore:r.update(movement)
     cap=probe.Capture(mapping['path']);may_down=False;primary=None
     def send(tokens):
         result=probe.p.bounded(['adb','-s',probe.p.SERIAL,'emu','event','send',*tokens],.75,4096)
@@ -146,7 +184,7 @@ def gesture(stage,mapping,index):
             send(['EV_ABS:ABS_MT_SLOT:0',f'EV_ABS:ABS_MT_TRACKING_ID:{track}',f'EV_ABS:ABS_MT_POSITION_X:{xy[0]}',f'EV_ABS:ABS_MT_POSITION_Y:{xy[1]}',f'EV_ABS:ABS_MT_PRESSURE:{pressure}','EV_SYN:0:0'])
             time.sleep(.18 if explore else .045)
             if explore:
-                send([f'EV_ABS:ABS_MT_POSITION_X:{xy[0]+1}','EV_SYN:0:0']);time.sleep(.10)
+                send([f'EV_ABS:ABS_MT_POSITION_X:{movement["movePoint"][0]}','EV_SYN:0:0']);time.sleep(.10)
             send(['EV_ABS:ABS_MT_SLOT:0','EV_ABS:ABS_MT_TRACKING_ID:-1','EV_ABS:ABS_MT_PRESSURE:0','EV_SYN:0:0']);may_down=False
             if i+1<len(ids):time.sleep(.075)
     except BaseException as error:
@@ -175,7 +213,7 @@ def gesture(stage,mapping,index):
                     original.__notes__=[*getattr(original,'__notes__',[]),'gesture '+operation+' failed: '+type(error).__name__]
             if primary is None:raise original
     need(data['guestCaptureStoppedVerified'] and not data['stderr'].strip(),'CaptureStopUnknown')
-    r.update(touch_frames(probe.p.text(data['stdout']),mapping,ids))
+    r.update(touch_frames(probe.p.text(data['stdout']),mapping,ids,stage if explore else None))
     need(r['releaseOnlyCleanupAttempts']==0,'GestureOriginalFailure')
     (OUT/(stage['stage']+'-receipt.json')).write_text(json.dumps(r,indent=2)+'\n');return r
 
@@ -195,7 +233,7 @@ class StageProtocol:
                 data=loads(self.block['talkback_hardware_stage']);need(data.get('stage')==STAGES[len(self.stages)],'StageOrder')
                 point(data,self.mapping)
                 if data['stage'].endswith('_explored'):
-                    need(all(data.get(k)==self.previousStage.get(k) for k in ('generation','windowId','bounds','width','height','x','y')),'StageTargetChanged')
+                    need(all(data.get(k)==self.previousStage.get(k) for k in ('generation','windowId','bounds','width','height','x','y','displayId','scaledTouchSlopPx')),'StageTargetChanged')
                 self.previousStage=data
                 self.stages.append(self.sender(data,self.mapping,len(self.stages)))
             if code not in (1,2):

@@ -33,10 +33,80 @@ def mapped(getevent=GET,dump=DUMP,pressure_known=True):
          patch.object(m.probe.p,'console_symbols',side_effect=[vocabulary['event-types'],vocabulary['event-codes-abs']]):
         return m.current_mapping()
 
-def stage(name):return {'schema':1,'stage':name,'generation':1 if name.startswith('native_') else 2,'windowId':5,'x':540,'y':1200,'width':1080,'height':2400,'bounds':[500,1100,580,1300]}
+def stage(name):return {'schema':1,'stage':name,'generation':1 if name.startswith('native_') else 2,'windowId':5,'x':540,'y':1200,'width':1080,'height':2400,'bounds':[500,1100,580,1300],'displayId':0,'scaledTouchSlopPx':8}
+
+def remove_pinned_block(source,start,end,digest):
+    if source.count(start)!=1:raise ValueError('SlopDeltaMissingOrDuplicate')
+    a=source.index(start);b=source.index(end,a+len(start));block=source[a:b]
+    if hashlib.sha256(block.encode()).hexdigest()!=digest:raise ValueError('SlopDeltaChanged')
+    return source[:a]+source[b:]
+
+def restore_exact(source,replacements,digest):
+    for new,old_value in replacements:
+        if source.count(new)!=1:raise ValueError('SlopDeltaMissingOrDuplicate')
+        source=source.replace(new,old_value,1)
+    if hashlib.sha256(source.encode()).hexdigest()!=digest:raise ValueError('OriginalSlopBaselineChanged')
+    return source.encode()
+
+def slop_fixture_base_bytes(source):
+    source=remove_pinned_block(source,'    private fun bindTouchSlop(', '    private fun stage(',
+                              'b84b8ee5d2d25b2ef04e2717db1b59b0dc0d08c02f7a260eb5f653f839e0bbe7')
+    return restore_exact(source,[
+        ('        var displayId = -1\n        var scaledTouchSlopPx = 0\n',''),
+        ('        bindTouchSlop(before, located)\n',''),
+        ('            .put("displayId", t.displayId).put("scaledTouchSlopPx", t.scaledTouchSlopPx)\n','')],
+        'eb2a17775171bc53c4dced8f1f0e2cb56fd13278e20fb4d24451f90e90a5de78')
+
+def slop_native_base_bytes(source):
+    source=remove_pinned_block(source,'    public static int readScaledTouchSlop(', '    private JSONObject snapshot(',
+                              '6b523a70596f138463e2d907ca4657e748892fed6f4c5a08b9e64b06f9b1ce6d')
+    return restore_exact(source,[('import android.view.ViewConfiguration;\n',''),
+        ('        if (!button.isAttachedToWindow()) return new JSONObject().put("status", "notReady")\n'
+         '            .put("generation", 1).put("attached", false);\n',''),
+        ('            .put("scaledTouchSlopPx", readScaledTouchSlop(button))\n','')],
+        'df40352e75c9ce97ccd2007b9d5eb4fd5cce780eeef151002ea266b1d78c3f5c')
+
+def slop_sender_base_bytes(source):
+    source=remove_pinned_block(source,'def exploration_path(', 'def touch_frames(',
+                              '268c09bfb8e1ca9f08a572bf1a4bd2d48d8727acdd8958d96a20ef355de6b86e')
+    source=remove_pinned_block(source,'    if stage is not None:', '    return result\n',
+                              '0ead83a1e5fe41383c89bba0b2935b7f7462d7985f536e0224d3197b636e04c6')
+    return restore_exact(source,[
+        ("    need(type(stage.get('displayId')) is int and stage['displayId']==0 and\n"
+         "         type(mapping.get('displayId')) is int and mapping['displayId']==stage['displayId'],'StageDisplayId')\n"
+         "    need(type(stage.get('scaledTouchSlopPx')) is int and 0<stage['scaledTouchSlopPx']<2**30,'StageTouchSlop')\n",''),
+        ("        a=mapping.get('axes',{}).get(axis)\n"
+         "        need(type(a) is dict and all(type(a.get(k)) is int for k in ('min','max')) and\n"
+         "             0<=a['min']<a['max']<2**31,'CoordinateAxisRange')\n"
+         "        raw.append(a['min']+pixel*(a['max']-a['min'])//extent)",
+         "        a=mapping['axes'][axis];raw.append(a['min']+pixel*(a['max']-a['min'])//extent)"),
+        ('def touch_frames(value,mapping,contacts,stage=None):','def touch_frames(value,mapping,contacts):'),
+        ("    result={'capturedContacts':len(contacts)","    return {'capturedContacts':len(contacts)"),
+        ('    return result\n',''),
+        ('    movement=exploration_path(stage,mapping) if explore else None\n    if explore:r.update(movement)\n',''),
+        ('{movement["movePoint"][0]}','{xy[0]+1}'),
+        ("touch_frames(probe.p.text(data['stdout']),mapping,ids,stage if explore else None)",
+         "touch_frames(probe.p.text(data['stdout']),mapping,ids)"),
+        ("'x','y','displayId','scaledTouchSlopPx'","'x','y'")],
+        '93f90e6268253491f8f61983154a82954643b5e6a0871abc624b848f01ce4390')
+
+def exploration_capture(s=None,mapping=None,tracking=6000):
+    s=s or stage('native_ready');mapping=mapping or MAP
+    x,y=m.point(s,mapping);end=m.exploration_path(s,mapping)['movePoint'][0]
+    return (old.HEADER+f'[ 100.000001] EV_ABS ABS_MT_TRACKING_ID {tracking:08x}\n'
+        f'[ 100.000002] EV_ABS ABS_MT_POSITION_X {x:08x}\n'
+        f'[ 100.000003] EV_ABS ABS_MT_POSITION_Y {y:08x}\n'
+        f'[ 100.000004] EV_ABS ABS_MT_PRESSURE {m.contact_pressure(mapping):08x}\n'
+        '[ 100.000004] EV_SYN SYN_REPORT 00000000\n'
+        f'[ 100.180000] EV_ABS ABS_MT_POSITION_X {end:08x}\n'
+        '[ 100.180000] EV_SYN SYN_REPORT 00000000\n'
+        '[ 100.280000] EV_ABS ABS_MT_TRACKING_ID ffffffff\n'
+        '[ 100.280000] EV_ABS ABS_MT_PRESSURE 00000000\n'
+        '[ 100.280000] EV_SYN SYN_REPORT 00000000\n'+m.probe.EXIT_MARKER+'124\n')
 
 def interaction_base_bytes(source):
     """Undo only this metadata delta; all other fixture bytes must remain 09063b."""
+    source=slop_fixture_base_bytes(source).decode()
     replacements=[
         ('private val axReceived = IntArray(5)', 'private val axReceived = IntArray(3)'),
         ('    private var axSubscriptions: List<Boolean>? = null\n', ''),
@@ -176,6 +246,82 @@ class PressureMapping(unittest.TestCase):
                 with self.assertRaises(ValueError):m.gesture(stage('native_ready'),mapping,0)
                 capture.assert_not_called();send.assert_not_called()
 
+class SlopPath(unittest.TestCase):
+    def test_each_host_uses_its_bound_slop_and_real_mapper(self):
+        mapping=mapped()
+        native=stage('native_ready');product=stage('product_ready');product['scaledTouchSlopPx']=16
+        self.assertEqual(m.exploration_path(native,mapping),{'movePoint':[16868,16383],'displacementPixels':16})
+        self.assertEqual(m.exploration_path(product,mapping),{'movePoint':[17354,16383],'displacementPixels':32})
+        self.assertEqual(native['scaledTouchSlopPx'],8)
+
+    def test_missing_invalid_or_unrepresentable_slop_rejects_before_capture(self):
+        for value in (None,False,'8',0,-1,2**30,2**40):
+            s=stage('native_ready');s['scaledTouchSlopPx']=value
+            with self.subTest(value=value),patch.object(m.probe,'Capture') as capture,patch.object(m.probe.p,'bounded') as send:
+                with self.assertRaises(ValueError):m.gesture(s,MAP,0)
+                capture.assert_not_called();send.assert_not_called()
+        s=stage('native_ready');del s['scaledTouchSlopPx']
+        with self.assertRaisesRegex(ValueError,'StageTouchSlop'):m.exploration_path(s,MAP)
+
+    def test_wrong_missing_or_bool_display_cannot_send(self):
+        for value in (None,False,1,'0'):
+            s=stage('native_ready');s['displayId']=value
+            with self.subTest(value=value),self.assertRaisesRegex(ValueError,'StageDisplayId'):m.exploration_path(s,MAP)
+        for value in (None,False,1):
+            mapping=copy.deepcopy(MAP);mapping['displayId']=value
+            with self.assertRaisesRegex(ValueError,'StageDisplayId'):m.exploration_path(stage('native_ready'),mapping)
+
+    def test_no_room_does_not_clamp_reverse_or_open_capture(self):
+        for slop in (20,21,10000):
+            s=stage('native_ready');s['scaledTouchSlopPx']=slop
+            with patch.object(m.probe,'Capture') as capture,patch.object(m.probe.p,'bounded') as send:
+                with self.assertRaisesRegex(ValueError,'StagePointNotInside'):m.gesture(s,MAP,0)
+                capture.assert_not_called();send.assert_not_called()
+
+    def test_axis_ranges_missing_or_bad_and_quantized_small_move_reject(self):
+        for axis in ({},{'min':0,'max':0},{'min':-1,'max':32767},{'min':0,'max':True},
+                     {'min':0,'max':2**31},{'min':'0','max':32767}):
+            mapping=copy.deepcopy(MAP);mapping['axes']['ABS_MT_POSITION_X']=axis
+            with self.assertRaisesRegex(ValueError,'CoordinateAxisRange'):m.exploration_path(stage('native_ready'),mapping)
+        mapping=copy.deepcopy(MAP);del mapping['axes']['ABS_MT_POSITION_X']
+        with self.assertRaisesRegex(ValueError,'CoordinateAxisRange'):m.exploration_path(stage('native_ready'),mapping)
+        mapping=copy.deepcopy(MAP);mapping['axes']['ABS_MT_POSITION_X']['max']=4
+        with self.assertRaisesRegex(ValueError,'RoundTripDisplacementNotAboveSlop'):m.exploration_path(stage('native_ready'),mapping)
+        mapping['axes']['ABS_MT_POSITION_X']['max']=3
+        with self.assertRaisesRegex(ValueError,'RoundTripOutsideButton'):m.exploration_path(stage('native_ready'),mapping)
+
+    def test_complete_actual_frames_prove_movement_and_refuse_substitutes(self):
+        s=stage('native_ready');raw=exploration_capture(s)
+        result=m.touch_frames(raw,MAP,[6000],s)
+        self.assertTrue(result['explorationDisplacementVerified']);self.assertEqual(result['durationUs'],280000-1)
+        start=m.point(s,MAP);move=m.exploration_path(s,MAP)['movePoint']
+        for changed in (raw.replace(f'POSITION_X {move[0]:08x}',f'POSITION_X {start[0]+1:08x}'),
+                        raw.replace(f'POSITION_Y {start[1]:08x}',f'POSITION_Y {start[1]+1:08x}'),
+                        raw.replace('[ 100.180000] EV_ABS ABS_MT_POSITION_X '+f'{move[0]:08x}\n',''),
+                        raw.replace('[ 100.180000] EV_SYN SYN_REPORT 00000000\n',''),
+                        raw.replace('[ 100.280000] EV_ABS ABS_MT_TRACKING_ID ffffffff\n','')):
+            with self.assertRaises(ValueError):m.touch_frames(changed,MAP,[6000],s)
+
+    def test_old_one_unit_or_unmoved_frames_are_not_new_movement_evidence(self):
+        s=stage('native_ready');raw=exploration_capture(s);start=m.point(s,MAP);move=m.exploration_path(s,MAP)['movePoint']
+        for x in (start[0],start[0]+1):
+            with self.assertRaisesRegex(ValueError,'ExplorationMoveCoordinates'):
+                m.touch_frames(raw.replace(f'POSITION_X {move[0]:08x}',f'POSITION_X {x:08x}'),MAP,[6000],s)
+        with self.assertRaisesRegex(ValueError,'ExplorationFrameCount'):
+            m.touch_frames(CAPTURE.replace('00001092','00001770'),MAP,[6000],s)
+
+    def test_ready_explored_slop_and_display_cannot_switch(self):
+        for key,value in [('scaledTouchSlopPx',9),('displayId',1)]:
+            sends=[];p=m.StageProtocol(MAP,lambda s,*args:sends.append(s['stage']))
+            for line in ('INSTRUMENTATION_STATUS: class='+m.CLASS,'INSTRUMENTATION_STATUS: test='+m.METHOD,'INSTRUMENTATION_STATUS_CODE: 1'):
+                p.line(line)
+            p.line('INSTRUMENTATION_STATUS: talkback_hardware_stage='+json.dumps(stage('native_ready')))
+            p.line('INSTRUMENTATION_STATUS_CODE: 2')
+            second=stage('native_explored');second[key]=value
+            p.line('INSTRUMENTATION_STATUS: talkback_hardware_stage='+json.dumps(second))
+            with self.assertRaises(ValueError):p.line('INSTRUMENTATION_STATUS_CODE: 2')
+            self.assertEqual(sends,['native_ready'])
+
 class Protocol(unittest.TestCase):
     def setUp(self):
         self.calls=[]
@@ -282,6 +428,7 @@ class PassiveObservation(unittest.TestCase):
 
     def test_original_waits_stage_sequence_and_success_assertions_are_byte_identical(self):
         body=self.test[self.test.index('    private fun runHost('):self.test.index('    private fun stage(')]
+        body=body[:body.index('    private fun bindTouchSlop(')].replace('        bindTouchSlop(before, located)\n','')
         self.assertEqual(hashlib.sha256(body.encode()).hexdigest(),'3917c64c1ae23862732a9986f39d836e51e1f8b97bc690e66ee3f80462002d66')
 
     def test_independent_bounded_wire_and_no_extra_native_request(self):
@@ -392,9 +539,11 @@ class InteractionMetadata(unittest.TestCase):
                 interaction_base_bytes(self.source.replace(before,after,1))
 
     def test_sender_workflow_and_native_host_are_original_bytes(self):
-        expected={HERE/'play-talkback-hardware.py':'93f90e6268253491f8f61983154a82954643b5e6a0871abc624b848f01ce4390',
-                  HERE.parent/'workflows/play-clipboard-host-comparison.yml':'d538031e3964f680d380e109ba07b82399994bf6067f78dc2ac519c9400c815b',
-                  self.path/'NativeTalkBackGestureActivity.java':'df40352e75c9ce97ccd2007b9d5eb4fd5cce780eeef151002ea266b1d78c3f5c'}
+        self.assertEqual(hashlib.sha256(slop_sender_base_bytes((HERE/'play-talkback-hardware.py').read_text())).hexdigest(),
+                         '93f90e6268253491f8f61983154a82954643b5e6a0871abc624b848f01ce4390')
+        self.assertEqual(hashlib.sha256(slop_native_base_bytes((self.path/'NativeTalkBackGestureActivity.java').read_text())).hexdigest(),
+                         'df40352e75c9ce97ccd2007b9d5eb4fd5cce780eeef151002ea266b1d78c3f5c')
+        expected={HERE.parent/'workflows/play-clipboard-host-comparison.yml':'d538031e3964f680d380e109ba07b82399994bf6067f78dc2ac519c9400c815b'}
         for path,digest in expected.items():
             with self.subTest(file=path.name):self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),digest)
 
@@ -405,10 +554,12 @@ class InteractionMetadata(unittest.TestCase):
         callbacks=self.source[self.source.index('    private fun receive('):self.source.index('    private fun failureFocusObservation(')]
         fields=self.source[self.source.index('    private val axObservations ='):self.source.index('    private var nativeMotionObservation')]
         subscription=self.source[self.source.index('            val passiveMask ='):self.source.index('            // This dedicated method')]
+        binding=self.source[self.source.index('    private fun bindTouchSlop('):self.source.index('    private fun stage(')]
         kotlin=r'''
 class JSONObject {
  val fields=linkedMapOf<String,Any?>()
  fun put(key:String,value:Any?):JSONObject { fields[key]=value;return this }
+ fun get(key:String):Any = fields[key] ?: error("Missing synthetic field")
  companion object { val NULL=Any() }
 }
 class JSONArray(val values:List<Any?>)
@@ -431,18 +582,35 @@ class InteractionHarness {
  private val eventLock=Any()
  private var phase="native-exploration"
  private var eventFault:String?=null
- private class Target {
-  val node=Node();val generation=1;val window=12;val packageName="synthetic"
+ private class Target(val generation:Int=1) {
+  val node=Node();val window=12;val packageName="synthetic";val width=1080;val height=2400
+  var displayId=-1;var scaledTouchSlopPx=0
   var armedUptime=900L;var explorationStart=false;var explorationEnd=false;var focusEvent=false
   var startTime=-1L;var endTime=-1L;var focusTime=-1L;var matchingEvents=0
  }
  private var target:Target?=Target()
-''' + fields + data + callbacks + '\n private fun verifySubscription(mask:Int) {\n val observed=Observed(ServiceInfo(mask))\n' + subscription + '\n }\n' + r'''
+''' + fields + data + callbacks + binding + '\n private fun verifySubscription(mask:Int) {\n val observed=Observed(ServiceInfo(mask))\n' + subscription + '\n }\n' + r'''
  companion object {
   @JvmStatic fun main(args:Array<String>) {
    val start=AccessibilityEvent.TYPE_TOUCH_INTERACTION_START
    val end=AccessibilityEvent.TYPE_TOUCH_INTERACTION_END
    val h=InteractionHarness()
+   fun state(generation:Int,slop:Any)=JSONObject().put("generation",generation).put("windowId",12)
+    .put("displayId",0).put("width",1080).put("height",2400).put("scaledTouchSlopPx",slop)
+   val native=Target();h.bindTouchSlop(state(1,8),native)
+   val product=Target(2);h.bindTouchSlop(state(2,16),product)
+   check(native.displayId==0&&native.scaledTouchSlopPx==8&&product.scaledTouchSlopPx==16)
+   for(pair in listOf("generation" to 2,"windowId" to 13,"displayId" to 1,"displayId" to "0",
+                       "width" to 1,"height" to 1,"scaledTouchSlopPx" to 0,
+                       "scaledTouchSlopPx" to -1,"scaledTouchSlopPx" to true,
+                       "scaledTouchSlopPx" to "8","scaledTouchSlopPx" to Int.MAX_VALUE)) {
+    val bad=state(1,8).put(pair.first,pair.second);val target=Target()
+    try { h.bindTouchSlop(bad,target);error("Invalid slop binding accepted") }
+    catch(expected:IllegalStateException) { check(target.displayId==-1&&target.scaledTouchSlopPx==0) }
+   }
+   val missing=state(1,8);missing.fields.remove("scaledTouchSlopPx")
+   try { h.bindTouchSlop(missing,Target());error("Missing slop accepted") }
+   catch(expected:IllegalStateException) { }
    check(InteractionHarness().callbackObservation().fields["subscribedByType"]===JSONObject.NULL)
    val allTypes=512 or 1024 or 32768 or start or end
    h.verifySubscription(allTypes);check(h.axSubscriptions==listOf(true,true,true,true,true))
@@ -517,6 +685,102 @@ class InteractionHarness {
             self.assertEqual(ran.returncode,0,ran.stderr)
             self.assertIn('interaction callback semantics OK',ran.stdout)
 
+class SlopSource(unittest.TestCase):
+    def setUp(self):
+        self.path=HERE.parent.parent/'app/src/androidTest/java/com/wangzan101/mika/woowbot'
+
+    def test_product_fixture_only_adds_host_slop_metadata_and_detached_readiness(self):
+        source=(self.path/'BotWebImeAccessibilityDeviceTest.kt').read_text()
+        early=('                    if (!view.isAttachedToWindow) {\n'
+               '                        result.set(JSONObject().put("status", "notReady").put("generation", 2).put("attached", false))\n'
+               '                        done.countDown(); return@onActivity\n'
+               '                    }\n')
+        restored=restore_exact(source,[(early,''),
+            ('                        .put("generation", 2).put("scaledTouchSlopPx", NativeTalkBackGestureActivity.readScaledTouchSlop(view))\n','')],
+            '16dd60495b42e151af576e67a0a06225e224e8a46e16d10a7ea12f4cb8d0bac2')
+        self.assertTrue(restored)
+        callback=source[source.index('    internal fun hardwareGestureButtonSnapshot('):source.index('    internal fun hardwareGestureButtonSnapshot(')+5000]
+        self.assertLess(callback.index(early),callback.index('NativeTalkBackGestureActivity.readScaledTouchSlop(view)'))
+        self.assertIn('result.set(JSONObject().put("status", "unavailable")',callback)
+        self.assertIn('done.countDown()',callback[callback.index('} catch (failure: Throwable) {'):])
+
+    def test_changed_sender_timing_or_original_success_assertion_still_rejected(self):
+        source=(HERE/'play-talkback-hardware.py').read_text()
+        for before,after in [('time.sleep(.18 if explore else .045)','time.sleep(.19 if explore else .045)'),
+                             ('time.sleep(.075)','time.sleep(.1)'),
+                             ("host['clickCount']!=1","host['clickCount']<1"),
+                             ('if may_down:','if False:')]:
+            with self.subTest(before=before),self.assertRaises(ValueError):
+                slop_sender_base_bytes(source.replace(before,after,1))
+
+    def test_actual_view_context_acquisition_and_native_not_ready_transition_on_plain_jvm(self):
+        native=(self.path/'NativeTalkBackGestureActivity.java').read_text()
+        code=native[native.index('    public static int readScaledTouchSlop('):native.index('    @Override protected void onDestroy(')]
+        display='''package android.view;
+public class Display { private final int id; public Display(int id){this.id=id;}
+ public int getDisplayId(){return id;} public void getRealSize(Object point) { }
+}'''
+        # The local Point has fixed geometry; all actual slop/snapshot control
+        # flow is copied unchanged. This does not validate Android display sizing.
+        java=r'''
+import java.util.*;
+class JSONObject { final Map<String,Object> fields=new LinkedHashMap<>();
+ JSONObject put(String key,Object value){fields.put(key,value);return this;} Object get(String key){return fields.get(key);} }
+class JSONArray { JSONArray(int[] values){} }
+class Looper { static final Looper MAIN=new Looper(); static Looper current=MAIN;
+ static Looper myLooper(){return current;} static Looper getMainLooper(){return MAIN;} }
+class Context { int slop;android.view.Display display=new android.view.Display(0);Context(int s){slop=s;}
+ android.view.Display getDisplay(){return display;} }
+class ViewConfiguration { static final List<Context> reads=new ArrayList<>();final int slop;
+ ViewConfiguration(int s){slop=s;} static ViewConfiguration get(Context c){reads.add(c);return new ViewConfiguration(c.slop);}
+ int getScaledTouchSlop(){return slop;} }
+class Rect { int left=50,top=100,right=1000,bottom=200; }
+class Point { int x=1080,y=2400; }
+class View { Context context;boolean attached;android.view.Display display=new android.view.Display(0);
+ View(int s){context=new Context(s);} Context getContext(){return context;} android.view.Display getDisplay(){return display;}
+ boolean isAttachedToWindow(){return attached;} boolean getGlobalVisibleRect(Rect r){return attached;}
+ boolean isShown(){return true;} boolean hasWindowFocus(){return true;} }
+class AccessibilityNodeInfo { static int reads; AccessibilityNodeInfo(View v){reads++;} int getWindowId(){return 12;} void recycle(){} }
+class SystemClock { static long uptimeMillis(){return 1000;} }
+public class SlopReadHarness {
+ View button=new View(8);int clicks;
+ android.view.Display getDisplay(){return button.getContext().getDisplay();}
+''' + code + r'''
+ static void require(boolean value){if(!value)throw new AssertionError();}
+ static void rejects(View v){try{readScaledTouchSlop(v);throw new AssertionError();}catch(IllegalStateException expected){}}
+ public static void main(String[] args)throws Exception {
+  SlopReadHarness h=new SlopReadHarness();
+  JSONObject waiting=h.snapshot();require(waiting.get("status").equals("notReady"));
+  require(waiting.get("attached").equals(false)&&!waiting.fields.containsKey("scaledTouchSlopPx"));
+  require(ViewConfiguration.reads.isEmpty()&&AccessibilityNodeInfo.reads==0);
+  h.button.attached=true;JSONObject ready=h.snapshot();
+  require(ready.get("status").equals("observed")&&ready.get("scaledTouchSlopPx").equals(8));
+  require(ready.get("generation").equals(1)&&ready.get("windowId").equals(12)&&ready.get("displayId").equals(0));
+  View product=new View(16);product.attached=true;
+  require(readScaledTouchSlop(product)==16&&ViewConfiguration.reads.get(0)==h.button.context&&ViewConfiguration.reads.get(1)==product.context);
+  View bad=new View(8);rejects(bad);bad.attached=true;
+  bad.display=null;rejects(bad);bad.display=new android.view.Display(1);rejects(bad);
+  bad.display=new android.view.Display(0);bad.context.display=null;rejects(bad);
+  bad.context.display=new android.view.Display(1);rejects(bad);bad.context.display=new android.view.Display(0);
+  Looper.current=new Looper();rejects(bad);Looper.current=Looper.MAIN;
+  bad.context.slop=0;rejects(bad);bad.context.slop=-1;rejects(bad);
+  require(h.button.context.slop==8&&product.context.slop==16);
+  System.out.println("actual host slop acquisition and notReady transition OK");
+ }
+}
+'''
+        javac=Path(os.environ.get('JAVA_HOME',''))/'bin/javac'
+        if not javac.is_file():javac=Path(shutil.which('javac') or '/missing-javac')
+        self.assertTrue(javac.is_file(),'Plain JVM source regression needs a JDK')
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/'SlopReadHarness.java';source.write_text(java)
+            api=Path(tmp)/'android/view/Display.java';api.parent.mkdir(parents=True);api.write_text(display)
+            built=subprocess.run([str(javac),'--release','17','-d',tmp,str(api),str(source)],capture_output=True,text=True,timeout=30)
+            self.assertEqual(built.returncode,0,built.stderr)
+            ran=subprocess.run([str(javac.with_name('java')),'-cp',tmp,'SlopReadHarness'],capture_output=True,text=True,timeout=10)
+            self.assertEqual(ran.returncode,0,ran.stderr)
+            self.assertIn('actual host slop acquisition and notReady transition OK',ran.stdout)
+
 class GesturePrimaryFailure(unittest.TestCase):
     """Real gesture control flow with only IO mocked; no adb or actual sleep."""
     def setUp(self):
@@ -524,7 +788,7 @@ class GesturePrimaryFailure(unittest.TestCase):
         self.out=Path(self.tmp.name)
         self.capture=Mock()
         self.capture.wait_ready.return_value={'fdOpenHeaderObserved':True}
-        self.data=old.old.result(CAPTURE)
+        self.data=old.old.result(exploration_capture())
         self.data.update(guestCaptureStoppedVerified=True,localCaptureStopped=True)
         self.capture.finish.return_value=self.data
         self.sender=patch.object(m.probe.p,'bounded',return_value=old.old.result('OK\r\n')).start()

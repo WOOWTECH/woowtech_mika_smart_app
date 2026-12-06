@@ -14,6 +14,7 @@ import android.os.ResultReceiver;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -157,7 +158,21 @@ public final class NativeTalkBackGestureActivity extends Activity {
     private void respond(ResultReceiver reply, int code, String request, JSONObject state) {
         Bundle out = base(request); out.putString("state", state.toString()); reply.send(code, out);
     }
+    public static int readScaledTouchSlop(View target) {
+        if (Looper.myLooper() != Looper.getMainLooper()) throw new IllegalStateException("Slop read requires main thread");
+        android.view.Display display = target.getDisplay();
+        android.view.Display contextDisplay = target.getContext().getDisplay();
+        if (!target.isAttachedToWindow() || display == null || contextDisplay == null ||
+            display.getDisplayId() != 0 || contextDisplay.getDisplayId() != display.getDisplayId())
+            throw new IllegalStateException("Unknown target/context display");
+        // General ViewConfiguration touch slop, not a TalkBack exploration threshold.
+        int value = ViewConfiguration.get(target.getContext()).getScaledTouchSlop();
+        if (value <= 0) throw new IllegalStateException("Unknown touch slop");
+        return value;
+    }
     private JSONObject snapshot() throws Exception {
+        if (!button.isAttachedToWindow()) return new JSONObject().put("status", "notReady")
+            .put("generation", 1).put("attached", false);
         Rect bounds = new Rect(); boolean visible = button.getGlobalVisibleRect(bounds);
         Point display = new Point(); getDisplay().getRealSize(display);
         AccessibilityNodeInfo info = new AccessibilityNodeInfo(button);
@@ -166,6 +181,7 @@ public final class NativeTalkBackGestureActivity extends Activity {
             .put("attached", button.isAttachedToWindow()).put("shown", button.isShown())
             .put("windowFocus", button.hasWindowFocus()).put("visible", visible)
             .put("windowId", window).put("displayId", getDisplay().getDisplayId())
+            .put("scaledTouchSlopPx", readScaledTouchSlop(button))
             .put("width", display.x).put("height", display.y)
             .put("bounds", new JSONArray(new int[]{bounds.left, bounds.top, bounds.right, bounds.bottom}))
             .put("sampledUptimeMs", SystemClock.uptimeMillis());

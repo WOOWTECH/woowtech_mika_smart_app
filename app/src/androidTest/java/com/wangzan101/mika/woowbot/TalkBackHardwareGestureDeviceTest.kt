@@ -65,6 +65,8 @@ class TalkBackHardwareGestureDeviceTest {
 
     private class Target(val node: AccessibilityNodeInfo, val generation: Int, val packageName: String,
                          val window: Int, val bounds: Rect, val width: Int, val height: Int) {
+        var displayId = -1
+        var scaledTouchSlopPx = 0
         var armedUptime = Long.MAX_VALUE
         var explorationStart = false
         var explorationEnd = false
@@ -209,6 +211,7 @@ class TalkBackHardwareGestureDeviceTest {
                 before.getInt("width"), before.getInt("height"))
         }
         synchronized(eventLock) { check(target == null); target = located }
+        bindTouchSlop(before, located)
         val out = JSONObject().put("generation", generation).put("clickCount", 0)
             .put("initialAccessibilityFocused", located.node.isAccessibilityFocused)
         evidence.put(host, out)
@@ -254,6 +257,15 @@ class TalkBackHardwareGestureDeviceTest {
         if (host == "product") out.put("sameDocument", true).put("sameWebView", true)
     }
 
+    private fun bindTouchSlop(state: JSONObject, t: Target) {
+        check(state.get("generation") == t.generation && state.get("windowId") == t.window)
+        check(state.get("displayId") == 0 && state.get("width") == t.width && state.get("height") == t.height)
+        val slop = state.get("scaledTouchSlopPx")
+        check(slop is Int && slop > 0 && slop <= Int.MAX_VALUE / 2) { "Unknown host touch slop" }
+        t.displayId = 0
+        t.scaledTouchSlopPx = slop
+    }
+
     private fun stage(name: String, t: Target) {
         val r = t.bounds
         check(r.width() > 0 && r.height() > 0 && r.left >= 0 && r.top >= 0 && r.right <= t.width && r.bottom <= t.height)
@@ -261,6 +273,7 @@ class TalkBackHardwareGestureDeviceTest {
             .put("windowId", t.window).put("x", r.centerX()).put("y", r.centerY())
             .put("bounds", JSONArray(listOf(r.left, r.top, r.right, r.bottom)))
             .put("width", t.width).put("height", t.height)
+            .put("displayId", t.displayId).put("scaledTouchSlopPx", t.scaledTouchSlopPx)
         emit("talkback_hardware_stage", out, 2048)
         publishedStages++
     }

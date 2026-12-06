@@ -265,11 +265,16 @@ class BotWebImeAccessibilityDeviceTest {
             try {
                 scenario?.onActivity { activity ->
                     val view = requireNotNull(findWeb(activity.window.decorView))
+                    if (!view.isAttachedToWindow) {
+                        result.set(JSONObject().put("status", "notReady").put("generation", 2).put("attached", false))
+                        done.countDown(); return@onActivity
+                    }
                     if (hardwareGestureWeb == null) hardwareGestureWeb = view
                     val display = android.graphics.Point().also { view.display.getRealSize(it) }
                     val info = AccessibilityNodeInfo(view)
                     val window = try { info.windowId } finally { @Suppress("DEPRECATION") info.recycle() }
                     val native = JSONObject().put("sameWebView", hardwareGestureWeb === view)
+                        .put("generation", 2).put("scaledTouchSlopPx", NativeTalkBackGestureActivity.readScaledTouchSlop(view))
                         .put("productClass", view.javaClass == BotInputPreservingWebView::class.java)
                         .put("attached", view.isAttachedToWindow).put("shown", view.isShown)
                         .put("windowFocus", view.hasWindowFocus()).put("windowId", window)
