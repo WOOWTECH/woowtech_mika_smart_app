@@ -1,0 +1,106 @@
+{
+  "head": "e1606772df59ca70dd07983b56685647fa2d4811",
+  "run": 47613148468,
+  "package": "io.woowtech.assistant",
+  "versionName": "0.1.37-play.10",
+  "versionCode": 10,
+  "targetSdk": 36,
+  "signedAabSHA256": "cbc61307b5b221aae752e785233b110eac2762eb63f4a689a7d6b8d20e61eb95",
+  "signedAabBytes": 26719041,
+  "uploadCertificateSHA256": "c87a30267bc737c62475b877ac2d8ed0f957625be3e8c8e46550c3d5a1e2dd89",
+  "jarsignerVerified": true,
+  "unsignedPayloadPreserved": true,
+  "bundletoolValidated": true,
+  "pageAlignment16K": true,
+  "nativeLibrariesMatchCurrentApk": 20,
+  "all64BitLoadAligned": true,
+  "all64BitRelroAligned": true,
+  "runtime16kVerified": false,
+  "signedAabFirebaseMatchesOfficialClient": {
+    "google_app_id": true,
+    "google_api_key": true,
+    "gcm_defaultSenderId": true,
+    "project_id": true
+  },
+  "firebaseAutoInitDisabled": true,
+  "optionalFeatures": {
+    "android.hardware.location": "false",
+    "android.hardware.camera": "false",
+    "android.hardware.screen.portrait": "false",
+    "android.hardware.microphone": "false"
+  },
+  "recordedAt": "2026-12-06T06:01:39.392575+00:00",
+  "ciUrl": "https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47613148468",
+  "uploadCertificateMatchesConsole": true,
+  "internalDraftSaved": true,
+  "consoleDevicesLost": 0,
+  "devicesRestoredRelativeToPriorDraft": 24,
+  "consoleCatalog": [
+    {
+      "formFactor": "手機",
+      "previouslySupported": "7,422",
+      "newlyUnsupported": "0",
+      "newlySupported": "0",
+      "totalNewlySupported": "7,422"
+    },
+    {
+      "formFactor": "平板電腦",
+      "previouslySupported": "5,061",
+      "newlyUnsupported": "0",
+      "newlySupported": "0",
+      "totalNewlySupported": "5,061"
+    },
+    {
+      "formFactor": "電視",
+      "previouslySupported": "5",
+      "newlyUnsupported": "0",
+      "newlySupported": "0",
+      "totalNewlySupported": "5"
+    },
+    {
+      "formFactor": "穿戴式",
+      "previouslySupported": "0",
+      "newlyUnsupported": "0",
+      "newlySupported": "0",
+      "totalNewlySupported": "0"
+    },
+    {
+      "formFactor": "車內裝置",
+      "previouslySupported": "30",
+      "newlyUnsupported": "0",
+      "newlySupported": "0",
+      "totalNewlySupported": "30"
+    },
+    {
+      "formFactor": "桌機",
+      "previouslySupported": "42",
+      "newlyUnsupported": "0",
+      "newlySupported": "0",
+      "totalNewlySupported": "42"
+    },
+    {
+      "formFactor": "Android XR",
+      "previouslySupported": "2",
+      "newlyUnsupported": "0",
+      "newlySupported": "0",
+      "totalNewlySupported": "2"
+    }
+  ],
+  "catalogOnlyNotPhysicalAcceptance": true,
+  "consoleWarningTypes": [
+    "download size increase",
+    "missing deobfuscation mapping",
+    "missing native debug symbols"
+  ],
+  "rolledOut": false,
+  "playTrackInstallVerified": false,
+  "productionReleased": false,
+  "policyDeployed": false,
+  "talkBackAcceptance": false,
+  "evidenceScope": "Exact build, package, existing upload signing and normal authenticated Console verification. This is not full functional/device or store acceptance.",
+  "sourceHashes": {
+    "app/build.gradle.kts": "3595da865abeb13e40391f3f27a923307f5b20cc6011f1b0bbf11635a186197a",
+    "app/src/woowtech/AndroidManifest.xml": "c8fa7843a0708a3caa72dec5c24e57eb97439af8894344216e5fcdbf135895a9",
+    ".github/workflows/woowtech.yml": "3e4c70d270ab328310c533f75f8a777faee8d75dad766805ed306377ecf329b3"
+  }
+}

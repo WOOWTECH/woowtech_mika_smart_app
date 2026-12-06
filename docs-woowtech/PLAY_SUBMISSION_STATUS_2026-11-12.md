@@ -1,16 +1,17 @@
 # 渥屋助理商店版：送審進度與交接
 
-更新：2026-12-05，Asia/Taipei。當前候選為 `io.woowtech.assistant` / `0.1.37-play.9` / `versionCode=9` / target API 36，分支 `codex/play-release-candidate-9-1205`。**本次更新尚未發布到 Google Play；最終 AAB 與內部測試軌驗收尚未完成。** 檔名保留供既有連結使用。
+更新：2026-12-06，Asia/Taipei。當前候選為 `io.woowtech.assistant` / `0.1.37-play.10` / `versionCode=10` / target API 36，建置來源 `e1606772df59ca70dd07983b56685647fa2d4811`，分支 `codex/play-release-candidate-10-1206`。**本次更新尚未發布到 Google Play；`.10` 簽章 AAB 已被 Console 接受並保存為內測草稿，未 rollout 或完成 Play 安裝驗收。** 檔名保留供既有連結使用。
 
 ## 當前候選與阻擋
 
 | 項目 | 已核對結果與下一步 |
 | --- | --- |
 | 產品整合來源 | [PR #116](https://github.com/WOOWTECH/woowtech_mika_smart_app/pull/116) 固定 `9f7b1e4de3d1d328d0ca9861e87b2d559e00a448`，仍為草稿。候選 `c49cc2a14b63015d63e33387833e8da688c56536` 的 App／core 來源與它相同；版本、發布工作流及政策文件另有變更。來源相同不表示舊測試已在新版本執行。 |
-| Firebase 與最終建置 | [47478329408](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47478329408) 的 `efeb137f` 發布建置因缺少 `WOOWTECHBOT_PLAY_FIREBASE_CLIENT_PROPERTIES` 停在 App 編譯之前。尚缺可核對的 Android client 註冊來源與既有管理者。不可借用 Direct 或 iOS client，也不能把允許缺設定的 PR 建置當作發布包。取得正確設定後，從確定的最終 head 重建並核對簽章、manifest、版本、原生函式庫及產物雜湊。 |
-| 政策來源與 Worker 回歸 | `c49cc2a1` 的 [47485364554](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47485364554) 已完成型別檢查、政策 GET／HEAD 與 relay smoke、資料保留、雙帳號隔離及部署 dry-run。測試使用 GitHub Linux 的本地 workerd 與合成資料；**未部署正式 Worker**。網站手機權限／分享與 Bot 通知／QR 掃描的雙語政策增量尚待確認目前部署來源並整合，不能直接以舊 Worker 整份覆蓋正式服務。 |
-| 手機網站與無障礙 | 分享及多項 API 35／36 測試已有各自固定 head 的結果，但 API 35 無障礙節點與 Gboard 剪貼簿仍有失敗；最新對照不可視為問題已解決。POCO 完整 TalkBack 與網站手機功能驗收仍待，GitHub Direct `.38` 的保留資料安裝不等於 Play 套件或 Play 軌道驗收。 |
-| Play Console | 仍須以當前 Console 核對此套件草稿、版本碼、App Signing、內部測試與審查存取方式；2026-11 的帳戶／頁面觀察不當作今日狀態。不得因簽章不符直接移除 POCO 舊版或清除資料。 |
+| Firebase 與前一候選 `.9` 建置 | 已從正常登入的 Firebase Console 下載既有 Play Android client，逐一核對套件、App ID、project ID／number 與 sender；未建立註冊或金鑰。確認後補上專屬 CI secret。[47610600084](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47610600084) 在固定 `6a9c47af` 全部成功；原始 ZIP／內層 checksum、正式 manifest 與兩 APK 的 Firebase resources 均核對。簽章 AAB SHA-256 為 `bbe3941e5cb88ffbdd947ba88c34b0d362745fbc37e498d2090aed382987e848`；jarsigner／bundletool 通過，20 個原生函式庫與同輪 APK 一致，64-bit ELF LOAD／RELRO 與 bundle 16 KiB 設定通過。此為包裝檢查，未證明 16 KiB runtime 或 FCM 送達。舊 `efeb137f` 缺設定失敗保留。 |
+| 政策來源與 Worker 回歸 | `c49cc2a1` 的 [47485364554](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47485364554) 已完成型別檢查、政策 GET／HEAD 與 relay smoke、資料保留、雙帳號隔離及部署 dry-run。測試使用 GitHub Linux 的本地 workerd 與合成資料；**未部署正式 Worker**。網站手機權限／分享與 Bot 通知／QR 掃描的雙語政策增量尚待確認目前部署來源並整合，不能直接以舊 Worker 整份覆蓋正式服務。12/06 公開回讀仍是 22,891 bytes／SHA-256 `2f024b267b09ea4228d5ad576b6fd99aab3c5d11cab3b87d7f953f806239a7d4`；既有 Wrangler OAuth 帳戶與配置的目標 account 不同，未切帳號或部署。 |
+| `.10` 簽章、包裝與相容性 | [47613148468](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47613148468) 固定 `e1606772` 全部成功；新 ZIP／checksum、版本、權限、Firebase resources、jarsigner／bundletool、20 個 native libraries 與 64-bit ELF LOAD／RELRO 及 16 KiB 設定均另核通過。簽章 AAB SHA-256：`cbc61307b5b221aae752e785233b110eac2762eb63f4a689a7d6b8d20e61eb95`。Console 內測預覽七類裝置皆為 0 減少，已恢復 `.9` 原少掉的 24 種裝置；這是目錄資格，不是各型號實機驗收。仍有檔案大小、mapping 及 native debug symbols 三項警告。完整去敏欄位見 [發布核對](release-evidence/play10-2026-12-06.json)。[Android 直向宣告說明](https://developer.android.com/guide/topics/manifest/uses-feature-element#screen-hw-features) |
+| 手機網站與無障礙 | 分享及多項 API 35／36 測試已有各自固定 head 的結果，但 API 35 無障礙節點與 Gboard 剪貼簿仍有失敗。[10151d81／47610672230](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47610672230) 已實際編譯並在新 API 35 AVD 啟用官方 TalkBack；原生對照在 exploration 階段失敗，未到 product／雙擊，原始 kernel 觸控紀錄及清理已獨立核對。後續 `b76090a3`／[47612644389](https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47612644389) 補入從實際軸範圍導出的 pressure，原始 contact／座標／pressure 配對已核，仍在原生 exploration 階段失敗，故未證明該假說足以修復，也未驗到 product。兩輪不能當作 TalkBack 通過或產品根因證明。POCO 完整 TalkBack 與網站手機功能驗收仍待，Direct `.38` 的結果不等於 Play 軌道驗收。 |
+| Play Console 與簽章 | 12/06 正常 Console 已核套件 `io.woowtech.assistant`；正式版仍 `.7`，內測仍 `.3`。下載的公開 upload certificate SHA-256 與既有 Play upload key 完全相符：`c87a30267bc737c62475b877ac2d8ed0f957625be3e8c8e46550c3d5a1e2dd89`。這是上傳憑證，不是 Play 分發憑證；`.9` 上傳與草稿紀錄保留；同一內測草稿已更新為 `.10`、只包含版本碼 10，雙語 notes 已保存，未 rollout，亦無 Play 安裝驗收，不得因簽章不同移除 POCO 舊版或清除資料。 |
 | 資料揭露與營運 | 最新來源盤點在 [Data safety 工作表](PLAY_DATA_SAFETY_WORKSHEET_2026-11-12.md)，仍未提交答案。當前支援自訂模型與多種帳號登入，**不再適用下方歷史紀錄的「只准三家官方 API」說法**；QR 相關 ML Kit 與 Firebase 也仍在候選依賴中。審查員存取、最終實際資料流、政策部署與檢舉營運需完成核對。 |
 
 ## 2026-11-13 歷史紀錄

@@ -1,6 +1,6 @@
 # Google Play Data safety 填答依據：渥屋助理商店版
 
-更新：2026-12-05。適用候選 `io.woowtech.assistant` / `0.1.37-play.9`（versionCode 9）。檔名保留供既有連結使用。這是供 Play Console 逐題核對的工作表，**尚未提交的答案**；最終 AAB 尚未產出，Firebase 註冊來源未確認，公開政策增量也尚未部署。Console 顯示的題目與最終 AAB 應優先。
+更新：2026-12-06。適用候選 `io.woowtech.assistant` / `0.1.37-play.10`（versionCode 10）。檔名保留供既有連結使用。這是供 Play Console 逐題核對的工作表，**尚未提交的答案**；既有 Play Firebase client 官方來源，以及 `.10` 固定 `e1606772` 的同輪簽章 AAB／包內設定已核對，實際通知送達仍待驗，公開政策增量尚未部署。Console 顯示的題目與最終 AAB 應優先。
 
 Google 將從 App 傳出手機的資料視為「收集」，即使接收方是第三方 SDK 或使用者選擇的供應商。公開網頁瀏覽器的網站資料有特定例外；短暫處理、使用者主動分享、服務供應商等例外須依各題定義判斷，不能直接寫成「完全不收集」。[Google Data safety 說明](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en)。
 

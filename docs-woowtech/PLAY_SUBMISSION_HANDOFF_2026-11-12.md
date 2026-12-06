@@ -1,6 +1,6 @@
 # 渥屋助理商店版：送審與實機驗收交接
 
-> 2026-12-05：本檔以下為 2026-11 的歷史交接。當前候選是 `0.1.37-play.9`，最終 AAB 尚未產出，缺專用 Firebase 設定與註冊來源；新版政策尚未部署。請先讀 [當前送審狀態](PLAY_SUBMISSION_STATUS_2026-11-12.md) 及 [最新 Data safety 工作表](PLAY_DATA_SAFETY_WORKSHEET_2026-11-12.md)。下方早期候選包、功能限制與 Console 登入狀態不得當作今日已驗結果。
+> 2026-12-06：本檔以下為 2026-11 的歷史交接。當前候選是 `0.1.37-play.10`／`e1606772`，同輪 Firebase 包內設定、簽章 AAB 與 Console 內測草稿均已核對，裝置目錄無減少；未 rollout／未 Play 安裝驗收，`.9` 原收件紀錄保留。新版政策尚未部署，現有 Cloudflare OAuth 不屬配置的目標 account。請先讀 [當前送審狀態](PLAY_SUBMISSION_STATUS_2026-11-12.md) 及 [最新 Data safety 工作表](PLAY_DATA_SAFETY_WORKSHEET_2026-11-12.md)。下方早期候選包、功能限制與 Console 登入狀態不得當作今日已驗結果。
 
 > 2026-11-13 更新：WOOWTECH 已確認為機構帳戶；先前首頁列出的八個 App 未見 `io.woowtech.assistant`，尚未確認是否存在其他草稿。此交接檔保留較早背景；以 `PLAY_SUBMISSION_STATUS_2026-11-12.md` 為最新狀態。仍未上傳或送審渥屋助理。
 
