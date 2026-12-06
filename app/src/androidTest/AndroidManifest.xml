@@ -10,6 +10,9 @@
         </intent>
     </queries>
     <application>
+        <activity android:name="com.wangzan101.mika.woowbot.NativeTalkBackGestureActivity"
+            android:exported="true" android:process=":talkback_gesture_native"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <!-- Disposable API35 synthetic native host; no product activity or permissions. -->
         <activity android:name="com.wangzan101.mika.woowbot.NativeClipboardControlActivity"
             android:exported="true" android:process=":clipboard_native"

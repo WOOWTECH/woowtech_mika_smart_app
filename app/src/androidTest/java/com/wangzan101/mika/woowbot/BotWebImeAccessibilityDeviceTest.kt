@@ -253,6 +253,55 @@ class BotWebImeAccessibilityDeviceTest {
     }
     private fun node(label: String, editable: Boolean = false) = findNode(automation.rootInActiveWindow, label, editable)
 
+    private var hardwareGestureWeb: WebView? = null
+
+    /** Read-only, fixed synthetic document metadata; no activation or input connection. */
+    internal fun hardwareGestureButtonSnapshot(): JSONObject {
+        val active = java.util.concurrent.atomic.AtomicBoolean(true)
+        val result = java.util.concurrent.atomic.AtomicReference<JSONObject?>()
+        val done = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post {
+            if (!active.get()) return@post
+            try {
+                scenario?.onActivity { activity ->
+                    val view = requireNotNull(findWeb(activity.window.decorView))
+                    if (hardwareGestureWeb == null) hardwareGestureWeb = view
+                    val display = android.graphics.Point().also { view.display.getRealSize(it) }
+                    val info = AccessibilityNodeInfo(view)
+                    val window = try { info.windowId } finally { @Suppress("DEPRECATION") info.recycle() }
+                    val native = JSONObject().put("sameWebView", hardwareGestureWeb === view)
+                        .put("productClass", view.javaClass == BotInputPreservingWebView::class.java)
+                        .put("attached", view.isAttachedToWindow).put("shown", view.isShown)
+                        .put("windowFocus", view.hasWindowFocus()).put("windowId", window)
+                        .put("displayId", view.display.displayId).put("width", display.x).put("height", display.y)
+                    view.evaluateJavascript("""JSON.stringify({fixture:location.href==='https://web-entry-fixture.invalid/'&&document.title==='輸入測試',
+                        ready:document.readyState==='complete',timeOrigin:performance.timeOrigin,buttonCount:window.buttonCount,
+                        clickCount:window.focusTrace.filter(e=>e.id==='plainButton'&&e.type==='click').length,
+                        submitCount:window.submitCount,inputCount:window.events.length,
+                        composerEmpty:document.querySelector('#composer').value==='',editorEmpty:document.querySelector('#editor').textContent===''})""".trimIndent()) { raw ->
+                        if (active.get()) {
+                            try {
+                                val text = JSONTokener(raw).nextValue() as String
+                                check(text.toByteArray(Charsets.UTF_8).size <= 2048)
+                                native.put("dom", JSONObject(text)).put("status", "observed")
+                                result.set(native)
+                            } catch (failure: Throwable) {
+                                result.set(JSONObject().put("status", "unavailable").put("errorType", failure.javaClass.simpleName))
+                            } finally { done.countDown() }
+                        }
+                    }
+                } ?: error("Synthetic host absent")
+            } catch (failure: Throwable) {
+                if (active.get()) result.set(JSONObject().put("status", "unavailable").put("errorType", failure.javaClass.simpleName))
+                done.countDown()
+            }
+        }
+        try {
+            check(done.await(2, TimeUnit.SECONDS)) { "Read-only hardware snapshot timeout" }
+            return requireNotNull(result.get()).also { check(it.getString("status") == "observed") }
+        } finally { active.set(false) }
+    }
+
     private fun focusDiagnostics(view: WebView, label: String): String {
         var nativeState = "unavailable"
         instrumentation.runOnMainSync {
