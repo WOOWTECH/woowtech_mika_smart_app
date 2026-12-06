@@ -100,7 +100,7 @@ def gesture(stage,mapping,index):
     xy=point(stage,mapping);explore=stage['stage'].endswith('_ready')
     ids=[6000+index*10] if explore else [6000+index*10,6001+index*10]
     r={'stage':stage['stage'],'pairAttempts':0,'releaseOnlyCleanupAttempts':0,'guestFramesVerified':False,'commands':[],'point':xy}
-    cap=probe.Capture(mapping['path']);may_down=False
+    cap=probe.Capture(mapping['path']);may_down=False;primary=None
     def send(tokens):
         result=probe.p.bounded(['adb','-s',probe.p.SERIAL,'emu','event','send',*tokens],.75,4096)
         alias=stage['stage']+'-'+str(len(r['commands']));r['commands'].append(probe.save_command(alias,result))
@@ -115,39 +115,60 @@ def gesture(stage,mapping,index):
                 send([f'EV_ABS:ABS_MT_POSITION_X:{xy[0]+1}','EV_SYN:0:0']);time.sleep(.10)
             send(['EV_ABS:ABS_MT_SLOT:0','EV_ABS:ABS_MT_TRACKING_ID:-1','EV_SYN:0:0']);may_down=False
             if i+1<len(ids):time.sleep(.075)
+    except BaseException as error:
+        primary=error
+        raise
     finally:
         if may_down:
             r['releaseOnlyCleanupAttempts']=1
             try:send(['EV_ABS:ABS_MT_SLOT:0','EV_ABS:ABS_MT_TRACKING_ID:-1','EV_SYN:0:0'])
             except Exception:r['releaseOnlyCleanupUnknown']=True
-        data=cap.finish();r['capture']=probe.save_command(stage['stage']+'-capture',data)
-        (OUT/(stage['stage']+'-receipt.json')).write_text(json.dumps(r,indent=2)+'\n')
+        cleanup_errors=[]
+        try:
+            data=cap.finish();r['capture']=probe.save_command(stage['stage']+'-capture',data)
+        except BaseException as error:
+            cleanup_errors.append(('capture_cleanup',error))
+            r['captureCleanupErrorType']=type(error).__name__
+        try:
+            (OUT/(stage['stage']+'-receipt.json')).write_text(json.dumps(r,indent=2)+'\n')
+        except BaseException as error:
+            cleanup_errors.append(('receipt_save',error))
+        if cleanup_errors:
+            original=primary if primary is not None else cleanup_errors[0][1]
+            for operation,error in cleanup_errors:
+                if error is not original:
+                    # __notes__ is also attachable on Python <3.11 (no add_note).
+                    original.__notes__=[*getattr(original,'__notes__',[]),'gesture '+operation+' failed: '+type(error).__name__]
+            if primary is None:raise original
     need(data['guestCaptureStoppedVerified'] and not data['stderr'].strip(),'CaptureStopUnknown')
     r.update(touch_frames(probe.p.text(data['stdout']),mapping,ids))
     need(r['releaseOnlyCleanupAttempts']==0,'GestureOriginalFailure')
     (OUT/(stage['stage']+'-receipt.json')).write_text(json.dumps(r,indent=2)+'\n');return r
 
 class StageProtocol:
-    def __init__(self,mapping,sender=gesture):self.mapping=mapping;self.sender=sender;self.stages=[];self.block={};self.active=False;self.terminal=False;self.previousStage=None
+    def __init__(self,mapping,sender=gesture):self.mapping=mapping;self.sender=sender;self.stages=[];self.block={};self.active=False;self.completed=False;self.terminal=False;self.previousStage=None
     def line(self,line):
         m=re.fullmatch(r'INSTRUMENTATION_STATUS: ([^=]+)=(.*)',line)
         if m:
             need(not self.terminal and m[1] not in self.block,'DuplicateStatus');self.block[m[1]]=m[2]
         m=re.fullmatch(r'INSTRUMENTATION_STATUS_CODE: (-?\d+)',line)
         if m:
+            need(not self.terminal,'StatusAfterTerminal')
             code=int(m[1]);identity=self.block.get('class','')+'#'+self.block.get('test','')
-            if code==1:need(not self.active and identity==CLASS+'#'+METHOD,'ExactMethodStart');self.active=True
+            if code==1:need(not self.active and not self.completed and identity==CLASS+'#'+METHOD,'ExactMethodStart');self.active=True
             if 'talkback_hardware_stage' in self.block:
-                need(self.active and code==2 and len(self.stages)<len(STAGES),'StageOutsideMethod')
+                need(self.active and code==2 and len(self.stages)<len(STAGES) and identity in ('#',CLASS+'#'+METHOD),'StageOutsideMethod')
                 data=loads(self.block['talkback_hardware_stage']);need(data.get('stage')==STAGES[len(self.stages)],'StageOrder')
                 point(data,self.mapping)
                 if data['stage'].endswith('_explored'):
                     need(all(data.get(k)==self.previousStage.get(k) for k in ('generation','windowId','bounds','width','height','x','y')),'StageTargetChanged')
                 self.previousStage=data
                 self.stages.append(self.sender(data,self.mapping,len(self.stages)))
-            if code not in (1,2):self.active=False
+            if code not in (1,2):
+                need(self.active and not self.completed and identity==CLASS+'#'+METHOD,'ExactMethodCompletion')
+                self.active=False;self.completed=True
             self.block={}
-        if line.startswith('INSTRUMENTATION_CODE:'):need(not self.active and not self.block and not self.terminal,'MethodTerminal');self.terminal=True
+        if line.startswith('INSTRUMENTATION_CODE:'):need(self.completed and not self.active and not self.block and not self.terminal,'MethodTerminal');self.terminal=True
 
 def instrument(args,**kwargs):
     # Only this exact invocation is interactive. Every other run uses original subprocess.

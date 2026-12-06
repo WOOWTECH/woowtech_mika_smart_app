@@ -4,7 +4,10 @@ import copy
 import importlib.util
 import json
 from pathlib import Path
+import re
+import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 HERE=Path(__file__).resolve().parent
 def load(n,file):
@@ -75,6 +78,19 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(ValueError):self.p.line('INSTRUMENTATION_STATUS_CODE: 2')
         self.assertEqual(self.calls,['native_ready'])
 
+    def test_method_cannot_restart_after_completion(self):
+        self.start()
+        for line in ('INSTRUMENTATION_STATUS: class='+m.CLASS,'INSTRUMENTATION_STATUS: test='+m.METHOD,'INSTRUMENTATION_STATUS_CODE: 0'):self.p.line(line)
+        with self.assertRaises(ValueError):self.start()
+        self.assertEqual(self.calls,[])
+
+    def test_foreign_method_cannot_issue_hardware_stage(self):
+        self.start()
+        self.p.line('INSTRUMENTATION_STATUS: class=other.Class')
+        self.p.line('INSTRUMENTATION_STATUS: talkback_hardware_stage='+json.dumps(stage('native_ready')))
+        with self.assertRaises(ValueError):self.p.line('INSTRUMENTATION_STATUS_CODE: 2')
+        self.assertEqual(self.calls,[])
+
     def test_fixture_selection_remains_exact(self):
         base=m.base;before=(base.CLASS,base.METHOD)
         try:
@@ -88,6 +104,16 @@ class Protocol(unittest.TestCase):
         self.assertTrue(parsed['problems']);self.assertEqual(parsed['hardwareResult'],[])
 
 class Source(unittest.TestCase):
+    def test_fixture_buildconfig_fields_are_declared_by_real_producer(self):
+        repo=HERE.parent.parent
+        producer=(repo/'app/build.gradle.kts').read_text()+'\n'+(repo/'app/brand.gradle.kts').read_text()
+        declared=set(re.findall(r'buildConfigField\("[^"]+",\s*"([A-Z0-9_]+)"',producer))|{'DEBUG'}
+        fixture=(repo/'app/src/androidTest/java/com/wangzan101/mika/woowbot/TalkBackHardwareGestureDeviceTest.kt').read_text()
+        referenced=set(re.findall(r'BuildConfig\.([A-Z0-9_]+)',fixture))
+        self.assertTrue(referenced<=declared,referenced-declared)
+        self.assertIn('WOOWTECHBOT_ENABLED',referenced)
+        self.assertNotIn('WOOWTECHBOT',declared)
+
     def test_no_direct_action_or_activation_fallback_in_sender(self):
         s=(HERE/'play-talkback-hardware.py').read_text()
         for value in ('performAction(', 'injectInputEvent(', 'dispatchGesture(', 'evaluateJavascript(', 'adb root', 'hidden_api'):
@@ -101,5 +127,104 @@ class Source(unittest.TestCase):
         self.assertIn('    needs: build',s)
         self.assertIn('python3 -B .github/scripts/play-talkback-hardware.py device-apks',s)
         self.assertNotIn('run: python3 -B .github/scripts/play-virtual-touch-probe.py',s)
+
+class GesturePrimaryFailure(unittest.TestCase):
+    """Real gesture control flow with only IO mocked; no adb or actual sleep."""
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.out=Path(self.tmp.name)
+        self.capture=Mock()
+        self.capture.wait_ready.return_value={'fdOpenHeaderObserved':True}
+        self.data=old.old.result(old.CAPTURE)
+        self.data.update(guestCaptureStoppedVerified=True,localCaptureStopped=True)
+        self.capture.finish.return_value=self.data
+        self.sender=patch.object(m.probe.p,'bounded',return_value=old.old.result('OK\r\n')).start()
+        self.addCleanup(patch.stopall)
+        patch.object(m.probe,'Capture',return_value=self.capture).start()
+        patch.object(m,'OUT',self.out).start()
+        patch.object(m.time,'sleep').start()
+        self.save=patch.object(m.probe,'save_command',return_value={'saved':True}).start()
+
+    def fail_send(self):
+        self.primary=OSError('original single send failed')
+        self.sender.side_effect=[self.primary,old.old.result('OK\r\n')]
+
+    def assert_single_down_and_release(self):
+        self.assertEqual(self.sender.call_count,2)
+        first,last=[c.args[0] for c in self.sender.call_args_list]
+        self.assertIn('EV_ABS:ABS_MT_TRACKING_ID:6000',first)
+        self.assertEqual(last[6:],['EV_ABS:ABS_MT_SLOT:0','EV_ABS:ABS_MT_TRACKING_ID:-1','EV_SYN:0:0'])
+        self.capture.finish.assert_called_once_with()
+        m.time.sleep.assert_not_called()
+
+    def test_send_and_finish_failure_preserves_exact_primary_and_saves_receipt(self):
+        self.fail_send();self.capture.finish.side_effect=RuntimeError('capture finish failed')
+        with self.assertRaises(OSError) as caught:m.gesture(stage('native_ready'),old.MAP,0)
+        self.assertIs(caught.exception,self.primary)
+        self.assertIn('gesture capture_cleanup failed: RuntimeError',self.primary.__notes__)
+        receipt=json.loads((self.out/'native_ready-receipt.json').read_text())
+        self.assertEqual(receipt['captureCleanupErrorType'],'RuntimeError')
+        self.assertFalse(receipt['guestFramesVerified']);self.assertEqual(receipt['releaseOnlyCleanupAttempts'],1)
+        self.assert_single_down_and_release()
+
+    def test_send_and_capture_file_save_failure_preserves_primary(self):
+        self.fail_send()
+        def save(alias,result):
+            if alias.endswith('-capture'):raise PermissionError('capture file not writable')
+            return {'saved':True}
+        self.save.side_effect=save
+        with self.assertRaises(OSError) as caught:m.gesture(stage('native_ready'),old.MAP,0)
+        self.assertIs(caught.exception,self.primary)
+        self.assertIn('gesture capture_cleanup failed: PermissionError',self.primary.__notes__)
+        self.assert_single_down_and_release()
+
+    def test_send_and_receipt_file_save_failure_preserves_primary(self):
+        self.fail_send()
+        with patch.object(Path,'write_text',side_effect=PermissionError('receipt not writable')):
+            with self.assertRaises(OSError) as caught:m.gesture(stage('native_ready'),old.MAP,0)
+        self.assertIs(caught.exception,self.primary)
+        self.assertIn('gesture receipt_save failed: PermissionError',self.primary.__notes__)
+        self.assert_single_down_and_release()
+
+    def test_both_cleanup_failures_preserve_primary_and_both_notes(self):
+        self.fail_send();self.capture.finish.side_effect=RuntimeError('finish')
+        with patch.object(Path,'write_text',side_effect=PermissionError('save')):
+            with self.assertRaises(OSError) as caught:m.gesture(stage('native_ready'),old.MAP,0)
+        self.assertIs(caught.exception,self.primary)
+        self.assertEqual(self.primary.__notes__,['gesture capture_cleanup failed: RuntimeError','gesture receipt_save failed: PermissionError'])
+        self.assert_single_down_and_release()
+
+    def test_cleanup_without_prior_send_failure_still_fails(self):
+        finish_error=RuntimeError('finish');self.capture.finish.side_effect=finish_error
+        with self.assertRaises(RuntimeError) as caught:m.gesture(stage('native_ready'),old.MAP,0)
+        self.assertIs(caught.exception,finish_error)
+        self.assertEqual(self.sender.call_count,3)  # down, one move, up; no extra release
+        self.assertEqual([c.args[0] for c in m.time.sleep.call_args_list],[.18,.10])
+
+    def test_receipt_save_without_prior_send_failure_still_fails(self):
+        failure=PermissionError('receipt not writable')
+        with patch.object(Path,'write_text',side_effect=failure):
+            with self.assertRaises(PermissionError) as caught:m.gesture(stage('native_ready'),old.MAP,0)
+        self.assertIs(caught.exception,failure)
+        self.capture.finish.assert_called_once_with()
+        self.assertEqual(self.sender.call_count,3)
+
+    def test_success_keeps_single_down_move_up_and_original_waits(self):
+        self.data['stdout']=self.data['stdout'].replace(b'00001092',b'00001770')  # fixed stage tracking ID 6000
+        result=m.gesture(stage('native_ready'),old.MAP,0)
+        self.assertTrue(result['guestFramesVerified'])
+        self.assertEqual((result['pairAttempts'],result['releaseOnlyCleanupAttempts']),(1,0))
+        self.assertEqual(self.sender.call_count,3)
+        self.assertEqual([c.args[0] for c in m.time.sleep.call_args_list],[.18,.10])
+        self.capture.finish.assert_called_once_with()
+        self.assertNotIn('captureCleanupErrorType',result)
+
+    def test_console_false_remains_original_value_error_with_cleanup_failure(self):
+        self.sender.side_effect=[old.old.result('KO: refused\r\n'),old.old.result('OK\r\n')]
+        self.capture.finish.side_effect=RuntimeError('finish')
+        with self.assertRaisesRegex(ValueError,'^HardwareSendUncertain$') as caught:
+            m.gesture(stage('native_ready'),old.MAP,0)
+        self.assertIn('gesture capture_cleanup failed: RuntimeError',caught.exception.__notes__)
+        self.assert_single_down_and_release()
 
 if __name__=='__main__':unittest.main()

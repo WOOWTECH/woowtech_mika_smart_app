@@ -86,7 +86,7 @@ class TalkBackHardwareGestureDeviceTest {
             val args = InstrumentationRegistry.getArguments()
             check(args.getString("enableTalkBackHardwareGesture") == "true")
             check(args.getString("talkBackHardwareFreshEmulator") == "true")
-            check(BuildConfig.DEBUG && BuildConfig.WOOWTECHBOT && BuildConfig.PLAY_EDITION)
+            check(BuildConfig.DEBUG && BuildConfig.WOOWTECHBOT_ENABLED && BuildConfig.PLAY_EDITION)
             check(context.packageName == "io.woowtech.assistant.dev" && Build.VERSION.SDK_INT == 35)
             check(Build.HARDWARE in setOf("ranchu", "goldfish"))
             readerStarted = true
