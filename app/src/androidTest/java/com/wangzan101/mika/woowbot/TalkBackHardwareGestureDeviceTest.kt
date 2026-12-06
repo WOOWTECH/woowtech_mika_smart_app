@@ -475,7 +475,13 @@ class TalkBackHardwareGestureDeviceTest {
         }
         fun state(): JSONObject {
             val raw = requireNotNull(command(1).getString("state")); check(raw.toByteArray(Charsets.UTF_8).size <= 2048)
-            return JSONObject(raw).also { check(it.getString("status") == "observed" && it.getInt("generation") == 1) }
+            return JSONObject(raw).also {
+                if (it.get("status") == "notReady") {
+                    check(it.length() == 3 && it.get("generation") == 1 && it.get("attached") == false)
+                } else {
+                    check(it.getString("status") == "observed" && it.getInt("generation") == 1)
+                }
+            }
         }
         fun close() {
             nativeMotionObservation = JSONObject().put("status", "unknown").put("reason", "close_ack_pending")

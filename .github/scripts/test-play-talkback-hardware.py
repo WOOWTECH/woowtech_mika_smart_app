@@ -48,7 +48,20 @@ def restore_exact(source,replacements,digest):
     if hashlib.sha256(source.encode()).hexdigest()!=digest:raise ValueError('OriginalSlopBaselineChanged')
     return source.encode()
 
+def readiness_fixture_base_bytes(source):
+    start='        fun state(): JSONObject {';end='        fun close()'
+    if source.count(start)!=1:raise ValueError('NativeReadinessConsumerMissingOrDuplicate')
+    a=source.index(start);b=source.index(end,a);method=source[a:b]
+    if hashlib.sha256(method.encode()).hexdigest()!='7afaea8bd3411b9e238ddd3fbbb95f3ac22d7a6203822326bcdeac183e7c9094':
+        raise ValueError('NativeReadinessConsumerChanged')
+    old=('        fun state(): JSONObject {\n'
+         '            val raw = requireNotNull(command(1).getString("state")); check(raw.toByteArray(Charsets.UTF_8).size <= 2048)\n'
+         '            return JSONObject(raw).also { check(it.getString("status") == "observed" && it.getInt("generation") == 1) }\n'
+         '        }\n')
+    return restore_exact(source,[(method,old)],'c101e9b4dccec257ffc51512c5c3d3b748ebdc8c91e515b660b9a8fee266c6d5')
+
 def slop_fixture_base_bytes(source):
+    source=readiness_fixture_base_bytes(source).decode()
     source=remove_pinned_block(source,'    private fun bindTouchSlop(', '    private fun stage(',
                               'b84b8ee5d2d25b2ef04e2717db1b59b0dc0d08c02f7a260eb5f653f839e0bbe7')
     return restore_exact(source,[
@@ -780,6 +793,150 @@ public class SlopReadHarness {
             ran=subprocess.run([str(javac.with_name('java')),'-cp',tmp,'SlopReadHarness'],capture_output=True,text=True,timeout=10)
             self.assertEqual(ran.returncode,0,ran.stderr)
             self.assertIn('actual host slop acquisition and notReady transition OK',ran.stdout)
+
+class NativeReadinessConsumer(unittest.TestCase):
+    def setUp(self):
+        path=HERE.parent.parent/'app/src/androidTest/java/com/wangzan101/mika/woowbot'
+        self.fixture=(path/'TalkBackHardwareGestureDeviceTest.kt').read_text()
+        self.native=(path/'NativeTalkBackGestureActivity.java').read_text()
+
+    def test_only_exact_consumer_delta_is_allowed(self):
+        self.assertEqual(hashlib.sha256(readiness_fixture_base_bytes(self.fixture)).hexdigest(),
+                         'c101e9b4dccec257ffc51512c5c3d3b748ebdc8c91e515b660b9a8fee266c6d5')
+        for before,after in [('it.length() == 3','it.length() >= 3'),('it.get("generation") == 1','it.getInt("generation") == 1'),
+                             ('it.get("attached") == false','true'),('size <= 2048','size <= 4096'),
+                             ('+ 20_000','+ 21_000'),('data.getString("nonce") == nonce','true')]:
+            self.assertIn(before,self.fixture)
+            with self.subTest(before=before),self.assertRaises(ValueError):
+                readiness_fixture_base_bytes(self.fixture.replace(before,after,1))
+
+    def test_actual_producer_consumer_host_ready_and_bounded_loop_on_plain_jvm(self):
+        # Only Binder transport, Android objects and the monotonic clock are stand-ins.
+        # Run the actual producer snapshot and actual consumer/hostReady/awaitState bodies.
+        producer=self.native[self.native.index('    public static int readScaledTouchSlop('):self.native.index('    @Override protected void onDestroy(')]
+        consumer=self.fixture[self.fixture.index('        fun state(): JSONObject {'):self.fixture.index('        fun close()')]
+        host_ready=self.fixture[self.fixture.index('    private fun hostReady('):self.fixture.index('    private fun validateProduct(')]
+        wait=self.fixture[self.fixture.index('    private fun <T : Any> awaitState('):self.fixture.index('    private fun emit(')]
+        candidates=sorted((Path(os.environ.get('GRADLE_USER_HOME') or Path.home()/'.gradle')/'wrapper/dists/gradle-8.11.1-bin').glob('*/gradle-8.11.1/lib'))
+        self.assertEqual(len(candidates),1);lib=candidates[0]
+        stdlib=list(lib.glob('kotlin-stdlib-*.jar'));gson=list(lib.glob('gson-*.jar'))
+        self.assertEqual(len(stdlib),1);self.assertEqual(len(gson),1)
+        javac=Path(os.environ.get('JAVA_HOME',''))/'bin/javac'
+        if not javac.is_file():javac=Path(shutil.which('javac') or '/missing-javac')
+        self.assertTrue(javac.is_file())
+        json_api=r'''
+import java.util.*;
+import com.google.gson.*;
+public class JSONObject {
+ public static final Object NULL=new Object(); public static int parses;
+ public final Map<String,Object> fields=new LinkedHashMap<>();
+ public JSONObject(){} public JSONObject(String raw){parses++;
+  for(Map.Entry<String,JsonElement> e:JsonParser.parseString(raw).getAsJsonObject().entrySet()){
+   JsonElement v=e.getValue();Object value=v;
+   if(v.isJsonNull())value=NULL;
+   else if(v.isJsonPrimitive()){
+    JsonPrimitive p=v.getAsJsonPrimitive();
+    if(p.isBoolean())value=p.getAsBoolean();else if(p.isString())value=p.getAsString();
+    else {String n=p.getAsString();if(n.matches("-?[0-9]+")){
+     long number=Long.parseLong(n);if(number>=Integer.MIN_VALUE&&number<=Integer.MAX_VALUE)value=(int)number;else value=number;
+    }else value=Double.valueOf(n);}
+   }fields.put(e.getKey(),value);
+  }
+ }
+ public JSONObject put(String key,Object value){fields.put(key,value instanceof JSONArray?((JSONArray)value).values:value);return this;}
+ public Object get(String key){if(!fields.containsKey(key))throw new IllegalStateException("Missing synthetic field");return fields.get(key);}
+ public String getString(String key){return String.valueOf(get(key));}
+ public int getInt(String key){Object n=get(key);return n instanceof Number?((Number)n).intValue():Integer.parseInt((String)n);}
+ public boolean getBoolean(String key){Object v=get(key);if(v instanceof Boolean)return (Boolean)v;throw new IllegalStateException("Boolean required");}
+ public int length(){return fields.size();}public String toString(){return new Gson().toJson(fields);}
+}
+'''
+        display='''package android.view;public class Display {public int getDisplayId(){return 0;}public void getRealSize(Object p){}}'''
+        clock='''import java.util.*;public class SystemClock {public static long now;public static final List<Long> sleeps=new ArrayList<>();
+ public static long uptimeMillis(){return now;}public static long elapsedRealtime(){return now;}
+ public static void sleep(long ms){sleeps.add(ms);now+=ms;}public static void reset(){now=0;sleeps.clear();}}'''
+        java=r'''
+import java.util.*;
+class JSONArray {final List<Integer> values=new ArrayList<>();JSONArray(int[] data){for(int x:data)values.add(x);}}
+class Looper {static final Looper MAIN=new Looper();static Looper myLooper(){return MAIN;}static Looper getMainLooper(){return MAIN;}}
+class Context {android.view.Display getDisplay(){return new android.view.Display();}}
+class View {boolean attached;Context getContext(){return new Context();}android.view.Display getDisplay(){return new android.view.Display();}
+ boolean isAttachedToWindow(){return attached;}boolean getGlobalVisibleRect(Rect r){return attached;}boolean isShown(){return true;}boolean hasWindowFocus(){return true;}}
+class ViewConfiguration {public static int reads;static ViewConfiguration get(Context c){reads++;return new ViewConfiguration();}int getScaledTouchSlop(){return 8;}}
+class Point {int x=1080,y=2400;}class Rect {int left=10,top=20,right=1000,bottom=200;}
+class AccessibilityNodeInfo {static int reads;AccessibilityNodeInfo(View v){reads++;}int getWindowId(){return 12;}void recycle(){}}
+public class NativeStateProducer {
+ private final View button=new View();private int clicks;
+ android.view.Display getDisplay(){return new android.view.Display();}
+ public void attached(boolean value){button.attached=value;}
+ public String stateRaw() throws Exception{return snapshot().toString();}
+ public static int slopReads(){return ViewConfiguration.reads;}public static void resetReads(){ViewConfiguration.reads=0;AccessibilityNodeInfo.reads=0;}
+ public static int nodeReads(){return AccessibilityNodeInfo.reads;}
+''' + producer + '\n}\n'
+        kotlin=r'''
+class StateReply(private val raw:String){fun getString(key:String):String?=if(key=="state")raw else null}
+class NativeReadinessHarness {
+ private val phase="native-create"
+ private val producer=NativeStateProducer()
+ var calls=0;var alwaysDetached=false;var overrideRaw:String?=null
+ private inner class NativeClient {
+  private fun command(code:Int):StateReply {
+   check(code==1);calls++;producer.attached(!alwaysDetached&&calls>1)
+   val raw=overrideRaw?:producer.stateRaw()
+   if(calls==1&&overrideRaw==null)check(NativeStateProducer.slopReads()==0&&NativeStateProducer.nodeReads()==0)
+   return StateReply(raw)
+  }
+''' + consumer + r'''
+ }
+ private val native=NativeClient()
+ fun awaitHost():JSONObject=awaitState { native.state().takeIf { hostReady(it) } }
+''' + host_ready + wait + r'''
+ companion object {
+  @JvmStatic fun main(args:Array<String>){
+   fun fresh():NativeReadinessHarness{SystemClock.reset();NativeStateProducer.resetReads();return NativeReadinessHarness()}
+   val ready=fresh();val state=ready.awaitHost()
+   check(state.getString("status")=="observed"&&ready.calls==2&&SystemClock.now==100L)
+   check(SystemClock.sleeps==listOf(100L)&&NativeStateProducer.slopReads()==1&&NativeStateProducer.nodeReads()==1)
+   val forever=fresh();forever.alwaysDetached=true
+   try{forever.awaitHost();error("Permanent notReady passed")}
+   catch(expected:AssertionError){check(expected.message=="Hardware stage bounded wait expired: native-create")}
+   check(forever.calls==200&&SystemClock.now==20000L&&SystemClock.sleeps.all{it==100L})
+   check(NativeStateProducer.slopReads()==0&&NativeStateProducer.nodeReads()==0)
+   fun notReady()=JSONObject().put("status","notReady").put("generation",1).put("attached",false)
+   val invalid=mutableListOf<String>()
+   for(pair in listOf("status" to "unknown","generation" to 2,"generation" to 1.0,"generation" to "1",
+      "generation" to true,"generation" to JSONObject.NULL,"attached" to true,"attached" to "false","attached" to 0)){
+    invalid.add(notReady().put(pair.first,pair.second).toString())
+   }
+   for(key in listOf("status","generation","attached")){val value=notReady();value.fields.remove(key);invalid.add(value.toString())}
+   invalid.add(notReady().put("extra",false).toString())
+   invalid.add(JSONObject().put("status","observed").put("generation",2).toString())
+   for(raw in invalid){
+    val bad=fresh();bad.overrideRaw=raw;var rejected=false
+    try{bad.awaitHost()}catch(expected:RuntimeException){rejected=true}
+    check(rejected&&bad.calls==1&&SystemClock.sleeps.isEmpty())
+   }
+   val capped=fresh();capped.overrideRaw=" ".repeat(2049);val parses=JSONObject.parses
+   try{capped.awaitHost();error("Cap accepted")}catch(expected:IllegalStateException){check(JSONObject.parses==parses)}
+   check(capped.calls==1&&SystemClock.sleeps.isEmpty())
+   println("actual producer->state->hostReady->awaitState readiness integration OK")
+  }
+ }
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            files={'JSONObject.java':json_api,'android/view/Display.java':display,'SystemClock.java':clock,'NativeStateProducer.java':java}
+            for name,value in files.items():
+                p=Path(tmp)/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(value)
+            built=subprocess.run([str(javac),'--release','17','-cp',str(gson[0]),'-d',tmp,*[str(Path(tmp)/name) for name in files]],capture_output=True,text=True,timeout=30)
+            self.assertEqual(built.returncode,0,built.stderr)
+            source=Path(tmp)/'NativeReadinessHarness.kt';source.write_text(kotlin)
+            cp=os.pathsep.join([tmp,str(stdlib[0]),str(gson[0])]);java_bin=javac.with_name('java')
+            built=subprocess.run([str(java_bin),'-cp',str(lib/'*'),'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-classpath',cp,'-jvm-target','17','-d',tmp,str(source)],capture_output=True,text=True,timeout=45)
+            self.assertEqual(built.returncode,0,built.stderr)
+            ran=subprocess.run([str(java_bin),'-cp',cp,'NativeReadinessHarness'],capture_output=True,text=True,timeout=10)
+            self.assertEqual(ran.returncode,0,ran.stderr)
+            self.assertIn('actual producer->state->hostReady->awaitState readiness integration OK',ran.stdout)
 
 class GesturePrimaryFailure(unittest.TestCase):
     """Real gesture control flow with only IO mocked; no adb or actual sleep."""
