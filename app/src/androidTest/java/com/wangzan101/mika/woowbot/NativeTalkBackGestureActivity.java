@@ -12,6 +12,7 @@ import android.os.Parcel;
 import android.os.Process;
 import android.os.ResultReceiver;
 import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
@@ -19,6 +20,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.util.ArrayList;
 import java.util.UUID;
 
 /** Disposable test-APK process. Binder capability exposes only snapshot/close. */
@@ -33,6 +35,54 @@ public final class NativeTalkBackGestureActivity extends Activity {
     private boolean detached, destroying;
     private ResultReceiver closeReply;
     private String closeRequest;
+    private static final int MOTION_CAP = 32;
+    private final ArrayList<MotionObservation> motionEvents = new ArrayList<>(MOTION_CAP);
+    private int touchDispatchCount, genericDispatchCount, motionDropped, motionErrors;
+    private static int increment(int count) { return count == Integer.MAX_VALUE ? count : count + 1; }
+    private static final class MotionObservation {
+        final boolean generic, pressurePositive;
+        final long eventUptimeMs, receivedUptimeMs;
+        final int action, source, tool, pointers;
+        MotionObservation(MotionEvent event, boolean generic) {
+            this.generic = generic; receivedUptimeMs = SystemClock.uptimeMillis();
+            eventUptimeMs = event.getEventTime(); action = event.getActionMasked(); source = event.getSource();
+            pointers = event.getPointerCount(); tool = pointers > 0 ? event.getToolType(0) : -1;
+            pressurePositive = pointers > 0 && event.getPressure(0) > 0;
+        }
+        JSONObject json() throws Exception {
+            return new JSONObject().put("dispatch", generic ? "generic" : "touch")
+                .put("eventUptimeMs", eventUptimeMs).put("receivedUptimeMs", receivedUptimeMs)
+                .put("actionMasked", action).put("source", source).put("toolType", tool)
+                .put("pointerCount", pointers).put("pressurePositive", pressurePositive);
+        }
+    }
+    private void observeMotion(MotionEvent event, boolean generic) {
+        if (nonce == null || destroying) return;
+        // Main-thread metadata only. Do not retain, change or redispatch the event.
+        try {
+            if (generic) genericDispatchCount = increment(genericDispatchCount);
+            else touchDispatchCount = increment(touchDispatchCount);
+            if (motionEvents.size() == MOTION_CAP) { motionDropped = increment(motionDropped); return; }
+            motionEvents.add(new MotionObservation(event, generic));
+        } catch (Throwable ignored) { motionErrors = increment(motionErrors); }
+    }
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        observeMotion(event, false);
+        return super.dispatchTouchEvent(event);
+    }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        observeMotion(event, true);
+        return super.dispatchGenericMotionEvent(event);
+    }
+    private JSONObject motionSnapshot() throws Exception {
+        JSONArray events = new JSONArray();
+        for (MotionObservation event : motionEvents) events.put(event.json());
+        return new JSONObject().put("status", motionErrors == 0 ? "observed" : "partial")
+            .put("generation", 1).put("cap", MOTION_CAP).put("events", events)
+            .put("touchDispatchCount", touchDispatchCount).put("genericDispatchCount", genericDispatchCount)
+            .put("dropped", motionDropped).put("errors", motionErrors).put("truncated", motionDropped > 0)
+            .put("sampledUptimeMs", SystemClock.uptimeMillis());
+    }
     private final ResultReceiver commands = new ResultReceiver(main) {
         @Override protected void onReceiveResult(int code, Bundle data) {
             try {
@@ -132,6 +182,9 @@ public final class NativeTalkBackGestureActivity extends Activity {
         if (closeReply != null) {
             Bundle out = base(closeRequest); out.putBoolean("destroyed", true);
             out.putBoolean("detached", detached); out.putBoolean("cleared", cleared); out.putBoolean("superDone", superDone);
+            // Reuse the existing close ACK; no extra snapshot request or timing loop.
+            try { out.putString("motionObservation", motionSnapshot().toString()); }
+            catch (Throwable ignored) { out.putString("motionObservation", "{\"status\":\"unknown\",\"reason\":\"snapshot_failed\"}"); }
             ResultReceiver reply = closeReply; closeReply = null;
             main.post(() -> { try { reply.send(2, out); } catch (Throwable ignored) { } });
         }

@@ -44,11 +44,23 @@ class TalkBackHardwareGestureDeviceTest {
         .put("spokenOutputVerified", false).put("chineseEditingVerified", false).put("pocoVerified", false)
     private val cleanup = JSONObject().put("listenerRemoved", false).put("nativeClosed", false)
         .put("productClosed", false).put("settingsUnchanged", false)
-    private var phase = "admission"
+    @Volatile private var phase = "admission"
     private var target: Target? = null
     private val eventLock = Any()
     private var eventFault: String? = null
     private var publishedStages = 0
+    private val axObservations = ArrayList<AxObservation>(32)
+    private val axReceived = IntArray(3)
+    private var axDropped = 0
+    private var axObservationClosed = false
+    private var nativeMotionObservation = JSONObject().put("status", "notInvoked")
+
+    private data class AxObservation(val type: Int, val eventUptimeMs: Long, val receivedUptimeMs: Long,
+        val phase: String, val generation: Int, val armedUptimeMs: Long?, val windowId: Int, val reason: String) {
+        fun json() = JSONObject().put("type", type).put("eventUptimeMs", eventUptimeMs)
+            .put("receivedUptimeMs", receivedUptimeMs).put("phase", phase).put("generation", generation)
+            .put("armedUptimeMs", armedUptimeMs ?: JSONObject.NULL).put("windowId", windowId).put("reason", reason)
+    }
 
     private class Target(val node: AccessibilityNodeInfo, val generation: Int, val packageName: String,
                          val window: Int, val bounds: Rect, val width: Int, val height: Int) {
@@ -131,6 +143,13 @@ class TalkBackHardwareGestureDeviceTest {
             // The listener is detached before retained nodes are recycled, under the same lock
             // used by callbacks, so a late event cannot access a recycled target.
             if (listenerInstalled) attempt("listenerRemoved") { auto!!.setOnAccessibilityEventListener(null) }
+            val callbacks = try { callbackObservation() } catch (_: Throwable) {
+                synchronized(eventLock) { axObservationClosed = true }
+                JSONObject().put("status", "unknown").put("reason", "snapshot_unavailable")
+            }
+            val failureFocus = try {
+                if (primary != null) failureFocusObservation(auto) else JSONObject().put("status", "notInvoked")
+            } catch (_: Throwable) { JSONObject().put("status", "unknown").put("reason", "snapshot_unavailable") }
             attempt("targetReleased") { releaseTarget() }
             if (!native.closed && native.launched) attempt("nativeClosed") { native.close() }
             if (productStarted) attempt("productClosed") { fixture.tearDown() }
@@ -139,6 +158,15 @@ class TalkBackHardwareGestureDeviceTest {
                 attempt("settingsUnchanged") { reader.verifyUnchanged() }
             }
             evidence.put("stageCount", publishedStages).put("cleanup", cleanup)
+            if (primary != null) evidence.put("status", "failed")
+            try {
+                emit("talkback_hardware_observation", JSONObject().put("schema", 1).put("metadataCap", 64)
+                    .put("scope", "passive metadata; no event delivery or functional pass claim")
+                    .put("axCallbacks", callbacks).put("nativeMotion", nativeMotionObservation)
+                    .put("failureTargetFocus", failureFocus), 32 * 1024)
+            } catch (failure: Throwable) {
+                if (primary == null) primary = failure else if (primary !== failure) primary!!.addSuppressed(failure)
+            }
             if (primary != null) evidence.put("status", "failed")
             try { emit("talkback_hardware_result", evidence, 16 * 1024) }
             catch (failure: Throwable) {
@@ -231,28 +259,87 @@ class TalkBackHardwareGestureDeviceTest {
     }
 
     private fun receive(event: AccessibilityEvent) = synchronized(eventLock) {
-        val t = target ?: return@synchronized
+        if (axObservationClosed) return@synchronized
+        val type = event.eventType
+        val index = when (type) {
+            AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_START -> 0
+            AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_END -> 1
+            AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED -> 2
+            else -> return@synchronized
+        }
+        if (axReceived[index] < Int.MAX_VALUE) axReceived[index]++
+        val t = target
         val now = SystemClock.uptimeMillis()
-        if (event.eventTime < t.armedUptime || event.eventTime > now || now - event.eventTime > 20_000) return@synchronized
-        when (event.eventType) {
+        val stamp = event.eventTime
+        var reason = "callback_error"
+        try {
+            if (t == null) { reason = "no_target"; return@synchronized }
+            if (stamp < t.armedUptime) { reason = "before_arm"; return@synchronized }
+            if (stamp > now) { reason = "future_time"; return@synchronized }
+            if (now - stamp > 20_000) { reason = "expired"; return@synchronized }
+            when (type) {
             AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_START -> {
-                t.explorationStart = true; t.startTime = event.eventTime; t.matchingEvents++
+                t.explorationStart = true; t.startTime = stamp; t.matchingEvents++
             }
             AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_END -> {
-                if (t.explorationStart && event.eventTime >= t.startTime) {
-                    t.explorationEnd = true; t.endTime = event.eventTime; t.matchingEvents++
+                if (t.explorationStart && stamp >= t.startTime) {
+                    t.explorationEnd = true; t.endTime = stamp; t.matchingEvents++
+                } else {
+                    reason = if (t.explorationStart) "end_before_start" else "awaiting_start"
+                    return@synchronized
                 }
             }
             AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED -> {
-                if (!t.explorationStart || event.eventTime < t.startTime) return@synchronized
-                if (event.windowId != t.window || event.packageName?.toString() != t.packageName) return@synchronized
-                val source = event.source ?: return@synchronized
+                if (!t.explorationStart || stamp < t.startTime) { reason = "awaiting_start"; return@synchronized }
+                if (event.windowId != t.window) { reason = "window_mismatch"; return@synchronized }
+                if (event.packageName?.toString() != t.packageName) { reason = "package_mismatch"; return@synchronized }
+                val source = event.source ?: run { reason = "source_missing"; return@synchronized }
                 try {
-                    if (source == t.node) { t.focusEvent = true; t.focusTime = event.eventTime; t.matchingEvents++ }
+                    if (source == t.node) { t.focusEvent = true; t.focusTime = stamp; t.matchingEvents++ }
+                    else { reason = "identity_mismatch"; return@synchronized }
                 } finally { @Suppress("DEPRECATION") source.recycle() }
             }
+            }
+            reason = if (t.matchingEvents <= 64) "accepted" else "event_cap"
+            check(t.matchingEvents <= 64) { "Hardware event observation cap" }
+        } finally {
+            if (axObservations.size < 32) axObservations.add(AxObservation(type, stamp, now, phase,
+                t?.generation ?: 0, t?.armedUptime?.takeUnless { it == Long.MAX_VALUE }, event.windowId, reason))
+            else if (axDropped < Int.MAX_VALUE) axDropped++
         }
-        check(t.matchingEvents <= 64) { "Hardware event observation cap" }
+    }
+
+    private fun callbackObservation() = synchronized(eventLock) {
+        axObservationClosed = true
+        JSONObject().put("status", if (eventFault == null) "observed" else "partial").put("cap", 32)
+            .put("typeOrder", JSONArray(listOf(AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_START,
+                AccessibilityEvent.TYPE_TOUCH_EXPLORATION_GESTURE_END, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)))
+            .put("receivedByType", JSONArray(axReceived.toList())).put("dropped", axDropped)
+            .put("truncated", axDropped > 0).put("closed", true)
+            .put("events", JSONArray(axObservations.map { it.json() }))
+    }
+
+    private fun failureFocusObservation(auto: UiAutomation?): JSONObject {
+        val out = JSONObject().put("status", "notInvoked").put("readMode", "uia_snapshot_no_cache_clear")
+            .put("nonAtomic", true).put("cachedPossible", true).put("queryBudgetMs", 2000)
+            .put("ipcHardDeadline", false)
+        val t = synchronized(eventLock) { target } ?: return out
+        if (auto == null) return out.put("status", "unknown").put("reason", "automation_unavailable")
+        out.put("requestedUptimeMs", SystemClock.uptimeMillis()).put("generation", t.generation)
+        return try {
+            val node = findTarget(auto, t.packageName,
+                if (t.generation == 1) NativeTalkBackGestureActivity.LABEL else "控制按鈕",
+                t.window, t.generation, t.width, t.height)
+            if (node == null) out.put("status", "missing").put("accessibilityFocused", JSONObject.NULL)
+            else try {
+                val same = node.node == t.node && node.bounds == t.bounds
+                out.put("status", if (same) "observed" else "unknown").put("sameTarget", same)
+                    .put("windowId", node.window)
+                    .put("accessibilityFocused", if (same) node.node.isAccessibilityFocused else JSONObject.NULL)
+            } finally { @Suppress("DEPRECATION") node.node.recycle() }
+        } catch (_: Throwable) {
+            out.put("status", "unknown").put("reason", "query_unavailable").put("accessibilityFocused", JSONObject.NULL)
+        } finally { out.put("returnedUptimeMs", SystemClock.uptimeMillis()) }
     }
 
     private fun findTarget(auto: UiAutomation, pkg: String, label: String, window: Int, generation: Int,
@@ -363,7 +450,13 @@ class TalkBackHardwareGestureDeviceTest {
             return JSONObject(raw).also { check(it.getString("status") == "observed" && it.getInt("generation") == 1) }
         }
         fun close() {
+            nativeMotionObservation = JSONObject().put("status", "unknown").put("reason", "close_ack_pending")
             val reply = command(2)
+            nativeMotionObservation = try {
+                val raw = requireNotNull(reply.getString("motionObservation"))
+                check(raw.toByteArray(Charsets.UTF_8).size <= 16 * 1024)
+                JSONObject(raw)
+            } catch (_: Throwable) { JSONObject().put("status", "unknown").put("reason", "close_metadata_unavailable") }
             for (key in listOf("destroyed", "detached", "cleared", "superDone")) {
                 check(reply.getBoolean(key)); cleanup.put("native" + key.replaceFirstChar { it.uppercase() }, true)
             }

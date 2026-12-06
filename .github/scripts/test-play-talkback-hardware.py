@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Offline wire/source boundaries. No adb, App build or native execution."""
 import copy
+import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -230,6 +234,110 @@ class Source(unittest.TestCase):
         self.assertIn('    needs: build',s)
         self.assertIn('python3 -B .github/scripts/play-talkback-hardware.py device-apks',s)
         self.assertNotIn('run: python3 -B .github/scripts/play-virtual-touch-probe.py',s)
+
+class PassiveObservation(unittest.TestCase):
+    def setUp(self):
+        path=HERE.parent.parent/'app/src/androidTest/java/com/wangzan101/mika/woowbot'
+        self.native=(path/'NativeTalkBackGestureActivity.java').read_text()
+        self.test=(path/'TalkBackHardwareGestureDeviceTest.kt').read_text()
+
+    def test_only_exact_passive_overrides_forward_same_event_once(self):
+        for method,generic in (('dispatchTouchEvent','false'),('dispatchGenericMotionEvent','true')):
+            body=re.search(r'@Override public boolean '+method+r'\(MotionEvent event\) \{([^}]+)\}',self.native).group(1)
+            self.assertEqual(' '.join(body.split()),f'observeMotion(event, {generic}); return super.{method}(event);')
+            self.assertEqual(self.native.count(method+'('),2)  # declaration and that exact super call only
+        for forbidden in ('performAction(', 'injectInputEvent(', 'dispatchGesture(', 'requestFocus(', 'setAction('):
+            self.assertNotIn(forbidden,self.native+self.test)
+
+    def test_original_waits_stage_sequence_and_success_assertions_are_byte_identical(self):
+        body=self.test[self.test.index('    private fun runHost('):self.test.index('    private fun stage(')]
+        self.assertEqual(hashlib.sha256(body.encode()).hexdigest(),'3917c64c1ae23862732a9986f39d836e51e1f8b97bc690e66ee3f80462002d66')
+
+    def test_independent_bounded_wire_and_no_extra_native_request(self):
+        self.assertIn('private static final int MOTION_CAP = 32;',self.native)
+        self.assertIn('if (axObservations.size < 32)',self.test)
+        self.assertIn('if (axObservationClosed) return@synchronized',self.test)
+        receive=self.test[self.test.index('    private fun receive('):self.test.index('    private fun callbackObservation(')]
+        self.assertLess(receive.index('axReceived[index]++'),receive.index('if (t == null)'))
+        self.assertEqual(receive.count('event.source'),1)
+        self.assertNotIn('.text',receive);self.assertNotIn('contentDescription',receive)
+        self.assertIn('"talkback_hardware_observation"',self.test)
+        self.assertIn('32 * 1024)',self.test);self.assertIn('evidence, 16 * 1024)',self.test)
+        self.assertIn('reply.getString("motionObservation")',self.test)
+        self.assertNotIn('command(3)',self.test)
+        self.assertIn('out.putString("motionObservation", motionSnapshot().toString())',self.native)
+
+    def test_real_native_recorder_caps_errors_and_preserves_super_semantics_on_plain_jvm(self):
+        # Execute the exact recorder and overrides, with tiny local API stand-ins.
+        # No Android runtime, native build, Gradle, adb or gesture injection.
+        code=self.native[self.native.index('    private static final int MOTION_CAP'):self.native.index('    private final ResultReceiver commands')]
+        java=r'''
+import java.util.*;
+class JSONObject {
+ final Map<String,Object> fields=new LinkedHashMap<>();
+ JSONObject put(String key,Object value) { fields.put(key,value); return this; }
+ Object get(String key) { return fields.get(key); }
+}
+class JSONArray { final List<Object> values=new ArrayList<>(); JSONArray put(Object value) { values.add(value); return this; } }
+class SystemClock { static long uptimeMillis() { return 1234; } }
+class MotionEvent {
+ boolean bad; int action=0, source=4098, pointers=1, tool=1;
+ long getEventTime() { return 1200; } int getActionMasked() { return action; }
+ int getSource() { if(bad) throw new IllegalStateException("synthetic metadata failure"); return source; }
+ int getPointerCount() { return pointers; } int getToolType(int index) { return tool; }
+ float getPressure(int index) { return 0.5f; }
+}
+class BaseActivity {
+ int touchCalls, genericCalls; MotionEvent last; RuntimeException primary;
+ boolean dispatchTouchEvent(MotionEvent event) { touchCalls++;last=event;if(primary!=null)throw primary;return true; }
+ boolean dispatchGenericMotionEvent(MotionEvent event) { genericCalls++;last=event;if(primary!=null)throw primary;return true; }
+}
+public class PassiveHarness extends BaseActivity {
+ String nonce="synthetic"; boolean destroying;
+''' + code + r'''
+ static void require(boolean value) { if(!value)throw new AssertionError(); }
+ public static void main(String[] ignored) throws Exception {
+  PassiveHarness h=new PassiveHarness(); MotionEvent e=new MotionEvent();
+  require(h.dispatchTouchEvent(e)&&h.touchCalls==1&&h.last==e);
+  require(h.dispatchGenericMotionEvent(e)&&h.genericCalls==1&&h.last==e);
+  require(h.motionEvents.get(0).json().get("dispatch").equals("touch"));
+  require(h.motionEvents.get(1).json().get("dispatch").equals("generic"));
+  require(h.motionEvents.get(0).json().get("pressurePositive").equals(true));
+  for(int i=0;i<100;i++)h.dispatchTouchEvent(e);
+  require(h.motionEvents.size()==32&&h.motionDropped==70&&h.touchDispatchCount==101);
+  h.motionDropped=Integer.MAX_VALUE;h.touchDispatchCount=Integer.MAX_VALUE;h.dispatchTouchEvent(e);
+  require(h.motionDropped==Integer.MAX_VALUE&&h.touchDispatchCount==Integer.MAX_VALUE);
+  for(java.lang.reflect.Field f:MotionObservation.class.getDeclaredFields())
+   require(java.lang.reflect.Modifier.isFinal(f.getModifiers())&&f.getType()!=MotionEvent.class);
+  JSONObject snapshot=h.motionSnapshot();
+  require(snapshot.get("cap").equals(32)&&snapshot.get("truncated").equals(true));
+  require(((JSONArray)snapshot.get("events")).values.size()==32);
+  PassiveHarness bad=new PassiveHarness();e.bad=true;
+  require(bad.dispatchTouchEvent(e)&&bad.touchCalls==1&&bad.motionErrors==1);
+  require(bad.motionSnapshot().get("status").equals("partial"));
+  RuntimeException original=new RuntimeException("synthetic original super failure");bad.primary=original;
+  try { bad.dispatchGenericMotionEvent(e); throw new AssertionError(); }
+  catch(RuntimeException caught) { require(caught==original&&bad.genericCalls==1); }
+  bad.nonce=null;
+  try { bad.dispatchTouchEvent(e); } catch(RuntimeException caught) { require(caught==original); }
+  require(bad.motionErrors==2&&bad.touchCalls==2);
+  bad.nonce="synthetic";bad.destroying=true;
+  try { bad.dispatchGenericMotionEvent(e); } catch(RuntimeException caught) { require(caught==original); }
+  require(bad.motionErrors==2&&bad.genericCalls==2);
+  System.out.println("passive native recorder semantics OK");
+ }
+}
+'''
+        javac=Path(os.environ.get('JAVA_HOME',''))/'bin/javac'
+        if not javac.is_file():javac=Path(shutil.which('javac') or '/missing-javac')
+        self.assertTrue(javac.is_file(),'Plain JVM source regression needs a JDK')
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/'PassiveHarness.java';source.write_text(java)
+            built=subprocess.run([str(javac),'--release','17','-d',tmp,str(source)],capture_output=True,text=True,timeout=30)
+            self.assertEqual(built.returncode,0,built.stderr)
+            ran=subprocess.run([str(javac.with_name('java')),'-cp',tmp,'PassiveHarness'],capture_output=True,text=True,timeout=10)
+            self.assertEqual(ran.returncode,0,ran.stderr)
+            self.assertIn('passive native recorder semantics OK',ran.stdout)
 
 class GesturePrimaryFailure(unittest.TestCase):
     """Real gesture control flow with only IO mocked; no adb or actual sleep."""
