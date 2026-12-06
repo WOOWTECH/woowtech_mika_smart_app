@@ -29,7 +29,7 @@
     "android.hardware.screen.portrait": "false",
     "android.hardware.microphone": "false"
   },
-  "recordedAt": "2026-12-06T06:01:39.392575+00:00",
+  "recordedAt": "2026-12-06T06:30:08.170023+00:00",
   "ciUrl": "https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47613148468",
   "uploadCertificateMatchesConsole": true,
   "internalDraftSaved": true,
@@ -102,5 +102,31 @@
     "app/build.gradle.kts": "3595da865abeb13e40391f3f27a923307f5b20cc6011f1b0bbf11635a186197a",
     "app/src/woowtech/AndroidManifest.xml": "c8fa7843a0708a3caa72dec5c24e57eb97439af8894344216e5fcdbf135895a9",
     ".github/workflows/woowtech.yml": "3e4c70d270ab328310c533f75f8a777faee8d75dad766805ed306377ecf329b3"
+  },
+  "nativeDiagnosticAvailability": {
+    "exactSignedAabAudited": true,
+    "nativeLibraries": 20,
+    "staticSymbolTables": 0,
+    "librariesWithDebugSections": 0,
+    "nativeSymbolsUploaded": false,
+    "scope": "Only the existing signed AAB; this does not prove dependency source symbol availability",
+    "officialReference": "https://developer.android.com/build/include-native-symbols"
+  },
+  "latestIndependentTalkBackDiagnostic": {
+    "head": "b6fd6d7292f0ba2c30415b8f4d778ca5322ac4bf",
+    "ciUrl": "https://github.com/WOOWTECH/woowtech_mika_smart_app/actions/runs/47617310284",
+    "build": "success",
+    "runtime": "failure",
+    "failurePhase": "native-exploration",
+    "productPhaseExecuted": false,
+    "allFiveEventSubscriptionsObserved": true,
+    "interactionStartCount": 1,
+    "interactionEndCount": 1,
+    "explorationStartCount": 0,
+    "explorationEndCount": 0,
+    "targetFocusStatus": "unknown",
+    "settingsRestored": true,
+    "emulatorStopped": true,
+    "scope": "Isolated API35 QA fixture on unchanged product source baseline; not signed Play10 or hardware acceptance"
   }
 }
