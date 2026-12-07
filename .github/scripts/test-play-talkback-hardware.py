@@ -48,7 +48,21 @@ def restore_exact(source,replacements,digest):
     if hashlib.sha256(source.encode()).hexdigest()!=digest:raise ValueError('OriginalSlopBaselineChanged')
     return source.encode()
 
+def close_wait_fixture_base(source):
+    # Round 6: the host may wait up to 10 s for the native close ACK (the default wait stays 2500 ms). Revert exactly
+    # that delta and prove the result is the audited round-5 fixture (e4569f1e) before the older deltas are checked.
+    try:
+        return restore_exact(source,[
+            ('        private fun command(code: Int, timeoutMs: Long = 2500): Bundle {\n','        private fun command(code: Int): Bundle {\n'),
+            ('val deadline = SystemClock.elapsedRealtime() + timeoutMs\n','val deadline = SystemClock.elapsedRealtime() + 2500\n'),
+            ('check(latch.await(timeoutMs, TimeUnit.MILLISECONDS))','check(latch.await(2500, TimeUnit.MILLISECONDS))'),
+            ('            val reply = command(2, 10_000)\n','            val reply = command(2)\n')],
+            '3a915598d148b37edf170dbe245532c68c4417a5c78f8518b2452290e720cb05').decode()
+    except ValueError:
+        raise ValueError('CloseWaitDeltaChanged') from None
+
 def readiness_fixture_base_bytes(source):
+    source=close_wait_fixture_base(source)
     start='        fun state(): JSONObject {';end='        fun close()'
     if source.count(start)!=1:raise ValueError('NativeReadinessConsumerMissingOrDuplicate')
     a=source.index(start);b=source.index(end,a);method=source[a:b]
@@ -76,7 +90,8 @@ def slop_native_base_bytes(source):
     return restore_exact(source,[('import android.view.ViewConfiguration;\n',''),
         ('        if (!button.isAttachedToWindow()) return new JSONObject().put("status", "notReady")\n'
          '            .put("generation", 1).put("attached", false);\n',''),
-        ('            .put("scaledTouchSlopPx", readScaledTouchSlop(button))\n','')],
+        ('            .put("scaledTouchSlopPx", readScaledTouchSlop(button))\n',''),
+        ('remaining <= 0 || remaining > (code == 2 ? 10_000 : 3000)) return;','remaining <= 0 || remaining > 3000) return;')],
         'df40352e75c9ce97ccd2007b9d5eb4fd5cce780eeef151002ea266b1d78c3f5c')
 
 def slop_sender_base_bytes(source):
@@ -795,6 +810,33 @@ public class SlopReadHarness {
             ran=subprocess.run([str(javac.with_name('java')),'-cp',tmp,'SlopReadHarness'],capture_output=True,text=True,timeout=10)
             self.assertEqual(ran.returncode,0,ran.stderr)
             self.assertIn('actual host slop acquisition and notReady transition OK',ran.stdout)
+
+class CloseAckWait(unittest.TestCase):
+    def setUp(self):
+        path=HERE.parent.parent/'app/src/androidTest/java/com/wangzan101/mika/woowbot'
+        self.fixture=(path/'TalkBackHardwareGestureDeviceTest.kt').read_text()
+        self.native=(path/'NativeTalkBackGestureActivity.java').read_text()
+
+    def test_only_exact_wait_delta_restores_round_five_fixture(self):
+        self.assertEqual(hashlib.sha256(close_wait_fixture_base(self.fixture).encode()).hexdigest(),
+                         '3a915598d148b37edf170dbe245532c68c4417a5c78f8518b2452290e720cb05')
+        for before,after in [('timeoutMs: Long = 2500','timeoutMs: Long = 3000'),('command(2, 10_000)','command(2, 12_000)'),
+                             ('latch.await(timeoutMs,','latch.await(2500,'),('elapsedRealtime() + timeoutMs','elapsedRealtime() + 2500')]:
+            self.assertIn(before,self.fixture)
+            with self.subTest(before=before),self.assertRaises(ValueError):
+                close_wait_fixture_base(self.fixture.replace(before,after,1))
+
+    def test_only_close_widens_the_wait_and_the_native_side_accepts_exactly_that(self):
+        self.assertEqual(re.findall(r'(?<!fun )command\(([^)]*)\)',self.fixture),['1','2, 10_000'])
+        self.assertEqual(self.fixture.count('timeoutMs'),3)  # declaration, deadline and latch only
+        host_default=int(re.search(r'private fun command\(code: Int, timeoutMs: Long = (\d+)\)',self.fixture).group(1))
+        host_close=int(re.search(r'val reply = command\(2, ([\d_]+)\)',self.fixture).group(1).replace('_',''))
+        self.assertEqual(self.native.count('remaining >'),1)
+        native_close,native_other=re.search(r'remaining > \(code == 2 \? ([\d_]+) : (\d+)\)\) return;',self.native).groups()
+        native_close=int(native_close.replace('_',''));native_other=int(native_other)
+        self.assertEqual((host_default,host_close,native_other,native_close),(2500,10000,3000,10000))
+        # The native activity must accept every deadline the host can send, and nothing longer than the host's own bound.
+        self.assertLessEqual(host_default,native_other);self.assertLessEqual(host_close,native_close)
 
 class NativeReadinessConsumer(unittest.TestCase):
     def setUp(self):

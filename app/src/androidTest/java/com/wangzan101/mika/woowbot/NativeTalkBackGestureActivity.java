@@ -93,7 +93,7 @@ public final class NativeTalkBackGestureActivity extends Activity {
                 long remaining = data.getLong("deadline", 0) - SystemClock.elapsedRealtime();
                 if (reply == null || reply.getClass() != ResultReceiver.class ||
                     !nonce.equals(data.getString("nonce")) || !instance.equals(data.getString("instance")) ||
-                    request == null || !request.matches("[0-9a-f-]{36}") || remaining <= 0 || remaining > 3000) return;
+                    request == null || !request.matches("[0-9a-f-]{36}") || remaining <= 0 || remaining > (code == 2 ? 10_000 : 3000)) return;
                 if (code == 2) { closeReply = reply; closeRequest = request; finish(); }
                 else if (code == 1) {
                     try { NativeTalkBackGestureActivity.this.respond(reply, code, request, snapshot()); }

@@ -454,9 +454,9 @@ class TalkBackHardwareGestureDeviceTest {
             evidence.put("nativeIdentity", JSONObject().put("pid", pid).put("uid", uid).put("instance", instance)
                 .put("generation", 1).put("savedStateNull", true).put("separateProcess", true))
         }
-        private fun command(code: Int): Bundle {
+        private fun command(code: Int, timeoutMs: Long = 2500): Bundle {
             check(Looper.myLooper() != Looper.getMainLooper())
-            val request = UUID.randomUUID().toString(); val deadline = SystemClock.elapsedRealtime() + 2500
+            val request = UUID.randomUUID().toString(); val deadline = SystemClock.elapsedRealtime() + timeoutMs
             val latch = CountDownLatch(1); val result = AtomicReference<Bundle?>(); val active = AtomicBoolean(true)
             val reply = object : ResultReceiver(Handler(Looper.getMainLooper())) {
                 override fun onReceiveResult(actual: Int, data: Bundle?) {
@@ -470,7 +470,7 @@ class TalkBackHardwareGestureDeviceTest {
                 putString("nonce", nonce); putString("instance", instance); putString("request", request)
                 putLong("deadline", deadline); putParcelable("reply", NativeTalkBackGestureActivity.frameworkReceiver(reply))
             })
-            try { check(latch.await(2500, TimeUnit.MILLISECONDS)) { "Native response unknown" }; return requireNotNull(result.get()) }
+            try { check(latch.await(timeoutMs, TimeUnit.MILLISECONDS)) { "Native response unknown" }; return requireNotNull(result.get()) }
             finally { active.set(false) }
         }
         fun state(): JSONObject {
@@ -485,7 +485,7 @@ class TalkBackHardwareGestureDeviceTest {
         }
         fun close() {
             nativeMotionObservation = JSONObject().put("status", "unknown").put("reason", "close_ack_pending")
-            val reply = command(2)
+            val reply = command(2, 10_000)
             nativeMotionObservation = try {
                 val raw = requireNotNull(reply.getString("motionObservation"))
                 check(raw.toByteArray(Charsets.UTF_8).size <= 16 * 1024)
