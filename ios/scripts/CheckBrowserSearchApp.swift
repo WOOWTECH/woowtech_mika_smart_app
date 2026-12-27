@@ -189,6 +189,8 @@ private final class BrowserSearchKeys: LearningKeyStore {
         let host = try BrowserSiteModesAppChecks.Host()
         defer { workspace.cancelAllWork(); host.close() }
         host.attach(browser); browser.webView.navigationDelegate = probe
+        // These checks exercise the engine choice (F3), which the App Store app's switch turns off.
+        workspace.offersSearchEngineChoice = true
         try check(workspace.available && workspace.library.searchSettings.selectedID == "google", "actual workspace defaults Google")
         browser.address = " \n "; browser.openAddress()
         try check(browser.error == nil && probe.actions.isEmpty, "empty input is a no-op")
@@ -205,6 +207,10 @@ private final class BrowserSearchKeys: LearningKeyStore {
         browser.openAddress()
         try await BrowserSiteModesAppChecks.wait("actual Bing navigation action", { probe.actions.count == 2 && !browser.webView.isLoading })
         try check(probe.actions[1].host == "www.bing.com" && probe.actions[1].method == "GET", "selected engine wired to same session")
+        workspace.offersSearchEngineChoice = false
+        try check(browser.manualSearchSettings().selected.id == "google" && workspace.library.searchSettings.selectedID == "bing",
+                  "without the choice the session searches with Google; the saved choice stays")
+        workspace.offersSearchEngineChoice = true
         let beforeInvalid = probe.actions.count
         for invalid in ["https://127.0.0.1/", "https://example.com:/", "http://example.com/", "javascript:alert(1)", "https://user:pass@example.com/",
                         "https:127.0.0.1", "http:localhost", "https:/private.invalid/path", "HTTPS:example.invalid",
@@ -259,6 +265,7 @@ private final class BrowserSearchKeys: LearningKeyStore {
                   && !String(decoding: ciphertext, as: UTF8.self).contains("research.example.invalid"), "engine template and search history encrypted")
         let reopened = BrowserWorkspace(dataStore: store, vault: vault())
         defer { reopened.cancelAllWork() }
+        reopened.offersSearchEngineChoice = true
         try check(reopened.available && reopened.library == workspace.library, "encrypted restart preserves library and selected custom engine")
         // Like Play, a relaunch opens the start page; the result stays in recent pages.
         try check(reopened.selected.manualSearchSettings().selected == engine && reopened.selected.address.isEmpty

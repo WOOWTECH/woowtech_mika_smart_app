@@ -33,9 +33,9 @@ struct BrowserStartPageView: View {
     private var hasFavorites: Bool { !workspace.library.bookmarks.isEmpty }
     #endif
     private var cleanQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var engineName: String { workspace.library.searchSettings.selected.name }
+    private var engineName: String { workspace.searchSettings.selected.name }
     private var matchingHistory: [BrowserSavedPage] {
-        let target = BrowserAddressInput.resolve(cleanQuery, settings: workspace.library.searchSettings)
+        let target = BrowserAddressInput.resolve(cleanQuery, settings: workspace.searchSettings)
         return Array(workspace.library.history.lazy.filter {
             ($0.title.localizedCaseInsensitiveContains(cleanQuery) || $0.url.absoluteString.localizedCaseInsensitiveContains(cleanQuery))
                 && $0.url != target
@@ -283,8 +283,8 @@ struct BrowserStartPageView: View {
     /// Android StartPageModel.suggestions: 搜尋「…」 (the engine under it) or the address itself (開啟網址), then up
     /// to five recent pages whose title or address has the words (最近開啟).
     private var suggestions: some View {
-        let target = BrowserAddressInput.resolve(cleanQuery, settings: workspace.library.searchSettings)
-        let isSearch = target.map { workspace.library.searchSettings.match($0) != nil } ?? true
+        let target = BrowserAddressInput.resolve(cleanQuery, settings: workspace.searchSettings)
+        let isSearch = target.map { workspace.searchSettings.match($0) != nil } ?? true
         return VStack(spacing: 0) {
             Button(action: onSubmit) {
                 HStack(spacing: 12) {
@@ -317,14 +317,14 @@ struct BrowserStartPageView: View {
     private func historyRow(_ page: BrowserSavedPage, subtitle: String?) -> some View {
         Button { onOpen(page.url) } label: {
             HStack(spacing: 12) {
-                if workspace.library.searchSettings.match(page.url) != nil {
+                if workspace.searchSettings.match(page.url) != nil {
                     Image(systemName: "magnifyingglass").font(.caption)
                         .frame(width: 28, height: 28).background(palette.neutral, in: RoundedRectangle(cornerRadius: 8))
                 } else {
                     siteTile(page.url.host ?? "", size: 28)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    if let match = workspace.library.searchSettings.match(page.url) {
+                    if let match = workspace.searchSettings.match(page.url) {
                         Text(localizer.text(.browserHistorySearch(query: match.query))).lineLimit(1)
                         Text(subtitle ?? match.engineName).font(.caption).foregroundStyle(palette.tertiary)
                     } else {

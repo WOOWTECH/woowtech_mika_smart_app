@@ -151,6 +151,25 @@ final class BrowserWorkspace: ObservableObject {
         return true
     }
 
+    /// Whether this edition lets you choose or add a search engine (F3). Play always searches with Google, so the
+    /// App Store app does too (AppEditionFeatures.searchEngineChoice); the macOS checks keep the choice.
+    static var searchEngineChoice: Bool {
+        #if WOOWTECHBOT
+        return AppEditionFeatures.searchEngineChoice
+        #else
+        return true
+        #endif
+    }
+
+    /// This workspace's copy of the switch; the hosted checks of the choice itself turn it on.
+    var offersSearchEngineChoice = BrowserWorkspace.searchEngineChoice
+
+    /// The engines every search and search-page match uses: the saved choice where the edition offers one,
+    /// otherwise Google, also for an earlier choice or custom engine still saved in the library.
+    var searchSettings: BrowserSearchSettings {
+        offersSearchEngineChoice ? library.searchSettings : BrowserSearchSettings()
+    }
+
     @discardableResult
     func selectSearchEngine(_ id: String) -> Bool {
         guard !isClearingWebsiteData else { return false }
@@ -282,7 +301,7 @@ final class BrowserWorkspace: ObservableObject {
         let session = BrowserSession(dataStore: websiteDataStore, configuration: configuration)
         session.downloads = downloads
         session.manualSiteMode = { [weak self] host in self?.library.userSiteModes.mode(for: host) ?? .mobile }
-        session.manualSearchSettings = { [weak self] in self?.library.searchSettings ?? .init() }
+        session.manualSearchSettings = { [weak self] in self?.searchSettings ?? .init() }
         session.canPresentUI = { [weak self] in self?.library.selectedID == id && self?.isClearingWebsiteData == false }
         session.onPageFinished = { [weak self] url, title in
             #if DEBUG

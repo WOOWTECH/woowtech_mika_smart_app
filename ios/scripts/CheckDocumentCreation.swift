@@ -354,5 +354,18 @@ enum CheckDocumentCreation {
             expect((try? DocumentCreationCommand.parse(example.replacingOccurrences(of: "\"file\":\"Report.pdf\"", with: "\"text\":\"x\""))) != nil,
                    "the offer's example parses: " + example)
         }
+        // The App Store app's offer (like Play, owner 12/27): PDF only, and no other format named.
+        let pdfOffer = DocumentCreationPrompts.pdfOffer
+        expect(pdfOffer.hasPrefix(DocumentCreationPrompts.pdfLead) && pdfOffer.contains("存到檔案") && pdfOffer.contains("分享"),
+               "the PDF-only offer starts with its lead and names the card's buttons")
+        expect(DocumentCreationPrompts.pdfInStep.contains("file_create") && !DocumentCreationPrompts.pdfInStep.hasPrefix(DocumentCreationPrompts.pdfLead),
+               "the PDF-only in-step wording")
+        for prompt in [pdfOffer, DocumentCreationPrompts.pdfInStep] {
+            for word in ["docx", "xlsx", "pptx", "zip", "wav", "word", "excel", "powerpoint"] {
+                expect(!prompt.lowercased().contains(word), "the PDF-only offer does not name " + word)
+            }
+            let examples = prompt.components(separatedBy: "\n").filter { $0.hasPrefix("{") }
+            expect(examples.count == 1 && (try? DocumentCreationCommand.parse(examples[0]))?.format == .pdf, "the PDF-only offer shows one PDF example")
+        }
     }
 }

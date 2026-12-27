@@ -260,7 +260,7 @@ struct ContentView: View {
             session.webTaskEnvironment = { [weak browserWorkspace] in
                 guard let browserWorkspace else { return nil }
                 var environment = ChatWebTaskEnvironment(dataStore: browserWorkspace.websiteDataStore,
-                                                         searchTemplate: browserWorkspace.library.searchSettings.selected.template)
+                                                         searchTemplate: browserWorkspace.searchSettings.selected.template)
                 environment.onSignInObserved = { [weak browserWorkspace] url, state in
                     browserWorkspace?.observeSignIn(url, state)
                 }
@@ -1198,7 +1198,9 @@ private struct ChatView: View {
 
     /// Notices, the copying caption and the tray above the input bar (Android ChatScreen).
     @ViewBuilder private var attachmentRows: some View {
-        ChatAudioMixCard(audio: audioMix, localizer: localizer, colors: attachmentColors) { audioMixShare = $0 }
+        if AppEditionFeatures.localAudio {
+            ChatAudioMixCard(audio: audioMix, localizer: localizer, colors: attachmentColors) { audioMixShare = $0 }
+        }
         if let notice = session.attachmentNotice {
             ChatAttachmentNoticeRow(notice: notice, colors: attachmentColors, text: attachmentText) { session.dismissAttachmentNotice() }
         }
@@ -1255,15 +1257,18 @@ private struct ChatView: View {
                 ChatAttachPanel(colors: attachmentColors, text: attachmentText, onCamera: openCamera, onAlbum: openAlbum,
                                 onFiles: { attachPicker = .files })
                     .frame(height: 96)
-                Button {
-                    showsAttachPanel = false
-                    audioMix.open(conversationID: session.conversationID) { session.isCurrentConversation(id: $0) }
-                } label: {
-                    Label(localizer.text(.chatAudioMixEntry), systemImage: "waveform")
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                // 本機音訊混音 (D3) is iOS's own; Play's attach panel has none (AppEditionFeatures.localAudio).
+                if AppEditionFeatures.localAudio {
+                    Button {
+                        showsAttachPanel = false
+                        audioMix.open(conversationID: session.conversationID) { session.isCurrentConversation(id: $0) }
+                    } label: {
+                        Label(localizer.text(.chatAudioMixEntry), systemImage: "waveform")
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    }
+                    .accessibilityIdentifier("chat.audioMix.open")
+                    .disabled(session.isWorking || session.isAddingAttachments || audioMix.state == .mixing)
                 }
-                .accessibilityIdentifier("chat.audioMix.open")
-                .disabled(session.isWorking || session.isAddingAttachments || audioMix.state == .mixing)
             }
                 .frame(height: 320, alignment: .top)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -1410,6 +1415,7 @@ private struct ChatView: View {
         case .selectText:
             selectingText = ChatSelectTextTarget(text: session.plainText(of: entry))
         case .exportDocument:
+            guard AppEditionFeatures.replyExport else { return }
             documentTarget = DocumentExportSource(content: entry.content)
         case .report:
             reportTarget = AIResponseReportTarget(

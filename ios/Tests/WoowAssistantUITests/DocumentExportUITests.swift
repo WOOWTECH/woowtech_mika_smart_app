@@ -114,7 +114,8 @@ final class DocumentExportUITests: XCTestCase {
 
     private func launch() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
-                               "-UITestNamespace", namespace, "-UITestResetStorage", "-UITestMCPFixture", "-WoowSkipOnboarding"]
+                               "-UITestNamespace", namespace, "-UITestResetStorage", "-UITestMCPFixture",
+                               "-UITestReplyExport", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
         enterChat(in: app)

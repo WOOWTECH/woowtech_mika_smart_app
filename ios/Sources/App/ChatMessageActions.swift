@@ -96,7 +96,8 @@ struct ChatMessageMenu: ViewModifier {
         item(.copy, text.copy, symbol: "doc.on.doc", id: "copy")
         if targets.saved.contains(entry.id) { item(.quote, text.quote, symbol: "text.quote", id: "quote") }
         item(.selectText, text.selectText, symbol: "selection.pin.in.out", id: "selectText")
-        if entry.role == "assistant" && targets.replies.contains(entry.id) {
+        // 產生文件 (D5): Play's MessageMenu has none, so the App Store app leaves it out (AppEditionFeatures.replyExport).
+        if AppEditionFeatures.replyExport && entry.role == "assistant" && targets.replies.contains(entry.id) {
             item(.exportDocument, text.localizer.text(.documentAction), symbol: "doc.badge.plus", id: "document")
         }
         if entry.role == "assistant" && targets.saved.contains(entry.id) {

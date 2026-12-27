@@ -80,11 +80,14 @@ struct VoiceSettingsView: View {
                         .padding(.horizontal, 16).padding(.top, 8)
                         .accessibilityIdentifier("settings.voice.saveFailed")
                 }
-                NavigationLink { AudioSpeechCreationView() } label: {
-                    Label(localizer.text(.audioSpeechTitle), systemImage: "waveform")
+                // 中文朗讀 (C7) is iOS's own; the App Store app leaves it out like Play (AppEditionFeatures.localAudio).
+                if AppEditionFeatures.localAudio {
+                    NavigationLink { AudioSpeechCreationView() } label: {
+                        Label(localizer.text(.audioSpeechTitle), systemImage: "waveform")
+                    }
+                    .padding(.vertical, 16)
+                    .accessibilityIdentifier("settings.voice.chineseSpeech")
                 }
-                .padding(.vertical, 16)
-                .accessibilityIdentifier("settings.voice.chineseSpeech")
                 #if WOOWTECHBOT
                 if providerSpeech {
                     ForEach(session.providerDocument.speechGroups, id: \.provider.id) { group in

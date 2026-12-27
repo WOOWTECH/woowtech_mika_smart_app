@@ -81,7 +81,7 @@ struct BrowserView: View {
             #endif
             if isStartPage && startQuery.isEmpty {
                 // Android BROWSER_ENGINE_NOTE, centred; the engine itself is chosen under 更多 (Q11).
-                Text(localizer.text(.browserEngineNote(name: workspace.library.searchSettings.selected.name)))
+                Text(localizer.text(.browserEngineNote(name: workspace.searchSettings.selected.name)))
                     .font(.caption).foregroundStyle(palette.tertiary)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 4)
@@ -299,7 +299,7 @@ struct BrowserView: View {
     /// edit the full URL; its accessibility value is the full URL.
     private var addressPill: some View {
         let url = pageAddress
-        let search = url.flatMap { workspace.library.searchSettings.match($0) }
+        let search = url.flatMap { workspace.searchSettings.match($0) }
         let shown = search?.query ?? url.map(Self.siteName) ?? browser.address
         let desktop = workspace.library.userSiteModes.mode(for: url?.host) == .desktop
         let desktopTag = localizer.text(.browserChromeDesktop)
@@ -547,12 +547,15 @@ struct BrowserView: View {
                     }
                     Button(localizer.text(.downloadTitle)) { opensDownloads = true; showMore = false }
                         .accessibilityIdentifier("browser.more.downloads")
-                    // Q11: the engine setting, moved here from under the search field.
-                    Button(localizer.text(.browserChromeSearchEngine(name: workspace.library.searchSettings.selected.name))) {
-                        opensSearchSettings = true; showMore = false
+                    // Q11: the engine setting, moved here from under the search field. F3: only where the
+                    // edition lets you choose; Play, and so the App Store app, always searches with Google.
+                    if workspace.offersSearchEngineChoice {
+                        Button(localizer.text(.browserChromeSearchEngine(name: workspace.searchSettings.selected.name))) {
+                            opensSearchSettings = true; showMore = false
+                        }
+                        .disabled(!workspace.available || workspace.isClearingWebsiteData)
+                        .accessibilityIdentifier("browser.searchEngine.open")
                     }
-                    .disabled(!workspace.available || workspace.isClearingWebsiteData)
-                    .accessibilityIdentifier("browser.searchEngine.open")
                     if browser.manualSiteModeHost != nil {
                         let desktop = workspace.library.userSiteModes.mode(for: browser.loadedURL?.host) == .desktop
                         Button(localizer.text(desktop ? .browserChromeSwitchMobile : .browserChromeSwitchDesktop)) {

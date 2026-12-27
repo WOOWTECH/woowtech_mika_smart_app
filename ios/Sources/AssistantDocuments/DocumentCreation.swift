@@ -428,4 +428,22 @@ public enum DocumentCreationPrompts {
 
     /// Offered inside a step that already runs the host's commands (the skill tools step, the MCP step).
     public static let inStep = "You may also make a file when the user asks for one (a PDF, Word, Excel, PowerPoint, ZIP or simple WAV rhythm): reply with exactly one file_create object; the host makes the file and shows it to the user as a card.\n" + commands
+
+    // PDF only: the App Store app, like Play, makes no Word, Excel, PowerPoint, ZIP or WAV file (owner 12/27, D9).
+    static let pdfCommands = """
+    {"action":"file_create","arguments":{"format":"pdf","file_name":"name","title":"optional title","markdown":"the whole document"}}
+    pdf: markdown with # headings, paragraphs, **bold**, *italic*, - or 1. lists and | tables | with a | --- | row under the header. No images or links.
+    This app makes PDF files only. When the user asks for another kind of file, say so and offer a PDF instead.
+    file_name has no folder; the format sets its extension. Write the content in the language of the user's request.
+    Only an ok result means the file was made: then answer briefly and name the file; do not repeat its content. Nothing is saved or sent until the user taps 存到檔案 (Save to Files) or 分享 (Share) on its card, so never say it was saved or sent. On a failure say it was not made and why, or correct the arguments once.
+    """
+
+    /// How the PDF-only offer in an ordinary chat begins.
+    public static let pdfLead = "Files: when the user asks for a PDF, make it with file_create instead of writing its content into your answer. Reply with exactly this JSON object and nothing else; the host makes the file on this device and shows it under your answer as a card the user can preview, save to Files or share."
+
+    /// The PDF-only offer in an ordinary chat.
+    public static let pdfOffer = pdfLead + "\n" + pdfCommands
+
+    /// The PDF-only offer inside a step that already runs the host's commands.
+    public static let pdfInStep = "You may also make a PDF when the user asks for one: reply with exactly one file_create object; the host makes the file and shows it to the user as a card.\n" + pdfCommands
 }

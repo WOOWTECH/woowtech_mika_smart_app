@@ -124,7 +124,8 @@ final class AppLanguagePhase2UITests: XCTestCase {
 
     private func launchAndEnterDraft() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
-                               "-UITestMode", "-UITestNamespace", namespace, "-UITestResetStorage", "-WoowSkipOnboarding"]
+                               "-UITestMode", "-UITestNamespace", namespace, "-UITestResetStorage",
+                               "-UITestSearchEngineChoice", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]
         app.launch()
         enterChat(in: app)

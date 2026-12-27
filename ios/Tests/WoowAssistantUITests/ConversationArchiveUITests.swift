@@ -293,6 +293,7 @@ final class ConversationArchiveUITests: XCTestCase {
             XCTAssertTrue(app.buttons["chat.messageMenu." + id].firstMatch.exists, id)
         }
         XCTAssertFalse(app.buttons["chat.messageMenu.askAgain"].firstMatch.exists, "a reply is not asked again")
+        XCTAssertFalse(app.buttons["chat.messageMenu.document"].firstMatch.exists, "like Play's MessageMenu, no reply export (D5)")
         tap("chat.messageMenu.quote")
         assertLabel(app.staticTexts["chat.quote.text"].firstMatch, "引用渥屋助理：測試回覆：Menu first")
         compose("Explain"); tap("chat.send")
