@@ -45,6 +45,8 @@ TESTS = [
     'com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest',
     'com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest',
     'com.wangzan101.mika.woowbot.NativeServiceListDeviceTest',
+    # Owner 2026-12-25: a service that cannot open gets the woowtechbot-style error page (real WebView, synthetic websites).
+    'com.wangzan101.mika.woowbot.BotServiceErrorPageDeviceTest',
     'com.wangzan101.mika.ui.BotUiConversationDeviceTest',
     'com.wangzan101.mika.ui.PhoneSetupSheetDeviceTest',
 ]

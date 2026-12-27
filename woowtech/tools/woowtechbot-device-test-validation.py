@@ -57,6 +57,34 @@ class ResultValidationTest(unittest.TestCase):
         self.assertTrue(problems)
 
 
+class DefaultTestListTest(unittest.TestCase):
+    root = Path(__file__).resolve().parents[2]
+
+    def source(self, selector):
+        cls = selector.split('#')[0]
+        return self.root / 'app/src/androidTest/java' / (cls.replace('.', '/') + '.kt')
+
+    def test_default_list_is_unique_and_every_class_exists(self):
+        self.assertEqual(len(device_test.TESTS), len(set(device_test.TESTS)))
+        for selector in device_test.TESTS:
+            with self.subTest(selector=selector):
+                self.assertTrue(self.source(selector).is_file(), selector)
+
+    def test_service_error_page_device_test_runs_by_default(self):
+        selector = 'com.wangzan101.mika.woowbot.BotServiceErrorPageDeviceTest'
+        self.assertIn(selector, device_test.TESTS)
+        source = self.source(selector).read_text()
+        for name in ['unreachableServiceShowsTheErrorPageWithTheHostOnlyAndThreeWaysOn', 'serviceUnavailableCoversThePage',
+                     'cloudflareChallengeIsNotCovered', 'notFoundIsNotCovered',
+                     'retryAfterTheServiceIsBackRemovesTheErrorPage',
+                     'websiteReloadOfTheSameAddressThatFailsKeepsTheErrorPage']:
+            self.assertIn('@Test fun ' + name + '()', source)
+        # Disposable emulator and synthetic websites only; strings from R.string, never hard-coded.
+        self.assertIn('Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish")', source)
+        self.assertIn('R.string.bot_service_error_title', source)
+        self.assertNotIn('@Ignore', source)
+
+
 class SourceProvenanceTest(unittest.TestCase):
     def test_pr_merge_is_recorded_separately_from_checkout(self):
         with patch.object(device_test.subprocess, 'check_output', return_value='a' * 40 + '\n'), \
