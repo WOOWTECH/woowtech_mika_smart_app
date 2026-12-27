@@ -30,9 +30,12 @@ def audit(root):
             if path.name=='BotWebEntryUITests.swift':
                 # Website confirmation asserts the explicit English UI; keep
                 # other launches subject to the default Traditional Chinese pin.
+                # G1 (Play .10 entry): one launch helper pins English by
+                # default and Traditional Chinese for the wording test.
                 exception='english-website-entry-acceptance' if (
-                    '"-AppleLanguages", "(en)"' in block
-                    and '"-AppleLocale", "en_US"' in block
+                    ('"-AppleLanguages", "(en)"' in block and '"-AppleLocale", "en_US"' in block)
+                    or ('"-AppleLanguages", english ? "(en)" : "(zh-Hant)"' in block
+                        and '"-AppleLocale", english ? "en_US" : "zh_TW"' in block)
                 ) else None
             valid=(expected or exception is not None) and block.count('"-AppleLanguages"')==1 and block.count('"-AppleLocale"')==1
             rows.append({'file':str(path.relative_to(root)),'line':text[:match.start()].count('\n')+1,'valid':valid,'exception':exception})
