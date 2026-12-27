@@ -341,8 +341,9 @@ public struct UserProfileChatSkillEntry: Sendable {
         guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               let action = object["action"] as? String else { throw UserProfileChatError.invalidCommand }
         switch action {
-        // The App's file_create runs in the skill tools step too (ChatHostTool).
-        case "skill_search", "skill_read", "skill_save", "file_create":
+        // The App's file_create, settings_list and settings_set run in the
+        // skill tools step too (ChatHostTool), or in the MCP step.
+        case "skill_search", "skill_read", "skill_save", "file_create", "settings_list", "settings_set":
             guard let skillEntry, skillEntry.accepts(text) else { throw UserProfileChatError.invalidCommand }
             return .skillEntry(json: text)
         case "web_navigate", "web_read_page":

@@ -5,6 +5,7 @@ self_config_build=$(mktemp -d "${TMPDIR:-/tmp}/woow-self-configuration.XXXXXX")
 trap 'rm -rf "$self_config_build"' EXIT
 swiftc -emit-module -emit-library -enable-testing -module-name AssistantSkills \
   Sources/AssistantSkills/SelfConfigurationStore.swift \
+  Sources/AssistantSkills/SelfConfigurationTools.swift \
   -o "$self_config_build/libAssistantSkills.dylib" \
   -emit-module-path "$self_config_build/AssistantSkills.swiftmodule"
 swiftc -D SELF_CONFIGURATION_SMOKE -parse-as-library \
