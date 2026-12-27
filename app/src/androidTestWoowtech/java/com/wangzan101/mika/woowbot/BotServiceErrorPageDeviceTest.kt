@@ -153,7 +153,7 @@ class BotServiceErrorPageDeviceTest {
     private fun open(origin: String, name: String) {
         // No LAN HTTP opt-in: the Play edition has none (BotServiceRegistry.add).
         val service = BotServices.registry(context).add(name, origin)
-        assertFalse("a Play service is never the trusted-LAN HTTP kind", service.insecureLan)
+        assertFalse("a Play service is never the trusted-LAN HTTP kind", service.allowHttpLan || service.policy.insecureLan)
         assertTrue(service.origin.startsWith("https://"))
         services += service
         scenario?.close()

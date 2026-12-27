@@ -313,7 +313,7 @@ class WoowtechManifestTest {
      * Owner 2026-12-25: other apps can share into the app; ported to the woowtech Play edition 2026-12-27. The entry takes
      * ACTION_SEND / ACTION_SEND_MULTIPLE with the DEFAULT category and nothing else (no VIEW, no BROWSABLE, no scheme or host),
      * and its copies are served by a private FileProvider. src/main stays without it, so upstream and apporoplay get no share
-     * entry. Owner 2026-12-27: the Play edition names no audio/* type (BotShareInPolicy also refuses audio there).
+     * entry. Owner 2026-12-27: the Play edition names no audio MIME type (BotShareInPolicy also refuses audio there).
      */
     @Test
     fun shareEntryAcceptsOnlySendAndKeepsCopiesPrivate() {
