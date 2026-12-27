@@ -77,7 +77,7 @@ import WebKit
     <button id="play">Play generated audio</button><p id="audioResult">AUDIO_IDLE</p>
     <button id="location">Request location</button><p id="locationResult">LOCATION_IDLE</p>
     <button id="camera">Request camera</button><button id="microphone">Request microphone</button><p id="captureResult">CAPTURE_IDLE</p>
-    <button id="copyFixture">Copy fixture text</button><button id="readFixture">Read fixture text</button><p id="clipboardResult">CLIPBOARD_IDLE</p>
+    <button id="copyFixture">Copy fixture text</button><button id="readFixture">Read fixture text</button><button id="pasteFixture">Paste fixture by command</button><p id="clipboardResult">CLIPBOARD_IDLE</p>
     <button id="shareFixture">Share fixture link</button><p id="shareResult">SHARE_IDLE</p>
     <video id="fixtureVideo" controls muted loop playsinline preload="metadata" style="width:160px;height:96px"></video>
     <button id="videoPrepare">Prepare fixture video</button><button id="videoFullscreen">Open fixture video fullscreen</button><p id="videoResult">VIDEO_LOADING</p>
@@ -110,6 +110,7 @@ import WebKit
     document.getElementById('readHeldCapture').onclick=readHeldCapture;
     copyFixture.onclick=async()=>{try{await navigator.clipboard.writeText('WOOW_LOCAL_CLIPBOARD_V1');clipboardResult.textContent='CLIPBOARD_WRITTEN';}catch(e){clipboardResult.textContent='CLIPBOARD_ERROR_'+e.name;}};
     readFixture.onclick=async()=>{try{clipboardResult.textContent=await navigator.clipboard.readText()==='WOOW_LOCAL_CLIPBOARD_V1'?'CLIPBOARD_EXACT_MATCH':'CLIPBOARD_MISMATCH';}catch(e){clipboardResult.textContent='CLIPBOARD_ERROR_'+e.name;}};
+    pasteFixture.onclick=()=>{let pasted=0;const sink=document.createElement('textarea');document.body.appendChild(sink);sink.addEventListener('paste',()=>pasted++);sink.focus();let r;try{r=document.execCommand('paste');}catch(e){r='error';}sink.remove();clipboardResult.textContent='CLIPBOARD_COMMAND_'+String(r).toUpperCase()+'_'+pasted;};
     shareFixture.onclick=async()=>{shareResult.textContent='SHARE_PENDING';try{await navigator.share({title:'Local simulator fixture',text:'WOOW_LOCAL_SHARE_V1',url:'https://mobile-fixture.example.invalid/shared-fixture'});shareResult.textContent='SHARE_COMPLETED';}catch(e){shareResult.textContent='SHARE_ERROR_'+e.name;}};
     fixtureVideo.onloadedmetadata=()=>videoResult.textContent='VIDEO_READY';
     fixtureVideo.addEventListener('webkitbeginfullscreen',()=>videoResult.textContent='VIDEO_FULLSCREEN_BEGAN');

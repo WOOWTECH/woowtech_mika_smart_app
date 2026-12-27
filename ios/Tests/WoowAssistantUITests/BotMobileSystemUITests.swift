@@ -23,13 +23,21 @@ final class BotMobileSystemUITests: XCTestCase {
         }
         app.terminate()
     }
-    func testWebsiteClipboardWritesAndReadsExactSyntheticText() {
+    /// G7, as Play's WebView (e1606772): the page may copy after a tap, but reading is refused without any prompt,
+    /// even for the text it just copied itself (which WebKit alone would hand back without a Paste callout).
+    func testWebsiteClipboardWritesButCannotReadLikePlay() {
         compose(); let identity = documentIdentity
         tap("Copy fixture text")
         XCTAssertTrue(text("CLIPBOARD_WRITTEN").waitForExistence(timeout: 15))
         tap("Read fixture text")
-        XCTAssertTrue(text("CLIPBOARD_EXACT_MATCH").waitForExistence(timeout: 15),
-                      "Actual async clipboard readback, not a mocked pasteboard; cross-app privacy is separate")
+        XCTAssertTrue(text("CLIPBOARD_ERROR_NotAllowedError").waitForExistence(timeout: 15),
+                      "readText must be refused like Android WebView, not read back")
+        let pasteCallout = app.menuItems.matching(NSPredicate(format: "label IN %@", ["Paste", "貼上", "粘贴"])).firstMatch
+        XCTAssertFalse(pasteCallout.exists, "Refusal must not show WebKit's Paste callout")
+        tap("Paste fixture by command")
+        XCTAssertTrue(text("CLIPBOARD_COMMAND_FALSE_0").waitForExistence(timeout: 15),
+                      "execCommand('paste') must return false and deliver no paste event, like Android WebView")
+        XCTAssertFalse(pasteCallout.exists)
         assertDocument(identity)
     }
     func testWebsiteShareOpensRealActivitySheetAndCancelKeepsDraft() {
