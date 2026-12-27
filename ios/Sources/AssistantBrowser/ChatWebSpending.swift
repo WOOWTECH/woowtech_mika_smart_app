@@ -85,6 +85,24 @@ public enum ChatWebSpending {
     }
 }
 
+/// Play RunApproval for a web task: 設定 › 任務執行 › 自主模式 as the task
+/// started, and PlayApprovalPolicy.paymentsAlwaysAsk, true in Play's store build
+/// (BuildConfig.PLAY_EDITION; owner 2026-11-18). Play ConfirmDecision.judge lets a
+/// step through unasked only when 自主模式 is on and paying need not ask first.
+/// Every step a web task asks about spends money (ordering, or submitting or
+/// deleting with an amount to pay: Play Risk.payment), so here, as in Play's
+/// store build, 自主模式 asks about the same steps as when it is off.
+public struct ChatWebApproval: Equatable, Sendable {
+    /// Play PlayApprovalPolicy.paymentsAlwaysAsk in the store build.
+    public static let paymentsAlwaysAsk = true
+    public var autonomous: Bool
+    public init(autonomous: Bool = false) { self.autonomous = autonomous }
+
+    /// Play ConfirmDecision.judge: `auto && !paymentsAsk` clears the step;
+    /// otherwise a step that spends needs the user's 允許這一次.
+    public var asksBeforeSpending: Bool { !autonomous || Self.paymentsAlwaysAsk }
+}
+
 /// One user consent for one spending step (Android ConfirmationGate): only the
 /// next matching step on the same site, within three steps, with no other
 /// action in between except typing; ordering and submitting cover each other.

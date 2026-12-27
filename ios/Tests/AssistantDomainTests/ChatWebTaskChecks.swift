@@ -773,6 +773,34 @@ import AssistantModels
             let sent = await model.requests
             try check(sent[1].last?.content.contains("\"allowed\":false") == true, "no host means no")
         }
+        // 設定 › 任務執行 › 自主模式 (Play B4a): Play's store build still asks before every step that spends
+        // (PlayApprovalPolicy.paymentsAlwaysAsk), and those are the only steps a web task asks about.
+        try check(!ChatWebApproval().autonomous && ChatWebTaskRunner.Settings(searchTemplate: "x").approval == ChatWebApproval(),
+                  "a task without the setting is not autonomous, like Play's default")
+        try check(ChatWebApproval.paymentsAlwaysAsk, "the store build's paying rule")
+        try check(ChatWebApproval(autonomous: false).asksBeforeSpending && ChatWebApproval(autonomous: true).asksBeforeSpending,
+                  "spending asks first, 自主模式 on or off")
+        do {
+            let tab = web()
+            let model = ScriptedModel([#"{"action":"web_observe"}"#, #"{"action":"web_tap","ref":"e3","snapshotId":"s1"}"#,
+                                       #"{"action":"request_confirmation","kind":"order","target":"立即購買"}"#,
+                                       #"{"action":"web_observe"}"#, #"{"action":"web_tap","ref":"e3","snapshotId":"s2"}"#,
+                                       #"{"action":"web_observe"}"#, #"{"action":"web_tap","ref":"e4","snapshotId":"s3"}"#,
+                                       #"{"action":"web_tap","ref":"e2","snapshotId":"s3"}"#,
+                                       #"{"action":"finish","answer":"done"}"#])
+            let task = ChatWebTaskRunner(client: model, executor: tab, configuration: config, apiKey: "dummy",
+                                         settings: .init(searchTemplate: "x", approval: ChatWebApproval(autonomous: true)),
+                                         sleep: { _ in }, jitter: { 0 })
+            var asked: [ChatWebConsentGate.Request] = []
+            task.confirm = { asked.append($0); return true }
+            let result = await task.run(conversation: conversation, entry: try ChatWebCommand.parseEntry(entry), entryRaw: entry)
+            let requests = await model.requests
+            try check(requests[2].last?.content.contains("confirmation_required") == true, "自主模式 still needs an OK to order")
+            try check(asked.count == 1 && asked[0].action == .order, "the user is asked, as when 自主模式 is off")
+            try check(requests[7].last?.content.contains("payment_requires_user") == true, "paying is still left to the user")
+            try check(tab.acted.count == 2 && result.status == .succeeded, "the allowed order and the application ran")
+            try check(asked.count == 1 && result.steps.filter(\.outward).count == 2, "applying is not asked about either way")
+        }
     }
 
     // MARK: Hand-over, questions and the stop summary (1c)

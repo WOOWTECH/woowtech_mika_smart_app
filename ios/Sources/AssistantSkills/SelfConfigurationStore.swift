@@ -15,12 +15,12 @@ public struct SelfConfigurationOption: Equatable, Sendable {
 }
 
 /// The App appearance chosen in Settings › 語言與外觀, the rows of 設定 ›
-/// 任務執行 (螢幕保持常亮 and 每個任務的步數上限, Play FeatureFlags.keepScreenOn
-/// and taskStepLimit) and the user's switch 允許渥屋助理改自己的設定 (Play
+/// 任務執行 (自主模式, Play ApprovalStore.autonomous; 螢幕保持常亮 and 每個任務的
+/// 步數上限, Play FeatureFlags.keepScreenOn and taskStepLimit) and the user's switch 允許渥屋助理改自己的設定 (Play
 /// FeatureFlags.selfConfig, off by default). Only while the switch is on may
 /// the assistant's settings_list and settings_set read and change a setting:
 /// like Play's store build (SelfConfigImpl with phoneControl = false) that is
-/// the appearance and keep-screen-on. The step limit is the user's alone.
+/// the appearance and keep-screen-on. The step limit and 自主模式 are the user's alone.
 /// Inject the app's existing isolated defaults suite. Builds before
 /// 2026-11-13 kept their own model permission (selfConfiguration.allow.v1)
 /// and an authorization revision; those keys are ignored, so an upgrade
@@ -35,11 +35,18 @@ public struct SelfConfigurationOption: Equatable, Sendable {
     /// 每個任務的步數上限 (Play FeatureFlags.taskStepLimit): 1–500 steps, or nil
     /// for 不限制, Play's default.
     @Published public private(set) var taskStepLimit: Int?
+    /// 自主模式 (Play ApprovalStore.autonomous, SettingsSubPages DuringWorkScreen): off by default. Each request reads
+    /// it when it starts and hands it to its web task (ChatWebApproval). Play's store build keeps asking before paying
+    /// when it is on (PlayApprovalPolicy.paymentsAlwaysAsk, owner 2026-11-18), and paying, ordering and anything sent
+    /// with an amount to pay are the only steps a web task asks about (ChatWebSpending), so those still ask; Play's
+    /// switch otherwise only skips asks iOS has no counterpart for (root commands, controls it cannot place).
+    @Published public private(set) var taskAutonomous: Bool
     private let defaults: UserDefaults
     private static let appearanceKey = "selfConfiguration.appearance.v1"
     private static let assistantKey = "selfConfiguration.assistantMayChange.v2"
     private static let keepScreenOnKey = "taskRun.keepScreenOn.v1"
     private static let taskStepLimitKey = "taskRun.stepLimit.v1"
+    private static let taskAutonomousKey = "taskRun.autonomous.v1"
     /// Play SelfConfigImpl KEY_THEME.
     public static let appearanceSettingKey = "appearance"
     /// Play SelfConfigImpl KEY_KEEP_ON.
@@ -57,6 +64,7 @@ public struct SelfConfigurationOption: Equatable, Sendable {
         // Play: a stored 0 (or anything outside 1–500) is 不限制.
         let limit = defaults.integer(forKey: Self.taskStepLimitKey)
         taskStepLimit = (1...Self.maximumTaskStepLimit).contains(limit) ? limit : nil
+        taskAutonomous = defaults.bool(forKey: Self.taskAutonomousKey)
     }
 
     /// Only a direct user action should call this API.
@@ -84,6 +92,13 @@ public struct SelfConfigurationOption: Equatable, Sendable {
         let stored = min(max(limit ?? 0, 0), Self.maximumTaskStepLimit)
         defaults.set(stored, forKey: Self.taskStepLimitKey)
         taskStepLimit = stored == 0 ? nil : stored
+    }
+
+    /// Only the user's 自主模式 switch calls this; settings_set cannot (Play's store
+    /// build lists only the appearance and keep-screen-on).
+    public func setTaskAutonomousFromUser(_ on: Bool) {
+        defaults.set(on, forKey: Self.taskAutonomousKey)
+        taskAutonomous = on
     }
 
     /// Play SelfConfig.options(): what the assistant may change now, with the

@@ -3791,8 +3791,35 @@
       "key": "settings.home.taskRun.detail",
       "parameters": [],
       "translations": {
-        "zh-Hant": "螢幕常亮與步數上限",
-        "en": "Keep screen on & step limit"
+        "zh-Hant": "自主模式、螢幕常亮與步數上限",
+        "en": "Autonomous mode, keep screen on & step limit"
+      }
+    },
+    {
+      "case": "settingsAutonomyGroup",
+      "key": "settings.autonomy.group",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "做事方式",
+        "en": "How woowtech agent works"
+      }
+    },
+    {
+      "case": "settingsAutonomy",
+      "key": "settings.autonomy",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "自主模式",
+        "en": "Autonomous mode"
+      }
+    },
+    {
+      "case": "settingsAutonomyDetail",
+      "key": "settings.autonomy.detail",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "開啟後渥屋助理不停下來問就把任務做完；付款不論開關，一律先問你。",
+        "en": "When on, woowtech agent finishes the task without stopping to ask. Paying always asks you first, on or off."
       }
     },
     {

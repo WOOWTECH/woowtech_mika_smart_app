@@ -75,7 +75,8 @@ struct ChatWebTaskEnvironment {
     /// `borrowed` is the browser page a question was asked on (b6); without it
     /// the task opens pages in a tab of its own.
     init(client: any ChatModelClient, configuration: ModelConfiguration, apiKey: String,
-         environment: ChatWebTaskEnvironment, borrowed: ChatWebTaskTab? = nil, stepLimit: Int? = nil) {
+         environment: ChatWebTaskEnvironment, borrowed: ChatWebTaskTab? = nil, stepLimit: Int? = nil,
+         autonomous: Bool = false) {
         tab = borrowed ?? ChatWebTaskTab(dataStore: environment.dataStore, fixtureOrigin: environment.fixtureOrigin)
         self.stepLimit = stepLimit
         tab.onSignInObserved = environment.onSignInObserved
@@ -83,7 +84,8 @@ struct ChatWebTaskEnvironment {
         let skips = environment.skipsPacing
         runner = ChatWebTaskRunner(client: client, executor: tab, configuration: configuration, apiKey: apiKey,
                                    settings: .init(searchTemplate: environment.searchTemplate, fixtureOrigin: environment.fixtureOrigin,
-                                                   borrowedPage: borrowed != nil, stepLimit: stepLimit),
+                                                   borrowedPage: borrowed != nil, stepLimit: stepLimit,
+                                                   approval: ChatWebApproval(autonomous: autonomous)),
                                    pause: pause,
                                    sleep: { seconds in
                                        guard !skips else { return }

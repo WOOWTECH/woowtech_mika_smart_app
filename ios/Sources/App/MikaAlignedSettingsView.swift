@@ -88,7 +88,8 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                         .accessibilityIdentifier("settings.modelJump")
                         Divider().padding(.leading, 60)
                         // Android settings_during_work: 任務執行, between the model and 語言與外觀.
-                        // Its subtitle names the rows iOS has (B4b, B4c; Play also has 自主模式 and 同時任務數).
+                        // Its subtitle names the rows iOS has (B4a, B4b, B4c). Play's woowtech subtitle also names
+                        // 同時任務數, a row its store build never shows (B4d).
                         NavigationLink {
                             MikaTaskRunSettingsView(preferences: preferences, languages: languages)
                         } label: {
@@ -213,13 +214,15 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
     }
 }
 
-/// Android DuringWorkScreen (任務執行), the Play store build's rows that iOS
-/// has: 螢幕保持常亮 (on by default; the screen stays on while a task runs,
+/// Android DuringWorkScreen (任務執行), the Play store build's rows: under
+/// 做事方式, 自主模式 (off by default, no icon; paying still asks first), then
+/// 螢幕保持常亮 (on by default; the screen stays on while a task runs,
 /// TaskScreenAwake) and 每個任務的步數上限 (不限制 by default; Play's dialog
 /// with 30, 60, 120 and 240 steps or a typed 1–500) in one card, then
 /// 允許渥屋助理改自己的設定 (off by default; while it is on the chat offers
 /// settings_list and settings_set for the appearance and keep-screen-on).
-/// Play's 自主模式 and 同時任務數 are not here.
+/// Play's 同時任務數 shows only with a developer switch its store build does not
+/// have, so it is not here either.
 @MainActor
 private struct MikaTaskRunSettingsView: View {
     @ObservedObject var preferences: SelfConfigurationStore
@@ -232,6 +235,15 @@ private struct MikaTaskRunSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                // Play AutonomyCopy: the group label 做事方式 and a row without an icon.
+                MikaSettingsGroupLabel(title: localizer.text(.settingsAutonomyGroup))
+                    .padding(.top, 4)
+                MikaSettingsCard {
+                    switchRow(icon: nil, title: .settingsAutonomy, detail: .settingsAutonomyDetail,
+                              isOn: Binding(get: { preferences.taskAutonomous },
+                                            set: { preferences.setTaskAutonomousFromUser($0) }))
+                        .accessibilityIdentifier("settings.autonomous")
+                }
                 MikaSettingsCard {
                     VStack(spacing: 0) {
                         switchRow(icon: .sun, title: .settingsKeepOn, detail: .settingsKeepOnDetail,
@@ -273,10 +285,10 @@ private struct MikaTaskRunSettingsView: View {
         }
     }
 
-    private func switchRow(icon: MikaSettingsIcon, title: AppText, detail: AppText, isOn: Binding<Bool>) -> some View {
+    private func switchRow(icon: MikaSettingsIcon?, title: AppText, detail: AppText, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
             HStack(spacing: 14) {
-                MikaSettingsIconTile(icon: icon)
+                if let icon { MikaSettingsIconTile(icon: icon) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: localizer.text(title)).font(.body).foregroundStyle(palette.ink)
                         .fixedSize(horizontal: false, vertical: true)

@@ -414,6 +414,10 @@ final class ChatSession: ObservableObject {
     /// 設定 › 任務執行 › 每個任務的步數上限 as it was when the request started
     /// (Play TaskRun reads taskStepLimit once per task); nil is 不限制.
     private var requestStepLimit: Int?
+    /// 設定 › 任務執行 › 自主模式 as it was when the request started (Play
+    /// ApprovalControl.start reads it once per task); web tasks get it with
+    /// the store build's rule that paying always asks first (ChatWebApproval).
+    private var requestAutonomous = false
     /// Files the assistant made, as cards under the reply that made them. A card is new
     /// transcript content when it comes and when it changes (ChatTranscriptRevision).
     @Published private(set) var createdFiles: [UUID: [ChatCreatedFile]] = [:] {
@@ -1432,6 +1436,7 @@ final class ChatSession: ObservableObject {
         requestStepLimit = selfConfiguration?.taskStepLimit
         // Play's TaskRun opens its run record when the task starts.
         runDraft = RunTimelineDraft(goal: utterance, startedAt: requestStartedAt ?? Date(), stepLimit: requestStepLimit)
+        requestAutonomous = selfConfiguration?.taskAutonomous ?? false
         isMCPRun = false
         mcpReached = false
         mcpRequestCatalog = nil
@@ -2178,7 +2183,7 @@ final class ChatSession: ObservableObject {
         deadline?.cancel(); deadline = nil
         replyPreview = nil
         let task = ChatWebTaskSession(client: client, configuration: configuration, apiKey: key, environment: environment,
-                                      borrowed: borrowed, stepLimit: requestStepLimit)
+                                      borrowed: borrowed, stepLimit: requestStepLimit, autonomous: requestAutonomous)
         webTask = task
         let result = await task.run(conversation: conversation, entry: entry, entryRaw: raw, request: request)
         if requestID == id { runDraft?.addWeb(result) }
@@ -2246,6 +2251,7 @@ final class ChatSession: ObservableObject {
         // A question asked on a page is a task too: Play's TaskRun reads the step limit when it starts.
         requestStepLimit = selfConfiguration?.taskStepLimit
         runDraft = RunTimelineDraft(goal: goal, startedAt: requestStartedAt ?? Date(), stepLimit: requestStepLimit)
+        requestAutonomous = selfConfiguration?.taskAutonomous ?? false
         isMCPRun = false; mcpReached = false; mcpRequestCatalog = nil; mcpActivity = nil
         mcpSteps = []; mcpStepOwners = [:]; mcpUnavailableServers = []; mcpOmitted = 0; mcpSentCount = 0
         chatError = nil; chatNotice = nil

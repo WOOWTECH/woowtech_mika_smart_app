@@ -168,9 +168,12 @@ public enum ChatWebTaskPrompts {
         /// Play's 每個任務的步數上限 (FeatureFlags.taskStepLimit, AgentLoop maxSteps): at most this many model turns,
         /// the chat reply that started the task counted as the first. Nil is 不限制, like Play.
         public var stepLimit: Int?
-        public init(searchTemplate: String, fixtureOrigin: URL? = nil, borrowedPage: Bool = false, stepLimit: Int? = nil) {
+        /// Play's 自主模式 (ApprovalStore.autonomous, read when TaskRun starts) with the store build's paying rule.
+        public var approval: ChatWebApproval
+        public init(searchTemplate: String, fixtureOrigin: URL? = nil, borrowedPage: Bool = false, stepLimit: Int? = nil,
+                    approval: ChatWebApproval = ChatWebApproval()) {
             self.searchTemplate = searchTemplate; self.fixtureOrigin = fixtureOrigin; self.borrowedPage = borrowedPage
-            self.stepLimit = stepLimit
+            self.stepLimit = stepLimit; self.approval = approval
         }
     }
 
@@ -582,6 +585,12 @@ public enum ChatWebTaskPrompts {
             consent.noteOtherAction()
             return failed(kind, nil, site: site, code: "payment_requires_user")
         case .needsConsent(let needed, let amount):
+            // Play ConfirmDecision.judge: only 自主模式 without the store build's paying rule skips this.
+            guard settings.approval.asksBeforeSpending else {
+                outward = true
+                consent.noteOtherAction()
+                break
+            }
             if consent.wasDeclined(needed, site: site) {
                 userInterrupted = true
                 return failed(kind, nil, site: site, code: "confirmation_refused")

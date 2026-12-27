@@ -79,6 +79,48 @@ final class SelfConfigurationUITests: XCTestCase {
         XCTAssertEqual(reopened.value as? String, "1", "the choice survives a relaunch")
     }
 
+    /// 自主模式 under 做事方式 (Play B4a, DuringWorkScreen with AutonomyCopy): the
+    /// first row of 任務執行, without an icon, off by default; its caption says
+    /// paying always asks first, and the choice survives a relaunch.
+    func testAutonomousModeFollowsPlay() {
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
+                               "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding"]
+        app.launch()
+        navigateMikaSection("settings", in: app)
+        let row = app.buttons["settings.taskRun"]
+        revealLearningElement(row, in: app)
+        XCTAssertTrue(row.label.contains("自主模式、螢幕常亮與步數上限"), row.label)
+        row.tap()
+
+        let group = app.staticTexts["做事方式"]
+        XCTAssertTrue(group.waitForExistence(timeout: 5), "Play's group label")
+        let toggle = app.switches["settings.autonomous"].firstMatch
+        revealLearningElement(toggle, in: app)
+        XCTAssertEqual(toggle.value as? String, "0", "off by default, like Play")
+        XCTAssertTrue(toggle.label.contains("自主模式"))
+        XCTAssertTrue(toggle.label.contains("付款不論開關，一律先問你"), "paying still asks first, like Play's store build")
+        XCTAssertGreaterThanOrEqual(toggle.frame.height, 44)
+        let keep = app.switches["settings.keepScreenOn"].firstMatch
+        revealLearningElement(keep, in: app)
+        XCTAssertLessThan(group.frame.minY, toggle.frame.minY)
+        XCTAssertLessThan(toggle.frame.minY, keep.frame.minY, "自主模式 comes before 螢幕保持常亮, like Play")
+        revealLearningElement(toggle, in: app)
+        toggle.tap()
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed)
+        XCTAssertEqual(app.switches["settings.keepScreenOn"].firstMatch.value as? String, "1", "the other rows do not change")
+        XCTAssertEqual(app.switches["settings.selfConfig"].firstMatch.value as? String, "0")
+
+        app.terminate()
+        openTaskRun()
+        let reopened = app.switches["settings.autonomous"].firstMatch
+        revealLearningElement(reopened, in: app)
+        XCTAssertEqual(reopened.value as? String, "1", "the choice survives a relaunch")
+        reopened.tap()
+        let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: reopened)
+        XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed)
+    }
+
     /// 螢幕保持常亮 and 每個任務的步數上限 (Play B4b, B4c): on and 不限制 by
     /// default; a preset applies when picked, a typed 1–500 with 使用, and
     /// both survive a relaunch.

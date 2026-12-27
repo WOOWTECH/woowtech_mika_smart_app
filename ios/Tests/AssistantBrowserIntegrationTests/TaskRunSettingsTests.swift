@@ -133,8 +133,17 @@ import AssistantSkills
 
     func testTheTaskRunTextIsPlays() {
         let zh = AppLocalizer(language: .traditionalChinese), en = AppLocalizer(language: .english)
-        XCTAssertEqual(zh.text(.settingsHomeTaskRunDetail), "螢幕常亮與步數上限", "Play's subtitle with the rows iOS has")
-        XCTAssertEqual(en.text(.settingsHomeTaskRunDetail), "Keep screen on & step limit")
+        XCTAssertEqual(zh.text(.settingsHomeTaskRunDetail), "自主模式、螢幕常亮與步數上限",
+                       "Play's subtitle without 同時任務數, which Play's store build never shows")
+        XCTAssertEqual(en.text(.settingsHomeTaskRunDetail), "Autonomous mode, keep screen on & step limit")
+        // Play AutonomyCopy with the woowtech wording (strings_developer.xml dev_group, dev_autonomy; strings_woowtech.xml dev_autonomy_sub).
+        XCTAssertEqual(zh.text(.settingsAutonomyGroup), "做事方式")
+        XCTAssertEqual(zh.text(.settingsAutonomy), "自主模式")
+        XCTAssertEqual(zh.text(.settingsAutonomyDetail), "開啟後渥屋助理不停下來問就把任務做完；付款不論開關，一律先問你。")
+        XCTAssertEqual(en.text(.settingsAutonomyGroup), "How woowtech agent works")
+        XCTAssertEqual(en.text(.settingsAutonomy), "Autonomous mode")
+        XCTAssertEqual(en.text(.settingsAutonomyDetail),
+                       "When on, woowtech agent finishes the task without stopping to ask. Paying always asks you first, on or off.")
         XCTAssertEqual(zh.text(.settingsKeepOn), "螢幕保持常亮")
         XCTAssertEqual(zh.text(.settingsStepLimit), "每個任務的步數上限")
         XCTAssertEqual(zh.text(.settingsStepLimitDetail), "關著表示不限制。到達上限時任務會停下，並說明停在哪一步。")

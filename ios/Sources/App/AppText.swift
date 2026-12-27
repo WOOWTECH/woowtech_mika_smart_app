@@ -404,6 +404,9 @@ enum AppText: Equatable {
     case settingsHomeLanguageAppearance
     case settingsHomeTaskRun
     case settingsHomeTaskRunDetail
+    case settingsAutonomyGroup
+    case settingsAutonomy
+    case settingsAutonomyDetail
     case settingsSelfConfig
     case settingsSelfConfigDetail
     case settingsKeepOn
@@ -1902,6 +1905,9 @@ enum AppText: Equatable {
         case .settingsHomeLanguageAppearance: return "settings.home.languageAppearance"
         case .settingsHomeTaskRun: return "settings.home.taskRun"
         case .settingsHomeTaskRunDetail: return "settings.home.taskRun.detail"
+        case .settingsAutonomyGroup: return "settings.autonomy.group"
+        case .settingsAutonomy: return "settings.autonomy"
+        case .settingsAutonomyDetail: return "settings.autonomy.detail"
         case .settingsSelfConfig: return "settings.selfConfig"
         case .settingsSelfConfigDetail: return "settings.selfConfig.detail"
         case .settingsKeepOn: return "settings.keepOn"
@@ -3588,7 +3594,10 @@ enum AppText: Equatable {
         case .settingsHomeModelOpenHint: return "開啟模型設定頁"
         case .settingsHomeLanguageAppearance: return "語言與外觀"
         case .settingsHomeTaskRun: return "任務執行"
-        case .settingsHomeTaskRunDetail: return "螢幕常亮與步數上限"
+        case .settingsHomeTaskRunDetail: return "自主模式、螢幕常亮與步數上限"
+        case .settingsAutonomyGroup: return "做事方式"
+        case .settingsAutonomy: return "自主模式"
+        case .settingsAutonomyDetail: return "開啟後渥屋助理不停下來問就把任務做完；付款不論開關，一律先問你。"
         case .settingsSelfConfig: return "允許渥屋助理改自己的設定"
         case .settingsSelfConfigDetail: return "打開後，任務裡會多一件工具，能看和改這些偏好（外觀、螢幕常亮）。模型和 Key、任何刪資料的操作都不在其中"
         case .settingsKeepOn: return "螢幕保持常亮"

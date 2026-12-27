@@ -394,7 +394,10 @@
 "settings.home.model.openHint" = "Open model settings";
 "settings.home.languageAppearance" = "Language & appearance";
 "settings.home.taskRun" = "Task running";
-"settings.home.taskRun.detail" = "Keep screen on & step limit";
+"settings.home.taskRun.detail" = "Autonomous mode, keep screen on & step limit";
+"settings.autonomy.group" = "How woowtech agent works";
+"settings.autonomy" = "Autonomous mode";
+"settings.autonomy.detail" = "When on, woowtech agent finishes the task without stopping to ask. Paying always asks you first, on or off.";
 "settings.selfConfig" = "Let woowtech agent change its own settings";
 "settings.selfConfig.detail" = "When on, tasks get one tool to read and change these preferences (appearance, screen-on). Models, API keys and anything that deletes data are never included";
 "settings.keepOn" = "Keep screen on";

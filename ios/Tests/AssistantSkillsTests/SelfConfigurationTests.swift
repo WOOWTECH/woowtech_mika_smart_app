@@ -32,6 +32,7 @@ import XCTest
     static let assistantKey = "selfConfiguration.assistantMayChange.v2"
     static let keepScreenOnKey = "taskRun.keepScreenOn.v1"
     static let stepLimitKey = "taskRun.stepLimit.v1"
+    static let autonomousKey = "taskRun.autonomous.v1"
     static func expect(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
         assertions += 1
         if try !value() { throw Failure(message: message) }
@@ -273,6 +274,35 @@ import XCTest
         try expect(SelfConfigurationStore(defaults: scope.defaults).keepScreenOn, "turning it back on survives too")
     }
 
+    /// 設定 › 任務執行 › 自主模式 (Play ApprovalStore.autonomous): off by default,
+    /// kept under its own key and the user's alone (Play's store build does not list it
+    /// for settings_set). That paying still asks first is ChatWebTaskChecks.autonomy.
+    static func taskAutonomy() throws {
+        let scope = Scope(); defer { scope.cleanup() }
+        try expect(!scope.store.taskAutonomous, "自主模式 is off by default, like Play")
+        try expect(scope.defaults.object(forKey: autonomousKey) == nil, "reading does not persist a default")
+        var observed: [Bool] = []
+        let subscription = scope.store.$taskAutonomous.sink { observed.append($0) }; defer { subscription.cancel() }
+        scope.store.setTaskAutonomousFromUser(true)
+        try expect(observed == [false, true], "the switch publishes at once")
+        try expect(SelfConfigurationStore(defaults: UserDefaults(suiteName: scope.name)!).taskAutonomous, "it survives another store instance")
+        let written = Set((scope.defaults.persistentDomain(forName: scope.name) ?? [:]).keys)
+        try expect(written == [autonomousKey], "it writes only its own key")
+        try expect(scope.store.keepScreenOn && scope.store.taskStepLimit == nil && !scope.store.assistantMayChangeSettings
+            && scope.store.appearance == .system, "nothing else changes")
+
+        // The assistant can neither see nor change it, even with 允許渥屋助理改自己的設定 on.
+        scope.store.setAssistantMayChangeSettingsFromUser(true)
+        try expect(scope.store.assistantOptions().map(\.key) == ["appearance", "keep_screen_on"], "settings_list does not list it")
+        for key in ["autonomous", "autonomy", "auto"] {
+            try expect(scope.store.setFromAssistant(key: key, value: "off") == "there is no such setting"
+                && scope.store.taskAutonomous, "settings_set cannot change it: " + key)
+        }
+        scope.store.setTaskAutonomousFromUser(false)
+        try expect(!scope.store.taskAutonomous && !SelfConfigurationStore(defaults: scope.defaults).taskAutonomous,
+                   "turning it off survives too")
+    }
+
     /// Play SelfConfigImpl KEY_KEEP_ON: settings_set takes on, true, yes or
     /// off, false, no (any case, trimmed), returns on or off, and refuses the rest.
     static func keepScreenOnTool() throws {
@@ -316,6 +346,7 @@ import XCTest
         try SelfConfigurationChecks.toolResults(); print("PASS settings tool results, refusals and writes")
         try SelfConfigurationChecks.taskRunSettings(); print("PASS keep-screen-on and step limit defaults, limits and writes")
         try SelfConfigurationChecks.keepScreenOnTool(); print("PASS settings_set keep_screen_on values and refusals")
+        try SelfConfigurationChecks.taskAutonomy(); print("PASS 自主模式 is off by default and the user's alone")
         let scope = SelfConfigurationChecks.Scope(); defer { scope.cleanup() }
         try SelfConfigurationChecks.expect(scope.store.preferredColorScheme == nil, "system appearance removes override")
         scope.store.setAppearanceFromUser(.dark)
@@ -337,6 +368,7 @@ import XCTest
     func testSettingsToolResultsAndWrites() throws { try SelfConfigurationChecks.toolResults() }
     func testKeepScreenOnAndStepLimitSettings() throws { try SelfConfigurationChecks.taskRunSettings() }
     func testSettingsSetChangesKeepScreenOn() throws { try SelfConfigurationChecks.keepScreenOnTool() }
+    func testAutonomousModeIsOffByDefaultAndTheUsersAlone() throws { try SelfConfigurationChecks.taskAutonomy() }
 }
 #endif
 #endif
