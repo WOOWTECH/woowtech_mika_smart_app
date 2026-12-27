@@ -163,7 +163,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         webView.configuration.userContentController.addScriptMessageHandler(
             locationMessages, contentWorld: .page, name: WebGeolocationScripts.botHandlerName)
         // G7: as Play's WebView, the page may copy but never read the clipboard (every frame; no prompt either way).
-        webView.configuration.userContentController.addUserScript(WebClipboardScripts.botReadDenial())
+        webView.configuration.userContentController.addUserScript(WebClipboardScripts.readDenial())
         super.init()
         locationMessages.session = self
         downloads.onFinished = { [weak self] item in self?.keep(item) }

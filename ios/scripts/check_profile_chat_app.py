@@ -27,6 +27,8 @@ APP_SOURCES = LANGUAGE_APP_SOURCES + [
     "RunTimeline",
     # BrowserSession and ChatWebTaskTab deny page geolocation through it (F5, 12/27).
     "WebGeolocationScripts",
+    # BrowserSession and ChatWebTaskTab deny page clipboard reads through it (G7, 12/28).
+    "WebClipboardScripts",
 ]
 MODULES = [
     ("AssistantModels", []), ("AssistantMemory", ["AssistantModels"]),

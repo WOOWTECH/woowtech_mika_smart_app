@@ -102,6 +102,8 @@ import AssistantBrowser
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         // F5: like Play's WebTab, a web-task page never gets a location.
         WebGeolocationScripts.installDenial(in: configuration.userContentController)
+        // G7: like Play's WebTab (no clipboard policy), a web-task page may copy but never read the clipboard.
+        WebClipboardScripts.installReadDenial(in: configuration.userContentController)
         #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = .all

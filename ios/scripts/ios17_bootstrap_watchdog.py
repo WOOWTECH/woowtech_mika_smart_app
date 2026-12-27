@@ -26,7 +26,7 @@ SAMPLE_COMMAND_SECONDS = 15
 POLL_SECONDS = 0.2
 FIXTURE_CLASSES = frozenset({
     "WoowAssistantUITests", "SelfConfigurationUITests", "ChatStreamingUITests", "ChatReturnToLatestUITests", "ChatVoiceUITests", "AppLanguageUITests", "AppLanguagePhase2UITests", "ConversationArchiveUITests", "ChatAttachmentUITests", "BrowserWorkspaceUITests",
-    "BrowserLoginUITests", "BrowserSiteModesUITests", "BrowserSearchUITests", "BrowserExternalOpenUITests", "BrowserInteractionUITests", "BrowserUploadUITests",
+    "BrowserLoginUITests", "BrowserSiteModesUITests", "BrowserSearchUITests", "BrowserExternalOpenUITests", "BrowserInteractionUITests", "BrowserUploadUITests", "BrowserClipboardUITests",
     "BrowserLearningUITests", "MemoryUITests",
     "MemoryRaceUITests", "MemoryToolUITests",
     "MCPConversationUITests", "MCPLearningUITests", "NotificationUITests",

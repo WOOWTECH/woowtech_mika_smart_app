@@ -1,10 +1,13 @@
 import Foundation
 import WebKit
 
-/// The clipboard as Play's woowtechbot service page has it (G7, e1606772).
-/// BotServiceActivity.kt gives its WebView no clipboard policy (no setting, no
-/// bridge, and BotWebMediaPermissions.kt denies every permission request other
-/// than camera and microphone), so Android WebView's defaults decide:
+/// The clipboard as Play's web pages have it (G7, e1606772): the woowtechbot
+/// service page (BotServiceActivity.kt), the browser (UserBrowser.kt) and the
+/// chat's web-task tabs (WebStack.kt) all use a plain Android WebView with no
+/// clipboard policy: no setting, no bridge, and their permission callbacks
+/// (BotWebMediaPermissions.kt; WebTab.kt onPermissionRequest) deny everything
+/// but, for the service page, camera and microphone. So Android WebView's
+/// defaults decide:
 /// - writing (navigator.clipboard.writeText / write, execCommand copy and cut
 ///   after a tap) works, with no App prompt;
 /// - reading (navigator.clipboard.readText / read) is refused with
@@ -14,8 +17,15 @@ import WebKit
 /// or no callout for text the page copied itself), so this page-world script
 /// takes the reading paths away in every frame. Writing is left to WebKit.
 enum WebClipboardScripts {
-    static func botReadDenial() -> WKUserScript {
+    /// The read denial, in every frame from document start.
+    static func readDenial() -> WKUserScript {
         WKUserScript(source: readDenialSource, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+    }
+
+    /// Adds `readDenial()` once; a popup's configuration can share its opener's controller.
+    static func installReadDenial(in controller: WKUserContentController) {
+        guard !controller.userScripts.contains(where: { $0.source == readDenialSource }) else { return }
+        controller.addUserScript(readDenial())
     }
 
     static let readDenialSource = """

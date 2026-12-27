@@ -61,6 +61,8 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         // F5: like Play's browser tab (WebTab.kt onGeolocationPermissionsShowPrompt), a page never gets a location.
         WebGeolocationScripts.installDenial(in: configuration.userContentController)
+        // G7: like Play's browser tab (UserBrowser.kt on WebTab.kt, no clipboard policy), a page may copy but never read.
+        WebClipboardScripts.installReadDenial(in: configuration.userContentController)
         #if os(iOS)
         // It reports the person's own touches and adds 問渥屋助理 to the selection menu (b6).
         let view: WKWebView = BrowserPageWebView(frame: .zero, configuration: configuration)
@@ -1499,6 +1501,9 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
             """
         } else if url.path == "/interaction" {
             html = Self.interactionFixtureHTML
+        } else if url.path == "/clipboard-fixture" {
+            // BrowserClipboardUITests (G7): a page that copies, then tries to read back, like the woowtechbot fixture.
+            html = Self.clipboardFixtureHTML
         } else if url.path == "/sites-fixture" {
             // BrowserSitesUITests (b14): a 登入 entry in the header until it is pressed.
             html = """
@@ -1513,6 +1518,17 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         #endif
     }
     #if DEBUG
+    private static let clipboardFixtureHTML = #"""
+    <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Clipboard fixture</title></head>
+    <body><h1>Clipboard fixture</h1>
+    <button id="copyFixture">Copy fixture text</button><button id="readFixture">Read fixture text</button><button id="pasteFixture">Paste fixture by command</button>
+    <p id="clipboardResult" role="status">CLIPBOARD_IDLE</p>
+    <script>
+    copyFixture.onclick=async()=>{try{await navigator.clipboard.writeText('WOOW_BROWSER_CLIPBOARD_V1');clipboardResult.textContent='CLIPBOARD_WRITTEN';}catch(e){clipboardResult.textContent='CLIPBOARD_ERROR_'+e.name;}};
+    readFixture.onclick=async()=>{try{clipboardResult.textContent=await navigator.clipboard.readText()==='WOOW_BROWSER_CLIPBOARD_V1'?'CLIPBOARD_EXACT_MATCH':'CLIPBOARD_MISMATCH';}catch(e){clipboardResult.textContent='CLIPBOARD_ERROR_'+e.name;}};
+    pasteFixture.onclick=()=>{let pasted=0;const sink=document.createElement('textarea');document.body.appendChild(sink);sink.addEventListener('paste',()=>pasted++);sink.focus();let r;try{r=document.execCommand('paste');}catch(e){r='error';}sink.remove();clipboardResult.textContent='CLIPBOARD_COMMAND_'+String(r).toUpperCase()+'_'+pasted;};
+    </script></body></html>
+    """#
     private static let interactionFixtureHTML = #"""
     <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Local interaction fixture</title></head>
     <body><h1>Interaction fixture</h1><form onsubmit="event.preventDefault();document.getElementById('result').textContent='SAVED '+document.getElementById('note').value+' '+document.getElementById('choice').value">
