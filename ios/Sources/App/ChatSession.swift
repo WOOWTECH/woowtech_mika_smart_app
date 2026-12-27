@@ -2459,9 +2459,10 @@ final class ChatSession: ObservableObject {
 
     /// Tool names a saved skill may mention: this chat's tools, like Play's run
     /// tool list (the skill tools and the web task commands), plus the browser
-    /// research tools existing iOS skills use and the App's file_create.
+    /// research tools existing iOS skills use and the App's file tool (file_create, or create_document as Play's).
     static func chatSkillToolNames(memoryOn: Bool, settingsOn: Bool = false) -> Set<String> {
-        ChatSkillCommand.toolNames.union(BrowserSession.toolNames).union(ChatWebCommand.toolNames).union([ChatFileTool.name])
+        ChatSkillCommand.toolNames.union(BrowserSession.toolNames).union(ChatWebCommand.toolNames)
+            .union([ChatFileTool.fileCreateName, ChatFileTool.createDocumentName])
             .union(memoryOn ? ["memory_search", "memory_save", "memory_edit", "profile_edit"] : [])
             .union(settingsOn ? SelfConfigurationCommand.toolNames : [])
     }
@@ -2528,7 +2529,7 @@ final class ChatSession: ObservableObject {
     /// The App's file_create for this request's skill tools or MCP step.
     private func fileHostTool(requestID id: UUID) -> ChatHostTool? {
         guard let fileTool else { return nil }
-        return ChatHostTool(name: ChatFileTool.name, instructions: fileTool.inStep, accepts: fileTool.accepts,
+        return ChatHostTool(name: fileTool.name, instructions: fileTool.inStep, accepts: fileTool.accepts,
                             run: { [weak self] raw in await self?.createFile(raw, requestID: id) ?? fileTool.limitResult })
     }
 

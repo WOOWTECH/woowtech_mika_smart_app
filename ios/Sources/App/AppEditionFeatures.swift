@@ -19,7 +19,8 @@ enum AppEditionFeatures {
 
     // iOS-only features Play 0.1.37-play.10 does not have; off in the App Store app so that it matches Play (owner
     // 12/27, docs/play-parity-20261227/platform-diff.md section 10). The Bot app keeps them.
-    /// AI-made Word, Excel, PowerPoint, ZIP and WAV files (D9); off, file_create makes PDF, HTML and CSV only, as Play (D8).
+    /// AI-made Word, Excel, PowerPoint, ZIP and WAV files with file_create (D9); off, the file tool is Play's
+    /// create_document instead: PDF, HTML and CSV from a title and literal sections (D8).
     static let officeFiles = feature("WoowFeatureOfficeFiles", testArgument: "-UITestOfficeFiles")
     /// 產生文件 in the message menu (D5).
     static let replyExport = feature("WoowFeatureReplyExport", testArgument: "-UITestReplyExport")

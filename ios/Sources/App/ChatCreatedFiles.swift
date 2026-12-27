@@ -13,18 +13,22 @@ struct ChatCreatedFile: Identifiable, Equatable, Sendable {
     }
     let id: UUID
     let name: String
-    /// pdf, docx, xlsx, pptx or zip.
+    /// pdf, html, csv, docx, xlsx, pptx, zip or wav.
     let format: String
     let byteCount: Int64
     let url: URL
     var state: State = .ready
 }
 
-/// The App's file_create, supplied by the root view with the device's writers
+/// The App's file tool, supplied by the root view with the device's writers
 /// and PDF renderer (ChatFileCreation); hosted tests and the Mac checks have
-/// none, and then chat offers no files.
+/// none, and then chat offers no files. The Bot app's is file_create; the App
+/// Store app's is Play's create_document (D8).
 struct ChatFileTool: Sendable {
-    static let name = "file_create"
+    static let fileCreateName = "file_create"
+    static let createDocumentName = "create_document"
+    /// The command's action, as the step that runs it names the tool.
+    var name: String = ChatFileTool.fileCreateName
     /// The offer in an ordinary chat, and inside a step that already runs commands.
     let offer: String
     let inStep: String

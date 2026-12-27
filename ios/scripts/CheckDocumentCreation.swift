@@ -3,7 +3,7 @@ import Foundation
 
 /// Makes a sample of every format the assistant creates, with the shipped
 /// writers and the App's PDF renderer, and checks file_create's parsing and
-/// limits. scripts/validate_created_files.py then opens the samples with
+/// limits, and those of create_document, the App Store app's tool as Play's (D8). scripts/validate_created_files.py then opens the samples with
 /// zipfile, python-docx, openpyxl, python-pptx, pypdf, html.parser and csv; the expected values
 /// in manifest.json are written here by hand, never read back from the writers.
 @main
@@ -159,6 +159,51 @@ enum CheckDocumentCreation {
             "kind": "csv", "rows": [["第二張", "值"], ["'-5", "'@x"]],
         ])
 
+        // create_document, the App Store app's tool as Play's (D8): sections of literal text, the title naming the
+        // file, Play's own HTML page and CSV, and a PDF through the App's renderer that draws no marks.
+        func createDocument(_ arguments: [String: Any], expected: [String: Any], line: Int = #line) throws {
+            let parsed: CreateDocumentCommand, data: Data
+            do {
+                let raw = try JSONSerialization.data(withJSONObject: ["action": "create_document", "arguments": arguments])
+                parsed = try CreateDocumentCommand.parse(String(decoding: raw, as: UTF8.self))
+                data = try CreateDocument.make(parsed, language: "zh-Hant", pdf: {
+                    try DocumentPDFRenderer.render($0, pageLimit: CreateDocumentLimits.maximumPDFPages, marks: .plain)
+                })
+            } catch { fail("making the create_document sample: \(error)", line: line) }
+            try data.write(to: folder.appendingPathComponent(parsed.fileName))
+            var entry = expected
+            entry["path"] = parsed.fileName
+            entry["format"] = parsed.format.rawValue
+            entry["title"] = parsed.document.title
+            manifest.append(entry)
+            expect(data.count <= CreateDocumentLimits.maximumOutputBytes, parsed.fileName + " within Play's 20 MB")
+        }
+        let sections: [[String: Any]] = [
+            ["type": "heading", "text": "**清單**", "level": 2],
+            ["type": "paragraph", "text": "<script>alert(1)</script> & \"引號\" *不是斜體*"],
+            ["type": "bulletList", "items": ["第一項", ""]],
+            ["type": "orderedList", "items": ["步驟一", "步驟二"]],
+            ["type": "table", "columns": ["品名", "公式"], "rows": [["蘋果 & 梨", "=1+1"], ["\"引號\"", "00123"], ["", " -5"]]],
+            ["type": "table", "columns": ["第二張", ""], "rows": [["@x", ""]]],
+            ["type": "table", "columns": ["只有欄名"], "rows": [[String]]()],
+        ]
+        try createDocument(["format": "html", "document": ["title": "Play 網頁/<報告>", "sections": sections]], expected: [
+            "kind": "html", "title_text": "Play 網頁/<報告>", "file_name": "Play 網頁__報告_.html",
+            "text": ["**清單**", "<script>alert(1)</script> & \"引號\" *不是斜體*", "第一項", "步驟二", "蘋果 & 梨", "=1+1", "第二張", "@x", "只有欄名"],
+            "tables": 3, "no_tags": ["strong", "em", "code"],
+        ])
+        try createDocument(["format": "csv", "document": ["title": "Play 清單", "sections": sections], "tableIndex": 0], expected: [
+            "kind": "csv", "rows": [["品名", "公式"], ["蘋果 & 梨", "'=1+1"], ["\"引號\"", "00123"], ["", "' -5"]],
+        ])
+        try createDocument(["format": "csv", "document": ["title": "Play 第二張", "sections": sections], "tableIndex": "1"], expected: [
+            "kind": "csv", "rows": [["第二張", ""], ["'@x", ""]],
+        ])
+        try createDocument(["format": "pdf", "document": ["title": "Play PDF 報告", "sections": sections + [
+            ["type": "paragraph", "text": "**仍是星號** END_OF_PLAY_PDF"]]]], expected: [
+            "kind": "pdf", "text": ["Play PDF 報告", "**清單**", "*不是斜體*", "第一項", "步驟二", "蘋果 & 梨", "=1+1",
+                                    "只有欄名", "**仍是星號** END_OF_PLAY_PDF"],
+        ])
+
         // ZIP: text files and the files made above; one stored (incompressible), one deflated, one empty.
         let noise = randomData(4_096)
         made["noise.bin"] = noise
@@ -186,6 +231,7 @@ enum CheckDocumentCreation {
         try noise.write(to: folder.appendingPathComponent("noise.bin"))
 
         parsing()
+        createDocumentParsing()
         limits(made: made)
         inline()
         prompts()
@@ -276,6 +322,119 @@ enum CheckDocumentCreation {
         expect(DocumentCreationResult.failed(DocumentCreationError.noTable).contains(#""error":"no_table""#), "no table")
         expect(DocumentCreationResult.failed(DocumentCreationError.tableIndexRequired).contains(#""error":"table_index_required""#), "several tables")
         expect(DocumentCreationResult.failed(DocumentCreationError.content(.tableIndexOutOfBounds)).contains(#""error":"invalid_table_index""#), "a missing table")
+    }
+
+    static func document(_ arguments: [String: Any]) throws -> CreateDocumentCommand {
+        let data = try JSONSerialization.data(withJSONObject: ["action": "create_document", "arguments": arguments])
+        return try CreateDocumentCommand.parse(String(decoding: data, as: UTF8.self))
+    }
+
+    static func expectRefusal(_ message: String, _ arguments: [String: Any], line: Int = #line) {
+        do {
+            _ = try document(arguments)
+            fail(message + ": no error", line: line)
+        } catch let error as CreateDocumentError {
+            let text: String
+            switch error {
+            case .argument(let field, let reason): text = field + ": " + reason
+            case .fileTooLarge(let reason): text = reason
+            }
+            guard text == message else { fail(message + ": got " + text, line: line) }
+        } catch { fail(message + ": \(error)", line: line) }
+        assertions += 1
+    }
+
+    /// create_document as Play's Args and Document.parse (D8), and Play's Document.fileName.
+    static func createDocumentParsing() {
+        let paragraph: [String: Any] = ["type": "paragraph", "text": "x"]
+        let one: [String: Any] = ["title": "t", "sections": [paragraph]]
+        expect(try document(["format": "pdf", "document": one]).fileName == "t.pdf", "the title names the file")
+        expect(try document(["format": "pdf", "document": one]).tableIndex == nil, "no tableIndex")
+        expect(try document(["format": "html", "document": one, "tableIndex": "not read"]).format == .html, "tableIndex is read for CSV only")
+        expect(try document(["format": "csv", "document": one, "tableIndex": 199]).tableIndex == 199, "Play's largest tableIndex")
+        expect(try document(["format": "csv", "document": one, "tableIndex": " 3 "]).tableIndex == 3, "a number as text, as Play's Args.int")
+        expect(try document(["format": "pdf", "document": one, "reason": "asked"]).format == .pdf, "reason is allowed")
+        expect((try? CreateDocumentCommand.parse("```json\n{\"action\":\"create_document\",\"arguments\":{\"format\":\"pdf\",\"document\":{\"title\":\"t\",\"sections\":[{\"type\":\"paragraph\",\"text\":\"x\"}]}}}\n```")) != nil,
+               "one code fence is tolerated")
+        expect(CreateDocumentCommand.isCommand(#"{"action":"create_document","arguments":{"format":"rtf"}}"#), "any create_document arguments are a command")
+        expect(!CreateDocumentCommand.isCommand(#"{"action":"file_create","arguments":{}}"#), "file_create is not")
+        do {
+            _ = try CreateDocumentCommand.parse("make a pdf please")
+            fail("not JSON: no error", line: #line)
+        } catch {
+            expect(error as? CreateDocumentError == .argument(field: "arguments", message: "must be a JSON object"), "not JSON")
+        }
+        expectRefusal("file_name: unknown argument for create_document; allowed: format, document, tableIndex.",
+                      ["format": "pdf", "document": one, "file_name": "a"])
+        expectRefusal("format: required", ["document": one])
+        expectRefusal("document: required", ["format": "pdf", "document": NSNull()])
+        expectRefusal("format: must be a scalar", ["format": ["pdf"], "document": one])
+        expectRefusal("format: must not be blank", ["format": " ", "document": one])
+        expectRefusal("format: Expected html, pdf or csv", ["format": "docx", "document": one])
+        expectRefusal("format: Expected html, pdf or csv", ["format": "PDF", "document": one])
+        expectRefusal("document: Expected document object", ["format": "pdf", "document": [paragraph]])
+        expectRefusal("document: Unknown document field", ["format": "pdf", "document": ["title": "t", "sections": [paragraph], "x": 1]])
+        expectRefusal("document: Expected text", ["format": "pdf", "document": ["sections": [paragraph]]])
+        expectRefusal("document: Title must contain 1-200 characters", ["format": "pdf", "document": ["title": "\n", "sections": [paragraph]]])
+        expectRefusal("document: Title must contain 1-200 characters",
+                      ["format": "pdf", "document": ["title": String(repeating: "😀", count: 101), "sections": [paragraph]]])
+        expect(try document(["format": "pdf", "document": ["title": String(repeating: "😀", count: 100), "sections": [paragraph]]]).format == .pdf,
+               "200 UTF-16 units, as Kotlin counts")
+        expectRefusal("document: Expected sections", ["format": "pdf", "document": ["title": "t", "sections": paragraph]])
+        expectRefusal("document: Expected section object", ["format": "pdf", "document": ["title": "t", "sections": ["x"]]])
+        expectRefusal("document: Unknown or misplaced section field",
+                      ["format": "pdf", "document": ["title": "t", "sections": [["type": "bulletList", "text": "x"]]]])
+        expectRefusal("document: Invalid heading level",
+                      ["format": "pdf", "document": ["title": "t", "sections": [["type": "heading", "text": "x", "level": true]]]])
+        expectRefusal("document: Expected array of text",
+                      ["format": "pdf", "document": ["title": "t", "sections": [["type": "orderedList", "items": "x"]]]])
+        expectRefusal("document: Expected text",
+                      ["format": "pdf", "document": ["title": "t", "sections": [["type": "orderedList", "items": [1]]]]])
+        expectRefusal("document: Failed requirement.",
+                      ["format": "pdf", "document": ["title": "t", "sections": [["type": "bulletList", "items": (0...1_000).map { "\($0)" }]]]])
+        expectRefusal("document: Expected rows",
+                      ["format": "pdf", "document": ["title": "t", "sections": [["type": "table", "columns": ["a"]]]]])
+        expectRefusal("document: Invalid table dimensions",
+                      ["format": "pdf", "document": ["title": "t", "sections": [["type": "table", "columns": ["a"], "rows": (0...1_000).map { _ in ["x"] }]]]])
+        expect(try document(["format": "pdf", "document": ["title": "t", "sections": [["type": "table", "columns": ["a"], "rows": [[String]]()]]]]).format == .pdf,
+               "a table without rows, as Play")
+        expect(try document(["format": "pdf", "document": ["title": "t", "sections": [["type": "heading", "text": "", "level": 3], paragraph]]]).format == .pdf,
+               "an empty heading beside text, as Play")
+        expectRefusal("document: Document is empty or too long", ["format": "pdf", "document": ["title": "t", "sections": [Any]()]])
+        expectRefusal("document: Document exceeds 250000 characters",
+                      ["format": "pdf", "document": ["title": "t", "sections": [["type": "paragraph", "text": String(repeating: "字", count: 250_000)]]]])
+        for (bad, message) in [(-1, "tableIndex: must be between 0 and 199"), (200, "tableIndex: must be between 0 and 199"),
+                               (1.5, "tableIndex: must be an integer"), (true, "tableIndex: must be a number"),
+                               ("one", "tableIndex: must be a number"), ([0], "tableIndex: must be a scalar")] as [(Any, String)] {
+            expectRefusal(message, ["format": "csv", "document": one, "tableIndex": bad])
+        }
+        // The CSV's table checks run when it is made, after the document's.
+        func csv(_ sections: [[String: Any]], _ index: Any? = nil) -> String {
+            var arguments: [String: Any] = ["format": "csv", "document": ["title": "t", "sections": sections]]
+            if let index { arguments["tableIndex"] = index }
+            do {
+                _ = try CreateDocument.make(try document(arguments), language: "en", pdf: { _ in Data() })
+                return "made"
+            } catch CreateDocumentError.argument(let field, let reason) { return field + ": " + reason }
+            catch { return "\(error)" }
+        }
+        let table: [String: Any] = ["type": "table", "columns": ["a"], "rows": [["1"]]]
+        expect(csv([paragraph]) == "document: No table available", "CSV without a table")
+        expect(csv([table, table]) == "document: Multiple tables: select a zero-based tableIndex", "CSV with two tables")
+        expect(csv([table, table], 2) == "document: Invalid tableIndex", "CSV past the last table")
+        expect(csv([table]) == "made" && csv([table, table], 1) == "made", "CSV with its table")
+
+        // Play's Document.fileName.
+        let names: [(String, String)] = [
+            ("報告", "報告.pdf"), ("a/b\\c:d*e?f\"g<h>i|j", "a_b_c_d_e_f_g_h_i_j.pdf"), (" ..報告.. ", "報告.pdf"), ("...", "document.pdf"),
+            ("tab\there\u{200B}", "tab_here_.pdf"), ("CON", "CON.pdf"), ("報告.docx", "報告.docx.pdf"),
+            (String(repeating: "長", count: 100), String(repeating: "長", count: 80) + ".pdf"),
+            (String(repeating: "a", count: 79) + "😀", String(repeating: "a", count: 79) + ".pdf"),
+        ]
+        for (title, expected) in names {
+            let name = (try? document(["format": "pdf", "document": ["title": title, "sections": [paragraph]]]).fileName) ?? "refused"
+            expect(name == expected, "Play's file name for " + title + ": " + name)
+        }
     }
 
     static func limits(made: [String: Data]) {
@@ -394,20 +553,20 @@ enum CheckDocumentCreation {
             expect((try? DocumentCreationCommand.parse(example.replacingOccurrences(of: "\"file\":\"Report.pdf\"", with: "\"text\":\"x\""))) != nil,
                    "the offer's example parses: " + example)
         }
-        // The App Store app's offer (like Play's create_document, owner 12/27, D8 and D9): PDF, HTML and CSV only.
+        // The App Store app's offer is Play's create_document (owner 12/27, D8 and D9): PDF, HTML and CSV only.
         let storeOffer = DocumentCreationPrompts.storeOffer
         expect(storeOffer.hasPrefix(DocumentCreationPrompts.storeLead) && storeOffer.contains("存到檔案") && storeOffer.contains("分享"),
                "the App Store offer starts with its lead and names the card's buttons")
-        expect(DocumentCreationPrompts.storeInStep.contains("file_create") && !DocumentCreationPrompts.storeInStep.hasPrefix(DocumentCreationPrompts.storeLead),
+        expect(DocumentCreationPrompts.storeInStep.contains("create_document") && !DocumentCreationPrompts.storeInStep.hasPrefix(DocumentCreationPrompts.storeLead),
                "the App Store in-step wording")
         for prompt in [storeOffer, DocumentCreationPrompts.storeInStep] {
-            for word in ["docx", "xlsx", "pptx", "zip", "wav", "word", "excel", "powerpoint"] {
+            for word in ["docx", "xlsx", "pptx", "zip", "wav", "word", "excel", "powerpoint", "file_create", "file_name", "markdown", "**"] {
                 expect(!prompt.lowercased().contains(word), "the App Store offer does not name " + word)
             }
-            expect(prompt.contains("pdf or html") && prompt.contains("table_index") && prompt.contains("apostrophe"),
-                   "the App Store offer explains html and Play's CSV rules")
+            expect(prompt.contains("Text is literal, not markup.") && prompt.contains("tableIndex") && prompt.contains("apostrophe"),
+                   "the App Store offer has Play's create_document description")
             let examples = prompt.components(separatedBy: "\n").filter { $0.hasPrefix("{") }
-            expect(examples.compactMap { try? DocumentCreationCommand.parse($0).format } == [.pdf, .csv], "the App Store offer shows a PDF and a CSV example")
+            expect(examples.compactMap { try? CreateDocumentCommand.parse($0).format } == [.pdf, .csv], "the App Store offer shows a PDF and a CSV example")
         }
     }
 }

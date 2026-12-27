@@ -450,8 +450,11 @@ public enum DocumentCreationPrompts {
     csv exports one | table | of the markdown, UTF-8 with a BOM; table_index (zero-based, among the tables) is required when there are several. Ask if the source or table selection is ambiguous. Formula-like fields (starting with = + - or @) gain an apostrophe; tell the user.
     """
 
-    static let closing = """
-    file_name has no folder; the format sets its extension. Write the content in the language of the user's request.
+    static let closing = "file_name has no folder; the format sets its extension. " + outcome
+
+    /// After a file is asked for, whichever tool made it.
+    static let outcome = """
+    Write the content in the language of the user's request.
     Only an ok result means the file was made: then answer briefly and name the file; do not repeat its content. Nothing is saved or sent until the user taps 存到檔案 (Save to Files) or 分享 (Share) on its card, so never say it was saved or sent. On a failure say it was not made and why, or correct the arguments once.
     """
 
@@ -478,21 +481,23 @@ public enum DocumentCreationPrompts {
     /// Offered inside a step that already runs the host's commands (the skill tools step, the MCP step).
     public static let inStep = "You may also make a file when the user asks for one (a PDF, HTML, CSV, Word, Excel, PowerPoint, ZIP or simple WAV rhythm): reply with exactly one file_create object; the host makes the file and shows it to the user as a card.\n" + commands
 
-    // The App Store app, like Play's create_document: PDF, HTML and CSV only; no Word, Excel, PowerPoint,
-    // ZIP or WAV file (owner 12/27, D8 and D9).
+    // The App Store app: Play's create_document itself (DocumentToolDefinition.kt and prompts/tools/create_document.md
+    // @ play.10, owner 12/27, D8 and D9): format, document (title and literal sections) and tableIndex; PDF, HTML and
+    // CSV only, the title naming the file. Play's description is word for word; the examples show its schema.
     static let storeCommands = """
-    {"action":"file_create","arguments":{"format":"pdf","file_name":"name","title":"optional title","markdown":"the whole document"}}
-    pdf or html: markdown with # headings, paragraphs, **bold**, - or 1. lists and | tables | with a | --- | row under the header. No images or links; text is literal, not HTML.
-    """ + "\n" + csvCommand + "\n" + """
+    {"action":"create_document","arguments":{"format":"pdf","document":{"title":"Title","sections":[{"type":"heading","text":"Summary","level":2},{"type":"paragraph","text":"Literal text."},{"type":"bulletList","items":["point","point"]},{"type":"table","columns":["Item","Qty"],"rows":[["Apple","3"]]}]}}}
+    {"action":"create_document","arguments":{"format":"csv","document":{"title":"Stock","sections":[{"type":"table","columns":["Item","Qty"],"rows":[["Apple","3"]]}]},"tableIndex":0}}
+    Generate a local HTML, PDF or CSV document from known source content. Never invent missing source content; ask when source or table selection is ambiguous. document contains title and sections: heading(text, level 1-6), paragraph(text), bulletList/orderedList(items: string[]), table(columns: string[], rows: string[][]). Text is literal, not markup. Max 250000 characters, 200 sections, 12 columns and 1000 rows per table. CSV exports one table, with formula protection (apostrophe prefix); disclose this to the user.
+    format is html, pdf or csv. tableIndex: CSV only: zero-based index among table sections; required when multiple tables exist. document.title (1-200 characters) is also the file's name; the format sets its extension.
     This app makes PDF, HTML and CSV files only. When the user asks for another kind of file, say so and offer one of these instead.
-    """ + "\n" + closing
+    """ + "\n" + outcome
 
     /// How the App Store app's offer in an ordinary chat begins.
-    public static let storeLead = "Files: when the user asks for a PDF, HTML or CSV file, make it with file_create instead of writing its content into your answer. Reply with exactly this JSON object and nothing else; the host makes the file on this device and shows it under your answer as a card the user can preview, save to Files or share."
+    public static let storeLead = "Files: when the user asks for a PDF, HTML or CSV file, make it with create_document instead of writing its content into your answer. Reply with exactly this JSON object and nothing else; the host makes the file on this device and shows it under your answer as a card the user can preview, save to Files or share."
 
     /// The App Store app's offer in an ordinary chat.
     public static let storeOffer = storeLead + "\n" + storeCommands
 
     /// The App Store app's offer inside a step that already runs the host's commands.
-    public static let storeInStep = "You may also make a PDF, HTML or CSV file when the user asks for one: reply with exactly one file_create object; the host makes the file and shows it to the user as a card.\n" + storeCommands
+    public static let storeInStep = "You may also make a PDF, HTML or CSV file when the user asks for one: reply with exactly one create_document object; the host makes the file and shows it to the user as a card.\n" + storeCommands
 }

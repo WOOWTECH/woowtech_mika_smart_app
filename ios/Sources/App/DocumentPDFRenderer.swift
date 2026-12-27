@@ -15,8 +15,10 @@ public enum DocumentPDFRenderer {
 
     /// The inline marks drawn. An exported answer keeps bold only
     /// (DocumentInlineEmphasis); a file the assistant creates also draws
-    /// italic and code (DocumentInlineStyle), as its Word file does.
-    public enum Marks: Sendable { case bold, boldItalicCode }
+    /// italic and code (DocumentInlineStyle), as its Word file does. Play's
+    /// create_document (the App Store app's file tool, D8) draws none: its text
+    /// is literal, ** and all.
+    public enum Marks: Sendable { case bold, boldItalicCode, plain }
 
     public static func render(_ report: DocumentReport, marks: Marks = .bold) throws -> Data {
         try render(report, pageLimit: maximumPages, marks: marks)
@@ -99,6 +101,8 @@ private struct PDFText {
                 attributed.append(NSAttributedString(string: run.text,
                     attributes: attributes(strong: bold || run.bold, italic: run.italic, code: run.code)))
             }
+        case .plain:
+            attributed.append(NSAttributedString(string: text, attributes: attributes(strong: bold)))
         }
         // Offsets count in the drawn string, the one without the marks.
         string = attributed.string as NSString

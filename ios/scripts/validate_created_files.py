@@ -3,7 +3,8 @@
 code with the writers: zipfile (every CRC, entry names and stored/deflated),
 ElementTree (every XML part is well formed), python-docx, openpyxl,
 python-pptx, pypdf, html.parser and csv (HTML and CSV as Play's
-create_document). The expected values come from manifest.json.
+create_document, from file_create's markdown and from create_document's
+sections). The expected values come from manifest.json.
 
 Run through uv, never from inside the sample folder:
 uv run --with python-docx --with openpyxl --with python-pptx --with pypdf python -I validate_created_files.py FOLDER
@@ -217,7 +218,10 @@ def page(check, path, entry):
     parser.close()
     check.expect(text.lower().startswith('<!doctype html>'), f'{path.name}: doctype')
     csp = getattr(parser, 'csp', '')
-    check.expect("default-src 'none'" in csp and "script-src 'none'" in csp, f'{path.name}: CSP loads nothing')
+    # The export's page names script-src too; Play's create_document page (D8) leaves it to default-src 'none'.
+    directives = dict((part.split() + [''])[:2] for part in csp.split(';') if part.split())
+    check.expect(directives.get('default-src') == "'none'" and directives.get('script-src', "'none'") == "'none'",
+                 f'{path.name}: CSP loads nothing')
     check.expect(not {'script', 'img', 'iframe', 'object', 'embed', 'link', 'a', 'form'} & set(parser.tags),
                  f'{path.name}: no active or loading tags {sorted(set(parser.tags))}')
     check.expect(not {'href', 'src', 'action'} & set(parser.attributes) and not any(a.startswith('on') for a in parser.attributes),
@@ -227,6 +231,11 @@ def page(check, path, entry):
     for wanted in entry['text']:
         check.expect(wanted in body, f'{path.name}: text {wanted!r}')
     check.expect(parser.tags.count('table') == entry['tables'], f'{path.name}: tables')
+    # create_document's text is literal (D8): no emphasis is drawn, and the title names the file.
+    for tag in entry.get('no_tags', []):
+        check.expect(tag not in parser.tags, f'{path.name}: no <{tag}>')
+    if 'file_name' in entry:
+        check.expect(path.name == entry['file_name'], f'{path.name}: named by the title')
 
 
 def table(check, path, entry):
