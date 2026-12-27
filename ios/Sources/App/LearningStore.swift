@@ -21,11 +21,11 @@ private struct LearningSnapshot: Codable {
     }
 }
 
-/// A line under the chat after Play's RunLearning (RunLearning.kt:85-157,
-/// strings_task.xml skill_learned / skill_verified / skill_suspended).
 /// 恢復上一版 could not put the previous version back (Android restorePreviousSkill's skill_restore_failed).
 struct SkillRestoreFailure: Error, Equatable {}
 
+/// A line under the chat after Play's RunLearning (RunLearning.kt:85-157,
+/// strings_task.xml skill_learned / skill_verified / skill_suspended).
 struct ChatSkillNote: Equatable, Identifiable {
     enum Kind: Equatable {
         /// A new draft waits under 待確認; 看看 opens it.

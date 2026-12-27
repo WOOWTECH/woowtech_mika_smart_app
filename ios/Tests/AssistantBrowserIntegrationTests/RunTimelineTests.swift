@@ -112,6 +112,14 @@ import AssistantPersistence
         XCTAssertEqual(RunTimelineStore.keep, 30, "Play's RunStore keeps 30 runs")
     }
 
+    func testRecordsStayOutOfBackupsLikePlay() throws {
+        let store = RunTimelineStore(root: folder)
+        try store.save(RunTimelineDraft(goal: "查月薪", startedAt: start, stepLimit: nil)
+            .finished(id: UUID(), outcome: nil, modelCalls: 1, at: start.addingTimeInterval(1)))
+        let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        XCTAssertEqual(values.isExcludedFromBackup, true, "Play sets allowBackup=\"false\"; the privacy page says run records are not backed up")
+    }
+
     func testPlaysWordingForARecord() {
         let copy = RunTimelineCopy(localizer: AppLocalizer(language: .traditionalChinese))
         var draft = RunTimelineDraft(goal: "幫我找職缺", startedAt: start, stepLimit: 2)

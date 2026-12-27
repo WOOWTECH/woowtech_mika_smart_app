@@ -58,9 +58,11 @@ class VoiceInputStandaloneTests(unittest.TestCase):
             return found[0]
         resources = ROOT / "Sources/App/Resources"
         traditional = prompt(resources / "zh-Hant.lproj/InfoPlist.strings")
-        for name in ("Info-Release.plist", "Info-Debug.plist"):
+        for name in ("Info-Release.plist", "Info-Debug.plist", "Info-WoowtechBot.plist"):
             with self.subTest(plist=name):
                 self.assertEqual(prompt(ROOT / "Configuration" / name), traditional)
+                # The prompt offers approximate location by default (BotWebGeolocationTests checks the bundle).
+                self.assertIs(plistlib.loads((ROOT / "Configuration" / name).read_bytes()).get("NSLocationDefaultAccuracyReduced"), True)
         for text, site, approximate in ((traditional, "woowtechbot 服務的網站", "大略位置"),
                                         (prompt(resources / "en.lproj/InfoPlist.strings"),
                                          "woowtechbot service's website", "approximate location")):

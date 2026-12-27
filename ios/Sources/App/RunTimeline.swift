@@ -275,8 +275,15 @@ final class RunTimelineStore {
         return all().first { $0.branchAnswers?.contains(id) == true }
     }
 
+    /// Play turns backup off for the whole app (allowBackup="false"), so its run records never leave the phone. The
+    /// records hold goals and page text, so they stay out of iCloud and computer backups here too, like the
+    /// conversations.
     private func write(_ record: RunTimelineRecord) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        var folder = root
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try folder.setResourceValues(values)
         try Self.encoder.encode(record).write(to: url(for: record.id), options: [.atomic])
     }
 
