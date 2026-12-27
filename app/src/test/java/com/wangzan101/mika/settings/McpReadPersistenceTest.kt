@@ -95,6 +95,42 @@ class McpReadPersistenceTest {
         assertEquals("one", store().token(a.id))
     }
 
+    /** 編輯已存在的 server 要改 Key 或清 OAuth 時憑據讀不到:配置不改、Key 不變;讀得到之後照常改。WOOWTECH fork。 */
+    @Test fun editingWithATokenWhileUnreadableChangesNothing() {
+        val s = store()
+        val a = s.add("A", "https://a.example/mcp", "one").getOrThrow()
+        val renamed = a.copy(name = "A2")
+        failNext = true
+        val r = runCatching { s.update(renamed, "two", clearOAuth = false) }
+        assertTrue(r.exceptionOrNull() is IOException)
+        assertEquals(listOf(a), s.servers.value)
+        assertEquals(listOf(a), store().servers.value)
+        assertEquals("one", store().token(a.id))
+
+        s.setOAuthTokens(a.id, oauth)
+        failNext = true
+        assertTrue(runCatching { s.update(renamed, null, clearOAuth = true) }.exceptionOrNull() is IOException)
+        assertEquals(listOf(a), store().servers.value)
+        assertEquals(oauth, store().oauthTokens(a.id))
+
+        s.update(renamed, "two", clearOAuth = true).getOrThrow()
+        assertEquals(listOf(renamed), store().servers.value)
+        assertEquals("two", store().token(a.id))
+        assertEquals(null, store().oauthTokens(a.id))
+    }
+
+    /** 只改名字、不碰 Key 時不用讀憑據:讀不到也照常存。 */
+    @Test fun editingWithoutTouchingCredentialsDoesNotNeedThem() {
+        val s = store()
+        val a = s.add("A", "https://a.example/mcp", "one").getOrThrow()
+        failNext = true
+        s.update(a.copy(name = "A2"), null, clearOAuth = false).getOrThrow()
+        assertTrue("沒有去讀憑據(失敗還沒被用掉)", failNext)
+        failNext = false
+        assertEquals("A2", store().servers.value.single().name)
+        assertEquals("one", store().token(a.id))
+    }
+
     /** 文件真的不存在时照舊從空表開始。 */
     @Test fun missingFileStartsEmpty() {
         val s = store()

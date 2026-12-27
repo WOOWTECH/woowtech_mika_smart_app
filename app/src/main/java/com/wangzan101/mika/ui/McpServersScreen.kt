@@ -163,10 +163,8 @@ private fun McpServerDialog(
         val result = if (savedId == null) {
             store.add(cfg, token.ifBlank { null }).onSuccess { savedId = it.id }
         } else {
-            store.update(cfg).also {
-                if (it.isSuccess && token.isNotBlank()) store.setToken(cfg.id, token)
-                if (it.isSuccess && !oauth && initial?.auth == "oauth") store.clearOAuth(cfg.id)
-            }
+            // 先确认凭据读得到再改配置(读不到抛 IOException,由 save() 接住),见 McpServerStore.update(config, token, clearOAuth)
+            store.update(cfg, token.ifBlank { null }, clearOAuth = !oauth && initial?.auth == "oauth")
         }
         result.exceptionOrNull()?.let {
             feedback.publish(feedback.revision, mcpValidationMessage(it.message, context::getString))

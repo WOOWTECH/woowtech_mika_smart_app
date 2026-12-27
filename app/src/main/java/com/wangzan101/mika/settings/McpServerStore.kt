@@ -127,6 +127,20 @@ class McpServerStore(
     }
 
     /**
+     * 编辑已存在的 server,连同 Key 一起改(WOOWTECH fork,接着 upstream 838736b2a 的移植)。
+     * 要存新 Key 或清掉 OAuth 时先确认凭据读得到:读不到就抛 [IOException],配置也不改,
+     * 免得设定已经改了、Key 却没存,画面又说「没能储存」让人以为什么都没变。
+     */
+    @Synchronized fun update(config: McpServerConfig, token: String?, clearOAuth: Boolean): Result<McpServerConfig> {
+        validate(config)?.let { return Result.failure(IllegalArgumentException(it)) }
+        if (!token.isNullOrBlank() || clearOAuth) loadSecrets()
+        return update(config).also {
+            if (it.isSuccess && !token.isNullOrBlank()) setToken(config.id, token)
+            if (it.isSuccess && clearOAuth) clearOAuth(config.id)
+        }
+    }
+
+    /**
      * 删掉一个 server。upstream 838736b2a:先读凭据,读不到就抛 [IOException]、什么都不改
      * (配置也不删),免得留下孤儿凭据或把别的 server 的凭据洗掉。
      */
