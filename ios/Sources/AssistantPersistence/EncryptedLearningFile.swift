@@ -67,6 +67,12 @@ public final class EncryptedLearningFile {
     /// Fingerprint of the exact ciphertext last successfully loaded or saved.
     /// Nil also follows a failed load; callers must separately track success.
     public private(set) var loadedRevision: Data?
+    /// The last load read the file but could not open it: not a vault envelope, no key for it
+    /// (the key is gone), failed authentication, or contents that do not decode. A file that
+    /// could not be read, or a Keychain that refused (locked, busy), is not damage. The thrown
+    /// error stays as it was; this only tells a caller that may set the file aside (Play's
+    /// EncryptedMemoryFile.moveAside) which failures are worth retrying.
+    public private(set) var lastLoadWasDamaged = false
 
     public init(url: URL, keys: any LearningKeyStore) {
         self.url = url
@@ -118,6 +124,7 @@ public final class EncryptedLearningFile {
     public func load<T: Decodable>(_ type: T.Type) throws -> T? {
         loaded = false
         loadedRevision = nil
+        lastLoadWasDamaged = false
         let attributes: [FileAttributeKey: Any]
         do {
             attributes = try FileManager.default.attributesOfItem(atPath: url.path)
@@ -132,19 +139,27 @@ public final class EncryptedLearningFile {
             }
             throw LearningFileError.unavailable
         }
+        // Marks the failures that are damage, not a passing refusal, before rethrowing them.
+        func damaged(_ error: Error) -> Error { lastLoadWasDamaged = true; return error }
         do {
-            guard attributes[.type] as? FileAttributeType == .typeRegular else { throw LearningFileError.invalidData }
+            guard attributes[.type] as? FileAttributeType == .typeRegular else { throw damaged(LearningFileError.invalidData) }
             guard let size = attributes[.size] as? NSNumber, size.intValue <= Self.maximumBytes else {
-                throw LearningFileError.tooLarge
+                throw damaged(LearningFileError.tooLarge)
             }
             let bytes = try Data(contentsOf: url)
-            guard bytes.count <= Self.maximumBytes else { throw LearningFileError.tooLarge }
-            let envelope = try JSONDecoder().decode(Envelope.self, from: bytes)
-            guard envelope.version == 1, UUID(uuidString: envelope.keyID) != nil else { throw LearningFileError.invalidData }
-            guard let key = try keys.read(id: envelope.keyID), key.count == 32 else { throw LearningFileError.missingKey }
-            let plaintext = try AES.GCM.open(AES.GCM.SealedBox(combined: envelope.sealed),
-                using: SymmetricKey(data: key), authenticating: Self.aad(envelope.keyID))
-            let result = try JSONDecoder().decode(type, from: plaintext)
+            guard bytes.count <= Self.maximumBytes else { throw damaged(LearningFileError.tooLarge) }
+            let envelope: Envelope
+            do { envelope = try JSONDecoder().decode(Envelope.self, from: bytes) } catch { throw damaged(error) }
+            guard envelope.version == 1, UUID(uuidString: envelope.keyID) != nil else { throw damaged(LearningFileError.invalidData) }
+            // A Keychain that throws (locked, busy) is a passing refusal; no key at all is damage.
+            guard let key = try keys.read(id: envelope.keyID), key.count == 32 else { throw damaged(LearningFileError.missingKey) }
+            let plaintext: Data
+            do {
+                plaintext = try AES.GCM.open(AES.GCM.SealedBox(combined: envelope.sealed),
+                    using: SymmetricKey(data: key), authenticating: Self.aad(envelope.keyID))
+            } catch { throw damaged(error) }
+            let result: T
+            do { result = try JSONDecoder().decode(type, from: plaintext) } catch { throw damaged(error) }
             currentKeyID = envelope.keyID
             loaded = true
             reloadRequired = false
@@ -153,6 +168,42 @@ public final class EncryptedLearningFile {
         } catch let error as LearningFileError { throw error }
         catch { throw LearningFileError.unavailable }
     }
+
+    /// Play EncryptedMemoryFile.moveAside: a vault that is damaged (see `lastLoadWasDamaged`) is
+    /// renamed beside itself, `<name>.broken-<yyyyMMddHHmmss>`, never overwritten, and the owner
+    /// starts from empty as if the file were absent; the next save writes a new vault under a new
+    /// key. Call while holding `withExclusiveAccess`. Returns the set-aside file's name.
+    public func setAside(now: Date) throws -> String {
+        let directory = url.deletingLastPathComponent()
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMddHHmmss"
+        let base = url.lastPathComponent + Self.setAsideMarker + formatter.string(from: now)
+        var name = base
+        var number = 1
+        while FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path) {
+            name = base + "-\(number)"
+            number += 1
+        }
+        do { try FileManager.default.moveItem(at: url, to: directory.appendingPathComponent(name)) }
+        catch { throw LearningFileError.unavailable }
+        currentKeyID = nil; loadedRevision = nil
+        loaded = true; reloadRequired = false; lastLoadWasDamaged = false
+        return name
+    }
+
+    /// Play EncryptedMemoryFile.wipe deletes the set-aside copies with the memory on 全部清除.
+    /// Best effort: a copy that cannot be deleted stays, and nothing reads it.
+    public func removeSetAside() {
+        let directory = url.deletingLastPathComponent()
+        let prefix = url.lastPathComponent + Self.setAsideMarker
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in names where name.hasPrefix(prefix) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
+    }
+
+    private static let setAsideMarker = ".broken-"
 
     /// Call while holding `withExclusiveAccess`. This opaque digest is over
     /// ciphertext, not a persisted schema revision or a hash of private text.

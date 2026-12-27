@@ -7,6 +7,7 @@
 "language.saveFailed" = "無法讀回語言設定，請重新選擇。";
 "common.done" = "完成";
 "learning.unavailable" = "記憶資料暫時無法讀取，原檔保留且不會被覆寫。請解鎖後重試。";
+"learning.memoryUnreadable" = "記憶暫時讀不出來，稍後再試";
 "learning.profileSaved" = "個人檔案已儲存，下一次對話任務開始時生效。";
 "learning.procedureApproved" = "已批准這條操作偏好，後續任務可以參考。";
 "learning.procedureDeclined" = "已拒絕這條操作偏好；有可用撤銷紀錄時恢復修改前內容。";

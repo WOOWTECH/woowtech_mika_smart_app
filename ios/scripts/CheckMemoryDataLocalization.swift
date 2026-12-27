@@ -62,6 +62,13 @@ enum CheckMemoryDataLocalization {
         precondition(english.text(.tabPendingCount, Int64(4)) == "To review 4")
         precondition(english.text(.routeCount, Int64(2)) == "2 routes")
         precondition(english.text(.routeCountOne, Int64(1)) == "1 route")
+        // Play memory_learn, memory_clear_body, memory_unreadable and web_data_note (裝置 for 手機).
+        precondition(traditional.text(.learnSkills) == "從做過的事裡學（技能和 App 知識）")
+        precondition(traditional.text(.learnSkillsSub) == "學到的技能和 App 知識要你收下才會用")
+        precondition(traditional.text(.clearBody) == "所有記憶、學到的技能和草稿都會刪掉。" && !traditional.text(.clearBody).contains("個人檔案"))
+        precondition(traditional.text(.setAside) == "之前的記憶讀不出來，已另存，現在從空開始。")
+        precondition(traditional.text(.signInsNote).contains("這臺裝置上渥屋助理的私有目錄裡"))
+        precondition(traditional.text(.appKnowledgeDrafts) == "App 知識的補充與修訂" && traditional.text(.appKnowledge) == "App 知識")
         precondition(english.text(.signInsSignedOut, "example.com").hasPrefix("Signed out of example.com.")
                      && traditional.text(.signInsSignedOut, "example.com").hasPrefix("已登出 example.com。"))
         precondition(english.text(.saidSource, "Nov 11", "") == "You said on Nov 11: “”")

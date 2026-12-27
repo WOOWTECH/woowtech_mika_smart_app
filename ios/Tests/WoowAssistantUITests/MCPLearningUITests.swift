@@ -157,7 +157,7 @@ final class MCPLearningUITests: XCTestCase {
 
     private func openMemory() {
         navigate("memory")
-        XCTAssertFalse(app.staticTexts["memory.unavailable"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["memory.setAside"].firstMatch.exists)
         assertNoMemoryProblem(in: app)
         selectSegment("memories")
         let searchField = app.textFields["memory.search"].firstMatch

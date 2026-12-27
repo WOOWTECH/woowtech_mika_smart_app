@@ -1,6 +1,21 @@
 import XCTest
+import AssistantMemory
+import AssistantPersistence
 import AssistantSkills
 @testable import WoowAssistant
+
+/// A key store for one test: refuse = a Keychain that will not answer now (locked, busy).
+private final class ParityLearningKeys: LearningKeyStore {
+    var values: [String: Data] = [:]
+    var refuse = false
+    func read(id: String) throws -> Data? {
+        if refuse { throw LearningFileError.unavailable }
+        return values[id]
+    }
+    func insert(_ key: Data, id: String) throws { values[id] = key }
+    func remove(id: String) throws { values.removeValue(forKey: id) }
+    func removeAll(except id: String) throws { values = values.filter { $0.key == id } }
+}
 
 /// The App Store app against Play 0.1.37-play.10, item by item, for the rows the
 /// comparison table had left as "same, not compared" (docs/play-parity-20261227/
@@ -43,6 +58,104 @@ import AssistantSkills
         XCTAssertEqual(english.text(.routeCountDetailOne, Int64(1)), "1 route · repeats what worked before, faster")
         XCTAssertEqual(english.text(.routeCountDetail, Int64(2)), "2 routes · repeats what worked before, faster")
         XCTAssertEqual(hant.text(.routeCountDetailOne, Int64(1)), "1 條 · 做過的事下次照著做，更快")
+    }
+
+    /// Play memory_learn / memory_learn_sub (the switch is skills and App knowledge), memory_clear_body
+    /// (Play's list, without the profile), memory_unreadable, and web_data_note with 裝置 for 手機.
+    func testSwitchClearAndSignInWordsFollowPlay() {
+        let hant = MemoryDataCopy(language: .traditionalChinese)
+        let english = MemoryDataCopy(language: .english)
+        XCTAssertEqual(hant.text(.learnSkills), "從做過的事裡學（技能和 App 知識）")
+        XCTAssertEqual(hant.text(.learnSkillsSub), "學到的技能和 App 知識要你收下才會用")
+        XCTAssertEqual(english.text(.learnSkills), "Learn from past tasks (skills and app notes)")
+        XCTAssertEqual(english.text(.learnSkillsSub), "What woowtech agent learns is used only after you accept it")
+        XCTAssertEqual(hant.text(.clearBody), "所有記憶、學到的技能和草稿都會刪掉。")
+        XCTAssertEqual(english.text(.clearBody), "All memory, learned skills and drafts will be deleted.")
+        XCTAssertEqual(hant.text(.setAside), "之前的記憶讀不出來，已另存，現在從空開始。")
+        XCTAssertEqual(english.text(.setAside), "Earlier memory couldn’t be read; it was set aside and woowtech agent starts fresh.")
+        XCTAssertEqual(hant.text(.signInsNote), "網站的登入資料只存在這臺裝置上渥屋助理的私有目錄裡，沒有另行加密，和系統瀏覽器的保護程度相同。")
+        XCTAssertEqual(english.text(.signInsNote),
+                       "Website sign-in data is stored only in woowtech agent’s private folder on this device, without extra encryption — the same protection as the system browser.")
+        // Play memory_unavailable: a change while the file cannot be read.
+        XCTAssertEqual(LearningStore.message(LearningFileError.notLoaded), "記憶暫時讀不出來，稍後再試")
+        XCTAssertEqual(AppLocalizer(language: .english).stored(LearningStore.message(LearningFileError.notLoaded)),
+                       "Memory can’t be read right now; try again later")
+    }
+
+    /// Play SkillsSection AppKnowledgeItem: the state line, 收下試用 on a draft, 歸檔 unless proven or stood in for.
+    /// Play's App knowledge headings, which stay hidden here because there is none.
+    func testAppKnowledgeRowsFollowPlay() {
+        let hant = MemoryDataCopy(language: .traditionalChinese)
+        func row(_ stage: AppKnowledgeRow.Stage, revision: Bool = false, replaced: Bool = false) -> AppKnowledgeRow {
+            AppKnowledgeRow(id: "a", name: "App", markdown: "", stage: stage, revision: revision, replaced: replaced)
+        }
+        XCTAssertEqual(hant.text(row(.draft).stageKey), "補充，還沒用上")
+        XCTAssertEqual(hant.text(row(.draft, revision: true).stageKey), "修訂，還沒用上")
+        XCTAssertEqual(hant.text(row(.trial).stageKey), "試用中，還沒用它辦成過事")
+        XCTAssertEqual(hant.text(row(.verified).stageKey), "用它辦成過事")
+        XCTAssertEqual(hant.text(row(.archived).stageKey), "已歸檔")
+        XCTAssertEqual(hant.text(row(.verified, replaced: true).stageKey), "暫時由試用中的修訂頂替")
+        XCTAssertTrue(row(.draft).canArchive && row(.trial).canArchive)
+        XCTAssertFalse(row(.verified).canArchive || row(.trial, replaced: true).canArchive)
+        XCTAssertEqual(hant.text(.appKnowledgeDrafts), "App 知識的補充與修訂")
+        XCTAssertEqual(hant.text(.appKnowledge), "App 知識")
+        XCTAssertEqual(hant.text(.appKnowledgeArchive), "歸檔")
+    }
+
+    /// Play EncryptedMemoryFile and MemoryStore: a damaged file is set aside under <name>.broken-<time>,
+    /// never overwritten, and memory starts from empty with a notice; a Keychain that will not answer now
+    /// is not damage, the file stays, a change says 記憶暫時讀不出來，稍後再試 and the store is read again
+    /// later; 全部清除 deletes the set-aside copies.
+    func testDamagedMemoryFileIsSetAsideLikePlay() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("woow-parity-e1-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("learning.vault"), keys = ParityLearningKeys()
+        func open() -> LearningStore { LearningStore(vault: EncryptedLearningFile(url: file, keys: keys)) }
+        let store = open()
+        XCTAssertTrue(store.mutateMemory { try $0.add(kind: .fact, content: "Likes oolong") })
+        let saved = try Data(contentsOf: file)
+
+        keys.refuse = true
+        let locked = open()
+        XCTAssertFalse(locked.available)
+        XCTAssertNil(locked.setAsideNotice)
+        XCTAssertNil(locked.error, "Like Play, a file that cannot be read yet says nothing until a change")
+        XCTAssertEqual(try Data(contentsOf: file), saved)
+        XCTAssertFalse(locked.mutateMemory { try $0.add(kind: .fact, content: "Not now") })
+        XCTAssertEqual(locked.error, "記憶暫時讀不出來，稍後再試")
+        XCTAssertFalse(locked.reloadIfNeeded())
+        XCTAssertEqual(try Data(contentsOf: file), saved)
+        keys.refuse = false
+        XCTAssertTrue(locked.reloadIfNeeded())
+        XCTAssertEqual(locked.memory.memories.map(\.content), ["Likes oolong"])
+        keys.refuse = true
+        let atTask = open()
+        keys.refuse = false
+        _ = atTask.contextMessages(for: "anything")
+        XCTAssertTrue(atTask.available, "A task start reads the store again, like Play's reloadIfNeeded")
+
+        try Data("not a vault".utf8).write(to: file, options: .atomic)
+        let damaged = open()
+        XCTAssertTrue(damaged.available)
+        XCTAssertTrue(damaged.memory.memories.isEmpty)
+        let name = try XCTUnwrap(damaged.setAsideNotice)
+        XCTAssertTrue(name.hasPrefix("learning.vault.broken-"))
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(name)), Data("not a vault".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "Nothing is written before the next change")
+        XCTAssertTrue(damaged.mutateMemory { try $0.add(kind: .fact, content: "Fresh start") })
+        XCTAssertEqual(open().memory.memories.map(\.content), ["Fresh start"])
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(name)), Data("not a vault".utf8))
+
+        // The vault's key is gone: damage too (Play: 密钥失效), set aside beside the first copy.
+        keys.values.removeAll()
+        let keyless = open()
+        XCTAssertTrue(keyless.available && keyless.memory.memories.isEmpty)
+        XCTAssertNotEqual(try XCTUnwrap(keyless.setAsideNotice), name)
+        XCTAssertTrue(keyless.clearAll())
+        XCTAssertNil(keyless.setAsideNotice)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.contains(".broken-") }, [])
+        XCTAssertTrue(open().available)
     }
 
     /// Android MemoryViewModel SKILL_PROBLEMS and restorePreviousSkill, in both languages.

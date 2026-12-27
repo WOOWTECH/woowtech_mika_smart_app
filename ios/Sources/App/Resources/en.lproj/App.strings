@@ -7,6 +7,7 @@
 "language.saveFailed" = "Could not verify the saved language. Please select it again.";
 "common.done" = "Done";
 "learning.unavailable" = "Memory data can’t be read right now. The original file is kept and won’t be overwritten. Unlock the device and try again.";
+"learning.memoryUnreadable" = "Memory can’t be read right now; try again later";
 "learning.profileSaved" = "Profile saved. It applies from your next conversation task.";
 "learning.procedureApproved" = "Procedure approved. Later tasks can use it.";
 "learning.procedureDeclined" = "Procedure declined. If there’s an undo record, the earlier content is restored.";

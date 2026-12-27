@@ -79,6 +79,15 @@
       }
     },
     {
+      "case": "learningMemoryUnreadable",
+      "key": "learning.memoryUnreadable",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "記憶暫時讀不出來，稍後再試",
+        "en": "Memory can’t be read right now; try again later"
+      }
+    },
+    {
       "case": "learningProfileSaved",
       "key": "learning.profileSaved",
       "parameters": [],

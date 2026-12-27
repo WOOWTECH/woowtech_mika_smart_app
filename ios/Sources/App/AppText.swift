@@ -11,6 +11,7 @@ enum AppText: Equatable {
     case languageSaveFailed
     case commonDone
     case learningUnavailable
+    case learningMemoryUnreadable
     case learningProfileSaved
     case learningProcedureApproved
     case learningProcedureDeclined
@@ -1540,6 +1541,7 @@ enum AppText: Equatable {
         case .languageSaveFailed: return "language.saveFailed"
         case .commonDone: return "common.done"
         case .learningUnavailable: return "learning.unavailable"
+        case .learningMemoryUnreadable: return "learning.memoryUnreadable"
         case .learningProfileSaved: return "learning.profileSaved"
         case .learningProcedureApproved: return "learning.procedureApproved"
         case .learningProcedureDeclined: return "learning.procedureDeclined"
@@ -3262,6 +3264,7 @@ enum AppText: Equatable {
         case .languageSaveFailed: return "無法讀回語言設定，請重新選擇。"
         case .commonDone: return "完成"
         case .learningUnavailable: return "記憶資料暫時無法讀取，原檔保留且不會被覆寫。請解鎖後重試。"
+        case .learningMemoryUnreadable: return "記憶暫時讀不出來，稍後再試"
         case .learningProfileSaved: return "個人檔案已儲存，下一次對話任務開始時生效。"
         case .learningProcedureApproved: return "已批准這條操作偏好，後續任務可以參考。"
         case .learningProcedureDeclined: return "已拒絕這條操作偏好；有可用撤銷紀錄時恢復修改前內容。"

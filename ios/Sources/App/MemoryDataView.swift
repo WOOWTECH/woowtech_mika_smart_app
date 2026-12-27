@@ -79,10 +79,17 @@ struct MemoryDataView: View {
     // Like Play's import, any tool Play or this app knows may be mentioned.
     private let toolNames = LearningStore.skillToolNames
 
-    /// Android MemoryUi.pendingCount: the pending memories the search shows, plus the skill drafts.
+    /// Android MemoryUi.pendingCount: the pending memories the search shows, the skill drafts and the
+    /// App knowledge drafts.
     private var pendingCount: Int {
-        matchingMemories(status: .pending).count + store.skills.pending.count
+        matchingMemories(status: .pending).count + store.skills.pending.count + appKnowledgeDrafts.count
     }
+
+    /// Play's App knowledge (SkillsUi.appKnowledge) is learned while operating other apps. This app
+    /// never operates other apps, so there is none and, like Play's store build, both App knowledge
+    /// sections stay hidden.
+    private var appKnowledge: [AppKnowledgeRow] { store.appKnowledge }
+    private var appKnowledgeDrafts: [AppKnowledgeRow] { appKnowledge.filter { $0.stage == .draft } }
 
     private func showRequestedPendingSkills() {
         guard store.pendingSkillsRequest != nil else { return }
@@ -101,12 +108,12 @@ struct MemoryDataView: View {
                 #endif
                 notices
                 header
-                if store.available {
-                    switch segment {
-                    case .memories: memorySections
-                    case .skills: skillsSections
-                    case .pending: pendingSections
-                    }
+                // Like Play, the page shows what it has even while the file cannot be read; a change
+                // then says 記憶暫時讀不出來，稍後再試.
+                switch segment {
+                case .memories: memorySections
+                case .skills: skillsSections
+                case .pending: pendingSections
                 }
                 preferencesSection
                 savedDataSection
@@ -143,8 +150,9 @@ struct MemoryDataView: View {
         }
         .memoryNavigationBackground(palette.background)
         .tint(palette.accent)
-        // 看看 under a learned-skill note in chat opens 待確認, like Play.
-        .onAppear { showRequestedPendingSkills() }
+        // 看看 under a learned-skill note in chat opens 待確認, like Play. A store that could not be
+        // read is read again first (Play MemoryStore.reloadIfNeeded).
+        .onAppear { store.reloadIfNeeded(); showRequestedPendingSkills() }
         .onChange(of: store.pendingSkillsRequest) { _, _ in showRequestedPendingSkills() }
         .sheet(item: $sheet, onDismiss: {
             let next = afterSheet
@@ -198,19 +206,16 @@ struct MemoryDataView: View {
 
     // MARK: Notices
 
-    /// The data could not be read: the original stays, and it can be read again. Other one-off messages
-    /// are Android's notice dialog (知道了) in the bot build, a card here in the store build.
+    /// Play MemoryScreen's brokenNotice card: a damaged memory file was set aside and memory starts
+    /// from empty. Other one-off messages are Android's notice dialog (知道了) in the bot build, a card
+    /// here in the store build.
     @ViewBuilder private var notices: some View {
-        if !store.available {
+        if store.setAsideNotice != nil {
             MikaSettingsCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(copy.text(.unavailable)).scaledFont(size: 13).foregroundStyle(palette.warn)
-                        .accessibilityIdentifier("memory.unavailable")
-                    Button(copy.text(.reload)) { store.reload() }
-                        .scaledFont(size: 14, weight: .medium)
-                        .accessibilityIdentifier("memory.reload")
-                }
-                .padding(16)
+                Text(copy.text(.setAside)).scaledFont(size: 13).foregroundStyle(palette.warn)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .accessibilityIdentifier("memory.setAside")
             }
             .padding(.top, 8)
         }
@@ -391,7 +396,8 @@ struct MemoryDataView: View {
 
     @ViewBuilder private var pendingSections: some View {
         let items = matchingMemories(status: .pending)
-        if items.isEmpty && store.skills.pending.isEmpty {
+        // Play: ui.pendingCount == 0, which counts the App knowledge drafts too.
+        if items.isEmpty && store.skills.pending.isEmpty && appKnowledgeDrafts.isEmpty {
             emptyNote(copy.text(.emptyPending), id: "memory.pending.empty")
         }
         if !items.isEmpty {
@@ -422,6 +428,51 @@ struct MemoryDataView: View {
                     ForEach(Array(store.skills.pending.enumerated()), id: \.element.id) { index, draft in
                         if index > 0 { hairline }
                         draftRow(draft)
+                    }
+                }
+            }
+        }
+        appKnowledgeSection(.appKnowledgeDrafts, rows: appKnowledgeDrafts)
+    }
+
+    /// Play SkillsSection: App knowledge drafts under 待確認 (App 知識的補充與修訂), the ones in use
+    /// under 技能 (App 知識). Hidden when there are none.
+    @ViewBuilder private func appKnowledgeSection(_ title: MemoryDataKey, rows: [AppKnowledgeRow]) -> some View {
+        if !rows.isEmpty {
+            MikaSettingsGroupLabel(title: copy.text(title)).padding(.top, 8)
+            MikaSettingsCard {
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        if index > 0 { hairline }
+                        appKnowledgeItem(row)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Play AppKnowledgeItem: tapping opens the full text; a draft can be accepted for a trial; one not
+    /// yet proven can be archived; one replaced by a revision on trial is only shown.
+    private func appKnowledgeItem(_ row: AppKnowledgeRow) -> some View {
+        let key = "app-" + row.id
+        let open = expanded.contains(key)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { toggle(key) } label: {
+                listText(title: row.name, subtitle: copy.text(row.stageKey), detail: nil)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("skills.app.\(row.id)")
+            changesAndText(row.changedLines, markdown: row.markdown, expanded: open, id: "skills.appDocument.\(row.id)")
+            rowActions {
+                smallButton(copy.text(open ? .hideFullText : .fullText), id: "skills.appFullText.\(row.id)") { toggle(key) }
+                if row.stage == .draft {
+                    smallButton(copy.text(.acceptTrial), primary: true, id: "skills.appApprove.\(row.id)") {
+                        store.approveAppKnowledge(id: row.id)
+                    }
+                }
+                if row.canArchive {
+                    smallButton(copy.text(.appKnowledgeArchive), id: "skills.appArchive.\(row.id)") {
+                        store.archiveAppKnowledge(id: row.id)
                     }
                 }
             }
@@ -501,6 +552,7 @@ struct MemoryDataView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("skills.import")
         }
+        appKnowledgeSection(.appKnowledge, rows: appKnowledge.filter { $0.stage != .draft })
     }
 
     private func importSkill() {
@@ -657,7 +709,6 @@ struct MemoryDataView: View {
             }
             #endif
         }
-        .disabled(!store.available)
     }
 
     private func switchRow(_ title: String, _ subtitle: String, _ keyPath: WritableKeyPath<MemoryPreferences, Bool>, id: String) -> some View {
@@ -695,7 +746,6 @@ struct MemoryDataView: View {
                                 value: copy.text(store.routes.routes.count == 1 ? .routeCountOne : .routeCount, Int64(store.routes.routes.count)))
                     }
                     .buttonStyle(.plain)
-                    .disabled(!store.available)
                     .accessibilityIdentifier("memory.routes")
                 }
             }
@@ -706,6 +756,9 @@ struct MemoryDataView: View {
         MikaSettingsCard {
             Button {
                 store.dismissNotice()
+                // Play's 全部清除 works on a file it could not read; this one rereads it first, so the
+                // two confirmations that follow are against what is stored now.
+                store.reloadIfNeeded()
                 #if WOOWTECHBOT
                 dialog = .clear(stage: 1)
                 #else
@@ -875,7 +928,8 @@ struct MemoryDataView: View {
                 // UIKit can optimistically animate the switch before SwiftUI
                 // rereads the unchanged persisted value. Recreate that control.
                 preferenceRefreshID = UUID()
-                preferenceFailure = keyPath
+                // A store that could not be read already says Play's 記憶暫時讀不出來，稍後再試.
+                if store.available { preferenceFailure = keyPath }
             }
         })
     }

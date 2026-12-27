@@ -81,7 +81,7 @@ extension AppText {
     }
 
     private static let storedFixed: [AppText] = [
-        .learningUnavailable, .learningProfileSaved, .learningProcedureApproved, .learningProcedureDeclined,
+        .learningUnavailable, .learningMemoryUnreadable, .learningProfileSaved, .learningProcedureApproved, .learningProcedureDeclined,
         .learningClearedKeyPending, .learningUseCountFailed,
         .learningTidyUnconfirmed, .learningTidyConflict, .learningTidyBusy, .learningTidyFailed,
         .learningWebNotSaved, .learningNotSaved, .learningSkillRecordFailed, .learningBusy, .learningConflict,

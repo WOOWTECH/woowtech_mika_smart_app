@@ -144,7 +144,7 @@ final class LiveMCPConversationUITests: XCTestCase {
         func openMemory() {
             navigate("memory")
             XCTAssertTrue(app.staticTexts["memory.status"].waitForExistence(timeout: 5))
-            XCTAssertFalse(app.staticTexts["memory.unavailable"].firstMatch.exists)
+            XCTAssertFalse(app.staticTexts["memory.setAside"].firstMatch.exists)
             assertNoMemoryProblem(in: app)
             segment("memories")
             let search = app.textFields["memory.search"].firstMatch

@@ -313,7 +313,7 @@ final class BrowserLearningUITests: XCTestCase {
     private func openMemory() {
         navigateMikaSection("memory", in: app)
         XCTAssertTrue(app.staticTexts["memory.status"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["memory.unavailable"].exists)
+        XCTAssertFalse(app.staticTexts["memory.setAside"].exists)
     }
 
     private func select(_ segment: String) {

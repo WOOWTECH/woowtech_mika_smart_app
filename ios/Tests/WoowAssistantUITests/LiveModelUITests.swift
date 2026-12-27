@@ -355,7 +355,7 @@ final class LiveModelUITests: XCTestCase {
         }
         func openMemory(in application: XCUIApplication) {
             navigate(to: "memory", in: application)
-            XCTAssertFalse(application.staticTexts["memory.unavailable"].firstMatch.exists)
+            XCTAssertFalse(application.staticTexts["memory.setAside"].firstMatch.exists)
             assertNoMemoryProblem(in: application)
             let segment = application.buttons["memory.segment.memories"].firstMatch
             waitUntilHittable(segment)

@@ -1665,7 +1665,8 @@ private enum CheckProfileChatApp {
         let damagedEnv = try Environment(); defer { try? damagedEnv.close() }
         try Data("synthetic corrupt ciphertext".utf8).write(to: damagedEnv.file, options: .atomic)
         damagedEnv.store.reload()
-        try check(!damagedEnv.store.available, "corrupt vault fails closed")
+        try check(damagedEnv.store.available && damagedEnv.store.setAsideNotice != nil
+                  && (try? damagedEnv.bytes()) == nil, "corrupt vault is set aside and the store starts empty, like Play")
         let corruptPeer = damagedEnv.reopen()
         try check(damagedEnv.store.clearAll(), "explicit recovery clear rotates corrupt vault")
         let recovered = try damagedEnv.bytes(), recoveredKeys = Set(damagedEnv.keys.values.keys)

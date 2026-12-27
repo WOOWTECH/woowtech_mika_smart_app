@@ -392,7 +392,7 @@ final class MemoryUITests: XCTestCase {
     private func openMemory() {
         navigateMikaSection("memory", in: app)
         XCTAssertTrue(app.staticTexts["memory.status"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.staticTexts["memory.unavailable"].firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["memory.setAside"].firstMatch.exists)
     }
 
     private func select(_ name: String) {

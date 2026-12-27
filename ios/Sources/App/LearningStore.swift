@@ -55,6 +55,13 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
     @Published private(set) var notice: String?
     @Published private(set) var isLearning = false
     @Published private(set) var available = false
+    /// Play MemoryUi.brokenNotice: the name a damaged vault was set aside under this session;
+    /// the memory page says 之前的記憶讀不出來，已另存，現在從空開始。 until 全部清除.
+    @Published private(set) var setAsideNotice: String?
+    /// Play's App knowledge (AppKnowledgeDraftStore): notes about other apps, learned while operating
+    /// them. This app never operates other apps, so nothing adds to it and it stays empty, which
+    /// hides both App knowledge sections on the memory page, as in Play's store build.
+    @Published private(set) var appKnowledge: [AppKnowledgeRow] = []
     private var vault: EncryptedLearningFile?
     private var loadedRevision: Data?
     private var hasLoadedRevision = false
@@ -90,7 +97,9 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
             }
             reload()
         } catch {
-            self.error = "記憶資料暫時無法讀取，原檔保留且不會被覆寫。請解鎖後重試。"
+            // Like Play's MemoryStore, a store that cannot be read says nothing until a write
+            // (記憶暫時讀不出來，稍後再試).
+            available = false
         }
     }
 
@@ -105,27 +114,71 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
         revokeRunReferences()
         onUserChange?()
         cancelLearning()
+        if let failure = load() {
+            // Play shows nothing for a file it cannot read yet; only another writer holding it is said.
+            error = (failure as? LearningFileError) == .busy ? Self.message(failure) : nil
+        }
+    }
+
+    /// Play MemoryStore.reloadIfNeeded: a store that could not be read is read again at the start
+    /// of a chat task, when the memory page opens and before its 全部清除 asks to confirm. A store
+    /// that is already read is left as it is. Says nothing when the file still cannot be read.
+    /// Unlike Play, a change itself does not reread first: after a failed save the store must be
+    /// read again before it writes (EncryptedLearningFile), and the change says
+    /// 記憶暫時讀不出來，稍後再試 until then.
+    @discardableResult
+    func reloadIfNeeded() -> Bool {
+        if available { return true }
+        guard load() == nil else { return false }
+        revokeRunReferences()
+        cancelLearning()
+        return true
+    }
+
+    /// A snapshot that opened but is not a version this app reads.
+    private struct DamagedSnapshot: Error {}
+
+    /// Reads the vault and publishes it. A damaged vault is set aside and the store starts from
+    /// empty, like Play's EncryptedMemoryFile (之前的記憶讀不出來，已另存，現在從空開始。); a file
+    /// that cannot be read now (locked device, Keychain, another writer) keeps the store closed for
+    /// writes and keeps what is shown. Returns the failure, nil when the store is read.
+    private func load() -> Error? {
         hasLoadedRevision = false
         do {
             guard let vault else { throw LearningFileError.unavailable }
-            let snapshot = try vault.withExclusiveAccess(nonBlocking: true) {
-                // Retain even an unreadable snapshot's opaque revision so an
-                // explicit clear-all can detect a change since confirmation.
-                loadedRevision = try vault.diskRevision()
-                hasLoadedRevision = true
-                let value = try vault.load(LearningSnapshot.self) ?? LearningSnapshot()
-                guard vault.loadedRevision == loadedRevision else { throw LearningFileError.conflict }
-                guard value.version == 1 || value.version == 2 else { throw LearningFileError.invalidData }
-                return value
+            var setAside: String?
+            let snapshot = try vault.withExclusiveAccess(nonBlocking: true) { () throws -> LearningSnapshot in
+                var reachedLoad = false
+                do {
+                    // Retain even an unreadable snapshot's opaque revision so an
+                    // explicit clear-all can detect a change since confirmation.
+                    loadedRevision = try vault.diskRevision()
+                    hasLoadedRevision = true
+                    reachedLoad = true
+                    let value = try vault.load(LearningSnapshot.self) ?? LearningSnapshot()
+                    guard vault.loadedRevision == loadedRevision else { throw LearningFileError.conflict }
+                    guard value.version == 1 || value.version == 2 else { throw DamagedSnapshot() }
+                    return value
+                } catch {
+                    let file = error as? LearningFileError
+                    let damaged = error is DamagedSnapshot || (reachedLoad && vault.lastLoadWasDamaged)
+                        || file == .invalidData || file == .tooLarge || file == .missingKey
+                    guard damaged else { throw error }
+                    setAside = try vault.setAside(now: Date())
+                    loadedRevision = nil
+                    hasLoadedRevision = true
+                    return LearningSnapshot()
+                }
             }
             memory = snapshot.memory; skills = snapshot.skills
             websites = snapshot.websites ?? .init(); routes = snapshot.routes ?? .init()
             profile = snapshot.profile ?? .init()
             available = true; error = nil; notes = []
+            if let setAside { setAsideNotice = setAside }
+            return nil
         } catch {
             available = false
-            self.error = (error as? LearningFileError) == .busy ? Self.message(error)
-                : "記憶資料暫時無法讀取，原檔保留且不會被覆寫。請解鎖後重試。"
+            return error
         }
     }
 
@@ -340,15 +393,18 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
         onUserChange?()
         cancelLearning()
         do {
-            // Android wipeAll: memory, the profile, skills and their drafts, under a new key. Saved routes and
-            // what was learned about websites stay (routes have their own Clear all), re-saved under the new key.
+            // Android MemoryRuntime.wipeAll: the memory and its set-aside copies, the profile (Play's
+            // memory/profile.bin goes with the memory folder), skills and their drafts, under a new key.
+            // The page lists Play's words (記憶、學到的技能和草稿). Saved routes and what was learned
+            // about websites stay (routes have their own Clear all), re-saved under the new key.
             let nextMemory = MemoryState(preferences: memory.preferences)
             let nextSkills = SkillsState()
             let nextProfile = UserProfileState()
             let retiredKeysRemoved = try saveSnapshot(LearningSnapshot(memory: nextMemory, skills: nextSkills, websites: websites,
                                                                        routes: routes, profile: nextProfile), rotateKey: true)
+            vault?.removeSetAside()
             memory = nextMemory; skills = nextSkills; notes = []; skillNotes = []; available = true; error = nil
-            profile = nextProfile
+            profile = nextProfile; setAsideNotice = nil; appKnowledge = []
             notice = retiredKeysRemoved ? nil : "資料已清除並更新加密金鑰，但舊金鑰清理未完成；請解鎖後再次執行清除。"
             return true
         } catch { self.error = Self.message(error); return false }
@@ -380,8 +436,22 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
 
     func dismissNotice() { error = nil; notice = nil }
 
+    /// Play approveAppDraft: a draft is accepted for a trial.
+    func approveAppKnowledge(id: String) {
+        appKnowledge = appKnowledge.map { row in
+            guard row.id == id, row.stage == .draft else { return row }
+            var next = row
+            next.stage = .trial
+            return next
+        }
+    }
+
+    /// Play rejectAppDraft: archived notes leave the list.
+    func archiveAppKnowledge(id: String) { appKnowledge.removeAll { $0.id == id } }
+
     func contextMessages(for prompt: String) -> [ModelMessage] {
-        guard available else { return [] }
+        // Play reads a store it could not read again at the start of every task.
+        guard reloadIfNeeded() else { return [] }
         do {
             guard let vault, hasLoadedRevision else { throw LearningFileError.notLoaded }
             try vault.withExclusiveAccess(nonBlocking: true) {
@@ -642,7 +712,8 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
             var nextSkills = skills, nextRoutes = routes
             let nextWebsites = websites
             _ = try nextSkills.apply(assessment, availableToolNames: BrowserSession.toolNames)
-            if memory.preferences.learnSkills, assessment.judgment.outcome == .done {
+            // Like Play, saved routes do not follow 從做過的事裡學 (that switch is skills and app knowledge).
+            if assessment.judgment.outcome == .done {
                 let task = try WebTaskEvidence(outcome: .succeeded, confirmed: true, summary: "已由獨立成果判定核對網站研究回答。")
                 // Like the Play build, no website notes are proposed; only routes are kept.
                 // A one-page answer is not a reusable multi-step route.
@@ -704,6 +775,9 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
         }
     }
 
+    /// Play memory_unavailable.
+    static let unreadableMessage = "記憶暫時讀不出來，稍後再試"
+
     static func message(_ error: Error) -> String {
         if (error as? LearningFileError) == .busy {
             return "學習資料正在其他位置儲存；本次未儲存，原有資料保留。請稍後再試。"
@@ -711,6 +785,8 @@ final class LearningStore: ObservableObject, SkillAuthoringStoring {
         if (error as? LearningFileError) == .conflict {
             return "學習資料已在其他位置變更；本次未儲存，原有資料保留。請重新讀取並再次確認。"
         }
+        // Play memory_unavailable: the store could not be read, so nothing was written.
+        if (error as? LearningFileError) == .notLoaded { return Self.unreadableMessage }
         if let profile = error as? UserProfileError {
             switch profile {
             case .invalidSentence: return "請輸入單句、1–160 字元的個人檔案；不可包含換行、密碼、驗證碼或金鑰等敏感資料。"

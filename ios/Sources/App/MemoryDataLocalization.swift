@@ -10,11 +10,38 @@ func emptyMemoryMessage(for query: String, pending: Bool) -> MemoryDataKey {
     return pending ? .pendingNotFound : .memoryNotFound
 }
 
+/// Play AppKnowledgeRow (MemoryViewModel.kt): one App knowledge note. [revision] is a draft that
+/// revises the note in use; [replaced] is a note a revision on trial stands in for, only shown.
+struct AppKnowledgeRow: Identifiable, Equatable {
+    enum Stage: Equatable { case draft, trial, verified, archived }
+    let id: String
+    let name: String
+    let markdown: String
+    var stage: Stage
+    var revision = false
+    var changedLines: [String] = []
+    var replaced = false
+
+    /// Play AppKnowledgeItem's state line.
+    var stageKey: MemoryDataKey {
+        if replaced { return .appKnowledgeReplaced }
+        switch stage {
+        case .draft: return revision ? .appKnowledgeRevision : .appKnowledgeAddition
+        case .trial: return .skillTrial
+        case .verified: return .appKnowledgeVerified
+        case .archived: return .appKnowledgeArchived
+        }
+    }
+
+    /// Play: 歸檔 for a note not yet proven in a task and not stood in for.
+    var canArchive: Bool { stage != .verified && !replaced }
+}
+
 // Closed, memory-specific display keys. Keep this table separate from the
 // generated shared AppText catalog so independent UI work does not reorder it.
 enum MemoryDataKey: String, CaseIterable {
     case title, tabMemory, tabSkills, tabPending, tabPendingCount
-    case selected, unselected, search, unavailable, reload, dismissNotice
+    case selected, unselected, search, setAside, dismissNotice
     case routeTitle, routeCount, webLogins, storedData
     case signInsManage, signInsSignOutSite, signInsSignedOut
     case signInsSignedInByYou, signInsLastVisit, signInsYouSignedIn
@@ -44,6 +71,8 @@ enum MemoryDataKey: String, CaseIterable {
     case saidSource, sourceDayFormat, kindFact, skillImported, routeCountDetail
     case pinnedPrefix, hideFullText, skillRecent, outcomeVerified, outcomeUnverified, outcomeReturned, outcomeFailed
     case clearQuestion, clearSure, clearBody, clearFinal, gotIt, skillImportedNotice, routeCountOne, routeCountDetailOne
+    case appKnowledgeDrafts, appKnowledge, appKnowledgeAddition, appKnowledgeRevision, appKnowledgeReplaced
+    case appKnowledgeVerified, appKnowledgeArchived, appKnowledgeArchive
 
     var key: String { "memoryData." + rawValue }
 
@@ -57,8 +86,8 @@ enum MemoryDataKey: String, CaseIterable {
         case .selected: return ("已選取", "Selected")
         case .unselected: return ("未選取", "Not selected")
         case .search: return ("搜尋", "Search")
-        case .unavailable: return ("記憶資料目前無法讀取；不會以空白資料覆寫原檔。", "Memory data is unavailable. The original file will not be overwritten with empty data.")
-        case .reload: return ("重新讀取", "Reload")
+        // Play memory_unreadable: a damaged memory file was set aside and memory starts from empty.
+        case .setAside: return ("之前的記憶讀不出來，已另存，現在從空開始。", "Earlier memory couldn’t be read; it was set aside and woowtech agent starts fresh.")
         case .dismissNotice: return ("關閉提示", "Dismiss")
         case .routeTitle: return ("記住的操作路線", "Saved routes")
         case .routeCount: return ("%lld 條", "%lld routes")
@@ -83,8 +112,9 @@ enum MemoryDataKey: String, CaseIterable {
         case .signInsAll: return ("全部登出", "Sign out of all")
         case .signInsAllDone: return ("已全部登出並清除網頁資料。", "Signed out of all and cleared web data.")
         case .signInsSaveFailed: return ("網站資料可能已清除，但登入清單無法儲存。請解鎖裝置後重試。", "Website data may have been cleared, but the sign-in list could not be saved. Unlock the device and try again.")
-        case .signInsNote: return ("網站的登入資料只存在這臺裝置上渥屋助理的私有空間，沒有另行加密，和系統瀏覽器的保護程度相同。",
-                                   "Website sign-in data is stored only in woowtech agent’s private storage on this device, without extra encryption — the same protection as the system browser.")
+        // Play web_data_note word for word, except 裝置 for Play's 手機 (an iPad is not a phone).
+        case .signInsNote: return ("網站的登入資料只存在這臺裝置上渥屋助理的私有目錄裡，沒有另行加密，和系統瀏覽器的保護程度相同。",
+                                   "Website sign-in data is stored only in woowtech agent’s private folder on this device, without extra encryption — the same protection as the system browser.")
         case .routesSaved: return ("已記住的操作路線", "Saved routes")
         case .routesClearAll: return ("全部清除", "Clear all")
         case .routesClearTitle: return ("清除全部已記住的操作路線？", "Clear all saved routes?")
@@ -137,8 +167,9 @@ enum MemoryDataKey: String, CaseIterable {
         case .preferenceStillOff: return ("「%@」畫面仍顯示關閉。請稍後重試；若資料已在其他位置變更，請重新讀取後再試。", "“%@” still shows as off. Try again later; if data changed elsewhere, reload it first.")
         case .autoRemember: return ("自動記住我說過的事", "Remember what I say")
         case .autoRememberSub: return ("任務結束後從你的原話裡整理", "Organized from your own words after each task")
-        case .learnSkills: return ("從做過的事裡學（技能和操作路線）", "Learn from past tasks (skills and routes)")
-        case .learnSkillsSub: return ("學到的內容要你收下才會用", "What woowtech agent learns is used only after you accept it")
+        // Play memory_learn / memory_learn_sub. Like Play, saved routes do not follow this switch.
+        case .learnSkills: return ("從做過的事裡學（技能和 App 知識）", "Learn from past tasks (skills and app notes)")
+        case .learnSkillsSub: return ("學到的技能和 App 知識要你收下才會用", "What woowtech agent learns is used only after you accept it")
         case .switches: return ("開關", "Switches")
         case .memoryEditorKind: return ("種類", "Type")
         // Play's EditDialog: memory_add or edit_it, memory_content and memory_keywords.
@@ -173,17 +204,26 @@ enum MemoryDataKey: String, CaseIterable {
         case .outcomeUnverified: return ("沒能核實", "Couldn’t verify")
         case .outcomeReturned: return ("核查退回", "Sent back by the check")
         case .outcomeFailed: return ("沒辦成", "Didn’t work out")
-        // Play memory_clear_q / memory_clear_sure / memory_clear_final; the body also names the profile,
-        // which iOS clears with the memory (Q5: say exactly what goes).
+        // Play memory_clear_q / memory_clear_sure / memory_clear_body / memory_clear_final, as Play lists it.
+        // What goes is Play's wipeAll too: the profile goes with the memory, as Play's memory folder does.
         case .clearQuestion: return ("全部清除？", "Clear everything?")
         case .clearSure: return ("真的要清除嗎？", "Really clear?")
-        case .clearBody: return ("所有記憶、個人檔案、學到的技能和草稿都會刪掉。", "All memory, your profile, learned skills and drafts will be deleted.")
+        case .clearBody: return ("所有記憶、學到的技能和草稿都會刪掉。", "All memory, learned skills and drafts will be deleted.")
         case .clearFinal: return ("清除後不能恢復。", "This can’t be undone.")
         case .gotIt: return ("知道了", "Got it")
         case .skillImportedNotice: return ("已匯入，到「待確認」裡看看再收下。", "Imported. Review it under “To review”.")
         case .routeCountOne: return ("%lld 條", "%lld route")
         // Play routes_count, quantity one.
         case .routeCountDetailOne: return ("%lld 條 · 做過的事下次照著做，更快", "%lld route · repeats what worked before, faster")
+        // Play skills_app_*, skills_verified, skills_archived and skills_archive (SkillsSection AppKnowledgeItem).
+        case .appKnowledgeDrafts: return ("App 知識的補充與修訂", "App knowledge updates")
+        case .appKnowledge: return ("App 知識", "App knowledge")
+        case .appKnowledgeAddition: return ("補充，還沒用上", "New notes, not in use yet")
+        case .appKnowledgeRevision: return ("修訂，還沒用上", "Revision, not in use yet")
+        case .appKnowledgeReplaced: return ("暫時由試用中的修訂頂替", "Temporarily replaced by the revision on trial")
+        case .appKnowledgeVerified: return ("用它辦成過事", "Worked in a task")
+        case .appKnowledgeArchived: return ("已歸檔", "Archived")
+        case .appKnowledgeArchive: return ("歸檔", "Archive")
         }
     }
 }
