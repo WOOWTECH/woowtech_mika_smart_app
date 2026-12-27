@@ -153,7 +153,7 @@ Apporo 實測後的共用介面補強（apporo.3；裝置結果見 `docs-apporo/
 - 沙盒裡的 `mika` 指令、MCP 工具名（`mika_run_task` 等）、relay 協定識別字：屬於介面，改了電腦端工具會壞。
 - 根目錄 `README.md`、`docs/`：上游原文，上游測試會檢查它們。WOOWTECH 的說明放 `.github/README.md` 和 `docs-woowtech/`。
 - 高風險功能（存 PIN 遠端解鎖、root、xAI 帳號登入）：owner 2026-11-06 決定保留。自主模式原本也在這一列，owner 2026-12-27 改為拿掉（付款一律先問）。
-- 上游 `docs/` 與根目錄 `README.md` 仍寫著可以切到自主模式（`README.md`、`docs/modes*.md`、`docs/features*.md`、`docs/README*.md`、`docs/disclaimer*.md`、`docs/mcp*.md`）：依上一條不改上游原文；App 內連到的 MCP 說明已有 WOOWTECH 版（`docs-woowtech/mcp*.md`），那兩份已改。
+- 上游 `docs/` 與根目錄 `README.md` 仍寫著可以切到自主模式（`README.md`、`docs/modes*.md`、`docs/features*.md`、`docs/README*.md`、`docs/disclaimer*.md`、`docs/mcp*.md`）：依上一條不改上游原文；App 內連到的 MCP 說明已有 WOOWTECH 版（`docs-woowtech/mcp*.md`），那兩份已改。例外：`docs/dev/architecture.md` 的「询问 / 自主」與「電腦連接」安全保證兩段改寫成一律詢問，因為上游的 `DocsConsistencyTest` 會檢查文件裡提到的類別（`ApprovalStore`、`ApprovalControl`、`RunApproval` 拿掉後不改就會失敗）。
 
 ## 已知缺口（之後處理）
 
