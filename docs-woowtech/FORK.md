@@ -250,3 +250,9 @@ woowtech flavor 宣告 `ACCESS_COARSE_LOCATION`，網站提出要求時另經站
 | `845c5fb7b`（0.1.59） | 被停用的 App 裝在分身／工作資料裡時，清單裡的副本沒標 `blocked` | 主程式沒衝突；測試的 `AppAccessPolicy`／`AppAccessState` 在我們這裡是 `core.access`（上游後來搬到 `core.device.access`），改了兩行 import |
 | `2b652a938`（0.1.41） | OAuth 網址只寫密碼、沒寫帳號的 userinfo 沒被擋 | 沒衝突（`DeviceCode.kt` fork 沒改） |
 | `b05c0c89b`（0.1.42） | 鎖屏判定：HyperOS 解鎖後 `isKeyguardLocked` 還是 true，任務一直停在「等你解鎖」→ 改看 `isDeviceLocked` | 沒衝突（三個檔 fork 都沒改）；同一組的 `8c07c5540`（系統漏發廣播時輪詢，12 個檔）這批沒挑 |
+
+審查後的補強（2026-12-27，未編譯、未驗收）：
+- `ModelSetupViewModelTest` 從上游帶來的新案例用的 `deepseekUrl` 我們沒有定義，改成 fork 表單預設的 `openRouterUrl`。
+- MCP 金鑰檔讀不到時，「測試」、OAuth 登入、列表狀態改顯示語系字串 `mcp_servers_credentials_unreadable`（原本是英文原句 `McpServerStore.CREDENTIALS_UNREADABLE`）。
+- 編輯已存在的 MCP server 改 Key 或清 OAuth 時，走 `McpServerStore.update(config, token, clearOAuth)`：先讀金鑰檔，讀不到就丟錯、設定也不改。
+- `b05c0c89b` 之後，只有滑動解鎖（沒設密碼）的手機亮屏時不再算鎖著；fork 的任務流程沒有自動滑開鎖屏的步驟，要真機確認會不會誤點鎖屏畫面，會的話再在任務開始前呼叫 `dismissDeviceKeyguard`。
