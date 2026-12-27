@@ -14981,6 +14981,241 @@
         "zh-Hant": "無法匯出用量記錄，請檢查記錄是否仍在、所選位置能否寫入。",
         "en": "Couldn’t export the usage records. Check that the record is available and the destination is writable."
       }
+    },
+    {
+      "case": "botWebEntryTitle",
+      "key": "bot.webEntry.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "開啟服務網站",
+        "en": "Open service website"
+      }
+    },
+    {
+      "case": "botWebEntryNotice",
+      "key": "bot.webEntry.notice",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "網站有獨立的登入狀態。尚未登入時，必須在網站登入或配對才能使用工作區。",
+        "en": "The website has its own sign-in. If you are not signed in there, you must sign in or pair on the website to use the workspace."
+      }
+    },
+    {
+      "case": "botWebEntryNativeNotice",
+      "key": "bot.webEntry.nativeNotice",
+      "parameters": [
+        {
+          "name": "origin",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "既有原生連線：%1$@。原生資料會保留在手機上；網站使用獨立登入狀態。請選擇下方既有網站設定檔，或建立獨立設定檔。",
+        "en": "Existing native connection: %1$@. Its data stays on this phone; the website uses a separate session. Choose an existing website profile below or create a separate one."
+      }
+    },
+    {
+      "case": "botWebEntryAddress",
+      "key": "bot.webEntry.address",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "服務網址（https://bot.example.com）",
+        "en": "Service origin (https://bot.example.com)"
+      }
+    },
+    {
+      "case": "botWebEntryEmailTitle",
+      "key": "bot.webEntry.emailTitle",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "電子信箱登入",
+        "en": "Email sign-in"
+      }
+    },
+    {
+      "case": "botWebEntryEmailHelp",
+      "key": "bot.webEntry.emailHelp",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "開啟服務網站後，若網站提供電子信箱登入，請在網站選擇。信箱與驗證由服務處理；部分服務可能不提供此功能。",
+        "en": "Open the service website and choose email sign-in there if it is available. The service handles your email and verification; some services may not offer it."
+      }
+    },
+    {
+      "case": "botWebEntryEmailOpen",
+      "key": "bot.webEntry.emailOpen",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "開啟網站登入",
+        "en": "Open website for sign-in"
+      }
+    },
+    {
+      "case": "botWebEntryEmailNewProfile",
+      "key": "bot.webEntry.emailNewProfile",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "建立新設定檔並開啟網站",
+        "en": "Create new profile and open website"
+      }
+    },
+    {
+      "case": "botWebEntryExistingProfiles",
+      "key": "bot.webEntry.existingProfiles",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "或開啟此網址的既有網站設定檔：",
+        "en": "Or open an existing website profile for this address:"
+      }
+    },
+    {
+      "case": "botWebEntryPairTitle",
+      "key": "bot.webEntry.pairTitle",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "配對碼",
+        "en": "Pairing code"
+      }
+    },
+    {
+      "case": "botWebEntryPairHelp",
+      "key": "bot.webEntry.pairHelp",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "貼上或掃描配對連結，或輸入服務網址與配對碼。App 只開啟配對頁一次，結果以網站顯示為準；若失敗或已使用，請重新取得配對碼。",
+        "en": "Paste or scan a pairing link, or enter the service address and code. The app opens the pairing page once; the website shows the result. If it fails or was used, request a new code."
+      }
+    },
+    {
+      "case": "botWebEntryLinkPlaceholder",
+      "key": "bot.webEntry.linkPlaceholder",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "貼上配對連結",
+        "en": "Paste a pairing link"
+      }
+    },
+    {
+      "case": "botWebEntryLinkContinue",
+      "key": "bot.webEntry.linkContinue",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "使用連結繼續",
+        "en": "Continue with link"
+      }
+    },
+    {
+      "case": "botWebEntryScanQr",
+      "key": "bot.webEntry.scanQr",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "掃描配對 QR",
+        "en": "Scan pairing QR"
+      }
+    },
+    {
+      "case": "botWebEntryCode",
+      "key": "bot.webEntry.code",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "配對碼",
+        "en": "Pairing code"
+      }
+    },
+    {
+      "case": "botWebEntryPairContinue",
+      "key": "bot.webEntry.pairContinue",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "繼續至網站",
+        "en": "Continue to website"
+      }
+    },
+    {
+      "case": "botWebEntryInvalidHttps",
+      "key": "bot.webEntry.invalidHttps",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "請輸入名稱與 HTTPS 服務來源網址，不含路徑、登入碼、帳密或查詢參數。",
+        "en": "Enter a name and an HTTPS origin only: no path, sign-in code, credentials, or query."
+      }
+    },
+    {
+      "case": "botWebEntryQrInvalid",
+      "key": "bot.webEntry.qrInvalid",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "此 QR 不是目前服務的有效配對連結。",
+        "en": "This QR is not a valid pairing link for this service."
+      }
+    },
+    {
+      "case": "botWebEntryQrFailed",
+      "key": "bot.webEntry.qrFailed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法掃描，請確認相機權限後重試。",
+        "en": "Unable to scan. Check camera access and try again."
+      }
+    },
+    {
+      "case": "botWebEntryActionError",
+      "key": "bot.webEntry.actionError",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "無法儲存變更。若已清除多個工作階段，請重新啟動 App 完成舊設定檔刪除，再重試。",
+        "en": "Could not save this change. If many sessions were cleared, restart the app to finish deleting old profiles and try again."
+      }
+    },
+    {
+      "case": "botWebEntryCancel",
+      "key": "bot.webEntry.cancel",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "取消",
+        "en": "Cancel"
+      }
+    },
+    {
+      "case": "botWebEntryPairConfirmTitle",
+      "key": "bot.webEntry.pairConfirmTitle",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "連線至此服務？",
+        "en": "Connect to this service?"
+      }
+    },
+    {
+      "case": "botWebEntryPairConfirm",
+      "key": "bot.webEntry.pairConfirm",
+      "parameters": [
+        {
+          "name": "origin",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "要開啟 %1$@ 的配對頁面嗎？配對碼會交由此網站處理一次，結果以網站顯示為準。",
+        "en": "Open the pairing page on %1$@? The code will be sent to this website once; its result is shown by the website."
+      }
+    },
+    {
+      "case": "botWebEntryPairExisting",
+      "key": "bot.webEntry.pairExisting",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "或在既有網站設定檔配對：",
+        "en": "Or pair in an existing website profile:"
+      }
+    },
+    {
+      "case": "botWebEntryPairSeparate",
+      "key": "bot.webEntry.pairSeparate",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "建立新的網站設定檔",
+        "en": "Create new website profile"
+      }
     }
   ]
 }

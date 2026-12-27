@@ -202,4 +202,47 @@ private final class ParityLearningKeys: LearningKeyStore {
             XCTAssertEqual(english.text(text), en, text.key)
         }
     }
+
+    // MARK: G1 新增服務
+
+    /// Play e1606772 res/values and values-b+zh+Hant (bot_web_entry.xml, bot_services.xml, bot_pairing_screen.xml), word for
+    /// word; only bot_services_qr_failed names camera access instead of Google Play services.
+    func testAddServiceWordsFollowPlay() {
+        let hant = AppLocalizer(language: .traditionalChinese)
+        let english = AppLocalizer(language: .english)
+        let expected: [(AppText, String, String)] = [
+            (.botWebEntryTitle, "開啟服務網站", "Open service website"),
+            (.botWebEntryNotice, "網站有獨立的登入狀態。尚未登入時，必須在網站登入或配對才能使用工作區。",
+             "The website has its own sign-in. If you are not signed in there, you must sign in or pair on the website to use the workspace."),
+            (.botWebEntryNativeNotice(origin: "https://bot.example.com"),
+             "既有原生連線：https://bot.example.com。原生資料會保留在手機上；網站使用獨立登入狀態。請選擇下方既有網站設定檔，或建立獨立設定檔。",
+             "Existing native connection: https://bot.example.com. Its data stays on this phone; the website uses a separate session. Choose an existing website profile below or create a separate one."),
+            (.botWebEntryAddress, "服務網址（https://bot.example.com）", "Service origin (https://bot.example.com)"),
+            (.botWebEntryEmailTitle, "電子信箱登入", "Email sign-in"),
+            (.botWebEntryEmailOpen, "開啟網站登入", "Open website for sign-in"),
+            (.botWebEntryEmailNewProfile, "建立新設定檔並開啟網站", "Create new profile and open website"),
+            (.botWebEntryExistingProfiles, "或開啟此網址的既有網站設定檔：", "Or open an existing website profile for this address:"),
+            (.botWebEntryPairTitle, "配對碼", "Pairing code"),
+            (.botWebEntryLinkPlaceholder, "貼上配對連結", "Paste a pairing link"),
+            (.botWebEntryLinkContinue, "使用連結繼續", "Continue with link"),
+            (.botWebEntryScanQr, "掃描配對 QR", "Scan pairing QR"),
+            (.botWebEntryCode, "配對碼", "Pairing code"),
+            (.botWebEntryPairContinue, "繼續至網站", "Continue to website"),
+            (.botWebEntryInvalidHttps, "請輸入名稱與 HTTPS 服務來源網址，不含路徑、登入碼、帳密或查詢參數。",
+             "Enter a name and an HTTPS origin only: no path, sign-in code, credentials, or query."),
+            (.botWebEntryQrInvalid, "此 QR 不是目前服務的有效配對連結。", "This QR is not a valid pairing link for this service."),
+            (.botWebEntryQrFailed, "無法掃描，請確認相機權限後重試。", "Unable to scan. Check camera access and try again."),
+            (.botWebEntryCancel, "取消", "Cancel"),
+            (.botWebEntryPairConfirmTitle, "連線至此服務？", "Connect to this service?"),
+            (.botWebEntryPairConfirm(origin: "https://bot.example.com"),
+             "要開啟 https://bot.example.com 的配對頁面嗎？配對碼會交由此網站處理一次，結果以網站顯示為準。",
+             "Open the pairing page on https://bot.example.com? The code will be sent to this website once; its result is shown by the website."),
+            (.botWebEntryPairExisting, "或在既有網站設定檔配對：", "Or pair in an existing website profile:"),
+            (.botWebEntryPairSeparate, "建立新的網站設定檔", "Create new website profile"),
+        ]
+        for (text, zh, en) in expected {
+            XCTAssertEqual(hant.text(text), zh, text.key)
+            XCTAssertEqual(english.text(text), en, text.key)
+        }
+    }
 }

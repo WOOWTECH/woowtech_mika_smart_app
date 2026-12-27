@@ -31,22 +31,23 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         XCTAssertTrue(app.buttons["bot.services.done"].waitForNonExistence(timeout: 10))
     }
 
-    func testAddServiceOffersWebsitePairingAndCancelKeepsListEmpty() {
+    /// Play 0.1.37-play.10: 新增服務 opens BotWebEntryActivity itself — no choice dialog, no name/LAN form.
+    func testAddServiceOpensPlayEntryAndCancelKeepsListEmpty() {
         launch()
         openSwitcher()
         tap("bot.services.add")
-        for id in ["bot.add.web", "bot.add.scanPair", "bot.add.manualPair", "bot.add.cancel"] {
-            let button = app.buttons[id]
-            XCTAssertTrue(button.waitForExistence(timeout: 10))
-            XCTAssertTrue(button.isHittable)
-            XCTAssertTrue(button.isEnabled)
+        XCTAssertTrue(app.textFields["bot.webPair.address"].waitForExistence(timeout: 15))
+        for id in ["bot.webPair.email", "bot.webPair.useLink", "bot.webPair.scan", "bot.webPair.useCode", "bot.webPair.close"] {
+            XCTAssertTrue(app.buttons[id].exists, id)
         }
-        for id in ["bot.add.name", "bot.add.address", "bot.add.lan", "bot.add.save"] {
-            XCTAssertFalse(app.descendants(matching: .any)[id].firstMatch.exists, "Legacy creation is not offered")
+        for id in ["bot.webPair.link", "bot.webPair.code"] { XCTAssertTrue(app.secureTextFields[id].exists, id) }
+        for id in ["bot.add.web", "bot.add.scanPair", "bot.add.manualPair", "bot.add.cancel",
+                   "bot.add.name", "bot.add.address", "bot.add.lan", "bot.add.save", "bot.webPair.paste"] {
+            XCTAssertFalse(app.descendants(matching: .any)[id].firstMatch.exists, "Not in the Play entry: \(id)")
         }
         capture("website-pairing-methods")
-        tap("bot.add.cancel")
-        XCTAssertTrue(app.buttons["bot.add.manualPair"].waitForNonExistence(timeout: 10))
+        tap("bot.webPair.close")
+        XCTAssertTrue(app.textFields["bot.webPair.address"].waitForNonExistence(timeout: 10))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'bot.service.' AND identifier ENDSWITH '.open'")).count, 0)
         XCTAssertFalse(app.buttons["bot.services.saved"].exists, "Cancelling does not create even a hidden record")
         XCTAssertTrue(app.buttons["bot.serviceTools.local"].isSelected)
@@ -56,7 +57,6 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         launch(english: true, pairingDiagnostics: true)
         openSwitcher()
         tap("bot.services.add")
-        tap("bot.add.manualPair")
         let scroll = app.scrollViews["bot.nativePair.scroll"]
         XCTAssertTrue(scroll.waitForExistence(timeout: 15))
         let origin = app.textFields["bot.nativePair.origin"]
@@ -81,7 +81,6 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         XCTAssertFalse(app.buttons["bot.services.saved"].exists)
         assertTarget(app.buttons["bot.services.done"])
         tap("bot.services.add")
-        tap("bot.add.manualPair")
         XCTAssertTrue(counts.waitForExistence(timeout: 10))
         XCTAssertEqual(counts.label, "authPair=0 legacyPair=0", "Cancelling must not initiate a pairing POST")
         tap("bot.nativePair.cancel")

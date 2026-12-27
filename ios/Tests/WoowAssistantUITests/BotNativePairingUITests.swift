@@ -49,8 +49,8 @@ final class BotNativePairingUITests: XCTestCase {
         app.launch()
         openInbox(in: app)
         tap("bot.serviceSwitcher")
+        // Play: 新增服務 opens the entry directly (the fixture keeps its native entry).
         tap("bot.services.add")
-        tap("bot.add.manualPair")
         XCTAssertTrue(app.scrollViews["bot.nativePair.scroll"].waitForExistence(timeout: 15))
 
         let origin = app.textFields["bot.nativePair.origin"]
@@ -350,8 +350,8 @@ final class BotNativePairingUITests: XCTestCase {
     }
 
     private func openManualPairing() {
+        // Play: 新增服務 opens the entry directly (the fixture keeps its native entry).
         tap("bot.services.add")
-        tap("bot.add.manualPair")
         XCTAssertTrue(app.scrollViews["bot.nativePair.scroll"].waitForExistence(timeout: 15))
     }
 
@@ -381,8 +381,8 @@ final class BotNativePairingUITests: XCTestCase {
         app.launch()
         openInbox(in: app)
         tap("bot.serviceSwitcher")
+        // Play: 新增服務 opens the entry directly (the fixture keeps its native entry).
         tap("bot.services.add")
-        tap("bot.add.manualPair")
         XCTAssertTrue(app.scrollViews["bot.nativePair.scroll"].waitForExistence(timeout: 15))
 
         XCTAssertTrue(app.descendants(matching: .any)["bot.nativePair.scannerCard"].firstMatch.waitForExistence(timeout: 15))

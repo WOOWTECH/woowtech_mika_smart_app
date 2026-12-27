@@ -117,11 +117,14 @@ def plan():
         'testIncomingNativeReplyDoesNotMoveOlderHistoryAndLatestButtonReachesIt')]
     ui += ['WoowAssistantUITests/BotNativePairingUITests/testNativePairingContinuesToWebsiteProfileSelector']
     for name, methods in (
-        ('BotWebEntryUITests', ('testPairingAndEmailChoicesShowDestinationBeforeOpening',
-                              'testManualWebsitePairingCancellationKeepsRegistryEmptyWithKeyboard',
-                              'testServiceSheetDialogCanCancelReopenAndEnterWebsiteWithKeyboard',
-                              'testNewPopoverDialogCanCancelReopenAndEnterWebsiteWithKeyboard')),
-        ('PlayVisualAlignmentUITests', ('testAddServiceOffersWebsitePairingAndCancelKeepsListEmpty',
+        ('BotWebEntryUITests', ('testEntryFollowsPlayOrderAndWording',
+                              'testEntryUsesPlayTraditionalChineseWording',
+                              'testEmailSignInRejectsNonHTTPSOriginWithPlayError',
+                              'testInvalidPairingLinkShowsPlayErrorAndConsumesInput',
+                              'testManualWebsitePairingConfirmationShowsPlayTextAndCancelKeepsRegistryEmpty',
+                              'testServiceSheetEntryCanCancelReopenAndUseKeyboard',
+                              'testNewPopoverEntryCanCancelReopenAndUseKeyboard')),
+        ('PlayVisualAlignmentUITests', ('testAddServiceOpensPlayEntryAndCancelKeepsListEmpty',
                                       'testLegacyWebProfileRequiresExplicitRestoreAndSurvivesRelaunch'))):
         ui += [f'WoowAssistantUITests/{name}/{method}' for method in methods]
     ui += ['WoowAssistantUITests/ChatConversationTitleUITests/testTheFirstReplyNamesTheChatInTheCapsuleAndTheInbox']

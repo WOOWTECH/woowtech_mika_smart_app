@@ -155,13 +155,14 @@ final class BotMobileCapabilityUITests: XCTestCase {
             "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
         app.launchEnvironment = [:]; app.launch()
         openInbox(in: app)
-        for identifier in ["bot.serviceSwitcher", "bot.services.add", "bot.add.scanPair"] {
+        for identifier in ["bot.serviceSwitcher", "bot.services.add", "bot.webPair.scan"] {
             let button = app.buttons[identifier]
             expect(button, predicate: "exists == true AND hittable == true", timeout: 20)
             button.tap()
         }
         XCTAssertTrue(app.textFields["bot.webPair.address"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["此裝置無法掃描，請貼上連結。"].waitForExistence(timeout: 15))
+        // Play bot_services_qr_failed, with camera access in place of Google Play services.
+        XCTAssertTrue(app.staticTexts["無法掃描，請確認相機權限後重試。"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.secureTextFields["bot.webPair.link"].isEnabled)
         XCTAssertTrue(app.secureTextFields["bot.webPair.code"].isEnabled)
         XCTAssertFalse(app.webViews.firstMatch.exists)

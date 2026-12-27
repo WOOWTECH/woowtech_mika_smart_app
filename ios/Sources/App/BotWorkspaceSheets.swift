@@ -21,12 +21,9 @@ struct BotServicesSheet: View {
     let onManage: (UUID) -> Void
     let onWebOpen: (UUID, URL?) -> Void
     let onClose: () -> Void
-    @State private var adding: Bool
     @State private var managingSaved = false
     @State private var webPairing = false
-    @State private var webPairingStartsWithCamera = false
     @State private var nativePairing = false
-    @State private var nativePairingStartsWithCamera = false
     @State private var failed = false
     @Environment(\.colorScheme) private var scheme
     private func t(_ zh: String, _ en: String) -> String { botText(localizer, zh, en) }
@@ -35,11 +32,41 @@ struct BotServicesSheet: View {
          onLocal: @escaping () -> Void, onOpen: @escaping (UUID) -> Void, onManage: @escaping (UUID) -> Void, onWebOpen: @escaping (UUID, URL?) -> Void, onClose: @escaping () -> Void) {
         self.workspace = workspace; self.localizer = localizer; self.selectedID = selectedID
         self.startAdding = startAdding; self.onLocal = onLocal; self.onOpen = onOpen; self.onManage = onManage; self.onWebOpen = onWebOpen; self.onClose = onClose
-        _adding = State(initialValue: startAdding)
     }
 
     var body: some View {
-        if workspace.available { switcher } else { unreadable }
+        if !workspace.available { unreadable }
+        // Play (EXTRA_ADD): the "+" menu's 新增服務 goes straight to the add-service screen, not through the switcher.
+        else if startAdding { addEntry }
+        else { switcher }
+    }
+
+    /// Play's BotWebEntryActivity. The simulator's native-pairing fixture keeps its own entry for its regression tests.
+    @ViewBuilder private var addEntry: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if nativeFixture {
+            BotNativePairingView(workspace: workspace, localizer: localizer) { id in onOpen(id) }
+        } else { webEntry }
+        #else
+        webEntry
+        #endif
+    }
+
+    private var webEntry: some View {
+        BotWebConnectView(workspace: workspace, localizer: localizer) { id, url in onWebOpen(id, url) }
+    }
+
+    private var nativeFixture: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return (try? BotNativePairingUITestFixture.keychainService(arguments: ProcessInfo.processInfo.arguments)) != nil
+        #else
+        return false
+        #endif
+    }
+
+    /// Play: 新增服務 opens the add-service screen directly (no choice dialog in a Play edition).
+    private func add() {
+        if nativeFixture { nativePairing = true } else { webPairing = true }
     }
 
     /// Android: when the service data cannot be read, the sheet is one message and the way back to the local assistant.
@@ -105,7 +132,7 @@ struct BotServicesSheet: View {
                 }
             }
             BotPillButton(title: t("新增 woowtechbot 服務", "Add woowtechbot service"), symbol: "plus",
-                          enabled: workspace.available && workspace.services.count < 20, identifier: "bot.services.add") { adding = true }
+                          enabled: workspace.available && workspace.services.count < 20, identifier: "bot.services.add") { add() }
             if !workspace.services.isEmpty {
                 BotSettingsRow(title: localizer.text(.botSavedServicesTitle), symbol: "tray.full", home: true,
                                identifier: "bot.services.saved", action: { managingSaved = true }) { BotChevron() }
@@ -114,27 +141,14 @@ struct BotServicesSheet: View {
         .sheet(isPresented: $managingSaved) {
             BotSavedServicesSheet(workspace: workspace, localizer: localizer) { managingSaved = false }
         }
-        .botDialog(isPresented: adding, dismiss: { adding = false }) {
-            BotAddServiceDialog(localizer: localizer, pair: { scan in
-                adding = false
-                #if DEBUG && targetEnvironment(simulator)
-                let args = ProcessInfo.processInfo.arguments
-                if (try? BotNativePairingUITestFixture.keychainService(arguments: args)) != nil {
-                    nativePairingStartsWithCamera = scan; nativePairing = true
-                    return
-                }
-                #endif
-                webPairingStartsWithCamera = scan; webPairing = true
-            }, web: { adding = false; webPairingStartsWithCamera = false; webPairing = true }) { adding = false }
-        }
         .sheet(isPresented: $webPairing) {
-            BotWebConnectView(workspace: workspace, localizer: localizer, startWithCamera: webPairingStartsWithCamera) { id, url in
+            BotWebConnectView(workspace: workspace, localizer: localizer) { id, url in
                 webPairing = false; onWebOpen(id, url)
             }
         }
         #if DEBUG && targetEnvironment(simulator)
         .sheet(isPresented: $nativePairing) {
-            BotNativePairingView(workspace: workspace, localizer: localizer, startWithCamera: nativePairingStartsWithCamera) { id in
+            BotNativePairingView(workspace: workspace, localizer: localizer) { id in
                 nativePairing = false; onOpen(id)
             }
         }
@@ -215,38 +229,6 @@ private struct BotSavedServicesSheet: View {
             do { try await workspace.retire(id, remove: true) }
             catch { failed = true }
             removing = false; pending = nil
-        }
-    }
-}
-
-/// All product choices lead to website authentication; no record is created here.
-private struct BotAddServiceDialog: View {
-    let localizer: AppLocalizer
-    let pair: (Bool) -> Void
-    let web: () -> Void
-    let done: () -> Void
-    @Environment(\.colorScheme) private var scheme
-    private func t(_ zh: String, _ en: String) -> String { botText(localizer, zh, en) }
-
-    var body: some View {
-        let palette = MikaVisualPalette(scheme)
-        BotDialogSurface {
-            BotDialogTitle(text: t("新增 woowtechbot 服務", "Add woowtechbot service"), size: 19)
-            VStack(alignment: .leading, spacing: 12) {
-                BotPillButton(title: t("網站登入與工作區", "Website sign-in and workspace"), symbol: "globe",
-                              identifier: "bot.add.web", action: web)
-                BotPillButton(title: t("掃描網站配對 QR", "Scan website pairing QR"), symbol: "camera",
-                              identifier: "bot.add.scanPair") { pair(true) }
-                BotPillButton(title: t("輸入網址與配對碼", "Enter website address and code"),
-                              identifier: "bot.add.manualPair") { pair(false) }
-            }.padding(.top, 16)
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                Button(action: done) {
-                    Text(t("取消", "Cancel")).scaledFont(size: 14, weight: .medium).foregroundStyle(palette.secondaryInk)
-                        .padding(.horizontal, 12).frame(minHeight: 40).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityIdentifier("bot.add.cancel")
-            }.padding(.top, 24)
         }
     }
 }

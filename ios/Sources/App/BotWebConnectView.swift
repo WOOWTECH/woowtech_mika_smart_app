@@ -65,159 +65,225 @@ struct BotWebProfileChoice: View {
 
 }
 
-/// Website authentication is performed only by the selected service's page.
+/// Play's BotWebEntryActivity (0.1.37-play.10, e1606772): the one "add service" screen, in its order — the title and notice,
+/// the address, email sign-in, existing website profiles, then the pairing code (a link, a QR scan or address + code), the
+/// error and Cancel. Website authentication is performed only by the selected service's page; no record is created here
+/// until a website is opened.
 struct BotWebConnectView: View {
     @ObservedObject var workspace: BotWorkspaceStore
     let localizer: AppLocalizer
+    /// Play `fixed` (EXTRA_SERVICE): this service's own entry, from its manage sheet.
     var existing: BotServiceRecord? = nil
+    /// The origin is locked; with no `existing` service it is Play's `native` case (a native connection's website profile).
     var fixedOrigin: String? = nil
-    var startWithCamera = false
     let open: (UUID, URL?) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @State private var address = ""
     @State private var code = ""
     @State private var link = ""
     @State private var pending: Pending?
-    @State private var error: String?
-    @State private var storageUncertain = false
-    @State private var submitting = false
+    @State private var error: AppText?
+    @State private var busy = false
     @State private var scanning = false
     @State private var cameraStarting = false
     @State private var visible = false
-    @State private var initialScannerRequested = false
-    @FocusState private var focus: Field?
-    private enum Field: Hashable { case address, code, link }
-    private struct Pending { let origin: BotServiceOrigin; let url: URL? }
+    /// Play `stagedServiceId`: a retry after a failed launch reuses the profile it already created.
+    @State private var stagedID: UUID?
+    @FocusState private var addressFocused: Bool
+    @FocusState private var linkFocused: Bool
+    @FocusState private var codeFocused: Bool
+    private struct Pending { let origin: BotServiceOrigin; let url: URL }
     init(workspace: BotWorkspaceStore, localizer: AppLocalizer, existing: BotServiceRecord? = nil,
-         fixedOrigin: String? = nil, startWithCamera: Bool = false, open: @escaping (UUID, URL?) -> Void) {
+         fixedOrigin: String? = nil, open: @escaping (UUID, URL?) -> Void) {
         self.workspace = workspace; self.localizer = localizer; self.existing = existing
-        self.fixedOrigin = fixedOrigin; self.startWithCamera = startWithCamera; self.open = open
+        self.fixedOrigin = fixedOrigin; self.open = open
     }
-    private func t(_ zh: String, _ en: String) -> String { localizer.language == .english ? en : zh }
+    private func t(_ text: AppText) -> String { localizer.text(text) }
+    private var lockedOrigin: String? { existing?.origin ?? fixedOrigin }
+    private var native: Bool { existing == nil && fixedOrigin != nil }
+    /// Website profiles only (a native record has no website session to open).
+    private func profiles(for origin: String?) -> [BotServiceRecord] {
+        guard let origin else { return [] }
+        return workspace.services.filter { $0.nativePairing != true && $0.nativeVerified != true && $0.origin == origin }
+    }
+    private var parsedOrigin: String? { try? BotServiceOrigin(address.trimmingCharacters(in: .whitespacesAndNewlines)).value }
+    private func label(_ service: BotServiceRecord) -> String { String(service.id.uuidString.suffix(8)) + " · " + service.name }
 
     var body: some View {
+        let palette = MikaVisualPalette(scheme, look: .sheet)
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(t("網站使用獨立登入；原生連線不代表網站已登入。", "The website has its own sign-in; a native connection does not sign you in to it."))
-                    TextField(t("服務 HTTPS 網址", "Service HTTPS address"), text: $address)
-                        .textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .focused($focus, equals: .address).disabled(fixedOrigin != nil || existing != nil)
-                        .accessibilityIdentifier("bot.webPair.address")
-                    Text(t("配對碼", "Pairing code")).font(.headline)
-                    SecureField(t("配對連結", "Pairing link"), text: $link)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().focused($focus, equals: .link)
-                        .accessibilityIdentifier("bot.webPair.link")
-                    HStack {
-                        PasteButton(payloadType: String.self) { values in if let value = values.first { prepareLink(value) } }
-                            .accessibilityIdentifier("bot.webPair.paste")
-                        Button(t("使用連結", "Use link")) { let value = link; link = ""; prepareLink(value) }
-                            .disabled(link.isEmpty || submitting || storageUncertain).accessibilityIdentifier("bot.webPair.useLink")
-                    }
-                    SecureField(t("配對碼", "Pairing code"), text: $code)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().focused($focus, equals: .code)
-                        .accessibilityIdentifier("bot.webPair.code")
-                    Button(t("使用配對碼", "Use pairing code")) { prepareCode() }
-                        .disabled(address.isEmpty || code.isEmpty || submitting || storageUncertain)
-                        .accessibilityIdentifier("bot.webPair.useCode")
-                    if scanning {
-                        BotQRScanner { raw in scanning = false; if let raw { prepareLink(raw) } }
-                            .frame(height: 210).accessibilityIdentifier("bot.webPair.camera")
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(t(.botWebEntryTitle)).scaledFont(size: 24).foregroundStyle(palette.ink)
+                        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("bot.webPair.title")
+                    paragraph(t(.botWebEntryNotice), palette)
+                    if native, let lockedOrigin { paragraph(t(.botWebEntryNativeNotice(origin: lockedOrigin)), palette) }
+                    if let lockedOrigin {
+                        Text(verbatim: lockedOrigin).scaledFont(size: 16).foregroundStyle(palette.ink).textSelection(.enabled)
+                            .accessibilityIdentifier("bot.webPair.origin")
                     } else {
-                        Button(t("掃描 QR 碼", "Scan QR code")) { Task { await startScanner() } }
-                            .disabled(submitting || storageUncertain).accessibilityIdentifier("bot.webPair.scan")
+                        BotTextField(label: t(.botWebEntryAddress), text: $address, identifier: "bot.webPair.address",
+                                     keyboard: .URL, focus: $addressFocused)
+                            .onChange(of: address) { _, value in if value.count > Self.maxURL { address = String(value.prefix(Self.maxURL)) } }
                     }
-                    Divider()
-                    Text(t("電子信箱登入", "Email sign-in")).font(.headline)
-                    Text(t("開啟服務網站後，若服務提供電子信箱登入，請在網站輸入信箱及驗證資料。並非所有服務都提供此選項。",
-                           "After opening the service website, enter your email and verification details there if it offers email sign-in. Not all services offer it."))
-                    Button(t("前往網站登入", "Open website sign-in")) { prepareEmail() }
-                        .disabled(address.isEmpty || submitting || storageUncertain).accessibilityIdentifier("bot.webPair.email")
-                    if let error { Text(error).foregroundStyle(.red).accessibilityIdentifier("bot.webPair.error") }
-                }.frame(maxWidth: 600, alignment: .leading).padding()
-            }
-            .navigationTitle(t("網站登入", "Website sign-in"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(t("關閉", "Close")) { clear(); dismiss() }.accessibilityIdentifier("bot.webPair.close")
+                    section(t(.botWebEntryEmailTitle), palette)
+                    paragraph(t(.botWebEntryEmailHelp), palette)
+                    BotPillButton(title: t(native ? .botWebEntryEmailNewProfile : .botWebEntryEmailOpen), enabled: !busy,
+                                  identifier: "bot.webPair.email") { openEmail() }
+                    let alternatives = profiles(for: lockedOrigin ?? parsedOrigin).filter { $0.id != existing?.id }
+                    if !alternatives.isEmpty {
+                        paragraph(t(.botWebEntryExistingProfiles), palette)
+                        ForEach(alternatives) { service in
+                            BotPillButton(title: label(service), enabled: !busy, identifier: "bot.webPair.profile.\(service.id)") {
+                                launch(service.origin, url: nil, service: service)
+                            }
+                        }
+                    }
+                    section(t(.botWebEntryPairTitle), palette)
+                    paragraph(t(.botWebEntryPairHelp), palette)
+                    BotTextField(label: t(.botWebEntryLinkPlaceholder), text: $link, identifier: "bot.webPair.link",
+                                 secure: true, focus: $linkFocused)
+                        .onChange(of: link) { _, value in if value.count > Self.maxURL { link = String(value.prefix(Self.maxURL)) } }
+                    BotPillButton(title: t(.botWebEntryLinkContinue), enabled: !busy && !blank(link), identifier: "bot.webPair.useLink") {
+                        acceptLink(link.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }
+                    if scanning {
+                        BotQRScanner { raw in scanning = false; if let raw { acceptLink(raw) } }
+                            .frame(height: 210).clipShape(RoundedRectangle(cornerRadius: 9))
+                            .accessibilityIdentifier("bot.webPair.camera")
+                    } else {
+                        BotPillButton(title: t(.botWebEntryScanQr), enabled: !busy, identifier: "bot.webPair.scan") {
+                            Task { await startScanner() }
+                        }
+                    }
+                    BotTextField(label: t(.botWebEntryCode), text: $code, identifier: "bot.webPair.code", secure: true, focus: $codeFocused)
+                        .onChange(of: code) { _, value in if value.count > 256 { code = String(value.prefix(256)) } }
+                    BotPillButton(title: t(.botWebEntryPairContinue), enabled: !busy && !blank(code), identifier: "bot.webPair.useCode") {
+                        acceptCode()
+                    }
+                    if let error {
+                        Text(t(error)).scaledFont(size: 14).foregroundStyle(palette.destructive)
+                            .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("bot.webPair.error")
+                    }
+                    Button { clear(); dismiss() } label: {
+                        Text(t(.botWebEntryCancel)).scaledFont(size: 14, weight: .medium).foregroundStyle(palette.accent)
+                            .padding(.horizontal, 12).frame(minHeight: 40).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("bot.webPair.close")
                 }
+                .frame(maxWidth: 600, alignment: .leading).padding(20)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(palette.background.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .toolbar {
+                // iOS only: a software keyboard has no back key to put it away (Android hides it with Back).
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button(t("完成", "Done")) { focus = nil }.accessibilityIdentifier("bot.webPair.keyboardDone")
+                    Button(localizer.language == .english ? "Done" : "完成") {
+                        addressFocused = false; linkFocused = false; codeFocused = false
+                    }.accessibilityIdentifier("bot.webPair.keyboardDone")
                 }
             }
-            .task {
-                guard startWithCamera, !initialScannerRequested else { return }
-                initialScannerRequested = true
-                await startScanner()
-            }
-            .onAppear { visible = true; address = existing?.origin ?? fixedOrigin ?? "" }
+            .onAppear { visible = true; address = lockedOrigin ?? "" }
             .onDisappear { visible = false; scanning = false; clear() }
-            .alert(t("開啟此服務網站？", "Open this service website?"), isPresented: Binding(
+            .alert(t(.botWebEntryPairConfirmTitle), isPresented: Binding(
                 get: { pending != nil }, set: { if !$0 { pending = nil } })) {
-                Button(t("取消", "Cancel"), role: .cancel) { clear() }
-                Button(t("開啟網站", "Open website")) { confirm() }
+                if let pairing = pending {
+                    ForEach(existing == nil ? profiles(for: pairing.origin.value) : []) { service in
+                        Button(label(service)) { pending = nil; launch(pairing.origin.value, url: pairing.url, service: service) }
+                    }
+                    Button(t(existing == nil ? .botWebEntryPairSeparate : .botWebEntryPairContinue)) {
+                        pending = nil; launch(pairing.origin.value, url: pairing.url, service: nil)
+                    }
+                }
+                Button(t(.botWebEntryCancel), role: .cancel) { pending = nil }
             } message: {
-                Text((pending?.origin.value ?? "") + "\n" + t("網站會自行處理登入，可能需要重新配對。", "The website handles its own sign-in and may require pairing again."))
+                if let pairing = pending {
+                    let choices = existing == nil && !profiles(for: pairing.origin.value).isEmpty
+                    Text(t(.botWebEntryPairConfirm(origin: pairing.origin.value)) + (choices ? "\n\n" + t(.botWebEntryPairExisting) : ""))
+                }
             }
         }
+    }
+
+    /// Play BotOrigin.MAX_URL.
+    static let maxURL = 2048
+    private func blank(_ value: String) -> Bool { value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private func paragraph(_ text: String, _ palette: MikaVisualPalette) -> some View {
+        Text(text).scaledFont(size: 16).foregroundStyle(palette.ink).fixedSize(horizontal: false, vertical: true)
+    }
+    private func section(_ text: String, _ palette: MikaVisualPalette) -> some View {
+        Text(text).scaledFont(size: 16, weight: .medium).foregroundStyle(palette.ink).accessibilityAddTraits(.isHeader)
     }
     private func clear() { link = ""; code = ""; pending = nil }
-    private func accept(_ candidate: Pending) throws {
-        if let fixed = existing?.origin ?? fixedOrigin, try BotServiceOrigin(fixed).value != candidate.origin.value {
-            throw BotServiceError.invalidAddress
-        }
-        address = candidate.origin.value; pending = candidate; scanning = false; error = nil; focus = nil
-    }
-    private func prepareLink(_ raw: String) {
-        guard !submitting, !storageUncertain else { return }
+
+    /// Play `accept`: the inputs are consumed; a pairing for another origin than a locked one is not offered.
+    private func accept(_ pairing: Pending?) {
         link = ""; code = ""
-        do { let result = try BotPairingLink.invitation(raw); try accept(Pending(origin: result.origin, url: result.url)) }
-        catch { self.error = t("配對連結無效或不屬於所選服務。", "The pairing link is invalid or belongs to another service.") }
+        let lock = lockedOrigin.flatMap { try? BotServiceOrigin($0).value }
+        pending = pairing.flatMap { lockedOrigin == nil || $0.origin.value == lock ? $0 : nil }
+        error = pending == nil ? .botWebEntryQrInvalid : nil
+        if pending != nil { scanning = false; addressFocused = false; linkFocused = false; codeFocused = false }
     }
-    private func prepareCode() {
-        let value = code; code = ""; link = ""
+    private func acceptLink(_ raw: String) {
+        guard !busy else { return }
+        accept((try? BotPairingLink.invitation(raw)).map { Pending(origin: $0.origin, url: $0.url) })
+    }
+    /// Play BotWebPairing.manual: `<origin>/pair#code=<code>`, both trimmed.
+    private func acceptCode() {
+        guard !busy else { return }
+        let value = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidate: Pending? = {
+            guard let origin = try? BotServiceOrigin(address.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  let url = try? BotPairingLink.validate(origin.value + "/pair#code=" + value, for: origin) else { return nil }
+            return Pending(origin: origin, url: url)
+        }()
+        accept(candidate)
+    }
+    /// Play opens the website straight away for email sign-in; no pairing code is involved.
+    private func openEmail() {
+        guard let origin = try? BotServiceOrigin(address.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            error = .botWebEntryInvalidHttps; return
+        }
+        launch(origin.value, url: nil, service: nil)
+    }
+    /// Play `open`: the chosen website profile, this screen's own service, the profile a failed attempt staged, or a new one.
+    private func launch(_ origin: String, url: URL?, service chosen: BotServiceRecord?) {
+        guard !busy else { return }
+        busy = true
         do {
-            let origin = try BotServiceOrigin(address)
-            let url = try BotPairingLink.validate(origin.value + "/pair#code=" + value, for: origin)
-            try accept(Pending(origin: origin, url: url))
-        } catch { self.error = t("請輸入有效的 HTTPS 網址及配對碼。", "Enter a valid HTTPS address and pairing code.") }
-    }
-    private func prepareEmail() {
-        clear()
-        do { try accept(Pending(origin: BotServiceOrigin(address), url: nil)) }
-        catch { self.error = t("請輸入有效的 HTTPS 服務網址。", "Enter a valid HTTPS service address.") }
-    }
-    private func confirm() {
-        guard !submitting, !storageUncertain, let item = pending else { return }
-        pending = nil; submitting = true
-        do {
-            let id: UUID
-            if let existing {
-                guard existing.nativePairing != true, existing.origin == item.origin.value else { throw BotServiceError.stale }
-                try workspace.restoreWebProfile(existing.id); id = existing.id
-            } else {
-                id = try workspace.add(name: item.origin.url.host ?? "woowtechbot", address: item.origin.value, allowLAN: false)
+            let canonical = try BotServiceOrigin(origin).value
+            if let lockedOrigin, try BotServiceOrigin(lockedOrigin).value != canonical { throw BotServiceError.invalidAddress }
+            let staged: BotServiceRecord? = stagedID.flatMap { stagedRecordID in
+                workspace.services.first { $0.id == stagedRecordID && $0.origin == canonical }
             }
-            clear(); dismiss(); open(id, item.url)
+            let id: UUID
+            if let service = chosen ?? existing ?? staged {
+                guard service.nativePairing != true, service.origin == canonical else { throw BotServiceError.stale }
+                try workspace.restoreWebProfile(service.id); id = service.id
+                if !service.enabled { try workspace.setEnabled(service.id, true) }
+            } else {
+                let host = URL(string: canonical)?.host ?? "woowtechbot"
+                id = try workspace.add(name: String(host.prefix(80)), address: canonical, allowLAN: false)
+                stagedID = id
+            }
+            clear(); dismiss(); open(id, url)
         } catch {
-            clear(); submitting = false; storageUncertain = true
-            self.error = t("無法確認設定檔是否已儲存。請關閉此畫面並檢查服務清單，再決定是否重試；請使用新配對碼。",
-                      "Could not confirm whether the profile was saved. Close this screen and check the services list before retrying; use a new pairing code.")
+            clear(); busy = false
+            self.error = .botWebEntryActionError
         }
     }
+    /// The existing iOS scanner (VisionKit, the camera permission the app already declares) in place of Google's code scanner.
     private func startScanner() async {
-        guard visible, !cameraStarting, !scanning else { return }
+        guard visible, !busy, !cameraStarting, !scanning else { return }
         cameraStarting = true; defer { cameraStarting = false }
-        guard DataScannerViewController.isSupported else {
-            error = t("此裝置無法掃描，請貼上連結。", "Scanning is unavailable. Paste the link instead."); return
-        }
+        guard DataScannerViewController.isSupported else { error = .botWebEntryQrFailed; return }
         var allowed = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
         if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined { allowed = await AVCaptureDevice.requestAccess(for: .video) }
         guard visible, !Task.isCancelled else { return }
-        guard allowed && DataScannerViewController.isAvailable else {
-            error = t("相機無法使用，請檢查權限或貼上連結。", "Camera unavailable. Check permission or paste the link."); return
-        }
+        guard allowed && DataScannerViewController.isAvailable else { error = .botWebEntryQrFailed; return }
         error = nil; scanning = true
     }
 }
