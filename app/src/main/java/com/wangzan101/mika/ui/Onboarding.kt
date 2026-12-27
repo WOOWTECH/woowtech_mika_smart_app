@@ -47,6 +47,13 @@ object Onboarding {
     /** WOOWTECH fork (model onboarding 12/27): 配置模型做完就进对话(没有手机操作那一步)时,底部按钮写「开始对话」而不是「下一步」。 */
     fun modelStepStartsChat(i: Inputs): Boolean = next(OnboardingStep.Model, i) == null
 
+    /**
+     * WOOWTECH fork (model onboarding 12/27, 审查修正): [page] 这一页现在算不算首次上手。[step] 是记下的上手进度,
+     * [openedLater] 是「连接 AI」这一串页面从对话或设置打开的。首次上手时按系统返回离开,[step] 会一直留着 Welcome／Model
+     * (只有 goOnboarding 改它),所以之后从对话的「连接 AI」或设置 › 模型的「更换 AI」打开时,不能只看 [step]。
+     */
+    fun inStep(step: OnboardingStep?, page: OnboardingStep, openedLater: Boolean): Boolean = !openedLater && step == page
+
     /** 底部分页点:三步里的第几步。 */
     fun dot(step: OnboardingStep): Int = step.ordinal
     const val DOTS = 3

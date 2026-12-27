@@ -65,6 +65,11 @@ sealed interface ListState {
          * WOOWTECH fork (model onboarding 12/27): the plain-language kind of the failure for the 「連接 AI」 status card
          * ([ConnectFlow.progress]). Kept out of the primary constructor so equality (and every existing test) still compares only
          * [message]; set only through the second constructor.
+         *
+         * Known limits (review 12/27): do NOT call copy() on a Failed: copy() goes through the primary constructor, so the kind
+         * silently becomes [ConnectFailure.Other]; build a new Failed(message, failure) instead. And because equality ignores the
+         * kind, two failures with the same message but different kinds look equal, so a StateFlow will not emit the second one.
+         * Today every kind comes with its own message wording, so this does not show in practice.
          */
         var failure: ConnectFailure = ConnectFailure.Other
             private set

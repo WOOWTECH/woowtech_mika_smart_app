@@ -63,6 +63,24 @@ class OnboardingTest {
         assertFalse(Onboarding.modelStepStartsChat(inputs()))
     }
 
+    /**
+     * 審查修正 12/27: 首次上手時按系統返回離開,記下的進度會留著 Welcome／Model。之後從對話「連接 AI」或設定 › 模型「更換 AI」
+     * 打開時不能當成上手(沒有分頁點、做完回原頁、「稍後設定」不記旗標);真的走上手流程時照舊。
+     */
+    @Test fun connectOpenedLaterIsNotOnboardingEvenWithALeftoverStep() {
+        // 真的在上手
+        assertTrue(Onboarding.inStep(OnboardingStep.Welcome, OnboardingStep.Welcome, openedLater = false))
+        assertTrue(Onboarding.inStep(OnboardingStep.Model, OnboardingStep.Model, openedLater = false))
+        // 上手時按返回離開(進度留著)→ 設定 › 模型 →「更換 AI」
+        assertFalse(Onboarding.inStep(OnboardingStep.Welcome, OnboardingStep.Welcome, openedLater = true))
+        assertFalse(Onboarding.inStep(OnboardingStep.Model, OnboardingStep.Model, openedLater = true))
+        // 留著的是 Model、開的是第 1 頁(歡迎)／反過來,也都不算
+        assertFalse(Onboarding.inStep(OnboardingStep.Model, OnboardingStep.Welcome, openedLater = false))
+        assertFalse(Onboarding.inStep(OnboardingStep.Welcome, OnboardingStep.Model, openedLater = false))
+        // 沒有上手進度
+        assertFalse(Onboarding.inStep(null, OnboardingStep.Welcome, openedLater = false))
+    }
+
     @Test fun dotsFollowSteps() {
         assertEquals(listOf(0, 1, 2), OnboardingStep.entries.map(Onboarding::dot))
     }

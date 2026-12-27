@@ -139,8 +139,11 @@ object ConnectFlow {
         else -> ConnectFailure.Other
     }
 
-    /** 對話裡「還不能開始任務」那張卡：缺的是 AI 時按鈕改成「連接 AI」，直接開第 1 頁，不經過設定首頁。 */
-    fun blockedNeedsAi(problems: List<Problem>?): Boolean = problems?.contains(Problem.NoModel) == true
+    /**
+     * 對話裡「還不能開始任務」那張卡：只缺 AI 時按鈕改成「連接 AI」，直接開第 1 頁，不經過設定首頁。
+     * 同時還缺別的（例如無障礙沒開）照舊「去設定」：設定首頁一次看得到全部問題，連好 AI 後不會再被擋一次（審查修正 12/27）。
+     */
+    fun blockedNeedsAi(problems: List<Problem>?): Boolean = problems != null && problems.toSet() == setOf(Problem.NoModel)
 
     /** 輸入列上方「連一個 AI 才能開始」小卡：選過「稍後設定」、還沒有主模型、也沒存 woowtechbot 服務時才出現。 */
     fun showNudge(hasMainModel: Boolean, botServicesSaved: Boolean, setupDeferred: Boolean): Boolean =

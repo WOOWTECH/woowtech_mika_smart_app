@@ -134,6 +134,14 @@ class ConnectFlowTest {
         assertTrue(ConnectFlow.blockedNeedsAi(listOf(Problem.NoModel)))
         assertFalse(ConnectFlow.blockedNeedsAi(listOf(Problem.NotificationsOff)))
         assertFalse(ConnectFlow.blockedNeedsAi(null))
+        assertFalse(ConnectFlow.blockedNeedsAi(emptyList()))
+    }
+
+    /** 審查修正 12/27: 同時還缺別的時照舊「去設定」(設定首頁一次看到全部問題),不要連好 AI 後又被擋一次。 */
+    @Test fun blockedCardKeepsSettingsWhenMoreThanTheAiIsMissing() {
+        assertFalse(ConnectFlow.blockedNeedsAi(listOf(Problem.NoModel, Problem.SystemTooOld)))
+        assertFalse(ConnectFlow.blockedNeedsAi(listOf(Problem.SystemTooOld, Problem.NoModel)))
+        assertTrue(ConnectFlow.blockedNeedsAi(listOf(Problem.NoModel, Problem.NoModel)))
     }
 
     @Test fun nudgeOnlyForDeferredWithoutAi() {

@@ -327,7 +327,9 @@ fun ModelSetupContent(ui: ModelSetupUi, onboarding: Boolean, actions: ModelSetup
                     val quick = ConnectFlow.quickMode(connect.entry)
                     ProvidersSection(
                         ui, actions, quickInitial = if (quick) ConnectFlow.initialChoice(connect.entry) else null, quick = quick,
-                        inlineFailure = false,
+                        // 审查修正 12/27: 帐号登入进来的是完整表单,很长;「测试并保存」在底部,失败原因要留在按钮下面,
+                        // 只放顶上的状态卡会看不到。精简表单短,原因只在状态卡说
+                        inlineFailure = !quick,
                     )
                     if (ui.providers.isNotEmpty()) {
                         RolesSection(ui, onPick, actions.setReasoningEffort, null)
@@ -376,7 +378,7 @@ fun ModelSetupContent(ui: ModelSetupUi, onboarding: Boolean, actions: ModelSetup
 @Composable
 private fun ProvidersSection(
     ui: ModelSetupUi, actions: ModelSetupActions, quickInitial: String? = null, quick: Boolean = false,
-    /** WOOWTECH fork (model onboarding 12/27): 为假时测试失败只在顶上的状态卡里说。 */
+    /** WOOWTECH fork (model onboarding 12/27): 为假时完整表单的测试失败只在顶上的状态卡里说(精简表单本来就只在状态卡说)。 */
     inlineFailure: Boolean = true,
 ) {
     val c = MikaTheme.colors
