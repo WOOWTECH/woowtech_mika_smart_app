@@ -339,6 +339,7 @@ private fun RadioMark(selected: Boolean, enabled: Boolean = true) {
  * 卡片里的输入行:左边固定宽的标题,右边单行输入框(空时显示 [placeholder])。
  * [secret] 为真时按密码显示;[trailing] 放在输入框右边(例如「显示」)。
  * [stacked] 把标题、输入框和操作分行，给长模型名和大字体留出整行宽度。
+ * [onClear] 非空且输入框里有字时,在文字右边放一个清空按钮(和搜索框的叉同一套)。
  */
 @Composable
 fun InputRow(
@@ -352,6 +353,9 @@ fun InputRow(
     labelWidth: Dp = 84.dp,
     modifier: Modifier = Modifier,
     stacked: Boolean = false,
+    onClear: (() -> Unit)? = null,
+    clearDescription: String = "",
+    clearModifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val c = MikaTheme.colors
@@ -378,6 +382,8 @@ fun InputRow(
                         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
                     )
                 }
+                // WOOWTECH fork (upstream fa7375bcb): the clear button also shows in the settings-sheet look.
+                if (onClear != null && value.isNotEmpty()) FieldClearButton(clearDescription, onClear, clearModifier)
                 if (trailing != null) trailing()
             }
         }
@@ -389,9 +395,10 @@ fun InputRow(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Text(label, style = MikaType.Body, color = c.ink)
-            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            // WOOWTECH fork (upstream fa7375bcb): the clear button sits at the end of the stacked field.
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(
-                    value, onChange, modifier.fillMaxWidth(), singleLine = true,
+                    value, onChange, modifier.weight(1f), singleLine = true,
                     textStyle = MikaType.Body.copy(color = c.ink),
                     cursorBrush = SolidColor(c.accent),
                     keyboardOptions = KeyboardOptions(keyboardType = keyboard, autoCorrectEnabled = false),
@@ -403,6 +410,9 @@ fun InputRow(
                         }
                     },
                 )
+                if (onClear != null && value.isNotEmpty()) {
+                    FieldClearButton(clearDescription, onClear, clearModifier.padding(start = 4.dp))
+                }
             }
             if (trailing != null) Box(Modifier.align(Alignment.End).heightIn(min = 48.dp), contentAlignment = Alignment.Center) { trailing() }
         }
@@ -424,7 +434,22 @@ fun InputRow(
                 visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             )
         }
+        if (onClear != null && value.isNotEmpty()) {
+            FieldClearButton(clearDescription, onClear, clearModifier.padding(start = 4.dp))
+        }
         if (trailing != null) Box(Modifier.padding(start = 8.dp)) { trailing() }
+    }
+}
+
+/** 输入框末尾的叉:点一下清空。和搜索框的清空按钮同一套大小和颜色,只在有内容时由调用方放出来。 */
+@Composable
+fun FieldClearButton(description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(30.dp).clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = description) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(MikaIcons.Close, description, Modifier.size(14.dp), tint = MikaTheme.colors.ink3)
     }
 }
 

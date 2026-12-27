@@ -49,7 +49,7 @@ class ModelErrorCopyTest {
             ModelError.ToolsUnsupported("m"), ModelError.Network(), ModelError.Proxy(ProxyFailure.Unreachable), ModelError.Proxy(ProxyFailure.AuthFailed),
             ModelError.StreamCut(), ModelError.Server(502), ModelError.ContentRefused(), ModelError.ChatGptLimitReached(),
             ModelError.ChatGptNotEligible("plan"), ModelError.SignInExpired("xAI"), ModelError.AccountPlanNotAllowed("xAI", "tier"),
-            ModelError.BadResponse(), ModelError.BadResponse.http(400, "{}"),
+            ModelError.BadResponse(), ModelError.BadResponse.http(400, "{}"), ModelError.IllegalHeader("x-api-key"),
         )
         for (e in all) {
             val r = ModelErrorCopy.reason(e)
@@ -77,6 +77,26 @@ class ModelErrorCopyTest {
             assertEquals(f.text, ModelErrorCopy.listFailure(ModelListResult.Failed(f)))
             assertEquals(ModelListResult.Failed(f, "HTTP 500").message, ModelErrorCopy.listFailure(ModelListResult.Failed(f, "HTTP 500")))
         }
+    }
+
+    /**
+     * upstream fa7375bcb:Key 里有换行、中文时说「只贴密钥本身」,三种界面语言都不带头的名字或 Key 原文。
+     * 未編譯、未驗收(这次没跑)。
+     */
+    @Test fun illegalKeyNeverEchoesTheHeaderOrTheKey() {
+        val e = ModelError.IllegalHeader("x-api-key")
+        for (source in listOf(null, ResFileTexts.chinese, ResFileTexts.traditional)) {
+            if (source != null) UiText.source = source
+            for (text in listOf(
+                ModelErrorCopy.reason(e), ModelErrorCopy.failure(e),
+                ModelErrorCopy.listFailure(ModelListResult.Failed(ListFailure.IllegalKey)),
+            )) {
+                assertTrue(text, text.isNotBlank())
+                assertTrue(text, !text.contains("x-api-key") && !text.contains("Bearer"))
+            }
+        }
+        UiText.source = ResFileTexts.traditional
+        assertEquals("Key 裡有無法使用的字元，請只貼上密鑰本身。", ModelErrorCopy.reason(e))
     }
 
     /** 繁中界面:台湾的说法、全形标点。 */

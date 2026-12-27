@@ -235,3 +235,11 @@ woowtech flavor 宣告 `ACCESS_COARSE_LOCATION`，網站提出要求時另經站
 ## 網站麥克風相容性候選（2026-12-02）
 
 網站模式的 woowtech flavor 宣告 Android 一般權限 MODIFY_AUDIO_SETTINGS，供 WebView 音訊擷取使用；網站詢問與系統 RECORD_AUDIO 執行期授權仍需使用者同意，上游 shared manifest 不新增。API 35／36 合成頁測試取得 live 音訊軌；模擬器音源限制使音訊訊號及實機品質仍待驗證。
+
+## 上游修正挑回：第一批（2026-12-27，未編譯、未驗收）
+
+分支 `claude/upstream-fixes-batch1-1227`（從直裝 .38＝`7beac37b` 開，本機、未推送）。每一列是一個上游 commit，commit 訊息有 `cherry picked from commit …`。說明檔在發佈機的 `push-20261227/upstream-batch1-1227.md`。
+
+| 上游 commit | 修什麼 | 和 fork 改過的地方怎麼接 |
+|---|---|---|
+| `fa7375bcb`（0.1.45） | API Key 含換行、中文、emoji 時，建請求就拋例外（設定頁閃退），`x-api-key`／`x-goog-api-key` 的例外訊息還會帶出 Key 原文：新增 `ApiKeyText`、`headerOrReject`、`ModelError.IllegalHeader`、`ListFailure.IllegalKey`，輸入框加清空鍵 | `ModelErrorCopy` 補 `IllegalHeader`／`IllegalKey` 兩個分支（介面語言）；`ModelSetupViewModel` 列模型失敗仍走 `ModelErrorCopy.listFailure`（上游的 `listMessage` 拿掉）；`Rows.InputRow` 的設定面板樣式、`stacked` 樣式也放清空鍵；上游的 `Failover`、`ProviderAllowance`、`values-fa` 我們沒有，略過 |
