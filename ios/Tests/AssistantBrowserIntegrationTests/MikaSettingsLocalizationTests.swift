@@ -3,14 +3,13 @@ import XCTest
 
 @MainActor final class MikaSettingsLocalizationTests: XCTestCase {
     func testSettingsMemoryAndMCPEntriesHaveCompleteTranslations() {
-        // The memory row reads Android's settings_memory_sub with saved routes (4f5cec58, which 5dffdc12 carried
-        // into AppText.json).
-        let traditional = ["我的資料", "記憶與資料", "記憶、技能、操作路線與網站登入", "網路與連接", "MCP 伺服器", "通知"]
+        // The memory row reads the woowtech Play edition's settings_memory_sub (e1606772 strings_woowtech.xml:26).
+        let traditional = ["我的資料", "記憶與資料", "記憶、技能與網站登入", "網路與連接", "MCP 伺服器", "通知"]
         let samples: [(AppDisplayLanguage, [String])] = [
             (.traditionalChinese, traditional),
             // A Simplified Chinese system shows the Traditional Chinese words.
             (AppLanguage.system.resolve(preferredLanguages: ["zh-Hans-CN"]), traditional),
-            (.english, ["My data", "Memory & data", "Memories, skills, saved routes & website sign-ins",
+            (.english, ["My data", "Memory & data", "Memories, skills, and website sign-ins",
                         "Network & connections", "MCP servers", "Notifications"])
         ]
         let keys: [AppText] = [.settingsHomeMyData, .shellMemoryTitle, .settingsHomeMemoryDetail,

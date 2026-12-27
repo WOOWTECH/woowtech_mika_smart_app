@@ -435,7 +435,7 @@
 "settings.status.alertsLowered.detail" = "When you need to take over or approve, these notifications now land quietly in Notification Center and are easy to miss. The same goes for “Task results”. Tap “Turn on” and turn on “Banners”.\nSettings › Notifications › woowtech agent › Banners";
 "settings.status.turnOn" = "Turn on";
 "settings.home.myData" = "My data";
-"settings.home.memory.detail" = "Memories, skills, saved routes & website sign-ins";
+"settings.home.memory.detail" = "Memories, skills, and website sign-ins";
 "settings.advanced.title" = "Advanced & other";
 "settings.advanced.detail" = "Network proxy & MCP servers";
 "settings.netProxy.title" = "Network proxy";

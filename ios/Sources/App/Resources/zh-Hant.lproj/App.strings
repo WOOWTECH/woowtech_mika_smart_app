@@ -435,7 +435,7 @@
 "settings.status.alertsLowered.detail" = "要你接手或同意時，這類通知現在只安靜地進通知中心，容易錯過。「任務結果」的通知也一樣。點「去開啟」，開啟「橫幅」。\n設定 › 通知 › 渥屋助理 › 橫幅";
 "settings.status.turnOn" = "去開啟";
 "settings.home.myData" = "我的資料";
-"settings.home.memory.detail" = "記憶、技能、操作路線與網站登入";
+"settings.home.memory.detail" = "記憶、技能與網站登入";
 "settings.advanced.title" = "進階與其他";
 "settings.advanced.detail" = "網路代理與 MCP 伺服器";
 "settings.netProxy.title" = "網路代理";

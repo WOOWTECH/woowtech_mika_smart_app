@@ -4210,8 +4210,8 @@
       "key": "settings.home.memory.detail",
       "parameters": [],
       "translations": {
-        "zh-Hant": "記憶、技能、操作路線與網站登入",
-        "en": "Memories, skills, saved routes & website sign-ins"
+        "zh-Hant": "記憶、技能與網站登入",
+        "en": "Memories, skills, and website sign-ins"
       }
     },
     {
