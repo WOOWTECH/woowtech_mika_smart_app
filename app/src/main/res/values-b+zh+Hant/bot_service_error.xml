@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WOOWTECH fork（owner 2026-12-25）：woowtechbot 服務開不起來時的錯誤頁。白話、只顯示主機名。 -->
+<resources>
+    <string name="bot_service_error_title">連不上這個服務</string>
+    <string name="bot_service_error_offline">這支手機現在沒有網路。請開啟 Wi-Fi 或行動數據，再按重試。</string>
+    <string name="bot_service_error_host_not_found">找不到這個網址。請檢查服務網址有沒有打錯，或問架設服務的人。</string>
+    <string name="bot_service_error_lan_unreachable">這是區域網路裡的服務。請確認手機和服務連在同一個 Wi-Fi，而且服務有開著。</string>
+    <string name="bot_service_error_unreachable">服務沒有回應，可能暫時關閉或正在重新啟動。請稍後再試。</string>
+    <string name="bot_service_error_timeout">服務太久沒有回應，可能是網路太慢。請再試一次。</string>
+    <string name="bot_service_error_certificate">無法確認服務的安全憑證，為了保護你，已擋下連線。請架設服務的人檢查 HTTPS 憑證。</string>
+    <string name="bot_service_error_server">服務那邊出了問題（錯誤碼 %1$d）。請稍後再試。</string>
+    <string name="bot_service_error_not_found">服務有回應，但找不到這個頁面（錯誤碼 %1$d）。請檢查服務網址。</string>
+    <string name="bot_service_error_busy">服務現在太忙，請等一下再重試。</string>
+    <string name="bot_service_error_crashed">網頁意外關閉了，按重試重新開啟。</string>
+    <string name="bot_service_error_unknown">開啟服務時出了問題。請檢查網路後再重試。</string>
+    <string name="bot_service_error_use_local">改用%1$s</string>
+    <string name="bot_service_error_services">回服務列表</string>
+    <string name="bot_service_error_host_label">服務網址：%1$s</string>
+</resources>
