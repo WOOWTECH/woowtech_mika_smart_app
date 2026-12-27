@@ -95,7 +95,7 @@ import com.wangzan101.mika.cap.phone.display.LazyAgentDisplay
 import com.wangzan101.mika.record.RunHandle
 import com.wangzan101.mika.record.RunStore
 import com.wangzan101.mika.settings.FeatureFlags
-import com.wangzan101.mika.settings.RunApproval
+import com.wangzan101.mika.core.gate.ConfirmationGate
 import com.wangzan101.mika.settings.Prerequisites
 import com.wangzan101.mika.takeover.HandoverActivity
 import com.wangzan101.mika.takeover.HandoverActivityCounter
@@ -521,9 +521,6 @@ class TaskRun(
         var dispatcher: ToolDispatcher? = null
         var mcpEvents: AutoCloseable? = null
         var liveFeed: AutoCloseable? = null
-        // 询问 / 自主:开工时取一份,开发者选项里换开关时跟着变;收尾时交还
-        val approvalControl = (service.application as MikaApp).approvalControl
-        var approval: RunApproval? = null
         // 任务期间的旁路协程(助手连接状态、静音与挪走监视、状态发布),任务结束一并取消
         val side = CoroutineScope(
             scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]) +
@@ -787,7 +784,8 @@ class TaskRun(
                     }
                 }
             }
-            val runApproval = approvalControl.start(remote = provenance.origin == RunOrigin.Mcp).also { approval = it }
+            // WOOWTECH fork(1227):自主模式拿掉了,每个任务(含电脑经 MCP 交来的)一律询问:付款先问用户。
+            // 主任务和子任务各拿一份新的确认关卡(和以前询问时 RunApproval.gate() 一样,每次一份)
             val childRunner = if (provenance.origin == RunOrigin.Ui && web != null) ChildAgentRunner(
                 create = { childSpec ->
                     val childTools = toolDispatcher(accessedPhone, model.capabilities.vision,
@@ -798,8 +796,8 @@ class TaskRun(
                         conversationId = conversationId, inlineScreen = speed.inlineScreen,
                         adaptiveVision = speed.adaptiveVision)
                     AgentLoop(model, childTools, SystemPrompt.identity(service.packageName), maxSteps = childSpec.stepBudget ?: AgentLoop.UNLIMITED_STEPS,
-                        // 子任务跟着询问 / 自主;询问时它也过关卡,子任务里花钱的一步一律不做
-                        confirmations = runApproval.gate(), approvals = runApproval, autonomous = runApproval.startedAutonomous,
+                        // 子任务也过关卡,子任务里花钱的一步一律不做
+                        confirmations = ConfirmationGate(),
                         reviewFinalAnswer = false, flags = speed, outwardPacing = OutwardPacing.human())
                 },
                 store = (service.application as MikaApp).childRuns,
@@ -865,11 +863,8 @@ class TaskRun(
                 maxSteps = env.evalHooks.maxSteps ?: runSpec.stepBudget ?: AgentLoop.UNLIMITED_STEPS,
                 reviewFinalAnswer = false,
                 inputTimeoutMs = TaskService.INPUT_TIMEOUT_MS,
-                // 询问 / 自主:询问时只有花钱的一步先问(有确认关卡和 request_confirmation);自主时连付款也不问。
-                // 开工时询问、中途换成自主的,下一步起不再问;开工时自主的,换成询问留给下一个任务
-                confirmations = runApproval.gate(),
-                approvals = runApproval,
-                autonomous = runApproval.startedAutonomous,
+                // 一律询问:只有花钱的一步先问(有确认关卡和 request_confirmation);没有开关能关掉(自主模式已拿掉)
+                confirmations = ConfirmationGate(),
                 confirmTimeoutMs = TaskService.CONFIRM_TIMEOUT_MS,
                 selfPackage = service.packageName,
                 flags = speed,
@@ -1010,7 +1005,6 @@ class TaskRun(
             mcpConnections = null
             mcpEvents?.close()
             liveFeed?.close()
-            approval?.let { approvalControl.end(it) }
             gate = null
             takeover = null
             handoverRef = null

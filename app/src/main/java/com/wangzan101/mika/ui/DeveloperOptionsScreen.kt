@@ -36,13 +36,6 @@ object DeveloperSwitches {
     )
 }
 
-/** 「做事方式」一组:任务运行页里的询问 / 自主全局开关。 */
-object AutonomyCopy {
-    val GROUP: String get() = tr(R.string.dev_group)
-    val TITLE: String get() = tr(R.string.dev_autonomy)
-    val SUBTITLE: String get() = tr(R.string.dev_autonomy_sub)
-}
-
 val DEVELOPER_NOTE: String get() = tr(R.string.dev_note)
 
 /** 当前看图模型的「看图定位已验证」:[model] 是它的模型名。 */

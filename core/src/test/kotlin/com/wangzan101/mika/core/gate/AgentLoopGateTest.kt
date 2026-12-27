@@ -1,6 +1,5 @@
 package com.wangzan101.mika.core.gate
 
-import com.wangzan101.mika.core.action.ApprovalSettings
 import com.wangzan101.mika.core.agent.AgentLoop
 import com.wangzan101.mika.core.agent.FailKind
 import com.wangzan101.mika.core.agent.FakeModel
@@ -527,9 +526,8 @@ class AgentLoopGateTest {
         assertEquals("phone_tap ref=@e3 snapshotId=gone age=unknown", logs[1])
     }
 
-    private fun visionLoop(m: ChatModel, s: ChatScreen, vararg vision: Any, approvals: ApprovalSettings = ApprovalSettings.ASK) = AgentLoop(
+    private fun visionLoop(m: ChatModel, s: ChatScreen, vararg vision: Any) = AgentLoop(
         m, toolDispatcher(s, vision = VisionService(says(*vision), JvmTestImageOps)), "BASE", confirmations = ConfirmationGate(),
-        approvals = approvals,
     )
 
     private fun lookFor(target: String) = step(tools(call("phone_find_visually", """{"target":"$target"}""")))

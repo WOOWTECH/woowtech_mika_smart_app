@@ -10,7 +10,7 @@
     <string name="settings_not_set">未設定</string>
     <string name="settings_phone_ops">スマホの操作</string>
     <string name="settings_during_work">タスクの実行</string>
-    <string name="settings_during_work_sub">自律モード、操作ペース、ステップ上限、音声</string>
+    <string name="settings_during_work_sub">操作ペース、ステップ上限、音声</string>
     <string name="settings_notif_sub">ポップアップ表示の変更はシステム設定で行います</string>
     <string name="settings_privacy">自分のデータ</string>
     <string name="settings_memory_data">メモリとデータ</string>

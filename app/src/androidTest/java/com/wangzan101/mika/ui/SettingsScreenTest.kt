@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -343,24 +344,18 @@ class SettingsScreenTest {
         compose.onNodeWithText("长任务的摘要分条写").assertIsDisplayed()
     }
 
-    /** 「自主模式」在任务运行最前面,默认关;点开关或整行都切换。 */
+    /** WOOWTECH fork(1227):「自主模式」拿掉了,任务运行页不再有这个开关;第一组就是屏幕常亮那一组。 */
     @Test
-    fun autonomousSwitchComesFirstAndToggles() {
-        val toggled = mutableListOf<Boolean>()
-        var on by mutableStateOf(false)
+    fun duringWorkHasNoAutonomousSwitch() {
         compose.setContent {
             DuringWorkScreen(
                 keepScreenOn = true, onKeepScreenOn = {}, muteTarget = true, onMuteTarget = {},
-                parallel = null, onParallelMax = {}, onBack = {}, autonomous = on, onAutonomous = { toggled += it; on = it },
+                parallel = null, onParallelMax = {}, onBack = {},
             )
         }
-        compose.onNodeWithText(AutonomyCopy.GROUP).assertIsDisplayed()
-        compose.onNodeWithText(AutonomyCopy.TITLE).assertIsDisplayed()
-        compose.onNodeWithTag("work-autonomous").assertIsOff().performClick()
-        compose.onNodeWithTag("work-autonomous").assertIsOn()
-        compose.onNodeWithText(AutonomyCopy.TITLE).performClick()
-        compose.onNodeWithTag("work-autonomous").assertIsOff()
-        assertEquals(listOf(true, false), toggled)
+        compose.onNodeWithTag("work-autonomous").assertDoesNotExist()
+        compose.onNodeWithText("自主模式").assertDoesNotExist()
+        compose.onNodeWithTag("work-keep-screen-on").assertIsDisplayed()
     }
 
     /** 「看图定位已验证」挪到开发者选项:有看图模型才出现,点了切换。 */

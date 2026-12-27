@@ -43,18 +43,20 @@ sealed interface Decision {
 class ConfirmDecision(
     private val tools: ToolDispatcher,
     private val confirmations: ConfirmationGate?,
-    private val approvals: ApprovalSettings = ApprovalSettings.ASK,
     private val risks: RiskJudge = ClassifiedRisk,
     private val recorder: ActionRecorder? = null,
     private val provenance: RunProvenance = RunProvenance(),
-    /** 开工就是自主执行(没有确认关卡):付款也不问,界面目标猜测也不阻断动作;中途换成自主看 [ApprovalSettings.autonomous]。 */
+    /**
+     * 构造时就定死的无人确认执行(没有确认关卡):付款也不问,界面目标猜测也不阻断动作。
+     * 只给不经用户设置的内部路径用(如 [com.wangzan101.mika.core.mcp.McpToolSession]);用户再也没有开关能打开它(自主模式已拿掉)。
+     */
     private val autonomous: Boolean = false,
     /** Mika 自己的包名:作用在它上面的写操作一律不做(不自己给自己点同意、改设置)。 */
     private val selfPackage: String? = null,
 ) {
     /**
      * 刚判过的这一步是对外动作(发送、提交:判定命中、放行后要做的)时它所在的网站或 App(见 [OutwardPacing.siteOf]),
-     * 执行入口据此和上一次对外动作隔开;不是为 null。自主执行时也认(按模型手里那一屏判,不另读屏),节奏不因此失效。
+     * 执行入口据此和上一次对外动作隔开;不是为 null。无人确认执行时也认(按模型手里那一屏判,不另读屏),节奏不因此失效。
      */
     var outwardSite: String? = null
         private set
@@ -62,7 +64,7 @@ class ConfirmDecision(
     /** 判定放在锁屏等待之后:按此刻重新读的一屏判。 */
     suspend fun judge(tool: String, args: JsonObject, origin: Origin): Decision {
         outwardSite = null
-        if (autonomous || approvals.autonomous()) {
+        if (autonomous) {
             val target = tools.gateTarget(tool)
             if (IrreversibleDetector.needsCheck(target, args)) {
                 val aim = tools.interfaces.actionTarget(tools.declared(tool), args)

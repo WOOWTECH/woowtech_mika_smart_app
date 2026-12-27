@@ -28,16 +28,8 @@ enum class ConfirmChoice { Once, Deny;
     val approved: Boolean get() = this != Deny
 }
 
-/** 询问 / 自主:此刻是不是自主模式(中途换成自主时,正在跑的任务从下一步起照它)。由设置提供,测试里换成固定值。 */
-fun interface ApprovalSettings {
-    /** 自主模式:连付款也不先问。 */
-    fun autonomous(): Boolean
-
-    companion object {
-        /** 询问(默认):付款和工具声明要问的那几步(见 [Risk.ask])先问。 */
-        val ASK = ApprovalSettings { false }
-    }
-}
+// WOOWTECH fork(1227):拿掉了「自主模式」(原 ApprovalSettings,开着时连付款也不先问)。跟上游 0.1.61 一致:
+// 手机上发起的任务一律询问,付款和工具声明要问的那几步(见 [Risk.ask])先问用户;没有任何设置能在运行中关掉询问。
 
 sealed interface Approval {
     /** 不用问。 */
