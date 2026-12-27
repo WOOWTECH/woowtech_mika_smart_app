@@ -10,4 +10,5 @@
     <string name="mcp_validation_http_opt_in">Перед использованием адреса разрешите HTTP для локальной или частной сети.</string>
     <string name="mcp_validation_http_local_only">HTTP разрешён только для локальных или частных хостов.</string>
     <string name="mcp_validation_https_required">Используйте HTTPS или HTTP для локального сервера.</string>
+    <string name="mcp_servers_credentials_unreadable">Не удалось прочитать сохранённые ключи MCP. Повторите попытку чуть позже.</string>
 </resources>

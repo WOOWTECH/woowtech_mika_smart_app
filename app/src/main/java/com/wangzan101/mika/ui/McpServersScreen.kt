@@ -53,6 +53,7 @@ fun McpServersScreen(store: McpServerStore, onBack: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val listContext = LocalContext.current
 
     PageScaffold(stringResource(R.string.mcp_servers_title), onBack) {
         if (servers.isEmpty()) {
@@ -68,7 +69,7 @@ fun McpServersScreen(store: McpServerStore, onBack: () -> Unit) {
                         MikaIcons.Link, server.name,
                         subtitle = (state?.let {
                             if (it.ok) stringResource(R.string.mcp_servers_status_ok, it.tools.size)
-                            else stringResource(R.string.mcp_servers_status_fail, it.message.orEmpty())
+                            else stringResource(R.string.mcp_servers_status_fail, mcpValidationMessage(it.message, listContext::getString).orEmpty())
                         } ?: address),
                         detail = state?.let { address },
                         // The full command remains available in the editor, not every list row.
@@ -226,7 +227,7 @@ private fun McpServerDialog(
                                 onFailure = {
                                     feedback.publish(revision, context.getString(
                                         R.string.mcp_servers_sign_in_failed,
-                                        it.message ?: it.javaClass.simpleName,
+                                        mcpValidationMessage(it.message, context::getString) ?: it.javaClass.simpleName,
                                     ))
                                 },
                             )
@@ -263,7 +264,7 @@ private fun McpServerDialog(
                     testing = false
                     result.fold(
                         onSuccess = { feedback.publish(revision, "OK: ${it.serverName ?: ""} · ${it.tools.size}") },
-                        onFailure = { feedback.publish(revision, it.message ?: it.javaClass.simpleName) },
+                        onFailure = { feedback.publish(revision, mcpValidationMessage(it.message, context::getString) ?: it.javaClass.simpleName) },
                     )
                 }
             }) { Text(stringResource(R.string.mcp_servers_save_test)) }

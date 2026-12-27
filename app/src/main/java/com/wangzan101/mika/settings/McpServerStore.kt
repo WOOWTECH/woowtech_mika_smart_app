@@ -439,7 +439,7 @@ class McpServerStore(
         if (Files.notExists(secretsFile.toPath())) emptyMap() else readSecrets()
     } catch (_: Exception) {
         // 解析异常可能带有原始内容,不能把异常消息展示给用户。
-        throw IOException("Could not read MCP credentials. Please retry.")
+        throw IOException(CREDENTIALS_UNREADABLE)
     }
 
     private fun readSecrets(): Map<String, String> {
@@ -472,6 +472,11 @@ class McpServerStore(
             Regex("^172\\.(1[6-9]|2[0-9]|3[01])\\.").containsMatchIn(host)
 
     companion object {
+        /**
+         * 凭据读不到时 [IOException] 的固定消息(upstream 838736b2a)。界面认这句换成语系字串
+         * (见 [com.wangzan101.mika.ui.mcpValidationMessage]),不把英文原文给繁中使用者看。WOOWTECH fork。
+         */
+        const val CREDENTIALS_UNREADABLE = "Could not read MCP credentials. Please retry."
         /** 设置页测试 stdio server 时用的沙箱工作区;任务里用对话 ID。 */
         const val SETTINGS_WORKSPACE = "mcp-settings"
         /**

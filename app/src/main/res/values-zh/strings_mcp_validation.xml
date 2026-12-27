@@ -10,4 +10,5 @@
     <string name="mcp_validation_http_opt_in">使用此地址前，请先允许本机/局域网 HTTP。</string>
     <string name="mcp_validation_http_local_only">HTTP 仅允许用于本机或私有网络主机。</string>
     <string name="mcp_validation_https_required">请使用 HTTPS；本机服务器可以使用 HTTP。</string>
+    <string name="mcp_servers_credentials_unreadable">读不到已保存的 MCP 密钥，请稍后再试一次。</string>
 </resources>
