@@ -130,12 +130,14 @@ public final class BrowserSiteLooks: @unchecked Sendable {
     /// or its icon is older than `iconRefreshMs`; the registrable domain too while it has none. Every page gives
     /// an icon, so this keeps it from being written each time.
     public func iconTargets(_ host: String) -> [String] {
-        locked {
+        locked { () -> [String] in
             let now = clock()
-            return Self.keys(host).enumerated().filter { index, key in
-                guard let at = stored[key]?.iconAtMs else { return true }
-                return index == 0 && now - at >= Self.iconRefreshMs
-            }.map(\.element)
+            var targets: [String] = []
+            for (index, key) in Self.keys(host).enumerated() {
+                guard let at = stored[key]?.iconAtMs else { targets.append(key); continue }
+                if index == 0 && now - at >= Self.iconRefreshMs { targets.append(key) }
+            }
+            return targets
         }
     }
 
@@ -193,10 +195,10 @@ public final class BrowserSiteLooks: @unchecked Sendable {
 
     /// Play's faceOf.
     public static func faceOf(_ host: String, looks: [String: BrowserSiteLook], iconFile: (String) -> URL?) -> BrowserSiteFace {
-        let keys = keys(host)
-        let found = keys.compactMap { looks[$0] }
-        let name = found.lazy.compactMap(\.name).first ?? BrowserSiteNames.fallback(host)
-        let iconKey = keys.first { looks[$0]?.iconAtMs != nil }
+        let hostKeys = Self.keys(host)
+        let found = hostKeys.compactMap { looks[$0] }
+        let name = found.lazy.compactMap { $0.name }.first ?? BrowserSiteNames.fallback(host)
+        let iconKey = hostKeys.first { looks[$0]?.iconAtMs != nil }
         return BrowserSiteFace(host: host, name: name, initial: BrowserSiteNames.initial(name),
                                color: BrowserSiteTiles.color(host),
                                icon: iconKey.flatMap(iconFile), iconAtMs: iconKey.flatMap { looks[$0]?.iconAtMs } ?? 0)

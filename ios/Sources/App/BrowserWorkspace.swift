@@ -480,7 +480,7 @@ final class BrowserWorkspace: ObservableObject {
         let looks = siteLooks
         Task { [weak self] in
             let png = await BrowserSiteIconDownload.png(from: icon, page: page)
-            let saved: [String] = await Task.detached(priority: .utility) {
+            let saved: [String] = await Task.detached(priority: .utility) { () -> [String] in
                 guard let png else { return [] }
                 return targets.filter { looks.writeIcon(png, host: $0) }
             }.value

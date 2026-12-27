@@ -18,8 +18,8 @@ struct BrowserSiteTile: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size > 40 ? 16 : 8)
-        let key = key
-        let image = key.flatMap { key in loaded?.key == key ? loaded?.image : BrowserSiteIconCache.image(key) }
+        let iconKey = key
+        let image = iconKey.flatMap { wanted in loaded?.key == wanted ? loaded?.image : BrowserSiteIconCache.image(wanted) }
         Group {
             if let image {
                 Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
@@ -37,8 +37,8 @@ struct BrowserSiteTile: View {
             }
         }
         .accessibilityHidden(true)
-        .task(id: key) {
-            guard let key, let file = face.icon, loaded?.key != key else { return }
+        .task(id: iconKey) {
+            guard let key = iconKey, let file = face.icon, loaded?.key != key else { return }
             if let image = await BrowserSiteIconCache.load(file, key: key) { loaded = (key, image) }
         }
     }
