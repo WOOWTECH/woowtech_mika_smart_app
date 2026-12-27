@@ -1,0 +1,172 @@
+# iOS 和 Play 版的平台差異表（12/27）
+
+只讀查核。沒有建置、沒有 push、沒碰實機。比對的兩邊：
+- Play：0.1.37-play.10＝e1606772（woowtech flavor）。
+- iOS：ae94b6dc（本分支的 ios/）。
+
+「出處」寫法：P: 是 e1606772 底下的路徑，I: 是 ios/ 底下的路徑。`…` 代表 `app/src/main/java/com/wangzan101/mika`。
+分類：same＝已一致；ios_only＝iOS 有、Play 沒有；play_only_doable＝Play 有、iOS 能做還沒做；play_only_impossible＝iOS 做不到；differs＝兩邊都有，但做法或用詞不同。
+「等 Android」＝要不要等 Android 驗收結果才能定。
+
+owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 iOS 有、Play 沒有的先用開關關掉並列表；第 5 題 Play 有、iOS 做不到的不做，記進本表。
+
+## 一、導覽與側欄
+
+| # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
+|---|---|---|---|---|---|---|
+| A1 | 收件匣頂列：⚙（設定／關於）、⇄、＋（新對話／新增服務） | P:…/ui/BotUiHistory.kt:199-222 | I:Sources/App/BotConversationViews.swift:231-249,447-463 | same | 否 | — |
+| A2 | 頂列 🔔 通知 | 有（BotUiHistory.kt:213） | botPush 關，按鈕藏起來（BotConversationViews.swift:242-247；Info-Release.plist:53-54） | play_only_doable | 否 | 推播做好後打開開關 |
+| A3 | 收件匣標題列、本機助理卡、機器人分段 | BotUiHistory.kt:225-260 | BotConversationViews.swift:252-300 | same | 否 | — |
+| A4 | 平板常駐側欄（768 寬起，寬 280） | P:…/ui/components/Adaptive.kt:35-36 | I:ContentView.swift:33-35 | same | 否 | — |
+| A5 | 重開 App 回到上次的服務 | P:…/woowbot/BotResumeEntry.kt | I:BotWorkspaceStore.swift:49-50,341 | same | 否 | — |
+| A6 | 快捷功能：記憶與技能、MCP 伺服器、瀏覽器、檔案 | BotUiHistory.kt:174-181 | BotConversationViews.swift:465-472 | same | 否 | — |
+| A7 | 快捷功能「定時任務」 | BotUiHistory.kt:173；PlansScreen.kt；精確鬧鐘權限 main AndroidManifest.xml:16 | 沒查到排程程式 | play_only_impossible | 否 | iOS 不能在指定時間在背景跑 AI 任務。記入本表，這輪不做 |
+| A8 | 快捷功能／進階「連接電腦」（電腦透過中繼使用手機上的助理） | BotUiHistory.kt:176；PlayTransportPolicy.kt:14-18 | 沒有 | play_only_impossible | 否 | 前景時技術上能連，但 iOS 不能像 Play 在背景一直連著。要 owner 確認歸類 |
+| A9 | 快捷功能「背景螢幕」 | BotUiHistory.kt:178；ScreensScreen.kt | 沒有 | play_only_impossible | 否 | 記入本表 |
+| A10 | 收件匣搜尋、列選單（名稱與圖示、置頂、刪除） | BotUiHistory.kt | BotConversationViews.swift:473-494 | same（沒逐項比） | 否 | 畫面實測時再核對 |
+
+## 二、設定
+
+| # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
+|---|---|---|---|---|---|---|
+| B1 | 設定怎麼呈現 | 底部面板，寬螢幕置中視窗（MainActivity.kt:337,537,543；BotUiSettingsSheet.kt:66-80） | 整頁 NavigationStack（ContentView.swift:578-582） | differs | 是 | Android 設定頁還在對齊，等它定案 |
+| B2 | 狀態卡（一切就緒、去修） | SettingsScreen.kt:289 | MikaAlignedSettingsView.swift:74,160-190 | same | 否 | — |
+| B3 | 常用：模型、語言與外觀、通知 | SettingsScreen.kt:291-307；strings_settings.xml:6-14 | MikaAlignedSettingsView.swift:76-110；AppText.swift:3437-3443 | same | 否 | — |
+| B4a | 任務執行 › 自主模式（付款仍會先問） | SettingsSubPages.kt:209-214；PlayApprovalPolicy.kt | 沒查到 | play_only_doable | 是 | 補「任務執行」頁 |
+| B4b | 任務執行 › 任務進行時螢幕常亮 | SettingsSubPages.kt:220-222 | 沒查到 | play_only_doable | 是 | 用系統的防自動鎖定 |
+| B4c | 任務執行 › 步數上限 | SettingsSubPages.kt:223-229 | 沒查到 | play_only_doable | 是 | — |
+| B4d | 任務執行 › 同時任務數 | 只在 speed.parallelTasks 開時顯示（SettingsScreen.kt:131）；預設開不開沒查到 | 沒有 | play_only_doable（待查） | 是 | 先查 Play 預設 |
+| B4e | 任務執行 › 允許助手改自己的設定 | SettingsSubPages.kt:236-245；SelfConfigImpl.kt:19-27 | 刻意不做（SelfConfigurationStore.swift:1-2；docs/ANDROID_PARITY_WORKLIST.md:30「照 Play 移除，owner 2026-11-13」） | differs | 是 | 舊決定和 e1606772 不一致，要 owner 定 |
+| B5 | 我的資料 › 記憶與資料的副標 | 「記憶、技能與網站登入」（woowtech strings_woowtech.xml:26） | 「記憶、技能、操作路線與網站登入」（AppText.swift:3469） | differs | 否 | 改成 Play 的用詞 |
+| B6 | 隱私權政策放在哪 | 設定 › 我的資料（SettingsScreen.kt:314-317）；/privacy/play（strings_woowtech.xml:61） | 「關於」頁（MikaAboutView.swift:71-72）；/privacy/ios（MikaAboutInfo.swift:30） | differs | 否 | 位置照 Play；網址分平台維持 |
+| B7 | 進階 › 網路代理 | SettingsScreen.kt:188；NetProxySettings.kt | 進階頁只有 MCP（MikaAlignedSettingsView.swift:208-240） | play_only_doable | 否 | 模型連線和 WKWebView（iOS 17 起）都能設代理；進階頁副標要一起改 |
+| B8 | 進階 › MCP 伺服器（HTTP／SSE，沒有 stdio） | PlayTransportPolicy.kt:11 | MCPTypes.swift:57-60 | same | 否 | — |
+| B9 | 開發者選項 | 正式版不顯示（record/DetailedTraces.kt:11） | 沒有 | same | 否 | — |
+| B10 | 關於頁：沒有 GitHub 入口；有回饋、診斷、授權 | AboutScreen.kt:58-62 | MikaAboutView.swift:64-110 | same | 否 | 標題沒逐字對 |
+| B11 | 語言：系統／繁中／英文；簡中和粵語顯示繁中 | build.gradle.kts resourceConfigurations；brand.properties ui.languages | AppLanguage.swift（docs/ANDROID_PARITY_WORKLIST.md:25） | same | 否 | — |
+
+## 三、模型與語音
+
+| # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
+|---|---|---|---|---|---|---|
+| C1 | 服務商預設（OpenRouter、Requesty、OpenCode Go、Anthropic、Gemini、OpenAI、xAI、Mistral、Groq、Ollama、LM Studio、自訂） | settings/ProviderPresets.kt | AssistantModels/ModelProviders.swift:707-720 | same | 否 | — |
+| C2 | 帳號登入：ChatGPT、xAI／Grok、OpenRouter | ui/AccountSignIn.kt:45-48 | ModelAccountSignIn.swift:24-25 | same（但 iOS 上架版不開 xAI，見 store-materials-draft.md） | 否 | — |
+| C3 | 模型服務／MCP 走區網 HTTP | 禁止，只能 HTTPS 或 localhost（PlayTransportPolicy.kt:20-24） | 允許（LocalNetworkAddress.swift:22-29；Info-Release.plist:17-20,28-29） | ios_only | 否 | 新開關 LANModelHTTP，正式版關（還沒做） |
+| C4 | Token 用量 | UsageScreen.kt | TokenUsageView.swift | same | 否 | — |
+| C5 | 語音輸入：系統辨識、關閉 | voice/SystemSpeech.kt；SpeechModelScreen.kt | VoiceSettingsView.swift | same | 否 | — |
+| C6 | 語音輸入：服務商語音模型 | voice/ProviderSpeech.kt | 開關 providerSpeech 關（AppEditionFeatures.swift:8；Info-Release.plist:57-58） | play_only_doable | 否 | 隱私頁寫進去之後打開 |
+| C7 | 中文朗讀（本機產生語音檔） | 沒查到 | VoiceSettingsView.swift:83-87；AudioSpeechCreationView.swift | ios_only | 否 | 新開關 LocalAudio（還沒做） |
+
+## 四、聊天
+
+| # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
+|---|---|---|---|---|---|---|
+| D1 | 空對話的 6 個範例 | 「幫我寫一則友善的訊息回覆」這組（strings_woowtech.xml:18-23） | 家庭情境（App.strings:113-118） | differs | 否 | 改回 Play 那組；沒查到 iOS 為什麼改，要 owner 確認 |
+| D2 | 附件：相機、相簿、檔案 | ui/AttachSources.kt | ContentView.swift:1255-1256 | same | 否 | — |
+| D3 | 附件面板「本機音訊混音」 | 沒有 | ContentView.swift:1201,1257-1266；ChatAudioMix.swift | ios_only | 否 | 新開關 LocalAudio（還沒做） |
+| D4 | 訊息選單：複製、引用、選取文字、檢舉、分支／重新問 | ui/MessageMenu.kt | ChatMessageActions.swift:95-107 | same | 否 | — |
+| D5 | 訊息選單「產生文件」 | MessageMenu.kt 沒有 | ChatMessageActions.swift:99-101；ContentView.swift:1412-1413 | ios_only | 否 | 新開關 ReplyExport（還沒做） |
+| D6 | 回覆進行中也能打字；排隊訊息可編輯、收回 | strings_chat.xml:149-150 | ChatSession.swift:721-734 | same | 否 | — |
+| D7 | AI 建 PDF | create_document（DocumentToolDefinition.kt:16） | file_create pdf（DocumentCreation.swift:404-424） | same | 否 | — |
+| D8 | AI 建 HTML、CSV | 有（DocumentToolDefinition.kt:16） | 沒有 | play_only_doable | 否 | file_create 補 html、csv |
+| D9 | AI 建 Word、Excel、PowerPoint、ZIP、WAV | 沒有 | DocumentCreation.swift:4,404-424 | ios_only | 否 | 新開關 OfficeFiles（還沒做） |
+| D10 | 執行過程（時間線）頁、來源頁 | RunTimelineScreen.kt；SourceScreen.kt | 沒查到 | play_only_doable | 否 | — |
+| D11 | AI 安全規則、付款規則 | task/PlayAiSafetyPrompt.kt；PlayApprovalPolicy.kt | AssistantModels/AISafetyRules.swift:9；AssistantBrowser/ChatWebSpending.swift:3-7 | same | 否 | — |
+| D12 | 檢舉 AI 回覆 | AiResponseReportDialog.kt | AIResponseReportSheet.swift | same | 否 | — |
+| D13 | App 退到背景後任務繼續跑 | 前景服務 TaskService（main AndroidManifest.xml:117） | 只有短暫背景時間（ContentView.swift:614；ChatWebTaskSession.swift:269） | play_only_impossible | 否 | 記入本表 |
+
+## 五、記憶、技能
+
+| # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
+|---|---|---|---|---|---|---|
+| E1 | 記憶／技能／待確認、三個開關、網站登入、已存路線；技能匯入、分享、試用、還原 | MemoryScreen.kt；SkillsSection.kt | MemoryDataView.swift；SavedDataViews.swift | same（沒逐項比） | 否 | 畫面實測時逐項核對 |
+
+## 六、內建瀏覽器
+
+| # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
+|---|---|---|---|---|---|---|
+| F1 | 分頁、常用網站、最近瀏覽、桌面／行動版切換 | browser/UserBrowser.kt | BrowserView.swift；docs/MANUAL_BROWSER_SITE_MODES.md | same（沒逐項比） | 否 | — |
+| F2 | 問這一頁 | BrowserScreen.kt:53,148 | 開關 askThisPage 關（BrowserView.swift:384-387；Info-Release.plist:51-52） | play_only_doable | 否 | 隱私頁寫進去之後打開 |
+| F3 | 搜尋引擎選擇、自訂搜尋引擎 | 固定 Google（brand.properties:20；AddressInput.kt:15） | BrowserSearchSettingsView.swift；BrowserView.swift:550-555 | ios_only | 否 | 新開關 SearchEngineChoice（還沒做） |
+| F4 | 網頁要用相機、麥克風 | 一律拒絕（cap/web/WebTab.kt:316-318） | 正式版會問（BrowserSession.swift:1431-1440；Info-Release.plist:55-56） | ios_only | 否 | 現有開關 DenyPageMedia 改 true 就對齊；但和 11/29 決定衝突，要 owner 確認（這次沒改） |
+| F5 | 網頁要用位置 | 一律拒絕（WebTab.kt:320-322） | 沒查到攔截，應是 WebKit 自己問 | ios_only（待實測） | 否 | 先在模擬器確認 |
+| F6 | 下載 | 存到系統「下載」（cap/web/WebDownloads.kt） | App 內下載清單（BrowserDownloadViews.swift） | differs | 否 | 平台不同，維持 |
+
+## 七、網站工作區（連線模式）
+
+| # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
+|---|---|---|---|---|---|---|
+| G1 | 新增服務：掃 QR、網址加配對碼、電子信箱登入 | playbot/…/BotWebEntryActivity.kt:99-113 | BotWorkspaceSheets.swift:223-252；BotWebConnectView.swift | differs（用詞、排列） | 是 | Android PR #116 還是草稿，等定案 |
+| G2 | 選檔上傳 | 系統選擇器，最多 16 個（arch-facts-20261225.md:18） | 系統選擇器；上限沒查到 | same | 否 | 實測時核對 |
+| G3 | 下載 | 存到「下載」 | App 的下載資料夾，管理面板多「下載項目」（BotWorkspaceSheets.swift:255-330） | differs | 否 | 平台不同，維持 |
+| G4 | 網站用相機、麥克風（先問網站、再問系統） | BotWebMediaPermissions.kt | BotWebMediaGate.swift | same | 否 | — |
+| G5 | 網站用位置 | 先問網站、再問系統，只給粗略位置（woowtech AndroidManifest.xml:9；BotWebGeolocationPermissions.kt） | 交給 WebKit，沒有網站同意那一道，也沒有降低精度（Info-Release.plist:24-25） | differs | 否 | N09：加網站同意；降低精度的 plist 鍵名還沒驗證 |
+| G6 | 分享出去 | 轉成系統分享（BotWebShareBridge.kt） | 系統分享面板；分享檔案改走下載 | differs | 否 | 實機驗收 |
+| G7 | 剪貼簿 | Android 清單沒列為已接上 | 有 | differs | 是 | 等 Android 無障礙測試結果 |
+| G8 | 全螢幕影片、深淺色注入、掃 QR 配對 | BotWebFullscreen.kt；BotWorkspaceAppearance.kt；BotPairingQr.kt | 有（docs/MOBILE-CAPABILITY-AUDIT-1202.md） | same | 否 | — |
+| G9 | 連不上時：一行錯誤加「重試」 | BotServiceActivity.kt:284-288 | BotWebSession.swift:1051 | same（兩邊都要改成 App 自己的錯誤頁） | 是 | 以 Android 版為準 |
+| G10 | 「在瀏覽器開啟服務網站」和登入提示 | BotServiceActivity.kt:290-297 | 沒查到 | play_only_doable | 是 | — |
+| G11 | 「外部連結暫停／重新載入網頁」提示列 | 沒有 | BotWebSession.swift:1078-1092 | differs | 否 | 防丟草稿的保護，建議保留 |
+| G12 | 服務管理：掃 QR、重新載入、分享網址、中斷、登出、移除 | BotServiceActivity.kt:380-470 | BotWorkspaceSheets.swift:255-330 | same | 否 | — |
+| G13 | 原生連線 | 正式版只留「復原專用」（woowtech/…/BotNativeActivity.kt:79,107） | 只在除錯版模擬器（BotWorkspaceSheets.swift:120-141） | differs | 否 | iOS 沒上架過原生配對，不需要復原入口 |
+| G14 | 從別的 App 分享進來 | 沒有（manifest 沒有 ACTION_SEND） | 沒有（只有通知擴充元件，project.yml:172-186） | same（兩邊都還沒做） | 是 | iOS 先建骨架，見 signing-and-share-extension.md |
+| G15 | woowtechbot 使用手機 | 不行 | 不行 | same | 否 | 維持 |
+
+## 八、通知
+
+| # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
+|---|---|---|---|---|---|---|
+| H1 | 任務通知（本機） | NotificationsScreen（SettingsScreen.kt:202） | TaskNotificationSettingsView.swift | same | 否 | — |
+| H2 | woowtechbot 遠端推播 | woowtech/…/push/*；playbot/…/BotFirebaseMessagingService.kt | 程式在，開關關（BotPushController.swift:144,352），Firebase 沒設定（project.yml:22-23）；BotNotificationService 已有 | play_only_doable | 否 | owner 建 APNs 金鑰，網站線做伺服器端 |
+| H3 | 推播設定頁 | BotPushSettingsActivity.kt | BotNotificationsSheet，被開關關住（BotWebSession.swift:1158；BotWorkspacePresentation.swift:8） | play_only_doable | 否 | 跟 H2 一起開 |
+
+## 九、系統層
+
+| # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
+|---|---|---|---|---|---|---|
+| I1 | 建好的檔案放哪 | 「下載／渥屋助理」 | 「檔案」App 看得到 App 文件夾（Info-Release.plist:15-16,36-37） | differs | 否 | 平台不同，維持 |
+| I2 | 沒有無障礙、沙盒、OCR | woowtech AndroidManifest.xml:16-28 | 本來就沒有 | same | 否 | — |
+
+## 十、現有的開關和要新增的開關
+
+開關機制：`ios/Sources/App/AppEditionFeatures.swift` 讀 Info.plist 的 `WoowFeature*`。`flag()` 在鍵不存在時回傳 **true**（AppEditionFeatures.swift:24-31），所以新開關一定要寫進 Info-Release、Info-Debug、Info-WoowtechBot 三份 plist，不然會預設打開。
+
+現有開關（AppEditionFeatures.swift:5-14）：
+
+| 開關 | 正式版現在 | 對應的列 | 建議 |
+|---|---|---|---|
+| WoowFeatureProviderSpeech | false | C6（Play 有） | 隱私頁寫進去之後改 true |
+| WoowFeatureAskThisPage | false | F2（Play 有） | 隱私頁寫進去之後改 true |
+| WoowFeatureBotPush | false | A2、H2、H3（Play 有） | APNs 和伺服器好了之後改 true |
+| WoowFeatureDenyPageMedia | false | F4（iOS 獨有） | 改 true 可對齊，但要 owner 先確認（和 11/29 決定衝突） |
+
+另外 `Tests/AssistantBrowserIntegrationTests/AppEditionIdentityIntegrationTests.swift:8-21` 釘住正式版四個開關是 `[false, false, false, false]`。改 DenyPageMedia 時，這個測試要一起改。
+
+要新增的開關（正式版都設 false、三份 plist 都要寫）：
+
+| 新開關 | 對應的列 | 要改的檔 |
+|---|---|---|
+| WoowFeatureOfficeFiles | D9 | ChatFileCreation.swift:12,20；DocumentCreation.swift:404-424（加一份只有 PDF 的提示文字） |
+| WoowFeatureReplyExport | D5 | ChatMessageActions.swift:99-101 |
+| WoowFeatureLocalAudio | C7、D3 | VoiceSettingsView.swift:83-87；ContentView.swift:1201,1257-1266 |
+| WoowFeatureSearchEngineChoice | F3 | BrowserView.swift:550-555；BrowserWorkspace 的 searchSettings（關的時候一律 Google，舊選擇也當 Google） |
+| WoowFeatureLANModelHTTP | C3 | LocalNetworkAddress.allowsScheme 的模型和 MCP 呼叫點（HTTPChatModelClient.swift:219、GeminiGenerateContent.swift:43、AnthropicMessages.swift:42、ResponsesModelClient.swift:406、ModelProviders.swift:789、MCPClient.swift:203、MCPLegacySSE.swift:142）。這些在套件裡，開關要由 App 傳進去；woowtechbot 服務的區網規則不動；Info-Release.plist:28-29 的說明文字也要改 |
+| WoowFeatureShareIn | G14 | 分享進來的主 App 那一側（還沒寫），見 signing-and-share-extension.md |
+
+F5（一般瀏覽器網頁要位置）要先在模擬器確認 iOS 會不會問，再決定加不加開關。
+
+## 十一、還沒查或要人確認的
+
+- 只讀原始碼，沒有畫面實測。「same（沒逐項比）」的列要在模擬器上逐頁核對。
+- B4d：Play「同時任務數」預設顯不顯示，沒查到。
+- B4e、F4、D1：和舊決定衝突，要 owner 定。
+- G5 降低位置精度的 Info.plist 鍵名，還沒驗證。
+- Android 線事實檔：`~/.local/share/woowtech-mika/evidence/poco-share-input-20261203/handoff-20261215/supplement-20261225/arch-facts-20261225.md`（已讀）。
+
+## 十二、這次分支對開關做了什麼
+
+**什麼都沒改。** 理由：
+- 唯一能「沿用現有開關」對齊的 ios_only 項目是 F4（DenyPageMedia）。但它和 owner 11/29 的決定（App Store 版照舊會問）衝突，不替 owner 決定。
+- 其他 ios_only 項目（D9、D5、C7／D3、F3、C3）都要**新增**開關並改 Sources/App 和套件的程式。這台不能編譯，照任務規則「需要新增開關的不要改，只記錄」。
+- 附帶發現：`Localization/Coverage.json` 記了 Sources/App 每個檔的雜湊。在 ae94b6dc 跑 `python3 -I ios/scripts/audit_app_language.py` 已經回「ledger is stale」，而且 CI 沒有呼叫這支腳本（git grep `.github`、`scripts`、`Makefile` 都沒有）。所以它現在不是閘門，但改 Sources/App 時可以順手 review 後用 `--write` 重產。
+- 下一步：在能編譯、能跑 GitHub runner 的時候，依上表一次加 5～6 個開關，三份 plist 都寫 false，並更新 AppEditionIdentityIntegrationTests 的鍵清單。
