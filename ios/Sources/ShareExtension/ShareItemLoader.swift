@@ -27,14 +27,15 @@ struct ShareItemLoader {
     var fileManager: FileManager = .default
     var now: () -> Date = Date.init
 
-    func prepare(_ items: [NSExtensionItem]) async throws -> PreparedShare {
-        let id = UUID().uuidString
-        let folder = try inbox.beginItem(id: id)
+    /// Fills `folder` (from `ShareInbox.beginItem(id:)`, created by the caller so a cancel can always find it).
+    /// Throws `CancellationError` before the next item once the task is cancelled.
+    func prepare(_ items: [NSExtensionItem], id: String, folder: URL) async throws -> PreparedShare {
         let filesFolder = folder.appendingPathComponent(ShareInbox.filesFolderName, isDirectory: true)
         var manifest = ShareInboxManifest(id: id, createdAt: now())
         var taken = Set<String>()
         let providers = items.flatMap { $0.attachments ?? [] }
         for provider in providers {
+            try Task.checkCancellation()
             let shownName = provider.suggestedName ?? ""
             guard manifest.acceptedCount < ShareInboxLimits.maximumItems else {
                 manifest.rejected.append(.init(name: shownName, reason: .tooMany))
@@ -75,6 +76,9 @@ struct ShareItemLoader {
     }
 
     /// A web link first, then any data (photos, videos, documents), then plain text.
+    /// Stage A only, not final: a provider that offers both an image and public.url is kept as the link, and rich text
+    /// (public.html, public.rtf) is kept as a file. The rules wait for the Android line's share-in details (8a); pin
+    /// them with ShareInboxTests then.
     static func kind(of provider: NSItemProvider) -> Kind? {
         let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
         if types.contains(where: { $0.conforms(to: .url) && !$0.conforms(to: .fileURL) }) {

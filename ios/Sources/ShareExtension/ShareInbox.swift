@@ -149,17 +149,36 @@ struct ShareInbox {
 }
 
 enum ShareInboxNaming {
-    /// No path separators or control characters, at most 120 characters, the extension kept (as ChatAttachmentNaming).
+    /// APFS allows 255 UTF-8 bytes per name; the rest leaves room for `uniqued`'s " (2)".
+    static let maximumNameBytes = 240
+
+    /// No path separators or control characters, at most `maximumNameBytes` UTF-8 bytes, the extension kept.
+    /// Counted in bytes, not characters, so long Chinese names still fit. ChatAttachmentNaming still counts 120
+    /// characters; use one rule for both when this moves to AssistantPersistence.
     static func sanitized(_ raw: String, fallback: String) -> String {
         let cleaned = String(raw.unicodeScalars.filter { scalar in
             scalar != "/" && scalar != "\\" && !CharacterSet.controlCharacters.contains(scalar)
                 && !CharacterSet.newlines.contains(scalar)
         }).trimmingCharacters(in: .whitespaces)
         let name = cleaned.isEmpty || cleaned == "." || cleaned == ".." ? fallback : cleaned
-        guard name.count > 120 else { return name }
+        guard name.utf8.count > maximumNameBytes else { return name }
         let ext = (name as NSString).pathExtension
-        let suffix = ext.isEmpty || ext.count > 10 ? "" : "." + ext
-        return String(name.prefix(120 - suffix.count)) + suffix
+        let suffix = ext.isEmpty || ext.utf8.count > 16 ? "" : "." + ext
+        let stem = suffix.isEmpty ? name : (name as NSString).deletingPathExtension
+        return prefix(stem, utf8Bytes: maximumNameBytes - suffix.utf8.count) + suffix
+    }
+
+    /// The longest prefix of whole characters that fits in `limit` UTF-8 bytes.
+    static func prefix(_ text: String, utf8Bytes limit: Int) -> String {
+        var result = ""
+        var used = 0
+        for character in text {
+            let size = String(character).utf8.count
+            guard used + size <= limit else { break }
+            result.append(character)
+            used += size
+        }
+        return result
     }
 
     /// "a.txt", then "a (2).txt".

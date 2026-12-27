@@ -3,8 +3,19 @@
 # Design and the stage B checklist: docs/play-parity-20261227/signing-and-share-extension.md.
 # Not generated or built yet: this Mac has no xcodegen and may not build (12/27).
 # XcodeGen merges includes additively: dictionaries merge, arrays append, other values are replaced.
+#
+# Usage (from ios/, on a GitHub macOS runner once the owner agrees to trigger it):
+#   xcodegen dump --spec project-share-preview.yml --type json     # check the merged spec first
+#   xcodegen generate --spec project-share-preview.yml --project <temporary folder>
+#   xcodebuild -project <temporary folder>/WoowAssistantSharePreview.xcodeproj -scheme WoowAssistant \
+#     -destination 'platform=iOS Simulator,name=<simulator>' build
+# The project is named WoowAssistantSharePreview so that a plain `generate` in ios/ writes
+# WoowAssistantSharePreview.xcodeproj and never overwrites the release WoowAssistant.xcodeproj.
+# Still prefer --project <temporary folder>, as release_ios.py does for project.yml.
 include:
   - project.yml
+
+name: WoowAssistantSharePreview
 
 # Defense in depth only: command-line build settings can override this value.
 settings:

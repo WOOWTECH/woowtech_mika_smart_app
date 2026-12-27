@@ -9,6 +9,10 @@ import UIKit
 final class ShareViewController: UIViewController {
     private let model = ShareConfirmModel()
     private var inbox: ShareInbox?
+    /// This share's `incoming/<id>/` folder, kept as soon as it exists so Cancel can drop it even while still loading.
+    private var incomingFolder: URL?
+    private var loadTask: Task<Void, Never>?
+    private var isCancelled = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -30,16 +34,33 @@ final class ShareViewController: UIViewController {
         prepare()
     }
 
+    /// Runs on the main actor, like `cancel()`, so `isCancelled` is checked after every suspension point.
     private func prepare() {
         let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
-        Task { @MainActor in
+        loadTask = Task { @MainActor in
+            var folder: URL?
             do {
                 let inbox = try ShareInbox.shared()
                 inbox.removeExpired()
                 self.inbox = inbox
-                let prepared = try await ShareItemLoader(inbox: inbox).prepare(items)
+                guard !isCancelled else { return }
+                let id = UUID().uuidString
+                let newFolder = try inbox.beginItem(id: id)
+                folder = newFolder
+                incomingFolder = newFolder
+                let prepared = try await ShareItemLoader(inbox: inbox).prepare(items, id: id, folder: newFolder)
+                guard !isCancelled else {
+                    // Cancel came while copying: drop whatever the loader wrote after cancel() removed the folder.
+                    inbox.discardIncoming(folder: newFolder)
+                    return
+                }
                 model.state = .ready(prepared)
             } catch {
+                // Nothing half-written is left for removeExpired; a cancelled load ends here too (CancellationError).
+                if let folder, let inbox = self.inbox {
+                    inbox.discardIncoming(folder: folder)
+                }
+                guard !isCancelled else { return }
                 model.state = .failed
             }
         }
@@ -63,10 +84,13 @@ final class ShareViewController: UIViewController {
         extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
     }
 
-    /// Cancel: nothing is kept.
+    /// Cancel: nothing is kept, also while the items are still loading. The loader stops before its next item; a copy
+    /// already in progress fails because its folder is gone, and the load task removes anything left over.
     private func cancel() {
-        if case .ready(let prepared) = model.state, let inbox {
-            inbox.discardIncoming(folder: prepared.folder)
+        isCancelled = true
+        loadTask?.cancel()
+        if let inbox, let incomingFolder {
+            inbox.discardIncoming(folder: incomingFolder)
         }
         extensionContext?.cancelRequest(withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
     }
