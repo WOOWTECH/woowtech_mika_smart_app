@@ -151,6 +151,9 @@
     <string name="attach_no_camera">No camera app available</string>
     <string name="attach_camera_denied">Camera access is off, so choose a photo instead. To take photos, turn on Camera for this app in system Settings.</string>
     <string name="attach_camera_failed">Couldn’t open the camera, so choose a photo instead</string>
+    <string name="attach_camera_blocked_title">Camera access is off</string>
+    <string name="attach_camera_blocked_body">Camera was denied before, so the phone won’t ask again. To take photos, open this app’s permission page in system Settings and turn on Camera. You can also choose a photo instead.</string>
+    <string name="attach_camera_use_album">Choose a photo</string>
     <string name="attach_gone">This attachment is no longer there</string>
     <string name="attach_importing">Adding attachments…</string>
     <string name="attach_remove">Remove %1$s</string>

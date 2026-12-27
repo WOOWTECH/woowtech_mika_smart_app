@@ -18,6 +18,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.wangzan101.mika.cap.sandbox.SandboxDirs
@@ -130,6 +131,31 @@ object AttachCamera {
         }
         info.requestedPermissions?.contains(Manifest.permission.CAMERA) == true
     }.getOrDefault(true)
+
+    /*
+     * "Don't ask again": once CAMERA was denied and the system no longer wants a rationale, asking again returns
+     * false at once with no dialog, so the tile could only show a message and open the photo picker. Same rule as the
+     * microphone (VoiceHold MicPermission) and upstream wangzan101/Mika 23508154f (PermissionDenial): the permission
+     * callback only records whether it was denied (a dialog dismissed with Back also reports false with no rationale),
+     * and the next tap decides; when blocked the tile shows a dialog whose action opens the app's permission page.
+     */
+    private const val PREFS = "attach"
+    private const val DENIED = "camera_denied"
+
+    fun denied(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(DENIED, false)
+
+    fun record(context: Context, granted: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(DENIED, !granted).apply()
+
+    /** The decision itself: denied before, and the system no longer asks for a rationale. */
+    fun blocked(denied: Boolean, showRationale: Boolean): Boolean = denied && !showRationale
+
+    /** Whether asking for CAMERA would come back false without a dialog; only then go to the app's permission page. */
+    fun blocked(context: Context): Boolean {
+        val activity = context.findActivity() ?: return false
+        return blocked(denied(context), ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA))
+    }
 
     /** Failures the camera tile handles itself (message, then the photo picker); anything else is [CameraFailure.Other]. */
     fun failure(error: Throwable): CameraFailure = when (error) {

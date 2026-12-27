@@ -4,7 +4,9 @@ import com.wangzan101.mika.R
 import com.wangzan101.mika.i18n.tr
 import androidx.compose.ui.res.stringResource
 import android.Manifest
+import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -32,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wangzan101.mika.ui.components.MikaDialog
 import com.wangzan101.mika.ui.components.cardSurface
 import com.wangzan101.mika.ui.theme.MikaColors
 import com.wangzan101.mika.ui.theme.MikaIcons
@@ -70,6 +74,10 @@ object AttachCopy {
     val NO_CAMERA: String get() = tr(R.string.attach_no_camera)
     val CAMERA_DENIED: String get() = tr(R.string.attach_camera_denied)
     val CAMERA_FAILED: String get() = tr(R.string.attach_camera_failed)
+    val CAMERA_BLOCKED_TITLE: String get() = tr(R.string.attach_camera_blocked_title)
+    val CAMERA_BLOCKED_BODY: String get() = tr(R.string.attach_camera_blocked_body)
+    val CAMERA_USE_ALBUM: String get() = tr(R.string.attach_camera_use_album)
+    val OPEN_SETTINGS: String get() = tr(R.string.chat_go_settings)
     val GONE: String get() = tr(R.string.attach_gone)
     val IMPORTING: String get() = tr(R.string.attach_importing)
 
@@ -129,21 +137,60 @@ internal fun AttachPanelHost(
             }
         }
     }
-    // Denied now, or earlier with "don't ask again" (the system then answers false without a dialog).
+    // Denied now, or earlier with "don't ask again" (the system then answers false without a dialog). Only record it
+    // here: a dialog dismissed with Back looks the same, so the next tap decides whether to offer system settings.
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        AttachCamera.record(context, granted)
         if (granted) startCamera() else cameraFallback(AttachCopy.CAMERA_DENIED)
     }
+    // Shown instead of asking when the system will not ask again: open the app's permission page, or pick a photo.
+    var cameraBlocked by rememberSaveable { mutableStateOf(false) }
     AttachPanel(
         onCamera = {
             when (AttachCamera.step(context)) {
-                CameraStep.Launch -> startCamera()
-                CameraStep.AskPermission -> runCatching { cameraPermission.launch(Manifest.permission.CAMERA) }
-                    .onFailure { cameraFallback(AttachCopy.CAMERA_DENIED) }
+                CameraStep.Launch -> {
+                    // Turned on in system settings since: forget the old denial, so a later auto-reset (back to
+                    // "ask") gets the system dialog instead of the settings dialog.
+                    if (AttachCamera.denied(context)) AttachCamera.record(context, granted = true)
+                    startCamera()
+                }
+                CameraStep.AskPermission -> {
+                    if (AttachCamera.blocked(context)) {
+                        cameraBlocked = true
+                    } else {
+                        runCatching { cameraPermission.launch(Manifest.permission.CAMERA) }
+                            .onFailure { cameraFallback(AttachCopy.CAMERA_DENIED) }
+                    }
+                }
             }
         },
         onAlbum = openAlbum,
         onFiles = { files.launch(arrayOf("*/*")) },
         modifier = modifier,
+    )
+    if (cameraBlocked) MikaDialog(
+        onDismissRequest = { cameraBlocked = false },
+        modifier = Modifier.testTag("attach-camera-blocked"),
+        title = { Text(AttachCopy.CAMERA_BLOCKED_TITLE) },
+        text = { Text(AttachCopy.CAMERA_BLOCKED_BODY) },
+        confirmButton = {
+            TextButton({
+                cameraBlocked = false
+                // Same page as the microphone sheet.
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }.onFailure { cameraFallback(AttachCopy.CAMERA_DENIED) }
+            }) { Text(AttachCopy.OPEN_SETTINGS) }
+        },
+        dismissButton = {
+            TextButton({
+                cameraBlocked = false
+                runCatching { openAlbum() }
+            }) { Text(AttachCopy.CAMERA_USE_ALBUM) }
+        },
     )
 }
 

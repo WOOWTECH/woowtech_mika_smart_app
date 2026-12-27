@@ -107,6 +107,9 @@
     <string name="attach_no_camera">使えるカメラアプリがありません</string>
     <string name="attach_camera_denied">カメラへのアクセスが許可されていないため、写真から選んでください。撮影するには、システム設定でカメラを許可してください</string>
     <string name="attach_camera_failed">カメラを開けなかったため、写真から選んでください</string>
+    <string name="attach_camera_blocked_title">カメラへのアクセスがオフです</string>
+    <string name="attach_camera_blocked_body">以前カメラが許可されなかったため、スマートフォンからはもう確認されません。撮影するには、システム設定でこのアプリの権限ページを開き「カメラ」をオンにしてください。写真から選ぶこともできます。</string>
+    <string name="attach_camera_use_album">写真から選ぶ</string>
     <string name="attach_gone">この添付ファイルは見つかりません</string>
     <string name="attach_importing">添付を追加しています…</string>
     <string name="attach_remove">%1$s を削除</string>

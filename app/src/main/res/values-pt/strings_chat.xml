@@ -115,6 +115,9 @@
     <string name="attach_no_camera">Nenhum app de câmera disponível</string>
     <string name="attach_camera_denied">Sem permissão de câmera, escolha uma foto. Para tirar fotos, ative a câmera nas configurações do sistema.</string>
     <string name="attach_camera_failed">Não foi possível abrir a câmera, escolha uma foto</string>
+    <string name="attach_camera_blocked_title">O acesso à câmera está desativado</string>
+    <string name="attach_camera_blocked_body">A câmera foi negada antes, então o celular não vai perguntar de novo. Para tirar fotos, abra a página de permissões deste app nas configurações do sistema e ative a câmera. Você também pode escolher uma foto.</string>
+    <string name="attach_camera_use_album">Escolher uma foto</string>
     <string name="attach_gone">Este anexo não existe mais</string>
     <string name="attach_importing">Adicionando anexos…</string>
     <string name="attach_remove">Remover %1$s</string>

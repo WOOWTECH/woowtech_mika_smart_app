@@ -119,6 +119,9 @@
     <string name="attach_no_camera">Нет приложения камеры</string>
     <string name="attach_camera_denied">Нет доступа к камере, выберите фото из галереи. Чтобы снимать, разрешите камеру в настройках системы.</string>
     <string name="attach_camera_failed">Не удалось открыть камеру, выберите фото из галереи</string>
+    <string name="attach_camera_blocked_title">Доступ к камере выключен</string>
+    <string name="attach_camera_blocked_body">Ранее доступ к камере был запрещён, и телефон больше не спросит. Чтобы снимать, откройте страницу разрешений этого приложения в настройках системы и включите камеру. Можно также выбрать фото из галереи.</string>
+    <string name="attach_camera_use_album">Выбрать фото</string>
     <string name="attach_gone">Этого вложения больше нет</string>
     <string name="attach_importing">Добавляем вложения…</string>
     <string name="attach_remove">Убрать: %1$s</string>
