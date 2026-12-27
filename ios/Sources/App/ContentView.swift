@@ -121,58 +121,27 @@ struct ContentView: View {
     }
 
     var body: some View {
-        shell
+        // One chain of these modifiers took an older Xcode's type checker past its time limit. The same modifiers are
+        // applied in the same order, in stages that are type-checked one at a time.
+        let presented = botPresentations(shell)
+        let restored = botLifecycle(presented)
+        let styled = sharedPresentation(restored)
+        let wired = sessionWiring(styled)
+        return lifecycleChanges(wired)
+    }
+
+    // MARK: The stages of body, in the order they are applied
+
+    /// The bot's covers, sheets and notice dialog.
+    private func botPresentations<Content: View>(_ content: Content) -> some View {
+        content
         #if WOOWTECHBOT
         .fullScreenCover(isPresented: Binding(get: { serviceCoverShown && botWorkspace.selectedService != nil },
                                               set: { if !$0 { botWorkspace.cancelWebChoice() } })) {
-            if let id = botWorkspace.selectedService,
-               let record = botWorkspace.services.first(where: { $0.id == id && $0.enabled && $0.nativePairing == true }),
-               isSyntheticNativeChat(record) {
-                BotNativeServiceScreen(service: record, workspace: botWorkspace, localizer: localizer,
-                    close: { botWorkspace.cancelWebChoice() }).id(record.profileID)
-            } else if let choice = botWorkspace.webChoice,
-               let record = botWorkspace.services.first(where: { $0.id == choice.sourceID && $0.enabled }) {
-                BotWebProfileChoice(workspace: botWorkspace, localizer: localizer, origin: record.origin,
-                    open: { id, url in botWorkspace.openWebService(id, pairingURL: url) },
-                    close: { botWorkspace.cancelWebChoice() })
-                    .id(record.id)
-            } else if let id = botWorkspace.selectedService, let record = botWorkspace.services.first(where: { $0.id == id && $0.enabled }),
-                      record.nativePairing == true {
-                // Defensive fallback for a restored or externally assigned native selection.
-                BotWebProfileChoice(workspace: botWorkspace, localizer: localizer, origin: record.origin,
-                    open: { id, url in botWorkspace.openWebService(id, pairingURL: url) },
-                    close: { botWorkspace.cancelWebChoice() }).id(record.id)
-            } else if let id = botWorkspace.selectedService, let web = botWorkspace.session(id) {
-                BotServiceScreen(web: web, chat: session, notifications: notifications, localizer: localizer,
-                    close: { botWorkspace.forgetResume(); botWorkspace.selectedService = nil }, attach: { url in
-                        let attached = await attachDownload(url)
-                        if attached { botWorkspace.forgetResume(); botWorkspace.selectedService = nil }
-                        return attached
-                    })
-                    .id(web.service.profileID)
-            }
+            botServiceCover
         }
         .fullScreenCover(item: $botPage, onDismiss: presentWaitingService) { page in
-            switch page {
-            case .edit:
-                if let archive = session.archive {
-                    BotProfileEditor(id: session.conversationID, archive: archive, workspace: botWorkspace, localizer: localizer,
-                                     fallbackName: botCurrentTitle) { botPage = nil }
-                }
-            case .search: BotConversationSearch(chat: session, localizer: localizer) { botPage = nil }
-            case .files: BotConversationFiles(chat: session, localizer: localizer) { botPage = nil }
-            case .model:
-                // The panel's 模型 row opens the model page itself, as the site's row picks the model in place.
-                NavigationStack {
-                    MikaModelSettingsDetailView(session: session, languages: languages)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button { botPage = nil } label: { Image(systemName: "xmark") }
-                                    .accessibilityLabel(botText("關閉", "Close")).accessibilityIdentifier("bot.model.close")
-                            }
-                        }
-                }
-            }
+            botPageCover(page)
         }
         .sheet(item: $botSheet, onDismiss: presentWaitingService) { sheet in
             switch sheet {
@@ -206,6 +175,13 @@ struct ContentView: View {
                     .padding(.top, 24)
             }
         }
+        #endif
+    }
+
+    /// The bot's language, saved draft, restored chat and scene handlers.
+    private func botLifecycle<Content: View>(_ content: Content) -> some View {
+        content
+        #if WOOWTECHBOT
         .onChange(of: languages.resolved, initial: true) { _, language in
             BotPushController.shared.setInterfaceLanguage(english: language == .english)
         }
@@ -250,6 +226,11 @@ struct ContentView: View {
             }
         }
         #endif
+    }
+
+    /// The new-conversation alert, colours, language, onboarding and downloads.
+    private func sharedPresentation<Content: View>(_ content: Content) -> some View {
+        content
         .animation(.easeOut(duration: 0.22), value: showsDrawer)
         .alert(localizer.text(.newConversationConfirmTitle), isPresented: $showsNewConversationConfirmation) {
             Button(localizer.text(.newConversationDiscard), role: .destructive) {
@@ -272,6 +253,11 @@ struct ContentView: View {
         .firstLaunchOnboarding(session: session, languages: languages, accent: palette.accent)
         .modifier(BrowserDownloadPresentations(manager: browserWorkspace.downloads, chat: session,
                                                showsList: $showsDownloads, localizer: localizer, attach: attachDownload))
+    }
+
+    /// Opening a notification, and the session wired to its services when the window appears.
+    private func sessionWiring<Content: View>(_ content: Content) -> some View {
+        content
         .taskNotifications(chat: session, store: notifications) { destination in
             showsDrawer = false
             browserReturnSection = .chat
@@ -290,55 +276,13 @@ struct ContentView: View {
             notificationNavigationID = UUID()
         }
         .onAppear {
-            session.learning.onUserChange = { [weak browserWorkspace, weak session] in
-                browserWorkspace?.cancelAllWork(preservingFrozenReferences: session?.learning.referenceEditInProgress == true)
-            }
-            mcpServers.onConnectionChange = { [weak session] in session?.cancelMCP() }
-            session.interfaceLanguage = { [weak languages] in languages?.resolved ?? .traditionalChinese }
-            session.fileTool = ChatFileCreation.tool(store: session.createdFileStore)
-            session.selfConfiguration = preferences
-            // Like Android, no banner about the chat that is already in front.
-            notifications.isOnScreen = { destination in
-                switch destination {
-                #if WOOWTECHBOT
-                // The settings sheet covers the chat, as Play's settings route leaves it.
-                case .chat: return selection == .chat && !historyOverlay && !settingsOpen
-                #else
-                case .chat: return selection == .chat && !historyOverlay
-                #endif
-                case .browser: return selection == .browser
-                }
-            }
-            session.webTaskEnvironment = { [weak browserWorkspace] in
-                guard let browserWorkspace else { return nil }
-                var environment = ChatWebTaskEnvironment(dataStore: browserWorkspace.websiteDataStore,
-                                                         searchTemplate: browserWorkspace.searchSettings.selected.template)
-                environment.onSignInObserved = { [weak browserWorkspace] url, state in
-                    browserWorkspace?.observeSignIn(url, state)
-                }
-                environment.onSiteVisited = { [weak browserWorkspace] url, source in
-                    browserWorkspace?.recordSiteVisit(url, source: source)
-                }
-                environment.onSiteChallenged = { [weak browserWorkspace] url, kind in
-                    browserWorkspace?.recordSiteChallenge(url, kind)
-                }
-                environment.downloads = browserWorkspace.downloads
-                // 問這一頁 (b6): the task of a question asked on a page borrows that page.
-                environment.borrowPage = { [weak browserWorkspace] conversation, run in
-                    browserWorkspace?.borrowPage(for: conversation, runID: run)
-                }
-                #if DEBUG
-                if let fixture = ChatWebTaskFixture.shared {
-                    environment.fixtureOrigin = fixture.originURL
-                    environment.skipsPacing = true
-                }
-                #endif
-                return environment
-            }
-            #if DEBUG
-            Task { _ = try? await ChatWebTaskFixture.shared?.start() }
-            #endif
+            connectSessionServices()
         }
+    }
+
+    /// The scene, reply, task and section changes.
+    private func lifecycleChanges<Content: View>(_ content: Content) -> some View {
+        content
         .onChange(of: scenePhase) { _, phase in
             session.webTaskScenePhaseChanged(isActive: phase == .active, isBackground: phase == .background)
             if phase != .active { browserWorkspace.cancelAllWork() }
@@ -382,6 +326,114 @@ struct ContentView: View {
             else { backHasVoiceOverFocus = true }
         }
     }
+
+    /// What the window wires when it appears: the session to the browser, MCP, language, files and notifications.
+    private func connectSessionServices() {
+        session.learning.onUserChange = { [weak browserWorkspace, weak session] in
+            browserWorkspace?.cancelAllWork(preservingFrozenReferences: session?.learning.referenceEditInProgress == true)
+        }
+        mcpServers.onConnectionChange = { [weak session] in session?.cancelMCP() }
+        session.interfaceLanguage = { [weak languages] in languages?.resolved ?? .traditionalChinese }
+        session.fileTool = ChatFileCreation.tool(store: session.createdFileStore)
+        session.selfConfiguration = preferences
+        // Like Android, no banner about the chat that is already in front.
+        notifications.isOnScreen = { destination in
+            switch destination {
+            #if WOOWTECHBOT
+            // The settings sheet covers the chat, as Play's settings route leaves it.
+            case .chat: return selection == .chat && !historyOverlay && !settingsOpen
+            #else
+            case .chat: return selection == .chat && !historyOverlay
+            #endif
+            case .browser: return selection == .browser
+            }
+        }
+        session.webTaskEnvironment = { [weak browserWorkspace] in
+            guard let browserWorkspace else { return nil }
+            var environment = ChatWebTaskEnvironment(dataStore: browserWorkspace.websiteDataStore,
+                                                     searchTemplate: browserWorkspace.searchSettings.selected.template)
+            environment.onSignInObserved = { [weak browserWorkspace] url, state in
+                browserWorkspace?.observeSignIn(url, state)
+            }
+            environment.onSiteVisited = { [weak browserWorkspace] url, source in
+                browserWorkspace?.recordSiteVisit(url, source: source)
+            }
+            environment.onSiteChallenged = { [weak browserWorkspace] url, kind in
+                browserWorkspace?.recordSiteChallenge(url, kind)
+            }
+            environment.downloads = browserWorkspace.downloads
+            // 問這一頁 (b6): the task of a question asked on a page borrows that page.
+            environment.borrowPage = { [weak browserWorkspace] conversation, run in
+                browserWorkspace?.borrowPage(for: conversation, runID: run)
+            }
+            #if DEBUG
+            if let fixture = ChatWebTaskFixture.shared {
+                environment.fixtureOrigin = fixture.originURL
+                environment.skipsPacing = true
+            }
+            #endif
+            return environment
+        }
+        #if DEBUG
+        Task { _ = try? await ChatWebTaskFixture.shared?.start() }
+        #endif
+    }
+
+    #if WOOWTECHBOT
+    /// The service cover: a native chat, the choice of a website profile, or the website service.
+    @ViewBuilder private var botServiceCover: some View {
+        if let id = botWorkspace.selectedService,
+           let record = botWorkspace.services.first(where: { $0.id == id && $0.enabled && $0.nativePairing == true }),
+           isSyntheticNativeChat(record) {
+            BotNativeServiceScreen(service: record, workspace: botWorkspace, localizer: localizer,
+                close: { botWorkspace.cancelWebChoice() }).id(record.profileID)
+        } else if let choice = botWorkspace.webChoice,
+           let record = botWorkspace.services.first(where: { $0.id == choice.sourceID && $0.enabled }) {
+            BotWebProfileChoice(workspace: botWorkspace, localizer: localizer, origin: record.origin,
+                open: { id, url in botWorkspace.openWebService(id, pairingURL: url) },
+                close: { botWorkspace.cancelWebChoice() })
+                .id(record.id)
+        } else if let id = botWorkspace.selectedService, let record = botWorkspace.services.first(where: { $0.id == id && $0.enabled }),
+                  record.nativePairing == true {
+            // Defensive fallback for a restored or externally assigned native selection.
+            BotWebProfileChoice(workspace: botWorkspace, localizer: localizer, origin: record.origin,
+                open: { id, url in botWorkspace.openWebService(id, pairingURL: url) },
+                close: { botWorkspace.cancelWebChoice() }).id(record.id)
+        } else if let id = botWorkspace.selectedService, let web = botWorkspace.session(id) {
+            BotServiceScreen(web: web, chat: session, notifications: notifications, localizer: localizer,
+                close: { botWorkspace.forgetResume(); botWorkspace.selectedService = nil }, attach: { url in
+                    let attached = await attachDownload(url)
+                    if attached { botWorkspace.forgetResume(); botWorkspace.selectedService = nil }
+                    return attached
+                })
+                .id(web.service.profileID)
+        }
+    }
+
+    /// The pages of the chat's menu and panel, over the window.
+    @ViewBuilder private func botPageCover(_ page: BotChatPage) -> some View {
+        switch page {
+        case .edit:
+            if let archive = session.archive {
+                BotProfileEditor(id: session.conversationID, archive: archive, workspace: botWorkspace, localizer: localizer,
+                                 fallbackName: botCurrentTitle) { botPage = nil }
+            }
+        case .search: BotConversationSearch(chat: session, localizer: localizer) { botPage = nil }
+        case .files: BotConversationFiles(chat: session, localizer: localizer) { botPage = nil }
+        case .model:
+            // The panel's 模型 row opens the model page itself, as the site's row picks the model in place.
+            NavigationStack {
+                MikaModelSettingsDetailView(session: session, languages: languages)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { botPage = nil } label: { Image(systemName: "xmark") }
+                                .accessibilityLabel(botText("關閉", "Close")).accessibilityIdentifier("bot.model.close")
+                        }
+                    }
+            }
+        }
+    }
+    #endif
 
     /// 附加到對話: the download goes into the chat's tray as a picked file
     /// does, from a temporary copy, and the chat comes to the front.
@@ -481,71 +533,76 @@ struct ContentView: View {
                   .id(task.id)
           }
           if historyOverlay {
-              #if WOOWTECHBOT
-              if let archive = session.archive {
-                  BotConversationList(chat: session, archive: archive, workspace: botWorkspace, localizer: localizer,
-                      close: closeDrawer, new: requestNewConversation, select: botSelect,
-                      search: $botHistorySearch, scrollID: $botHistoryScroll)
-                      // Android puts the history on and takes it off at once, without a slide.
-                      .transition(.identity)
-              }
-              #else
-              GeometryReader { geometry in
-                  // Like Android's ChatDrawer the panel fills the whole screen
-                  // height behind the status and home-indicator areas and pads
-                  // its content by those insets. Top-leading alignment matters:
-                  // the panel is taller than this safe-area container, and a
-                  // centred panel ended 46.5 pt above the bottom edge (showing
-                  // the composer) with its title under the clock.
-                  ZStack(alignment: .topLeading) {
-                      Button { closeDrawer() } label: {
-                          palette.scrim.ignoresSafeArea()
-                      }
-                      .buttonStyle(.plain)
-                      .accessibilityHidden(true)
-                      MikaNavigationDrawer(
-                          status: drawerStatus,
-                          session: session,
-                          canStartNew: !session.isSubmitting,
-                          palette: palette,
-                          localizer: localizer,
-                          topInset: geometry.safeAreaInsets.top,
-                          bottomInset: geometry.safeAreaInsets.bottom,
-                          leadingInset: geometry.safeAreaInsets.leading,
-                          onClose: closeDrawer,
-                          onNew: requestNewConversation,
-                          onOpenRecent: { record in
-                              if RecentConversationAccess.isCurrent(record, in: session) {
-                                  closeDrawer()
-                              } else if RecentConversationAccess.open(record, in: session) {
-                                  browserReturnSection = .chat
-                                  selection = .chat
-                                  closeDrawer()
-                              }
-                          },
-                          onSelect: { section in
-                              if section == .chat { closeDrawer() }
-                              else {
-                                  browserReturnSection = .chat
-                                  selection = section
-                                  showsDrawer = false
-                              }
-                          }
-                      )
-                      .frame(width: min(304, max(0, geometry.size.width - 48)) + geometry.safeAreaInsets.leading,
-                             height: geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom)
-                      .offset(x: -geometry.safeAreaInsets.leading, y: -geometry.safeAreaInsets.top)
-                      .transition(.move(edge: .leading))
-                  }
-                  .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-              }
-              #endif
+              historyOverlayContent
           }
           #if WOOWTECHBOT
           // The chat header's "…" popover sits above everything in the shell, so a tap anywhere else reaches it first.
           BotPopoverLayer(active: $botChatMenu, frame: botChatMenuFrame) { _ in botChatMenuView }
           #endif
         }
+    }
+
+    /// The history over the whole window: the inbox (woowtechbot) or the drawer.
+    @ViewBuilder private var historyOverlayContent: some View {
+        #if WOOWTECHBOT
+        if let archive = session.archive {
+            BotConversationList(chat: session, archive: archive, workspace: botWorkspace, localizer: localizer,
+                close: closeDrawer, new: requestNewConversation, select: botSelect,
+                search: $botHistorySearch, scrollID: $botHistoryScroll)
+                // Android puts the history on and takes it off at once, without a slide.
+                .transition(.identity)
+        }
+        #else
+        GeometryReader { geometry in
+            // Like Android's ChatDrawer the panel fills the whole screen
+            // height behind the status and home-indicator areas and pads
+            // its content by those insets. Top-leading alignment matters:
+            // the panel is taller than this safe-area container, and a
+            // centred panel ended 46.5 pt above the bottom edge (showing
+            // the composer) with its title under the clock.
+            ZStack(alignment: .topLeading) {
+                Button { closeDrawer() } label: {
+                    palette.scrim.ignoresSafeArea()
+                }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
+                MikaNavigationDrawer(
+                    status: drawerStatus,
+                    session: session,
+                    canStartNew: !session.isSubmitting,
+                    palette: palette,
+                    localizer: localizer,
+                    topInset: geometry.safeAreaInsets.top,
+                    bottomInset: geometry.safeAreaInsets.bottom,
+                    leadingInset: geometry.safeAreaInsets.leading,
+                    onClose: closeDrawer,
+                    onNew: requestNewConversation,
+                    onOpenRecent: { record in
+                        if RecentConversationAccess.isCurrent(record, in: session) {
+                            closeDrawer()
+                        } else if RecentConversationAccess.open(record, in: session) {
+                            browserReturnSection = .chat
+                            selection = .chat
+                            closeDrawer()
+                        }
+                    },
+                    onSelect: { section in
+                        if section == .chat { closeDrawer() }
+                        else {
+                            browserReturnSection = .chat
+                            selection = section
+                            showsDrawer = false
+                        }
+                    }
+                )
+                .frame(width: min(304, max(0, geometry.size.width - 48)) + geometry.safeAreaInsets.leading,
+                       height: geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom)
+                .offset(x: -geometry.safeAreaInsets.leading, y: -geometry.safeAreaInsets.top)
+                .transition(.move(edge: .leading))
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+        }
+        #endif
     }
 
     @ToolbarContentBuilder private var rootToolbar: some ToolbarContent {
