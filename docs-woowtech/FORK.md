@@ -243,3 +243,4 @@ woowtech flavor 宣告 `ACCESS_COARSE_LOCATION`，網站提出要求時另經站
 | 上游 commit | 修什麼 | 和 fork 改過的地方怎麼接 |
 |---|---|---|
 | `fa7375bcb`（0.1.45） | API Key 含換行、中文、emoji 時，建請求就拋例外（設定頁閃退），`x-api-key`／`x-goog-api-key` 的例外訊息還會帶出 Key 原文：新增 `ApiKeyText`、`headerOrReject`、`ModelError.IllegalHeader`、`ListFailure.IllegalKey`，輸入框加清空鍵 | `ModelErrorCopy` 補 `IllegalHeader`／`IllegalKey` 兩個分支（介面語言）；`ModelSetupViewModel` 列模型失敗仍走 `ModelErrorCopy.listFailure`（上游的 `listMessage` 拿掉）；`Rows.InputRow` 的設定面板樣式、`stacked` 樣式也放清空鍵；上游的 `Failover`、`ProviderAllowance`、`values-fa` 我們沒有，略過 |
+| `819c35947`（0.1.41） | `open_link` 補擋 `data:`、`about:`、`blob:` | 沒衝突（`LinkPolicy.kt` fork 沒改） |
