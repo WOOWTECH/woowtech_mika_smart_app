@@ -57,7 +57,7 @@ class ResultValidationTest(unittest.TestCase):
         self.assertTrue(problems)
 
 
-class DefaultTestListTest(unittest.TestCase):
+class ServiceErrorPageDefaultTestListTest(unittest.TestCase):
     root = Path(__file__).resolve().parents[2]
 
     def source(self, selector):
