@@ -37,6 +37,18 @@ TESTS = [
     'com.wangzan101.mika.woowbot.push.BotPushTapStoreTest',
 ]
 
+# Play port 2026-12-27 of the direct line's share-in and service error page device tests. Not in TESTS: the error page test
+# serves HTTPS with the disposable fixture identity (generate-play-web-fixture-tls.sh), which only a build with
+# -PsyntheticWebLoginTests trusts, and the default job builds without it. play-service-error-share-device.yml builds that way
+# and runs this list with --suite share-error. BotShareInDeviceTest is in androidTestWoowtech (only the woowtech Play edition
+# has the share entry; apporoplay has none).
+SUITES = {
+    'share-error': [
+        'com.wangzan101.mika.woowbot.BotServiceErrorPageDeviceTest',
+        'com.wangzan101.mika.woowbot.BotShareInDeviceTest',
+    ],
+}
+
 # The download test page runs on this host; the emulator reaches it as 10.0.2.2 (a LAN address for the app).
 FIXTURE_PORT = 8766
 SERIAL = 'emulator-5554'
@@ -64,6 +76,13 @@ def systemui_wait_button(xml):
     except ET.ParseError:
         pass
     return None
+
+
+def selected_tests(tests, suite):
+    """The comma-separated -e class value: --tests as given, else the named suite, else the default TESTS."""
+    if tests:
+        return tests
+    return ','.join(SUITES[suite] if suite else TESTS)
 
 
 def parse_instrumentation(out, selectors):
@@ -119,9 +138,12 @@ def main():
     # A tablet run (owner 2026-11-28: tablets follow the iPad rules) uses a tablet profile and its own test class. --shots
     # keeps the screenshots the layout tests save into the app's files/tablet-shots (the phone run's landscape test too).
     parser.add_argument('--device', default='pixel_6')
-    parser.add_argument('--tests', default=','.join(TESTS))
+    parser.add_argument('--tests', default=None)
+    # A named list from SUITES instead of the default TESTS; --tests, when given, still wins.
+    parser.add_argument('--suite', choices=sorted(SUITES), default=None)
     parser.add_argument('--shots', action='store_true')
     args = parser.parse_args()
+    args.tests = selected_tests(args.tests, args.suite)
     args.out.mkdir(parents=True, exist_ok=True)
     signal.alarm(2100)
     sdk = Path(os.environ['ANDROID_HOME'])
