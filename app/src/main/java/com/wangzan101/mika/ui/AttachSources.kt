@@ -162,8 +162,14 @@ object AttachCamera {
      *
      * Only an answer that is known to block ([CameraAnswer.BlockedNow]) is saved as blocked. An instant answer
      * ([CameraAnswer.WasBlocked]) only decides that this one tap shows the settings dialog: it is a timing guess, and a
-     * very fast Back on the first dialog looks the same. A user who really is blocked gets an instant answer again on
-     * the next tap, so the settings dialog still shows every time without saving anything.
+     * very fast Back on the first dialog looks the same. Because nothing is saved for it, whether a blocked user keeps
+     * seeing the settings dialog depends on timing on each tap:
+     * - If the system answers each blocked request within [INSTANT_MS], every tap shows the settings dialog again.
+     * - On a slow device that answers later than [INSTANT_MS] and with no saved denial (the record was lost, or a
+     *   system whose rationale is always false), the answer reads as [CameraAnswer.Dismissed]. That tap only shows the
+     *   "denied" message and opens the photo picker, and so does every later tap: no settings dialog.
+     * - If a denial was saved earlier, a slow answer reads as [CameraAnswer.BlockedNow] and is saved, so later taps
+     *   show the settings dialog without asking.
      */
     private const val PREFS = "attach"
     private const val DENIED = "camera_denied"
