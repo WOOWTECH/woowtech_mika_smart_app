@@ -163,10 +163,10 @@
     <string name="phone_root_commands_group">Comandos root</string>
     <string name="phone_root_commands">Permitir que Mika ejecute comandos root</string>
     <string name="phone_root_commands_sub">Desactivado de forma predeterminada. Solo para tareas que lo necesiten, como datos de otras apps o archivos del sistema.</string>
-    <string name="phone_root_commands_on">Activado. Los comandos de solo lectura pueden ejecutarse directamente; los que modifican o eliminan siguen el modo de confirmación actual.</string>
+    <string name="phone_root_commands_on">Activado. Los comandos de solo lectura pueden ejecutarse directamente; los que modifican o eliminan siempre te consultan antes.</string>
     <string name="phone_root_commands_denied">Se denegó root, así que sigue desactivado.</string>
     <string name="phone_root_commands_title">¿Permitir comandos root?</string>
-    <string name="phone_root_commands_warning">Los comandos root pueden modificar o eliminar cualquier cosa del teléfono, incluidos datos de otras apps, y dejarlo inutilizable. En modo Preguntar, Mika te consulta antes de cada comando root que modifique o elimine algo; en modo Autónomo no pregunta. Actívalo solo si entiendes el riesgo.</string>
+    <string name="phone_root_commands_warning">Los comandos root pueden modificar o eliminar cualquier cosa del teléfono, incluidos datos de otras apps, y dejarlo inutilizable. Mika siempre te consulta antes de cada comando root que modifique o elimine algo. Actívalo solo si entiendes el riesgo.</string>
     <string name="phone_root_commands_confirm">Permitir</string>
     <string name="phone_root_commands_note">Es independiente del inicio del asistente. Activarlo no ejecuta el asistente como root; solo añade comandos root a las tareas.</string>
     <string name="phone_root_note">Mika encontró su en este teléfono. Un asistente iniciado con root sigue ejecutándose con el mismo usuario limitado y permisos que uno iniciado por depuración inalámbrica.</string>

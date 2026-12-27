@@ -36,7 +36,6 @@ internal class ModelCaller(
     private val retry: RetryPolicy,
     private val emit: (RunEvent) -> Unit,
     private val now: () -> Long,
-    private val autonomous: Boolean = false,
     private val trace: RunTrace? = null,
 ) {
     /** 每个模型一份压缩状态:各自的上下文、各自发出的那份历史,轻量模型那次压缩不连累主模型的请求前缀。 */
@@ -135,7 +134,7 @@ internal class ModelCaller(
 
     private fun needsMain(call: Part.ToolCall): Boolean =
         ModelRouter.mainOnly(call.name, tools.verb(call.name)) ||
-            (!autonomous && ConfirmDecision.mayBeIrreversible(tools, call.name, parseArgs(call.argsJson)))
+            ConfirmDecision.mayBeIrreversible(tools, call.name, parseArgs(call.argsJson))
 
     /** 问 [using](默认主模型):发出的是给它看的那份历史([viewFor])压缩后的副本。 */
     suspend fun ask(history: List<Message>, specs: List<ToolSpec>, step: Int, using: ChatModel = model, onText: ((String) -> Unit)? = null): ModelReply =

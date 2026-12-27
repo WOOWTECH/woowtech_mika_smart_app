@@ -117,7 +117,7 @@ Remote wake and unlock (`mika_device_state`, `mika_wake_device`, `mika_unlock_de
 - **Every request needs the token.** 5 wrong tries from one address within a minute lock that address out for a minute.
 - **No browser requests**: anything carrying an `Origin` header is refused, so web pages can't reach the port through your browser.
 - **Private networks only**: both ends must be on a LAN, a private VPN network, or the phone itself; connections from public addresses are dropped immediately.
-- **Payments and confirmations stay on the phone**: in tasks handed over from a computer, payments and actions that need your approval are never carried out, whether or not Autonomous mode is on. `mika_answer` answers questions only and can't approve any of these.
+- **Payments and confirmations stay on the phone**: in tasks handed over from a computer, payments and actions that need your approval are never carried out (the app no longer has an Autonomous mode; these can only be confirmed by you on the phone). `mika_answer` answers questions only and can't approve any of these.
 - **Only the computer's own tasks**: a computer can't see or stop tasks you started on the phone.
 - The transport is plain HTTP, so use it only on networks you trust. Don't share the token; if you think it leaked, replace it under Advanced settings.
 

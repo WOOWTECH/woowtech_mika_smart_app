@@ -163,10 +163,10 @@
     <string name="phone_root_commands_group">Root 命令</string>
     <string name="phone_root_commands">允许 Mika 执行 root 命令</string>
     <string name="phone_root_commands_sub">默认关闭。只用于确实需要的事,比如其他 App 的数据、系统文件。</string>
-    <string name="phone_root_commands_on">已开启。只读命令可直接执行;会修改或删除内容的命令仍按当前确认模式处理。</string>
+    <string name="phone_root_commands_on">已开启。只读命令可直接执行;会修改或删除内容的命令一律先问你。</string>
     <string name="phone_root_commands_denied">root 授权被拒绝了,这一项保持关闭。</string>
     <string name="phone_root_commands_title">允许执行 root 命令?</string>
-    <string name="phone_root_commands_warning">root 命令能修改或删除手机上的任何东西,包括其他 App 的数据,甚至可能让手机无法正常使用。询问模式下,每条会修改或删除东西的 root 命令都会先问你;自主模式下不问。明白风险再打开。</string>
+    <string name="phone_root_commands_warning">root 命令能修改或删除手机上的任何东西,包括其他 App 的数据,甚至可能让手机无法正常使用。每条会修改或删除东西的 root 命令都会先问你。明白风险再打开。</string>
     <string name="phone_root_commands_confirm">允许</string>
     <string name="phone_root_commands_note">这与启动助手相互独立。开启后,助手仍以受限身份运行,只是任务中会增加 root 命令工具。</string>
     <string name="phone_root_note">检测到这台手机上有 su。用 root 启动的手机助手仍以同样的受限身份运行,权限和经无线调试启动时一样。</string>

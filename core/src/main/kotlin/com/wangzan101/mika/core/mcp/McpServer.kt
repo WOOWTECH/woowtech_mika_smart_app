@@ -2,7 +2,6 @@ package com.wangzan101.mika.core.mcp
 
 import com.wangzan101.mika.core.action.ActionExecutor
 import com.wangzan101.mika.core.action.ActionRecorder
-import com.wangzan101.mika.core.action.ApprovalSettings
 import com.wangzan101.mika.core.action.Origin
 import com.wangzan101.mika.core.action.execution
 import com.wangzan101.mika.core.guard.OperationGuards
@@ -38,7 +37,6 @@ class McpToolSession internal constructor(
     val spec: RunSpec,
     private val tools: ToolDispatcher,
     private val store: RunStore,
-    approvals: ApprovalSettings,
     private val clock: () -> Long,
 ) {
     val events = RunEventBus()
@@ -47,7 +45,7 @@ class McpToolSession internal constructor(
     private var closed = false
     private val offered = tools.definitions().map { it.name }.toSet()
     private val executor = ActionExecutor(tools, OperationGuards(), null, gate = {},
-        recorder = ActionRecorder(events, clock), offScreen = tools.offScreenGuard(), approvals = approvals,
+        recorder = ActionRecorder(events, clock), offScreen = tools.offScreenGuard(),
         provenance = spec.provenance, autonomous = true)
 
     init {
@@ -82,13 +80,12 @@ class McpServer(
     private val assemble: (RunSpec) -> ToolDispatcher,
     private val tasks: McpTaskHost,
     private val store: RunStore = MemoryRunStore(),
-    private val approvals: ApprovalSettings = ApprovalSettings.ASK,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     fun openToolSession(threadId: String, attendance: Attendance = Attendance.Unattended): McpToolSession {
         val spec = RunSpec(RunId(UUID.randomUUID().toString()), "MCP tool session", threadId,
             provenance = RunProvenance(RunOrigin.Mcp, attendance))
-        return McpToolSession(spec, assemble(spec), store, approvals, clock)
+        return McpToolSession(spec, assemble(spec), store, clock)
     }
 
     fun submitTask(goal: String, threadId: String, attendance: Attendance = Attendance.Unattended): McpTaskLink {

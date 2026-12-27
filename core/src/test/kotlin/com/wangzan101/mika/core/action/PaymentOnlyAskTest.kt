@@ -5,10 +5,7 @@ import com.wangzan101.mika.core.agent.FakeModel
 import com.wangzan101.mika.core.agent.SpeedFlags
 import com.wangzan101.mika.core.agent.TaskState
 import com.wangzan101.mika.core.gate.ConfirmationGate
-import com.wangzan101.mika.core.model.ChatModel
-import com.wangzan101.mika.core.model.Message
 import com.wangzan101.mika.core.model.ModelReply
-import com.wangzan101.mika.core.model.ToolSpec
 import com.wangzan101.mika.core.model.Part
 import com.wangzan101.mika.core.model.Role
 import com.wangzan101.mika.core.model.StopReason
@@ -110,18 +107,14 @@ private fun FakeModel.result(i: Int): JsonObject =
     Json.parseToJsonElement(requests[i].last { it.role == Role.Tool }.parts.filterIsInstance<Part.ToolResult>().first().content).jsonObject
 private fun JsonObject.s(k: String) = this[k]!!.jsonPrimitive.content
 
-private class Settable(var auto: Boolean = false) : ApprovalSettings {
-    override fun autonomous() = auto
-}
-
 /** 询问时只有花钱的那一步先问用户;别的(发送、删除、卸载、密码框、一般改动)都直接做。 */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PaymentOnlyAskTest {
     private fun loop(
-        m: FakeModel, s: Chat, approvals: ApprovalSettings = Settable(), sink: RunSink = RunSink.NONE, timeout: Long? = null,
+        m: FakeModel, s: Chat, sink: RunSink = RunSink.NONE, timeout: Long? = null,
         flags: SpeedFlags = SpeedFlags.OFF, self: String? = null,
     ) = AgentLoop(m, toolDispatcher(s), "BASE", sink = sink, confirmations = ConfirmationGate(),
-        approvals = approvals, confirmTimeoutMs = timeout, flags = flags, selfPackage = self)
+        confirmTimeoutMs = timeout, flags = flags, selfPackage = self)
 
     @Test fun sendsWithoutAskingAndAudits() = runTest {
         val s = Chat(); val sink = Events()
@@ -208,20 +201,27 @@ class PaymentOnlyAskTest {
         assertEquals(listOf("@e3"), s.taps)
     }
 
-    @Test fun switchingToAutonomousMidRunStopsAskingEvenForPaymentFromTheNextStep() = runTest {
-        val s = Chat(page = checkoutPage)
-        val approvals = Settable()
-        val m = FakeModel(OBSERVE, tap("@e3"), tap("@e3"), FINISH)
-        // 第一次点提交订单时还在询问:被拦下;模型再点之前用户换成了自主
-        val flipping = object : ChatModel by m {
-            override suspend fun complete(system: String, messages: List<Message>, tools: List<ToolSpec>): ModelReply {
-                if (m.requests.size == 2) approvals.auto = true
-                return m.complete(system, messages, tools)
-            }
-        }
-        AgentLoop(flipping, toolDispatcher(s), "BASE", confirmations = ConfirmationGate(), approvals = approvals).run("t")
+    @Test fun placingAnOrderAsksEveryTimeAndNothingTurnsAskingOff() = runTest {
+        // WOOWTECH fork(1227):自主模式拿掉了。以前中途换成自主,第二次点「提交订单」就直接做;
+        // 现在没有任何开关能关掉询问:模型没经用户同意连点两次,两次都被拦下,一次也没点到
+        val s = Chat(page = checkoutPage); val sink = Events()
+        val m = FakeModel(OBSERVE, tap("@e3"), tap("@e3"), GIVE_UP)
+        loop(m, s, sink = sink).run("t")
         assertEquals("confirmation_required", m.result(2).s("error"))
-        assertEquals(listOf("@e3"), s.taps)
+        assertEquals("confirmation_required", m.result(3).s("error"))
+        assertTrue(s.taps.isEmpty())
+        val audits = sink.all.filterIsInstance<RunEvent.Approval>()
+        assertEquals(2, audits.size)
+        assertTrue(audits.all { it.payment && it.decision == "required" })
+    }
+
+    @Test fun anAgentLoopWithDefaultsStillAsksBeforePaying() = runTest {
+        // 不传任何审批参数(以前的 approvals / autonomous 都没了)时,预设就是询问:付款交给用户
+        val s = Chat(page = checkoutPage)
+        val m = FakeModel(OBSERVE, tap("@e4"), GIVE_UP)
+        AgentLoop(m, toolDispatcher(s), "BASE").run("t")
+        assertTrue(s.taps.isEmpty())
+        assertEquals("confirmation_required", m.result(2).s("error"))
     }
 
     @Test fun batchStepsSendButStopAtPayment() = runTest {

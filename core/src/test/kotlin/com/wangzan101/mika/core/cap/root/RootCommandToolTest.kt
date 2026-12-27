@@ -1,7 +1,6 @@
 package com.wangzan101.mika.core.cap.root
 
 import com.wangzan101.mika.core.action.ConfirmChoice
-import com.wangzan101.mika.core.action.ApprovalSettings
 import com.wangzan101.mika.core.agent.AgentLoop
 import com.wangzan101.mika.core.agent.FakeModel
 import com.wangzan101.mika.core.agent.TaskState
@@ -64,13 +63,12 @@ private fun JsonObject.s(k: String) = this[k]!!.jsonPrimitive.content
 
 /**
  * root 命令:只在给了端口时登记;只读的直接跑;会改动东西的询问时先用确认卡片问用户(卡片上就是这条命令),
- * 同意了才跑、不同意不跑;自主模式不问;问不到人的运行里不跑。
+ * 同意了才跑、不同意不跑;问不到人的运行里不跑。WOOWTECH fork(1227):自主模式拿掉了,没有「不问就跑」的开关。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RootCommandToolTest {
-    private fun loop(m: FakeModel, port: RootPort, autonomous: Boolean = false, sink: RunSink = RunSink.NONE) =
-        AgentLoop(m, toolDispatcher(FakeScreen(), root = port), "BASE", sink = sink, confirmations = ConfirmationGate(),
-            approvals = ApprovalSettings { autonomous })
+    private fun loop(m: FakeModel, port: RootPort, sink: RunSink = RunSink.NONE) =
+        AgentLoop(m, toolDispatcher(FakeScreen(), root = port), "BASE", sink = sink, confirmations = ConfirmationGate())
 
     @Test
     fun registeredOnlyWithAPort() {
@@ -129,12 +127,19 @@ class RootCommandToolTest {
         assertEquals("declined", sink.all.filterIsInstance<RunEvent.Confirmation>().last().decision)
     }
 
+    /** 以前自主模式开着时会改的直接跑;拿掉后一律先问,没回答前一条也不跑。 */
     @Test
-    fun autonomousModeDoesNotAsk() = runTest {
+    fun changesAlwaysWaitForTheUserNoSwitchSkipsTheQuestion() = runTest {
         val port = FakeRoot()
         val m = FakeModel(root("rm /sdcard/x"), FINISH)
-        loop(m, port, autonomous = true).run("t")
-        assertEquals(listOf("rm /sdcard/x"), port.ran)
+        val l = loop(m, port)
+        val run = async { l.run("t") }
+        advanceUntilIdle()
+        assertTrue(l.state.value is TaskState.WaitingConfirmation)
+        assertTrue(port.ran.isEmpty())
+        l.answerConfirmation(ConfirmChoice.Deny)
+        run.await()
+        assertTrue(port.ran.isEmpty())
     }
 
     /** 问不到人的运行(定时、无人值守):会改的不跑,只读的照跑。 */

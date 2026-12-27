@@ -152,7 +152,8 @@ Apporo 實測後的共用介面補強（apporo.3；裝置結果見 `docs-apporo/
 - Kotlin package、類別名稱、Keystore alias、SharedPreferences 名稱、虛擬螢幕名稱、OTel 屬性：使用者看不到，改了只會增加同步衝突。
 - 沙盒裡的 `mika` 指令、MCP 工具名（`mika_run_task` 等）、relay 協定識別字：屬於介面，改了電腦端工具會壞。
 - 根目錄 `README.md`、`docs/`：上游原文，上游測試會檢查它們。WOOWTECH 的說明放 `.github/README.md` 和 `docs-woowtech/`。
-- 高風險功能（存 PIN 遠端解鎖、root、xAI 帳號登入、自主模式）：owner 2026-11-06 決定保留。
+- 高風險功能（存 PIN 遠端解鎖、root、xAI 帳號登入）：owner 2026-11-06 決定保留。自主模式原本也在這一列，owner 2026-12-27 改為拿掉（付款一律先問）。
+- 上游 `docs/` 與根目錄 `README.md` 仍寫著可以切到自主模式（`README.md`、`docs/modes*.md`、`docs/features*.md`、`docs/README*.md`、`docs/disclaimer*.md`、`docs/mcp*.md`）：依上一條不改上游原文；App 內連到的 MCP 說明已有 WOOWTECH 版（`docs-woowtech/mcp*.md`），那兩份已改。例外：`docs/dev/architecture.md` 的「询问 / 自主」與「電腦連接」安全保證兩段改寫成一律詢問，因為上游的 `DocsConsistencyTest` 會檢查文件裡提到的類別（`ApprovalStore`、`ApprovalControl`、`RunApproval` 拿掉後不改就會失敗）。
 
 ## 已知缺口（之後處理）
 
@@ -162,7 +163,7 @@ Apporo 實測後的共用介面補強（apporo.3；裝置結果見 `docs-apporo/
 - 聊天裡任務失敗的原因（core `StopRules.userReason`）仍是寫死的簡體；要先在 core 加結構化的失敗代碼，App 才能翻譯。
 - 付款關卡：用 `phone_*` 操作 Chrome 結帳頁時按 Enter 還沒涵蓋（這版只涵蓋內建瀏覽器 `web_*`）；申報被改判成付款時，要模型自己呼叫 `hand_to_user(reason=payment)` 才會出接手卡。
 - 無障礙服務連上後，服務與浮層的 Resources 仍可能是系統語言（服務內的 `getString`、浮層的 `stringResource`）；這版已把程序預設語言設回 App 語言。
-- 診斷資訊會寫出自訂服務商的完整主機名；自主模式一點就開、沒有確認（owner 決定保留功能）。
+- 診斷資訊會寫出自訂服務商的完整主機名。（原本這裡還寫「自主模式一點就開、沒有確認」，2026-12-27 自主模式已拿掉。）
 - 繁中用詞還沒整批統一：重置、禁用、這臺／這台、半形標點。
 - 進度通知（通知欄靜音區那條，只有〔停止〕鈕）的收合那行還是舊順序，金額在最後；只有〔要你同意〕通知改成金額在最前（`body()` 留給進度通知用，上游測試斷言兩者相等）。
 - 要你同意通知的標題在窄螢幕上可能把尾端的金額截在「NT$5…」附近（英文、西文等前綴較長的語言更容易）；收合那行金額在最前面，不受影響。

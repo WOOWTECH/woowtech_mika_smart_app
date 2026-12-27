@@ -30,8 +30,7 @@ import com.wangzan101.mika.capsule.CapsuleController
 import com.wangzan101.mika.confirm.ConfirmationNotifier
 import com.wangzan101.mika.memory.AppLearningActions
 import com.wangzan101.mika.memory.MemoryRuntime
-import com.wangzan101.mika.settings.ApprovalControl
-import com.wangzan101.mika.settings.ApprovalStore
+import com.wangzan101.mika.settings.LegacyAutonomousSetting
 import com.wangzan101.mika.settings.FeatureFlags
 import com.wangzan101.mika.cap.phone.PhoneServices
 import com.wangzan101.mika.replay.FileRouteStore
@@ -223,15 +222,9 @@ class MikaApp : Application(), WebOwner, SandboxOwner, TaskEnvironment.Owner, Ph
     /** 用户发来的屏幕(跟着各自的对话存在工作区里)。 */
     val userScreens: com.wangzan101.mika.chat.UserScreenFiles by lazy { com.wangzan101.mika.chat.UserScreenFiles(this) }
 
-    /** 全局的询问 / 自主:整个进程一份,设置页和各任务共用。 */
-    val approvals: ApprovalStore by lazy { ApprovalStore(java.io.File(filesDir, "approvals.json")) }
-
     val appAccess: com.wangzan101.mika.settings.AppAccessStore by lazy {
         com.wangzan101.mika.settings.AppAccessStore(java.io.File(filesDir, "app-access.json"))
     }
-
-    /** 全局的询问 / 自主和各任务自己的那一份;开发者选项里的「自主模式」经它改。 */
-    val approvalControl: ApprovalControl by lazy { ApprovalControl(approvals) }
 
     /** 各 Run 的队列与展示状态跟 App 进程走，Service 重建时继续使用同一份。 */
     val taskState = TaskCenterState()
@@ -361,6 +354,8 @@ class MikaApp : Application(), WebOwner, SandboxOwner, TaskEnvironment.Owner, Ph
         scope.launch { runCatching { ShareExporter(this@MikaApp).cleanPending() } }
         // 上次进程留下的网页上传副本
         scope.launch { runCatching { WebFiles.clearStale(this@MikaApp, SandboxDirs(this@MikaApp).gate) } }
+        // WOOWTECH fork(1227):自主模式拿掉了;以前存它的旧文件已经没人读,升级上来的顺手删掉(见 LegacyAutonomousSetting)
+        scope.launch(Dispatchers.IO) { runCatching { LegacyAutonomousSetting.discard(filesDir) } }
         // 更新已经装上后,关于页下好的安装包
         scope.launch(Dispatchers.IO) { runCatching { com.wangzan101.mika.about.ApkUpdater(this@MikaApp).dropInstalled() } }
         // 运行环境没准备好(首次启动、Mika 升级后)就在后台准备,不联网、对用户不可见

@@ -163,10 +163,10 @@
     <string name="phone_root_commands_group">أوامر Root</string>
     <string name="phone_root_commands">السماح لـ Mika بتنفيذ أوامر root</string>
     <string name="phone_root_commands_sub">متوقف افتراضيًا. يُستخدم فقط للمهام التي تحتاج إليه، مثل بيانات التطبيقات الأخرى أو ملفات النظام.</string>
-    <string name="phone_root_commands_on">مفعّل. يمكن تنفيذ أوامر القراءة فقط مباشرة؛ أما الأوامر التي تغيّر أو تحذف فتتبع وضع التأكيد الحالي.</string>
+    <string name="phone_root_commands_on">مفعّل. يمكن تنفيذ أوامر القراءة فقط مباشرة؛ أما الأوامر التي تغيّر أو تحذف فتسألك دائمًا أولًا.</string>
     <string name="phone_root_commands_denied">رُفض root، لذلك يبقى متوقفًا.</string>
     <string name="phone_root_commands_title">السماح بأوامر root؟</string>
-    <string name="phone_root_commands_warning">يمكن لأوامر root تغيير أو حذف أي شيء على الهاتف، بما في ذلك بيانات التطبيقات الأخرى، وقد تجعل الهاتف غير صالح للاستخدام. في وضع السؤال، يسألك Mika قبل كل أمر root يغيّر أو يحذف شيئًا؛ وفي الوضع المستقل لا يسأل. فعّله فقط إذا كنت تفهم المخاطر.</string>
+    <string name="phone_root_commands_warning">يمكن لأوامر root تغيير أو حذف أي شيء على الهاتف، بما في ذلك بيانات التطبيقات الأخرى، وقد تجعل الهاتف غير صالح للاستخدام. يسألك Mika دائمًا قبل كل أمر root يغيّر أو يحذف شيئًا. فعّله فقط إذا كنت تفهم المخاطر.</string>
     <string name="phone_root_commands_confirm">سماح</string>
     <string name="phone_root_commands_note">هذا مستقل عن بدء المساعد. تفعيله لا يشغّل المساعد بصلاحية root؛ بل يضيف أوامر root إلى المهام فقط.</string>
     <string name="phone_root_note">وجد Mika ملف su على هذا الهاتف. يظل المساعد الذي يبدأ باستخدام root يعمل بالمستخدم المحدود نفسه وبالأذونات نفسها كما عند بدئه عبر تصحيح الأخطاء اللاسلكي.</string>

@@ -442,10 +442,8 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
                 }
             }
             Route.Settings -> screenStates.SaveableStateProvider(Route.Settings.name) {
-                val autonomous by app.approvals.autonomous.collectAsState()
                 SettingsScreen(store, status, release, onFix, onBack = back, onOpenMemory = { nav.push(Route.Memory) },
                     onOpenModels = { nav.push(Route.Models) },
-                    autonomous = autonomous, onAutonomous = app.approvalControl::setAutonomous,
                     updateVersion = updateState.update?.version, onOpenAbout = { nav.push(Route.About) },
                     mcpServers = app.mcpServers,
                     // WOOWTECH fork: woowtechbot's 說明 section, with About as its dialog (spec §3.5).

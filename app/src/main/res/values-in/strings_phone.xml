@@ -163,10 +163,10 @@
     <string name="phone_root_commands_group">Perintah root</string>
     <string name="phone_root_commands">Izinkan Mika menjalankan perintah root</string>
     <string name="phone_root_commands_sub">Nonaktif secara default. Hanya untuk tugas yang memerlukannya, seperti data aplikasi lain atau file sistem.</string>
-    <string name="phone_root_commands_on">Aktif. Perintah hanya-baca dapat langsung dijalankan; perintah yang mengubah atau menghapus tetap mengikuti mode konfirmasi saat ini.</string>
+    <string name="phone_root_commands_on">Aktif. Perintah hanya-baca dapat langsung dijalankan; perintah yang mengubah atau menghapus selalu bertanya dulu kepada Anda.</string>
     <string name="phone_root_commands_denied">Root ditolak, jadi tetap nonaktif.</string>
     <string name="phone_root_commands_title">Izinkan perintah root?</string>
-    <string name="phone_root_commands_warning">Perintah root dapat mengubah atau menghapus apa pun di ponsel, termasuk data aplikasi lain, dan dapat membuat ponsel tidak dapat digunakan. Dalam mode Tanya, Mika bertanya sebelum setiap perintah root yang mengubah atau menghapus sesuatu; dalam mode Mandiri, Mika tidak bertanya. Aktifkan hanya jika Anda memahami risikonya.</string>
+    <string name="phone_root_commands_warning">Perintah root dapat mengubah atau menghapus apa pun di ponsel, termasuk data aplikasi lain, dan dapat membuat ponsel tidak dapat digunakan. Mika selalu bertanya sebelum setiap perintah root yang mengubah atau menghapus sesuatu. Aktifkan hanya jika Anda memahami risikonya.</string>
     <string name="phone_root_commands_confirm">Izinkan</string>
     <string name="phone_root_commands_note">Ini terpisah dari memulai pembantu. Mengaktifkannya tidak menjalankan pembantu sebagai root; hanya menambahkan perintah root ke tugas.</string>
     <string name="phone_root_note">Mika menemukan su di ponsel ini. Pembantu yang dimulai dengan root tetap berjalan sebagai pengguna terbatas yang sama, dengan izin yang sama seperti melalui debug nirkabel.</string>
