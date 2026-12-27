@@ -47,6 +47,8 @@ TESTS = [
     'com.wangzan101.mika.woowbot.NativeServiceListDeviceTest',
     # Owner 2026-12-25: a service that cannot open gets the woowtechbot-style error page (real WebView, synthetic websites).
     'com.wangzan101.mika.woowbot.BotServiceErrorPageDeviceTest',
+    # Owner 2026-12-25: share from another app into BotShareInActivity (target picker, file copies, refusals); synthetic only.
+    'com.wangzan101.mika.woowbot.BotShareInDeviceTest',
     'com.wangzan101.mika.ui.BotUiConversationDeviceTest',
     'com.wangzan101.mika.ui.PhoneSetupSheetDeviceTest',
 ]

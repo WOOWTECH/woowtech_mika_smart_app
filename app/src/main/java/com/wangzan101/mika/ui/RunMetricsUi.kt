@@ -204,6 +204,6 @@ private fun copyJson(context: Context, list: List<RunMetrics>) {
 private fun shareJson(context: Context, list: List<RunMetrics>) {
     runCatching {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, RunMetricsStore.export(list))
-        context.startActivity(Intent.createChooser(send, RunMetricsCopy.STATS_TITLE))
+        context.startActivity(com.wangzan101.mika.woowbot.BotShareOut.chooser(context, send, RunMetricsCopy.STATS_TITLE))
     }.onFailure { Toast.makeText(context, RunMetricsCopy.EXPORT_FAILED, Toast.LENGTH_SHORT).show() }
 }

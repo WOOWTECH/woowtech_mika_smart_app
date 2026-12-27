@@ -107,13 +107,21 @@ class BotWebShareCapabilityDeviceTest {
         })
     }
 
-    @Test fun isolatedPackageHasNoAndroidShareTarget() {
+    /**
+     * Owner 2026-12-25 reversed the earlier "never a share target" rule: other apps can share into the direct edition,
+     * but only through BotShareInActivity. No other component of this package may resolve SEND / SEND_MULTIPLE.
+     */
+    @Test fun onlyShareInActivityIsAndroidShareTarget() {
+        val entry = BotShareInActivity::class.java.name
         for (action in listOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE)) {
             for (type in listOf("text/plain", "image/png", "application/pdf", "*/*")) {
                 val intent = Intent(action).setType(type).setPackage(ctx.packageName).addCategory(Intent.CATEGORY_DEFAULT)
                 @Suppress("DEPRECATION")
                 val activities = ctx.packageManager.queryIntentActivities(intent, 0)
-                assertTrue("Unexpected share target for $action $type: $activities", activities.isEmpty())
+                val names = activities.map { it.activityInfo.name }
+                assertTrue("Unexpected share target for $action $type: $names", names.all { it == entry })
+                // Concrete types are covered by the entry's MIME filters, so the entry itself must be there.
+                if (type != "*/*") assertEquals("Share entry missing for $action $type: $names", listOf(entry), names)
             }
         }
     }

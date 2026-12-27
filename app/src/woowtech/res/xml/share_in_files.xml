@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copies of files shared from other apps (BotShareInProvider): cache/sharein/ only, read-only, never granted out. -->
+<paths>
+    <cache-path name="sharein" path="sharein/" />
+</paths>

@@ -105,6 +105,11 @@
     <string name="attach_grant_hint">Anda juga bisa mengetuk “Foto” di atas untuk memakai pemilih foto sistem</string>
     <string name="attach_full">Maksimal %1$d lampiran sekaligus</string>
     <string name="attach_no_camera">Tidak ada aplikasi kamera</string>
+    <string name="attach_camera_denied">Tidak ada izin kamera, jadi pilih foto saja. Untuk memotret, aktifkan kamera di setelan sistem.</string>
+    <string name="attach_camera_failed">Kamera tidak bisa dibuka, jadi pilih foto saja</string>
+    <string name="attach_camera_blocked_title">Akses kamera nonaktif</string>
+    <string name="attach_camera_blocked_body">Kamera pernah ditolak, jadi ponsel tidak akan bertanya lagi. Untuk memotret, buka halaman izin aplikasi ini di setelan sistem dan aktifkan kamera. Anda juga bisa memilih foto saja.</string>
+    <string name="attach_camera_use_album">Pilih foto</string>
     <string name="attach_gone">Lampiran ini sudah tidak ada</string>
     <string name="attach_importing">Menambahkan lampiran…</string>
     <string name="attach_remove">Hapus %1$s</string>

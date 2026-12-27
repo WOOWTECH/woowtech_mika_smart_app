@@ -85,5 +85,5 @@ private fun copyDiagnostics(context: Context, text: String) =
 
 private fun shareDiagnostics(context: Context, text: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-    runCatching { context.startActivity(Intent.createChooser(send, AboutCopy.DIAGNOSTICS_TITLE)) }
+    runCatching { context.startActivity(com.wangzan101.mika.woowbot.BotShareOut.chooser(context, send, AboutCopy.DIAGNOSTICS_TITLE)) }
 }
