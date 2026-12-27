@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <!-- Share extension (stage A, simulator preview only: project-share-preview.yml). It only drops what the user shared
+         into the app group's ShareInbox; no keychain, no push. The App Store build does not include it yet: Play has no
+         share-in (owner 12/25, iOS question 4). Stage B needs the group and an App ID registered by the owner. -->
+    <key>com.apple.security.application-groups</key><array>
+        <string>$(WOOW_SHARE_APP_GROUP)</string>
+    </array>
+</dict></plist>

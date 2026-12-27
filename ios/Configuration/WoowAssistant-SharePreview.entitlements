@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <!-- Simulator preview only (project-share-preview.yml): WoowAssistant.entitlements plus the app group the share
+         extension writes to. The App Store app keeps WoowAssistant.entitlements unchanged; keep both in step. -->
+    <key>aps-environment</key><string>development</string>
+    <key>keychain-access-groups</key><array>
+        <string>$(AppIdentifierPrefix)io.woowtech.assistant</string>
+        <string>$(AppIdentifierPrefix)$(WOOW_PUSH_PREVIEW_GROUP)</string>
+    </array>
+    <key>com.apple.security.application-groups</key><array>
+        <string>$(WOOW_SHARE_APP_GROUP)</string>
+    </array>
+</dict></plist>
