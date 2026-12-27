@@ -8,6 +8,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -187,14 +188,36 @@ internal fun AttachPanelHost(
             }
         }
     }
-    // Denied now, or earlier with "don't ask again" (the system then answers false without a dialog). Only record it
-    // here: a dialog dismissed with Back looks the same, so the next tap decides whether to offer system settings.
-    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        AttachCamera.record(context, granted)
-        if (granted) startCamera() else cameraFallback(AttachCopy.CAMERA_DENIED)
-    }
     // Shown instead of asking when the system will not ask again: open the app's permission page, or pick a photo.
     var cameraBlocked by rememberSaveable { mutableStateOf(false) }
+    // When the CAMERA request was launched (elapsedRealtime, 0 = none) and whether the system wanted a rationale just
+    // before it. Saved so the answer is still read correctly if the activity is recreated while the dialog is up.
+    var cameraAskedAt by rememberSaveable { mutableStateOf(0L) }
+    var cameraRationaleBefore by rememberSaveable { mutableStateOf(false) }
+    // A false answer alone cannot tell "Deny", Back on the dialog, and "already blocked" apart, so read it here from
+    // the rationale before and after the request and whether it came back instantly (AttachCamera.answer):
+    // - granted: start the camera (and forget earlier denials);
+    // - already blocked (no dialog was shown): show the settings dialog now;
+    // - denied, dismissed, or blocked by this very answer: message + photo picker as before. Only a blocked answer is
+    //   remembered as blocked, so after Back on the dialog the next tap gets the system dialog again.
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val askedAt = cameraAskedAt
+        cameraAskedAt = 0L
+        val before = AttachCamera.record(context)
+        val answer = AttachCamera.answer(
+            granted = granted,
+            rationaleBefore = cameraRationaleBefore,
+            rationaleAfter = AttachCamera.rationale(context),
+            deniedBefore = before.denied,
+            instant = AttachCamera.instant(askedAt, SystemClock.elapsedRealtime()),
+        )
+        AttachCamera.save(context, AttachCamera.next(before, answer))
+        when (answer) {
+            CameraAnswer.Granted -> startCamera()
+            CameraAnswer.WasBlocked -> { cameraBlocked = true }
+            CameraAnswer.Denied, CameraAnswer.Dismissed, CameraAnswer.BlockedNow -> cameraFallback(AttachCopy.CAMERA_DENIED)
+        }
+    }
     AttachPanel(
         access = access,
         recent = recent,
@@ -204,15 +227,21 @@ internal fun AttachPanelHost(
                 CameraStep.Launch -> {
                     // Turned on in system settings since: forget the old denial, so a later auto-reset (back to
                     // "ask") gets the system dialog instead of the settings dialog.
-                    if (AttachCamera.denied(context)) AttachCamera.record(context, granted = true)
+                    val record = AttachCamera.record(context)
+                    if (record != AttachCamera.Record()) AttachCamera.save(context, AttachCamera.next(record, CameraAnswer.Granted))
                     startCamera()
                 }
                 CameraStep.AskPermission -> {
                     if (AttachCamera.blocked(context)) {
                         cameraBlocked = true
                     } else {
+                        cameraRationaleBefore = AttachCamera.rationale(context)
+                        cameraAskedAt = SystemClock.elapsedRealtime()
                         runCatching { cameraPermission.launch(Manifest.permission.CAMERA) }
-                            .onFailure { cameraFallback(AttachCopy.CAMERA_DENIED) }
+                            .onFailure {
+                                cameraAskedAt = 0L
+                                cameraFallback(AttachCopy.CAMERA_DENIED)
+                            }
                     }
                 }
             }

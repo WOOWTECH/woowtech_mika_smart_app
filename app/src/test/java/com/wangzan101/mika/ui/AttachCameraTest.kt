@@ -34,20 +34,116 @@ class AttachCameraTest {
         assertEquals(CameraFailure.NoPermission, AttachCamera.failure(e))
     }
 
-    /** Never denied (first tap, or the last answer was not recorded as a denial): ask with the system dialog. */
-    @Test fun neverDeniedIsNotBlocked() {
-        assertFalse(AttachCamera.blocked(denied = false, showRationale = false))
-        assertFalse(AttachCamera.blocked(denied = false, showRationale = true))
+    /*
+     * Reading one permission answer (AttachCamera.answer) and what is remembered (AttachCamera.next). A false answer
+     * alone cannot tell "Deny", Back on the dialog and "already blocked" apart; the rationale before and after the
+     * request and whether the answer came back instantly can.
+     */
+    private fun answer(
+        granted: Boolean = false,
+        before: Boolean = false,
+        after: Boolean = false,
+        deniedBefore: Boolean = false,
+        instant: Boolean = false,
+    ) = AttachCamera.answer(granted, rationaleBefore = before, rationaleAfter = after, deniedBefore = deniedBefore, instant = instant)
+
+    /** First dialog, "Deny": the system now wants a rationale and will ask again. Not blocked; the next tap asks. */
+    @Test fun firstDenialCanStillAsk() {
+        val a = answer(before = false, after = true)
+        assertEquals(CameraAnswer.Denied, a)
+        val r = AttachCamera.next(AttachCamera.Record(), a)
+        assertEquals(AttachCamera.Record(denied = true, blocked = false), r)
+        assertFalse(AttachCamera.blocked(r, showRationale = true))
     }
 
-    /** Denied once, the system still wants a rationale: it will show its dialog again, so ask. */
-    @Test fun deniedWithRationaleCanStillAsk() {
-        assertFalse(AttachCamera.blocked(denied = true, showRationale = true))
+    /** Second dialog (rationale before), "Don't allow" on Android 11+ or "Don't ask again" on 6-10: blocked from now on. */
+    @Test fun secondDenialBlocks() {
+        val a = answer(before = true, after = false, deniedBefore = true)
+        assertEquals(CameraAnswer.BlockedNow, a)
+        val r = AttachCamera.next(AttachCamera.Record(denied = true), a)
+        assertTrue(r.blocked)
+        assertTrue(AttachCamera.blocked(r, showRationale = false))
     }
 
-    /** "Don't ask again" (or denied twice on Android 11+): only the app's permission page can turn it back on. */
-    @Test fun deniedWithoutRationaleIsBlocked() {
-        assertTrue(AttachCamera.blocked(denied = true, showRationale = false))
+    /** The user just refused in the dialog, so this answer itself is not a "nothing happened" case. */
+    @Test fun secondDenialEvenIfItCameBackFastIsBlockedNow() {
+        assertEquals(CameraAnswer.BlockedNow, answer(before = true, after = false, instant = true))
+    }
+
+    /**
+     * First dialog dismissed with Back / tap outside: false, no rationale before or after, but a dialog was shown.
+     * Must not be remembered as blocked: the next tap gets the system dialog again, not the settings dialog.
+     */
+    @Test fun backOnTheFirstDialogIsNotBlocked() {
+        val a = answer(before = false, after = false, deniedBefore = false, instant = false)
+        assertEquals(CameraAnswer.Dismissed, a)
+        val r = AttachCamera.next(AttachCamera.Record(), a)
+        assertEquals(AttachCamera.Record(), r)
+        assertFalse(AttachCamera.blocked(r, showRationale = false))
+    }
+
+    /** Back on the second dialog: Android 11+ does not count it, the rationale stays, so it is still only denied. */
+    @Test fun backOnTheSecondDialogKeepsAsking() {
+        val a = answer(before = true, after = true, deniedBefore = true)
+        assertEquals(CameraAnswer.Denied, a)
+        assertFalse(AttachCamera.blocked(AttachCamera.next(AttachCamera.Record(denied = true), a), showRationale = true))
+    }
+
+    /** A dismissed dialog teaches nothing: an earlier record stays as it was. */
+    @Test fun dismissedKeepsTheEarlierRecord() {
+        val earlier = AttachCamera.Record(denied = true, blocked = false)
+        assertEquals(earlier, AttachCamera.next(earlier, CameraAnswer.Dismissed))
+    }
+
+    /**
+     * Already "don't ask again" (also when our record was lost, e.g. blocked on an older build): the system answers
+     * false at once without a dialog. Remember it and show the settings dialog right away.
+     */
+    @Test fun alreadyBlockedAnswersInstantly() {
+        val a = answer(before = false, after = false, deniedBefore = false, instant = true)
+        assertEquals(CameraAnswer.WasBlocked, a)
+        val r = AttachCamera.next(AttachCamera.Record(), a)
+        assertEquals(AttachCamera.Record(denied = true, blocked = true), r)
+        assertTrue(AttachCamera.blocked(r, showRationale = false))
+    }
+
+    /** Denied before with a rationale, and now no rationale before or after: treated as blocked even if not instant. */
+    @Test fun deniedBeforeAndNoRationaleIsBlocked() {
+        assertEquals(CameraAnswer.BlockedNow, answer(before = false, after = false, deniedBefore = true, instant = false))
+    }
+
+    /** Granted (in the dialog, or on a later tap after turning it on in Settings): earlier denials are forgotten. */
+    @Test fun grantedClearsTheRecord() {
+        assertEquals(CameraAnswer.Granted, answer(granted = true, before = true, after = false, deniedBefore = true))
+        assertEquals(CameraAnswer.Granted, answer(granted = true, instant = true))
+        val cleared = AttachCamera.next(AttachCamera.Record(denied = true, blocked = true), CameraAnswer.Granted)
+        assertEquals(AttachCamera.Record(), cleared)
+        assertFalse(AttachCamera.blocked(cleared, showRationale = false))
+    }
+
+    /** Before asking: never blocked (first tap, denied once, or only dismissed) means ask with the system dialog. */
+    @Test fun notBlockedAsksWithTheSystemDialog() {
+        assertFalse(AttachCamera.blocked(AttachCamera.Record(), showRationale = false))
+        assertFalse(AttachCamera.blocked(AttachCamera.Record(), showRationale = true))
+        assertFalse(AttachCamera.blocked(AttachCamera.Record(denied = true), showRationale = false))
+    }
+
+    /** Blocked earlier but the system wants a rationale again (reset in Settings): it will show its dialog, so ask. */
+    @Test fun blockedButRationaleAgainAsks() {
+        assertFalse(AttachCamera.blocked(AttachCamera.Record(denied = true, blocked = true), showRationale = true))
+    }
+
+    @Test fun instantMeansWithinTheLimit() {
+        assertTrue(AttachCamera.instant(askedAt = 1_000L, answeredAt = 1_000L))
+        assertTrue(AttachCamera.instant(askedAt = 1_000L, answeredAt = 1_000L + AttachCamera.INSTANT_MS - 1))
+        assertFalse(AttachCamera.instant(askedAt = 1_000L, answeredAt = 1_000L + AttachCamera.INSTANT_MS))
+        assertFalse(AttachCamera.instant(askedAt = 1_000L, answeredAt = 5_000L))
+    }
+
+    /** No launch time (0, e.g. lost) or a clock that went backwards: never call it instant, so nothing is blocked by mistake. */
+    @Test fun unknownLaunchTimeIsNotInstant() {
+        assertFalse(AttachCamera.instant(askedAt = 0L, answeredAt = 100L))
+        assertFalse(AttachCamera.instant(askedAt = 2_000L, answeredAt = 1_000L))
     }
 
     @Test fun otherErrorsAreOther() {
