@@ -130,6 +130,10 @@ internal object BotServiceLoadErrors {
  *   as the failed document, whatever its address. Only a document started after that one can clear the page.
  * - A failure of the document started last (same address, same page number) is that document.
  * - Later starts of the failed address are counted as the failed document too, until it has finished once.
+ * - A load the activity starts itself (Retry, a parked page loaded again) calls [navigating] first, and [reset] does the
+ *   same (review 2026-12-27, fourth round): the start before it no longer says which document a failure belongs to.
+ *   Otherwise a reload of the same address whose failure comes before its own start looked like a failure of the earlier
+ *   document, and an error document that reports another address (data:..., chromewebdata) then cleared the page early.
  *
  * Pure Kotlin for BotServiceLoadErrorTest; page numbers are the activity's main-frame page counter. Addresses are kept in
  * memory only and never shown.
@@ -170,7 +174,18 @@ internal class BotMainFrameFailures {
         return atPage > page
     }
 
-    fun reset() { active = false; url = null; page = -1; settled = false; awaitingStart = false; advanced = false }
+    /**
+     * The activity starts a main-frame load of its own (reload, retry, the service's address after a pairing link): forget
+     * the last start, so a failure reported before this load's start waits for that start instead of being taken for the
+     * earlier document of the same address. A failure that cannot be placed keeps the page covered.
+     */
+    fun navigating() { lastStartedUrl = null; lastStartedPage = -1 }
+
+    /** The error page went (Retry, another service, Back...): nothing failed, and the last start is forgotten as well. */
+    fun reset() {
+        active = false; url = null; page = -1; settled = false; awaitingStart = false; advanced = false
+        navigating()
+    }
 
     companion object {
         private val defaultPort = Regex("^(https://[^/:]+):443$|^(http://[^/:]+):80$")

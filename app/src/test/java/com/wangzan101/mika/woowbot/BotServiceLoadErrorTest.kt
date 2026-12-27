@@ -219,6 +219,101 @@ class BotServiceLoadErrorTest {
         assertTrue(f.finished(url, 2))
     }
 
+    // Reloading the same address (Retry: reset() then reloadPage's navigating(); a parked page loaded again: navigating()).
+    // Review 2026-12-27, fourth round: reset() used to keep the last start, so a failure of the reload reported before the
+    // reload's own start was taken for the earlier document.
+    private val errorDocument = "data:text/html,chromewebdata"
+
+    @Test fun sameAddressReload_failureBeforeStart() {
+        val f = BotMainFrameFailures()
+        f.started(url, 1); f.failed(url, 1); assertFalse(f.finished(url, 1))
+        f.reset(); f.navigating()                 // Retry
+        f.failed(url, 1)                          // the reload's failure, before its start
+        f.started(errorDocument, 2)               // its error document, under another address
+        assertFalse("the reload's error document must not clear the page", f.finished(errorDocument, 2))
+        f.started(url, 3)
+        assertTrue(f.finished(url, 3))
+    }
+
+    @Test fun sameAddressReload_failureBeforeStart_errorDocumentKeepsTheAddress() {
+        val f = BotMainFrameFailures()
+        f.started(url, 1); f.failed(url, 1); assertFalse(f.finished(url, 1))
+        f.reset(); f.navigating()
+        f.failed(url, 1); f.started(url, 2)
+        assertFalse(f.finished(url, 2))
+        f.started(url, 3)
+        assertTrue(f.finished(url, 3))
+    }
+
+    @Test fun sameAddressReload_failureBeforeStart_resetAlone() {
+        // Retry with no WebView left builds a new one (no reloadPage): reset() alone forgets the last start.
+        val f = BotMainFrameFailures()
+        f.started(url, 1); f.failed(url, 1); assertFalse(f.finished(url, 1))
+        f.reset()
+        f.failed(url, 1); f.started(errorDocument, 2)
+        assertFalse(f.finished(errorDocument, 2))
+    }
+
+    @Test fun sameAddressReload_parkedPage_failureBeforeStart() {
+        // Switching back to a parked page that failed while out of sight: navigating() before its reload.
+        val f = BotMainFrameFailures()
+        f.started(url, 4); assertTrue(f.finished(url, 4))
+        f.navigating()
+        f.failed(url, 4); f.started(errorDocument, 5)
+        assertFalse(f.finished(errorDocument, 5))
+        f.started(url, 6)
+        assertTrue(f.finished(url, 6))
+    }
+
+    @Test fun sameAddressReload_failureAfterStart() {
+        val f = BotMainFrameFailures()
+        f.started(url, 1); f.failed(url, 1); assertFalse(f.finished(url, 1))
+        f.reset(); f.navigating()
+        f.started(url, 2); f.failed(url, 2)       // the reload started, then failed: it is that document
+        assertFalse(f.finished(url, 2))
+        f.started(url, 3)                         // the service's page reloads itself and works
+        assertTrue(f.finished(url, 3))
+    }
+
+    @Test fun sameAddressReload_succeedsAndClears() {
+        // The error page still shown while the page is loaded again (navigating() without reset()): a reload that works clears it.
+        val f = BotMainFrameFailures()
+        f.started(url, 1); f.failed(url, 1); assertFalse(f.finished(url, 1))
+        f.navigating()
+        f.started(url, 2)
+        assertTrue(f.finished(url, 2))
+        // The same after a failure that came before its start.
+        val g = BotMainFrameFailures()
+        g.failed(url, 0); g.started(url, 1); assertFalse(g.finished(url, 1))
+        g.navigating()
+        g.started(url, 2)
+        assertTrue(g.finished(url, 2))
+        // And through Retry (reset(), then navigating()).
+        val h = BotMainFrameFailures()
+        h.started(url, 1); h.failed(url, 1); assertFalse(h.finished(url, 1))
+        h.reset(); h.navigating()
+        h.started(url, 2)
+        assertTrue(h.finished(url, 2))
+    }
+
+    @Test fun pairingPageReopensServiceAddress_unaffected() {
+        // reloadPage on a page that came from a pairing link loads the service's address instead (navigating() first).
+        val f = BotMainFrameFailures()
+        f.started(pairStarted, 1); assertTrue(f.finished(pairStarted, 1))
+        f.navigating()
+        f.failed("https://bot.example/", 1)      // the service's address failed before its start
+        f.started("https://bot.example/", 2)
+        assertFalse(f.finished("https://bot.example/", 2))
+        f.started("https://bot.example/", 3)
+        assertTrue(f.finished("https://bot.example/", 3))
+        // And when it works the page is there.
+        val g = BotMainFrameFailures()
+        g.started(pairStarted, 1); g.finished(pairStarted, 1)
+        g.navigating()
+        g.started("https://bot.example/", 2)
+        assertTrue(g.finished("https://bot.example/", 2))
+    }
+
     @Test fun normalizeComparesOnlyWhatIdentifiesTheDocument() {
         val n = { u: String? -> BotMainFrameFailures.normalize(u) }
         assertEquals("https://bot.example/pair", n("https://bot.example/pair#code=SECRET"))
