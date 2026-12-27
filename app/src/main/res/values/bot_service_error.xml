@@ -9,7 +9,6 @@
     <string name="bot_service_error_timeout">The service took too long to answer. The network may be slow. Try again.</string>
     <string name="bot_service_error_certificate">The service\'s security certificate couldn\'t be verified, so the connection was blocked to protect you. Ask whoever runs the service to check its HTTPS certificate.</string>
     <string name="bot_service_error_server">The service had a problem on its side (error %1$d). Try again in a moment.</string>
-    <string name="bot_service_error_not_found">The service answered, but this page doesn\'t exist (error %1$d). Check the service address.</string>
     <string name="bot_service_error_busy">The service is busy right now. Wait a moment, then retry.</string>
     <string name="bot_service_error_crashed">The page closed unexpectedly. Retry to open it again.</string>
     <string name="bot_service_error_unknown">Something went wrong while opening the service. Check the network, then retry.</string>

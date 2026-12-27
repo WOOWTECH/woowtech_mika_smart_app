@@ -67,15 +67,106 @@ class BotServiceLoadErrorTest {
         assertEquals(BotLoadFailure.UNKNOWN, web(ERROR_UNKNOWN, lan = true))
     }
 
-    @Test fun onlyServerErrorsAndMissingPagesCoverTheWebsite() {
+    @Test fun onlyServerErrorsAndBusyCoverTheWebsite() {
         listOf(500, 502, 503, 504, 599).forEach { assertEquals("$it", BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(it)) }
-        assertEquals(BotLoadFailure.NOT_FOUND, BotServiceLoadErrors.fromHttpStatus(404))
-        assertEquals(BotLoadFailure.NOT_FOUND, BotServiceLoadErrors.fromHttpStatus(410))
         assertEquals(BotLoadFailure.BUSY, BotServiceLoadErrors.fromHttpStatus(429))
         // Sign-in and permission answers stay with the website's own page.
         listOf(200, 204, 301, 302, 304, 400, 401, 403, 405, 407, 409, 422, 600).forEach {
             assertNull("$it", BotServiceLoadErrors.fromHttpStatus(it))
         }
+    }
+
+    @Test fun missingPagesStayWithTheWebsite() {
+        // A single-page app answers a deep link such as /c/<id> with 404 and its normal shell.
+        assertNull(BotServiceLoadErrors.fromHttpStatus(404))
+        assertNull(BotServiceLoadErrors.fromHttpStatus(410))
+        assertNull(BotServiceLoadErrors.fromHttpStatus(404, mapOf("Content-Type" to "text/html")))
+    }
+
+    @Test fun cloudflareBrowserCheckStaysVisible() {
+        assertNull(BotServiceLoadErrors.fromHttpStatus(503, mapOf("cf-mitigated" to "challenge")))
+        assertNull(BotServiceLoadErrors.fromHttpStatus(503, mapOf("CF-Mitigated" to "challenge", "Server" to "cloudflare")))
+        assertNull(BotServiceLoadErrors.fromHttpStatus(503, mapOf("Server" to "cloudflare")))
+        assertNull(BotServiceLoadErrors.fromHttpStatus(503, mapOf("server" to " Cloudflare ")))
+        // Only Cloudflare's 503: other 5xx through Cloudflare, and a 503 from anyone else, still cover the page.
+        assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(502, mapOf("Server" to "cloudflare")))
+        assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(500, mapOf("cf-mitigated" to "challenge")))
+        assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, mapOf("Server" to "nginx")))
+        assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, mapOf("Server" to "cloudflare-nginx-proxy")))
+        assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, mapOf("cf-mitigated" to " ")))
+        assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, emptyMap()))
+        assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, null))
+        assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503))
+    }
+
+    @Test fun certificateIsNotOverwrittenByAVagueFollowUp() {
+        assertEquals(BotLoadFailure.CERTIFICATE, BotServiceLoadErrors.merge(BotLoadFailure.CERTIFICATE, BotLoadFailure.UNKNOWN))
+        // A follow-up that says more replaces it; so does anything after another kind.
+        assertEquals(BotLoadFailure.OFFLINE, BotServiceLoadErrors.merge(BotLoadFailure.CERTIFICATE, BotLoadFailure.OFFLINE))
+        assertEquals(BotLoadFailure.CERTIFICATE, BotServiceLoadErrors.merge(BotLoadFailure.CERTIFICATE, BotLoadFailure.CERTIFICATE))
+        assertEquals(BotLoadFailure.UNKNOWN, BotServiceLoadErrors.merge(BotLoadFailure.SERVER, BotLoadFailure.UNKNOWN))
+        assertEquals(BotLoadFailure.UNKNOWN, BotServiceLoadErrors.merge(null, BotLoadFailure.UNKNOWN))
+        assertEquals(BotLoadFailure.CERTIFICATE, BotServiceLoadErrors.merge(null, BotLoadFailure.CERTIFICATE))
+    }
+
+    // BotMainFrameFailures: page numbers are the activity's counter of main-frame starts.
+    private val url = "https://bot.example/c/1"
+
+    @Test fun errorPageGoesWhenALaterDocumentFinishes_failureAfterStart() {
+        val f = BotMainFrameFailures()
+        f.started(url, 1); f.failed(url, 1)
+        assertFalse("the failed document itself", f.finished(url, 1))
+        // The service's error page reloads itself (or Cloudflare moves on) and this time it works.
+        f.started(url, 2)
+        assertTrue(f.finished(url, 2))
+    }
+
+    @Test fun errorPageGoesWhenALaterDocumentFinishes_failureBeforeStart() {
+        val f = BotMainFrameFailures()
+        // Some WebView versions report the failure first and start the error document afterwards.
+        f.failed(url, 0); f.started(url, 1)
+        assertFalse(f.finished(url, 1))
+        f.started(url, 2)
+        assertTrue(f.finished(url, 2))
+    }
+
+    @Test fun errorPageStaysUntilTheNextDocument_failureFinishBeforeStart() {
+        val f = BotMainFrameFailures()
+        f.failed(url, 0)
+        assertFalse(f.finished(url, 0))
+        f.started(url, 1)   // the error document's late start: no finish follows
+        f.started("https://bot.example/", 2)
+        assertTrue(f.finished("https://bot.example/", 2))
+    }
+
+    @Test fun aLateFinishOfThePreviousPageDoesNotClear() {
+        val f = BotMainFrameFailures()
+        f.started("https://bot.example/a", 1)
+        f.failed(url, 1)                                      // the next address failed before its start
+        assertFalse(f.finished("https://bot.example/a", 1))   // the aborted previous page
+        f.started(url, 2)                                     // the failed address's error document
+        assertFalse(f.finished(url, 2))
+        assertFalse("an older page never clears", f.finished("https://bot.example/a", 0))
+        f.started(url, 3)
+        assertTrue(f.finished(url, 3))
+    }
+
+    @Test fun aRenewedFailureKeepsThePage() {
+        val f = BotMainFrameFailures()
+        f.started(url, 1); f.failed(url, 1); assertFalse(f.finished(url, 1))
+        f.started(url, 2); f.failed(url, 2)
+        assertFalse(f.finished(url, 2))
+        f.started(url, 3)
+        assertTrue(f.finished(url, 3))
+    }
+
+    @Test fun nothingFailedOrResetMeansNothingToKeep() {
+        val f = BotMainFrameFailures()
+        assertTrue(f.finished(url, 1))
+        f.failed(url, 2)
+        f.reset()
+        assertTrue(f.finished(url, 2))
+        assertTrue(f.finished(null, 0))
     }
 
     @Test fun hostOnlyNeverPathQueryFragmentOrCredentials() {
@@ -94,8 +185,6 @@ class BotServiceLoadErrorTest {
     @Test fun statusCodeIsKeptOnlyWhereThePageShowsIt() {
         assertEquals(BotServiceLoadError(BotLoadFailure.SERVER, "bot.example", 503),
             BotServiceLoadErrors.of(BotLoadFailure.SERVER, "https://bot.example", 503))
-        assertEquals(BotServiceLoadError(BotLoadFailure.NOT_FOUND, "bot.example", 404),
-            BotServiceLoadErrors.of(BotLoadFailure.NOT_FOUND, "https://bot.example", 404))
         assertEquals(BotServiceLoadError(BotLoadFailure.BUSY, "bot.example", null),
             BotServiceLoadErrors.of(BotLoadFailure.BUSY, "https://bot.example", 429))
         assertEquals(BotServiceLoadError(BotLoadFailure.CERTIFICATE, "bot.example", null),
