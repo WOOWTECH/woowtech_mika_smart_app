@@ -24,7 +24,7 @@
 ```
 IMPORTANT: No account is needed. AI replies need a model service; please use this App Review test service.
 
-A. Local assistant (no server needed, about 2 minutes)
+A. Local assistant (no server needed, ~2 minutes)
 Test service (OpenAI-compatible, HTTPS)
 API URL: [[REVIEW_API_URL]]
 Model name: [[REVIEW_MODEL]]
@@ -40,18 +40,18 @@ Review service address: [[REVIEW_SERVICE_URL]]
 Review sign-in: [[REVIEW_SIGNIN_METHOD_AND_CODE]] (reusable during review)
 4. Menu > "[[BTN_ADD_SERVICE]]" > "Enter address". Enter the address and the review code, check the address shown, tap "Open website".
 5. Open the bot "[[REVIEW_BOT_NAME]]", send "Hello". A reply appears in the website.
-6. Close and reopen the app: back to the same service and conversation.
+6. Quit and reopen the app: same service and conversation.
 [only if N09 is done] If the service is unreachable, the app shows its own error page with "Retry" and "Use Mika on this device".
-[only if push is enabled] 7. Notifications: tap the bell in the workspace, allow notifications, ask the bot something, lock the device. The bot's notification arrives; tapping it opens that conversation. The push carries only IDs; the device reads the text from the service.
+[only if push is enabled] 7. Notifications: tap the bell in the workspace, allow, ask the bot something, lock the device. Its notification arrives; tapping it opens that conversation. Pushes carry only IDs; the device reads the text from the service.
 [only if share-in is enabled] 8. Share into the app: in Photos or Safari tap Share > woowtech agent, then choose "Mika on this device" or the review service.
 
 Other features
-- Optional sign-in with your own ChatGPT or OpenRouter account: Settings > Model > Sign in with account.
+- Optional ChatGPT or OpenRouter sign-in: Settings > Model > Sign in with account.
 - Attachments: + next to the message box > Camera, Photos or Files.
-- Voice: hold the voice button; on-device recognition fills the box; nothing is sent until Send.
+- Voice: hold the voice button; on-device recognition (or a provider speech model, Settings > Model > Speech to text) fills the box; nothing is sent until Send.
 - Files: ask "Make a CSV of 3 fruits and prices"; the CSV (or HTML, PDF) is made on the device; tap its card to preview, save or share.
-- Browser: Menu > Browser. Web tasks ask before any payment; the app never pays.
-- Press and hold an AI reply > "Report AI response" > choose a reason > "Submit report". "Delete report" removes it.
+- Browser: Menu > Browser. Ask about a page in the bar under it. Web tasks ask before any payment; the app never pays.
+- Hold an AI reply > "Report AI response" > a reason > "Submit report"; "Delete report" removes it.
 - Settings > Memory & Data: view, delete or turn off memory.
 - Settings > Advanced & other: optional network proxy (empty = direct) and MCP servers (your own).
 - Settings > Task running: off by default; if on, the AI may change only the appearance.
@@ -62,11 +62,11 @@ Content safety
 - No user-to-user content in the local assistant.
 
 Permissions (asked only when used)
-Camera (photo attachments, QR pairing, a woowtechbot site you allow), Photos add-only (Save Image), Microphone and Speech Recognition (on-device voice input, or a woowtechbot site you allow), Location (approximate, only for a woowtechbot site you allow; other pages are denied), Local network (only addresses you enter), Notifications (optional). No tracking, no advertising identifier.
+Camera (photo attachments, QR pairing, a woowtechbot site you allow), Photos add-only (Save Image), Microphone and Speech Recognition (voice input, or a woowtechbot site you allow), Location (approximate, only for a woowtechbot site you allow; other pages are denied), Local network (only addresses you enter), Notifications (optional). No tracking, no advertising identifier.
 
 About the app
 - No WOOWTECH account, purchases, subscriptions or ads.
-- Users bring their own AI service and key; requests go from the device to that service over HTTPS (HTTP only to this device), through the user's proxy if set. Keys stay in the iOS Keychain.
+- Users bring their own AI service and key; requests go from the device to that service over HTTPS (HTTP only to this device), through the user's proxy if set. Keys stay in the Keychain.
 - WOOWTECH servers contacted: the report inbox (assistant-relay.woowtech.io)[ and the push relay (botpush.woowtech.io), which gets only a push token and IDs]. woowtechbot servers are run by the user or their organization, not WOOWTECH.
 - Version map: matches Google Play version [[PLAY_VERSION]].
 ```
@@ -89,14 +89,22 @@ About the app
 
 重算（python `len`，第四輪）：整段含 `[[...]]` 佔位和 `[only if ...]` 標記 4,064 字元；拿掉 `[only if ...]` 標記（所有條件段都放進去）3,986 字元，在 4,000 內，剩 14 字元。佔位換成真值後長度會再變，貼上前一定要重算。超過時依序刪：沒開的功能段（推播、分享、N09 錯誤頁），再刪「Other features」的 Voice 行和 Files 行的範例句。
 
+12/27 第五輪（C6 服務商語音、F2 問這一頁，上架版照 Play 打開；本機已改、未編譯）改了這幾處：
+- Voice 行加「(or a provider speech model, Settings > Model > Speech to text)」：上架版的「語音轉文字」可以改選使用者自己服務商的語音模型（C6）；預設仍是裝置上辨識。審查用的測試服務多半沒有語音模型，所以只寫位置、不寫步驟。按鈕名稱照本機分支英文字串（voice.choice.title＝Speech to text），要在模擬器核對。
+- Browser 行加「Ask about a page in the bar under it.」：網頁下面的「問問渥屋助理…」輸入列（F2，英文 browser.ask.hint＝Ask woowtech agent, or have it do something on this page…）；它取代原本網頁下方的「研究此網站」「操作」按鈕（Q12）。
+- Permissions 的麥克風改成「voice input」（拿掉 on-device），因為選了服務商語音時錄音會送到使用者的服務商。
+- 為了留在上限內：A 段標題「about 2 minutes」→「~2 minutes」、推播段縮短、檢舉行改成「Hold an AI reply > … > a reason > …」、帳號登入行改成「Optional ChatGPT or OpenRouter sign-in」、步驟 6 改成「Quit and reopen the app: same service and conversation.」、About 的「iOS Keychain」→「Keychain」。
+
+重算（python `len`，第五輪）：整段含 `[[...]]` 佔位和 `[only if ...]` 標記 4,071 字元；拿掉 `[only if ...]` 標記（所有條件段都放進去）3,993 字元，在 4,000 內，只剩 7 字元。佔位換成真值後長度會再變，貼上前一定要重算。超過時依序刪：沒開的功能段（推播、分享、N09 錯誤頁），再刪 Voice 行括號裡的服務商語音說明、Files 行的範例句。
+
 ### 1.2 中文對照（給 owner 看，不貼 ASC）
 - 開頭：App 不用帳號就能用；要有 AI 回覆，需要一個模型服務，請用審查專用的測試服務。
 - A 本機助理：第一次開啟按「開始」→「新增服務商」→ 分頁滑到**最後一個「Custom」**（不要用預設的 OpenRouter）→ 填網址、金鑰、模型 →「測試並儲存」→ 同意 → 送出「Reply with OK」，看到回覆串流出來。
 - B 網站工作區（選做）：woowtechbot 是使用者自架的 AI 機器人伺服器。App 用獨立的網站設定檔顯示那個網站本身，再補上手機功能（上傳、網站要求時的相機、麥克風和大略位置、下載、分享、QR 配對）；網站不能操作手機。流程：選單 → 新增服務 → 輸入網址 → 填審查網址和審查碼 → 核對網址 → 開啟網站 → 打開示範機器人、送出 Hello → 關掉 App 再開，會回到同一個服務、同一段對話。（N09 做完才寫）連不上時出現 App 自己的錯誤頁，有「重試」和「改用這台裝置的 Mika」。
 - 推播（有開才寫）：按鈴鐺 → 允許通知 → 問機器人 → 鎖定畫面 → 收到機器人的通知，點下去開到那段對話。中繼只放固定的「WOOWTECH Bot」提示文字；通知擴充元件讀得到資料時，標題會換成機器人名稱和回覆開頭（woowtechbot-ios-push-contract.md:116、:140-151），所以審查員看到的不一定是「WOOWTECH Bot」。推播只帶代號，文字是裝置自己向服務讀的。
 - 分享進來（有開才寫）：在「照片」或 Safari 按分享 → 渥屋助理 → 選「這台裝置的 Mika」或審查服務。
-- 其他：ChatGPT／OpenRouter 帳號登入（選用）、附件、語音、建檔（請助理「做一份 3 種水果和價格的 CSV」，CSV／HTML／PDF 都在裝置上產生，點檔案卡片預覽、儲存或分享）、瀏覽器（付款步驟一定先問）、檢舉 AI 回覆、記憶與資料、「設定 › 進階與其他」（網路代理選填、留空＝直連；MCP 伺服器要自備）、「設定 › 任務執行」（允許助手改自己的設定，預設關，打開也只能改外觀）。
-- 權限：只在用到時才問；相機、麥克風除了 App 自己用，只給使用者允許的 woowtechbot 網站（一般網頁一律拒絕）；位置只有大略位置、只給使用者在 App 裡允許的 woowtechbot 網站，一般網頁和網頁工作一律拒絕；不追蹤、不用廣告識別碼。
+- 其他：ChatGPT／OpenRouter 帳號登入（選用）、附件、語音（預設裝置上辨識；也可在「設定 › 模型 › 語音轉文字」改選自己服務商的語音模型）、建檔（請助理「做一份 3 種水果和價格的 CSV」，CSV／HTML／PDF 都在裝置上產生，點檔案卡片預覽、儲存或分享）、瀏覽器（網頁下面的輸入列可以「問這一頁」；付款步驟一定先問）、檢舉 AI 回覆、記憶與資料、「設定 › 進階與其他」（網路代理選填、留空＝直連；MCP 伺服器要自備）、「設定 › 任務執行」（允許助手改自己的設定，預設關，打開也只能改外觀）。
+- 權限：只在用到時才問；麥克風用在語音輸入（選了服務商語音時錄音會送到使用者的服務商）；相機、麥克風除了 App 自己用，只給使用者允許的 woowtechbot 網站（一般網頁一律拒絕）；位置只有大略位置、只給使用者在 App 裡允許的 woowtechbot 網站，一般網頁和網頁工作一律拒絕；不追蹤、不用廣告識別碼。
 - 關於：沒有渥屋帳號、沒有內購和廣告；金鑰放在鑰匙圈；模型服務走 HTTPS，HTTP 只能連這台裝置自己；有設網路代理時經過使用者自己的代理。渥屋的伺服器只有檢舉收件（推播上線後再加推播中繼）。最後附 iOS 對應 Play 的版號。
 
 ### 1.3 待填欄位
@@ -121,7 +129,7 @@ About the app
 - ASC 上現在填的內容不知道：12/05 稽核記著「沒更新過」，ASC 是登出狀態（12/06 的上架事實整理檔:115，本機交接資料，不在 repo）。
 - Firebase 停用設定不等於實際沒蒐集。最終 archive 出來要重新核對（T11）。
 
-### 2.1a 12/27 新功能（粗略位置、網路代理、建檔 CSV）：照 S1 都不新增類別
+### 2.1a 12/27 新功能（粗略位置、網路代理、建檔 CSV、服務商語音、問這一頁）：照 S1 都不新增類別
 
 判斷依據（Apple「App 隱私權詳細資訊」頁的定義，https://developer.apple.com/app-store/app-privacy-details/ ；這台離線，沒上網重查原文，以下是該頁既有的定義）：
 - 「收集」＝把資料傳出裝置，而且**你（開發者）或你的第三方合作夥伴**能在即時處理該請求所需的時間之後還存取得到。
@@ -131,7 +139,9 @@ About the app
 | 功能 | 資料去哪 | 照 Apple 定義 | 答案 | 出處 |
 |---|---|---|---|---|
 | woowtechbot 網站要位置（G5） | 只交給所選 woowtechbot 服務的網站：先在 App 裡問、同意後才問系統（使用 App 期間）；CoreLocation 用 kCLLocationAccuracyReduced 取一次（約 5 公里，等同沒開「精確位置」），所以就算給了也是「粗略位置」；一般瀏覽器和網頁工作一律拒絕（F5）。App 不存座標、不寫日誌、不送渥屋 | 收到位置的是該服務的維運者。照 S1，woowtechbot 服務由使用者或其組織架設、不是渥屋；它也不是「你加進 App 的程式碼」，所以不算開發者或第三方合作夥伴收集。跟同一個網站收到的對話、照片、相機麥克風內容一樣（2.1 已照 S1 不申報），位置要跟它們一起判斷，不能只單獨申報位置 | **不申報**。Sources/App/PrivacyInfo.xcprivacy 的 NSPrivacyCollectedDataTypes 不加位置（檔內註解寫了理由） | BotWebGeolocation.swift；WebGeolocationScripts.swift；platform-diff.md G5、F5；Play 政策句 privacy-play.ts:16（e1606772）「大略位置交給所選網站，網站可能傳送或保存它」 |
-| 網路代理（B7） | 模型、模型清單、帳號登入、語音轉文字（上架版服務商語音關，實際用不到）、MCP、內建瀏覽器和 woowtechbot 網頁的連線，經過使用者自己填的代理；代理位址和帳密只存在這台裝置的鑰匙圈。woowtechbot 原生連線、推播、AI 回覆檢舉不走代理 | 代理由使用者自己指定，渥屋看不到、也不是 App 裡的第三方程式碼 | **不申報** | NetworkProxy.swift；NetProxySettings.swift；platform-diff.md B7；Play privacy-play.ts:25 |
+| 網路代理（B7） | 模型、模型清單、帳號登入、語音轉文字（服務商語音，12/27 第五輪起上架版打開）、MCP、內建瀏覽器和 woowtechbot 網頁的連線，經過使用者自己填的代理；代理位址和帳密只存在這台裝置的鑰匙圈。woowtechbot 原生連線、推播、AI 回覆檢舉不走代理 | 代理由使用者自己指定，渥屋看不到、也不是 App 裡的第三方程式碼 | **不申報** | NetworkProxy.swift；NetProxySettings.swift；platform-diff.md B7；Play privacy-play.ts:25 |
+| 服務商語音（C6，12/27 第五輪打開） | 使用者在「語音轉文字」自己選了服務商的語音模型、看過只列錄音的同意畫面之後，每次按住說話的錄音（最長 60 秒、不到半秒不送）以 WAV 傳給該服務商轉文字；選的時候先送 1 秒無聲測試音訊。錄音只在記憶體、App 不存；預設仍是裝置上辨識 | 收到錄音的是使用者自己設定、自己付費的模型服務（自帶 API Key），不是渥屋、也不是 App 裡的第三方 SDK；跟對話送到自選模型服務（2.1）同一類 | **不申報**（Audio Data 不勾） | ConfiguredProviderSpeech.swift；CandidateSpeechRouter.swift；VoiceSettingsView.swift:129-137（同意畫面）；Play VoiceInput.kt（e1606772）；privacy-ios.ts「服務商的語音模型」段（relay 08dbed1aa） |
+| 問這一頁（F2，12/27 第五輪打開） | 使用者在網頁下的輸入列送出問題時，把這頁的網址、標題、選取的文字和問題傳給自選模型服務；接著像網頁任務一樣讀這一頁（文字、按鈕欄位名稱；不送截圖、Cookie、密碼、欄位內容）。訊息存在對話裡 | 同上，收件者是使用者自選的模型服務 | **不申報** | BrowserPageAskState.swift；AssistantBrowser/BrowserPageAsk.swift；Play BrowserScreen.kt（e1606772）；privacy-ios.ts「問這一頁」段（relay 08dbed1aa） |
 | 建檔 create_document（CSV、HTML、PDF，D8）、執行過程頁與匯出用量記錄（D10） | 都在裝置上產生、存在 App 裡；只有使用者按「存到檔案」或「分享」才離開 App，去使用者選的位置或 App。執行記錄不納入 iCloud／電腦備份（4ce5e0a9a），像 API Key 的字串記成 ***（3c346987a） | 沒有傳給渥屋或合作夥伴；使用者自己分享出去的不算 App 收集 | **不申報** | CreateDocument.swift；ChatFileCreation.swift；RunTimeline.swift；platform-diff.md D8、D10 |
 
 **ASC「App 隱私權」照這個順序點（現在這版，推播和分享擴充都還沒開）**：
@@ -178,9 +188,9 @@ About the app
 
 ## 3. 隱私頁要改的段落
 
-> 12/27 深夜狀態：3.0 和 3.3 已寫進隱私頁源碼分支 relay/ios-privacy-on-play-20261207（d72d99956：OpenRouter 與功能關閉；de853ca0b：網路代理、建檔 PDF／HTML／CSV、位置、執行記錄；7cdc6b1ce：執行記錄不納入備份），都在本機、未推送、未部署，生效日期沒改。3.1（推播）、3.2（分享擴充）功能還沒開，仍只是草稿。下面 3.3 的中英文草稿是寫頁面前的草稿，**正式文字以 privacy-ios.ts 為準**（兩者不一樣的地方在各條後面註明）。
+> 12/27 深夜狀態：3.0 和 3.3 已寫進隱私頁源碼分支 relay/ios-privacy-on-play-20261207（d72d99956：OpenRouter 與功能關閉；de853ca0b：網路代理、建檔 PDF／HTML／CSV、位置、執行記錄；7cdc6b1ce：執行記錄不納入備份；08dbed1aa：服務商語音（C6）與問這一頁（F2）），都在本機、未推送、未部署，生效日期沒改。3.1（推播）、3.2（分享擴充）功能還沒開，仍只是草稿。下面 3.3 的中英文草稿是寫頁面前的草稿，**正式文字以 privacy-ios.ts 為準**（兩者不一樣的地方在各條後面註明）。
 
-檔案：隱私頁源碼的 `tools/woowtech-relay-worker/src/privacy-ios.ts`（4b9e356b＝線上 Worker 4d5a6d56；本機分支現在 HEAD 7cdc6b1ce）。這份源碼目前只在本機分支，還沒推上 GitHub（推送要 owner 同意）。
+檔案：隱私頁源碼的 `tools/woowtech-relay-worker/src/privacy-ios.ts`（4b9e356b＝線上 Worker 4d5a6d56；本機分支現在 HEAD 08dbed1aa）。這份源碼目前只在本機分支，還沒推上 GitHub（推送要 owner 同意）。
 改之前確認線上最後一次部署仍是 4d5a6d56（frag/55-privacy.html:57）；改完同步更新 test/smoke.mjs 釘住的句子。部署要 owner 同意。
 
 ### 3.0 現在就缺：OpenRouter 帳號登入
@@ -236,8 +246,9 @@ English:
   > 若您在「設定 › 進階與其他 › 網路代理」填寫代理位址，模型服務、模型清單、帳號登入、語音轉文字、MCP 伺服器、內建瀏覽器與 woowtechbot 網站的連線會經過您指定的代理伺服器；這台裝置和區域網路上的位址照舊直連。代理位址（含您填的帳號密碼）加密保存在這台裝置的鑰匙圈，不會傳給渥屋科技。AI 回覆檢舉和 woowtechbot 通知不經過代理。
   English draft:
   > If you enter a proxy under Settings › Advanced & other › Network proxy, connections to model services, model lists, account sign-in, speech-to-text, MCP servers, the in-app browser and woowtechbot websites go through the proxy you chose; addresses on this device and your local network stay direct. The proxy address, including any user name and password you enter, is stored encrypted in this device's Keychain and is not sent to WOOWTECH. AI response reports and woowtechbot notifications do not use the proxy.
-  **de853ca0b 已寫**（「其他由您啟動的傳送」後的「網路代理」段，鑰匙圈、重裝殘留、刪除資料三段也補了）。和草稿不同：①沒寫語音轉文字，因為上架版服務商語音（WoowFeatureProviderSpeech）是關的，打開時要補；②照程式寫明例外：https:// 代理不用、帶帳密的 SOCKS 不用於網頁、登入畫面不走、woowtechbot 原生連線（通知、預覽）和 AI 回覆檢舉不走；網頁連線只有 localhost 和 .local／.lan／.home.arpa／.internal 直連，用 IP 開的區網網站也走代理；③鑰匙圈寫「僅限此裝置」，沒寫「加密保存」。
+  **de853ca0b 已寫**（「其他由您啟動的傳送」後的「網路代理」段，鑰匙圈、重裝殘留、刪除資料三段也補了）。和草稿不同：①當時沒寫語音轉文字，因為上架版服務商語音（WoowFeatureProviderSpeech）是關的；12/27 第五輪打開後，08dbed1aa 已在代理段補上「服務商的語音模型」；②照程式寫明例外：https:// 代理不用、帶帳密的 SOCKS 不用於網頁、登入畫面不走、woowtechbot 原生連線（通知、預覽）和 AI 回覆檢舉不走；網頁連線只有 localhost 和 .local／.lan／.home.arpa／.internal 直連，用 IP 開的區網網站也走代理；③鑰匙圈寫「僅限此裝置」，沒寫「加密保存」。
 - 執行記錄（D10）：de853ca0b 新增「執行記錄」一段（存什麼、只在本機、最新 30 筆、刪對話一起刪、分支還在用就保留、「全部清除」不清），另寫「匯出用量記錄」的 JSONL 只有時間、結局、模型、呼叫次數和 Token。App 端 4ce5e0a9a 把執行記錄資料夾設成不納入 iCloud／電腦備份（Play 整個 App allowBackup="false"），7cdc6b1ce 把頁面改成「不納入備份」；3c346987a 照 Play 的 Redactor 把像 API Key 的字串記成 ***（頁面寫的「您這次的要求（最多 2,000 字）」仍成立，沒另外寫）。Play 的隱私頁沒寫執行記錄。
+- 服務商語音（C6）與問這一頁（F2）：Play 上架版兩個都有（VoiceInput.kt、BrowserScreen.kt；privacy-play.ts:10、:13 的「您選擇的語音服務」和「針對目前頁面提問」），12/27 第五輪上架版照 Play 打開。**08dbed1aa 已寫**：中英文各加「服務商的語音模型（選用）」和「問這一頁」兩段（段落數對稱）；「同意畫面」段尾和權限段原本說錄音不傳出去的兩句，改成只講裝置上辨識；代理段補「服務商的語音模型」。smoke.mjs 釘住新句子，也擋掉舊句子。「研究此網站」「操作」那段沒刪：程式還在，只是問這一頁打開後網頁下方不再顯示（Q12），要不要從頁面拿掉等 owner 決定（platform-diff.md F1 ⑥）。
 - 自主模式（B4a）：Play 的隱私頁沒寫，照做不加；網頁任務段「花錢的步驟每次都要你同意、付款由你自己完成」在自主模式下照樣成立。
 - 「連接電腦（遠端閘道）」是 Play 才有（privacy-play.ts:24）。iOS 沒做就不寫，記進平台差異表。
 - xAI：iOS 上架版不開（App Review 5.2.2，ModelAccountViews.swift:85-95；smoke.mjs:148 禁止出現），維持。

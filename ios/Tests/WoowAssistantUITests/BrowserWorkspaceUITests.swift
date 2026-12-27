@@ -132,7 +132,10 @@ final class BrowserWorkspaceUITests: XCTestCase {
     private func launch(reset: Bool) {
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
-                               "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding"]
+                               "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding",
+                               // 研究此網站 and 操作 sit under a page only while 問這一頁 is off (Q12); it is on in the App
+                               // Store app (F2).
+                               "-UITestDisableAskThisPage"]
         if reset { app.launchArguments.append("-UITestResetStorage") }
         app.launch()
         navigateMikaSection("browser", in: app)

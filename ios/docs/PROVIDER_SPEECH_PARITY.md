@@ -17,6 +17,12 @@ a restart and other settings changes without another trial
 (`ConfiguredProviderSpeech`). HTTPS only, as below. Real microphones and
 services are still to be verified on devices.
 
+Update 2026-12-27 (C6, Play parity): the App Store app turns
+`WoowFeatureProviderSpeech` on in Info-Release.plist and Info-Debug.plist, as
+Play 0.1.37-play.10 offers provider speech. The iOS privacy page describes the
+recordings on the relay branch `relay/ios-privacy-on-play-20261207`; it is
+deployed on release day. Not built or run on a device yet.
+
 ## Android behavior
 
 `SpeechModelScreen.kt` is reachable from model settings or the chat voice entry.

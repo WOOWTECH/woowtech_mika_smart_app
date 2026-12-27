@@ -104,7 +104,9 @@ final class BrowserInteractionUITests: XCTestCase {
 
     private func launchFixture() {
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-UITestMode",
-                               "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding"]
+                               "-UITestNamespace", UUID().uuidString, "-UITestResetStorage", "-WoowSkipOnboarding",
+                               // 操作 sits under a page only while 問這一頁 is off (Q12); it is on in the App Store app (F2).
+                               "-UITestDisableAskThisPage"]
         app.launch()
         enterChat(in: app)
         navigateMikaSection("browser", in: app)

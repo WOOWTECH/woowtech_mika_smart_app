@@ -51,7 +51,7 @@
 	<key>WoowBotPreviewAccessGroup</key>
 	<string>$(AppIdentifierPrefix)$(WOOW_PUSH_PREVIEW_GROUP)</string>
 	<key>WoowFeatureAskThisPage</key>
-	<false/>
+	<true/>
 	<key>WoowFeatureBotPush</key>
 	<false/>
 	<key>WoowFeatureDenyPageMedia</key>
@@ -63,7 +63,7 @@
 	<key>WoowFeatureOfficeFiles</key>
 	<false/>
 	<key>WoowFeatureProviderSpeech</key>
-	<false/>
+	<true/>
 	<key>WoowFeatureReplyExport</key>
 	<false/>
 	<key>WoowFeatureSearchEngineChoice</key>

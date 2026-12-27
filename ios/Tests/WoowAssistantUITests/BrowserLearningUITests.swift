@@ -221,7 +221,10 @@ final class BrowserLearningUITests: XCTestCase {
         app.terminate()
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
-                               "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding"]
+                               "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding",
+                               // 研究此網站 sits under a page only while 問這一頁 is off (Q12); it is on in the App Store
+                               // app (F2).
+                               "-UITestDisableAskThisPage"]
         if reset { app.launchArguments.append("-UITestResetStorage") }
         app.launch()
         enterChat(in: app)

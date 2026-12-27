@@ -511,7 +511,9 @@ final class LiveModelUITests: XCTestCase {
             throw LiveTestSetupError.missingConfiguration
         }
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-LiveModelUITest", "-LiveModelUITestNamespace", namespace, "-WoowSkipOnboarding"]
+        // 研究此網站 and 操作 sit under a page only while 問這一頁 is off (Q12); it is on in the App Store app (F2).
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-LiveModelUITest", "-LiveModelUITestNamespace", namespace, "-WoowSkipOnboarding",
+                               "-UITestDisableAskThisPage"]
         app.launchEnvironment = [
             "WOOW_LIVE_BASE_URL": transportFailure ? "https://unreachable.invalid/v1" : baseURL,
             "WOOW_LIVE_MODEL": transportFailure ? "unused-test-model" : model,

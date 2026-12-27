@@ -3,8 +3,8 @@ import AssistantModels
 import Foundation
 
 /// The chat's voice route and the speech page's trials. A provider choice is
-/// offered and used only while AppEditionFeatures.providerSpeech is on (the
-/// Bot app; the App Store app until its privacy policy names recordings).
+/// offered and used only while AppEditionFeatures.providerSpeech is on (both
+/// apps since 12/27, C6: Play has it and the iOS privacy page names recordings).
 @MainActor
 enum CandidateSpeechRouterFactory {
     static func make(repository: ModelSettingsRepository, defaults: UserDefaults) -> CandidateSpeechRouter {

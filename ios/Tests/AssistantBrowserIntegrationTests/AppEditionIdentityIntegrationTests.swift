@@ -6,7 +6,8 @@ import AssistantModels
 /// every switch on; the App Store app keeps them off until its privacy policy and push relay are ready, uses its own
 /// push-preview keychain group and has no Firebase iOS app yet. Owner 12/27 (Play parity): the App Store app denies page
 /// media like Play, and turns off the five iOS-only features Play does not have. G10: 「在瀏覽器開啟服務網站」 is Play's App
-/// Store edition only, so it is on in the App Store app and off in the Bot app.
+/// Store edition only, so it is on in the App Store app and off in the Bot app. C6 and F2 (12/27): a provider's speech
+/// model and 問這一頁 are on in the App Store app too, as on Play, now that the iOS privacy page names what they send.
 final class AppEditionIdentityIntegrationTests: XCTestCase {
     private let keys = ["WoowFeatureProviderSpeech", "WoowFeatureAskThisPage", "WoowFeatureBotPush", "WoowFeatureDenyPageMedia",
                         "WoowFeatureOfficeFiles", "WoowFeatureReplyExport", "WoowFeatureLocalAudio",
@@ -24,7 +25,7 @@ final class AppEditionIdentityIntegrationTests: XCTestCase {
                         AppEditionFeatures.serviceBrowserOption]
         switch try XCTUnwrap(Bundle.main.bundleIdentifier) {
         case "io.woowtech.assistant":
-            XCTAssertEqual(switches, [false, false, false, true, false, false, false, false, false, true])
+            XCTAssertEqual(switches, [true, true, false, true, false, false, false, false, false, true])
         case "io.woowtech.assistant.bot":
             XCTAssertEqual(switches, Array(repeating: true, count: keys.count - 1) + [false])
         case let other: XCTFail("Unknown app \(other)")

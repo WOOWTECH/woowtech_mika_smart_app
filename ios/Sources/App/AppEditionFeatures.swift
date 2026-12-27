@@ -3,11 +3,14 @@ import Foundation
 /// Readiness switches within the single 渥屋助理 app, shared by local assistant and bot services.
 /// Consolidating the app identity does not bypass privacy, relay or native workspace prerequisites.
 enum AppEditionFeatures {
-    /// 語音轉文字 with a provider's speech model (b12); off in the App Store app until the privacy
-    /// policy says so.
+    /// 語音轉文字 with a provider's speech model (b12). On in the App Store app too since 12/27 (C6): Play has it, and
+    /// the iOS privacy page now names the recordings it sends.
     static let providerSpeech = feature("WoowFeatureProviderSpeech", testArgument: "-UITestProviderSpeech")
-    /// The browser's 「問這一頁」 (b6); off in the App Store app until the privacy policy says so.
-    static let askThisPage = feature("WoowFeatureAskThisPage", testArgument: "-UITestEnableAskThisPage")
+    /// The browser's 「問這一頁」 (b6). On in the App Store app too since 12/27 (F2): Play has it, and the iOS privacy
+    /// page now names the page it sends. It takes the place of 「研究此網站」 and 「操作」 under a page (Q12); UI tests
+    /// that still drive those pass -UITestDisableAskThisPage.
+    static let askThisPage = feature("WoowFeatureAskThisPage", testArgument: "-UITestEnableAskThisPage",
+                                     offArgument: "-UITestDisableAskThisPage")
     /// 🔔 and the other push entry points; off in the App Store app until its push relay is live.
     static let botPush = flag("WoowFeatureBotPush")
     /// Whether the general browser denies page media. Bot service pages independently enforce Q2. On in the App Store
@@ -31,10 +34,13 @@ enum AppEditionFeatures {
     /// Model services and MCP servers over plain HTTP on the local network (C3); off, HTTPS or this device only.
     static let lanModelHTTP = feature("WoowFeatureLANModelHTTP", testArgument: "-UITestLANModelHTTP")
 
-    private static func feature(_ key: String, testArgument: String) -> Bool {
+    /// `testArgument` turns a feature on in a Debug UI test launch; `offArgument` turns it off in any Debug launch
+    /// (turning a feature off needs no fixture, so the live-model tests can pass it too).
+    private static func feature(_ key: String, testArgument: String, offArgument: String? = nil) -> Bool {
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-UITestMode") && arguments.contains(testArgument) { return true }
+        if let offArgument, arguments.contains(offArgument) { return false }
         #endif
         return flag(key)
     }
