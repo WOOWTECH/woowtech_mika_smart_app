@@ -1591,9 +1591,15 @@ final class ChatSession: ObservableObject {
                 let message: String = leftScreenText ?? stopText ?? changedText ?? profileText ?? modelText ?? invalidText ?? fallback
                 // A plain request names its model failure like Android (ModelErrorCopy).
                 let modelFailure = !mcpRan && !leftScreenMCP ? ChatModelFailure(error) : nil
+                // A provider saved at a local-network HTTP address before the App Store app kept plain HTTP on this
+                // device (C3): its client refuses before sending; say how to fix it, not the generic failure.
+                let transportRefused = !mcpRan && !leftScreenMCP && (error as? HTTPChatModelError) == .invalidConfiguration
+                    && !ModelTransportPolicy.allowsScheme(of: configuration.baseURL)
                 // Like the Play build the turn stays in the conversation as 沒有完成 with its reason.
                 if self.memoryReceiptRequestID == id {
                     self.failTurn(id: id, reason: "記憶修改已儲存，但後續模型回覆未完成；請先查看保存結果或撤銷，避免重複修改。")
+                } else if transportRefused, self.profileReceiptRequestID != id {
+                    self.failTurn(id: id, text: .modelURLThisDeviceOnly)
                 } else if let modelFailure, self.profileReceiptRequestID != id {
                     self.failTurn(id: id, text: modelFailure.text)
                 } else {

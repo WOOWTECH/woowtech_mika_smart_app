@@ -140,6 +140,9 @@ public enum ModelCatalog {
     /// A 2xx answer's JSON object; a refusal as AccountModelList reads it (401 and 403, Gemini's invalid
     /// key, quota, 429, no list at this address, other statuses).
     private static func page(_ request: URLRequest, http: any AccountHTTP) async throws -> [String: Any] {
+        // The key never goes where the chat would not send it (C3): a provider saved while local-network HTTP was
+        // allowed lists nothing in the App Store app, with no request sent.
+        guard let url = request.url, ModelTransportPolicy.allowsScheme(of: url) else { throw AccountModelList.Failure.network }
         let answer: (status: Int, body: Data)
         do { answer = try await http.send(request) }
         catch {

@@ -103,4 +103,48 @@ final class ModelTransportPolicyTests: XCTestCase {
             XCTAssertTrue(ModelProviderAddress.isAllowed(lan))
         }
     }
+
+    /// Records what would be sent; answers every request with an empty OpenAI-style list.
+    private final class RecordingHTTP: AccountHTTP, @unchecked Sendable {
+        private let lock = NSLock()
+        private var seen: [URL] = []
+        var urls: [URL] { lock.lock(); defer { lock.unlock() }; return seen }
+        func send(_ request: URLRequest) async throws -> (status: Int, body: Data) {
+            lock.lock(); seen.append(request.url!); lock.unlock()
+            return (200, Data(#"{"data":[],"has_more":false}"#.utf8))
+        }
+    }
+
+    /// A provider saved at a local-network HTTP address while that was allowed: with the switch off its model list
+    /// is not fetched at all, so its key never goes out over plain HTTP; this device and HTTPS still list.
+    func testTheModelListFollowsTheSwitch() async throws {
+        let lan = try url("http://192.168.1.20:11434/v1")
+        let saved = ModelTransportPolicy.allowsLocalNetworkHTTP
+        defer { ModelTransportPolicy.allowsLocalNetworkHTTP = saved }
+        ModelTransportPolicy.allowsLocalNetworkHTTP = false
+        let refused = RecordingHTTP()
+        for api in [ModelAPI.chatCompletions, .responses, .anthropicMessages, .geminiGenerateContent] {
+            do {
+                _ = try await ModelCatalog.fetch(api: api, base: lan, apiKey: "fixture-key-not-real", http: refused)
+                XCTFail("\(api) listed over local-network HTTP")
+            } catch let failure as AccountModelList.Failure {
+                XCTAssertEqual(failure, .network, "\(api)")
+            }
+        }
+        do {
+            _ = try await ModelListing.fetch(kind: .openAICompatible, base: lan, key: "fixture-key-not-real", http: refused)
+            XCTFail("ModelListing listed over local-network HTTP")
+        } catch let failure as AccountModelList.Failure {
+            XCTAssertEqual(failure, .network)
+        }
+        XCTAssertTrue(refused.urls.isEmpty, "nothing was sent")
+        let allowed = RecordingHTTP()
+        _ = try await ModelCatalog.fetch(api: .chatCompletions, base: try url("http://127.0.0.1:11434/v1"), apiKey: "", http: allowed)
+        _ = try await ModelCatalog.fetch(api: .anthropicMessages, base: try url("https://models.example.invalid"), apiKey: "k", http: allowed)
+        XCTAssertEqual(allowed.urls.map { $0.host ?? "" }, ["127.0.0.1", "models.example.invalid"])
+        ModelTransportPolicy.allowsLocalNetworkHTTP = true
+        let lanAllowed = RecordingHTTP()
+        _ = try await ModelCatalog.fetch(api: .chatCompletions, base: lan, apiKey: "", http: lanAllowed)
+        XCTAssertEqual(lanAllowed.urls.first?.host, "192.168.1.20")
+    }
 }

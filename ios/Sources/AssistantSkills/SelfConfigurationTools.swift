@@ -103,12 +103,15 @@ public enum SelfConfigurationTools {
     }
 }
 
-/// How the commands are offered: Play's tool descriptions, for this app.
+/// How the commands are offered: Play's tool descriptions, for this app. One
+/// difference is forced: Play's settings_set says what it is about to change
+/// before it changes it, but here a command reply holds only the command, so
+/// the model says what it changed afterwards (platform-diff.md B4e).
 public enum SelfConfigurationPrompts {
     static let listCommand = #"{"action":"settings_list","arguments":{}}"#
     static let setCommand = #"{"action":"settings_set","arguments":{"key":"a key from settings_list","value":"one of that setting's choices"}}"#
     static let listHelp = "settings_list lists your own settings that may be changed: each key, a readable label, the current value and, when the value must be one of a few, the choices. Model, API keys, network access and anything that deletes data are never listed. Call it before settings_set, and only when the user asks to change how you behave (\"switch to dark mode\")."
-    static let setHelp = "settings_set changes one of your own settings and returns its new value. Use exactly a key and a value from settings_list; never guess either. Change only what the user asked for; when the request is unclear, ask which setting and value they mean instead of changing one. If the user asks for something that is not listed (model, API keys, network access, deleting data), say you cannot do it and that they can change it in Settings. After a change, tell the user the new value; the appearance changes at once."
+    static let setHelp = "settings_set changes one of your own settings and returns its new value. Use exactly a key and a value from settings_list; never guess either. Change only what the user asked for. A reply that holds a command holds nothing else, so you cannot say first what you are about to change: after the change, tell the user what you changed and its new value; the appearance changes at once. If the user asks for something that is not listed (model, API keys, network access, deleting data), say you cannot do it and that they can change it in Settings."
 
     /// Offered in an ordinary chat request, beside the skill tools.
     public static let offer = "Your own settings: the user allows you to read and change some of your own settings. When the user asks for that, reply with exactly one of these JSON objects and nothing else; the host runs it and gives you the result.\n"

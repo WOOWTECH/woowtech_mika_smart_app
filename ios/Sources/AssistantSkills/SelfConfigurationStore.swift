@@ -56,7 +56,8 @@ public struct SelfConfigurationOption: Equatable, Sendable {
     /// current values. Empty while the switch is off.
     public func assistantOptions() -> [SelfConfigurationOption] {
         guard assistantMayChangeSettings else { return [] }
-        // Play's label is the same fixed Chinese word in every language.
+        // Play's label is one fixed Chinese word in every language (SelfConfigImpl: 外观, Simplified); this App
+        // shows Traditional Chinese, so the word is 外觀. Only the model reads it.
         return [SelfConfigurationOption(key: Self.appearanceSettingKey, label: "外觀", value: appearance.rawValue,
                                         choices: SelfConfigurationAppearance.allCases.map(\.rawValue))]
     }

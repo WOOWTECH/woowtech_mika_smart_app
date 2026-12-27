@@ -1,5 +1,6 @@
 #if WOOWTECHBOT
 import AssistantMCP
+import AssistantModels
 import SwiftUI
 
 /// Android McpServerDialog (b3): one dialog adds or edits a server. 名稱, 伺服器位址 in plain text (Q25), the
@@ -62,7 +63,9 @@ struct MCPServerDialog: View {
                     .padding(.top, 6)
                     .accessibilityIdentifier("mcp.dialog.signIn")
             }
-            checkRow(localizer.text(.mcpAllowLocalHTTP), isOn: $allowLocal, id: "mcp.dialog.allowLocalHTTP")
+            // The App Store app keeps plain HTTP on this device (C3), so the box says so, as its refusal does.
+            checkRow(localizer.text(ModelTransportPolicy.allowsLocalNetworkHTTP ? .mcpAllowLocalHTTP : .mcpAllowThisDeviceHTTP),
+                     isOn: $allowLocal, id: "mcp.dialog.allowLocalHTTP")
             checkRow(localizer.text(.mcpTrustAnnotations), isOn: $trustAnnotations, id: "mcp.dialog.trustAnnotations")
             if let server {
                 MCPDialogWatcher(session: server.session) { phase, signingIn in react(phase: phase, signingIn: signingIn, server: server) }

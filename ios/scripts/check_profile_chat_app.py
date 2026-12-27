@@ -21,6 +21,8 @@ APP_SOURCES = LANGUAGE_APP_SOURCES + [
     "UITestModelFixture", "UITestLongHistoryFixture", "MCPSettings", "LiveModelUITestSupport", "ModelSettings",
     "LearningStore", "LearningRunContext", "UITestMCPFixture", "MCPSession", "MCPServers",
     "ChatWebTaskTab", "ChatWebTaskSession", "ChatWebTaskFixture", "ChatLearning",
+    # ChatSession offers Play's settings_list and settings_set through it (B4e, 12/27).
+    "ChatSelfConfigurationTools",
 ]
 MODULES = [
     ("AssistantModels", []), ("AssistantMemory", ["AssistantModels"]),

@@ -310,6 +310,8 @@ public enum AccountModelList {
     /// plain OpenAI-compatible list both read (ChatGPTSignIn.listedModels).
     public static func fetch(base: URL, accessToken: String, headers: [String: String] = [:],
                              http: any AccountHTTP = URLSessionAccountHTTP.shared) async throws -> [ListedModel] {
+        // As ModelCatalog's pages: no token over plain HTTP the transport policy refuses (C3); nothing is sent.
+        guard ModelTransportPolicy.allowsScheme(of: base) else { throw Failure.network }
         let answer: (status: Int, body: Data)
         do { answer = try await http.send(request(base: base, accessToken: accessToken, headers: headers)) }
         catch {

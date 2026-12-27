@@ -4,6 +4,7 @@ import AssistantMemory
 import AssistantMCP
 import AssistantPersistence
 import AssistantDomain
+import AssistantSkills
 import Combine
 import Foundation
 #if !CHAT_STREAM_APP_STANDALONE
@@ -125,6 +126,30 @@ private struct FileCreatingClient: ReferenceDispatchBoundChatModelClient {
     func complete(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String) async throws -> String {
         if messages.last?.content.hasPrefix("Host file_create result") == true { return #"{"action":"finish","answer":"The file is ready."}"# }
         return #"{"action":"file_create","arguments":{"format":"pdf","file_name":"report","markdown":"Hello"}}"#
+    }
+    func complete(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String,
+                  onDispatch: @escaping @Sendable () -> Void) async throws -> String {
+        onDispatch(); return try await complete(messages: messages, configuration: configuration, apiKey: apiKey)
+    }
+}
+/// Asks for settings_set when the chat offers Play's settings tools (B4e), then finishes once the host's result is
+/// in; without the offer it answers plainly. Keeps every system message and host result it read.
+private final class SettingsCallingClient: ReferenceDispatchBoundChatModelClient, @unchecked Sendable {
+    private let lock = NSLock()
+    private var systems: [String] = []
+    private var results: [String] = []
+    var systemPrompts: [String] { lock.lock(); defer { lock.unlock() }; return systems }
+    var hostResults: [String] { lock.lock(); defer { lock.unlock() }; return results }
+    func complete(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String) async throws -> String {
+        let system = messages.first { $0.role == "system" }?.content ?? ""
+        let last = messages.last?.content ?? ""
+        let isResult = last.hasPrefix("Host settings_set result")
+        lock.lock(); systems.append(system); if isResult { results.append(last) }; lock.unlock()
+        if isResult { return #"{"action":"finish","answer":"Appearance is dark now."}"# }
+        if system.contains(SelfConfigurationPrompts.offer) {
+            return #"{"action":"settings_set","arguments":{"key":"appearance","value":"dark"}}"#
+        }
+        return "Plain answer."
     }
     func complete(messages: [ModelMessage], configuration: ModelConfiguration, apiKey: String,
                   onDispatch: @escaping @Sendable () -> Void) async throws -> String {
@@ -590,6 +615,28 @@ private actor StreamMCP: MCPDiscovering {
         let removed = session.transcriptContentRevision
         session.finishCreatedFile(card, as: .removed)
         try a.check(session.transcriptContentRevision == removed, "a card that did not change is not")
+        return a.count
+    }
+    /// Play's settings_list and settings_set (B4e, TaskRun): the ordinary chat offers them only while 允許渥屋助理改自己的設定
+    /// is on; a settings command then runs in the skill tools step, changes the setting and the model reads the result.
+    static func settingsToolsFollowTheSwitch() async throws -> Int {
+        var a = Assertions(); let e = try StreamEnvironment(); defer { e.close() }
+        _ = e.learning.updatePreferences { $0.autoRemember = false }
+        let client = SettingsCallingClient()
+        let session = e.session(client)
+        let store = SelfConfigurationStore(defaults: e.defaults)
+        session.selfConfiguration = store
+        await (try start(session, "Switch to dark mode")).value
+        try a.check(!client.systemPrompts.contains { $0.contains(SelfConfigurationPrompts.offer) },
+                    "switched off, the chat does not offer the settings tools")
+        try a.check(store.appearance == .system && session.entries.last?.content == "Plain answer.",
+                    "switched off, nothing changes and the plain answer arrives")
+        store.setAssistantMayChangeSettingsFromUser(true)
+        await (try start(session, "Switch to dark mode")).value
+        try a.check(client.systemPrompts.contains { $0.contains(SelfConfigurationPrompts.offer) }, "switched on, the chat offers them")
+        try a.check(store.appearance == .dark, "settings_set changed the appearance")
+        try a.check(client.hostResults.last?.contains(#""value":"dark""#) == true, "the model read the new value")
+        try a.check(session.entries.last?.content == "Appearance is dark now.", "the answer arrived")
         return a.count
     }
     static func boundsFallbackAndSaveFailure() async throws -> Int {
@@ -1803,7 +1850,8 @@ private actor StreamMCP: MCPDiscovering {
             var groups = try await [ChatStreamingChecks.draftIsolation(), ChatStreamingChecks.incrementalCompletion(), ChatStreamingChecks.cancellationFailureAndGeneration(),
                 ChatStreamingChecks.leftScreenKeepsShownText(),
                 ChatStreamingChecks.requestsCarryTheLocalTime(), ChatStreamingChecks.skillOutcomeWaitsForMemoryOrganizing(),
-                ChatStreamingChecks.createdFileCardsAreTranscriptContent(), ChatStreamingChecks.boundsFallbackAndSaveFailure(), ChatStreamingChecks.restoreCancelsPreview(),
+                ChatStreamingChecks.createdFileCardsAreTranscriptContent(), ChatStreamingChecks.settingsToolsFollowTheSwitch(),
+                ChatStreamingChecks.boundsFallbackAndSaveFailure(), ChatStreamingChecks.restoreCancelsPreview(),
                 ChatStreamingChecks.structuredToolsApplyDirectly(), ChatStreamingChecks.structuredStreamingAnswerAndReview(),
                 ChatStreamingChecks.structuredStreamingRejectionsAndCancellation(), ChatStreamingChecks.actualHTTPStream(),
                 ChatStreamingChecks.structuredTransportCompatibility(), ChatStreamingChecks.structuredRepliesSurviveLearningChanges(),
@@ -1838,6 +1886,7 @@ final class ChatStreamingAppTests: XCTestCase {
     @MainActor func testRequestsCarryTheLocalTime() async throws { let n = try await ChatStreamingChecks.requestsCarryTheLocalTime(); XCTAssertEqual(n, 4) }
     @MainActor func testSkillOutcomeWaitsForMemoryOrganizing() async throws { let n = try await ChatStreamingChecks.skillOutcomeWaitsForMemoryOrganizing(); XCTAssertEqual(n, 3) }
     @MainActor func testCreatedFileCardsAreTranscriptContent() async throws { let n = try await ChatStreamingChecks.createdFileCardsAreTranscriptContent(); XCTAssertEqual(n, 6) }
+    @MainActor func testSettingsToolsFollowTheSwitch() async throws { let n = try await ChatStreamingChecks.settingsToolsFollowTheSwitch(); XCTAssertEqual(n, 6) }
     @MainActor func testLeftScreenKeepsShownText() async throws { let n = try await ChatStreamingChecks.leftScreenKeepsShownText(); XCTAssertEqual(n, 3) }
     @MainActor func testBoundsFallbackAndSaveFailure() async throws { let n = try await ChatStreamingChecks.boundsFallbackAndSaveFailure(); XCTAssertGreaterThan(n, 0) }
     @MainActor func testRestoreCancelsPreview() async throws { let n = try await ChatStreamingChecks.restoreCancelsPreview(); XCTAssertGreaterThan(n, 0) }

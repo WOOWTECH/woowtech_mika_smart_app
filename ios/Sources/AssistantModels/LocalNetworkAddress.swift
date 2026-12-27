@@ -137,7 +137,7 @@ public enum LocalNetworkAddress {
 /// `localhost` and `127.0.0.1`. The browser's manual LAN approval and the woowtechbot service rules do not use it.
 public enum ModelTransportPolicy {
     private static let lock = NSLock()
-    private static var storedAllowsLocalNetworkHTTP = true
+    nonisolated(unsafe) private static var storedAllowsLocalNetworkHTTP = true
 
     /// The hosts that count as this device when local-network HTTP is off, exactly as Play's PlayTransportPolicy.
     public static let thisDeviceHosts: Set<String> = ["localhost", "127.0.0.1"]

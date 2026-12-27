@@ -1598,6 +1598,15 @@
       }
     },
     {
+      "case": "mcpAllowThisDeviceHTTP",
+      "key": "mcp.allowThisDeviceHTTP",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "允許這台裝置的 HTTP",
+        "en": "Allow HTTP on this device"
+      }
+    },
+    {
       "case": "mcpHTTPNeedsOptIn",
       "key": "mcp.httpNeedsOptIn",
       "parameters": [],

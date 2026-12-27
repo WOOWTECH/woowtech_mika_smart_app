@@ -25,6 +25,8 @@ APPS = LANGUAGE_NOTIFICATION_SOURCES + [
     "LiveModelUITestSupport", "ModelSettings", "LearningStore", "UITestMCPFixture", "MCPSession", "MCPServers",
     "LearningRunContext", "TaskNotificationCenterAdapter", "TaskNotificationStore", "TaskNotificationChatBridge",
     "ChatWebTaskTab", "ChatWebTaskSession", "ChatWebTaskFixture", "ChatLearning",
+    # ChatSession offers Play's settings_list and settings_set through it (B4e, 12/27).
+    "ChatSelfConfigurationTools",
 ]
 
 

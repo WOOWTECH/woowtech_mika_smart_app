@@ -173,6 +173,7 @@ enum AppText: Equatable {
     case mcpTestOK(name: String, count: Int)
     case mcpNameRequired
     case mcpAllowLocalHTTP
+    case mcpAllowThisDeviceHTTP
     case mcpHTTPNeedsOptIn
     case mcpHTTPNeedsOptInThisDevice
     case mcpHTTPLocalOnly
@@ -1612,6 +1613,7 @@ enum AppText: Equatable {
         case .mcpTestOK: return "mcp.testOK"
         case .mcpNameRequired: return "mcp.nameRequired"
         case .mcpAllowLocalHTTP: return "mcp.allowLocalHTTP"
+        case .mcpAllowThisDeviceHTTP: return "mcp.allowThisDeviceHTTP"
         case .mcpHTTPNeedsOptIn: return "mcp.httpNeedsOptIn"
         case .mcpHTTPNeedsOptInThisDevice: return "mcp.httpNeedsOptInThisDevice"
         case .mcpHTTPLocalOnly: return "mcp.httpLocalOnly"
@@ -3227,6 +3229,7 @@ enum AppText: Equatable {
         case .mcpTestOK: return "OK: %1$@ · %2$lld"
         case .mcpNameRequired: return "請輸入伺服器名稱。"
         case .mcpAllowLocalHTTP: return "允許本機／區域網路 HTTP"
+        case .mcpAllowThisDeviceHTTP: return "允許這台裝置的 HTTP"
         case .mcpHTTPNeedsOptIn: return "使用此位址前，請先允許本機／區域網路 HTTP。"
         case .mcpHTTPNeedsOptInThisDevice: return "使用此位址前，請先允許這台裝置的 HTTP。"
         case .mcpHTTPLocalOnly: return "HTTP 僅允許用於本機或私人網路主機。"

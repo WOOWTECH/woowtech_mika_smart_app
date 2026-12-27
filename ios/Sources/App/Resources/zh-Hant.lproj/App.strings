@@ -169,6 +169,7 @@
 "mcp.testOK" = "OK: %1$@ · %2$lld";
 "mcp.nameRequired" = "請輸入伺服器名稱。";
 "mcp.allowLocalHTTP" = "允許本機／區域網路 HTTP";
+"mcp.allowThisDeviceHTTP" = "允許這台裝置的 HTTP";
 "mcp.httpNeedsOptIn" = "使用此位址前，請先允許本機／區域網路 HTTP。";
 "mcp.httpNeedsOptInThisDevice" = "使用此位址前，請先允許這台裝置的 HTTP。";
 "mcp.httpLocalOnly" = "HTTP 僅允許用於本機或私人網路主機。";

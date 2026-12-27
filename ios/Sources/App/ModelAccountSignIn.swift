@@ -482,7 +482,10 @@ final class ModelAccountSignIn: ObservableObject {
                 self?.listing[providerID] = nil
             } catch {
                 self?.listing[providerID] = .failed
-                self?.listFailures[providerID] = Self.listFailureText(error)
+                // A provider saved at a local-network HTTP address before the App Store app kept plain HTTP on this
+                // device (C3): say how to fix it rather than a network error; nothing was sent.
+                self?.listFailures[providerID] = ModelTransportPolicy.allowsScheme(of: base)
+                    ? Self.listFailureText(error) : ModelListFailure(reason: .modelURLThisDeviceOnly)
             }
         }
     }

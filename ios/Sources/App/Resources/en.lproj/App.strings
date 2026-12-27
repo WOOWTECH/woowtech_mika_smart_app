@@ -169,6 +169,7 @@
 "mcp.testOK" = "OK: %1$@ · %2$lld";
 "mcp.nameRequired" = "Enter a server name.";
 "mcp.allowLocalHTTP" = "Allow HTTP for local/private servers";
+"mcp.allowThisDeviceHTTP" = "Allow HTTP on this device";
 "mcp.httpNeedsOptIn" = "Allow HTTP for local/private servers before using this address.";
 "mcp.httpNeedsOptInThisDevice" = "Allow HTTP on this device before using this address.";
 "mcp.httpLocalOnly" = "HTTP is allowed only for local or private-network hosts.";
