@@ -248,3 +248,4 @@ woowtech flavor 宣告 `ACCESS_COARSE_LOCATION`，網站提出要求時另經站
 | `d5eaaaf5b`（0.1.55） | 敏感資訊關卡漏掉帶符號的密碼（`P@ssw0rd`）和引號包住的密碼，會被寫進記憶 | 上游把檔案搬到 `learn/memory/`，我們還在 `memory/`；`GAP`、`OWNER` 留 fork 的繁體字，新規則照上游加（用 `KEYWORDS` 組，繁體關鍵詞自動生效）；`MemoryToolsTest` 的新案例手動搬；另加繁體測試 |
 | `838736b2a`（0.1.69） | MCP 金鑰檔一時讀不到（解密失敗）就當成空表，下一次存檔把所有已存的 MCP 金鑰洗掉 | 手動移植，只移讀檔那段：`McpServerStore.loadSecrets` 讀不到就丟 `IOException`、`remove` 先讀再改；fork 的 `McpServersScreen` 編輯框儲存、刪除接住錯誤顯示「沒能儲存」；上游的 `savedTokenIds`、欄位祕密、`McpServerManageScreen` 我們沒有，沒搬；測試照 fork 的介面改寫 |
 | `845c5fb7b`（0.1.59） | 被停用的 App 裝在分身／工作資料裡時，清單裡的副本沒標 `blocked` | 主程式沒衝突；測試的 `AppAccessPolicy`／`AppAccessState` 在我們這裡是 `core.access`（上游後來搬到 `core.device.access`），改了兩行 import |
+| `2b652a938`（0.1.41） | OAuth 網址只寫密碼、沒寫帳號的 userinfo 沒被擋 | 沒衝突（`DeviceCode.kt` fork 沒改） |
