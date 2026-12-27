@@ -33,17 +33,17 @@
 ## 4. 歷史表現（gh api GET）
 - 「iOS」共 406 次執行。最近 100 次（11/30～12/02）：PR 失敗 25、取消 34、**成功 0**；手動成功 10（中位數 49 分）、失敗 22。
 - PR 失敗那批：中位數 113 分、平均 138 分、最長 386 分。
-- 歷來 PR 成功只有 1 次：run 43830703277（11/16，ios/1.0.1-reply-limit，約 93 分，跑滿 28 個測試 job）。
+- 歷來 PR 成功只有 1 次：run 43830703277（11/16，ios/1.0.1-reply-limit）。整個 run 從建立到結束約 9.5 小時（created 08:22:38Z、updated 17:51:23Z）；它跑了 2 次 attempt（run_attempt=2），第 2 次從 16:18:30Z 開始，約 93 分。28 個測試 job 是兩次 attempt 合計才全過，第 2 次很可能只重跑失敗的 job（gh api GET runs/43830703277）。
 - 最近一次 PR 執行 46986908644（12/02）：preflight 失敗、Xcode 16.4 建置被取消、測試沒跑、gate 失敗。
 
-註：regression-gate.md 說「唯一成功的 run 43830703277 跑了約 9.5 小時」，這裡說「約 93 分」。兩份調查從不同欄位算（從建立到結束，或只算最後一次 attempt），沒有再核對。
+註：regression-gate.md 說「唯一成功的 run 43830703277 跑了約 9.5 小時」，和上面的「第 2 次 attempt 約 93 分」不衝突：前者是整個 run，後者只算最後一次 attempt。12/27 驗證代理已用 API 核對兩個數字。
 
 ## 5. run 47514564863（ae94b6dc）
 - 工作流程是 ios-mobile-capability-audit.yml，**不是** ios-app.yml；手動派送，分支 ios/appstore-prep-1204，結果 success。
 - 時間：12/05 11:27:31Z～12:38:54Z，約 71 分。
 - 工作：team-delivery-core 約 3.5 分、team-delivery-unsigned-device 約 24 分、team-delivery-simulator 約 71 分，都在 macos-15-intel；bot-mobile 被略過。
 - 附件：API 回空清單，可能已過 14 天保存期。
-- 測試數量：從 API 查不到。~/ios-woowtech-mika-status-1206.md:22 記「模擬器 196、核心 168 全過」，作者寫明沒逐項重驗。程式裡寫死的是 focused 18 個、team 60 個和「all196」（ios/scripts/ci_team_thirty_delivery.py:85-89）。
+- 測試數量：從 API 查不到。本機交接資料（不在 repo）裡 12/06 的狀態檔記「模擬器 196、核心 168 全過」，作者寫明沒逐項重驗。程式裡寫死的是 focused 18 個、team 60 個和「all196」（ios/scripts/ci_team_thirty_delivery.py:85-89）。
 - 這個工作流程最近 73 次只成功 15 次（中位數 19 分）。
 - GitHub 上 ae94b6dc 只有這一次執行。
 

@@ -4,7 +4,7 @@
 
 - 這是 **2026-12-27 的本機草稿**，在本機分支 `ios/play-parity-groundwork-20261227`（基底 ae94b6dc）。沒有推上 GitHub。
 - **沒有編譯驗證。** 這台 Mac 磁碟不到 21 GiB、審查容器在跑，不能跑 xcodebuild、swift build／test、模擬器、型別檢查。只做了輕量檢查（git、讀檔、`xcrun swiftc -parse`、`plutil -lint`、純 Python 腳本）。
-- 依據：owner 12/25 的決定（`/Users/woowtech/ios-handover-20261215/decisions-20261225.md`「iOS 平台題」第 1～8 題）。iOS 要跟 Google Play 版一模一樣，只差平台；308（ae94b6dc）不送審；等 Android 驗收後跟上；等待期間只做底層（第 7 題）。
+- 依據：owner 12/25 的決定（decisions-20261225.md「iOS 平台題」第 1～8 題；這份在本機交接資料裡，不在 repo）。iOS 要跟 Google Play 版一模一樣，只差平台；308（ae94b6dc）不送審；等 Android 驗收後跟上；等待期間只做底層（第 7 題）。
 - 內容來自 12/27 五支唯讀調查（差異表、完整回歸、簽章與分享擴充、上架資料、GitHub runner）。調查只讀原始碼和 GitHub API（GET），沒有畫面實測。
 
 ## 各檔
@@ -21,7 +21,8 @@
 
 1. 這份文件夾。
 2. 完整回歸：`ios/.github/workflows/ios.yml` 的測試 job 改成等預檢通過才開始，並重新產生 `.github/workflows/ios-app.yml`。詳見 regression-gate.md。
-3. 分享擴充 A 階段骨架：另開 `ios/project-share-preview.yml`（只給模擬器），加擴充元件的 Swift 檔、Info.plist、entitlements。正式的 `project.yml`、正式 entitlements、發行腳本都沒動，所以正式版不會包含它。詳見 signing-and-share-extension.md。
+3. 分享擴充 A 階段骨架：另開 `ios/project-share-preview.yml`（只給模擬器，專案名稱 WoowAssistantSharePreview，不會蓋掉正式專案），加擴充元件的 Swift 檔、Info.plist、entitlements。正式的 `project.yml`、正式 entitlements、發行腳本都沒動，所以正式版不會包含它。詳見 signing-and-share-extension.md。
+4. 驗證意見的修正（12/27 第二輪）：讀取中按「取消」也會停掉讀取並刪掉暫存資料夾；檔名上限改用 UTF-8 位元組算；新增 `ios/scripts/test_share_preview_entitlements.py`，檢查預覽版 entitlements 跟正式版只差 App Group、正式的 project.yml 沒有分享擴充；文件事實更正、拿掉本機路徑。
 
 沒有改任何功能開關（理由見 platform-diff.md 第十二節）。
 
@@ -34,7 +35,7 @@
 ## 要 owner 本人做或決定的
 
 - 推送這個分支到 GitHub、觸發 GitHub workflow（模擬器測試、完整回歸都要靠 runner）。
-- 3 件和舊決定衝突的事：允許助手改設定、一般瀏覽器網頁要相機麥克風（DenyPageMedia）、空對話範例文字。
+- 3 件和舊決定衝突的事：允許助手改設定、一般瀏覽器網頁要相機麥克風（DenyPageMedia）、空對話範例文字（owner 11/24 為了回 App Review 4.3 改成家庭情境，commit 2538958b；要不要改回 Play 那組，要 owner 定）。
 - PR 的 concurrency 要不要改成「新推送取消舊 run」、PR 的完整回歸範圍要不要縮小。
 - APNs 金鑰、Firebase iOS App、Apple 開發者後台的 App Group／App ID／描述檔、GitHub 的 IOS_* secret、ios-release.yml 合進 main。
 - 隱私頁源碼推上 GitHub、之後改版部署。
@@ -42,6 +43,6 @@
 
 ## 規則提醒
 
-- repo 是公開的，這裡不放密碼、金鑰、配對碼、email。
+- repo 是公開的，這裡不放密碼、金鑰、配對碼、email、本機路徑。引用本機交接資料時只寫檔名，並註明「不在 repo」。
 - 每個事實都附出處（檔案:行號 或 commit）。查不到的寫「沒查到」。
 - 調查時的暫存檔（例如 jobs.tsv）放在當時的 scratchpad，不會長久保存；數字以本文為準。

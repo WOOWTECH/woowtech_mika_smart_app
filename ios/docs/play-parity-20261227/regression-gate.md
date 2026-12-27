@@ -37,7 +37,7 @@
 
 1. **閘門標準高，不能部分通過**：全過才算綠，沒有自動重試（ios/docs/CI_FULL_REGRESSION.md:5,9）。這是刻意的設計，不用改，但流程要配合。
 2. **吞吐量**：12/02 18:00 到 12/03 04:00（UTC），全倉庫同時最多 5 個 macOS job，全是 iOS 自己的 workflow。run 46941618931 在 18:33 建立，到 03:37 還有 16 個測試 job 沒開始，整批被取消。唯一成功的 run 43830703277（11/16）跑了約 9.5 小時，第 1 次還有 7 個 job 失敗，是重跑才過的。GitHub 方案上限讀不到，沒查到。
-3. **run 越堆越多**：PR 的 concurrency 用 github.sha（ios-app.yml:43-46），新的推送不會取消舊的完整 run。
+3. **run 越堆越多**：PR 的 concurrency 用 github.sha（ios.yml:43-46；產生出的 ios-app.yml 在 :47-50），新的推送不會取消舊的完整 run。
 4. **預檢失敗時測試照跑**：test 只等 plan 和 build（ios-app.yml:191-193，改前），預檢紅了還是花好幾小時跑測試，閘門最後一樣紅。
 5. **真的 UI 測試失敗**：12/01 診斷（coordination/evidence/harvey-regression-1201/diagnosis.md）：iPhone SE 667pt 畫面上鍵盤擋住欄位、等待逾時、單案超過 3 分鐘。12/02 的 xcresult 已過期（retention-days: 14），失敗清單只能重跑才拿得到。
 6. **ae94b6dc 沒有觸發點**：分支沒有 PR，main（00703457）沒有 ios/ 也沒有 ios-app.yml。只能手動觸發，而且分支要先推上 GitHub。
@@ -51,6 +51,11 @@
   - `if` 加上 `needs.full-regression-preflight.result == 'success'`。
 - 在 ios/ 底下跑 `python3 scripts/sync_monorepo_workflows.py` 重新產生 `.github/workflows/ios-app.yml`，再 `--check`。
 - 代價：測試 job 要等預檢跑完才開始。預檢比建置慢時，整體會晚一點；但預檢紅的時候不再白佔 28 個 macOS job。
+- 取捨（驗證代理 12/27 提醒，記下來不改程式）：
+  - 預檢變成 28 個測試 job 的前置條件。測試開始的時間＝預檢和建置裡比較晚完成的那個，整體時間變成 max(預檢, 建置)＋測試。
+  - 預檢如果偶發失敗（不是真的錯），這次 run 就**完全沒有**測試收據可以拿來診斷 UI 測試；以前預檢紅了測試還是會跑，至少留下 receipt。
+  - 遇到這種情況：先看預檢的 log 判斷是不是偶發；是的話 `gh run rerun <id> --failed` 重跑一次（要 owner 同意）。要單獨看 UI 測試，用手動 scope（test_scope=ui-xxx），不用等完整回歸。
+  - 判斷：預檢紅時 gate 本來就一定紅（gate 要求 PREFLIGHT_RESULT == success），測試跑完也救不回這次 run，所以省下的 macOS 時間比少掉的診斷資料重要。如果之後發現預檢常常偶發失敗，再考慮改回來。
 - 閘門的判斷不變：gate 仍然 always() 執行、仍然要求四個上游都 success。預檢紅時，test 會被略過（skipped），gate 照樣紅。
 
 輕量檢查結果寫在 commit 訊息和本檔第 8 節。

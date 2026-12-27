@@ -8,16 +8,16 @@
 - iOS 跟 Play 一模一樣，只差平台；308 不送審（decisions-20261225.md「iOS 平台題」第 1 題）。
 - iOS 有、Play 沒有的先關掉；Play 有、iOS 做不到的不做，記進平台差異表（第 4、5 題）。
 - iOS 推播要做（第 3 題）。分享擴充先建骨架（第 7 題）。版號兩邊各自，在約定文件維護對照表（第 8 題）。
-- App Privacy 照 S1：渥屋不替一般使用者代管 woowtechbot（交接報告 frag/60-bot.html:66；~/ios-store-facts-1206.md:111-114）。
+- App Privacy 照 S1：渥屋不替一般使用者代管 woowtechbot（交接報告 frag/60-bot.html:66；12/06 的上架事實整理檔:111-114。兩份都是本機交接資料，不在 repo）。
 
 ## 1. 審查備註草稿
 
 規則：
-- 上限 4,000 字元。291 的備註是 3,983 字元（本機記憶檔 woow-assistant-ios-public-release-1123.md:149）。
-- 附件只能一張（第二張會回 409），用「標好 1～3 步的 Custom 設定圖」（同上:149）。
-- 291 被退 2.1(a) 的原因：審查員停在預設的 OpenRouter 分頁，沒點最後的 Custom（同上:147）。所以 A 段特別強調「最後一個 Custom」。
+- 上限 4,000 字元。291 的備註是 3,983 字元（11/23 的本機交接紀錄，不在 repo）。
+- 附件只能一張（第二張會回 409）。291 用的是標好 **1～5 步**的 Custom 設定圖（同一份紀錄）。新備註的 A 段只有 1～3 步，要另做一張標好 1～3 步的圖（**待辦**，還不存在）。
+- 291 被退 2.1(a) 的原因：審查員停在預設的 OpenRouter 分頁，沒點最後的 Custom（同一份紀錄）。所以 A 段特別強調「最後一個 Custom」。
 - 推播段、分享段只有在當版真的開了才放（2.5.19／2.3.1：備註要寫到每個功能，但不能寫沒有的功能）。
-- 錯誤頁的「Use Mika on this device」要等 N09 做完才能寫。
+- 錯誤頁的「Use Mika on this device」要等 N09 做完才能寫。現在 iOS 連不上時只顯示一行錯誤加「重試」（platform-diff.md G9；BotWebSession.swift:1051），所以英文備註裡那句也標成條件段。
 
 ### 1.1 英文（貼 ASC 用）
 ```
@@ -40,8 +40,8 @@ Review sign-in: [[REVIEW_SIGNIN_METHOD_AND_CODE]] (reusable, does not expire dur
 4. Menu > "[[BTN_ADD_SERVICE]]" > "Enter address". Enter the address and the review code, check the address shown, tap "Open website".
 5. Open the bot "[[REVIEW_BOT_NAME]]", send "Hello". A reply appears in the website.
 6. Close and reopen the app: it returns to the same service and conversation.
-If the service is unreachable, the app shows its own error page with "Retry" and "Use Mika on this device".
-[only if push is enabled] 7. Notifications: in the workspace tap the bell and allow notifications. Ask the bot something, then lock the device. A "WOOWTECH Bot" notification arrives; tapping it opens that conversation. The push carries only IDs; the text is read from the service on the device.
+[only if N09 is done] If the service is unreachable, the app shows its own error page with "Retry" and "Use Mika on this device".
+[only if push is enabled] 7. Notifications: in the workspace tap the bell and allow notifications. Ask the bot something, then lock the device. A notification from the bot arrives (generic "WOOWTECH Bot" text if previews are off); tapping it opens that conversation. The push carries only IDs; the device reads the text from the service.
 [only if share-in is enabled] 8. Share into the app: in Photos or Safari tap Share > woowtech agent, then choose "Mika on this device" or the review service.
 
 Other features
@@ -63,18 +63,18 @@ Camera (photo attachments, QR pairing, a website you allow), Photos add-only (Sa
 
 About the app
 - No WOOWTECH account, no in-app purchases, no subscriptions, no ads.
-- Users bring their own AI service and key; requests go from the device to that service over HTTPS. Keys stay in the iOS Keychain.
+- Users bring their own AI service and key; requests go from the device to that service over HTTPS (HTTP only to on-device or local network addresses the user enters). Keys stay in the iOS Keychain.
 - WOOWTECH servers contacted: the report inbox (assistant-relay.woowtech.io)[ and the push relay (botpush.woowtech.io), which gets only a push token and IDs]. woowtechbot servers are chosen and run by the user or their organization, not by WOOWTECH.
 - Version map: this iOS version matches Google Play version [[PLAY_VERSION]].
 ```
-推播段、分享段都填滿後估計約 3,978 字元。超過上限時，先刪「Other features」的 MCP 和 Voice 兩行。
-「Local network」：如果 N10 決定照 Play 關掉區網 HTTP，就要刪。
+12/27 第二輪修正後實測：上面整段（含 `[[...]]` 佔位和 `[only if ...]` 標記）4,067 字元，拿掉 `[only if ...]` 標記（也就是所有條件段都放進去）是 3,989 字元，只差 11 字元就到上限。佔位換成真值後長度會再變，貼上前一定要重算。超過時依序刪：「Other features」的 MCP 和 Voice 兩行、沒開的功能段（推播、分享、N09 錯誤頁）。
+「Local network」和 About 段括號裡的 HTTP 說明：如果 N10 決定照 Play 關掉區網 HTTP，就要改（照 Play，只剩這台裝置的 localhost 可以用 HTTP；e1606772 PlayTransportPolicy.kt:22）。出處：LocalNetworkAddress.swift:22-29 允許 http 連本機或區網。
 
 ### 1.2 中文對照（給 owner 看，不貼 ASC）
 - 開頭：App 不用帳號就能用；要有 AI 回覆，需要一個模型服務，請用審查專用的測試服務。
 - A 本機助理：第一次開啟按「開始」→「新增服務商」→ 分頁滑到**最後一個「Custom」**（不要用預設的 OpenRouter）→ 填網址、金鑰、模型 →「測試並儲存」→ 同意 → 送出「Reply with OK」，看到回覆串流出來。
-- B 網站工作區（選做）：woowtechbot 是使用者自架的 AI 機器人伺服器。App 用獨立的網站設定檔顯示那個網站本身，再補上手機功能；網站不能操作手機。流程：選單 → 新增服務 → 輸入網址 → 填審查網址和審查碼 → 核對網址 → 開啟網站 → 打開示範機器人、送出 Hello → 關掉 App 再開，會回到同一個服務、同一段對話。連不上時出現 App 自己的錯誤頁，有「重試」和「改用這台裝置的 Mika」。
-- 推播（有開才寫）：按鈴鐺 → 允許通知 → 問機器人 → 鎖定畫面 → 收到「WOOWTECH Bot」通知，點下去開到那段對話。推播只帶代號，文字是裝置自己向服務讀的。
+- B 網站工作區（選做）：woowtechbot 是使用者自架的 AI 機器人伺服器。App 用獨立的網站設定檔顯示那個網站本身，再補上手機功能；網站不能操作手機。流程：選單 → 新增服務 → 輸入網址 → 填審查網址和審查碼 → 核對網址 → 開啟網站 → 打開示範機器人、送出 Hello → 關掉 App 再開，會回到同一個服務、同一段對話。（N09 做完才寫）連不上時出現 App 自己的錯誤頁，有「重試」和「改用這台裝置的 Mika」。
+- 推播（有開才寫）：按鈴鐺 → 允許通知 → 問機器人 → 鎖定畫面 → 收到機器人的通知，點下去開到那段對話。中繼只放固定的「WOOWTECH Bot」提示文字；通知擴充元件讀得到資料時，標題會換成機器人名稱和回覆開頭（woowtechbot-ios-push-contract.md:116、:140-151），所以審查員看到的不一定是「WOOWTECH Bot」。推播只帶代號，文字是裝置自己向服務讀的。
 - 分享進來（有開才寫）：在「照片」或 Safari 按分享 → 渥屋助理 → 選「這台裝置的 Mika」或審查服務。
 - 其他：ChatGPT／OpenRouter 帳號登入（選用）、附件、語音、瀏覽器（付款步驟一定先問）、檢舉 AI 回覆、記憶與資料、MCP。
 - 權限：只在用到時才問；不追蹤、不用廣告識別碼。
@@ -96,10 +96,10 @@ About the app
 ### 2.1 現在（推播、分享擴充都還沒上）
 | 資料類型 | 誰收到 | 連結身分 | 追蹤 | 用途 | 出處 |
 |---|---|---|---|---|---|
-| 其他使用者內容（AI 回覆檢舉） | 渥屋 Worker，保存 30 天 | 否 | 否 | App 功能 | Sources/App/PrivacyInfo.xcprivacy:5-11；交接報告 frag/55-privacy.html:196-198 |
+| 其他使用者內容（AI 回覆檢舉） | 渥屋 Worker，保存 30 天 | 否 | 否 | App 功能 | Sources/App/PrivacyInfo.xcprivacy:5-11；交接報告 frag/55-privacy.html:25、:34 |
 
 - 不用申報的：對話送到使用者自選的模型服務；woowtechbot 網站由使用者自選的維運者處理（S1）；QR 用 Apple VisionKit 在裝置上辨識（BotWebConnectView.swift:212），沒有 Google 掃碼 SDK（和 Play 不同）。
-- ASC 上現在填的內容不知道：12/05 稽核記著「沒更新過」，ASC 是登出狀態（~/ios-store-facts-1206.md:115）。
+- ASC 上現在填的內容不知道：12/05 稽核記著「沒更新過」，ASC 是登出狀態（12/06 的上架事實整理檔:115，本機交接資料，不在 repo）。
 - Firebase 停用設定不等於實際沒蒐集。最終 archive 出來要重新核對（T11）。
 
 ### 2.2 推播（Firebase Messaging）上線後要新增的
@@ -133,8 +133,8 @@ About the app
 
 ## 3. 隱私頁要改的段落（只寫草稿，沒改檔）
 
-檔案：`/Users/woowtech/Projects/woow-relay-ios-privacy-on-play-20261207/tools/woowtech-relay-worker/src/privacy-ios.ts`（HEAD 4b9e356b＝線上 Worker 4d5a6d56）。
-改之前確認線上最後一次部署仍是 4d5a6d56（frag/55-privacy.html:217）；改完同步更新 test/smoke.mjs 釘住的句子。部署要 owner 同意。
+檔案：隱私頁源碼的 `tools/woowtech-relay-worker/src/privacy-ios.ts`（HEAD 4b9e356b＝線上 Worker 4d5a6d56）。這份源碼目前只在本機分支，還沒推上 GitHub（推送要 owner 同意）。
+改之前確認線上最後一次部署仍是 4d5a6d56（frag/55-privacy.html:57）；改完同步更新 test/smoke.mjs 釘住的句子。部署要 owner 同意。
 
 ### 3.0 現在就缺：OpenRouter 帳號登入
 iOS 上架版從 f14d1780（11/30）起有 OpenRouter 帳號登入（ios/Sources/App/ModelAccountViews.swift:89-95），但 privacy-ios.ts 一次都沒提到 OpenRouter（grep 0 次）。寫法參考 privacy-play.ts:23：回呼只在 127.0.0.1、換到的 Key 加密存在裝置上、在 OpenRouter 的 Keys 頁停用。
@@ -172,7 +172,7 @@ English:
 - 位置：Play 只給粗略位置（privacy-play.ts:16）。iOS 精度沒查；N09 改成粗略位置時，NSLocationWhenInUseUsageDescription 和隱私頁定位句都要改。
 - 「連接電腦（遠端閘道）」是 Play 才有（privacy-play.ts:24）。iOS 沒做就不寫，記進平台差異表。
 - xAI：iOS 上架版不開（App Review 5.2.2，ModelAccountViews.swift:85-95；smoke.mjs:148 禁止出現），維持。
-- 生效日期：部署當天用 set-effective-date.py 改（frag/55-privacy.html:191）。
+- 生效日期：部署當天用 set-effective-date.py 改（frag/55-privacy.html:16）。
 
 ## 4. 截圖清單（全部要模擬器，這台不能跑）
 | 尺寸 | 建議模擬器 | 像素（直向） | 出處 |
@@ -192,7 +192,7 @@ English:
 8. 〔分享擴充上線才拍〕分享進來時選目的地
 
 規則（readiness json 的 rules）：必須是當版真畫面、不能放大舊截圖；不能露出配對碼、帳號、金鑰；不能用 293／297、Android 或 Safari 的截圖。
-其他：要用 Xcode 26.6／SDK 26.5 建（Xcode 27 建的會閃退）；畫面要跟 Play 那一版的商店截圖一致（Play .10 的截圖清單沒查到）；沒有能產生商店截圖的工作流程（見 ci-runner.md）。
+其他：建置用哪個 Xcode 照 ios-release.yml（目前 DEVELOPER_DIR 指 Xcode 26.2，.github/workflows/ios-release.yml:80），送審前再確認；畫面要跟 Play 那一版的商店截圖一致（Play .10 的截圖清單沒查到）；沒有能產生商店截圖的工作流程（見 ci-runner.md）。
 
 ## 5. 版號建議
 - 已知：Play .10 是 versionName 0.1.37-play.10、versionCode 10（e1606772:app/build.gradle.kts:228-229）；iOS 工作樹是 0.3.0／308（project.yml:14-15）；ASC 上有 0.1.0(291)，12/27 狀態沒查。
@@ -221,7 +221,7 @@ English:
 | 隱私頁源碼推上 GitHub、改版後部署 | owner |
 
 ## 7. 出處
-- decisions-20261225.md；交接報告 frag/12-arch.html、14-decisions.html、55-privacy.html、60-bot.html、70-todo.html
+- decisions-20261225.md；交接報告 frag/12-arch.html、14-decisions.html、55-privacy.html、60-bot.html、70-todo.html（都是本機交接資料，不在 repo）
 - ios/docs/appstore-woowtechbot-0.3.0.md；appstore-metadata-0.3.0.json；appstore-release-readiness-20261204.json；woowtechbot-ios-push-contract.md；evidence/packaged-app308-privacy-20261205.json
-- ~/ios-store-facts-1206.md；arch-facts-20261225.md（Android 線）；Play e1606772（build.gradle.kts、PlayTransportPolicy.kt、PlayModelProviderPolicy.kt）
+- 12/06 的上架事實整理檔、arch-facts-20261225.md（Android 線）：本機交接資料，不在 repo；Play e1606772（build.gradle.kts、PlayTransportPolicy.kt、PlayModelProviderPolicy.kt）
 - privacy-ios.ts、privacy-play.ts、test/smoke.mjs（4b9e356b）

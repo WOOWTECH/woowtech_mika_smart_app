@@ -36,7 +36,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 | B4b | 任務執行 › 任務進行時螢幕常亮 | SettingsSubPages.kt:220-222 | 沒查到 | play_only_doable | 是 | 用系統的防自動鎖定 |
 | B4c | 任務執行 › 步數上限 | SettingsSubPages.kt:223-229 | 沒查到 | play_only_doable | 是 | — |
 | B4d | 任務執行 › 同時任務數 | 只在 speed.parallelTasks 開時顯示（SettingsScreen.kt:131）；預設開不開沒查到 | 沒有 | play_only_doable（待查） | 是 | 先查 Play 預設 |
-| B4e | 任務執行 › 允許助手改自己的設定 | SettingsSubPages.kt:236-245；SelfConfigImpl.kt:19-27 | 刻意不做（SelfConfigurationStore.swift:1-2；docs/ANDROID_PARITY_WORKLIST.md:30「照 Play 移除，owner 2026-11-13」） | differs | 是 | 舊決定和 e1606772 不一致，要 owner 定 |
+| B4e | 任務執行 › 允許助手改自己的設定 | SettingsSubPages.kt:236-245；SelfConfigImpl.kt:19-27 | 刻意不做（SelfConfigurationStore.swift:7-10；docs/ANDROID_PARITY_WORKLIST.md:30「照 Play 移除，owner 2026-11-13」） | differs | 是 | 舊決定和 e1606772 不一致，要 owner 定 |
 | B5 | 我的資料 › 記憶與資料的副標 | 「記憶、技能與網站登入」（woowtech strings_woowtech.xml:26） | 「記憶、技能、操作路線與網站登入」（AppText.swift:3469） | differs | 否 | 改成 Play 的用詞 |
 | B6 | 隱私權政策放在哪 | 設定 › 我的資料（SettingsScreen.kt:314-317）；/privacy/play（strings_woowtech.xml:61） | 「關於」頁（MikaAboutView.swift:71-72）；/privacy/ios（MikaAboutInfo.swift:30） | differs | 否 | 位置照 Play；網址分平台維持 |
 | B7 | 進階 › 網路代理 | SettingsScreen.kt:188；NetProxySettings.kt | 進階頁只有 MCP（MikaAlignedSettingsView.swift:208-240） | play_only_doable | 否 | 模型連線和 WKWebView（iOS 17 起）都能設代理；進階頁副標要一起改 |
@@ -50,7 +50,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 | # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
 |---|---|---|---|---|---|---|
 | C1 | 服務商預設（OpenRouter、Requesty、OpenCode Go、Anthropic、Gemini、OpenAI、xAI、Mistral、Groq、Ollama、LM Studio、自訂） | settings/ProviderPresets.kt | AssistantModels/ModelProviders.swift:707-720 | same | 否 | — |
-| C2 | 帳號登入：ChatGPT、xAI／Grok、OpenRouter | ui/AccountSignIn.kt:45-48 | ModelAccountSignIn.swift:24-25 | same（但 iOS 上架版不開 xAI，見 store-materials-draft.md） | 否 | — |
+| C2 | 帳號登入 | ChatGPT、xAI／Grok、OpenRouter（ui/AccountSignIn.kt:45-48） | 上架版只有 ChatGPT、OpenRouter；除錯版還有 xAI（ModelAccountViews.swift:89-95；三種的定義在 ModelAccountSignIn.swift:24-25） | differs | 否 | owner 11/24 決定上架版不開 xAI（App Review 5.2.2，commit 2538958b），維持 |
 | C3 | 模型服務／MCP 走區網 HTTP | 禁止，只能 HTTPS 或 localhost（PlayTransportPolicy.kt:20-24） | 允許（LocalNetworkAddress.swift:22-29；Info-Release.plist:17-20,28-29） | ios_only | 否 | 新開關 LANModelHTTP，正式版關（還沒做） |
 | C4 | Token 用量 | UsageScreen.kt | TokenUsageView.swift | same | 否 | — |
 | C5 | 語音輸入：系統辨識、關閉 | voice/SystemSpeech.kt；SpeechModelScreen.kt | VoiceSettingsView.swift | same | 否 | — |
@@ -61,7 +61,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 
 | # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
 |---|---|---|---|---|---|---|
-| D1 | 空對話的 6 個範例 | 「幫我寫一則友善的訊息回覆」這組（strings_woowtech.xml:18-23） | 家庭情境（App.strings:113-118） | differs | 否 | 改回 Play 那組；沒查到 iOS 為什麼改，要 owner 確認 |
+| D1 | 空對話的 6 個範例 | 「幫我寫一則友善的訊息回覆」這組（strings_woowtech.xml:18-23） | 家庭情境（App.strings:113-118） | differs | 否 | owner 11/24 為了回 App Review 4.3，決定首頁先講給家庭聽、範例改成家庭情境（commit 2538958b）。改回 Play 那組可能削弱對 4.3 的回應，要不要改由 owner 定 |
 | D2 | 附件：相機、相簿、檔案 | ui/AttachSources.kt | ContentView.swift:1255-1256 | same | 否 | — |
 | D3 | 附件面板「本機音訊混音」 | 沒有 | ContentView.swift:1201,1257-1266；ChatAudioMix.swift | ios_only | 否 | 新開關 LocalAudio（還沒做） |
 | D4 | 訊息選單：複製、引用、選取文字、檢舉、分支／重新問 | ui/MessageMenu.kt | ChatMessageActions.swift:95-107 | same | 否 | — |
@@ -106,7 +106,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 | G8 | 全螢幕影片、深淺色注入、掃 QR 配對 | BotWebFullscreen.kt；BotWorkspaceAppearance.kt；BotPairingQr.kt | 有（docs/MOBILE-CAPABILITY-AUDIT-1202.md） | same | 否 | — |
 | G9 | 連不上時：一行錯誤加「重試」 | BotServiceActivity.kt:284-288 | BotWebSession.swift:1051 | same（兩邊都要改成 App 自己的錯誤頁） | 是 | 以 Android 版為準 |
 | G10 | 「在瀏覽器開啟服務網站」和登入提示 | BotServiceActivity.kt:290-297 | 沒查到 | play_only_doable | 是 | — |
-| G11 | 「外部連結暫停／重新載入網頁」提示列 | 沒有 | BotWebSession.swift:1078-1092 | differs | 否 | 防丟草稿的保護，建議保留 |
+| G11 | 「外部連結暫停／重新載入網頁」提示列 | 沒有 | BotWebSession.swift:1078-1092 | differs | 否 | 防丟草稿的保護，建議保留。照第 4 題「iOS 有、Play 沒有的先關」，保留算例外，要 owner 確認 |
 | G12 | 服務管理：掃 QR、重新載入、分享網址、中斷、登出、移除 | BotServiceActivity.kt:380-470 | BotWorkspaceSheets.swift:255-330 | same | 否 | — |
 | G13 | 原生連線 | 正式版只留「復原專用」（woowtech/…/BotNativeActivity.kt:79,107） | 只在除錯版模擬器（BotWorkspaceSheets.swift:120-141） | differs | 否 | iOS 沒上架過原生配對，不需要復原入口 |
 | G14 | 從別的 App 分享進來 | 沒有（manifest 沒有 ACTION_SEND） | 沒有（只有通知擴充元件，project.yml:172-186） | same（兩邊都還沒做） | 是 | iOS 先建骨架，見 signing-and-share-extension.md |
@@ -125,7 +125,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 | # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
 |---|---|---|---|---|---|---|
 | I1 | 建好的檔案放哪 | 「下載／渥屋助理」 | 「檔案」App 看得到 App 文件夾（Info-Release.plist:15-16,36-37） | differs | 否 | 平台不同，維持 |
-| I2 | 沒有無障礙、沙盒、OCR | woowtech AndroidManifest.xml:16-28 | 本來就沒有 | same | 否 | — |
+| I2 | 沒有無障礙、沙盒、OCR | Android 線事實檔 arch-facts-20261225.md:31（本機交接資料，不在 repo） | 本來就沒有 | same | 否 | — |
 
 ## 十、現有的開關和要新增的開關
 
@@ -150,7 +150,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 | WoowFeatureReplyExport | D5 | ChatMessageActions.swift:99-101 |
 | WoowFeatureLocalAudio | C7、D3 | VoiceSettingsView.swift:83-87；ContentView.swift:1201,1257-1266 |
 | WoowFeatureSearchEngineChoice | F3 | BrowserView.swift:550-555；BrowserWorkspace 的 searchSettings（關的時候一律 Google，舊選擇也當 Google） |
-| WoowFeatureLANModelHTTP | C3 | LocalNetworkAddress.allowsScheme 的模型和 MCP 呼叫點（HTTPChatModelClient.swift:219、GeminiGenerateContent.swift:43、AnthropicMessages.swift:42、ResponsesModelClient.swift:406、ModelProviders.swift:789、MCPClient.swift:203、MCPLegacySSE.swift:142）。這些在套件裡，開關要由 App 傳進去；woowtechbot 服務的區網規則不動；Info-Release.plist:28-29 的說明文字也要改 |
+| WoowFeatureLANModelHTTP | C3 | LocalNetworkAddress.allowsScheme 的模型和 MCP 呼叫點（HTTPChatModelClient.swift:219、GeminiGenerateContent.swift:43、AnthropicMessages.swift:42、ResponsesModelClient.swift:406、ModelProviders.swift:789（這裡是 LocalNetworkAddress.candidate 的呼叫點，不是 allowsScheme）、MCPClient.swift:203、MCPLegacySSE.swift:142）。這些在套件裡，開關要由 App 傳進去；woowtechbot 服務的區網規則不動；Info-Release.plist:28-29 的說明文字也要改 |
 | WoowFeatureShareIn | G14 | 分享進來的主 App 那一側（還沒寫），見 signing-and-share-extension.md |
 
 F5（一般瀏覽器網頁要位置）要先在模擬器確認 iOS 會不會問，再決定加不加開關。
@@ -159,9 +159,9 @@ F5（一般瀏覽器網頁要位置）要先在模擬器確認 iOS 會不會問�
 
 - 只讀原始碼，沒有畫面實測。「same（沒逐項比）」的列要在模擬器上逐頁核對。
 - B4d：Play「同時任務數」預設顯不顯示，沒查到。
-- B4e、F4、D1：和舊決定衝突，要 owner 定。
+- B4e、F4、D1：和舊決定衝突，要 owner 定（D1 的舊決定是 owner 11/24 為 4.3 定的，見 2538958b）。G11 是 iOS 獨有、建議例外保留，也要 owner 確認。
 - G5 降低位置精度的 Info.plist 鍵名，還沒驗證。
-- Android 線事實檔：`~/.local/share/woowtech-mika/evidence/poco-share-input-20261203/handoff-20261215/supplement-20261225/arch-facts-20261225.md`（已讀）。
+- Android 線事實檔 arch-facts-20261225.md（本機交接資料，不在 repo；已讀）。
 
 ## 十二、這次分支對開關做了什麼
 
