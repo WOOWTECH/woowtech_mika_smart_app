@@ -720,6 +720,7 @@ final class BrowserWorkspaceIntegrationTests: XCTestCase {
                     if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
                 }
                 try LearningKeychainStore(service: "io.woowtech.assistant.browser.library." + scope).removeAll(except: "unused-fixture-key")
+                try LearningKeychainStore(service: "io.woowtech.assistant.browser.sites." + scope).removeAll(except: "unused-fixture-key")
             } catch { XCTFail("Isolated browser-library cleanup failed") }
         }
     }

@@ -65,7 +65,7 @@ final class BrowserWorkspaceUITests: XCTestCase {
         // Like Play's page bar, the address shows the site; the full URL is its value.
         let address = app.buttons["browser.addressPill"]
         let pageURL = "https://research.example.invalid/workspace-one"
-        XCTAssertEqual(address.label, "research.example.invalid")
+        XCTAssertEqual(address.label, "example", "Play SiteLooks: the site name, here the registrable domain without its suffix")
         XCTAssertEqual(address.value as? String, pageURL)
         XCTAssertTrue(app.buttons["browser.reload"].exists)
         XCTAssertFalse(app.buttons["browser.open"].exists, "Like Play, a page has no separate Go key.")

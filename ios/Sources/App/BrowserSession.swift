@@ -21,6 +21,10 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     /// What a manually browsed page showed about the person's sign-in.
     var onSignInObserved: ((URL, BrowserSignInState) -> Void)?
     private var signInProbeTask: Task<Void, Never>?
+    /// Play's UserBrowser.readName: the declared site name and the title a manually browsed page showed.
+    var onSiteNameRead: ((URL, String?, String?) -> Void)?
+    /// Play's WebTab onIcon on iOS: where the icon of a manually browsed page is (BrowserSiteIcons.source).
+    var onSiteIconFound: ((URL, URL) -> Void)?
     var onCreateWindow: ((WKWebViewConfiguration, URLRequest) -> WKWebView?)?
     var onCloseWindow: (() -> Void)?
     var canPresentUI: () -> Bool = { true }
@@ -994,7 +998,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         pageTitle = Self.displayTitle(webView.title, url: webView.url)
         if let url = loadedURL { address = url.absoluteString; onPageFinished?(url, pageTitle) }
         if expectedNavigation === navigation { navigationFinished = true; expectedNavigation = nil }
-        if !isRunning, !isInteracting, !automationOwnsDocument, let url = loadedURL { probeSignIn(url) }
+        if !isRunning, !isInteracting, !automationOwnsDocument, let url = loadedURL { probeSignIn(url); readSiteLooks(url) }
         if !isRunning {
             // A login/callback/query page can be browsed manually without turning
             // it into research evidence or exposing its fields to the model.
@@ -1093,6 +1097,27 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
                     return
                 }
             }
+        }
+    }
+
+    /// Play's UserBrowser.readName and onIcon: once a page has loaded, read (only read) the site name it declares
+    /// and its title, and where its icon is, in the app's own script world. Nothing is shown to a model; the
+    /// workspace keeps the name and fetches the icon only when the host needs one (BrowserSiteLooks).
+    private func readSiteLooks(_ url: URL) {
+        guard onSiteNameRead != nil || onSiteIconFound != nil, manualPermitted(url), let view = storedWebView else { return }
+        let generation = pageGeneration
+        view.evaluateJavaScript(BrowserSiteNames.script, in: nil, in: .defaultClient) { [weak self, weak view] result in
+            guard let self, let view, self.pageGeneration == generation, self.storedWebView === view, view.url == url,
+                  case .success(let value) = result, let read = BrowserSiteNames.parse(value as? String) else { return }
+            self.onSiteNameRead?(url, read.declared, read.title)
+        }
+        // The local fixtures never reach the network for an icon.
+        guard !fixtureMode else { return }
+        view.evaluateJavaScript(BrowserSiteIcons.script, in: nil, in: .defaultClient) { [weak self, weak view] result in
+            guard let self, let view, self.pageGeneration == generation, self.storedWebView === view, view.url == url else { return }
+            var declared: String?
+            if case .success(let value) = result { declared = value as? String }
+            if let icon = BrowserSiteIcons.source(declared: declared, page: url) { self.onSiteIconFound?(url, icon) }
         }
     }
 

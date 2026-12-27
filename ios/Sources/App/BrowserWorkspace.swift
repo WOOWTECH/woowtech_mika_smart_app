@@ -33,6 +33,12 @@ final class BrowserWorkspace: ObservableObject {
     /// Memory › Saved data › Website sign-ins shows its list over the browser.
     @Published var presentsSignIns = false
     @Published private(set) var siteNotice: BrowserSiteNotice?
+    /// Play's UserBrowser.looks: the websites' names and icons (BrowserSiteLooks), next to the library.
+    let siteLooks: BrowserSiteLooks
+    /// What `siteLooks` holds now, so the start page and the page bar draw again when a name or icon arrives.
+    @Published private(set) var siteLookEntries: [String: BrowserSiteLook] = [:]
+    /// Hosts whose icon is being fetched now.
+    private var siteIconFetches = Set<String>()
     private var signInConfirmation: UUID?
     private var sessions: [UUID: BrowserSession] = [:]
     private var websiteRecordRevision = UUID()
@@ -82,6 +88,18 @@ final class BrowserWorkspace: ObservableObject {
             : BrowserDownloadManager(root: FileManager.default.temporaryDirectory
                 .appendingPathComponent("Downloads-" + scope + "-" + UUID().uuidString, isDirectory: true))
         selected = BrowserSession(dataStore: dataStore)
+        // Play keeps browser_sites.json and browser_icons beside its recent pages; here beside the library, the names
+        // in their own encrypted vault. Made before the library loads, so every stored property is set by then.
+        var sitesFolder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("BrowserSites-" + UUID().uuidString, isDirectory: true)
+        if !invalidTestScope, let support = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                                          appropriateFor: nil, create: true) {
+            sitesFolder = support.appendingPathComponent("BrowserLibrary/" + scope + "/Sites", isDirectory: true)
+            if reset { try? FileManager.default.removeItem(at: sitesFolder) }
+        }
+        siteLooks = BrowserSiteLooks(directory: sitesFolder, store: BrowserSiteLookVault(folder: sitesFolder,
+            keys: LearningKeychainStore(service: "io.woowtech.assistant.browser.sites." + scope)))
+        siteLookEntries = siteLooks.entries
         do {
             guard !invalidTestScope else { throw BrowserLibraryError.invalidState }
             let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
@@ -105,6 +123,7 @@ final class BrowserWorkspace: ObservableObject {
         } catch { self.errorText = .browserReadError }
         selected = makeSession(id: library.selectedID)
         pageLoans.onChange = { [weak self] in self?.objectWillChange.send() }
+        followSiteLooks()
         if reset {
             isClearingWebsiteData = true
             dataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { [weak self] in
@@ -124,6 +143,8 @@ final class BrowserWorkspace: ObservableObject {
         downloads = BrowserDownloadManager(root: FileManager.default.temporaryDirectory
             .appendingPathComponent("Downloads-" + UUID().uuidString, isDirectory: true))
         selected = BrowserSession(dataStore: dataStore)
+        siteLooks = BrowserSiteLooks(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent("BrowserSites-" + UUID().uuidString, isDirectory: true))
         self.vault = vault
         do {
             let lease = try vault.acquireExclusiveAccess(nonBlocking: true)
@@ -134,6 +155,7 @@ final class BrowserWorkspace: ObservableObject {
         } catch { self.errorText = .browserReadError }
         selected = makeSession(id: library.selectedID)
         pageLoans.onChange = { [weak self] in self?.objectWillChange.send() }
+        followSiteLooks()
     }
 
     @discardableResult
@@ -272,6 +294,7 @@ final class BrowserWorkspace: ObservableObject {
             for id in Array(sessions.keys) where !retained.contains(id) {
                 let old = sessions.removeValue(forKey: id)
                 old?.onPageFinished = nil; old?.onSignInObserved = nil
+                old?.onSiteNameRead = nil; old?.onSiteIconFound = nil
                 old?.onCreateWindow = nil; old?.onCloseWindow = nil
                 old?.canPresentUI = { false }; old?.cancel()
             }
@@ -321,6 +344,8 @@ final class BrowserWorkspace: ObservableObject {
             _ = self?.update { try $0.visit(tab: id, url: url, title: title) }
         }
         session.onSignInObserved = { [weak self] url, state in self?.observeSignIn(url, state) }
+        session.onSiteNameRead = { [weak self] url, declared, title in self?.siteNameRead(url, declared: declared, title: title) }
+        session.onSiteIconFound = { [weak self] page, icon in self?.siteIconFound(page: page, icon: icon) }
         session.onCreateWindow = { [weak self] configuration, request in
             guard let self, self.library.selectedID == id, !self.isClearingWebsiteData else { return nil }
             var newID: UUID?
@@ -376,6 +401,8 @@ final class BrowserWorkspace: ObservableObject {
         let old = sessions.removeValue(forKey: id)
         old?.onPageFinished = nil
         old?.onSignInObserved = nil
+        old?.onSiteNameRead = nil
+        old?.onSiteIconFound = nil
         old?.onCreateWindow = nil
         old?.onCloseWindow = nil
         old?.canPresentUI = { false }
@@ -413,6 +440,55 @@ final class BrowserWorkspace: ObservableObject {
         tab.giveBack = { [weak self] in self?.pageLoans.end(runID: runID) }
         return tab
     }
+    // MARK: Site names and icons (Play's SiteLooks)
+
+    /// Play's SiteLooks.faceOf: the name, initial, colour and icon a tile of this host shows.
+    func siteFace(_ host: String) -> BrowserSiteFace {
+        BrowserSiteLooks.faceOf(host, looks: siteLookEntries, iconFile: siteLooks.iconFile)
+    }
+
+    /// Play's `face(host).name`, or the address when it has no host.
+    func siteName(_ url: URL) -> String {
+        guard let host = url.host, !host.isEmpty else { return url.absoluteString }
+        return siteFace(host).name
+    }
+
+    private func followSiteLooks() {
+        siteLooks.onChange = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let entries = self.siteLooks.entries
+                if entries != self.siteLookEntries { self.siteLookEntries = entries }
+            }
+        }
+    }
+
+    /// Play's UserBrowser.readName: not on a search results page; the declared name, or the home page's title.
+    private func siteNameRead(_ url: URL, declared: String?, title: String?) {
+        guard let host = url.host, !host.isEmpty, searchSettings.match(url) == nil,
+              let picked = BrowserSiteNames.pick(declared: declared, title: title,
+                                                 homePage: BrowserSiteNames.isHomePage(url.absoluteString)) else { return }
+        siteLooks.named(host: host, name: picked.name, rank: picked.rank)
+    }
+
+    /// Play's UserBrowser onIcon: only when the host or its website still needs an icon (iconTargets), fetch it,
+    /// keep it at most 128 pixels square, write it to each target and note it saved.
+    private func siteIconFound(page: URL, icon: URL) {
+        guard let host = page.host?.lowercased(), !host.isEmpty else { return }
+        let targets = siteLooks.iconTargets(host)
+        guard !targets.isEmpty, siteIconFetches.insert(host).inserted else { return }
+        let looks = siteLooks
+        Task { [weak self] in
+            let png = await BrowserSiteIconDownload.png(from: icon, page: page)
+            let saved: [String] = await Task.detached(priority: .utility) {
+                guard let png else { return [] }
+                return targets.filter { looks.writeIcon(png, host: $0) }
+            }.value
+            self?.siteIconFetches.remove(host)
+            saved.forEach(looks.iconSaved)
+        }
+    }
+
     func addBookmark() {
         guard let url = selected.loadedURL else { return }
         _ = update { try $0.bookmark(url: url, title: selected.pageTitle) }
@@ -706,5 +782,37 @@ final class BrowserWorkspace: ObservableObject {
                 }
             }
         }
+    }
+}
+
+/// The websites' names (BrowserSiteLooks) kept like the browser library: in an
+/// encrypted vault with its own Keychain key, so the hosts visited are not plain
+/// text on disk (Play keeps browser_sites.json in its private folder). What cannot
+/// be read leaves the names empty and unsaved until the next launch; a site's name
+/// then comes back the next time its page is opened.
+final class BrowserSiteLookVault: BrowserSiteLookStoring {
+    private let file: EncryptedLearningFile
+    private var readable = false
+
+    init(folder: URL, keys: any LearningKeyStore) {
+        file = EncryptedLearningFile(url: folder.appendingPathComponent("sites.vault"), keys: keys)
+    }
+
+    func load() -> [String: BrowserSiteLook]? {
+        do {
+            let looks = try file.withExclusiveAccess(nonBlocking: false) { try file.load([String: BrowserSiteLook].self) }
+            readable = true
+            return looks
+        } catch { readable = false; return nil }
+    }
+
+    func save(_ looks: [String: BrowserSiteLook]) {
+        guard readable else { return }
+        do {
+            try file.withExclusiveAccess(nonBlocking: false) {
+                guard try file.diskRevision() == file.loadedRevision else { throw LearningFileError.conflict }
+                try file.save(looks)
+            }
+        } catch { readable = false }
     }
 }

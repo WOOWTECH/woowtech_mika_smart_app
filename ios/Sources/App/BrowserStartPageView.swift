@@ -147,13 +147,14 @@ struct BrowserStartPageView: View {
             }
             #else
             ForEach(Array(workspace.library.bookmarks.enumerated()), id: \.element.id) { index, page in
+                let name = page.url.host.map { workspace.siteFace($0).name } ?? localizer.stored(page.title)
                 ZStack(alignment: .topLeading) {
                     Button {
                         if !editing { onOpen(page.url) }
                     } label: {
                         VStack(spacing: 7) {
                             siteTile(page.url.host ?? "", size: 54)
-                            Text(localizer.stored(page.title)).font(.caption).foregroundStyle(palette.secondary)
+                            Text(verbatim: name).font(.caption).foregroundStyle(palette.secondary)
                                 .lineLimit(1).frame(maxWidth: .infinity)
                         }
                     }
@@ -163,7 +164,6 @@ struct BrowserStartPageView: View {
                     .accessibilityIdentifier("browser.favorite.open.\(page.id)")
                     if editing {
                         Button(role: .destructive) {
-                            let name = localizer.stored(page.title)
                             workspace.removeBookmark(page.id)
                             show(localizer.text(.browserRemoved(name: name)))
                         } label: {
@@ -171,7 +171,7 @@ struct BrowserStartPageView: View {
                                 .foregroundStyle(palette.background)
                                 .frame(width: 22, height: 22).background(palette.secondary, in: Circle())
                         }
-                        .accessibilityLabel(localizer.text(.browserStartRemoveBookmark(name: page.title)))
+                        .accessibilityLabel(localizer.text(.browserStartRemoveBookmark(name: name)))
                         .accessibilityIdentifier("browser.favorite.remove.\(page.id)")
                         .offset(x: -5, y: -5)
                     }
@@ -198,10 +198,11 @@ struct BrowserStartPageView: View {
     }
 
     #if WOOWTECHBOT
-    /// Play's SiteCell: a bookmark keeps its page, title and identifiers; a site from the registry
-    /// shows its host. Signed in, the tile carries Play's green dot at its bottom right.
+    /// Play's SiteCell: the tile and name of the website (SiteLooks: the name its pages gave, or the
+    /// registrable domain without its suffix); a bookmark keeps its page and identifiers. Signed in, the
+    /// tile carries Play's green dot at its bottom right.
     private func siteCell(_ site: BrowserFrequentSite, index: Int) -> some View {
-        let name = site.bookmark.map { localizer.stored($0.title) } ?? site.host
+        let name = workspace.siteFace(site.host).name
         let openID = site.bookmark.map { "browser.favorite.open.\($0.id)" } ?? "sites.favorite.open.\(site.site)"
         let removeID = site.bookmark.map { "browser.favorite.remove.\($0.id)" } ?? "sites.favorite.remove.\(site.site)"
         return ZStack(alignment: .topLeading) {
@@ -334,8 +335,11 @@ struct BrowserStartPageView: View {
                         Text(localizer.text(.browserHistorySearch(query: match.query))).lineLimit(1)
                         Text(subtitle ?? match.engineName).font(.caption).foregroundStyle(palette.tertiary)
                     } else {
-                        Text(localizer.stored(page.title)).lineLimit(1)
-                        Text(subtitle ?? page.url.host ?? "").font(.caption).foregroundStyle(palette.tertiary).lineLimit(1)
+                        // Play's recentRows: the page's title, or the site's name without one, over the site's name.
+                        let site = workspace.siteName(page.url)
+                        let title = page.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Text(verbatim: title.isEmpty || title == page.url.host ? site : localizer.stored(page.title)).lineLimit(1)
+                        Text(verbatim: subtitle ?? site).font(.caption).foregroundStyle(palette.tertiary).lineLimit(1)
                     }
                 }
                 .foregroundStyle(palette.primary)
@@ -375,14 +379,9 @@ struct BrowserStartPageView: View {
         return formatter.string(from: date)
     }
 
+    /// Play's SiteTile with the host's face (SiteLooks): its icon, or its colour and first character.
     private func siteTile(_ host: String, size: CGFloat) -> some View {
-        let colors: [Color] = [.blue, .teal, .indigo, .orange, .purple, .green]
-        let index = host.utf8.reduce(0) { ($0 * 31 + Int($1)) % colors.count }
-        return Text(String(host.prefix(1)).uppercased())
-            .font(.system(size: size > 40 ? 20 : 13, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(colors[index], in: RoundedRectangle(cornerRadius: size > 40 ? 16 : 8))
+        BrowserSiteTile(face: workspace.siteFace(host), size: size)
     }
 }
 

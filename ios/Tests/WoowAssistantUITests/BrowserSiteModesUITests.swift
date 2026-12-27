@@ -43,23 +43,23 @@ final class BrowserSiteModesUITests: XCTestCase {
         // Like Play's page bar, the address pill carries a 電腦版 tag.
         let pill = app.buttons["browser.addressPill"]
         XCTAssertEqual(pill.value as? String, "https://research.example.invalid/workspace-one")
-        XCTAssertEqual(pill.label, "research.example.invalid 電腦版")
+        XCTAssertEqual(pill.label, "example 電腦版")
         // Like Play, a relaunch opens the start page; the site's choice is kept.
         launch(reset: false)
         openWorkspace()
         XCTAssertTrue(app.webViews.staticTexts["Workspace first"].waitForExistence(timeout: 75))
         try waitForMode("電腦版")
         XCTAssertEqual(pill.value as? String, "https://research.example.invalid/workspace-one")
-        XCTAssertEqual(pill.label, "research.example.invalid 電腦版")
+        XCTAssertEqual(pill.label, "example 電腦版")
         try chooseMode("mobile", from: "電腦版")
         try waitForMode("手機版")
-        XCTAssertEqual(pill.label, "research.example.invalid")
+        XCTAssertEqual(pill.label, "example")
         launch(reset: false)
         openWorkspace()
         XCTAssertTrue(app.webViews.staticTexts["Workspace first"].waitForExistence(timeout: 75))
         try waitForMode("手機版")
         XCTAssertEqual(pill.value as? String, "https://research.example.invalid/workspace-one")
-        XCTAssertEqual(pill.label, "research.example.invalid")
+        XCTAssertEqual(pill.label, "example")
     }
 
     /// Type the fixture page on the start page, where the browser opens.

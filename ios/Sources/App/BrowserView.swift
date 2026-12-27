@@ -294,13 +294,14 @@ struct BrowserView: View {
         return browser.loadedURL ?? URL(string: browser.address)
     }
 
-    /// Like Play's AddressPill: the site name, or the words on a search results
+    /// Like Play's AddressPill: the site name (SiteLooks: the name its pages gave, or
+    /// the registrable domain without its suffix), or the words on a search results
     /// page, with a 電腦版 tag when this site uses the desktop version. Tap it to
     /// edit the full URL; its accessibility value is the full URL.
     private var addressPill: some View {
         let url = pageAddress
         let search = url.flatMap { workspace.searchSettings.match($0) }
-        let shown = search?.query ?? url.map(Self.siteName) ?? browser.address
+        let shown = search?.query ?? url.map { workspace.siteName($0) } ?? browser.address
         let desktop = workspace.library.userSiteModes.mode(for: url?.host) == .desktop
         let desktopTag = localizer.text(.browserChromeDesktop)
         return Button { beginAddressEditing(url) } label: {
@@ -373,9 +374,10 @@ struct BrowserView: View {
         .accessibilityHidden(true)
     }
 
-    private static func siteName(_ url: URL) -> String {
-        guard var host = url.host, !host.isEmpty else { return url.absoluteString }
-        if host.lowercased().hasPrefix("www.") { host.removeFirst(4) }
+    /// Play's WebUrlPolicy.host as the 更多 panel shows it: lower case, without www.
+    private static func shownHost(_ url: URL) -> String? {
+        guard var host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
         return host
     }
 
@@ -400,7 +402,7 @@ struct BrowserView: View {
         #if WOOWTECHBOT
         let url = browser.webView.url
         let mika = MikaVisualPalette(colorScheme)
-        BrowserPageAskOverlay(ask: pageAsk, chat: chat, site: url.map(Self.siteName) ?? browser.address,
+        BrowserPageAskOverlay(ask: pageAsk, chat: chat, site: url.map { workspace.siteName($0) } ?? browser.address,
                               pageTitle: browser.webView.title ?? "", localizer: localizer,
                               colors: ChatWebTaskColors(ink: mika.ink, secondaryInk: mika.secondaryInk, accent: mika.accent,
                                                         fill: mika.assistant, background: mika.background),
@@ -512,8 +514,20 @@ struct BrowserView: View {
             List {
                 if let url = safeShareURL {
                     Section {
-                        Text(url.host ?? localizer.text(.browserChromeWebsite)).font(.headline)
-                        Text(url.absoluteString).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        // Play's BrowserMoreSheet: the site tile, its name and its host.
+                        if let host = Self.shownHost(url) {
+                            HStack(spacing: 12) {
+                                BrowserSiteTile(face: workspace.siteFace(host), size: 28)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: workspace.siteFace(host).name).font(.body.weight(.semibold)).lineLimit(1)
+                                    Text(verbatim: host).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("browser.more.site")
+                        } else {
+                            Text(localizer.text(.browserChromeWebsite)).font(.headline)
+                        }
                     }
                 }
                 Section {

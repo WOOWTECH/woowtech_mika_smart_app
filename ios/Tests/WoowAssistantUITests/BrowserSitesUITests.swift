@@ -27,12 +27,12 @@ final class BrowserSitesUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["browser.start"].waitForExistence(timeout: 15))
         let bookmark = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "browser.favorite.open.")).firstMatch
         XCTAssertTrue(bookmark.waitForExistence(timeout: 10))
-        XCTAssertEqual(bookmark.label, "Sites fixture")
+        XCTAssertEqual(bookmark.label, "example", "Play SiteLooks: no name read yet, so the registrable domain without its suffix")
         let signed = app.buttons["sites.favorite.open.example.net"]
         let checked = app.buttons["sites.favorite.open.example.com"]
         let searched = app.buttons["sites.favorite.open.example.org"]
         for tile in [signed, checked, searched] { XCTAssertTrue(tile.exists, tile.identifier) }
-        XCTAssertEqual(signed.label, "mail.example.net")
+        XCTAssertEqual(signed.label, "example")
         XCTAssertEqual(signed.value as? String, legend, "A signed-in site carries the dot")
         XCTAssertTrue(app.descendants(matching: .any)["sites.legend"].exists)
         XCTAssertTrue(bookmark.frame.minX < signed.frame.minX && signed.frame.minX < checked.frame.minX
@@ -46,7 +46,7 @@ final class BrowserSitesUITests: XCTestCase {
         remove.tap()
         let removed = app.staticTexts["browser.toast"].firstMatch
         XCTAssertTrue(removed.exists || removed.waitForExistence(timeout: 3))
-        XCTAssertEqual(removed.label, "已移除「news.example.org」")
+        XCTAssertEqual(removed.label, "已移除「example」")
         app.buttons["browser.favorites.done"].tap()
         waitUntilGone(app.buttons["browser.favorites.done"])
         waitUntilGone(searched)
