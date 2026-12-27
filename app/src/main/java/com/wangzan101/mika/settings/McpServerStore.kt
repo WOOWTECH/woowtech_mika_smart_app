@@ -109,6 +109,8 @@ class McpServerStore(
 
     @Synchronized fun add(config: McpServerConfig, token: String? = null): Result<McpServerConfig> {
         validate(config)?.let { return Result.failure(IllegalArgumentException(it)) }
+        // 带 Key 新增时先确认凭据读得到:读不到就抛 IOException,连配置也不存,免得留下一个没有 Key 的 server、使用者重试又多一个
+        if (!token.isNullOrBlank()) loadSecrets()
         val next = _servers.value + config
         saveConfigs(next)
         _servers.value = next

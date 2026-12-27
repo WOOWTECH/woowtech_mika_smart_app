@@ -84,6 +84,17 @@ class McpReadPersistenceTest {
         }
     }
 
+    /** 带 Key 新增时凭据读不到:整个新增失败,不留下一个没有 Key 的 server。 */
+    @Test fun addingWithATokenWhileUnreadableAddsNothing() {
+        val s = store()
+        val a = s.add("A", "https://a.example/mcp", "one").getOrThrow()
+        failNext = true
+        assertTrue(runCatching { s.add("B", "https://b.example/mcp", "two") }.isFailure)
+        assertEquals(listOf(a), s.servers.value)
+        assertEquals(listOf(a), store().servers.value)
+        assertEquals("one", store().token(a.id))
+    }
+
     /** 文件真的不存在时照舊從空表開始。 */
     @Test fun missingFileStartsEmpty() {
         val s = store()
