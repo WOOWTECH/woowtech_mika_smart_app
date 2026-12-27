@@ -4,6 +4,15 @@
 <dict>
     <key>NSPrivacyTracking</key>
     <false/>
+    <!-- Collected = sent off the device where WOOWTECH or a partner whose code is in the app can keep it (Apple's App
+         Privacy definition). Only the AI response report goes to WOOWTECH (its relay keeps it 30 days).
+         Not listed, by the same rule (S1 in ios/docs/play-parity-20261227/store-materials-draft.md §2):
+         - Approximate location (G5): handed only to the selected woowtechbot service's website after the in-app and
+           system prompts. Those services are run by the user or their organization, not WOOWTECH, like everything
+           else that site receives. If WOOWTECH runs a service that app users connect to and it keeps the location,
+           add NSPrivacyCollectedDataTypeCoarseLocation (App Functionality) together with the rest of S2.
+         - Network proxy (B7): traffic goes through a proxy the user enters; the address stays in the Keychain.
+         - create_document HTML/CSV/PDF and the run timeline (D8, D10): written and kept on the device. -->
     <key>NSPrivacyCollectedDataTypes</key>
     <array>
         <dict>

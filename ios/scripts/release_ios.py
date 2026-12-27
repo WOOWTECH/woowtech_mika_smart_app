@@ -254,7 +254,10 @@ def verify_macho(output):
 def verify_required_reasons(app):
     # Audit packaged resources in each bundle that directly uses these APIs.
     # App: settings, elapsed timers, selected-file metadata, generated-cache
-    # timestamps, and attachment write-space checks. Frameworks: own settings.
+    # timestamps, and attachment write-space checks. Frameworks: own settings;
+    # Browser: pending-upload folder dates and run-timeline step timing;
+    # Documents: audio temp/selected-file metadata and write-space checks;
+    # Persistence: own-file attributes and transfer expiry timers.
     required = {
         ".": {
             "UserDefaults": ("CA92.1",),
@@ -264,6 +267,9 @@ def verify_required_reasons(app):
         },
         "Frameworks/AssistantModels.framework": {"UserDefaults": ("CA92.1",)},
         "Frameworks/AssistantSkills.framework": {"UserDefaults": ("CA92.1",)},
+        "Frameworks/AssistantBrowser.framework": {"FileTimestamp": ("C617.1",), "SystemBootTime": ("35F9.1",)},
+        "Frameworks/AssistantDocuments.framework": {"FileTimestamp": ("3B52.1", "C617.1"), "DiskSpace": ("E174.1",)},
+        "Frameworks/AssistantPersistence.framework": {"FileTimestamp": ("C617.1",), "SystemBootTime": ("35F9.1",)},
     }
     for relative, categories in required.items():
         label = "App" if relative == "." else relative

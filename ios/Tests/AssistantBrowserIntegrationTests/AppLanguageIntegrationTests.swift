@@ -64,6 +64,14 @@ import XCTest
         switch try XCTUnwrap(Bundle.main.bundleIdentifier) {
         case "io.woowtech.assistant":
             XCTAssertEqual(microphone, "渥屋助理會在你用說的輸入訊息（例如用說的列出要買的東西），或在你所選 woowtechbot 服務的網站經你同意使用時使用麥克風。")
+            // G5: only the selected woowtechbot service's website gets a location, an approximate one, after the
+            // in-app prompt (Play bot_web_location.xml); browsed pages and web tasks are always denied (F5).
+            XCTAssertEqual(prompts["NSLocationWhenInUseUsageDescription"] as? String,
+                           "渥屋助理只在你所選 woowtechbot 服務的網站要求使用位置、並經你在 App 裡同意時，才把你的大略位置交給該網站（例如查詢附近地點）；不會提供精確位置。")
+            let english = try XCTUnwrap(NSDictionary(contentsOf: Bundle.main.bundleURL
+                .appendingPathComponent("en.lproj/InfoPlist.strings")))
+            XCTAssertEqual(english["NSLocationWhenInUseUsageDescription"] as? String,
+                           "woowtech agent gives your approximate location only to your selected woowtechbot service's website, when it asks and you allow it in the app (for example, to find nearby places). It never gives your precise location.")
         case "io.woowtech.assistant.bot": XCTAssertEqual(microphone, "渥屋助理會在你用說的輸入訊息時使用麥克風。")
         case let other: XCTFail("Unknown app \(other)")
         }

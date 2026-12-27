@@ -47,6 +47,29 @@ class VoiceInputStandaloneTests(unittest.TestCase):
         self.assertTrue(header.startswith("/*") and end, "zh-Hans.lproj/InfoPlist.strings explains itself")
         self.assertEqual(body, (resources / "zh-Hant.lproj/InfoPlist.strings").read_text())
 
+    def test_location_prompt_names_only_the_woowtechbot_site_and_approximate_location(self):
+        # G5／F5: only the selected woowtechbot service's website gets a location, an approximate one, after the
+        # in-app prompt (Play bot_web_location.xml); the plists and the localized prompts must say the same.
+        def prompt(path):
+            if path.suffix == ".plist":
+                return plistlib.loads(path.read_bytes())["NSLocationWhenInUseUsageDescription"]
+            found = re.findall(r'^"NSLocationWhenInUseUsageDescription" = "([^"\\]*)";$', path.read_text(), re.M)
+            self.assertEqual(len(found), 1, path.name)
+            return found[0]
+        resources = ROOT / "Sources/App/Resources"
+        traditional = prompt(resources / "zh-Hant.lproj/InfoPlist.strings")
+        for name in ("Info-Release.plist", "Info-Debug.plist"):
+            with self.subTest(plist=name):
+                self.assertEqual(prompt(ROOT / "Configuration" / name), traditional)
+        for text, site, approximate in ((traditional, "woowtechbot 服務的網站", "大略位置"),
+                                        (prompt(resources / "en.lproj/InfoPlist.strings"),
+                                         "woowtechbot service's website", "approximate location")):
+            with self.subTest(text=text):
+                self.assertIn(site, text)
+                self.assertIn(approximate, text)
+                self.assertNotIn("目前網站", text)
+                self.assertNotIn("current website", text)
+
     def test_pure_state_machine_with_fake_driver(self):
         result = subprocess.run(["bash", str(ROOT / "scripts/check_voice_input.sh")],
                                 cwd=ROOT, text=True, capture_output=True, timeout=90)

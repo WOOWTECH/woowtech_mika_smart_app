@@ -75,11 +75,16 @@ def add_extension(app, info):
     return extension
 
 
+# Frameworks that use required-reason APIs and carry their own manifest (release.verify_required_reasons).
+FRAMEWORK_MANIFESTS = ("AssistantModels", "AssistantSkills", "AssistantBrowser", "AssistantDocuments",
+                       "AssistantPersistence")
+
+
 def copy_privacy_manifest(app):
     sources = Path(__file__).resolve().parents[1] / "Sources"
     (app / "ThirdPartyNotices.json").write_bytes((sources / "App/Resources/ThirdPartyNotices.json").read_bytes())
     (app / "PrivacyInfo.xcprivacy").write_bytes((sources / "App/PrivacyInfo.xcprivacy").read_bytes())
-    for name in ("AssistantModels", "AssistantSkills"):
+    for name in FRAMEWORK_MANIFESTS:
         framework = app / "Frameworks" / (name + ".framework")
         framework.mkdir(parents=True, exist_ok=True)
         (framework / "PrivacyInfo.xcprivacy").write_bytes((sources / name / "PrivacyInfo.xcprivacy").read_bytes())
@@ -156,8 +161,38 @@ class PrivacyManifestTests(unittest.TestCase):
                     with self.assertRaisesRegex(release.ReleaseError, category):
                         release.verify_required_reasons(app)
 
+    def test_each_source_bundle_declares_the_required_reason_apis_it_uses(self):
+        # Each framework and extension is its own binary, so the app's manifest does not cover it. A crude source
+        # scan (comments and string literals dropped) catches a new use of a category the bundle does not declare.
+        patterns = {
+            "UserDefaults": r"\bUserDefaults\b|@AppStorage|@SceneStorage",
+            "FileTimestamp": r"\b(?:creationDate|contentModificationDate|contentAccessDate|attributeModificationDate"
+                             r"|addedToDirectoryDate)(?:Key)?\b|\battributesOfItem\b|(?<![\w.])(?:l|f)?stat\("
+                             r"|\bfstatat\(|\bgetattrlist\b|\bfileModificationDate\b|\bfileCreationDate\b",
+            "SystemBootTime": r"\bsystemUptime\b|\bmach_absolute_time\b|\buptimeNanoseconds\b",
+            "DiskSpace": r"\bvolume(?:Available|Total)Capacity\w*|\bsystemFreeSize\b|\bsystemSize\b|\bf?statfs\b",
+            "ActiveKeyboards": r"\bactiveInputModes\b",
+        }
+        sources = Path(__file__).resolve().parents[1] / "Sources"
+        bundles = sorted(path for path in sources.iterdir() if path.is_dir())
+        self.assertIn(sources / "AssistantBrowser", bundles)
+        for bundle in bundles:
+            used = set()
+            for swift in bundle.rglob("*.swift"):
+                for line in swift.read_text().splitlines():
+                    code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', line).split("//")[0]
+                    used.update(category for category, pattern in patterns.items() if re.search(pattern, code))
+            manifest = bundle / "PrivacyInfo.xcprivacy"
+            entries = plistlib.loads(manifest.read_bytes())["NSPrivacyAccessedAPITypes"] if manifest.exists() else []
+            declared = {entry["NSPrivacyAccessedAPIType"].removeprefix("NSPrivacyAccessedAPICategory") for entry in entries}
+            with self.subTest(bundle=bundle.name):
+                self.assertEqual(sorted(used - declared), [])
+        # Every framework manifest is in the release audit's fixture (App and the extensions are checked elsewhere).
+        frameworks = {bundle.name for bundle in bundles if (bundle / "PrivacyInfo.xcprivacy").exists()} - {"App", "ShareExtension"}
+        self.assertEqual(frameworks, set(FRAMEWORK_MANIFESTS))
+
     def test_app_reason_cannot_cover_missing_or_invalid_framework_manifest(self):
-        for name in ("AssistantModels", "AssistantSkills"):
+        for name in FRAMEWORK_MANIFESTS:
             with tempfile.TemporaryDirectory() as directory:
                 app = Path(directory)
                 copy_privacy_manifest(app)
@@ -468,7 +503,8 @@ class BuildTests(unittest.TestCase):
                         self.assertEqual(report["ats_key_absent"], ats is None)
                         self.assertTrue(report["ats_local_networking_only"])
                         self.assertTrue(report["notification_extension_verified"])
-                        self.assertEqual(report["verified_binary_count"], 4)
+                        # App, notification extension and each framework copy_privacy_manifest adds.
+                        self.assertEqual(report["verified_binary_count"], 2 + len(FRAMEWORK_MANIFESTS))
                         self.assertTrue(report["browser_media_purpose_strings_verified"])
                         self.assertTrue(report["required_reason_entries_verified"])
                         self.assertEqual(report["signature_verified"], signed)
