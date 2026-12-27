@@ -547,7 +547,13 @@ jobs:
           test -f "$appex/PrivacyInfo.xcprivacy"
           for lang in en zh-Hant zh-Hans; do test -d "$appex/$lang.lproj"; done
           codesign -d --entitlements :- "$appex" 2>/dev/null | tee build/share-preview/appex-entitlements.plist
-          grep -q 'com.apple.security.application-groups' build/share-preview/appex-entitlements.plist
+          # Simulator builds sign with a minimal entitlement set (AssistantShareExtension.appex.xcent)
+          # and link the full one (-Simulated.xcent, XML) into the executable's __TEXT,__entitlements
+          # section, which is what the simulator enforces. Accept the group from either place.
+          if ! grep -q 'com.apple.security.application-groups' build/share-preview/appex-entitlements.plist; then
+            grep -a -r -l 'com.apple.security.application-groups' "$appex" | tee build/share-preview/appex-entitlements-section.txt
+            test -s build/share-preview/appex-entitlements-section.txt
+          fi
           echo "extension bundle ok" | tee build/share-preview/result.txt
       - name: Preserve share preview evidence
         if: always()
