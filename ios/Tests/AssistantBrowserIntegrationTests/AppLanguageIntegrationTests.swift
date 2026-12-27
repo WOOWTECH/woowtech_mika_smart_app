@@ -58,11 +58,12 @@ import XCTest
         XCTAssertEqual(prompts, traditional)
         // Each app packages its own prompts: the App Store app's give an example of their use (2538958b, App
         // Review 5.1.1(ii)); the Bot app's (Configuration/BotResources) leave out websites, which it never gives
-        // the microphone (97da960a, Q2).
+        // the microphone (97da960a, Q2). Since owner 12/27 (F4) the App Store app also denies browsed pages, so its
+        // prompts name only the selected woowtechbot service's website, which still asks in the app first.
         let microphone = prompts["NSMicrophoneUsageDescription"] as? String
         switch try XCTUnwrap(Bundle.main.bundleIdentifier) {
         case "io.woowtech.assistant":
-            XCTAssertEqual(microphone, "渥屋助理會在你用說的輸入訊息（例如用說的列出要買的東西），或允許網站使用麥克風時使用麥克風。")
+            XCTAssertEqual(microphone, "渥屋助理會在你用說的輸入訊息（例如用說的列出要買的東西），或在你所選 woowtechbot 服務的網站經你同意使用時使用麥克風。")
         case "io.woowtech.assistant.bot": XCTAssertEqual(microphone, "渥屋助理會在你用說的輸入訊息時使用麥克風。")
         case let other: XCTFail("Unknown app \(other)")
         }

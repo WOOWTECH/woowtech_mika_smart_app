@@ -90,7 +90,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 | F1 | 分頁、常用網站、最近瀏覽、桌面／行動版切換 | browser/UserBrowser.kt | BrowserView.swift；docs/MANUAL_BROWSER_SITE_MODES.md | same（沒逐項比） | 否 | — |
 | F2 | 問這一頁 | BrowserScreen.kt:53,148 | 開關 askThisPage 關（BrowserView.swift:384-387；Info-Release.plist:51-52） | play_only_doable | 否 | 隱私頁寫進去之後打開 |
 | F3 | 搜尋引擎選擇、自訂搜尋引擎 | 固定 Google（brand.properties:20；AddressInput.kt:15） | BrowserSearchSettingsView.swift；BrowserView.swift:550-555 | ios_only→上架版關（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」。新開關 SearchEngineChoice，上架版關：「更多」選單沒有搜尋引擎入口；搜尋、搜尋頁比對、網頁任務一律用 Google，以前存的選擇也當 Google（21b86d25c） |
-| F4 | 網頁要用相機、麥克風 | 一律拒絕（cap/web/WebTab.kt:316-318） | 正式版會問（BrowserSession.swift:1431-1440；Info-Release.plist:55-56） | ios_only→照 Play（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」：DenyPageMedia 上架版改 true（Release、Debug 兩份 plist；ebd3bf4a3），取代 11/29「照舊會問」的決定。還沒改：NSCameraUsageDescription、NSMicrophoneUsageDescription 和 InfoPlist.strings 仍寫「或允許網站使用相機／麥克風時」（woowtechbot 網站仍會問，所以要改成只講 woowtechbot 網站），AppLanguageIntegrationTests 也釘著那句麥克風文字，送審前要一起改 |
+| F4 | 網頁要用相機、麥克風 | 一律拒絕（cap/web/WebTab.kt:316-318） | 正式版會問（BrowserSession.swift:1431-1440；Info-Release.plist:55-56） | ios_only→照 Play（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」：DenyPageMedia 上架版改 true（Release、Debug 兩份 plist；ebd3bf4a3），取代 11/29「照舊會問」的決定。權限說明已改（本機、未建置）：NSCameraUsageDescription、NSMicrophoneUsageDescription（Release、Debug 兩份 plist 和 Sources/App/Resources 三份 InfoPlist.strings）把「或允許網站使用相機／麥克風時」改成只講「你所選 woowtechbot 服務的網站經你同意使用時」（BotWebSession.swift:783 起：服務頁要相機或麥克風都會先在 App 裡問，同意後再問系統），AppLanguageIntegrationTests 釘的麥克風文字一起改；Bot 版自己的 BotResources 和 Info-WoowtechBot.plist 沒動 |
 | F5 | 網頁要用位置 | 一律拒絕（WebTab.kt:320-322） | 沒查到攔截，應是 WebKit 自己問 | ios_only（待實測） | 否 | 先在模擬器確認 |
 | F6 | 下載 | 存到系統「下載」（cap/web/WebDownloads.kt） | App 內下載清單（BrowserDownloadViews.swift） | differs | 否 | 平台不同，維持 |
 
@@ -144,7 +144,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 | WoowFeatureProviderSpeech | false | true | C6（Play 有） | 沒動；隱私頁寫進去之後改 true |
 | WoowFeatureAskThisPage | false | true | F2（Play 有） | 沒動；隱私頁寫進去之後改 true |
 | WoowFeatureBotPush | false | true | A2、H2、H3（Play 有） | 沒動；APNs 和伺服器好了之後改 true |
-| WoowFeatureDenyPageMedia | **true**（原本 false） | true | F4 | 照 Play 改（ebd3bf4a3）。相機／麥克風權限說明還沒跟著改，見 F4 |
+| WoowFeatureDenyPageMedia | **true**（原本 false） | true | F4 | 照 Play 改（ebd3bf4a3）。相機／麥克風權限說明已跟著改（本機、未建置），見 F4 |
 
 新開關（上架版 false、Bot 版 true；每個都有一個 `-UITest…` 參數，只在 Debug 加 `-UITestMode` 時能打開，給 UI 測試用）：
 
@@ -176,7 +176,7 @@ F5（一般瀏覽器網頁要位置）要先在模擬器確認 iOS 會不會問�
 - Debug 版的新開關預設是關，UI 測試靠 `-UITest…` 參數打開；有加參數的是 DocumentExportUITests、BrowserSearchUITests、AppLanguagePhase2UITests。漏加的 UI 測試會在 CI 失敗。
 - 這幾支會在本機呼叫 swiftc 編譯的 Python 檢查沒跑，照規則留給 runner：test_chat_branch_title.py、check_document_creation.py、check_browser_search_app.py、check_profile_chat_app.py。
 - 12/27 修正輪補：ChatSession 現在用到 ChatSelfConfigurationTools，所以 Mac 上的 App 檢查（check_task_notifications.py 的 APPS、check_profile_chat_app.py 的 APP_SOURCES，連帶 check_chat_streaming_app.py、check_conversation_archive_app.py 等）都要把它加進檔案清單，已加；這些不在 CI 裡，沒跑。
-- 還沒改、送審前要改：相機和麥克風的權限說明（F4；上架版一般瀏覽器網頁一律拿不到相機和麥克風，但 woowtechbot 服務頁在使用者同意後仍可用麥克風，所以「允許網站使用」只對一部分；要先確認服務頁的相機／麥克風規則再改字）；隱私頁對應段落（見 store-materials-draft.md 第 3.3 節）。
+- 已改（本機、未建置、未實測）：相機和麥克風的權限說明（F4）。查過程式：上架版一般瀏覽器（BrowserSession）和聊天裡的網頁工作分頁（ChatWebTaskTab）一律拒絕；woowtechbot 服務頁（BotWebSession）相機、麥克風都可以用，但要先在 App 裡經使用者同意、再過系統權限。所以說明改成只講「你所選 woowtechbot 服務的網站」。還沒做：隱私頁對應段落（見 store-materials-draft.md 第 3.3 節；隱私頁源碼在另一條本機分支 relay/ios-privacy-on-play-20261207）。
 
 ## 十二、這次分支對開關做了什麼
 

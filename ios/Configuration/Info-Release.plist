@@ -20,11 +20,11 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>渥屋助理會在你掃描所選服務的配對 QR、於聊天中拍照附加（例如拍下學校通知單或繳費單，請助理整理重點），或允許網站使用相機時使用相機。</string>
+	<string>渥屋助理會在你掃描所選服務的配對 QR、於聊天中拍照附加（例如拍下學校通知單或繳費單，請助理整理重點），或在你所選 woowtechbot 服務的網站經你同意使用時使用相機。</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>渥屋助理只在你允許目前網站使用位置時提供位置，例如網站上的附近地點查詢。</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>渥屋助理會在你用說的輸入訊息（例如用說的列出要買的東西），或允許網站使用麥克風時使用麥克風。</string>
+	<string>渥屋助理會在你用說的輸入訊息（例如用說的列出要買的東西），或在你所選 woowtechbot 服務的網站經你同意使用時使用麥克風。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>只有在你主動加入區域網路上的 woowtechbot 服務，或把模型服務、MCP 伺服器設成區域網路上的 HTTPS 位址時（例如放在家裡電腦上、已設定 HTTPS 的模型服務），渥屋助理才會連到你區網裡的那台裝置。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
