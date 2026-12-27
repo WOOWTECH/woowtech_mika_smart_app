@@ -38,7 +38,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 | B4b | 任務執行 › 任務進行時螢幕常亮 | SettingsSubPages.kt:220-222 | 沒查到 | play_only_doable | 是 | 用系統的防自動鎖定 |
 | B4c | 任務執行 › 步數上限 | SettingsSubPages.kt:223-229 | 沒查到 | play_only_doable | 是 | — |
 | B4d | 任務執行 › 同時任務數 | 只在 speed.parallelTasks 開時顯示（SettingsScreen.kt:131）；預設開不開沒查到 | 沒有 | play_only_doable（待查） | 是 | 先查 Play 預設 |
-| B4e | 任務執行 › 允許助手改自己的設定 | SettingsSubPages.kt:236-245；SelfConfigImpl.kt:19-27 | 12/27 照 Play 加回：「設定 › 任務執行 › 允許渥屋助理改自己的設定」，預設關（新鍵 selfConfiguration.assistantMayChange.v2，11/13 以前存的舊授權不算數）；打開後聊天才提供 settings_list、settings_set，跟 Play 商店版（phoneControl=false）一樣只有外觀，Play 的螢幕常亮 iOS 沒有這個設定所以不列（b38f56a82、a50b48969；docs/ANDROID_PARITY_WORKLIST.md 該列已改） | differs→照 Play（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」：照 Play 加回。內建技能 configure-mika 還沒加回 |
+| B4e | 任務執行 › 允許助手改自己的設定 | SettingsSubPages.kt:236-245；SelfConfigImpl.kt:19-27 | 12/27 照 Play 加回：「設定 › 任務執行 › 允許渥屋助理改自己的設定」，預設關（新鍵 selfConfiguration.assistantMayChange.v2，11/13 以前存的舊授權不算數）；打開後聊天才提供 settings_list、settings_set，跟 Play 商店版（phoneControl=false）一樣只有外觀，Play 的螢幕常亮 iOS 沒有這個設定所以不列（b38f56a82、a50b48969；docs/ANDROID_PARITY_WORKLIST.md 該列已改） | differs→照 Play（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」：照 Play 加回。**還不是不多不少**：Play 商店版（phoneControl=false）能改外觀和螢幕常亮（SelfConfigImpl.kt:19-24，KEY_KEEP_ON 沒有 phoneControl 條件），iOS 只能改外觀；內建技能 configure-mika 也還沒加回；要等 B4b（螢幕常亮）和這個技能補上才算一致。已知差異：① settings_set 給模型的說明，Play 是「改之前先說要改哪一項」，iOS 的指令回覆只能放 JSON、同一則回覆講不了話，所以改成「改完再說改了什麼、新值是什麼」（12/27 修正輪；b38f56a82 原本還多了一句「不清楚就反問」，Play 沒有，已拿掉；b38f56a82 訊息說「照 prompts/tools/settings_*.md」說得太滿）；② 給模型看的標籤 Play 寫死簡體「外观」，iOS 用繁體「外觀」；③ 首頁「任務執行」那一列的副標，iOS 是「改自己的設定」，Play 是「自主模式、螢幕常亮、步數上限與同時任務數」（strings_woowtech.xml:29），暫時差異 |
 | B5 | 我的資料 › 記憶與資料的副標 | 「記憶、技能與網站登入」（woowtech strings_woowtech.xml:26） | 「記憶、技能、操作路線與網站登入」（AppText.swift:3469） | differs | 否 | 改成 Play 的用詞 |
 | B6 | 隱私權政策放在哪 | 設定 › 我的資料（SettingsScreen.kt:314-317）；/privacy/play（strings_woowtech.xml:61） | 「關於」頁（MikaAboutView.swift:71-72）；/privacy/ios（MikaAboutInfo.swift:30） | differs | 否 | 位置照 Play；網址分平台維持 |
 | B7 | 進階 › 網路代理 | SettingsScreen.kt:188；NetProxySettings.kt | 進階頁只有 MCP（MikaAlignedSettingsView.swift:208-240） | play_only_doable | 否 | 模型連線和 WKWebView（iOS 17 起）都能設代理；進階頁副標要一起改 |
@@ -53,7 +53,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 |---|---|---|---|---|---|---|
 | C1 | 服務商預設（OpenRouter、Requesty、OpenCode Go、Anthropic、Gemini、OpenAI、xAI、Mistral、Groq、Ollama、LM Studio、自訂） | settings/ProviderPresets.kt | AssistantModels/ModelProviders.swift:707-720 | same | 否 | — |
 | C2 | 帳號登入 | ChatGPT、xAI／Grok、OpenRouter（ui/AccountSignIn.kt:45-48） | 上架版只有 ChatGPT、OpenRouter；除錯版還有 xAI（ModelAccountViews.swift:89-95；三種的定義在 ModelAccountSignIn.swift:24-25） | differs | 否 | owner 11/24 決定上架版不開 xAI（App Review 5.2.2，commit 2538958b），維持 |
-| C3 | 模型服務／MCP 走區網 HTTP | 禁止，只能 HTTPS 或 localhost（PlayTransportPolicy.kt:20-24） | 允許（LocalNetworkAddress.swift:22-29；Info-Release.plist:17-20,28-29） | ios_only→照 Play（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」。新開關 LANModelHTTP，正式版關（bd4261d96：套件內 ModelTransportPolicy 由 App 啟動時設定；只允許 127.0.0.1／localhost 的 HTTP，跟 Play 一樣；以前存的區網 HTTP 服務還打得開、可以刪，但送出會被擋；上架版的區網權限說明改成「區域網路上的 HTTPS 位址」）。還沒處理：上架版的 MCP 新增畫面本來就沒有「允許 HTTP」開關，所以連 localhost 的 HTTP 也存不了（Play 有「允許同一支手機的 HTTP」）；Play 的 BotServiceRegistry 也禁止 woowtechbot 走區網 HTTP，iOS 這條沒動 |
+| C3 | 模型服務／MCP 走區網 HTTP | 禁止，只能 HTTPS 或 localhost（PlayTransportPolicy.kt:20-24） | 允許（LocalNetworkAddress.swift:22-29；Info-Release.plist:17-20,28-29） | ios_only→照 Play（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」。新開關 LANModelHTTP，正式版關（bd4261d96：套件內 ModelTransportPolicy 由 App 啟動時設定；只允許 127.0.0.1／localhost 的 HTTP，跟 Play 一樣；以前存的區網 HTTP 服務還打得開、可以刪，但送出會被擋；上架版的區網權限說明改成「區域網路上的 HTTPS 位址」）。12/27 修正輪：以前存的區網 HTTP 服務，抓模型清單也不送（ModelCatalog 的每一頁和 AccountModelList.fetch 都先檢查，API Key 不會走明文區網），畫面上顯示「這台裝置以外的服務請使用 https://…」；聊天送出被擋時也改顯示這句，不再是一般的「傳送失敗」。MCP：App 目標有定義 WOOWTECHBOT（12/01 合成單一 App），所以上架版也是用同一個 MCP 對話框，裡面有「允許 HTTP」勾選框；上架版的勾選框文字改成「允許這台裝置的 HTTP」，跟錯誤訊息一致，勾了可以存 127.0.0.1／localhost 的 HTTP（跟 Play「允許同一支手機的 HTTP」一樣）。以前存的區網 HTTP MCP 伺服器，載入位址時就會丟「這台裝置以外的伺服器請使用 HTTPS…」。還沒處理：Play 的 BotServiceRegistry 也禁止 woowtechbot 走區網 HTTP，iOS 這條沒動 |
 | C4 | Token 用量 | UsageScreen.kt | TokenUsageView.swift | same | 否 | — |
 | C5 | 語音輸入：系統辨識、關閉 | voice/SystemSpeech.kt；SpeechModelScreen.kt | VoiceSettingsView.swift | same | 否 | — |
 | C6 | 語音輸入：服務商語音模型 | voice/ProviderSpeech.kt | 開關 providerSpeech 關（AppEditionFeatures.swift:8；Info-Release.plist:57-58） | play_only_doable | 否 | 隱私頁寫進去之後打開 |
@@ -133,6 +133,8 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 
 開關機制：`ios/Sources/App/AppEditionFeatures.swift` 讀 Info.plist 的 `WoowFeature*`。`flag()` 在鍵不存在時回傳 **true**，所以每個開關都寫進 Info-Release、Info-Debug、Info-WoowtechBot 三份 plist，不然會預設打開。慣例：Debug 跟 Release 一樣（上架版的值）；WoowtechBot（非上架版）維持原本的行為（開）。
 
+**注意：Info-WoowtechBot.plist 目前沒有任何建置在用。** 12/01 合成單一 App 之後，project.yml 的 App 目標只用 Info-Release／Info-Debug，project-woowtechbot.yml 只是 include project.yml；`git grep Info-WoowtechBot` 只在文件裡出現。所以「Bot 版維持開」只是把那份 plist 寫齊，沒有任何建置或測試驗證過；`AppEditionIdentityIntegrationTests` 裡 `io.woowtech.assistant.bot` 那個分支也走不到。這是 12/27 以前就有的狀況，不是這次造成的。
+
 決定：owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」。下表「上架版」一欄是本機分支 plist 裡的值（`plutil -p` 讀出），**還沒編譯、沒在打包好的 App 裡驗證**。
 
 原有的開關：
@@ -169,16 +171,18 @@ F5（一般瀏覽器網頁要位置）要先在模擬器確認 iOS 會不會問�
 - Android 線事實檔 arch-facts-20261225.md（本機交接資料，不在 repo；已讀）。
 - B4e、F4、D1、G11 已由 owner 12/27 定（透過 cluster1 轉達，(c)3 全照建議），不再待決。
 - 12/27 的程式改動都**沒有型別檢查、編譯、單元測試、UI 測試、模擬器實測**，全部要等推到 GitHub 後由 runner 跑。這台只做了 `xcrun swiftc -parse`、`plutil -lint` 和幾支單獨的 Python 檢查。各 commit 訊息裡列了做過的檢查。
-- 要等 runner 才知道的重點：ChatFileCreation 的 PDF 專用路徑、BrowserWorkspace 的搜尋設定、ModelTransportPolicy 的全域開關與兩支新單元測試檔（ModelTransportPolicyTests、MCPTransportPolicyTests）、MCPSettingsChecks 的兩種模式、SelfConfigurationTests 與 SelfConfigurationUITests、ChatSession 裡設定工具的路由、App 內嵌的 BrowserSearchIntegrationTests（斷言數會多 1 條）。
+- B4e 的範圍問題（runner 測試時順便看）：一般聊天只有在 skillIndex 不是 nil 時才提供設定工具。查過：send() 一律傳 `.some(chatSkillCatalog().index())`，只有記憶流程失敗後「請直接回答」那一次（answerWithoutCommands，holdsCommand）傳 nil，那次 file_create 也不提供、本來就不給任何指令，所以不算缺口。
+- 要等 runner 才知道的重點：ChatFileCreation 的 PDF 專用路徑（12/27 修正輪新增 App 內嵌測試 PlayParityHostToolsTests）、ChatStreamingChecks.settingsToolsFollowTheSwitch（一般聊天開關關／開兩種情況的設定工具路由）、ModelTransportPolicyTests.testTheModelListFollowsTheSwitch、BrowserWorkspace 的搜尋設定、ModelTransportPolicy 的全域開關與兩支新單元測試檔（ModelTransportPolicyTests、MCPTransportPolicyTests）、MCPSettingsChecks 的兩種模式、SelfConfigurationTests 與 SelfConfigurationUITests、ChatSession 裡設定工具的路由、App 內嵌的 BrowserSearchIntegrationTests（斷言數會多 1 條）。
 - Debug 版的新開關預設是關，UI 測試靠 `-UITest…` 參數打開；有加參數的是 DocumentExportUITests、BrowserSearchUITests、AppLanguagePhase2UITests。漏加的 UI 測試會在 CI 失敗。
 - 這幾支會在本機呼叫 swiftc 編譯的 Python 檢查沒跑，照規則留給 runner：test_chat_branch_title.py、check_document_creation.py、check_browser_search_app.py、check_profile_chat_app.py。
-- 還沒改、送審前要改：相機和麥克風的權限說明（F4）；隱私頁對應段落（見 store-materials-draft.md 第 3.3 節）。
+- 12/27 修正輪補：ChatSession 現在用到 ChatSelfConfigurationTools，所以 Mac 上的 App 檢查（check_task_notifications.py 的 APPS、check_profile_chat_app.py 的 APP_SOURCES，連帶 check_chat_streaming_app.py、check_conversation_archive_app.py 等）都要把它加進檔案清單，已加；這些不在 CI 裡，沒跑。
+- 還沒改、送審前要改：相機和麥克風的權限說明（F4；上架版一般瀏覽器網頁一律拿不到相機和麥克風，但 woowtechbot 服務頁在使用者同意後仍可用麥克風，所以「允許網站使用」只對一部分；要先確認服務頁的相機／麥克風規則再改字）；隱私頁對應段落（見 store-materials-draft.md 第 3.3 節）。
 
 ## 十二、這次分支對開關做了什麼
 
 12/25～12/27 上午：什麼都沒改（當時 F4 和舊決定衝突、新開關要改程式，照任務規則只記錄）。
 
-12/27 下午，依 owner 12/27 透過 cluster1 轉達採用的「(c)3 全照建議」，在本機分支 `ios/play-parity-groundwork-20261227` 做了 5 個 commit（都沒推送）：
+12/27 下午，依 owner 12/27 透過 cluster1 轉達採用的「(c)3 全照建議」，在本機分支 `ios/play-parity-groundwork-20261227` 做了 5 個 commit，之後依驗證意見再加 1 個修正 commit（都沒推送）：
 
 | commit | 內容 |
 |---|---|
@@ -187,6 +191,7 @@ F5（一般瀏覽器網頁要位置）要先在模擬器確認 iOS 會不會問�
 | bd4261d96 | LANModelHTTP 接上模型和 MCP（ModelTransportPolicy），錯誤文案、區網權限說明、測試 |
 | b38f56a82 | B4e：settings_list、settings_set 和使用者開關（預設關） |
 | a50b48969 | B4e：聊天提供設定工具、「設定 › 任務執行」頁、UI 測試、ANDROID_PARITY_WORKLIST |
+| 7fffbc49f（修正輪） | 驗證意見：AssistantModels 全域變數加 nonisolated(unsafe)；模型清單也照 C3 擋；C3 錯誤文案與 MCP 勾選框文字；PDF 專用路徑和設定工具路由的測試；settings_set 說明改回 Play 的意思；Mac 檢查的檔案清單；本文件與 ANDROID_PARITY_WORKLIST 的寫法 |
 
 D1（空對話範例）和 G11（提示列）照決定不改程式。ShareIn 這次不做。
 
