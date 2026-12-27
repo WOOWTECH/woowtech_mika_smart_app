@@ -57,6 +57,10 @@ struct ContentView: View {
     @State private var serviceCoverShown = false
     /// A service waits for a sheet or cover of this window to finish closing (`presentWaitingService`).
     @State private var serviceWaitsForSheet = false
+    /// The inbox's own sheet or cover (切換助理／服務, 名稱與圖示 in BotConversationList) is open; a service waits for it
+    /// too. Counting up asks the inbox to close them.
+    @State private var inboxPresentationOpen = false
+    @State private var inboxPresentationDismissals = 0
     #else
     @State private var showsDrawer = false
     #endif
@@ -156,13 +160,15 @@ struct ContentView: View {
             guard service != nil else { serviceCoverShown = false; serviceWaitsForSheet = false; return }
             browserReturnsToSettings = false
             guard !serviceCoverShown else { return }
-            guard settingsOpen || botSheet != nil || botPage != nil else { serviceCoverShown = true; return }
+            guard settingsOpen || botSheet != nil || botPage != nil || inboxPresentationOpen else { serviceCoverShown = true; return }
             serviceWaitsForSheet = true
-            closeSettings(); botSheet = nil; botPage = nil
+            closeSettings(); botSheet = nil; botPage = nil; inboxPresentationDismissals += 1
             // onDismiss does not come for a sheet that was asked to open but had not appeared yet; then nothing is on
             // screen and the service opens a little later. After a real dismissal the flag is already cleared.
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(2))
+                // The inbox's sheet may not have reported its close for the same reason.
+                if serviceWaitsForSheet { inboxPresentationOpen = false }
                 presentWaitingService()
             }
         }
@@ -466,7 +472,8 @@ struct ContentView: View {
               BotConversationList(chat: session, archive: archive, workspace: botWorkspace, localizer: localizer,
                   close: closeDrawer, new: requestNewConversation, select: botSelect,
                   search: $botHistorySearch, scrollID: $botHistoryScroll, pinned: true,
-                  popoverOpened: { historyPopoverOpen = $0 }, popoverDismissals: historyPopoverDismissals)
+                  popoverOpened: { historyPopoverOpen = $0 }, popoverDismissals: historyPopoverDismissals,
+                  presentationOpened: inboxPresentationChanged, presentationDismissals: inboxPresentationDismissals)
                   .frame(width: Self.pinnedHistoryColumn)
                   // The page colour with a hairline beside the chat, no scrim.
                   .overlay(alignment: .trailing) { palette.hair.frame(width: 0.5).ignoresSafeArea() }
@@ -548,7 +555,8 @@ struct ContentView: View {
         if let archive = session.archive {
             BotConversationList(chat: session, archive: archive, workspace: botWorkspace, localizer: localizer,
                 close: closeDrawer, new: requestNewConversation, select: botSelect,
-                search: $botHistorySearch, scrollID: $botHistoryScroll)
+                search: $botHistorySearch, scrollID: $botHistoryScroll,
+                presentationOpened: inboxPresentationChanged, presentationDismissals: inboxPresentationDismissals)
                 // Android puts the history on and takes it off at once, without a slide.
                 .transition(.identity)
         }
@@ -935,9 +943,15 @@ struct ContentView: View {
     /// A sheet or cover of this window has finished closing: the service chosen while it was open is shown now, in its
     /// own update after the dismissal, so SwiftUI presents its cover.
     private func presentWaitingService() {
-        guard serviceWaitsForSheet, !settingsOpen, botSheet == nil, botPage == nil else { return }
+        guard serviceWaitsForSheet, !settingsOpen, botSheet == nil, botPage == nil, !inboxPresentationOpen else { return }
         serviceWaitsForSheet = false
         if botWorkspace.selectedService != nil { serviceCoverShown = true }
+    }
+
+    /// The inbox's sheet or cover opened, or finished closing: a service waiting for it is shown now.
+    private func inboxPresentationChanged(_ open: Bool) {
+        inboxPresentationOpen = open
+        if !open { presentWaitingService() }
     }
 
     /// 網站登入 › a site from the sheet: the browser takes the window. Its Back opens the sheet again (below).

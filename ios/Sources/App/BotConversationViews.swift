@@ -165,6 +165,11 @@ struct BotConversationList: View {
     /// the taps here.
     var popoverOpened: (Bool) -> Void = { _ in }
     var popoverDismissals = 0
+    /// This page's own sheet and cover (切換助理／服務 and 名稱與圖示) are reported to the caller: open as soon as one is
+    /// asked for, closed once it has finished closing. A notification tap opens its service only after they have gone,
+    /// as Play's nav.reset leaves every page over the inbox first; the caller counts that request here.
+    var presentationOpened: (Bool) -> Void = { _ in }
+    var presentationDismissals = 0
     @FocusState private var searchFocused: Bool
     @State private var servicesRequest: BotServicesRequest?
     @State private var popover: BotHistoryPopover?
@@ -212,7 +217,9 @@ struct BotConversationList: View {
         .onDisappear { popoverOpened(false) }
         .onChange(of: popoverDismissals) { _, _ in popover = nil }
         .botDialog(isPresented: deleteID != nil, dismiss: { deleteID = nil }) { deleteDialog }
-        .sheet(item: $servicesRequest) { request in
+        .onChange(of: presentationShown) { _, shown in if shown { presentationOpened(true) } }
+        .onChange(of: presentationDismissals) { _, _ in servicesRequest = nil; editID = nil }
+        .sheet(item: $servicesRequest, onDismiss: presentationClosed) { request in
             BotServicesSheet(workspace: workspace, localizer: localizer, selectedID: nil, startAdding: request.adding,
                              onLocal: { servicesRequest = nil },
                              onOpen: { id in switchTo(id, manage: false) },
@@ -222,14 +229,33 @@ struct BotConversationList: View {
                                  Task { try? await Task.sleep(for: .milliseconds(350)); workspace.openWebService(id, pairingURL: url) }
                              },
                              onClose: { servicesRequest = nil })
+            #if DEBUG && targetEnvironment(simulator)
+            // -UITestLegacyServicesPushTap: a synthetic notification tap while this sheet is open (BotWorkspaceUITestFixture).
+            .overlay(alignment: .bottomTrailing) {
+                if BotWorkspaceUITestFixture.deliversPushTap(ProcessInfo.processInfo.arguments) {
+                    Button("送出測試通知點按") { BotWorkspaceUITestFixture.deliverPushTap(to: workspace) }
+                        .font(.caption2).padding(8)
+                        .accessibilityIdentifier("uitest.push.deliver")
+                }
+            }
+            #endif
         }
-        .fullScreenCover(isPresented: Binding(get: { editID != nil }, set: { if !$0 { editID = nil } })) {
+        .fullScreenCover(isPresented: Binding(get: { editID != nil }, set: { if !$0 { editID = nil } }),
+                         onDismiss: presentationClosed) {
             if let editID {
                 // Android opens it with the row's title.
                 BotProfileEditor(id: editID, archive: archive, workspace: workspace, localizer: localizer,
                                  fallbackName: rowTitle(editID)) { self.editID = nil }
             }
         }
+    }
+
+    /// 切換助理／服務 or 名稱與圖示 is open or asked for.
+    private var presentationShown: Bool { servicesRequest != nil || editID != nil }
+
+    /// One of them has finished closing; the caller hears of it once neither is left.
+    private func presentationClosed() {
+        if !presentationShown { presentationOpened(false) }
     }
 
     // MARK: Top
