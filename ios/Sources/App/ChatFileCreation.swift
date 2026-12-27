@@ -7,11 +7,12 @@ import Foundation
 /// export's PDF renderer, writing into the created-files folder
 /// (ChatCreatedFileStore). Nothing here saves, shares or sends a file; the
 /// person does that from the file's card. Without Office files (the App
-/// Store app, like Play: AppEditionFeatures.officeFiles) it makes PDF only.
+/// Store app, like Play's create_document: AppEditionFeatures.officeFiles) it
+/// makes PDF, HTML and CSV only.
 enum ChatFileCreation {
     static func tool(store: ChatCreatedFileStore, officeFiles: Bool = AppEditionFeatures.officeFiles) -> ChatFileTool {
-        ChatFileTool(offer: officeFiles ? DocumentCreationPrompts.offer : DocumentCreationPrompts.pdfOffer,
-                     inStep: officeFiles ? DocumentCreationPrompts.inStep : DocumentCreationPrompts.pdfInStep,
+        ChatFileTool(offer: officeFiles ? DocumentCreationPrompts.offer : DocumentCreationPrompts.storeOffer,
+                     inStep: officeFiles ? DocumentCreationPrompts.inStep : DocumentCreationPrompts.storeInStep,
                      accepts: { accepts($0) },
                      limitResult: DocumentCreationResult.refused("file_limit",
                         "No file was made: one request makes at most \(ChatCreatedFileLimits.maximumPerRequest) files. Tell the user which files are ready."),
@@ -32,11 +33,11 @@ enum ChatFileCreation {
         await Task.detached(priority: .userInitiated) {
             let parsed: DocumentCreationCommand
             do { parsed = try DocumentCreationCommand.parse(command) }
-            catch { return .failed(result: officeFiles ? DocumentCreationResult.failed(error) : pdfOnlyResult(error)) }
+            catch { return .failed(result: officeFiles ? DocumentCreationResult.failed(error) : storeResult(error)) }
             // A model that asks for another format anyway gets no file, whatever the offer said.
-            guard officeFiles || parsed.format == .pdf else {
+            guard officeFiles || storeFormats.contains(parsed.format) else {
                 return .failed(result: DocumentCreationResult.refused("unsupported_format",
-                    "No file was made: this app makes PDF files only. Tell the user and offer a PDF instead."))
+                    "No file was made: this app makes PDF, HTML and CSV files only. Tell the user and offer one of these instead."))
             }
             // A name the conversation already has gets a number, so the cards and a ZIP tell them apart.
             let name = DocumentFileName.unique(parsed.fileName, taken: Set(earlier.keys.map { $0.lowercased() }))
@@ -60,14 +61,17 @@ enum ChatFileCreation {
         }.value
     }
 
+    /// What the App Store app makes, as Play's create_document (DocumentToolDefinition.kt:16).
+    static let storeFormats: Set<DocumentCreationFormat> = [.pdf, .html, .csv]
+
     /// A parse failure explained without the formats this app does not make.
-    private static func pdfOnlyResult(_ error: Error) -> String {
+    private static func storeResult(_ error: Error) -> String {
         switch error as? DocumentCreationError {
         case .invalidFormat?:
-            return DocumentCreationResult.failed("invalid_format", "No file was made: format must be pdf.")
+            return DocumentCreationResult.failed("invalid_format", "No file was made: format must be pdf, html or csv.")
         case .commandTooLarge?:
             return DocumentCreationResult.failed("command_too_large",
-                "No file was made: the command is longer than \(DocumentCreationLimits.maximumCommandBytes / 1_024) KB. Make the PDF shorter.")
+                "No file was made: the command is longer than \(DocumentCreationLimits.maximumCommandBytes / 1_024) KB. Make the file shorter.")
         default:
             return DocumentCreationResult.failed(error)
         }

@@ -4,7 +4,7 @@ import Foundation
 /// Makes a sample of every format the assistant creates, with the shipped
 /// writers and the App's PDF renderer, and checks file_create's parsing and
 /// limits. scripts/validate_created_files.py then opens the samples with
-/// zipfile, python-docx, openpyxl, python-pptx and pypdf; the expected values
+/// zipfile, python-docx, openpyxl, python-pptx, pypdf, html.parser and csv; the expected values
 /// in manifest.json are written here by hand, never read back from the writers.
 @main
 enum CheckDocumentCreation {
@@ -142,6 +142,23 @@ enum CheckDocumentCreation {
                     "markdown": "## 摘要\n\n**重點**與*說明* & <符號>，END_OF_PDF_SAMPLE。\n\n| 項目 | 金額 |\n| --- | --- |\n| 合計 | 1,234 |"],
                    expected: ["kind": "pdf", "text": ["PDF 報告", "摘要", "重點", "說明", "& <符號>", "END_OF_PDF_SAMPLE", "合計", "1,234"]])
 
+        // HTML and CSV, as Play's create_document (D8): literal text under a CSP that loads nothing; one
+        // table as CSV with a BOM, CRLF, every field quoted and formulas behind an apostrophe.
+        let tables = "## 清單\n\n<script>alert(1)</script> & \"引號\"\n\n- 第一項\n- 第二項\n\n"
+            + "| 品名 | 公式 |\n| --- | --- |\n| 蘋果 & 梨 | =1+1 |\n| \"引號\" | 00123 |\n\n"
+            + "| 第二張 | 值 |\n| --- | --- |\n| -5 | @x |"
+        try create(["format": "html", "file_name": "網頁.htm", "title": "網頁 & <報告>", "markdown": tables], expected: [
+            "kind": "html", "title_text": "網頁 & <報告>",
+            "text": ["清單", "<script>alert(1)</script> & \"引號\"", "第一項", "第二項", "蘋果 & 梨", "=1+1", "第二張", "@x"],
+            "tables": 2,
+        ])
+        try create(["format": "csv", "file_name": "清單", "markdown": tables, "table_index": 0], expected: [
+            "kind": "csv", "rows": [["品名", "公式"], ["蘋果 & 梨", "'=1+1"], ["\"引號\"", "00123"]],
+        ])
+        try create(["format": "csv", "file_name": "第二張", "markdown": tables, "table_index": 1], expected: [
+            "kind": "csv", "rows": [["第二張", "值"], ["'-5", "'@x"]],
+        ])
+
         // ZIP: text files and the files made above; one stored (incompressible), one deflated, one empty.
         let noise = randomData(4_096)
         made["noise.bin"] = noise
@@ -222,6 +239,14 @@ enum CheckDocumentCreation {
         expectError(.invalidCommand, "an entry with text and file") {
             _ = try parse(["format": "zip", "file_name": "a", "entries": [["name": "x", "text": "a", "file": "b"]]])
         }
+        let csv = ["format": "csv", "file_name": "a", "markdown": "| a | b |\n| --- | --- |\n| 1 | 2 |"] as [String: Any]
+        expect(try parse(csv).tableIndex == nil && parse(csv).fileName == "a.csv", "table_index is optional")
+        expect(try parse(csv.merging(["table_index": 199]) { $1 }).tableIndex == 199, "Play's largest tableIndex")
+        expect(try parse(["format": "html", "file_name": "a.html", "markdown": "x"]).fileName == "a.html", "an html file name")
+        for bad in [-1, 200, 1.5, true, "0"] as [Any] {
+            expectError(.invalidCommand, "table_index \(bad)") { _ = try parse(csv.merging(["table_index": bad]) { $1 }) }
+        }
+        expectError(.invalidCommand, "table_index outside csv") { _ = try parse(["format": "html", "file_name": "a", "markdown": "x", "table_index": 0]) }
         expectError(.invalidEntryName, "an entry without a name") { _ = try parse(["format": "zip", "file_name": "a", "entries": [["name": " ", "text": "a"]]]) }
 
         // File names: one component, the format's extension, Windows' reserved names.
@@ -244,6 +269,13 @@ enum CheckDocumentCreation {
         expect(failed.contains(#""error":"too_many_sheets""#) && failed.contains(#""ok":false"#) && failed.contains("16"), "failure names the limit")
         expect(DocumentCreationResult.failed(DocumentCreationError.content(.invalidTable)).contains(#""error":"invalid_table""#), "table failure")
         expect(DocumentCreationResult.failed(CancellationError()).contains(#""error":"failed""#), "other failures")
+        let csvResult = DocumentCreationResult.created(fileName: "a.csv", format: .csv, bytes: 10)
+        expect(csvResult.contains(#""notice":"UTF-8 BOM; formula-like fields are prefixed with an apostrophe. Spreadsheet software may convert dates or leading zeros.""#),
+               "a CSV result carries Play's notice")
+        expect(!created.contains("notice"), "a PDF result carries none")
+        expect(DocumentCreationResult.failed(DocumentCreationError.noTable).contains(#""error":"no_table""#), "no table")
+        expect(DocumentCreationResult.failed(DocumentCreationError.tableIndexRequired).contains(#""error":"table_index_required""#), "several tables")
+        expect(DocumentCreationResult.failed(DocumentCreationError.content(.tableIndexOutOfBounds)).contains(#""error":"invalid_table_index""#), "a missing table")
     }
 
     static func limits(made: [String: Data]) {
@@ -302,6 +334,13 @@ enum CheckDocumentCreation {
             try make(["format": "docx", "file_name": "a", "markdown": "| a | b |\n| --- | --- |\n| 1 |"])
         }
         expect(made["銷售統計.xlsx"] != nil, "the sheet name's slash left the file name")
+        let two = "| a | b |\n| --- | --- |\n| 1 | 2 |\n\n| c | d |\n| --- | --- |\n| 3 | 4 |"
+        expectError(.noTable, "csv without a table") { try make(["format": "csv", "file_name": "a", "markdown": "No table here."]) }
+        expectError(.tableIndexRequired, "csv with two tables and no table_index") { try make(["format": "csv", "file_name": "a", "markdown": two]) }
+        expectError(.content(.tableIndexOutOfBounds), "csv with a table_index past the last table") {
+            try make(["format": "csv", "file_name": "a", "markdown": two, "table_index": 2])
+        }
+        expect((try? make(["format": "csv", "file_name": "a", "markdown": "| a | b |\n| --- | --- |\n| 1 | 2 |"])) != nil, "one table needs no table_index")
 
         // The ZIP writer itself.
         var writer = DocumentZipWriter(modified: modified)
@@ -345,7 +384,8 @@ enum CheckDocumentCreation {
         let offer = DocumentCreationPrompts.offer
         expect(offer.hasPrefix(DocumentCreationPrompts.lead), "the offer starts with its lead")
         for format in DocumentCreationFormat.allCases {
-            expect(offer.contains("\"format\":\"\(format.rawValue)\"") || (format == .docx && offer.contains("pdf or docx")), "the offer shows " + format.rawValue)
+            expect(offer.contains("\"format\":\"\(format.rawValue)\"") || ([.docx, .html].contains(format) && offer.contains("pdf, docx or html")),
+                   "the offer shows " + format.rawValue)
         }
         expect(offer.contains("存到檔案") && offer.contains("分享"), "the offer names the card's buttons")
         expect(DocumentCreationPrompts.inStep.contains("file_create") && !DocumentCreationPrompts.inStep.hasPrefix(DocumentCreationPrompts.lead),
@@ -354,18 +394,20 @@ enum CheckDocumentCreation {
             expect((try? DocumentCreationCommand.parse(example.replacingOccurrences(of: "\"file\":\"Report.pdf\"", with: "\"text\":\"x\""))) != nil,
                    "the offer's example parses: " + example)
         }
-        // The App Store app's offer (like Play, owner 12/27): PDF only, and no other format named.
-        let pdfOffer = DocumentCreationPrompts.pdfOffer
-        expect(pdfOffer.hasPrefix(DocumentCreationPrompts.pdfLead) && pdfOffer.contains("存到檔案") && pdfOffer.contains("分享"),
-               "the PDF-only offer starts with its lead and names the card's buttons")
-        expect(DocumentCreationPrompts.pdfInStep.contains("file_create") && !DocumentCreationPrompts.pdfInStep.hasPrefix(DocumentCreationPrompts.pdfLead),
-               "the PDF-only in-step wording")
-        for prompt in [pdfOffer, DocumentCreationPrompts.pdfInStep] {
+        // The App Store app's offer (like Play's create_document, owner 12/27, D8 and D9): PDF, HTML and CSV only.
+        let storeOffer = DocumentCreationPrompts.storeOffer
+        expect(storeOffer.hasPrefix(DocumentCreationPrompts.storeLead) && storeOffer.contains("存到檔案") && storeOffer.contains("分享"),
+               "the App Store offer starts with its lead and names the card's buttons")
+        expect(DocumentCreationPrompts.storeInStep.contains("file_create") && !DocumentCreationPrompts.storeInStep.hasPrefix(DocumentCreationPrompts.storeLead),
+               "the App Store in-step wording")
+        for prompt in [storeOffer, DocumentCreationPrompts.storeInStep] {
             for word in ["docx", "xlsx", "pptx", "zip", "wav", "word", "excel", "powerpoint"] {
-                expect(!prompt.lowercased().contains(word), "the PDF-only offer does not name " + word)
+                expect(!prompt.lowercased().contains(word), "the App Store offer does not name " + word)
             }
+            expect(prompt.contains("pdf or html") && prompt.contains("table_index") && prompt.contains("apostrophe"),
+                   "the App Store offer explains html and Play's CSV rules")
             let examples = prompt.components(separatedBy: "\n").filter { $0.hasPrefix("{") }
-            expect(examples.count == 1 && (try? DocumentCreationCommand.parse(examples[0]))?.format == .pdf, "the PDF-only offer shows one PDF example")
+            expect(examples.compactMap { try? DocumentCreationCommand.parse($0).format } == [.pdf, .csv], "the App Store offer shows a PDF and a CSV example")
         }
     }
 }

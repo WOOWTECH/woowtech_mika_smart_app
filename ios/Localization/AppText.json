@@ -7655,6 +7655,24 @@
       }
     },
     {
+      "case": "chatFileKindHTML",
+      "key": "chat.file.kind.html",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "HTML 網頁",
+        "en": "HTML page"
+      }
+    },
+    {
+      "case": "chatFileKindCSV",
+      "key": "chat.file.kind.csv",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "CSV 表格",
+        "en": "CSV table"
+      }
+    },
+    {
       "case": "chatMessageCopy",
       "key": "chat.message.copy",
       "parameters": [],

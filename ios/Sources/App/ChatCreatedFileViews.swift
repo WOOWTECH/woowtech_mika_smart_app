@@ -79,6 +79,8 @@ struct ChatCreatedFileCards: View {
         case "docx": return localizer.text(.chatFileKindWord)
         case "xlsx": return localizer.text(.chatFileKindExcel)
         case "pptx": return localizer.text(.chatFileKindPowerPoint)
+        case "html": return localizer.text(.chatFileKindHTML)
+        case "csv": return localizer.text(.chatFileKindCSV)
         case "wav": return localizer.language == .english ? "WAV audio" : "WAV 音訊"
         default: return localizer.text(.chatFileKindZIP)
         }

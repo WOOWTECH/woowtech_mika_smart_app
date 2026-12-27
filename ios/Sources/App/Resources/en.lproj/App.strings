@@ -785,6 +785,8 @@
 "chat.file.kind.excel" = "Excel workbook";
 "chat.file.kind.powerPoint" = "PowerPoint presentation";
 "chat.file.kind.zip" = "ZIP archive";
+"chat.file.kind.html" = "HTML page";
+"chat.file.kind.csv" = "CSV table";
 "chat.message.copy" = "Copy";
 "chat.message.copied" = "Copied";
 "chat.message.quote" = "Quote";

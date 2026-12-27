@@ -785,6 +785,8 @@
 "chat.file.kind.excel" = "Excel 試算表";
 "chat.file.kind.powerPoint" = "PowerPoint 簡報";
 "chat.file.kind.zip" = "ZIP 壓縮檔";
+"chat.file.kind.html" = "HTML 網頁";
+"chat.file.kind.csv" = "CSV 表格";
 "chat.message.copy" = "複製";
 "chat.message.copied" = "已複製";
 "chat.message.quote" = "引用";

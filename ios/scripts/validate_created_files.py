@@ -2,12 +2,16 @@
 """Open the files CheckDocumentCreation.swift made with libraries that share no
 code with the writers: zipfile (every CRC, entry names and stored/deflated),
 ElementTree (every XML part is well formed), python-docx, openpyxl,
-python-pptx and pypdf. The expected values come from manifest.json.
+python-pptx, pypdf, html.parser and csv (HTML and CSV as Play's
+create_document). The expected values come from manifest.json.
 
 Run through uv, never from inside the sample folder:
 uv run --with python-docx --with openpyxl --with python-pptx --with pypdf python -I validate_created_files.py FOLDER
 """
+import csv
 import hashlib
+import html.parser
+import io
 import json
 import re
 import sys
@@ -183,6 +187,59 @@ def archive(check, path, entry, folder):
                          f'{path.name}/{name}: deflated')
 
 
+class Page(html.parser.HTMLParser):
+    """The page's text, tags and attributes, as a browser would read them."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.tags, self.attributes, self.text, self.title, self._in_title = [], [], [], '', False
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append(tag)
+        self.attributes.extend(name for name, _ in attrs)
+        self._in_title = tag == 'title'
+        if tag == 'meta' and dict(attrs).get('http-equiv') == 'Content-Security-Policy':
+            self.csp = dict(attrs).get('content', '')
+
+    def handle_endtag(self, tag):
+        self._in_title = False
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+        self.text.append(data)
+
+
+def page(check, path, entry):
+    raw = path.read_bytes()
+    text = raw.decode('utf-8')
+    parser = Page()
+    parser.feed(text)
+    parser.close()
+    check.expect(text.lower().startswith('<!doctype html>'), f'{path.name}: doctype')
+    csp = getattr(parser, 'csp', '')
+    check.expect("default-src 'none'" in csp and "script-src 'none'" in csp, f'{path.name}: CSP loads nothing')
+    check.expect(not {'script', 'img', 'iframe', 'object', 'embed', 'link', 'a', 'form'} & set(parser.tags),
+                 f'{path.name}: no active or loading tags {sorted(set(parser.tags))}')
+    check.expect(not {'href', 'src', 'action'} & set(parser.attributes) and not any(a.startswith('on') for a in parser.attributes),
+                 f'{path.name}: no links, sources or handlers')
+    check.expect(parser.title == entry['title_text'], f'{path.name}: title {parser.title!r}')
+    body = ''.join(parser.text)
+    for wanted in entry['text']:
+        check.expect(wanted in body, f'{path.name}: text {wanted!r}')
+    check.expect(parser.tags.count('table') == entry['tables'], f'{path.name}: tables')
+
+
+def table(check, path, entry):
+    raw = path.read_bytes()
+    check.expect(raw.startswith(b'\xef\xbb\xbf'), f'{path.name}: UTF-8 BOM')
+    text = raw.decode('utf-8-sig')
+    check.expect(text.endswith('\r\n') and '\n' not in text.replace('\r\n', ''), f'{path.name}: CRLF records')
+    lines = text.split('\r\n')[:-1]
+    check.expect(all(line.startswith('"') and line.endswith('"') for line in lines), f'{path.name}: every field quoted')
+    rows = list(csv.reader(io.StringIO(text, newline='')))
+    check.expect(rows == entry['rows'], f'{path.name}: rows {rows}')
+
+
 def main():
     folder = Path(sys.argv[1]).resolve()
     manifest = json.loads((folder / 'manifest.json').read_text())
@@ -190,9 +247,10 @@ def main():
     for entry in manifest['files']:
         path = folder / entry['path']
         try:
-            if entry['format'] != 'pdf':
+            if entry['format'] not in ('pdf', 'html', 'csv'):
                 package(check, path, entry)
-            {'docx': word, 'xlsx': spreadsheet, 'pptx': presentation, 'pdf': pdf}.get(entry['format'], lambda *a: None)(check, path, entry)
+            {'docx': word, 'xlsx': spreadsheet, 'pptx': presentation, 'pdf': pdf, 'html': page, 'csv': table}.get(
+                entry['format'], lambda *a: None)(check, path, entry)
             if entry['format'] == 'zip':
                 archive(check, path, entry, folder)
         except Exception as error:  # a file the library cannot open at all

@@ -2,6 +2,8 @@ import Foundation
 
 public enum DocumentCreationFormat: String, CaseIterable, Equatable, Sendable {
     case pdf, docx, xlsx, pptx, zip, wav
+    /// Play's create_document formats besides PDF (DocumentToolDefinition.kt:16), from the same markdown.
+    case html, csv
 }
 
 /// Stable failure cases. Each becomes a code and an instruction for the model
@@ -11,6 +13,8 @@ public enum DocumentCreationError: Error, Equatable, Sendable {
     case emptyContent, tooLarge, tooManySheets, tooManyRows, tooManyColumns, tooManyCells, cellTooLong
     case tooManySlides, tooManyBullets, slideTextTooLong
     case tooManyEntries, invalidEntryName, duplicateEntryName, unknownFile
+    /// CSV, as Play's Document.csv: one table, chosen by table_index when there are several.
+    case noTable, tableIndexRequired
     /// The Markdown of a PDF or Word file did not make a document (DocumentReport).
     case content(DocumentError)
 }
@@ -37,6 +41,8 @@ public enum DocumentCreationLimits {
     public static let maximumEntries = 32
     /// What one ZIP bundles before compression.
     public static let maximumArchiveInputBytes = 64 * 1_048_576
+    /// Play's tableIndex range (DocumentToolDefinition.kt).
+    public static let maximumTableIndex = 199
 }
 
 public enum DocumentZipSource: Equatable, Sendable {
@@ -66,6 +72,8 @@ public struct DocumentCreationCommand: Equatable, Sendable {
     public let fileName: String
     public let title: String
     public let content: Content
+    /// CSV only: the zero-based table among the markdown's tables; nil when the model gave none.
+    public let tableIndex: Int?
 
     /// A reply that asks for file_create: one JSON object with the action and
     /// its arguments, whatever they hold. The host runs it, and a mistake in the
@@ -89,15 +97,23 @@ public struct DocumentCreationCommand: Equatable, Sendable {
               let format = DocumentCreationFormat(rawValue: raw.lowercased()) else { throw DocumentCreationError.invalidFormat }
         let content: String
         switch format {
-        case .pdf, .docx: content = "markdown"
+        case .pdf, .docx, .html, .csv: content = "markdown"
         case .xlsx: content = "sheets"
         case .pptx: content = "slides"
         case .zip: content = "entries"
         case .wav: content = "beat"
         }
         let keys = Set(arguments.keys)
+        let optional: Set<String> = format == .csv ? ["title", "table_index"] : ["title"]
         guard keys.isSuperset(of: ["format", "file_name", content]),
-              keys.isSubset(of: ["format", "file_name", "title", content]) else { throw DocumentCreationError.invalidCommand }
+              keys.isSubset(of: optional.union(["format", "file_name", content])) else { throw DocumentCreationError.invalidCommand }
+        var tableIndex: Int?
+        if let given = arguments["table_index"] {
+            guard let n = given as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite,
+                  n.doubleValue.rounded() == n.doubleValue, n.doubleValue >= 0,
+                  n.doubleValue <= Double(DocumentCreationLimits.maximumTableIndex) else { throw DocumentCreationError.invalidCommand }
+            tableIndex = n.intValue
+        }
         guard let requested = arguments["file_name"] as? String,
               requested.count <= DocumentCreationLimits.maximumFileNameCharacters,
               !requested.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw DocumentCreationError.invalidFileName }
@@ -115,7 +131,7 @@ public struct DocumentCreationCommand: Equatable, Sendable {
         }
         let parsed: Content
         switch format {
-        case .pdf, .docx:
+        case .pdf, .docx, .html, .csv:
             guard let markdown = arguments["markdown"] as? String else { throw DocumentCreationError.invalidCommand }
             guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw DocumentCreationError.emptyContent }
             parsed = .markdown(markdown)
@@ -124,7 +140,7 @@ public struct DocumentCreationCommand: Equatable, Sendable {
         case .zip: parsed = .entries(try entries(arguments["entries"]))
         case .wav: parsed = .beat(try beat(arguments["beat"]))
         }
-        return DocumentCreationCommand(format: format, fileName: fileName, title: title, content: parsed)
+        return DocumentCreationCommand(format: format, fileName: fileName, title: title, content: parsed, tableIndex: tableIndex)
     }
 
     private static func beat(_ value: Any?) throws -> AudioBeat {
@@ -308,7 +324,21 @@ public enum DocumentCreation {
             let report: DocumentReport
             do { report = try DocumentReport.parseMarkdown(source: source, title: command.title, language: language) }
             catch let error as DocumentError { throw DocumentCreationError.content(error) }
-            data = command.format == .pdf ? try pdf(report) : try WordDocumentWriter.docx(report, modified: modified)
+            switch command.format {
+            case .pdf: data = try pdf(report)
+            case .html, .csv:
+                // The export screen's writers, as Play's Document.html and Document.csv: escaped text under a
+                // CSP that loads nothing; CSV with a UTF-8 BOM, CRLF, every field quoted, formulas behind an apostrophe.
+                if command.format == .csv {
+                    guard !report.tables.isEmpty else { throw DocumentCreationError.noTable }
+                    guard command.tableIndex != nil || report.tables.count == 1 else { throw DocumentCreationError.tableIndexRequired }
+                }
+                do {
+                    let text = try command.format == .html ? report.html() : report.csv(tableIndex: command.tableIndex ?? 0)
+                    data = Data(text.utf8)
+                } catch let error as DocumentError { throw DocumentCreationError.content(error) }
+            default: data = try WordDocumentWriter.docx(report, modified: modified)
+            }
         case .sheets(let sheets):
             data = try SpreadsheetWriter.xlsx(title: command.title, sheets: sheets, modified: modified)
         case .slides(let slides):
@@ -342,9 +372,14 @@ public enum DocumentCreation {
 /// {"ok":true,...} or {"ok":false,"error","message","recoverable"}.
 public enum DocumentCreationResult {
     public static func created(fileName: String, format: DocumentCreationFormat, bytes: Int) -> String {
-        json(["ok": true, "file_name": fileName, "format": format.rawValue, "bytes": bytes,
-              "note": "The file is shown under your answer as a card to preview, save to Files or share. Nothing is saved or shared until the user taps there. Name the file in your answer; do not repeat its content."])
+        var object: [String: Any] = ["ok": true, "file_name": fileName, "format": format.rawValue, "bytes": bytes,
+              "note": "The file is shown under your answer as a card to preview, save to Files or share. Nothing is saved or shared until the user taps there. Name the file in your answer; do not repeat its content."]
+        // Play's CSV notice, word for word (SandboxTools.createDocument).
+        if format == .csv { object["notice"] = csvNotice }
+        return json(object)
     }
+
+    public static let csvNotice = "UTF-8 BOM; formula-like fields are prefixed with an apostrophe. Spreadsheet software may convert dates or leading zeros."
 
     public static func failed(_ error: Error) -> String {
         let (code, message) = explanation(error)
@@ -366,7 +401,7 @@ public enum DocumentCreationResult {
         switch error as? DocumentCreationError {
         case .invalidCommand?: return ("invalid_arguments", "the arguments do not match file_create for this format. Use exactly the keys shown for it.")
         case .commandTooLarge?: return ("command_too_large", "the command is longer than \(limits.maximumCommandBytes / 1_024) KB. Make the file shorter, or make several files and bundle them in a ZIP.")
-        case .invalidFormat?: return ("invalid_format", "format must be pdf, docx, xlsx, pptx, zip or wav.")
+        case .invalidFormat?: return ("invalid_format", "format must be pdf, html, csv, docx, xlsx, pptx, zip or wav.")
         case .invalidFileName?: return ("invalid_file_name", "file_name must be 1-\(limits.maximumFileNameCharacters) characters.")
         case .invalidTitle?: return ("invalid_title", "title must be one line of at most \(limits.maximumTitleCharacters) characters.")
         case .invalidText?: return ("invalid_text", "the text has control characters a file cannot hold.")
@@ -382,10 +417,13 @@ public enum DocumentCreationResult {
         case .slideTextTooLong?: return ("slide_text_too_long", "a slide title or bullet has at most \(limits.maximumSlideTextCharacters) characters.")
         case .tooManyEntries?: return ("too_many_entries", "a ZIP holds at most \(limits.maximumEntries) files.")
         case .invalidEntryName?, .duplicateEntryName?: return ("invalid_entry_name", "each entry needs its own file name.")
+        case .noTable?: return ("no_table", "csv exports one markdown table, and the markdown has none. Add a | table | with a | --- | row under its header.")
+        case .tableIndexRequired?: return ("table_index_required", "the markdown has several tables. Give table_index, the zero-based table to export, or ask the user which one.")
         case .unknownFile?: return ("unknown_file", "a file entry must name a file made earlier in this conversation by the file_name its result gave, and the user must not have removed it.")
         case .content(let reason)?:
             switch reason {
             case .invalidTable: return ("invalid_table", "every table row needs as many cells as its header, and a --- row under the header.")
+            case .tableIndexOutOfBounds: return ("invalid_table_index", "table_index must name one of the markdown's tables, counting from 0.")
             case .tooManyTables, .tooManyColumns, .tooManyRows, .tooManyCells, .tooManySections, .tooManyListItems, .sourceTooLarge, .outputTooLarge:
                 return ("too_large", "the document is longer than a file can be here. Make it shorter or split it.")
             default: return ("invalid_markdown", "the markdown did not make a document. Check headings, lists and tables.")
@@ -405,9 +443,22 @@ public enum DocumentCreationResult {
 /// How file_create is offered to the model. It replaces the fixed sentences
 /// that once opened the export screen: any way of asking for a file works.
 public enum DocumentCreationPrompts {
+    // CSV as Play's create_document (DocumentToolDefinition.kt, prompts/tools/create_document.md): one table,
+    // tableIndex when there are several, ask when unclear, disclose the formula apostrophe.
+    static let csvCommand = """
+    {"action":"file_create","arguments":{"format":"csv","file_name":"name","markdown":"| Item | Qty |\\n| --- | --- |\\n| Apple | 3 |","table_index":0}}
+    csv exports one | table | of the markdown, UTF-8 with a BOM; table_index (zero-based, among the tables) is required when there are several. Ask if the source or table selection is ambiguous. Formula-like fields (starting with = + - or @) gain an apostrophe; tell the user.
+    """
+
+    static let closing = """
+    file_name has no folder; the format sets its extension. Write the content in the language of the user's request.
+    Only an ok result means the file was made: then answer briefly and name the file; do not repeat its content. Nothing is saved or sent until the user taps 存到檔案 (Save to Files) or 分享 (Share) on its card, so never say it was saved or sent. On a failure say it was not made and why, or correct the arguments once.
+    """
+
     static let commands = """
     {"action":"file_create","arguments":{"format":"pdf","file_name":"name","title":"optional title","markdown":"the whole document"}}
-    pdf or docx: markdown with # headings, paragraphs, **bold**, *italic*, - or 1. lists and | tables | with a | --- | row under the header. No images or links.
+    pdf, docx or html: markdown with # headings, paragraphs, **bold**, *italic*, - or 1. lists and | tables | with a | --- | row under the header. No images or links; text is literal, not HTML.
+    """ + "\n" + csvCommand + "\n" + """
     {"action":"file_create","arguments":{"format":"xlsx","file_name":"name","sheets":[{"name":"Sheet1","rows":[["Item","Qty"],["Apple",3]]}]}}
     xlsx: up to 16 sheets, the first row of each its header. Numbers as JSON numbers; IDs, phone numbers and anything with leading zeros as strings; null for an empty cell.
     {"action":"file_create","arguments":{"format":"pptx","file_name":"name","slides":[{"title":"Slide title","bullets":["point","point"]}]}}
@@ -416,34 +467,32 @@ public enum DocumentCreationPrompts {
     zip: up to 32 entries, each a text file (text) or a file you made earlier in this conversation (file: the file_name its result gave). Make those files first.
     {"action":"file_create","arguments":{"format":"wav","file_name":"beat","beat":{"seconds":120,"bpm":120,"accent_every_seconds":20}}}
     wav makes a simple synthesized instrumental rhythm, not a text-to-music model and not voice or singing. seconds 1–180, bpm 60–180, accent_every_seconds 1–60. Do not claim it has speech or a natural vocal.
-    file_name has no folder; the format sets its extension. Write the content in the language of the user's request.
-    Only an ok result means the file was made: then answer briefly and name the file; do not repeat its content. Nothing is saved or sent until the user taps 存到檔案 (Save to Files) or 分享 (Share) on its card, so never say it was saved or sent. On a failure say it was not made and why, or correct the arguments once.
-    """
+    """ + "\n" + closing
 
     /// How the offer in an ordinary chat begins.
-    public static let lead = "Files: when the user asks for a file (a PDF, Word .docx, Excel .xlsx, PowerPoint .pptx, ZIP or simple synthesized WAV rhythm), make it with file_create instead of writing its content into your answer. Reply with exactly this JSON object and nothing else; the host makes the file on this device and shows it under your answer as a card the user can preview, save to Files or share."
+    public static let lead = "Files: when the user asks for a file (a PDF, HTML page, CSV table, Word .docx, Excel .xlsx, PowerPoint .pptx, ZIP or simple synthesized WAV rhythm), make it with file_create instead of writing its content into your answer. Reply with exactly this JSON object and nothing else; the host makes the file on this device and shows it under your answer as a card the user can preview, save to Files or share."
 
     /// Offered in an ordinary chat request, beside the skill tools.
     public static let offer = lead + "\n" + commands
 
     /// Offered inside a step that already runs the host's commands (the skill tools step, the MCP step).
-    public static let inStep = "You may also make a file when the user asks for one (a PDF, Word, Excel, PowerPoint, ZIP or simple WAV rhythm): reply with exactly one file_create object; the host makes the file and shows it to the user as a card.\n" + commands
+    public static let inStep = "You may also make a file when the user asks for one (a PDF, HTML, CSV, Word, Excel, PowerPoint, ZIP or simple WAV rhythm): reply with exactly one file_create object; the host makes the file and shows it to the user as a card.\n" + commands
 
-    // PDF only: the App Store app, like Play, makes no Word, Excel, PowerPoint, ZIP or WAV file (owner 12/27, D9).
-    static let pdfCommands = """
+    // The App Store app, like Play's create_document: PDF, HTML and CSV only; no Word, Excel, PowerPoint,
+    // ZIP or WAV file (owner 12/27, D8 and D9).
+    static let storeCommands = """
     {"action":"file_create","arguments":{"format":"pdf","file_name":"name","title":"optional title","markdown":"the whole document"}}
-    pdf: markdown with # headings, paragraphs, **bold**, *italic*, - or 1. lists and | tables | with a | --- | row under the header. No images or links.
-    This app makes PDF files only. When the user asks for another kind of file, say so and offer a PDF instead.
-    file_name has no folder; the format sets its extension. Write the content in the language of the user's request.
-    Only an ok result means the file was made: then answer briefly and name the file; do not repeat its content. Nothing is saved or sent until the user taps 存到檔案 (Save to Files) or 分享 (Share) on its card, so never say it was saved or sent. On a failure say it was not made and why, or correct the arguments once.
-    """
+    pdf or html: markdown with # headings, paragraphs, **bold**, - or 1. lists and | tables | with a | --- | row under the header. No images or links; text is literal, not HTML.
+    """ + "\n" + csvCommand + "\n" + """
+    This app makes PDF, HTML and CSV files only. When the user asks for another kind of file, say so and offer one of these instead.
+    """ + "\n" + closing
 
-    /// How the PDF-only offer in an ordinary chat begins.
-    public static let pdfLead = "Files: when the user asks for a PDF, make it with file_create instead of writing its content into your answer. Reply with exactly this JSON object and nothing else; the host makes the file on this device and shows it under your answer as a card the user can preview, save to Files or share."
+    /// How the App Store app's offer in an ordinary chat begins.
+    public static let storeLead = "Files: when the user asks for a PDF, HTML or CSV file, make it with file_create instead of writing its content into your answer. Reply with exactly this JSON object and nothing else; the host makes the file on this device and shows it under your answer as a card the user can preview, save to Files or share."
 
-    /// The PDF-only offer in an ordinary chat.
-    public static let pdfOffer = pdfLead + "\n" + pdfCommands
+    /// The App Store app's offer in an ordinary chat.
+    public static let storeOffer = storeLead + "\n" + storeCommands
 
-    /// The PDF-only offer inside a step that already runs the host's commands.
-    public static let pdfInStep = "You may also make a PDF when the user asks for one: reply with exactly one file_create object; the host makes the file and shows it to the user as a card.\n" + pdfCommands
+    /// The App Store app's offer inside a step that already runs the host's commands.
+    public static let storeInStep = "You may also make a PDF, HTML or CSV file when the user asks for one: reply with exactly one file_create object; the host makes the file and shows it to the user as a card.\n" + storeCommands
 }

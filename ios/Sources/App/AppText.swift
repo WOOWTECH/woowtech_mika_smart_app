@@ -802,6 +802,8 @@ enum AppText: Equatable {
     case chatFileKindExcel
     case chatFileKindPowerPoint
     case chatFileKindZIP
+    case chatFileKindHTML
+    case chatFileKindCSV
     case chatMessageCopy
     case chatMessageCopied
     case chatMessageQuote
@@ -2242,6 +2244,8 @@ enum AppText: Equatable {
         case .chatFileKindExcel: return "chat.file.kind.excel"
         case .chatFileKindPowerPoint: return "chat.file.kind.powerPoint"
         case .chatFileKindZIP: return "chat.file.kind.zip"
+        case .chatFileKindHTML: return "chat.file.kind.html"
+        case .chatFileKindCSV: return "chat.file.kind.csv"
         case .chatMessageCopy: return "chat.message.copy"
         case .chatMessageCopied: return "chat.message.copied"
         case .chatMessageQuote: return "chat.message.quote"
@@ -3858,6 +3862,8 @@ enum AppText: Equatable {
         case .chatFileKindExcel: return "Excel 試算表"
         case .chatFileKindPowerPoint: return "PowerPoint 簡報"
         case .chatFileKindZIP: return "ZIP 壓縮檔"
+        case .chatFileKindHTML: return "HTML 網頁"
+        case .chatFileKindCSV: return "CSV 表格"
         case .chatMessageCopy: return "複製"
         case .chatMessageCopied: return "已複製"
         case .chatMessageQuote: return "引用"
