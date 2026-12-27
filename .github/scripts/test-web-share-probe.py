@@ -18,7 +18,7 @@ def status(method, code):
 
 def receipt():
     first = 'reportWebShareCapabilitiesWithoutOpeningSharesheet'
-    second = 'isolatedPackageHasNoAndroidShareTarget'
+    second = 'onlyShareInActivityIsAndroidShareTarget'
     return (status(first, 1)
             + 'INSTRUMENTATION_STATUS: androidApi=35\n'
             + 'INSTRUMENTATION_STATUS: webViewProvider=example.webview 1\n'

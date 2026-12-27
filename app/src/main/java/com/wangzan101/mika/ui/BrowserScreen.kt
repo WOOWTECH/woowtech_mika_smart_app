@@ -188,7 +188,7 @@ private fun share(context: Context, url: String, title: String): String? {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
     if (title.isNotBlank()) send.putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TITLE, title)
     return try {
-        context.startActivity(Intent.createChooser(send, null))
+        context.startActivity(com.wangzan101.mika.woowbot.BotShareOut.chooser(context, send, null))
         null
     } catch (e: ActivityNotFoundException) {
         tr(R.string.browser_no_share_app)

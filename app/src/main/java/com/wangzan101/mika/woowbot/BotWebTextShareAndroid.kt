@@ -58,7 +58,7 @@ internal class BotWebTextShareAndroid(
             return { dialog.dismiss() }
         }
         override fun openChooser(payload: BotWebTextShareController.Payload): Boolean = runCatching {
-            activity.startActivity(Intent.createChooser(BotWebTextShareIntents.send(payload), null))
+            activity.startActivity(BotShareOut.chooser(activity, BotWebTextShareIntents.send(payload), null))
             true
         }.getOrDefault(false)
     })

@@ -13,7 +13,7 @@ APP = 'io.woowtech.agent.pocomediaqa'
 TEST = APP + '.test'
 RUNNER = 'androidx.test.runner.AndroidJUnitRunner'
 CLASS = 'com.wangzan101.mika.woowbot.BotWebShareCapabilityDeviceTest'
-METHODS = {'reportWebShareCapabilitiesWithoutOpeningSharesheet', 'isolatedPackageHasNoAndroidShareTarget'}
+METHODS = {'reportWebShareCapabilitiesWithoutOpeningSharesheet', 'onlyShareInActivityIsAndroidShareTarget'}
 ROOT = Path(__file__).resolve().parents[2]
 
 

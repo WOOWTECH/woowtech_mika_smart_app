@@ -191,6 +191,9 @@ class BotServiceActivity : ComponentActivity() {
         managing = intent.getBooleanExtra(EXTRA_MANAGE, false)
         if (BuildConfig.BOT_VIEWPORT_DIAGNOSTICS) android.util.Log.i("BotRouteQA", "activityCreate restored=" + (savedInstanceState != null))
         if (!BuildConfig.WOOWTECHBOT_ENABLED) { finish(); return }
+        // Copies of shared files past their time (BotShareInStore.sweep) go even when no new share comes.
+        val shareInRoot = BotShareInProvider.root(applicationContext)
+        cleanupScope.launch { runCatching { BotShareInStore(shareInRoot).sweep() } }
         setContent {
             val dark = appearanceDark()
             SideEffect { darkAppearance = dark; systemBarsFor(dark) }
@@ -390,7 +393,7 @@ class BotServiceActivity : ComponentActivity() {
                     BotUiCardDivider()
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_share), icon = MikaIcons.Share, onClick = {
                         managing = false
-                        runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, service.origin), getString(R.string.bot_services_share))) }
+                        runCatching { startActivity(BotShareOut.chooser(this@BotServiceActivity, Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, service.origin), getString(R.string.bot_services_share))) }
                     })
                     BotUiCardDivider()
                     BotUiSettingsRow(title = stringResource(R.string.bot_services_disconnect), icon = MikaIcons.Link,
@@ -799,7 +802,8 @@ class BotServiceActivity : ComponentActivity() {
                 }
                 override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                     if (!current(service) || !service.policy.allows(view.url.orEmpty())) return false
-                    if (filePickerInFlight || webView !== view || selectedService != service.id ||
+                    // A dialog about an earlier chooser request (media warning, shared-files offer) still owns that request.
+                    if (filePickerInFlight || webView !== view || selectedService != service.id || fileMediaWarning?.isShowing == true ||
                         locationPermissions.hasPendingPermission() || mediaPermissions.hasPendingPermission()) {
                         callback.onReceiveValue(null)
                         return true
@@ -841,11 +845,14 @@ class BotServiceActivity : ComponentActivity() {
                         .setType(types.singleOrNull() ?: "*/*")
                         .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
                     if (types.isNotEmpty()) picker.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
-                    filePickerInFlight = true
-                    runCatching { filePicker.launch(picker) }.onFailure {
-                        filePickerInFlight = false
-                        cancelFileSelection(view)
-                    }
+                    // Owner 2026-12-25: files just shared to this service from another app come first, once (BotShareInActivity).
+                    val offer = BotShareInbox.peekWeb(service.id, service.profileName, System.currentTimeMillis())
+                    val offered = offer?.let {
+                        BotShareInPolicy.forChooser(it.files, BotShareInFile::name, BotShareInFile::mime, params.acceptTypes,
+                            params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+                    }.orEmpty()
+                    if (offer != null && offered.isNotEmpty()) offerSharedFiles(view, service, offer, offered, picker)
+                    else launchFilePicker(view, picker)
                     return true
                 }
             }
@@ -991,6 +998,52 @@ class BotServiceActivity : ComponentActivity() {
             else view.reload()
         } ?: run { reload++ }
     }
+    private fun launchFilePicker(view: WebView, picker: Intent) {
+        filePickerInFlight = true
+        runCatching { filePicker.launch(picker) }.onFailure {
+            filePickerInFlight = false
+            cancelFileSelection(view)
+        }
+    }
+
+    /**
+     * The page asked for files while a share from another app waits for this service: offer those first. Using them ends the
+     * offer; "choose from phone" or cancel keeps it until it expires. The page, its service and profile are checked again at
+     * the answer, as for the system picker's result. The dialog takes the [fileMediaWarning] slot, so a navigation dismisses
+     * it and native prompts wait for it.
+     */
+    private fun offerSharedFiles(view: WebView, service: BotService, offer: BotShareInWebOffer, files: List<BotShareInFile>, picker: Intent) {
+        val generation = pageStarts
+        var answered = false
+        fun stillCurrent() = !isFinishing && !isDestroyed && webView === view && view !in destroyed && fileView === view &&
+            fileGeneration == generation && pageStarts == generation && selectedService == service.id &&
+            activeService?.profileName == service.profileName && current(service) && service.policy.allows(view.url.orEmpty())
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.bot_share_in_offer_title)
+            .setMessage(getString(R.string.bot_share_in_offer_message, (BotShareInPolicy.WEB_OFFER_MS / 60_000L).toInt()))
+            .setPositiveButton(resources.getQuantityString(R.plurals.bot_share_in_offer_use, files.size, files.size)) { _, _ ->
+                answered = true
+                val valid = stillCurrent() && System.currentTimeMillis() < offer.expiresAt
+                // End it first: one use, even if the page goes away right after.
+                if (!BotShareInbox.endWeb(offer) || !valid) { cancelFileSelection(view); return@setPositiveButton }
+                val callback = fileCallback
+                fileCallback = null; fileOwner = null; fileView = null; fileGeneration = -1
+                callback?.onReceiveValue(files.map { Uri.parse(it.uri) }.toTypedArray())
+            }
+            .setNeutralButton(R.string.bot_share_in_offer_pick) { _, _ ->
+                answered = true
+                if (stillCurrent()) launchFilePicker(view, picker) else cancelFileSelection(view)
+            }
+            .setNegativeButton(R.string.bot_services_cancel, null)
+            .create()
+        fileMediaWarning = dialog
+        dialog.setOnDismissListener {
+            if (fileMediaWarning === dialog) fileMediaWarning = null
+            if (!answered) cancelFileSelection(view)
+        }
+        dialog.show()
+    }
+
     private fun cancelFileSelection(view: WebView) {
         if (fileView !== view) return
         val callback = fileCallback

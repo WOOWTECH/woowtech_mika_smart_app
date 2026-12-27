@@ -298,6 +298,12 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
             onConversationOpened(requestedConversation)
         }
     }
+    // WOOWTECH fork (owner 2026-12-25): a share sent to this device's Mika lands on the chat, where ChatScreen takes it into
+    // the composer. First-run onboarding is not interrupted; the share waits for the chat.
+    if (BuildConfig.WOOWTECHBOT_ENABLED) {
+        val sharedToMika by com.wangzan101.mika.woowbot.BotShareInbox.forMika.collectAsState()
+        LaunchedEffect(sharedToMika?.id) { if (sharedToMika != null && onboarding == null) nav.reset() }
+    }
     val release = remember { Build.VERSION.RELEASE }
     // 结果卡片上点了「看看」:打开待确认分段
     val memoryRuntime = remember { MemoryRuntime.of(context) }

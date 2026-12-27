@@ -226,6 +226,36 @@ fun ChatScreen(
     val botUi = botUiEnabled(LocalContext.current)
     val botUiId = if (botUi) vm.botUiConversationId() else null
     var input by if (botUiId != null) rememberBotUiDraft(botUiId) else rememberChatDraft()
+    // WOOWTECH fork (owner 2026-12-25): what another app shared to "this device's Mika" (BotShareInActivity) goes into the
+    // composer — text after the draft, files on the existing attachment tray — once no task is running. The user still sends.
+    if (com.wangzan101.mika.BuildConfig.WOOWTECHBOT_ENABLED) {
+        val shared by com.wangzan101.mika.woowbot.BotShareInbox.forMika.collectAsState()
+        val shareContext = LocalContext.current
+        var shareWaitToldFor by remember { mutableStateOf<String?>(null) }
+        // attachEnabled is a key too: it starts false and turns true only once the view model has read sandboxReady, so a
+        // share that arrives on a cold start would otherwise be taken (and its files dropped) before attaching is possible.
+        LaunchedEffect(shared?.id, ui.composer, ui.importing, ui.attachEnabled) {
+            val handoff = shared ?: return@LaunchedEffect
+            if (ui.composer != ComposerMode.Idle || ui.importing) {
+                if (shareWaitToldFor != handoff.id) {
+                    shareWaitToldFor = handoff.id
+                    Toast.makeText(shareContext, shareContext.getString(R.string.bot_share_in_mika_waiting), Toast.LENGTH_LONG).show()
+                }
+                return@LaunchedEffect
+            }
+            // Files need attaching enabled. Leave the hand-off in the inbox meanwhile (peek, do not take): this effect restarts
+            // as soon as attachEnabled turns true. Only when it stays false past the wait (this device has no attachment
+            // workspace) is the text taken alone, with the "only the text was added" notice below.
+            if (handoff.files.isNotEmpty() && !ui.attachEnabled) delay(SHARE_IN_ATTACH_WAIT_MS)
+            val taken = com.wangzan101.mika.woowbot.BotShareInbox.takeMika(handoff.id) ?: return@LaunchedEffect
+            if (taken.text.isNotEmpty()) input = if (input.isBlank()) taken.text else input.trimEnd() + "\n" + taken.text
+            if (taken.files.isNotEmpty()) {
+                // Same path as the attachment panel: names and sizes now, copied into the conversation when sent.
+                if (ui.attachEnabled) vm.attach(taken.files.map { it.uri })
+                else Toast.makeText(shareContext, shareContext.getString(R.string.bot_share_in_mika_no_files), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     var voiceHolding by remember { mutableStateOf(false) }
     var editRequest by remember { mutableIntStateOf(0) }
     var composerHeight by rememberSaveable { mutableIntStateOf(0) }
@@ -1870,6 +1900,8 @@ private val PanelMin = 280.dp
 private val PanelMax = 420.dp
 /** 让给键盘时最多等这么久(毫秒)。 */
 private const val YIELD_MS = 700L
+/** WOOWTECH fork: how long shared files wait for attaching to turn on before only the text goes in (BotShareInActivity). */
+private const val SHARE_IN_ATTACH_WAIT_MS = 10_000L
 
 /** 竖线的位置(从左边算起);步骤点、转圈的中心都在这条线上。 */
 private val StepRail = 8.dp
