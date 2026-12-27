@@ -112,6 +112,23 @@ import AssistantPersistence
         XCTAssertEqual(RunTimelineStore.keep, 30, "Play's RunStore keeps 30 runs")
     }
 
+    func testKeysInTheRecordAreMaskedLikePlaysRedactor() {
+        // Play Redactor.text: sk-, AIza, AQ. and gh*_ keys become ***, a bearer token Bearer ***.
+        let typed = "用 sk-abcdefghijklmnop1234 和 Bearer abcdefgh.1234 查 AIza" + String(repeating: "x", count: 30)
+            + " AQ." + String(repeating: "y", count: 20) + " ghp_" + String(repeating: "z", count: 20) + " sk-short"
+        XCTAssertEqual(RunTimelineRecord.redacted(typed), "用 *** 和 Bearer *** 查 *** *** *** sk-short")
+        let draft = RunTimelineDraft(goal: "金鑰 sk-abcdefghijklmnop1234", startedAt: start, stepLimit: nil)
+        XCTAssertEqual(draft.record.goal, "金鑰 ***", "Play RunStore.open keeps Redactor.text(goal)")
+        var web = RunTimelineDraft(goal: "查", startedAt: start, stepLimit: nil)
+        let steps = [ChatWebStep(id: 1, kind: .read, site: "a.test", title: "token ghp_" + String(repeating: "q", count: 20),
+                                 url: page, succeeded: true)]
+        web.addWeb(ChatWebTaskResult(status: .succeeded, answer: "好", reason: nil, stop: nil, error: nil,
+                                     sources: [ChatWebSource(id: 1, title: "頁", url: page, site: "a.test")],
+                                     pagesRead: [], steps: steps, modelCalls: 1, evidence: [1: "key sk-abcdefghijklmnop1234"]))
+        XCTAssertEqual(web.record.steps.first?.title, "token ***")
+        XCTAssertEqual(web.record.sources.first?.excerpt, "key ***")
+    }
+
     func testRecordsStayOutOfBackupsLikePlay() throws {
         let store = RunTimelineStore(root: folder)
         try store.save(RunTimelineDraft(goal: "查月薪", startedAt: start, stepLimit: nil)

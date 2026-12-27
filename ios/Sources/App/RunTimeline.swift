@@ -31,7 +31,8 @@ struct RunTimelineRecord: Codable, Equatable, Identifiable {
         init(kind: Kind, webKind: String? = nil, site: String = "", title: String = "", target: String? = nil,
              server: String? = nil, succeeded: Bool, outward: Bool = false, modelMilliseconds: Int? = nil,
              toolMilliseconds: Int? = nil, retryMilliseconds: Int = 0) {
-            self.kind = kind; self.webKind = webKind; self.site = site; self.title = String(title.prefix(120))
+            self.kind = kind; self.webKind = webKind; self.site = site
+            self.title = String(RunTimelineRecord.redacted(title).prefix(120))
             self.target = target; self.server = server; self.succeeded = succeeded; self.outward = outward
             self.modelMilliseconds = modelMilliseconds; self.toolMilliseconds = toolMilliseconds
             self.retryMilliseconds = max(0, retryMilliseconds)
@@ -83,6 +84,29 @@ struct RunTimelineRecord: Codable, Equatable, Identifiable {
 
     static let maximumGoalCharacters = 2_000
 
+    /// Play's Redactor.text, which every text of its run record goes through (the goal in RunStore.open, page titles
+    /// and read text in ActivityRecord): strings shaped like an API key or a bearer token are kept as ***.
+    static func redacted(_ text: String) -> String {
+        var out = text
+        for pattern in redactedPatterns {
+            let range = NSRange(out.startIndex..., in: out)
+            out = pattern.regex.stringByReplacingMatches(in: out, range: range, withTemplate: pattern.template)
+        }
+        return out
+    }
+
+    private static let redactedPatterns: [(regex: NSRegularExpression, template: String)] = {
+        let patterns: [(String, String)] = [
+            (#"\bsk-[A-Za-z0-9_\-]{16,}"#, "***"),
+            (#"\bAIza[0-9A-Za-z_\-]{30,}"#, "***"),
+            (#"\bAQ\.[0-9A-Za-z_\-]{20,}"#, "***"),
+            (#"\bgh[pousr]_[A-Za-z0-9]{20,}"#, "***"),
+            (#"\bBearer\s+[A-Za-z0-9._~+/=\-]{8,}"#, "Bearer ***"),
+        ]
+        // Fixed, valid patterns; RunTimelineTests runs every one.
+        return patterns.map { (regex: try! NSRegularExpression(pattern: $0.0), template: $0.1) }
+    }()
+
     /// Every answer that opens this record: its own, then the branches'.
     var answers: [UUID] { [id] + (branchAnswers ?? []) }
 
@@ -125,7 +149,7 @@ struct RunTimelineRecord: Codable, Equatable, Identifiable {
 
     /// 檢視過程 while a web task runs: what it has done so far.
     static func live(goal: String, startedAt: Date, steps: [ChatWebStep], stepLimit: Int?) -> RunTimelineRecord {
-        RunTimelineRecord(id: UUID(), goal: String(goal.prefix(maximumGoalCharacters)), startedAt: startedAt, endedAt: nil,
+        RunTimelineRecord(id: UUID(), goal: String(redacted(goal).prefix(maximumGoalCharacters)), startedAt: startedAt, endedAt: nil,
                           outcome: nil, modelCalls: 0, stepLimit: stepLimit, steps: steps.map(Step.init(web:)), sources: [])
     }
 }
@@ -152,7 +176,7 @@ struct RunTimelineDraft {
     private var modelMilliseconds: Int?
 
     init(goal: String, startedAt: Date, stepLimit: Int?, model: String? = nil) {
-        record = RunTimelineRecord(id: UUID(), goal: String(goal.prefix(RunTimelineRecord.maximumGoalCharacters)),
+        record = RunTimelineRecord(id: UUID(), goal: String(RunTimelineRecord.redacted(goal).prefix(RunTimelineRecord.maximumGoalCharacters)),
                                    startedAt: startedAt, endedAt: nil, outcome: nil, modelCalls: 0, stepLimit: stepLimit,
                                    steps: [], sources: [])
         let model = model?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -205,8 +229,10 @@ struct RunTimelineDraft {
         record.sources = result.sources.map { source in
             let reader = result.steps.last { $0.url == source.url && ($0.kind == .read || $0.kind == .find) }
                 ?? result.steps.last { $0.url == source.url }
-            let excerpt = reader.flatMap { result.evidence[$0.id] }?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return RunTimelineRecord.Source(step: reader.map { offset + $0.id }, site: source.site, title: source.title,
+            let excerpt = reader.flatMap { result.evidence[$0.id] }.map(RunTimelineRecord.redacted)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return RunTimelineRecord.Source(step: reader.map { offset + $0.id }, site: source.site,
+                                            title: RunTimelineRecord.redacted(source.title),
                                             url: source.url, excerpt: excerpt?.isEmpty == false ? excerpt : nil)
         }
     }
