@@ -199,7 +199,7 @@ final class ResponsesModelClientTests: XCTestCase {
             XCTAssertEqual(ResponsesFailure.http(status: 400, body: Data(httpBody.utf8), kind: .xai) as? HTTPChatModelError, .invalidResponse)
             XCTAssertEqual(ResponsesFailure.http(status: 400, body: Data(httpBody.utf8), kind: nil) as? HTTPChatModelError, .invalidResponse)
             XCTAssertEqual(parse(event, kind: .xai).error as? HTTPChatModelError, .invalidResponse)
-            XCTAssertEqual(ResponsesModelClient.sanitized(expected) as? ChatGPTUnsupportedResponse, expected)
+            XCTAssertEqual(ResponsesModelClient.sanitized(expected, url: nil) as? ChatGPTUnsupportedResponse, expected)
 
             for response in [AccountProtocolFixture.Reply.json(400, httpBody), .events([event])] {
                 let server = AccountProtocolFixture.register([response])
