@@ -23,7 +23,7 @@ struct MikaAboutInfo: Equatable {
     }
 }
 
-/// The privacy policy that the AI-sharing consent and About › 隱私權政策 open.
+/// The privacy policy that the AI-sharing consent and 設定 › 我的資料 › 隱私權政策 open.
 /// One constant, so the address can change; the page goes live once the owner
 /// has approved its text.
 enum MikaPrivacyPolicy {
@@ -36,7 +36,7 @@ enum MikaAboutKey: CaseIterable {
     case title, group, version, build, unavailable, installedVersion, tagline
     case feedback, feedbackDetail, feedbackSheetDetail, diagnosticsCopyTitle, diagnosticsCopyDetail
     case diagnostics, diagnosticsNote, diagnosticsCopy, diagnosticsCopied, diagnosticsShare, close
-    case dataNote, copyright, privacyPolicy, privacyPolicyDetail
+    case dataNote, copyright, privacyPolicy
     case releasedUnder, licenseLink, licenseTitle, thirdParty, upstreamNote, licenseUnavailable, thirdPartyUnavailable, licensesFooter
 
     var translations: (hant: String, en: String) {
@@ -72,7 +72,6 @@ enum MikaAboutKey: CaseIterable {
                                  "© 2026 WOOW TECH CO., LTD. · Based on wangzan101/Mika (Apache-2.0)")
         // iOS: App Review asks for the policy inside the app as well.
         case .privacyPolicy: return ("隱私權政策", "Privacy policy")
-        case .privacyPolicyDetail: return ("渥屋助理怎麼處理你的資料", "How woowtech agent handles your data")
         // Play's about_released_under, about_license_link, about_license_title and
         // licenses_third_party; the list includes Mika and the bundled SDK notices.
         case .releasedUnder: return ("基於 %@ 釋出", "Released under %@")

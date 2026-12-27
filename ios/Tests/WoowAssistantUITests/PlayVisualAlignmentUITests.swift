@@ -231,7 +231,7 @@ final class PlayVisualAlignmentUITests: XCTestCase {
         reveal(fix)
         assertTarget(fix)
         capture(large ? "settings-largest-text" : "settings-english")
-        for id in ["settings.modelJump", "settings.appearance", "settings.notifications", "settings.memoryJump", "settings.advanced", "settings.about"] {
+        for id in ["settings.modelJump", "settings.appearance", "settings.notifications", "settings.memoryJump", "settings.privacyPolicy", "settings.advanced", "settings.about"] {
             let row = app.buttons[id]
             reveal(row)
             assertTarget(row, minimum: 48)

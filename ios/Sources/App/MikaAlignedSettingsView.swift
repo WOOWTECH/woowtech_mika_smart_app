@@ -124,14 +124,24 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                 MikaSettingsGroupLabel(title: localizer.text(.settingsHomeMyData), home: true)
                     .padding(.top, 8)
                 MikaSettingsCard(home: true) {
-                    NavigationLink {
-                        memoryDestination()
-                    } label: {
-                        MikaSettingsRow(icon: .heart, title: localizer.text(.shellMemoryTitle),
-                                        subtitle: localizer.text(.settingsHomeMemoryDetail), home: true)
+                    VStack(spacing: 0) {
+                        NavigationLink {
+                            memoryDestination()
+                        } label: {
+                            MikaSettingsRow(icon: .heart, title: localizer.text(.shellMemoryTitle),
+                                            subtitle: localizer.text(.settingsHomeMemoryDetail), home: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.memoryJump")
+                        Divider().padding(.leading, 60)
+                        // Play SettingsScreen.kt:314-317: 隱私權政策 under 記憶與資料, info icon, no subtitle;
+                        // it opens the policy in the browser. Play's About page has no policy row.
+                        Button { openURL(MikaPrivacyPolicy.url) } label: {
+                            MikaSettingsRow(icon: .info, title: aboutCopy.text(.privacyPolicy), home: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.privacyPolicy")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("settings.memoryJump")
                 }
                 MikaSettingsGroupLabel(title: aboutCopy.text(.group), home: true)
                     .padding(.top, 8)
