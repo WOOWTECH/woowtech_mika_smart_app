@@ -33,7 +33,7 @@ on:
       test_scope:
         description: Focused validation without cancelling the full regression matrix
         type: choice
-        options: [all, ipad-candidate, live-model, live-mcp, interaction, parity, workspace, login, memory-tools, documents-chat, skill-settings, memory-ui, memory-rollback, learning, browser, core, native, startup, ui-startup, ui-chat, ui-language, ui-notifications, ui-archive, ui-workspace, ui-browser, ui-learning, ui-memory, ui-memory-tools, ui-documents, ui-mcp]
+        options: [all, ipad-candidate, share-preview, live-model, live-mcp, interaction, parity, workspace, login, memory-tools, documents-chat, skill-settings, memory-ui, memory-rollback, learning, browser, core, native, startup, ui-startup, ui-chat, ui-language, ui-notifications, ui-archive, ui-workspace, ui-browser, ui-learning, ui-memory, ui-memory-tools, ui-documents, ui-mcp]
         default: all
 
 permissions:
@@ -465,11 +465,73 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  share-preview:
+    # Stage A share extension preview only (ios/project-share-preview.yml). It never
+    # touches the store project or Release signing; steps follow
+    # ios/docs/play-parity-20261227/signing-and-share-extension.md.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_scope == 'share-preview' }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        run: bash scripts/release_install_xcodegen.sh
+      - name: Check the merged preview spec
+        run: |
+          mkdir -p build/share-preview
+          git rev-parse HEAD | tee build/share-preview/source-sha.txt
+          xcodegen dump --spec project-share-preview.yml --type json > build/share-preview/spec.json
+          python3 - <<'PY'
+          import json
+          spec = json.load(open("build/share-preview/spec.json"))
+          assert spec.get("name") == "WoowAssistantSharePreview", spec.get("name")
+          targets = spec["targets"]
+          assert "AssistantShareExtension" in targets, sorted(targets)
+          app = targets["WoowAssistant"]
+          deps = [d.get("target") for d in app.get("dependencies", [])]
+          assert "AssistantShareExtension" in deps, deps
+          settings = json.dumps(app.get("settings", {}))
+          assert "WoowAssistant-SharePreview.entitlements" in settings, "app entitlements not replaced"
+          print("merged spec ok")
+          PY
+      - name: Build the preview app with the extension
+        run: |
+          out="$RUNNER_TEMP/share-preview"
+          mkdir -p "$out"
+          xcodegen generate --spec project-share-preview.yml --project "$out"
+          xcodebuild -project "$out/WoowAssistantSharePreview.xcodeproj" -scheme WoowAssistant \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$out/dd" CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES build \
+            2>&1 | tee build/share-preview/build.log | tail -n 200
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Check the built extension
+        run: |
+          app="$(find "$RUNNER_TEMP/share-preview/dd/Build/Products" -name 'WoowAssistant.app' -maxdepth 3 | head -n 1)"
+          appex="$app/PlugIns/AssistantShareExtension.appex"
+          test -d "$appex"
+          test -f "$appex/PrivacyInfo.xcprivacy"
+          for lang in en zh-Hant zh-Hans; do test -d "$appex/$lang.lproj"; done
+          codesign -d --entitlements :- "$appex" 2>/dev/null | tee build/share-preview/appex-entitlements.plist
+          grep -q 'com.apple.security.application-groups' build/share-preview/appex-entitlements.plist
+          echo "extension bundle ok" | tee build/share-preview/result.txt
+      - name: Preserve share preview evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ios-share-preview-${{ github.run_id }}
+          path: ios/build/share-preview/
+          if-no-files-found: warn
+          retention-days: 14
+
   build-and-test:
     # Preserve the existing focused manual scopes. Normal PR/push and manual
     # `all` use the source-bound portable-build matrix above.
     needs: unsigned-device-for-local-signing
-    if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.test_scope != 'all' && inputs.test_scope != 'ipad-candidate' && !contains(fromJSON('["live-model","live-mcp"]'), inputs.test_scope) }}
+    if: ${{ always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.test_scope != 'all' && inputs.test_scope != 'ipad-candidate' && inputs.test_scope != 'share-preview' && !contains(fromJSON('["live-model","live-mcp"]'), inputs.test_scope) }}
     runs-on: macos-15
     timeout-minutes: 70
     strategy:
