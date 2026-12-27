@@ -197,9 +197,11 @@ internal fun AttachPanelHost(
     // A false answer alone cannot tell "Deny", Back on the dialog, and "already blocked" apart, so read it here from
     // the rationale before and after the request and whether it came back instantly (AttachCamera.answer):
     // - granted: start the camera (and forget earlier denials);
-    // - already blocked (no dialog was shown): show the settings dialog now;
-    // - denied, dismissed, or blocked by this very answer: message + photo picker as before. Only a blocked answer is
-    //   remembered as blocked, so after Back on the dialog the next tap gets the system dialog again.
+    // - already blocked (no dialog was shown, judged by timing): show the settings dialog for this tap only; it is not
+    //   saved, so a very fast Back on the first dialog does not block the system dialog on later taps;
+    // - denied, dismissed, or blocked by this very answer: message + photo picker as before. Only an answer blocked by
+    //   this very request (BlockedNow) is remembered as blocked, so after Back on the dialog the next tap gets the
+    //   system dialog again.
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val askedAt = cameraAskedAt
         cameraAskedAt = 0L
