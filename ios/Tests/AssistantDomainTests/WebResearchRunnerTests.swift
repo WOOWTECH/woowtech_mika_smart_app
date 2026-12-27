@@ -200,7 +200,8 @@ private enum ResearchDiagnosticChecks {
             (.httpStatus(403), "model_http_403"), (.httpStatus(429), "model_http_429"),
             (.invalidResponse, "model_invalid_response"), (.incompleteResponse, "model_incomplete_response"),
             (.responseTooLarge, "model_response_too_large"), (.consumerTooSlow, "model_output_backpressure"),
-            (.timedOut, "model_timeout"), (.transportFailure, "model_connection_failed")
+            (.timedOut, "model_timeout"), (.transportFailure, "model_connection_failed"),
+            (.proxy(.unreachable), "proxy_unreachable"), (.proxy(.authFailed), "proxy_auth")
         ]
         for (failure, code) in modelErrors {
             let model = ResearchModel([], failure: failure), browser = ResearchBrowser(), completed = ResearchCompleted()

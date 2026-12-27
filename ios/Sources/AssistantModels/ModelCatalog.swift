@@ -147,7 +147,7 @@ public enum ModelCatalog {
         do { answer = try await http.send(request) }
         catch {
             try Task.checkCancellation()
-            throw AccountModelList.Failure.network
+            throw AccountModelList.Failure.unanswered(error, url: url)
         }
         guard (200..<300).contains(answer.status) else { throw AccountModelList.failure(status: answer.status, body: answer.body) }
         guard let root = ModelEventStream.object(answer.body) else { throw AccountModelList.Failure.unreadable }

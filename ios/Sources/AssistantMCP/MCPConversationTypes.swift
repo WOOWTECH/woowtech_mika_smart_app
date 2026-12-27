@@ -267,6 +267,8 @@ public enum MCPConversationError: String, Error, Sendable, Equatable, LocalizedE
     /// HTTP status numbers, bodies and underlying error descriptions are discarded.
     case modelTimedOut, modelTransportFailed, modelHTTPRejected, modelInvalidResponse, modelIncompleteResponse
     case modelAuthenticationRejected, modelRateLimited, modelServiceUnavailable, modelRequestRejected
+    /// The model request failed on the way through the network proxy (Play ModelError.Proxy).
+    case modelProxyUnreachable, modelProxyAuthFailed
 
     public var errorDescription: String? { "MCP conversation stopped: \(rawValue)." }
 }

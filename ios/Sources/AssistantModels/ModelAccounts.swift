@@ -278,6 +278,14 @@ public enum AccountModelList {
         case auth, server(Int), network, unreadable
         /// Android ListFailure: 402 or insufficient_quota, 429, and an address with no list (404, 405, 501).
         case quota, rateLimited, notSupported
+        /// Android ListFailure.ProxyUnreachable and ProxyAuth: the network proxy failed on the way (HTTP 407 is `authFailed`).
+        case proxy(ProxyFailure)
+
+        /// Android ListFailure.of: a request that was not answered, as the proxy's problem when it failed on the
+        /// proxy's part of the way, otherwise as not reached.
+        public static func unanswered(_ error: Error, url: URL?) -> Failure {
+            NetworkProxy.shared.failure(for: url, error: error).map(Failure.proxy) ?? .network
+        }
     }
 
     /// `headers`: a provider's session header (OpenCode Go). An empty token
@@ -297,6 +305,8 @@ public enum AccountModelList {
     static func failure(status: Int, body: Data) -> Failure {
         let text = String(decoding: body.prefix(4096), as: UTF8.self)
         switch status {
+        // Play HttpSupport.requireProxyAccepted: only a proxy on the way answers 407.
+        case 407: return .proxy(.authFailed)
         case 401, 403: return .auth
         case 400 where text.contains("API_KEY_INVALID") || text.contains("API key not valid"): return .auth
         case _ where status == 402 || text.contains("insufficient_quota"): return .quota
@@ -313,10 +323,11 @@ public enum AccountModelList {
         // As ModelCatalog's pages: no token over plain HTTP the transport policy refuses (C3); nothing is sent.
         guard ModelTransportPolicy.allowsScheme(of: base) else { throw Failure.network }
         let answer: (status: Int, body: Data)
-        do { answer = try await http.send(request(base: base, accessToken: accessToken, headers: headers)) }
+        let listRequest = request(base: base, accessToken: accessToken, headers: headers)
+        do { answer = try await http.send(listRequest) }
         catch {
             try Task.checkCancellation()
-            throw Failure.network
+            throw Failure.unanswered(error, url: listRequest.url)
         }
         if answer.status != 200 { throw failure(status: answer.status, body: answer.body) }
         guard let models = ChatGPTSignIn.listedModels(answer.body) else { throw Failure.unreadable }

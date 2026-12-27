@@ -988,6 +988,10 @@ private final class FakeClock: @unchecked Sendable {
               SpeechProviderPicker.problem(ConfiguredProviderSpeech.Failure.stale, model: "m") == nil &&
               SpeechProviderPicker.problem(CancellationError(), model: "m") == nil,
               "Android's reasons, without the provider's own words")
+        // Play speechFailure: a trial that failed at the network proxy says the proxy's sentence (proxyReason).
+        check(SpeechProviderPicker.problem(SpeechProviderError.proxy(.unreachable), model: "m") == .failed(.proxy(.unreachable)) &&
+              SpeechProviderPicker.problem(SpeechProviderError.proxy(.authFailed), model: "m") == .failed(.proxy(.authFailed)),
+              "a proxy failure is the proxy's")
 
         // Exercise the real URLSession task/resume boundary using an
         // intercepting protocol for every URL; no DNS or external network.

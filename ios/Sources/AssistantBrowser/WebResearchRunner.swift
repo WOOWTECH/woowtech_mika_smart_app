@@ -85,6 +85,10 @@ public struct WebResearchRunner: Sendable {
             case .consumerTooSlow: return ("model_output_backpressure", "模型輸出超過處理緩衝限制，研究未完成。")
             case .timedOut: return ("model_timeout", "等待模型服務超過時間限制，研究未完成。")
             case .transportFailure: return ("model_connection_failed", "模型服務連線失敗，研究未完成；請檢查網路與服務設定。")
+            // Play net_proxy_unreachable / net_proxy_auth_failed; the codes are Play RetryPolicy.label's.
+            case .proxy(.unreachable):
+                return ("proxy_unreachable", "連不上網路代理，或代理沒有轉送這個請求。請檢查代理是否開著、設定 › 網路代理 裡的位址是否正確。")
+            case .proxy(.authFailed): return ("proxy_auth", "網路代理拒絕了帳號或密碼，請在 設定 › 網路代理 裡檢查。")
             }
         }
         if error is RunReferenceError { return ("reference_revoked", "本次參考資料已撤銷，研究已停止；已讀取內容保留。") }

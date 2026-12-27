@@ -242,6 +242,8 @@ enum ModelClientChecks {
             (403, "application/json", completion, .httpStatus(403)),
             (429, "application/json", completion, .httpStatus(429)),
             (500, "application/json", completion, .httpStatus(500)),
+            // Play HttpSupport.requireProxyAccepted: a 407 is the proxy's, whatever came with it.
+            (407, "application/json", completion, .proxy(.authFailed)),
             (302, "text/html", Data(), .redirectRejected),
             (200, "text/html", completion, .invalidResponse),
             (200, "application/json", Data("RAW_BODY_\(fakeKey)".utf8), .invalidResponse),

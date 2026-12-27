@@ -227,6 +227,8 @@ extension ModelConnectionCheck.Failure {
         case .redirect: return .modelReasonRedirect
         case .timeout: return .modelReasonTimeout
         case .network: return .modelErrorNetwork
+        case .proxy(.unreachable): return .netProxyUnreachable
+        case .proxy(.authFailed): return .netProxyAuthFailed
         }
     }
 }

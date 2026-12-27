@@ -498,6 +498,8 @@ final class ModelAccountSignIn: ObservableObject {
         case .quota: return ModelListFailure(reason: .listErrorQuota)
         case .rateLimited: return ModelListFailure(reason: .modelErrorRateLimited)
         case .network: return ModelListFailure(reason: .listErrorNetwork)
+        case .proxy(.unreachable): return ModelListFailure(reason: .netProxyUnreachable)
+        case .proxy(.authFailed): return ModelListFailure(reason: .netProxyAuthFailed)
         case .notSupported: return ModelListFailure(reason: .listErrorNotSupported)
         case .unreadable: return ModelListFailure(reason: .listErrorBadResponse)
         case .server(let status):

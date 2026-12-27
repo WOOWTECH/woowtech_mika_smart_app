@@ -88,7 +88,7 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
             return sink.collected
         } catch {
             meter.failed()
-            throw Self.sanitized(error)
+            throw Self.sanitized(error, url: configuration.baseURL)
         }
     }
 
@@ -111,7 +111,7 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
                 } catch {
                     meter.failed()
                     onProducerFinished()
-                    continuation.finish(throwing: Self.sanitized(error))
+                    continuation.finish(throwing: Self.sanitized(error, url: configuration.baseURL))
                 }
             }
             continuation.onTermination = { @Sendable _ in worker.cancel() }
@@ -147,6 +147,8 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
             let diagnostic = ModelHTTPFailureDiagnostic(response: http)
             if let diagnostic { observeHTTPFailure(diagnostic) }
             if (300..<400).contains(status) { throw HTTPChatModelError.redirectRejected }
+            // Play HttpSupport.requireProxyAccepted: only a proxy on the way answers 407, whatever its body says.
+            if status == 407 { throw HTTPChatModelError.proxy(.authFailed) }
             if status == 401 {
                 guard let route, let accounts else { throw HTTPChatModelError.httpStatus(401) }
                 if retriesUnauthorized && attempt == 0 {
@@ -285,11 +287,12 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
         }
     }
 
-    static func sanitized(_ error: Error) -> Error {
+    static func sanitized(_ error: Error, url: URL?) -> Error {
         if error is CancellationError || Task.isCancelled { return CancellationError() }
         if error is ModelAccountError || error is ChatGPTUnsupportedResponse || error is HTTPChatModelError || error is ModelAttachmentError { return error }
         if let network = error as? URLError {
             if network.code == .cancelled { return CancellationError() }
+            if let proxy = HTTPChatModelError.proxied(network, url: url) { return proxy }
             if network.code == .timedOut { return HTTPChatModelError.timedOut }
             return HTTPChatModelError.transportFailure
         }

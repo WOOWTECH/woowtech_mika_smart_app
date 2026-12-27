@@ -408,6 +408,11 @@ import AssistantModels
                   "three retries at most")
         try check(ChatWebModelRetry.delay(for: HTTPChatModelError.timedOut, retriesSoFar: 0, waitedInTask: 299.8, jitter: 0) == nil,
                   "the task's five minutes of waiting are a cap")
+        // Play RetryPolicy.transient: a proxy that is not up may be soon; a refused password stays refused.
+        try check(ChatWebModelRetry.delay(for: HTTPChatModelError.proxy(.unreachable), retriesSoFar: 0, waitedInTask: 0, jitter: 0) == 0.5,
+                  "an unreachable proxy is tried again")
+        try check(ChatWebModelRetry.delay(for: HTTPChatModelError.proxy(.authFailed), retriesSoFar: 0, waitedInTask: 0, jitter: 1) == nil,
+                  "a proxy that refused the password is not tried again")
         try check(ChatWebModelRetry.delay(for: HTTPChatModelError.httpStatus(400), retriesSoFar: 0, waitedInTask: 0, jitter: 0) == nil
                   && ChatWebModelRetry.delay(for: HTTPChatModelError.truncatedResponse, retriesSoFar: 0, waitedInTask: 0, jitter: 0) == nil,
                   "a bad request or a cut reply is not retried")

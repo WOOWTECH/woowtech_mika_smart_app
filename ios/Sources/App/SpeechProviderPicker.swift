@@ -82,6 +82,7 @@ final class SpeechProviderPicker: ObservableObject {
             case .redirectRejected: return .failed(.redirect)
             case .provider(let status): return .failed((500...599).contains(status) ? .server : .rejected)
             case .transport: return .failed(.network)
+            case .proxy(let failure): return .failed(.proxy(failure))
             case .invalidConfiguration, .invalidAudio: return .failed(.configuration)
             }
         case let failure as ConfiguredProviderSpeech.Failure:

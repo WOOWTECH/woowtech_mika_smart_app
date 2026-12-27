@@ -455,6 +455,8 @@ enum AppText: Equatable {
     case netProxyInvalid
     case netProxyContainerOnly
     case netProxyBrowserSocksAuth
+    case netProxyUnreachable
+    case netProxyAuthFailed
     case settingsHomeConnections
     case settingsModelNotSet
     case settingsModelRoles
@@ -1960,6 +1962,8 @@ enum AppText: Equatable {
         case .netProxyInvalid: return "settings.netProxy.invalid"
         case .netProxyContainerOnly: return "settings.netProxy.containerOnly"
         case .netProxyBrowserSocksAuth: return "settings.netProxy.browserSocksAuth"
+        case .netProxyUnreachable: return "settings.netProxy.unreachable"
+        case .netProxyAuthFailed: return "settings.netProxy.authFailed"
         case .settingsHomeConnections: return "settings.home.connections"
         case .settingsModelNotSet: return "settings.model.notSet"
         case .settingsModelRoles: return "settings.model.roles"
@@ -3655,6 +3659,8 @@ enum AppText: Equatable {
         case .netProxyInvalid: return "寫成 http://主機:連接埠 的樣子（也可以是 socks5、socks5h、https），主機前面可以帶「使用者:密碼@」。"
         case .netProxyContainerOnly: return "https:// 代理不用於渥屋助理的連線，會照舊直連；請改用 http:// 或 socks5://。"
         case .netProxyBrowserSocksAuth: return "內建瀏覽器用不了需要帳號密碼的 SOCKS 代理，它直連。"
+        case .netProxyUnreachable: return "連不上網路代理，或代理沒有轉送這個請求。請檢查代理是否開著、設定 › 網路代理 裡的位址是否正確。"
+        case .netProxyAuthFailed: return "網路代理拒絕了帳號或密碼，請在 設定 › 網路代理 裡檢查。"
         case .settingsHomeConnections: return "網路與連接"
         case .settingsModelNotSet: return "未設定"
         case .settingsModelRoles: return "用途"

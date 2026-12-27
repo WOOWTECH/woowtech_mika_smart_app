@@ -178,6 +178,9 @@ public enum HTTPChatModelError: Error, LocalizedError, Sendable, Equatable {
     case consumerTooSlow
     case timedOut
     case transportFailure
+    /// The network proxy (設定 › 網路代理) failed, not the service: Play ModelError.Proxy. An HTTP 407 is always
+    /// `.proxy(.authFailed)`, as only a proxy on the way sends it.
+    case proxy(ProxyFailure)
 
     public var errorDescription: String? {
         switch self {
@@ -191,7 +194,17 @@ public enum HTTPChatModelError: Error, LocalizedError, Sendable, Equatable {
         case .consumerTooSlow: return "The model stream exceeded the pending output limit."
         case .timedOut: return "The model request exceeded its time limit."
         case .transportFailure: return "The model connection failed."
+        case .proxy(.unreachable): return "The network proxy could not be reached."
+        case .proxy(.authFailed): return "The network proxy rejected the user name or password."
         }
+    }
+}
+
+extension HTTPChatModelError {
+    /// Play HttpSupport.networkError: a request for `url` that failed on the way through the proxy, as the proxy's error;
+    /// nil when it is not the proxy's (the caller keeps its own error).
+    static func proxied(_ error: Error, url: URL?) -> HTTPChatModelError? {
+        NetworkProxy.shared.failure(for: url, error: error).map(HTTPChatModelError.proxy)
     }
 }
 

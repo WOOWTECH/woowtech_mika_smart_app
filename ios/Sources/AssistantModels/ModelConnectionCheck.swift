@@ -7,6 +7,8 @@ public final class ModelConnectionCheck {
     public enum Failure: Equatable, Sendable {
         case credentials, configuration, authentication, notFound, rateLimited
         case server, rejected, response, redirect, timeout, network
+        /// The network proxy failed on the way (Play ModelError.Proxy): said as the proxy's problem.
+        case proxy(ProxyFailure)
     }
     public enum State: Equatable, Sendable {
         case untested, testing, passed, failed(Failure)
@@ -121,6 +123,7 @@ public final class ModelConnectionCheck {
         case .invalidResponse, .incompleteResponse, .truncatedResponse, .responseTooLarge: return .response
         case .redirectRejected: return .redirect
         case .consumerTooSlow, .transportFailure: return .network
+        case .proxy(let failure): return .proxy(failure)
         }
     }
 }

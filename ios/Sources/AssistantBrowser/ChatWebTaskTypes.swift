@@ -31,6 +31,8 @@ public enum ChatWebModelRetry {
             switch error {
             case .httpStatus(let code): return code == 429 || (500...599).contains(code)
             case .timedOut, .transportFailure, .incompleteResponse: return true
+            // Play: a proxy that is not up yet or just restarted may work a moment later; a refused password will not.
+            case .proxy(let failure): return failure == .unreachable
             default: return false
             }
         }

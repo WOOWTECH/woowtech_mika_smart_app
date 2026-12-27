@@ -593,6 +593,8 @@ public struct MCPConversationRunner: Sendable {
         switch error {
         case .timedOut: return .modelTimedOut
         case .transportFailure: return .modelTransportFailed
+        case .proxy(.unreachable): return .modelProxyUnreachable
+        case .proxy(.authFailed): return .modelProxyAuthFailed
         case .httpStatus(let status):
             switch status {
             case 401, 403: return .modelAuthenticationRejected

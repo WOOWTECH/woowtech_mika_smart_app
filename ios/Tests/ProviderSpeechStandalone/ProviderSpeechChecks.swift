@@ -201,6 +201,7 @@ private final class SpeechURLProtocol: URLProtocol {
         expect(.redirectRejected) { _ = try SpeechProviderRequest.parse(Data(), status: 302, method: .audioTranscriptions) }
         expect(.unauthorized) { _ = try SpeechProviderRequest.parse(Data(), status: 401, method: .audioTranscriptions) }
         expect(.rateLimited) { _ = try SpeechProviderRequest.parse(Data(), status: 429, method: .audioTranscriptions) }
+        expect(.proxy(.authFailed)) { _ = try SpeechProviderRequest.parse(Data(), status: 407, method: .audioTranscriptions) }
         expect(.unsupported) { _ = try SpeechProviderRequest.parse(Data(), status: 404, method: .audioTranscriptions) }
         expect(.responseTooLarge) { _ = try SpeechProviderRequest.parse(Data(repeating: 0, count: 1_048_577), status: 200, method: .audioTranscriptions) }
         let fake = FixtureTransport { request in

@@ -36,6 +36,9 @@ extension AppLocalizer {
         case .unreadable: return text(.modelReasonUnreadable)
         case .declined: return text(.modelReasonRefused)
         case .credentials: return text(.modelReasonCredentials)
+        // Play ModelSetupViewModel.proxyReason.
+        case .proxy(.unreachable): return text(.netProxyUnreachable)
+        case .proxy(.authFailed): return text(.netProxyAuthFailed)
         }
     }
 

@@ -107,6 +107,14 @@ public enum ProxyBypass {
     }
 }
 
+/// What went wrong on the proxy's part of the way, said apart from the service's own errors (Play ProxyFailure).
+public enum ProxyFailure: String, Equatable, Sendable {
+    /// The proxy could not be reached, or it did not pass the request on. Worth trying again a little later.
+    case unreachable
+    /// The proxy wants a user name and password and refused the ones given (or none were given; HTTP 407).
+    case authFailed
+}
+
 /// 設定 › 進階與其他 › 網路代理 for the app's own connections, as Play's NetProxy (core/net/NetProxy.kt): model requests
 /// and model lists, account sign-in, MCP servers and their sign-in. A request to a host on this device or the local
 /// network (`ProxyBypass.bypassesProxy`) connects directly, and so does every request when no proxy is set or it is an
@@ -227,6 +235,47 @@ public final class NetworkProxy: @unchecked Sendable {
         configuration.proxyConfigurations = [proxy]
         return true
     }
+
+    /// Play NetProxy.failure: whether this failed request for `url` failed on the proxy's part of the way, so it can be
+    /// said as the proxy's problem rather than the service's. nil when the request connected directly (no proxy, an
+    /// https:// one, or a host on this device or the local network) or the error is not about reaching the proxy.
+    public func failure(for url: URL?, error: Error) -> ProxyFailure? {
+        guard proxy(for: url?.host) != nil else { return nil }
+        return Self.classify(error)
+    }
+
+    /// Play NetProxy.classify for URLSession's errors, looking at the error and up to five errors under it: the proxy
+    /// refused the user name or password (CFNetwork's bad proxy credentials, SOCKS5 bad credentials, or URLSession's
+    /// "authentication required" while going through the proxy) is `authFailed`; the proxy could not be reached or did
+    /// not pass the request on (CFNetwork's proxy connection failures and a CONNECT it refused, SOCKS errors, cannot
+    /// connect to or find the host it was connecting to) is `unreachable`. Anything else (a cut while reading the reply,
+    /// a time-out, cancellation) is not the proxy's problem: nil, as Play's classify. Only error codes are read.
+    public static func classify(_ error: Error) -> ProxyFailure? {
+        var chain: [NSError] = []
+        var next: NSError? = error as NSError
+        while let current = next, chain.count < 6 {
+            chain.append(current)
+            next = current.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        let network = chain.filter { $0.domain == cfNetworkDomain }.map(\.code)
+        let url = chain.filter { $0.domain == NSURLErrorDomain }.map(\.code)
+        if network.contains(where: authCodes.contains) || url.contains(NSURLErrorUserAuthenticationRequired) { return .authFailed }
+        if network.contains(where: { unreachableCodes.contains($0) || socksCodes.contains($0) }) { return .unreachable }
+        if url.contains(where: connectingCodes.contains) { return .unreachable }
+        return nil
+    }
+
+    private static let cfNetworkDomain = "kCFErrorDomainCFNetwork"
+    /// kCFErrorHTTPBadProxyCredentials, kCFSOCKS5ErrorBadCredentials.
+    private static let authCodes: Set<Int> = [307, 122]
+    /// kCFErrorHTTPProxyConnectionFailure, kCFErrorHTTPSProxyConnectionFailure,
+    /// kCFStreamErrorHTTPSProxyFailureUnexpectedResponseToCONNECTMethod.
+    private static let unreachableCodes: Set<Int> = [306, 310, 311]
+    /// kCFSOCKSError* (100–101), kCFSOCKS4Error* (110–113) and kCFSOCKS5Error* (120–124).
+    private static let socksCodes = 100..<130
+    /// While going through the proxy these happen before anything reached the service (Play: ConnectException,
+    /// NoRouteToHostException, UnknownHostException).
+    private static let connectingCodes: Set<Int> = [NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed]
 
     private static func appAddress(_ raw: String) -> ProxyAddress? {
         guard let address = ProxyAddress.parse(raw), address.forApp else { return nil }

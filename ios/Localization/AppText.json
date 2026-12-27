@@ -4287,6 +4287,24 @@
       }
     },
     {
+      "case": "netProxyUnreachable",
+      "key": "settings.netProxy.unreachable",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "連不上網路代理，或代理沒有轉送這個請求。請檢查代理是否開著、設定 › 網路代理 裡的位址是否正確。",
+        "en": "Couldn’t reach the network proxy, or it didn’t pass the request on. Check that the proxy is running and that the address in Settings › Network proxy is right."
+      }
+    },
+    {
+      "case": "netProxyAuthFailed",
+      "key": "settings.netProxy.authFailed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "網路代理拒絕了帳號或密碼，請在 設定 › 網路代理 裡檢查。",
+        "en": "The network proxy rejected the user name or password. Check them in Settings › Network proxy."
+      }
+    },
+    {
       "case": "settingsHomeConnections",
       "key": "settings.home.connections",
       "parameters": [],

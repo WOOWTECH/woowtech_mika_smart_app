@@ -444,6 +444,8 @@
 "settings.netProxy.invalid" = "寫成 http://主機:連接埠 的樣子（也可以是 socks5、socks5h、https），主機前面可以帶「使用者:密碼@」。";
 "settings.netProxy.containerOnly" = "https:// 代理不用於渥屋助理的連線，會照舊直連；請改用 http:// 或 socks5://。";
 "settings.netProxy.browserSocksAuth" = "內建瀏覽器用不了需要帳號密碼的 SOCKS 代理，它直連。";
+"settings.netProxy.unreachable" = "連不上網路代理，或代理沒有轉送這個請求。請檢查代理是否開著、設定 › 網路代理 裡的位址是否正確。";
+"settings.netProxy.authFailed" = "網路代理拒絕了帳號或密碼，請在 設定 › 網路代理 裡檢查。";
 "settings.home.connections" = "網路與連接";
 "settings.model.notSet" = "未設定";
 "settings.model.roles" = "用途";

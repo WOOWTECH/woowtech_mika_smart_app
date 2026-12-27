@@ -277,6 +277,7 @@ enum MCPConversationChecks {
             (.invalidResponse, .modelInvalidResponse), (.incompleteResponse, .modelIncompleteResponse),
             (.responseTooLarge, .modelResponseTooLarge), (.consumerTooSlow, .modelFailed),
             (.timedOut, .modelTimedOut), (.transportFailure, .modelTransportFailed),
+            (.proxy(.unreachable), .modelProxyUnreachable), (.proxy(.authFailed), .modelProxyAuthFailed),
             (nil, .modelFailed)
         ]
         for (failure, category) in cases {

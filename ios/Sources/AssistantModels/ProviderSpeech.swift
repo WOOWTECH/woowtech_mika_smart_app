@@ -185,6 +185,8 @@ public struct SpeechChoiceStore {
 public enum SpeechProviderError: Error, Equatable {
     case invalidConfiguration, invalidAudio, responseTooLarge, invalidResponse, redirectRejected
     case unauthorized, rateLimited, unsupported, provider(status: Int), transport
+    /// The network proxy (設定 › 網路代理) failed on the way, not the provider (Play ModelError.Proxy); HTTP 407 is always `authFailed`.
+    case proxy(ProxyFailure)
     /// A trial got no answer in time (SpeechMethodDetector.timeout).
     case timedOut
 }
@@ -322,6 +324,8 @@ public struct SpeechProviderRequest {
         switch status {
         case 200..<300: break
         case 300..<400: throw SpeechProviderError.redirectRejected
+        // Play HttpSupport.requireProxyAccepted: only a proxy on the way answers 407.
+        case 407: throw SpeechProviderError.proxy(.authFailed)
         case 401, 403: throw SpeechProviderError.unauthorized
         case 429: throw SpeechProviderError.rateLimited
         case 400, 404, 405, 422: throw SpeechProviderError.unsupported
@@ -395,6 +399,8 @@ public struct URLSessionSpeechTransport: SpeechProviderTransport {
         catch let error as SpeechProviderError { throw error }
         catch {
             if Task.isCancelled { throw CancellationError() }
+            // Play HttpSupport.networkError: a failure on the way through the proxy is the proxy's.
+            if let proxy = NetworkProxy.shared.failure(for: request.url, error: error) { throw SpeechProviderError.proxy(proxy) }
             throw SpeechProviderError.transport
         }
     }
@@ -493,6 +499,8 @@ extension URLSessionSpeechTransport: AuthorizedSpeechProviderTransport {
         catch let error as SpeechProviderError { throw error }
         catch {
             if Task.isCancelled { throw CancellationError() }
+            // Play HttpSupport.networkError: a failure on the way through the proxy is the proxy's.
+            if let proxy = NetworkProxy.shared.failure(for: request.url, error: error) { throw SpeechProviderError.proxy(proxy) }
             throw SpeechProviderError.transport
         }
     }

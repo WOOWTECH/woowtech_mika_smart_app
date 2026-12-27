@@ -39,6 +39,8 @@ public enum ModelProbeFailure: Equatable, Sendable {
     case declined
     /// The saved key could not be read; the App reports this before any call.
     case credentials
+    /// The network proxy failed on the way (Play ModelError.Proxy): the proxy's problem, not the model's.
+    case proxy(ProxyFailure)
 
     /// The model's own problem, so another model may work: "測試並儲存" tries
     /// the next candidate (Android ProbeOutcome.Failed.modelReason).
@@ -83,6 +85,7 @@ public enum ModelProbeFailure: Equatable, Sendable {
         case .invalidResponse, .incompleteResponse, .truncatedResponse, .responseTooLarge: self = .unreadable
         case .redirectRejected: self = .redirect
         case .consumerTooSlow, .transportFailure: self = .network
+        case .proxy(let failure): self = .proxy(failure)
         }
     }
 }

@@ -444,6 +444,8 @@
 "settings.netProxy.invalid" = "Write it as http://host:port (socks5, socks5h and https work too), optionally with user:password@ before the host.";
 "settings.netProxy.containerOnly" = "https:// proxies aren’t used for woowtech agent’s connections, which stay direct. Use http:// or socks5:// instead.";
 "settings.netProxy.browserSocksAuth" = "The in-app browser can’t use a SOCKS proxy that needs a user name and password, so it connects directly.";
+"settings.netProxy.unreachable" = "Couldn’t reach the network proxy, or it didn’t pass the request on. Check that the proxy is running and that the address in Settings › Network proxy is right.";
+"settings.netProxy.authFailed" = "The network proxy rejected the user name or password. Check them in Settings › Network proxy.";
 "settings.home.connections" = "Network & connections";
 "settings.model.notSet" = "Not set";
 "settings.model.roles" = "Roles";

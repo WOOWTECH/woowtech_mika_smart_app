@@ -154,6 +154,8 @@ enum ChatModelFailure: Equatable {
     /// An account sign-in (ChatGPT, xAI) failed for its own reason; the
     /// associated value is the account's brand name.
     case signedOut(String), chatGPTLimit, chatGPTNotEligible, planNotAllowed(String), refused, context
+    /// The network proxy failed on the way: Play says only the proxy's sentence (ModelErrorCopy.failure).
+    case proxy(ProxyFailure)
 
     init?(_ error: Error) {
         if error is ChatGPTUnsupportedResponse { self = .chatGPTUnsupported; return }
@@ -177,6 +179,7 @@ enum ChatModelFailure: Equatable {
         case .httpStatus(let status) where (500...599).contains(status): self = .server(status)
         case .httpStatus(let status) where (400...499).contains(status): self = .status(status)
         case .transportFailure: self = .network
+        case .proxy(let failure): self = .proxy(failure)
         case .incompleteResponse: self = .streamCut
         case .truncatedResponse: self = .truncated
         case .invalidResponse: self = .unreadable
@@ -203,6 +206,8 @@ enum ChatModelFailure: Equatable {
         case .planNotAllowed(let account): return .chatModelFailedPlan(account: account)
         case .refused: return .chatModelFailedRefused
         case .context: return .chatModelFailedContext
+        case .proxy(.unreachable): return .netProxyUnreachable
+        case .proxy(.authFailed): return .netProxyAuthFailed
         }
     }
 }
@@ -1613,12 +1618,15 @@ final class ChatSession: ObservableObject {
                 let stopText: String? = (error as? MCPChatStop)?.message
                 let changedText: String? = error is MCPChatChanged ? MCPChatChanged.message : nil
                 let profileText: String? = Self.profileFailureMessage(error)
+                // Play ModelErrorCopy.failure: a proxy problem says only the proxy's sentence.
+                let proxyText: String? = Self.proxyFailureText(error as? MCPConversationError)
+                    .map { AppLocalizer(language: self.interfaceLanguage()).text($0) }
                 let modelText: String? = Self.modelFailureMessage(error as? MCPConversationError)
                 let invalidText: String? = (error as? MCPConversationError) == .invalidCommand
                     ? "模型仍未提供可用的單一步驟指令，已停止；先前的工具結果保留。" : nil
                 let fallback: String = !mcpRan ? "傳送失敗。請檢查模型設定或網路後重試。"
                     : "MCP 對話未完成，已收到的工具結果保留；請先確認已送出操作，不會自動重試。"
-                let message: String = leftScreenText ?? stepLimitText ?? stopText ?? changedText ?? profileText ?? modelText ?? invalidText ?? fallback
+                let message: String = leftScreenText ?? stepLimitText ?? stopText ?? changedText ?? profileText ?? proxyText ?? modelText ?? invalidText ?? fallback
                 // A plain request names its model failure like Android (ModelErrorCopy).
                 let modelFailure = !mcpRan && !leftScreenMCP ? ChatModelFailure(error) : nil
                 // A provider saved at a local-network HTTP address before the App Store app kept plain HTTP on this
@@ -2101,6 +2109,15 @@ final class ChatSession: ObservableObject {
     /// Play's truncated_reply nudge (prompts/feedback/loop.md) without the tool clause.
     static let truncatedReplyNudge = "Your reply was cut off by the output limit before it was complete. "
         + "Reply again with a shorter final answer."
+
+    /// The MCP step's model call failed on the way through the network proxy (Play ModelError.Proxy).
+    static func proxyFailureText(_ error: MCPConversationError?) -> AppText? {
+        switch error {
+        case .modelProxyUnreachable: return .netProxyUnreachable
+        case .modelProxyAuthFailed: return .netProxyAuthFailed
+        default: return nil
+        }
+    }
 
     private static func modelFailureMessage(_ error: MCPConversationError?) -> String? {
         let reason: String
