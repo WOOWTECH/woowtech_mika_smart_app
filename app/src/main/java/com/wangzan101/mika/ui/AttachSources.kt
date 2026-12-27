@@ -155,15 +155,25 @@ object AttachCamera {
      * - Second request (rationale before = true), "Don't allow" (permanent on Android 11+) or "Don't ask again" ticked
      *   (Android 6-10): rationale after = false. Blocked.
      * - Already blocked: the system answers false without a dialog, so the answer comes back within [INSTANT_MS].
+     *
+     * Only an answer that is known to block ([CameraAnswer.BlockedNow]) is saved as blocked. An instant answer
+     * ([CameraAnswer.WasBlocked]) only decides that this one tap shows the settings dialog: it is a timing guess, and a
+     * very fast Back on the first dialog looks the same. A user who really is blocked gets an instant answer again on
+     * the next tap, so the settings dialog still shows every time without saving anything.
      */
     private const val PREFS = "attach"
     private const val DENIED = "camera_denied"
     private const val BLOCKED = "camera_blocked"
 
     /**
-     * Below this many milliseconds between launching the request and its answer, no dialog was shown (a person cannot
-     * see the dialog and tap within it). Not measured on a device yet; a slow device that takes longer only means the
-     * next tap asks once more and is then caught.
+     * Below this many milliseconds between launching the request and its answer, we guess that no dialog was shown:
+     * the system answered by itself because CAMERA is already blocked. This is a timing guess, not a signal from the
+     * system, and the value is not measured on a device yet. It can be wrong both ways:
+     * - A person who presses Back (or taps outside) on the first dialog faster than this is taken for blocked and gets
+     *   the settings dialog. That only affects this one tap: [CameraAnswer.WasBlocked] is never saved, so the next tap
+     *   gets the system dialog again.
+     * - A slow device that answers a blocked request later than this shows the "denied" message for that tap instead
+     *   of the settings dialog (or, if the user denied before, it is read as [CameraAnswer.BlockedNow] and saved).
      */
     const val INSTANT_MS = 600L
 
@@ -195,12 +205,16 @@ object AttachCamera {
         else -> CameraAnswer.Dismissed
     }
 
-    /** The record after [answer]: granted clears it, a dismissed dialog teaches nothing. */
+    /**
+     * The record after [answer]: granted clears it, a dismissed dialog teaches nothing, and only [CameraAnswer.BlockedNow]
+     * is saved as blocked. [CameraAnswer.WasBlocked] is a timing guess (see [INSTANT_MS]): it shows the settings dialog
+     * for this tap only and leaves the record as it was, so a fast Back on the first dialog is not remembered as blocked.
+     */
     fun next(previous: Record, answer: CameraAnswer): Record = when (answer) {
         CameraAnswer.Granted -> Record()
         CameraAnswer.Denied -> Record(denied = true, blocked = false)
-        CameraAnswer.Dismissed -> previous
-        CameraAnswer.BlockedNow, CameraAnswer.WasBlocked -> Record(denied = true, blocked = true)
+        CameraAnswer.Dismissed, CameraAnswer.WasBlocked -> previous
+        CameraAnswer.BlockedNow -> Record(denied = true, blocked = true)
     }
 
     /** Whether the answer came back within [INSTANT_MS] of [askedAt] (elapsedRealtime; 0 = unknown, never instant). */

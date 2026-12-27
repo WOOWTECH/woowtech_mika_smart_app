@@ -97,14 +97,57 @@ class AttachCameraTest {
 
     /**
      * Already "don't ask again" (also when our record was lost, e.g. blocked on an older build): the system answers
-     * false at once without a dialog. Remember it and show the settings dialog right away.
+     * false at once without a dialog. Show the settings dialog for this tap, but do not save it: the instant answer is
+     * only a timing guess (see the next test).
      */
     @Test fun alreadyBlockedAnswersInstantly() {
         val a = answer(before = false, after = false, deniedBefore = false, instant = true)
         assertEquals(CameraAnswer.WasBlocked, a)
         val r = AttachCamera.next(AttachCamera.Record(), a)
+        assertEquals(AttachCamera.Record(), r)
+    }
+
+    /**
+     * 12/27 round 4: Back pressed on the very first dialog faster than INSTANT_MS reads as WasBlocked. It must not be
+     * saved as blocked, or every later tap would go straight to the settings dialog and never show the system dialog.
+     */
+    @Test fun fastBackOnTheFirstDialogStillAsksNextTime() {
+        val first = answer(before = false, after = false, deniedBefore = false, instant = true)
+        assertEquals(CameraAnswer.WasBlocked, first)
+        val r = AttachCamera.next(AttachCamera.Record(), first)
+        assertFalse(r.blocked)
+        // Next tap: the system still wants no rationale (Back is not counted as a denial), and we ask again.
+        assertFalse(AttachCamera.blocked(r, showRationale = false))
+        // And again after a second fast Back: still not remembered.
+        val r2 = AttachCamera.next(r, answer(instant = true))
+        assertFalse(AttachCamera.blocked(r2, showRationale = false))
+    }
+
+    /** An instant answer keeps whatever was known before: a single denial stays a denial, a real block stays a block. */
+    @Test fun wasBlockedKeepsTheEarlierRecord() {
+        val denied = AttachCamera.Record(denied = true, blocked = false)
+        assertEquals(denied, AttachCamera.next(denied, CameraAnswer.WasBlocked))
+        val blocked = AttachCamera.Record(denied = true, blocked = true)
+        assertEquals(blocked, AttachCamera.next(blocked, CameraAnswer.WasBlocked))
+    }
+
+    /** A real block (rationale before, none after) is still saved, so the next tap opens the settings dialog without asking. */
+    @Test fun blockedNowIsStillSaved() {
+        val a = answer(before = true, after = false, deniedBefore = true, instant = false)
+        assertEquals(CameraAnswer.BlockedNow, a)
+        val r = AttachCamera.next(AttachCamera.Record(denied = true), a)
         assertEquals(AttachCamera.Record(denied = true, blocked = true), r)
         assertTrue(AttachCamera.blocked(r, showRationale = false))
+        // Also when no earlier denial was recorded (record lost).
+        assertTrue(AttachCamera.next(AttachCamera.Record(), answer(before = true, after = false)).blocked)
+    }
+
+    /** Granted after a saved block clears it, and an instant answer afterwards does not bring the block back. */
+    @Test fun grantedAfterBlockClearsAndStaysClear() {
+        val cleared = AttachCamera.next(AttachCamera.Record(denied = true, blocked = true), CameraAnswer.Granted)
+        assertEquals(AttachCamera.Record(), cleared)
+        assertEquals(AttachCamera.Record(), AttachCamera.next(cleared, CameraAnswer.WasBlocked))
+        assertFalse(AttachCamera.blocked(cleared, showRationale = false))
     }
 
     /** Denied before with a rationale, and now no rationale before or after: treated as blocked even if not instant. */
