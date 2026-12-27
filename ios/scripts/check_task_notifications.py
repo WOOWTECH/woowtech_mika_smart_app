@@ -33,6 +33,8 @@ APPS = LANGUAGE_NOTIFICATION_SOURCES + [
     "WebGeolocationScripts",
     # BrowserSession and ChatWebTaskTab deny page clipboard reads through it (G7, 12/28).
     "WebClipboardScripts",
+    # Both page scripts carry their patch into blank frames and opened windows through it (G7, F5, G5, 12/28).
+    "WebFrameGuard",
 ]
 
 

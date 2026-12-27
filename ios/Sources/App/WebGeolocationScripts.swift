@@ -8,7 +8,8 @@ import WebKit
 ///   first and only then the system, and hands over an approximate position
 ///   (Play BotWebGeolocationPermissions.kt).
 /// iOS WebKit before iOS 27 has no geolocation permission delegate, so both are
-/// page-world scripts that replace the three Geolocation methods in every frame.
+/// page-world scripts that replace the three Geolocation methods in every frame,
+/// including the blank frames and windows a page opens itself (WebFrameGuard).
 enum WebGeolocationScripts {
     /// The message handler name the woowtechbot service page uses.
     static let botHandlerName = "woowBotLocation"
@@ -46,43 +47,46 @@ enum WebGeolocationScripts {
             """), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
     }
 
+    /// One window's realm gets the three methods, locked; running it again on the same realm changes nothing.
+    /// WebFrameGuard runs it in this frame and in every blank frame or window the page opens itself; `ask` is
+    /// this frame's, so a blank frame's request goes through this frame's bridge, under this frame's origin.
     private static func install(ask: String) -> String {
-        """
-        (function () {
-          var geo = navigator.geolocation;
-          if (!geo) return;
-          function fail(callback, code) {
-            if (typeof callback !== 'function') return;
-            callback({ code: code, message: code === 1 ? 'User denied Geolocation' : 'Position unavailable',
-                       PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
-          }
-          function position(r) {
-            return { coords: { latitude: r.latitude, longitude: r.longitude, accuracy: r.accuracy,
-                               altitude: null, altitudeAccuracy: null, heading: null, speed: null },
-                     timestamp: r.timestamp };
-          }
-          var ask = \(ask);
-          var watches = {}, next = 1;
-          function getCurrentPosition(success, error) {
-            if (typeof success !== 'function') throw new TypeError('getCurrentPosition needs a callback');
-            ask(success, error, function () { return true; });
-          }
-          function watchPosition(success, error) {
-            if (typeof success !== 'function') throw new TypeError('watchPosition needs a callback');
-            var id = next++;
-            watches[id] = true;
-            ask(success, error, function () { return watches[id] === true; });
-            return id;
-          }
-          function clearWatch(id) { delete watches[id]; }
-          var methods = { getCurrentPosition: getCurrentPosition, watchPosition: watchPosition, clearWatch: clearWatch };
-          [Object.getPrototypeOf(geo), geo].forEach(function (target) {
-            Object.keys(methods).forEach(function (name) {
-              try { Object.defineProperty(target, name, { value: methods[name], writable: false, configurable: false }); }
-              catch (e) {}
-            });
-          });
-        })();
-        """
+        WebFrameGuard.script(patch: """
+            function (win) {
+              var geo = win.navigator && win.navigator.geolocation;
+              if (!geo) return;
+              var Wrong = win.TypeError;
+              function fail(callback, code) {
+                if (typeof callback !== 'function') return;
+                callback({ code: code, message: code === 1 ? 'User denied Geolocation' : 'Position unavailable',
+                           PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
+              }
+              function position(r) {
+                return { coords: { latitude: r.latitude, longitude: r.longitude, accuracy: r.accuracy,
+                                   altitude: null, altitudeAccuracy: null, heading: null, speed: null },
+                         timestamp: r.timestamp };
+              }
+              var ask = \(ask);
+              var watches = empty(null), next = 1;
+              function getCurrentPosition(success, error) {
+                if (typeof success !== 'function') throw new Wrong('getCurrentPosition needs a callback');
+                ask(success, error, function () { return true; });
+              }
+              function watchPosition(success, error) {
+                if (typeof success !== 'function') throw new Wrong('watchPosition needs a callback');
+                var id = next++;
+                watches[id] = true;
+                ask(success, error, function () { return watches[id] === true; });
+                return id;
+              }
+              function clearWatch(id) { delete watches[id]; }
+              var methods = [['getCurrentPosition', getCurrentPosition], ['watchPosition', watchPosition],
+                             ['clearWatch', clearWatch]];
+              var targets = [protoOf(geo), geo];
+              for (var t = 0; t < targets.length; t += 1) {
+                for (var m = 0; m < methods.length; m += 1) lock(targets[t], methods[m][0], methods[m][1]);
+              }
+            }
+            """)
     }
 }

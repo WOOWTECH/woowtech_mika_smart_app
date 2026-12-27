@@ -7,8 +7,9 @@ import XCTest
 /// G7 for the browser and the chat's web-task tabs (Play e1606772 UserBrowser.kt and WebStack.kt on WebTab.kt: a
 /// plain Android WebView with no clipboard policy, so its defaults): a page may write the clipboard but every reading
 /// path is refused without a prompt, as on the woowtechbot service page (BotWebClipboardTests). Real WK documents in
-/// the production sessions, real page script, top document only (subframes get the same every-frame script). Writing
-/// needs a real tap and is covered by BrowserClipboardUITests; nothing here touches the pasteboard.
+/// the production sessions, real page script, top document first; blank frames and windows the page opens itself
+/// (WebFrameGuard) at the end. Writing needs a real tap and is covered by BrowserClipboardUITests; nothing here
+/// touches the pasteboard.
 @MainActor final class WebPageClipboardTests: XCTestCase {
     // The synthetic origin BrowserSessionNavigationTests loads in a bare BrowserSession; nothing is fetched.
     private let origin = URL(string: "https://research.example.invalid/clipboard-test")!
@@ -46,6 +47,111 @@ import XCTest
         let host = try Host(task.webView); defer { host.close() }
         try await host.load(origin)
         try await assertReadsRefused(task.webView)
+    }
+
+    // MARK: Blank frames and windows the page opens itself (WebFrameGuard, G7, F5)
+
+    /// WebKit runs no user script in a frame's initial empty document, so these reach the readers only through the
+    /// guard in the page's own script. A missed path shows WebKit's own answer (another message, or a Paste callout
+    /// that never settles: "pending") instead of Chromium's "Read permission denied.".
+    func testBlankSubframesInTheBrowserCannotReadTheClipboardOrTheLocation() async throws {
+        let browser = BrowserSession(dataStore: .nonPersistent())
+        let host = try Host(browser.webView); defer { browser.cancel(); host.close() }
+        try await host.load(origin)
+        let result = try await browser.webView.callAsyncJavaScript(Self.settleHelpers + """
+            var blank = document.createElement('iframe');
+            document.body.appendChild(blank);
+            var viaWindow = await settle(blank.contentWindow.navigator.clipboard.readText());
+            var viaIndex = await settle(frames[0].navigator.clipboard.read());
+            var viaDocument = await settle(blank.contentDocument.defaultView.navigator.clipboard.readText());
+            var paste = String(frames[0].document.execCommand('paste'));
+            var location = await located(frames[0].navigator.geolocation);
+            var holder = document.createElement('div');
+            document.body.appendChild(holder);
+            holder.innerHTML = '<iframe></iframe>';
+            var viaMarkup = await settle(holder.firstChild.contentWindow.navigator.clipboard.readText());
+            var inner = blank.contentDocument.createElement('iframe');
+            blank.contentDocument.body.appendChild(inner);
+            var nested = await settle(inner.contentWindow.navigator.clipboard.readText());
+            return [viaWindow, viaIndex, viaDocument, paste, location, viaMarkup, nested].join('|');
+            """, arguments: [:], in: nil, contentWorld: .page) as? String
+        let refused = "NotAllowedError:Read permission denied."
+        XCTAssertEqual(result, [refused, refused, refused, "false", "error:1", refused, refused].joined(separator: "|"))
+    }
+
+    /// The same two scripts on a bare view that lets every load through and opens popups with the shared
+    /// configuration, as a popup is opened: `window.open('')`, an explicit about:blank and a srcdoc frame whose own
+    /// inline script reads at once. The popup row checks the guard; the srcdoc row checks that WebKit runs the user
+    /// scripts in a srcdoc document before its own inline script (WebFrameGuard's known gap); the about:blank row
+    /// passes through either path (WebKit's own copy, or the guard's re-patch on load, which runs before the page's).
+    func testOpenedWindowsAndLoadedBlankFramesCannotReadTheClipboard() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
+        WebGeolocationScripts.installDenial(in: configuration.userContentController)
+        WebClipboardScripts.installReadDenial(in: configuration.userContentController)
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480), configuration: configuration)
+        let popups = PopupOpener()
+        view.uiDelegate = popups
+        let host = try Host(view); defer { host.close() }
+        try await host.load(origin)
+        let result = try await view.callAsyncJavaScript(Self.settleHelpers + """
+            var opened = window.open('');
+            var popup = opened ? await settle(opened.navigator.clipboard.readText()) : 'no popup';
+            var popupLocation = opened ? await located(opened.navigator.geolocation) : 'no popup';
+            function framed(setup) {
+              return new Promise(function (resolve) {
+                var id = String(Math.random());
+                setTimeout(function () { resolve('pending'); }, 5000);
+                window.addEventListener('message', function (e) { if (e.data && e.data.id === id) resolve(e.data.result); });
+                var f = document.createElement('iframe');
+                setup(f, id);
+                document.body.appendChild(f);
+              });
+            }
+            var reader = "navigator.clipboard.readText().then(function () { return 'resolved'; }, " +
+              "function (e) { return e.name + ':' + e.message; }).then(function (r) { parent.postMessage({ id: ID, result: r }, '*'); });";
+            var srcdoc = await framed(function (f, id) {
+              f.srcdoc = '<script>' + reader.replace('ID', JSON.stringify(id)) + '</' + 'script>';
+            });
+            var aboutBlank = await framed(function (f, id) {
+              f.src = 'about:blank';
+              f.addEventListener('load', function () {
+                var w = f.contentWindow;
+                w.eval(reader.replace('ID', JSON.stringify(id)));
+              });
+            });
+            return [popup, popupLocation, srcdoc, aboutBlank].join('|');
+            """, arguments: [:], in: nil, contentWorld: .page) as? String
+        let refused = "NotAllowedError:Read permission denied."
+        XCTAssertEqual(result, [refused, "error:1", refused, refused].joined(separator: "|"))
+        XCTAssertEqual(popups.opened.count, 1, "window.open('') opened one popup with the shared configuration")
+    }
+
+    private static let settleHelpers = """
+        function settle(p) {
+          return Promise.race([
+            Promise.resolve(p).then(function () { return 'resolved'; }, function (e) { return e.name + ':' + e.message; }),
+            new Promise(function (resolve) { setTimeout(function () { resolve('pending'); }, 3000); })]);
+        }
+        function located(geo) {
+          return new Promise(function (resolve) {
+            setTimeout(function () { resolve('pending'); }, 3000);
+            geo.getCurrentPosition(function () { resolve('ok'); }, function (e) { resolve('error:' + e.code); });
+          });
+        }
+
+        """
+
+    /// Opens a popup with the configuration WebKit passes, as a popup sharing its opener's controller is.
+    @MainActor private final class PopupOpener: NSObject, WKUIDelegate {
+        var opened: [WKWebView] = []
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                     for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            let popup = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480), configuration: configuration)
+            opened.append(popup)
+            return popup
+        }
     }
 
     private func assertReadsRefused(_ view: WKWebView, file: StaticString = #filePath, line: UInt = #line) async throws {

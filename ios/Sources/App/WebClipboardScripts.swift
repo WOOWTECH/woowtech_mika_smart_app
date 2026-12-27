@@ -15,7 +15,8 @@ import WebKit
 /// - the person can still paste into a field with the system menu or keyboard.
 /// iOS WebKit would instead let a page read after a tap (its own Paste callout,
 /// or no callout for text the page copied itself), so this page-world script
-/// takes the reading paths away in every frame. Writing is left to WebKit.
+/// takes the reading paths away in every frame, including the blank frames and
+/// windows a page opens itself (WebFrameGuard). Writing is left to WebKit.
 enum WebClipboardScripts {
     /// The read denial, in every frame from document start.
     static func readDenial() -> WKUserScript {
@@ -28,31 +29,37 @@ enum WebClipboardScripts {
         controller.addUserScript(readDenial())
     }
 
-    static let readDenialSource = """
-        (function () {
-          function refused() {
-            return Promise.reject(new DOMException('Read permission denied.', 'NotAllowedError'));
-          }
-          var clip = navigator.clipboard;
+    /// The whole script: `readDenialPatch` in this frame and, through WebFrameGuard, in every blank frame or
+    /// window the page opens itself.
+    static let readDenialSource = WebFrameGuard.script(patch: readDenialPatch)
+
+    /// Replaces the readers of one window's realm and locks them; running it again on the same realm changes
+    /// nothing. The command is turned into a string once, so an object cannot say "copy" to the check and "paste"
+    /// to WebKit.
+    static let readDenialPatch = """
+        function (win) {
+          var clip = win.navigator && win.navigator.clipboard;
           if (clip) {
-            var methods = { read: function read() { return refused(); },
-                            readText: function readText() { return refused(); } };
-            [Object.getPrototypeOf(clip), clip].forEach(function (target) {
-              Object.keys(methods).forEach(function (name) {
-                try { Object.defineProperty(target, name, { value: methods[name], writable: false, configurable: false }); }
-                catch (e) {}
-              });
+            var Refusal = win.DOMException, Pending = win.Promise, reject = Pending.reject;
+            var refused = function () {
+              return apply(reject, Pending, [new Refusal('Read permission denied.', 'NotAllowedError')]);
+            };
+            var methods = [['read', function read() { return refused(); }],
+                           ['readText', function readText() { return refused(); }]];
+            var targets = [protoOf(clip), clip];
+            for (var t = 0; t < targets.length; t += 1) {
+              for (var m = 0; m < methods.length; m += 1) lock(targets[t], methods[m][0], methods[m][1]);
+            }
+          }
+          var docProto = win.Document && win.Document.prototype;
+          var exec = docProto && docProto.execCommand;
+          if (typeof exec === 'function') {
+            lock(docProto, 'execCommand', function execCommand(command) {
+              var name = toStr(command);
+              if (apply(lower, name, []) === 'paste') return false;
+              return apply(exec, this, [name, arguments[1], arguments[2]]);
             });
           }
-          var exec = Document.prototype.execCommand;
-          if (typeof exec === 'function') {
-            var guarded = function execCommand(command) {
-              if (String(command).toLowerCase() === 'paste') return false;
-              return exec.apply(this, arguments);
-            };
-            try { Object.defineProperty(Document.prototype, 'execCommand', { value: guarded, writable: false, configurable: false }); }
-            catch (e) {}
-          }
-        })();
+        }
         """
 }
