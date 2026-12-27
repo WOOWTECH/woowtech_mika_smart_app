@@ -86,17 +86,24 @@ class BotServiceLoadErrorTest {
     @Test fun cloudflareBrowserCheckStaysVisible() {
         assertNull(BotServiceLoadErrors.fromHttpStatus(503, mapOf("cf-mitigated" to "challenge")))
         assertNull(BotServiceLoadErrors.fromHttpStatus(503, mapOf("CF-Mitigated" to "challenge", "Server" to "cloudflare")))
-        assertNull(BotServiceLoadErrors.fromHttpStatus(503, mapOf("Server" to "cloudflare")))
-        assertNull(BotServiceLoadErrors.fromHttpStatus(503, mapOf("server" to " Cloudflare ")))
-        // Only Cloudflare's 503: other 5xx through Cloudflare, and a 503 from anyone else, still cover the page.
+        assertNull(BotServiceLoadErrors.fromHttpStatus(503, mapOf(" cf-mitigated " to " Challenge ")))
+        // Only Cloudflare's 503 challenge: other 5xx, and a 503 from anyone else, still cover the page.
         assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(502, mapOf("Server" to "cloudflare")))
         assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(500, mapOf("cf-mitigated" to "challenge")))
         assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, mapOf("Server" to "nginx")))
-        assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, mapOf("Server" to "cloudflare-nginx-proxy")))
         assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, mapOf("cf-mitigated" to " ")))
+        assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, mapOf("cf-mitigated" to "other")))
         assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, emptyMap()))
         assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, null))
         assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503))
+    }
+
+    @Test fun serviceBehindCloudflareProxyWithARealOutageIsCovered() {
+        // Every site behind Cloudflare's proxy answers with Server: cloudflare; the service's own 503 is a real outage.
+        assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, mapOf("Server" to "cloudflare")))
+        assertEquals(BotLoadFailure.SERVER, BotServiceLoadErrors.fromHttpStatus(503, mapOf("server" to " Cloudflare ", "CF-RAY" to "0-TPE")))
+        assertFalse(BotServiceLoadErrors.isCloudflareCheck(mapOf("Server" to "cloudflare")))
+        assertTrue(BotServiceLoadErrors.isCloudflareCheck(mapOf("Server" to "cloudflare", "cf-mitigated" to "challenge")))
     }
 
     @Test fun certificateIsNotOverwrittenByAVagueFollowUp() {
@@ -158,6 +165,72 @@ class BotServiceLoadErrorTest {
         assertFalse(f.finished(url, 2))
         f.started(url, 3)
         assertTrue(f.finished(url, 3))
+    }
+
+    // A pairing link: WebResourceRequest.url drops the #fragment, onPageStarted keeps it.
+    private val pairRequest = "https://bot.example/pair"
+    private val pairStarted = "https://bot.example/pair#code=ONE-TIME"
+
+    @Test fun pairingLinkWithFragment_failureBeforeStart() {
+        val f = BotMainFrameFailures()
+        f.failed(pairRequest, 0)
+        f.started(pairStarted, 1)   // the error document of the failed pairing link
+        assertFalse("the error document must not clear the page", f.finished(pairStarted, 1))
+        f.started("https://bot.example/", 2)
+        assertTrue(f.finished("https://bot.example/", 2))
+    }
+
+    @Test fun pairingLinkWithFragment_failureAfterStart() {
+        val f = BotMainFrameFailures()
+        f.started(pairStarted, 1); f.failed(pairRequest, 1)
+        assertFalse(f.finished(pairStarted, 1))
+        // Recognised as the failed document (fragment ignored), so the next start is a new document.
+        f.started("https://bot.example/", 2)
+        assertTrue(f.finished("https://bot.example/", 2))
+    }
+
+    @Test fun pairingLinkWithFragment_previousPageFinishesLate() {
+        val f = BotMainFrameFailures()
+        f.started("https://bot.example/a", 1)
+        f.failed(pairRequest, 1)
+        assertFalse(f.finished("https://bot.example/a", 1))
+        f.started(pairStarted, 2)
+        assertFalse(f.finished(pairStarted, 2))
+        f.started("https://bot.example/", 3)
+        assertTrue(f.finished("https://bot.example/", 3))
+    }
+
+    @Test fun unmatchedErrorDocumentAddressKeepsThePageCovered() {
+        val f = BotMainFrameFailures()
+        // The failure came first; the next start is taken as its error document whatever address it reports.
+        f.failed("https://bot.example/c/1", 0)
+        f.started("data:text/html,chromewebdata", 1)
+        assertFalse(f.finished("data:text/html,chromewebdata", 1))
+        f.started("https://bot.example/c/1", 2)
+        assertTrue(f.finished("https://bot.example/c/1", 2))
+    }
+
+    @Test fun unknownFailedAddressKeepsThePageCovered() {
+        val f = BotMainFrameFailures()
+        f.failed(null, 0)
+        f.started(url, 1)
+        assertFalse(f.finished(url, 1))
+        f.started(url, 2)
+        assertTrue(f.finished(url, 2))
+    }
+
+    @Test fun normalizeComparesOnlyWhatIdentifiesTheDocument() {
+        val n = { u: String? -> BotMainFrameFailures.normalize(u) }
+        assertEquals("https://bot.example/pair", n("https://bot.example/pair#code=SECRET"))
+        assertEquals(n("https://bot.example"), n("https://bot.example/"))
+        assertEquals(n("https://bot.example/c/1"), n("https://bot.example/c/1/"))
+        assertEquals(n("https://bot.example/?a=1"), n("https://bot.example?a=1"))
+        assertEquals(n("https://bot.example/c/1"), n("HTTPS://Bot.Example:443/c/1#x"))
+        assertEquals(n("http://bot.local/"), n("http://bot.local:80"))
+        assertNotEquals(n("http://bot.local:8768"), n("http://bot.local"))
+        assertNotEquals(n("https://bot.example/c/1"), n("https://bot.example/C/1"))
+        assertNotEquals(n("https://bot.example/?a=1"), n("https://bot.example/?a=2"))
+        listOf(null, "", "  ", "#only").forEach { assertNull("$it", n(it)) }
     }
 
     @Test fun nothingFailedOrResetMeansNothingToKeep() {
