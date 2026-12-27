@@ -14054,6 +14054,47 @@
       }
     },
     {
+      "case": "botWebLocationTitle",
+      "key": "bot.web.location.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "網站要求使用位置",
+        "en": "Website location request"
+      }
+    },
+    {
+      "case": "botWebLocationExplain",
+      "key": "bot.web.location.explain",
+      "parameters": [
+        {
+          "name": "origin",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "允許 %1$@ 在此頁面開啟時使用您的大略位置？",
+        "en": "Allow %1$@ to use your approximate location while this page is open?"
+      }
+    },
+    {
+      "case": "botWebLocationAllow",
+      "key": "bot.web.location.allow",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "允許",
+        "en": "Allow"
+      }
+    },
+    {
+      "case": "botWebLocationDeny",
+      "key": "bot.web.location.deny",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "不允許",
+        "en": "Deny"
+      }
+    },
+    {
       "case": "chatAudioMixEntry",
       "key": "chat.audioMix.entry",
       "parameters": [],

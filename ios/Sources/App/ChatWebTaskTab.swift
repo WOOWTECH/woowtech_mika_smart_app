@@ -100,6 +100,8 @@ import AssistantBrowser
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        // F5: like Play's WebTab, a web-task page never gets a location.
+        WebGeolocationScripts.installDenial(in: configuration.userContentController)
         #if os(iOS)
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = .all

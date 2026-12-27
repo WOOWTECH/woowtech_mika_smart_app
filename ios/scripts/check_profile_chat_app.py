@@ -25,6 +25,8 @@ APP_SOURCES = LANGUAGE_APP_SOURCES + [
     "ChatSelfConfigurationTools",
     # ChatSession keeps Play's run records (執行過程 and 來源, D10, 12/27).
     "RunTimeline",
+    # BrowserSession and ChatWebTaskTab deny page geolocation through it (F5, 12/27).
+    "WebGeolocationScripts",
 ]
 MODULES = [
     ("AssistantModels", []), ("AssistantMemory", ["AssistantModels"]),

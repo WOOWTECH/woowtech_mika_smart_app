@@ -78,6 +78,15 @@ enum BotTransitionText { case list, chat, reload, resume }
     private var mediaObservations: [NSKeyValueObservation] = []
     private var mediaPresentationMonitor: (id: UUID, task: Task<Void, Never>)?
     private var lastMediaPresentationObscured = false
+    /// G5: the website's location question (Play BotWebGeolocationPermissions). One request at a time, 60 s at most.
+    @Published private(set) var locationConsent: BotWebLocationConsent?
+    private var locationPending: (id: UUID, generation: UUID, answer: BotWebMediaAnswer<BotWebLocationReply>)?
+    private var locationTask: Task<Void, Never>?
+    private var locationDeadline: Task<Void, Never>?
+    /// Play keeps the answer for the page that asked: the same document is not asked again.
+    private var locationDecision: (generation: UUID, allowed: Bool)?
+    private lazy var locationProvider = BotWebLocationProvider()
+    private let locationMessages = BotWebLocationMessages()
     // Only one-way digests are retained in memory, never the invitation.
     private var usedPairingLinks = Set<Data>()
     private var pendingPairingNavigation: Data?
@@ -141,7 +150,13 @@ enum BotTransitionText { case list, chat, reload, resume }
                                             allowsURL: { policy.allows($0) || Self.isPageFile($0, policy: policy) || Self.isWebAddress($0) })
         downloads.asksFirst = false
         webView.configuration.userContentController.addUserScript(Self.downloadScript(policy))
+        // G5: navigator.geolocation asks the App, which asks the person before the system (every frame; the App
+        // answers only this service's own HTTPS origin).
+        webView.configuration.userContentController.addUserScript(WebGeolocationScripts.botBridge())
+        webView.configuration.userContentController.addScriptMessageHandler(
+            locationMessages, contentWorld: .page, name: WebGeolocationScripts.botHandlerName)
         super.init()
+        locationMessages.session = self
         downloads.onFinished = { [weak self] item in self?.keep(item) }
         downloads.onFailed = { [weak self] item in self?.downloadNotice = .failed(item.id) }
         webView.configuration.websiteDataStore.httpCookieStore.add(self)
@@ -296,6 +311,9 @@ enum BotTransitionText { case list, chat, reload, resume }
         cancelExternalActions(); externalActions.end()
         externalNavigation = nil; externalNavigationGeneration = nil
         mediaGate.end(); cancelMediaPermission(); stopMediaCapture()
+        cancelLocationRequest(); locationMessages.session = nil
+        webView.configuration.userContentController.removeScriptMessageHandler(
+            forName: WebGeolocationScripts.botHandlerName, contentWorld: .page)
         webView.configuration.websiteDataStore.httpCookieStore.remove(self)
         valid = false; workspaceControlsReady = false; presentationAction = nil
         webView.stopLoading(); downloads.cancelAll()
@@ -325,9 +343,9 @@ enum BotTransitionText { case list, chat, reload, resume }
             mediaCaptureChanged()
         case .background:
             recordMediaEvent("scene.background")
-            mediaGate.setScene(.background); cancelMediaPermission(); stopMediaCapture()
+            mediaGate.setScene(.background); cancelMediaPermission(); stopMediaCapture(); cancelLocationRequest()
         @unknown default:
-            mediaGate.setScene(.unknown); cancelMediaPermission(); stopMediaCapture()
+            mediaGate.setScene(.unknown); cancelMediaPermission(); stopMediaCapture(); cancelLocationRequest()
         }
     }
 
@@ -342,6 +360,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         mediaGate.setVisible(false)
         cancelMediaPermission()
         stopMediaCapture()
+        cancelLocationRequest()
     }
 
     /// Stop capture without navigating: OS file pickers, native sheets and
@@ -497,7 +516,7 @@ enum BotTransitionText { case list, chat, reload, resume }
             // Offer an explicit full load; never silently discard the page draft.
             externalRecovery = ExternalRecovery(document: externalActions.document)
         }
-        guard dialog == nil, mediaConsent == nil, mediaAuthorization == nil, !service.policy.allows(url),
+        guard dialog == nil, mediaConsent == nil, mediaAuthorization == nil, locationConsent == nil, !service.policy.allows(url),
               let action = externalActions.offer(kind, url: url, source: externalActions.context,
                                                   trustedMainFrame: trusted, selected: externalSelected) else { return false }
         externalAction = action
@@ -766,6 +785,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         mediaGate.navigationStarted(); mediaNavigation = navigation; mediaNavigationGeneration = mediaGate.document
         cancelMediaPermission()
         stopMediaCapture()
+        cancelLocationRequest()
         loading = true; failed = false; certificateFailed = false; serverError = false; workspaceControlsReady = false
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -812,7 +832,7 @@ enum BotTransitionText { case list, chat, reload, resume }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === self.webView else { return }
         externalNavigationStarting()
-        mediaGate.navigationStarted(); cancelMediaPermission(); stopMediaCapture()
+        mediaGate.navigationStarted(); cancelMediaPermission(); stopMediaCapture(); cancelLocationRequest()
         loading = false; failed = true; workspaceControlsReady = false
     }
 
@@ -845,7 +865,7 @@ enum BotTransitionText { case list, chat, reload, resume }
         case .cameraAndMicrophone: devices = [.video, .audio]
         @unknown default: decisionHandler(.deny); return
         }
-        guard admission(), dialog == nil, externalURL == nil, externalDownload == nil else { decisionHandler(.deny); return }
+        guard admission(), dialog == nil, externalURL == nil, externalDownload == nil, locationConsent == nil else { decisionHandler(.deny); return }
         guard let id = mediaRequests.begin(generation: generation, callback: decisionHandler) else { return }
         recordMediaEvent("permission.pending")
         mediaAdmission = admission
@@ -891,6 +911,110 @@ enum BotTransitionText { case list, chat, reload, resume }
             mediaRequests.finish(id, generation: consent.generation, allowed: permitted, prompt: .grant)
         }
     }
+
+    // MARK: Website location (G5)
+
+    /// Play BotWebGeolocationAndroid.request: only this service's own HTTPS origin, on the shown, selected, current
+    /// page. The App asks first; only after 允許 does the system ask, and the page gets an approximate position.
+    func requestWebLocation(frame: WKFrameInfo, from sourceView: WKWebView?, reply: @escaping (BotWebLocationReply) -> Void) {
+        let answer = BotWebMediaAnswer(reply)
+        let generation = mediaGate.document
+        guard sourceView === webView, frame.webView === webView, service.policy.url.scheme == "https",
+              BotWebRequestAccess.url(of: frame).map(service.policy.allows) == true,
+              mediaOriginMatches(frame.securityOrigin), locationAdmits(generation),
+              locationPending == nil, dialog == nil, mediaConsent == nil, mediaAuthorization == nil,
+              externalURL == nil, externalDownload == nil
+        else { answer.finish(.denied); return }
+        let id = UUID()
+        locationPending = (id, generation, answer)
+        locationDeadline = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+            self?.settleLocation(id, .denied)
+        }
+        if let prior = locationDecision, prior.generation == generation {
+            // The page already has an answer; a yes still needs the system permission now, without asking again.
+            guard prior.allowed else { settleLocation(id, .denied); return }
+            locationTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard await webLocationAuthorized(ask: false) else { settleLocation(id, .denied); return }
+                await deliverWebLocation(id)
+            }
+            return
+        }
+        locationConsent = .init(id: id, generation: generation, origin: service.origin)
+    }
+
+    func decideLocationConsent(_ id: UUID, allow: Bool) {
+        guard let consent = locationConsent, consent.id == id, let pending = locationPending, pending.id == id else { return }
+        locationConsent = nil
+        guard allow, locationAdmits(pending.generation) else {
+            if locationAdmits(pending.generation) { locationDecision = (pending.generation, false) }
+            settleLocation(id, .denied); return
+        }
+        locationTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let authorized = await webLocationAuthorized(ask: true)
+            guard locationPending?.id == id, !Task.isCancelled else { return }
+            // The system alert leaves the scene inactive for a moment.
+            while mediaGate.scene == .inactive, locationPending?.id == id, !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            }
+            guard locationPending?.id == id, locationAdmits(pending.generation) else { settleLocation(id, .denied); return }
+            locationDecision = (pending.generation, authorized)
+            guard authorized else { settleLocation(id, .denied); return }
+            await deliverWebLocation(id)
+        }
+    }
+
+    private func deliverWebLocation(_ id: UUID) async {
+        guard let pending = locationPending, pending.id == id, !Task.isCancelled else { return }
+        let fix = await webLocationFix()
+        guard locationPending?.id == id, !Task.isCancelled else { return }
+        guard locationAdmits(pending.generation) else { settleLocation(id, .denied); return }
+        settleLocation(id, fix.map(BotWebLocationReply.position) ?? .unavailable)
+    }
+
+    private func locationAdmits(_ generation: UUID) -> Bool {
+        valid && cover == nil && mediaGate.ready && mediaGate.document == generation && isSelected(self)
+            && webView.url.map(service.policy.allows) == true
+    }
+
+    private func settleLocation(_ id: UUID, _ reply: BotWebLocationReply) {
+        guard let pending = locationPending, pending.id == id else { return }
+        locationPending = nil
+        if locationConsent?.id == id { locationConsent = nil }
+        locationDeadline?.cancel(); locationDeadline = nil
+        locationTask = nil
+        pending.answer.finish(reply)
+    }
+
+    /// Navigation, leaving the screen, background, a crashed page or the end of the session.
+    private func cancelLocationRequest() {
+        guard let pending = locationPending else { return }
+        locationTask?.cancel()
+        settleLocation(pending.id, .denied)
+    }
+
+    private func webLocationAuthorized(ask: Bool) async -> Bool {
+#if DEBUG && targetEnvironment(simulator)
+        if let locationAuthorizationForTesting { return await locationAuthorizationForTesting(ask) }
+#endif
+        return ask ? await locationProvider.authorize() : locationProvider.authorized
+    }
+
+    private func webLocationFix() async -> BotWebLocationFix? {
+#if DEBUG && targetEnvironment(simulator)
+        if let locationFixForTesting { return await locationFixForTesting() }
+#endif
+        return await locationProvider.fix()
+    }
+
+#if DEBUG && targetEnvironment(simulator)
+    /// Replaces only the system answer (`ask` is false when the page was already allowed) and the fix.
+    var locationAuthorizationForTesting: ((Bool) async -> Bool)?
+    var locationFixForTesting: (() async -> BotWebLocationFix?)?
+    var locationPendingForTesting: Bool { locationPending != nil }
+#endif
 
 #if DEBUG && targetEnvironment(simulator)
     var externalRecoveryLoadForTesting: ((URL) -> Void)?
@@ -953,19 +1077,19 @@ enum BotTransitionText { case list, chat, reload, resume }
     }
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-        guard valid, mediaConsent == nil, mediaAuthorization == nil, BotWebRequestAccess.url(of: frame).map(service.policy.allows) == true else { completionHandler(); return }
+        guard valid, mediaConsent == nil, mediaAuthorization == nil, locationConsent == nil, BotWebRequestAccess.url(of: frame).map(service.policy.allows) == true else { completionHandler(); return }
         dialog?.finish(nil)
         dialog = .init(title: Self.pageTitle(frame), message: message, kind: .alert, finish: { _ in completionHandler() })
     }
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
-        guard valid, mediaConsent == nil, mediaAuthorization == nil, BotWebRequestAccess.url(of: frame).map(service.policy.allows) == true else { completionHandler(false); return }
+        guard valid, mediaConsent == nil, mediaAuthorization == nil, locationConsent == nil, BotWebRequestAccess.url(of: frame).map(service.policy.allows) == true else { completionHandler(false); return }
         dialog?.finish(nil)
         dialog = .init(title: Self.pageTitle(frame), message: message, kind: .confirm, finish: { completionHandler($0 != nil) })
     }
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
-        guard valid, mediaConsent == nil, mediaAuthorization == nil, BotWebRequestAccess.url(of: frame).map(service.policy.allows) == true else { completionHandler(nil); return }
+        guard valid, mediaConsent == nil, mediaAuthorization == nil, locationConsent == nil, BotWebRequestAccess.url(of: frame).map(service.policy.allows) == true else { completionHandler(nil); return }
         dialog?.finish(nil)
         dialog = .init(title: Self.pageTitle(frame), message: prompt, kind: .input(defaultText ?? ""), finish: completionHandler)
     }
@@ -1249,12 +1373,27 @@ struct BotServiceScreen: View {
             }
         }
         .botDialog(isPresented: retiring != nil || web.externalURL != nil || web.externalDownload != nil || web.mediaConsent != nil
-                       || browserOption != nil,
+                       || web.locationConsent != nil || browserOption != nil,
                    dismiss: {
                        if let consent = web.mediaConsent { web.decideMediaConsent(consent.id, allow: false) }
+                       if let consent = web.locationConsent { web.decideLocationConsent(consent.id, allow: false) }
                        retiring = nil; browserOption = nil; web.cancelExternalAction(external?.id)
                    }) {
-            if let consent = web.mediaConsent {
+            if let consent = web.locationConsent {
+                // Play bot_web_location_*: the App asks before the system does (G5).
+                BotDialogSurface {
+                    BotDialogTitle(text: localizer.text(.botWebLocationTitle))
+                    BotDialogBody(text: localizer.text(.botWebLocationExplain(origin: consent.origin)))
+                    HStack(spacing: 10) {
+                        BotDialogButton(title: localizer.text(.botWebLocationDeny), kind: .dismiss, identifier: "bot.location.deny") {
+                            web.decideLocationConsent(consent.id, allow: false)
+                        }
+                        BotDialogButton(title: localizer.text(.botWebLocationAllow), kind: .confirm, identifier: "bot.location.allow") {
+                            web.decideLocationConsent(consent.id, allow: true)
+                        }
+                    }.padding(.top, 24)
+                }
+            } else if let consent = web.mediaConsent {
                 BotDialogSurface {
                     BotDialogTitle(text: t("允許網站使用相機或麥克風？", "Allow website camera or microphone access?"))
                     BotDialogBody(text: web.service.origin)

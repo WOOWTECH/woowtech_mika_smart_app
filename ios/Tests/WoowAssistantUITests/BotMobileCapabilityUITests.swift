@@ -92,31 +92,45 @@ final class BotMobileCapabilityUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         assertDraftAndIdentity(identity)
     }
-    func testWebsiteLocationDenialReturnsPermissionError() {
+    // G5 (Play BotWebGeolocationPermissions): the App asks first; declining never reaches the system prompt.
+    func testWebsiteLocationConsentDeclineNeverAsksSystem() {
         app.resetAuthorizationStatus(for: .location)
         launch(); tapWebButton("Request location")
-        for _ in 0..<2 {
-            if text("LOCATION_ERROR_1").waitForExistence(timeout: 3) { break }
-            let alert = locationPermissionAlert()
-            let deny = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Don't Allow", "Don’t Allow", "不允許", "不允许"])).firstMatch
-            XCTAssertTrue(deny.exists && deny.isHittable); deny.tap()
-        }
+        let deny = app.buttons["mobile.location.deny"]
+        expect(deny, predicate: "exists == true AND hittable == true", timeout: 20)
+        XCTAssertTrue(text("LOCATION_PENDING").exists)
+        deny.tap()
+        XCTAssertTrue(text("LOCATION_ERROR_1").waitForExistence(timeout: 15))
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists,
+                       "Declining the website must not show the system location prompt")
+    }
+    func testWebsiteLocationSystemDenialReturnsPermissionError() {
+        app.resetAuthorizationStatus(for: .location)
+        launch(); tapWebButton("Request location")
+        let allowSite = app.buttons["mobile.location.allow"]
+        expect(allowSite, predicate: "exists == true AND hittable == true", timeout: 20)
+        allowSite.tap()
+        let alert = locationPermissionAlert()
+        let deny = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Don't Allow", "Don’t Allow", "不允許", "不允许"])).firstMatch
+        XCTAssertTrue(deny.exists && deny.isHittable); deny.tap()
         XCTAssertTrue(text("LOCATION_ERROR_1").waitForExistence(timeout: 15),
                       "Timeout/unavailable is not permission-denied proof; no coordinates are logged")
     }
-    func testWebsiteLocationApprovalDeliversSimulatedCoordinateThroughOS() {
+    func testWebsiteLocationApprovalDeliversApproximateCoordinateThroughOS() {
         app.resetAuthorizationStatus(for: .location)
         launch(); tapWebButton("Request location")
-        for _ in 0..<2 {
-            if text("LOCATION_FIXTURE_MATCH").waitForExistence(timeout: 3) { break }
-            let alert = locationPermissionAlert()
-            let allow = alert.buttons.matching(NSPredicate(format: "label IN %@", [
-                "Allow Once", "Allow While Using App", "Allow While Using the App", "Allow",
-                "允許一次", "使用 App 期間允許", "使用App期間允許", "允許"])).firstMatch
-            XCTAssertTrue(allow.exists && allow.isHittable); allow.tap()
-        }
-        XCTAssertTrue(text("LOCATION_FIXTURE_MATCH").waitForExistence(timeout: 20),
-                      "Must receive the exact synthetic simctl coordinate through the OS and real WebKit callback; no real user location")
+        let allowSite = app.buttons["mobile.location.allow"]
+        expect(allowSite, predicate: "exists == true AND hittable == true", timeout: 20)
+        allowSite.tap()
+        let alert = locationPermissionAlert()
+        let allow = alert.buttons.matching(NSPredicate(format: "label IN %@", [
+            "Allow Once", "Allow While Using App", "Allow While Using the App", "Allow",
+            "允許一次", "使用 App 期間允許", "使用App期間允許", "允許"])).firstMatch
+        XCTAssertTrue(allow.exists && allow.isHittable); allow.tap()
+        // Only approximate location, as Play's ACCESS_COARSE_LOCATION: CoreLocation's reduced accuracy (about 5 km).
+        XCTAssertTrue(text("LOCATION_APPROXIMATE").waitForExistence(timeout: 30),
+                      "Must receive a reduced-accuracy position from the simctl location through the App; never the exact point")
+        XCTAssertFalse(text("LOCATION_FIXTURE_MATCH").exists)
     }
     private func locationPermissionAlert() -> XCUIElement {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

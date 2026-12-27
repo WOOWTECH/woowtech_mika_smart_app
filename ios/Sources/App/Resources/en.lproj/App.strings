@@ -1419,6 +1419,10 @@
 "bot.web.openServiceInBrowser" = "Open service website in browser";
 "bot.web.loginPrompt" = "If the website asks you to sign in or pair, complete it there to use the workspace.";
 "bot.web.externalSessionNotice" = "Your browser and this app use separate website sessions. Signing in in your browser does not automatically sign you in here.";
+"bot.web.location.title" = "Website location request";
+"bot.web.location.explain" = "Allow %1$@ to use your approximate location while this page is open?";
+"bot.web.location.allow" = "Allow";
+"bot.web.location.deny" = "Deny";
 "chat.audioMix.entry" = "Mix audio on device";
 "chat.audioMix.result" = "Local audio mix";
 "chat.audioMix.privacy" = "This audio is not sent to the model. You choose whether to share it. The temporary result is removed when you leave this conversation.";

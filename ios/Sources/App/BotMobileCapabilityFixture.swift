@@ -98,7 +98,7 @@ import WebKit
     download.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([payload],{type:'text/plain'}));a.download='BotMobileDownload.txt';document.body.appendChild(a);a.click();a.remove();};
     let audio;
     play.onclick=async()=>{const b=new ArrayBuffer(44+16000),v=new DataView(b);function s(o,t){for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i));}s(0,'RIFF');v.setUint32(4,36+16000,true);s(8,'WAVE');s(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);s(36,'data');v.setUint32(40,16000,true);audio=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));audio.onended=()=>audioResult.textContent='AUDIO_ENDED';try{await audio.play();audioResult.textContent='AUDIO_PLAYING';}catch(e){audioResult.textContent='AUDIO_ERROR_'+e.name;}};
-    document.getElementById('location').onclick=()=>{locationResult.textContent='LOCATION_PENDING';navigator.geolocation.getCurrentPosition(p=>locationResult.textContent=Math.abs(p.coords.latitude-12.345)<0.0001&&Math.abs(p.coords.longitude+98.765)<0.0001?'LOCATION_FIXTURE_MATCH':'LOCATION_COORDINATES',e=>locationResult.textContent='LOCATION_ERROR_'+e.code,{timeout:30000,maximumAge:0});};
+    document.getElementById('location').onclick=()=>{locationResult.textContent='LOCATION_PENDING';navigator.geolocation.getCurrentPosition(p=>locationResult.textContent=p.coords.accuracy>=1000?'LOCATION_APPROXIMATE':Math.abs(p.coords.latitude-12.345)<0.0001&&Math.abs(p.coords.longitude+98.765)<0.0001?'LOCATION_FIXTURE_MATCH':'LOCATION_COORDINATES',e=>locationResult.textContent='LOCATION_ERROR_'+e.code,{timeout:30000,maximumAge:0});};
     async function capture(kind){captureStart=performance.now();captureEvents.length=0;traceCapture('request_'+kind);captureResult.textContent='CAPTURE_PENDING';captureDetail.textContent='';try{const stream=await navigator.mediaDevices.getUserMedia(kind==='camera'?{video:true}:{audio:true});const tracks=stream.getTracks(),expected=kind==='camera'?'video':'audio';const valid=tracks.length>0&&tracks.every(t=>t.kind===expected&&t.readyState==='live');tracks.forEach(t=>t.stop());captureDetail.textContent=valid&&tracks.every(t=>t.readyState==='ended')?'CAPTURE_TRACKS_'+expected+'_LIVE_THEN_ENDED':'CAPTURE_TRACKS_INVALID';captureResult.textContent='CAPTURE_ACQUIRED_AND_STOP_REQUESTED';}catch(e){traceCapture('reject_'+e.name);captureResult.textContent='CAPTURE_ERROR_'+e.name;}}
     camera.onclick=()=>capture('camera');microphone.onclick=()=>capture('microphone');
     // Unlike capture(), this retains the actual stream without stopping it in
@@ -158,6 +158,13 @@ import WebKit
                     .accessibilityIdentifier("mobile.capture.allow")
                 Button("Deny website capture") { session.decideMediaConsent(consent.id, allow: false) }
                     .accessibilityIdentifier("mobile.capture.deny")
+            }
+            // G5: the App's own question before the system's (product dialog: bot.location.allow / .deny).
+            if let consent = session.locationConsent {
+                Button("Allow website location") { session.decideLocationConsent(consent.id, allow: true) }
+                    .accessibilityIdentifier("mobile.location.allow")
+                Button("Deny website location") { session.decideLocationConsent(consent.id, allow: false) }
+                    .accessibilityIdentifier("mobile.location.deny")
             }
         }
         .onChange(of: scene, initial: true) { _, value in session.mediaSceneChanged(value) }

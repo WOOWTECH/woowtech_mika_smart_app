@@ -55,6 +55,8 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         let configuration = suppliedConfiguration ?? WKWebViewConfiguration()
         configuration.websiteDataStore = websiteDataStore
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        // F5: like Play's browser tab (WebTab.kt onGeolocationPermissionsShowPrompt), a page never gets a location.
+        WebGeolocationScripts.installDenial(in: configuration.userContentController)
         #if os(iOS)
         // It reports the person's own touches and adds 問渥屋助理 to the selection menu (b6).
         let view: WKWebView = BrowserPageWebView(frame: .zero, configuration: configuration)

@@ -104,7 +104,7 @@ jobs:
                   ('ConversationArchiveUITests', [
                       'testDrawerRenameSurvivesRelaunchWithoutChangingSavedTurns',
                       'testDrawerPinAndUnpinSurviveRelaunchWithoutChangingSavedTurns'], 2)],
-              'bot-core': [('BotMobileCapabilityUITests', None, 12)],
+              'bot-core': [('BotMobileCapabilityUITests', None, 13)],
               'bot-recovery': [('BotMobileCapabilityUITests', [
                   'testIncompleteFixtureCannotFallBackToApplication',
                   'testWebsiteFileSelectionDeliversExactBytesWithoutSubmitting'], 2)],

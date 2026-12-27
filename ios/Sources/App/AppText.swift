@@ -1441,6 +1441,10 @@ enum AppText: Equatable {
     case botWebOpenServiceInBrowser
     case botWebLoginPrompt
     case botWebExternalSessionNotice
+    case botWebLocationTitle
+    case botWebLocationExplain(origin: String)
+    case botWebLocationAllow
+    case botWebLocationDeny
     case chatAudioMixEntry
     case chatAudioMixResult
     case chatAudioMixPrivacy
@@ -2942,6 +2946,10 @@ enum AppText: Equatable {
         case .botWebOpenServiceInBrowser: return "bot.web.openServiceInBrowser"
         case .botWebLoginPrompt: return "bot.web.loginPrompt"
         case .botWebExternalSessionNotice: return "bot.web.externalSessionNotice"
+        case .botWebLocationTitle: return "bot.web.location.title"
+        case .botWebLocationExplain: return "bot.web.location.explain"
+        case .botWebLocationAllow: return "bot.web.location.allow"
+        case .botWebLocationDeny: return "bot.web.location.deny"
         case .chatAudioMixEntry: return "chat.audioMix.entry"
         case .chatAudioMixResult: return "chat.audioMix.result"
         case .chatAudioMixPrivacy: return "chat.audioMix.privacy"
@@ -3176,6 +3184,7 @@ enum AppText: Equatable {
         case .voiceChoicePickFailed(let reason): return [reason]
         case .voiceChoicePickTimeout(let model, let seconds): return [model, Int64(seconds)]
         case .voiceConsentLead(let provider, let host): return [provider, host]
+        case .botWebLocationExplain(let origin): return [origin]
         case .runTimelineStepLimitValue(let used, let limit): return [Int64(used), Int64(limit)]
         case .runTimelineTimes(let count): return [Int64(count)]
         case .runTimelineTotalSteps(let count): return [Int64(count)]
@@ -4632,6 +4641,10 @@ enum AppText: Equatable {
         case .botWebOpenServiceInBrowser: return "在瀏覽器開啟服務網站"
         case .botWebLoginPrompt: return "若網站要求登入或配對，請在網站完成後使用工作區。"
         case .botWebExternalSessionNotice: return "瀏覽器與此 App 的網站使用不同的登入狀態。在瀏覽器登入不會自動登入此處。"
+        case .botWebLocationTitle: return "網站要求使用位置"
+        case .botWebLocationExplain: return "允許 %1$@ 在此頁面開啟時使用您的大略位置？"
+        case .botWebLocationAllow: return "允許"
+        case .botWebLocationDeny: return "不允許"
         case .chatAudioMixEntry: return "本機音訊混音"
         case .chatAudioMixResult: return "本機混音結果"
         case .chatAudioMixPrivacy: return "此音檔不會傳給模型；分享由你自行操作。離開對話後，暫存結果會清除。"
