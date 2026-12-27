@@ -1075,6 +1075,8 @@ class BotServiceActivity : ComponentActivity() {
     /** Loads the page again; a page that came from a pairing link goes to the service's address instead (the code is used once). */
     private fun reloadPage(view: WebView) {
         shareBridges[view]?.beforeNavigation()
+        // A failure of this load may come before its own start: it must not be taken for the earlier page of the same address.
+        if (webView === view) mainFrameFailures.navigating()
         if (view in pairedViews || BotWebSessions.hasPairingHistory(view)) { pairedViews.add(view); view.loadUrl(activeService?.let { BotWebTarget.url(it) } ?: return); view.clearHistory() }
         else view.reload()
     }
