@@ -1428,8 +1428,8 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         // per-site permission prompt. A hidden tab or model-owned document
         // must never start camera or microphone capture in the background.
         #if WOOWTECHBOT
-        // Q2: like Android's browser tab, the Bot app never lets a page use the camera or the microphone; the App Store
-        // app keeps asking as before (owner 11/29, AppEditionFeatures.denyPageMedia).
+        // Q2: like Android's browser tab, a page never gets the camera or the microphone. The Bot app since 11/29; the
+        // App Store app since owner 12/27 (F4) through the same switch (AppEditionFeatures.denyPageMedia).
         if AppEditionFeatures.denyPageMedia { decisionHandler(.deny); return }
         #endif
         let allowed = canPresentUI() && pageHostVisible && storedWebView === webView

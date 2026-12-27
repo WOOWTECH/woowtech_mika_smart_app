@@ -10,8 +10,22 @@ enum AppEditionFeatures {
     static let askThisPage = feature("WoowFeatureAskThisPage", testArgument: "-UITestEnableAskThisPage")
     /// 🔔 and the other push entry points; off in the App Store app until its push relay is live.
     static let botPush = flag("WoowFeatureBotPush")
-    /// Whether the general browser denies page media. Bot service pages independently enforce Q2.
+    /// Whether the general browser denies page media. Bot service pages independently enforce Q2. On in the App Store
+    /// app too since owner 12/27 (F4): like Play's browser tab, a page never gets the camera or the microphone.
     static let denyPageMedia = flag("WoowFeatureDenyPageMedia")
+
+    // iOS-only features Play 0.1.37-play.10 does not have; off in the App Store app so that it matches Play (owner
+    // 12/27, docs/play-parity-20261227/platform-diff.md section 10). The Bot app keeps them.
+    /// AI-made Word, Excel, PowerPoint, ZIP and WAV files (D9); off, file_create makes PDF only.
+    static let officeFiles = feature("WoowFeatureOfficeFiles", testArgument: "-UITestOfficeFiles")
+    /// 產生文件 in the message menu (D5).
+    static let replyExport = feature("WoowFeatureReplyExport", testArgument: "-UITestReplyExport")
+    /// 中文朗讀 under voice settings (C7) and 本機音訊混音 in the attach panel (D3).
+    static let localAudio = feature("WoowFeatureLocalAudio", testArgument: "-UITestLocalAudio")
+    /// Choosing or adding a browser search engine (F3); off, the browser always searches with Google.
+    static let searchEngineChoice = feature("WoowFeatureSearchEngineChoice", testArgument: "-UITestSearchEngineChoice")
+    /// Model services and MCP servers over plain HTTP on the local network (C3); off, HTTPS or this device only.
+    static let lanModelHTTP = feature("WoowFeatureLANModelHTTP", testArgument: "-UITestLANModelHTTP")
 
     private static func feature(_ key: String, testArgument: String) -> Bool {
         #if DEBUG
