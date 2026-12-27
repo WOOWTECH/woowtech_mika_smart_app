@@ -5,6 +5,7 @@ import AssistantSkills
 import AssistantPersistence
 import AssistantBrowser
 import AssistantDocuments
+import AssistantDomain
 
 @MainActor
 struct ContentView: View {
@@ -119,9 +120,11 @@ struct ContentView: View {
     private var historyPinned: Bool { windowWidth >= Self.pinnedHistoryWidth && selection == .chat }
     /// The history over the whole window (a narrow window): what the drawer flag means when not pinned.
     private var historyOverlay: Bool { showsDrawer && !historyPinned }
-    /// The service's cover, a chat page or 通知 is over the window: the chat and the browser under it are not on screen.
+    /// The service's cover, a chat page, 通知 or the inbox's own sheet or cover (切換助理／服務, 名稱與圖示) is over the
+    /// window: the chat and the browser under it are not on screen.
     private var botWindowCovered: Bool {
         (serviceCoverShown && botWorkspace.selectedService != nil) || botPage != nil || botSheet != nil
+            || inboxPresentationOpen
     }
     #else
     private var historyOverlay: Bool { showsDrawer }
@@ -299,11 +302,15 @@ struct ContentView: View {
             if botWorkspace.selectedService != nil { botWorkspace.cancelWebChoice() }
             botPage = nil
             botSheet = nil
+            // The inbox's own sheet or cover closes too; otherwise the narrow inbox would be taken away under it.
+            inboxPresentationDismissals += 1
             if covered {
                 notificationWaitsForCover = destination
                 // onDismiss does not come for a cover that was asked to open but had not appeared yet.
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(2))
+                    // The inbox's sheet may not have reported its close for the same reason.
+                    if notificationWaitsForCover != nil { inboxPresentationOpen = false }
                     openWaitingNotification()
                 }
                 return
@@ -1005,10 +1012,11 @@ struct ContentView: View {
         if botWorkspace.selectedService != nil { serviceCoverShown = true }
     }
 
-    /// The inbox's sheet or cover opened, or finished closing: a service waiting for it is shown now.
+    /// The inbox's sheet or cover opened, or finished closing: a service or a task notification's destination waiting
+    /// for it is shown now.
     private func inboxPresentationChanged(_ open: Bool) {
         inboxPresentationOpen = open
-        if !open { presentWaitingService() }
+        if !open { presentWaitingService(); openWaitingNotification() }
     }
 
     /// 網站登入 › a site from the sheet: the browser takes the window. Its Back opens the sheet again (below).
