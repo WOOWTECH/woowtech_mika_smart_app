@@ -10,33 +10,6 @@ func emptyMemoryMessage(for query: String, pending: Bool) -> MemoryDataKey {
     return pending ? .pendingNotFound : .memoryNotFound
 }
 
-/// Play AppKnowledgeRow (MemoryViewModel.kt): one App knowledge note. [revision] is a draft that
-/// revises the note in use; [replaced] is a note a revision on trial stands in for, only shown.
-struct AppKnowledgeRow: Identifiable, Equatable {
-    enum Stage: Equatable { case draft, trial, verified, archived }
-    let id: String
-    let name: String
-    let markdown: String
-    var stage: Stage
-    var revision = false
-    var changedLines: [String] = []
-    var replaced = false
-
-    /// Play AppKnowledgeItem's state line.
-    var stageKey: MemoryDataKey {
-        if replaced { return .appKnowledgeReplaced }
-        switch stage {
-        case .draft: return revision ? .appKnowledgeRevision : .appKnowledgeAddition
-        case .trial: return .skillTrial
-        case .verified: return .appKnowledgeVerified
-        case .archived: return .appKnowledgeArchived
-        }
-    }
-
-    /// Play: 歸檔 for a note not yet proven in a task and not stood in for.
-    var canArchive: Bool { stage != .verified && !replaced }
-}
-
 // Closed, memory-specific display keys. Keep this table separate from the
 // generated shared AppText catalog so independent UI work does not reorder it.
 enum MemoryDataKey: String, CaseIterable {

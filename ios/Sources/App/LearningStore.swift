@@ -21,6 +21,23 @@ private struct LearningSnapshot: Codable {
     }
 }
 
+/// Play AppKnowledgeRow (MemoryViewModel.kt): one App knowledge note. `revision` is a draft that
+/// revises the note in use; `replaced` is a note a revision on trial stands in for, only shown.
+/// The memory page's state line is `stageKey` (MemoryDataView.swift).
+struct AppKnowledgeRow: Identifiable, Equatable {
+    enum Stage: Equatable { case draft, trial, verified, archived }
+    let id: String
+    let name: String
+    let markdown: String
+    var stage: Stage
+    var revision = false
+    var changedLines: [String] = []
+    var replaced = false
+
+    /// Play: 歸檔 for a note not yet proven in a task and not stood in for.
+    var canArchive: Bool { stage != .verified && !replaced }
+}
+
 /// 恢復上一版 could not put the previous version back (Android restorePreviousSkill's skill_restore_failed).
 struct SkillRestoreFailure: Error, Equatable {}
 

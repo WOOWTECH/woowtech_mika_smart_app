@@ -1049,6 +1049,20 @@ private enum MemoryDialog {
 #endif
 
 private let memoryKinds: [MemoryKind] = [.fact, .preference, .procedure]
+
+extension AppKnowledgeRow {
+    /// Play AppKnowledgeItem's state line.
+    var stageKey: MemoryDataKey {
+        if replaced { return .appKnowledgeReplaced }
+        switch stage {
+        case .draft: return revision ? .appKnowledgeRevision : .appKnowledgeAddition
+        case .trial: return .skillTrial
+        case .verified: return .appKnowledgeVerified
+        case .archived: return .appKnowledgeArchived
+        }
+    }
+}
+
 private func memoryKindKey(_ kind: MemoryKind) -> MemoryDataKey {
     switch kind { case .fact: return .kindAbout; case .preference: return .kindPreferences; case .procedure: return .kindProcedures }
 }
