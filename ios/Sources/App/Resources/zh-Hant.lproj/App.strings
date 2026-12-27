@@ -392,6 +392,10 @@
 "settings.home.model.detail" = "模型與服務商";
 "settings.home.model.openHint" = "開啟模型設定頁";
 "settings.home.languageAppearance" = "語言與外觀";
+"settings.home.taskRun" = "任務執行";
+"settings.home.taskRun.detail" = "改自己的設定";
+"settings.selfConfig" = "允許渥屋助理改自己的設定";
+"settings.selfConfig.detail" = "打開後，任務裡會多一件工具，能看和改這些偏好（外觀）。模型和 Key、任何刪資料的操作都不在其中";
 "settings.notifications.title" = "通知";
 "settings.home.notification.detail" = "什麼時候彈出、去系統裡改";
 "settings.notifications.normal" = "正常";

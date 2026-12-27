@@ -24,7 +24,8 @@ extension ChatSession {
         let web = webTaskEnvironment?().map { ChatWebTaskPrompts.entryInstructions(searchTemplate: $0.searchTemplate) }
         let offer = Self.plainChatOffer(skills: ChatSkillPrompts.entry(index: chatSkillCatalog().index(), plainChat: true,
                                                                        mcpOffered: mcpInstructions != nil),
-                                        files: fileTool?.offer, web: web, mcp: mcpInstructions)
+                                        files: fileTool?.offer, settings: ChatSelfConfigurationTools.offer(store: selfConfiguration),
+                                        web: web, mcp: mcpInstructions)
         let system = ModelTokenEstimate.of(AISafetyRules.systemMessage(instructions: offer).content)
         let photos = attachments.filter { $0.kind == .photo }.count
         // A quarter of a token a byte, for Latin and CJK text alike (ModelTokenEstimate).

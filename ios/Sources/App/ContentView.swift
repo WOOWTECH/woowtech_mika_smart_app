@@ -250,6 +250,7 @@ struct ContentView: View {
             mcpServers.onConnectionChange = { [weak session] in session?.cancelMCP() }
             session.interfaceLanguage = { [weak languages] in languages?.resolved ?? .traditionalChinese }
             session.fileTool = ChatFileCreation.tool(store: session.createdFileStore)
+            session.selfConfiguration = preferences
             // Like Android, no banner about the chat that is already in front.
             notifications.isOnScreen = { destination in
                 switch destination {

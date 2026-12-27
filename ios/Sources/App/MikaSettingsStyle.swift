@@ -113,6 +113,8 @@ enum MikaSettingsIcon {
     case eye, leaf
     /// Android MikaIcons.Chart (Token 用量).
     case chart
+    /// Android MikaIcons.Moon (任務執行).
+    case moon
 }
 
 struct MikaSettingsIconTile: View {
@@ -492,6 +494,15 @@ struct MikaSettingsIconShape: Shape {
             for (x, top) in [(7.0, 12.0), (12, 6), (17, 9)] {
                 path.move(to: CGPoint(x: x, y: 16)); path.addLine(to: CGPoint(x: x, y: top))
             }
+        case .moon:
+            // Android Moon, "M20 14.5 A8 8 0 0 1 9.5 4 a8 8 0 1 0 10.5 10.5 z": the
+            // inner arc, then the large outer one, with the SVG arcs' centres.
+            path.move(to: CGPoint(x: 20, y: 14.5))
+            path.addArc(center: CGPoint(x: 16.857, y: 7.143), radius: 8,
+                        startAngle: .degrees(66.87), endAngle: .degrees(203.13), clockwise: false)
+            path.addArc(center: CGPoint(x: 12.643, y: 11.357), radius: 8,
+                        startAngle: .degrees(246.87), endAngle: .degrees(23.13), clockwise: true)
+            path.closeSubpath()
         }
         return path.applying(CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24)
             .translatedBy(x: rect.minX, y: rect.minY))

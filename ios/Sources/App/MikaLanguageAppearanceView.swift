@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Android LanguageScreen (Play edition, 465a17c9): 外觀 first, then 語言,
 /// each a single-choice list that applies at once. Only Play's choices are
-/// offered: no 简体中文, and no model permission to change the appearance.
+/// offered: no 简体中文. The assistant changes the appearance only while
+/// 設定 › 任務執行 › 允許渥屋助理改自己的設定 is on, like Play.
 @MainActor
 struct MikaLanguageAppearanceView: View {
     @ObservedObject var preferences: SelfConfigurationStore

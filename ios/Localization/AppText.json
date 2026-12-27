@@ -3769,6 +3769,42 @@
       }
     },
     {
+      "case": "settingsHomeTaskRun",
+      "key": "settings.home.taskRun",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "任務執行",
+        "en": "Task running"
+      }
+    },
+    {
+      "case": "settingsHomeTaskRunDetail",
+      "key": "settings.home.taskRun.detail",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "改自己的設定",
+        "en": "Changing its own settings"
+      }
+    },
+    {
+      "case": "settingsSelfConfig",
+      "key": "settings.selfConfig",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "允許渥屋助理改自己的設定",
+        "en": "Let woowtech agent change its own settings"
+      }
+    },
+    {
+      "case": "settingsSelfConfigDetail",
+      "key": "settings.selfConfig.detail",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "打開後，任務裡會多一件工具，能看和改這些偏好（外觀）。模型和 Key、任何刪資料的操作都不在其中",
+        "en": "When on, tasks get one tool to read and change these preferences (appearance). Models, API keys and anything that deletes data are never included"
+      }
+    },
+    {
       "case": "settingsNotificationsTitle",
       "key": "settings.notifications.title",
       "parameters": [],

@@ -87,6 +87,17 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                         .accessibilityHint(Text(verbatim: localizer.text(.settingsHomeModelOpenHint)))
                         .accessibilityIdentifier("settings.modelJump")
                         Divider().padding(.leading, 60)
+                        // Android settings_during_work: 任務執行, between the model and 語言與外觀.
+                        // Only its 允許渥屋助理改自己的設定 is on iOS so far (B4e).
+                        NavigationLink {
+                            MikaTaskRunSettingsView(preferences: preferences, languages: languages)
+                        } label: {
+                            MikaSettingsRow(icon: .moon, title: localizer.text(.settingsHomeTaskRun),
+                                            subtitle: localizer.text(.settingsHomeTaskRunDetail), home: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.taskRun")
+                        Divider().padding(.leading, 60)
                         NavigationLink {
                             MikaLanguageAppearanceView(preferences: preferences, languages: languages)
                         } label: {
@@ -199,6 +210,49 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
 
     private func openNotificationSettings() {
         if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+    }
+}
+
+/// Android DuringWorkScreen (任務執行). Of its rows only 允許渥屋助理改自己的設定
+/// is here: off by default, and while it is on the chat offers settings_list
+/// and settings_set for the appearance (Play's store build also has
+/// keep-screen-on, which iOS has no setting for yet).
+@MainActor
+private struct MikaTaskRunSettingsView: View {
+    @ObservedObject var preferences: SelfConfigurationStore
+    @ObservedObject var languages: AppLanguageStore
+    @Environment(\.colorScheme) private var colorScheme
+    private var palette: MikaSettingsPalette { MikaSettingsPalette(scheme: colorScheme) }
+    private var localizer: AppLocalizer { AppLocalizer(language: languages.resolved) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                MikaSettingsCard {
+                    Toggle(isOn: Binding(get: { preferences.assistantMayChangeSettings },
+                                         set: { preferences.setAssistantMayChangeSettingsFromUser($0) })) {
+                        HStack(spacing: 14) {
+                            MikaSettingsIconTile(icon: .spark)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: localizer.text(.settingsSelfConfig)).font(.body).foregroundStyle(palette.ink)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(verbatim: localizer.text(.settingsSelfConfigDetail)).font(.caption).foregroundStyle(palette.hint)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .frame(minHeight: 52)
+                    .accessibilityIdentifier("settings.selfConfig")
+                }
+                .padding(.top, 12)
+            }
+            .padding(.horizontal, 16).padding(.bottom, 20)
+        }
+        .mikaReadableColumn()
+        .mikaPageCanvas(palette.page)
+        .navigationTitle(localizer.text(.settingsHomeTaskRun))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

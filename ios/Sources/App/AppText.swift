@@ -401,6 +401,10 @@ enum AppText: Equatable {
     case settingsHomeModelDetail
     case settingsHomeModelOpenHint
     case settingsHomeLanguageAppearance
+    case settingsHomeTaskRun
+    case settingsHomeTaskRunDetail
+    case settingsSelfConfig
+    case settingsSelfConfigDetail
     case settingsNotificationsTitle
     case settingsHomeNotificationDetail
     case settingsNotificationsNormal
@@ -1836,6 +1840,10 @@ enum AppText: Equatable {
         case .settingsHomeModelDetail: return "settings.home.model.detail"
         case .settingsHomeModelOpenHint: return "settings.home.model.openHint"
         case .settingsHomeLanguageAppearance: return "settings.home.languageAppearance"
+        case .settingsHomeTaskRun: return "settings.home.taskRun"
+        case .settingsHomeTaskRunDetail: return "settings.home.taskRun.detail"
+        case .settingsSelfConfig: return "settings.selfConfig"
+        case .settingsSelfConfigDetail: return "settings.selfConfig.detail"
         case .settingsNotificationsTitle: return "settings.notifications.title"
         case .settingsHomeNotificationDetail: return "settings.home.notification.detail"
         case .settingsNotificationsNormal: return "settings.notifications.normal"
@@ -3447,6 +3455,10 @@ enum AppText: Equatable {
         case .settingsHomeModelDetail: return "模型與服務商"
         case .settingsHomeModelOpenHint: return "開啟模型設定頁"
         case .settingsHomeLanguageAppearance: return "語言與外觀"
+        case .settingsHomeTaskRun: return "任務執行"
+        case .settingsHomeTaskRunDetail: return "改自己的設定"
+        case .settingsSelfConfig: return "允許渥屋助理改自己的設定"
+        case .settingsSelfConfigDetail: return "打開後，任務裡會多一件工具，能看和改這些偏好（外觀）。模型和 Key、任何刪資料的操作都不在其中"
         case .settingsNotificationsTitle: return "通知"
         case .settingsHomeNotificationDetail: return "什麼時候彈出、去系統裡改"
         case .settingsNotificationsNormal: return "正常"

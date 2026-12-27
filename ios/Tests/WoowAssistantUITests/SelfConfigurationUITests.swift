@@ -6,8 +6,8 @@ final class SelfConfigurationUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false; executionTimeAllowance = 240 }
     override func tearDownWithError() throws { app.terminate() }
 
-    /// Settings › 語言與外觀 is Play's single-choice list; only the user
-    /// changes the appearance.
+    /// Settings › 語言與外觀 is Play's single-choice list. The assistant does
+    /// not change it unless 允許渥屋助理改自己的設定 is turned on.
     func testManualAppearanceChoicePersistsWithoutModelPermission() {
         launch()
         let rows = [("system", "跟隨系統"), ("light", "一直淺色"), ("dark", "一直深色")]
@@ -41,7 +41,7 @@ final class SelfConfigurationUITests: XCTestCase {
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         navigateMikaSection("settings", in: app)
-        for id in ["settings.modelJump", "settings.appearance", "settings.notifications"] {
+        for id in ["settings.modelJump", "settings.taskRun", "settings.appearance", "settings.notifications"] {
             let row = app.buttons[id]
             revealLearningElement(row, in: app)
             XCTAssertTrue(row.isHittable, id)
@@ -57,6 +57,37 @@ final class SelfConfigurationUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(dark.frame.height, 44)
         dark.tap()
         assertSelected("dark")
+    }
+
+    /// 設定 › 任務執行 › 允許渥屋助理改自己的設定 (Play B4e): off by default,
+    /// and the user's choice survives a relaunch.
+    func testAssistantSettingsSwitchIsOffByDefaultAndPersists() {
+        openTaskRun()
+        let toggle = app.switches["settings.selfConfig"].firstMatch
+        revealLearningElement(toggle, in: app)
+        XCTAssertEqual(toggle.value as? String, "0", "off by default, like Play")
+        XCTAssertTrue(toggle.label.contains("允許渥屋助理改自己的設定"))
+        XCTAssertTrue(toggle.label.contains("外觀"), "the caption names what the assistant may change")
+        XCTAssertGreaterThanOrEqual(toggle.frame.height, 44)
+        toggle.tap()
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed)
+        app.terminate()
+        openTaskRun()
+        let reopened = app.switches["settings.selfConfig"].firstMatch
+        revealLearningElement(reopened, in: app)
+        XCTAssertEqual(reopened.value as? String, "1", "the choice survives a relaunch")
+    }
+
+    private func openTaskRun() {
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
+                               "-UITestMode", "-UITestNamespace", namespace, "-WoowSkipOnboarding"]
+        app.launch()
+        navigateMikaSection("settings", in: app)
+        let row = app.buttons["settings.taskRun"]
+        revealLearningElement(row, in: app)
+        XCTAssertTrue(row.label.contains("任務執行"))
+        row.tap()
     }
 
     private func assertSelected(_ value: String) {

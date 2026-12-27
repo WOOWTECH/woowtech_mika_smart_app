@@ -407,6 +407,10 @@ final class ChatSession: ObservableObject {
     private var attachmentImport: Task<Void, Never>?
     /// The App's file_create, set by the root view; without it chat offers no files.
     var fileTool: ChatFileTool?
+    /// Settings › 任務執行 › 允許渥屋助理改自己的設定 and the settings it covers,
+    /// set by the root view. While its switch is on the chat offers Play's
+    /// settings_list and settings_set (ChatSelfConfigurationTools).
+    weak var selfConfiguration: SelfConfigurationStore?
     /// Files the assistant made, as cards under the reply that made them. A card is new
     /// transcript content when it comes and when it changes (ChatTranscriptRevision).
     @Published private(set) var createdFiles: [UUID: [ChatCreatedFile]] = [:] {
@@ -1928,8 +1932,9 @@ final class ChatSession: ObservableObject {
         // offer and the MCP catalog when there are any, then Play's identity line
         // and safety rules (AISafetyRules).
         let files = skillIndex != nil ? fileTool : nil
+        let settings = skillIndex != nil ? ChatSelfConfigurationTools.offer(store: selfConfiguration) : nil
         let offer = Self.plainChatOffer(skills: skillIndex.map { ChatSkillPrompts.entry(index: $0, plainChat: true, mcpOffered: mcpOffer != nil) },
-                                        files: files?.offer, web: webOffer, mcp: mcpOffer)
+                                        files: files?.offer, settings: settings, web: webOffer, mcp: mcpOffer)
         let messages = [AISafetyRules.systemMessage(instructions: offer)] + input
         // A reply that is exactly one skill tool command starts the skill tools
         // step; one that is exactly a web entry command starts a web task; one
@@ -1937,6 +1942,14 @@ final class ChatSession: ObservableObject {
         func finished(_ text: String) async throws -> ChatPathReply {
             if mcpOffer != nil, let command = MCPConversationEntry.command(in: text) {
                 return .mcp(MCPConversationEntry(command: command), memory: nil)
+            }
+            // settings_list or settings_set: like a skill tool, in the MCP step when
+            // MCP tools are offered, else in the skill tools step.
+            if settings != nil, ChatSelfConfigurationTools.accepts(text) {
+                if mcpOffer != nil { return .mcp(MCPConversationEntry(command: ChatSkillCommand.unfenced(text)), memory: nil) }
+                return .answer(try await runSkillTools(entryRaw: text, conversation: input, utterance: utterance, memoryOn: false,
+                                                       generation: generation, configuration: configuration, key: key,
+                                                       client: client, requestID: id))
             }
             // A file is made in the skill tools step, MCP or not: it needs nothing
             // from a server, and its command can be larger than the MCP step takes.
@@ -2085,8 +2098,9 @@ final class ChatSession: ObservableObject {
 
     /// The plain chat's one offer: the skill tools first, then file_create, the
     /// web task commands and the MCP catalog.
-    static func plainChatOffer(skills: String?, files: String? = nil, web: String?, mcp: String? = nil) -> String? {
-        let offers = [skills, files, web, mcp].compactMap { $0 }
+    static func plainChatOffer(skills: String?, files: String? = nil, settings: String? = nil, web: String?,
+                               mcp: String? = nil) -> String? {
+        let offers = [skills, files, settings, web, mcp].compactMap { $0 }
         return offers.isEmpty ? nil : offers.joined(separator: "\n")
     }
 
@@ -2217,10 +2231,12 @@ final class ChatSession: ObservableObject {
                                      skillIndex: String?? = nil, web: UserProfileChatSkillEntry? = nil,
                                      mcp: String? = nil) async throws -> ChatPathReply {
         let files = fileTool
+        let settings = ChatSelfConfigurationTools.offer(store: selfConfiguration)
         let skillEntry = skillIndex.map { index in
             UserProfileChatSkillEntry(instructions: [ChatSkillPrompts.entry(index: index, plainChat: false, mcpOffered: mcp != nil),
-                                                     files?.offer].compactMap { $0 }.joined(separator: "\n"),
-                                      accepts: { ChatSkillCommand.parseEntry($0) != nil || files?.accepts($0) == true })
+                                                     files?.offer, settings].compactMap { $0 }.joined(separator: "\n"),
+                                      accepts: { ChatSkillCommand.parseEntry($0) != nil || files?.accepts($0) == true
+                                          || (settings != nil && ChatSelfConfigurationTools.accepts($0)) })
         }
         let mcpEntry = mcp.map {
             UserProfileChatSkillEntry(instructions: $0, accepts: { MCPConversationEntry.command(in: $0) != nil })
@@ -2337,17 +2353,26 @@ final class ChatSession: ObservableObject {
     /// Tool names a saved skill may mention: this chat's tools, like Play's run
     /// tool list (the skill tools and the web task commands), plus the browser
     /// research tools existing iOS skills use and the App's file_create.
-    static func chatSkillToolNames(memoryOn: Bool) -> Set<String> {
+    static func chatSkillToolNames(memoryOn: Bool, settingsOn: Bool = false) -> Set<String> {
         ChatSkillCommand.toolNames.union(BrowserSession.toolNames).union(ChatWebCommand.toolNames).union([ChatFileTool.name])
             .union(memoryOn ? ["memory_search", "memory_save", "memory_edit", "profile_edit"] : [])
+            .union(settingsOn ? SelfConfigurationCommand.toolNames : [])
+    }
+
+    /// The App's own commands for this request's skill tools or MCP step:
+    /// file_create, and settings_list and settings_set while their switch is on.
+    private func requestHostTools(requestID id: UUID) -> [ChatHostTool] {
+        [fileHostTool(requestID: id)].compactMap { $0 } + ChatSelfConfigurationTools.hostTools(store: selfConfiguration)
     }
 
     private func makeSkillToolRun(conversation: [ModelMessage], utterance: String, memoryOn: Bool,
                                   generation: UUID, requestID id: UUID) -> ChatSkillToolRun {
-        let toolNames = Self.chatSkillToolNames(memoryOn: memoryOn)
+        let hostTools = requestHostTools(requestID: id)
+        let toolNames = Self.chatSkillToolNames(memoryOn: memoryOn,
+                                                settingsOn: hostTools.contains { SelfConfigurationCommand.toolNames.contains($0.name) })
         return ChatSkillToolRun(conversation: conversation,
             catalog: { [weak self] in self?.chatSkillCatalog() ?? ChatSkillCatalog(bundled: nil, skills: SkillsState()) },
-            utterances: [utterance], hostTools: [fileHostTool(requestID: id)].compactMap { $0 },
+            utterances: [utterance], hostTools: hostTools,
             save: { [weak self] markdown, version in
                 guard let self, self.requestID == id else { throw CancellationError() }
                 // The model's own save, like Play's: it keeps this request going.
@@ -2367,7 +2392,9 @@ final class ChatSession: ObservableObject {
                                generation: UUID, configuration: ModelConfiguration, key: String,
                                client: any ChatModelClient, requestID id: UUID) async throws -> String {
         let entry = ChatSkillCommand.parseEntry(entryRaw)
-        guard entry != nil || fileTool?.accepts(entryRaw) == true else { throw ChatSkillRunError.invalidCommand }
+        guard entry != nil || requestHostTools(requestID: id).contains(where: { $0.accepts(entryRaw) }) else {
+            throw ChatSkillRunError.invalidCommand
+        }
         // Like Play there is no fixed chat deadline once tools run; the step keeps
         // its own call and time limits.
         deadline?.cancel(); deadline = nil
@@ -2380,7 +2407,7 @@ final class ChatSession: ObservableObject {
         let validate: () throws -> Void = { [weak self] in
             guard let self, self.requestID == id else { throw CancellationError() }
         }
-        // A file_create entry: the App's host tool in the same step.
+        // A file_create, settings_list or settings_set entry: the App's host tool in the same step.
         guard let entry else {
             return try await run.run(hostEntry: entryRaw, client: client, configuration: configuration, apiKey: key,
                                      validateState: validate)
@@ -2550,15 +2577,16 @@ final class ChatSession: ObservableObject {
         }
         let skills = makeSkillToolRun(conversation: [], utterance: utterance, memoryOn: allowsLearning,
                                       generation: generation, requestID: requestID)
-        // The skill tools and file_create run between MCP calls.
-        let files = fileHostTool(requestID: requestID)
+        // The skill tools, file_create, and settings_list and settings_set while
+        // their switch is on, run between MCP calls.
+        let appTools = requestHostTools(requestID: requestID)
         let hostTools = MCPConversationHostTools(
-            instructions: [ChatSkillPrompts.insideMCP(index: chatSkillCatalog().index()), files?.instructions]
-                .compactMap { $0 }.joined(separator: "\n"),
-            actions: ChatSkillCommand.toolNames.union(files.map { [$0.name] } ?? []),
-            accepts: { ChatSkillCommand.parseEntry($0) != nil || files?.accepts($0) == true },
+            instructions: ([ChatSkillPrompts.insideMCP(index: chatSkillCatalog().index())] + appTools.map(\.instructions))
+                .joined(separator: "\n"),
+            actions: ChatSkillCommand.toolNames.union(appTools.map(\.name)),
+            accepts: { raw in ChatSkillCommand.parseEntry(raw) != nil || appTools.contains { $0.accepts(raw) } },
             run: { raw in
-                if let files, files.accepts(raw) { return await skills.performHost(files, raw) }
+                if let tool = appTools.first(where: { $0.accepts(raw) }) { return await skills.performHost(tool, raw) }
                 return try await MainActor.run { skills.perform(try ChatSkillCommand.parse(raw)) }
             })
         defer {
