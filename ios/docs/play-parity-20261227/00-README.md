@@ -23,8 +23,14 @@
 2. 完整回歸：`ios/.github/workflows/ios.yml` 的測試 job 改成等預檢通過才開始，並重新產生 `.github/workflows/ios-app.yml`。詳見 regression-gate.md。
 3. 分享擴充 A 階段骨架：另開 `ios/project-share-preview.yml`（只給模擬器，專案名稱 WoowAssistantSharePreview，不會蓋掉正式專案），加擴充元件的 Swift 檔、Info.plist、entitlements。正式的 `project.yml`、正式 entitlements、發行腳本都沒動，所以正式版不會包含它。詳見 signing-and-share-extension.md。
 4. 驗證意見的修正（12/27 第二輪）：讀取中按「取消」也會停掉讀取並刪掉暫存資料夾；檔名上限改用 UTF-8 位元組算；新增 `ios/scripts/test_share_preview_entitlements.py`，檢查預覽版 entitlements 跟正式版只差 App Group、正式的 project.yml 沒有分享擴充；文件事實更正、拿掉本機路徑。
-
-沒有改任何功能開關（理由見 platform-diff.md 第十二節）。
+5. 開關與對齊 Play（12/27 下午，owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」）：
+   - 允許助手改自己的設定（B4e）照 Play 加回：「設定 › 任務執行」，預設關，打開後只能改外觀。
+   - 一般瀏覽器網頁的相機麥克風（F4）：上架版 DenyPageMedia 改 true，跟 Play 一樣一律拒絕。
+   - 5 個 iOS 獨有功能用新開關在上架版關掉：OfficeFiles（D9）、ReplyExport（D5）、LocalAudio（C7、D3）、SearchEngineChoice（F3）、LANModelHTTP（C3）。三份 plist 都寫：Release、Debug 關，WoowtechBot 開。
+   - 空對話範例（D1）維持家庭情境、提示列（G11）保留，都不改程式。ShareIn 開關這次不做。
+   - commit：ebd3bf4a3、21b86d25c、bd4261d96、b38f56a82、a50b48969。細節見 platform-diff.md 第十、十二節。
+   - **都是本機實作，沒有型別檢查、沒編譯、沒實測**，要等推上 GitHub、runner 跑過才算數。
+6. 這份文件夾配合第 5 點更新（platform-diff.md、store-materials-draft.md 的審查備註和隱私頁段落）。
 
 ## 要等 Android 驗收的
 
@@ -35,7 +41,8 @@
 ## 要 owner 本人做或決定的
 
 - 推送這個分支到 GitHub、觸發 GitHub workflow（模擬器測試、完整回歸都要靠 runner）。
-- 3 件和舊決定衝突的事：允許助手改設定、一般瀏覽器網頁要相機麥克風（DenyPageMedia）、空對話範例文字（owner 11/24 為了回 App Review 4.3 改成家庭情境，commit 2538958b；要不要改回 Play 那組，要 owner 定）。
+- （已定）3 件和舊決定衝突的事、G11 提示列、5 個 iOS 獨有功能：owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」，做法見上面第 5 點。
+- 送審前要改、這次還沒改：上架版相機和麥克風的權限說明仍寫「或允許網站使用」（platform-diff.md F4）；隱私頁要跟著改的段落（store-materials-draft.md 3.3）。
 - PR 的 concurrency 要不要改成「新推送取消舊 run」、PR 的完整回歸範圍要不要縮小。
 - APNs 金鑰、Firebase iOS App、Apple 開發者後台的 App Group／App ID／描述檔、GitHub 的 IOS_* secret、ios-release.yml 合進 main。
 - 隱私頁源碼推上 GitHub、之後改版部署。

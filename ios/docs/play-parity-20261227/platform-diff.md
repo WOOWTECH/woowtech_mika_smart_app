@@ -10,6 +10,8 @@
 
 owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 iOS 有、Play 沒有的先用開關關掉並列表；第 5 題 Play 有、iOS 做不到的不做，記進本表。
 
+**12/27 更新**：B4e、F4、D1、G11 和 5 個 iOS 獨有功能（C3、C7／D3、D5、D9、F3）已有決定：owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」。照決定改的程式都只在本機分支（commit 見第十二節），本機已改、未編譯、未實測；這些列的「已一致」都要等 GitHub runner 編譯、跑測試後才算數。表中其他列沒有重查，仍是 12/27 上午的唯讀結果。
+
 ## 一、導覽與側欄
 
 | # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
@@ -32,11 +34,11 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 | B1 | 設定怎麼呈現 | 底部面板，寬螢幕置中視窗（MainActivity.kt:337,537,543；BotUiSettingsSheet.kt:66-80） | 整頁 NavigationStack（ContentView.swift:578-582） | differs | 是 | Android 設定頁還在對齊，等它定案 |
 | B2 | 狀態卡（一切就緒、去修） | SettingsScreen.kt:289 | MikaAlignedSettingsView.swift:74,160-190 | same | 否 | — |
 | B3 | 常用：模型、語言與外觀、通知 | SettingsScreen.kt:291-307；strings_settings.xml:6-14 | MikaAlignedSettingsView.swift:76-110；AppText.swift:3437-3443 | same | 否 | — |
-| B4a | 任務執行 › 自主模式（付款仍會先問） | SettingsSubPages.kt:209-214；PlayApprovalPolicy.kt | 沒查到 | play_only_doable | 是 | 補「任務執行」頁 |
+| B4a | 任務執行 › 自主模式（付款仍會先問） | SettingsSubPages.kt:209-214；PlayApprovalPolicy.kt | 沒有。「設定 › 任務執行」頁 12/27 已建，但裡面只有 B4e 那一列（a50b48969，未編譯） | play_only_doable | 是 | 補進「任務執行」頁 |
 | B4b | 任務執行 › 任務進行時螢幕常亮 | SettingsSubPages.kt:220-222 | 沒查到 | play_only_doable | 是 | 用系統的防自動鎖定 |
 | B4c | 任務執行 › 步數上限 | SettingsSubPages.kt:223-229 | 沒查到 | play_only_doable | 是 | — |
 | B4d | 任務執行 › 同時任務數 | 只在 speed.parallelTasks 開時顯示（SettingsScreen.kt:131）；預設開不開沒查到 | 沒有 | play_only_doable（待查） | 是 | 先查 Play 預設 |
-| B4e | 任務執行 › 允許助手改自己的設定 | SettingsSubPages.kt:236-245；SelfConfigImpl.kt:19-27 | 刻意不做（SelfConfigurationStore.swift:7-10；docs/ANDROID_PARITY_WORKLIST.md:30「照 Play 移除，owner 2026-11-13」） | differs | 是 | 舊決定和 e1606772 不一致，要 owner 定 |
+| B4e | 任務執行 › 允許助手改自己的設定 | SettingsSubPages.kt:236-245；SelfConfigImpl.kt:19-27 | 12/27 照 Play 加回：「設定 › 任務執行 › 允許渥屋助理改自己的設定」，預設關（新鍵 selfConfiguration.assistantMayChange.v2，11/13 以前存的舊授權不算數）；打開後聊天才提供 settings_list、settings_set，跟 Play 商店版（phoneControl=false）一樣只有外觀，Play 的螢幕常亮 iOS 沒有這個設定所以不列（b38f56a82、a50b48969；docs/ANDROID_PARITY_WORKLIST.md 該列已改） | differs→照 Play（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」：照 Play 加回。內建技能 configure-mika 還沒加回 |
 | B5 | 我的資料 › 記憶與資料的副標 | 「記憶、技能與網站登入」（woowtech strings_woowtech.xml:26） | 「記憶、技能、操作路線與網站登入」（AppText.swift:3469） | differs | 否 | 改成 Play 的用詞 |
 | B6 | 隱私權政策放在哪 | 設定 › 我的資料（SettingsScreen.kt:314-317）；/privacy/play（strings_woowtech.xml:61） | 「關於」頁（MikaAboutView.swift:71-72）；/privacy/ios（MikaAboutInfo.swift:30） | differs | 否 | 位置照 Play；網址分平台維持 |
 | B7 | 進階 › 網路代理 | SettingsScreen.kt:188；NetProxySettings.kt | 進階頁只有 MCP（MikaAlignedSettingsView.swift:208-240） | play_only_doable | 否 | 模型連線和 WKWebView（iOS 17 起）都能設代理；進階頁副標要一起改 |
@@ -51,25 +53,25 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 |---|---|---|---|---|---|---|
 | C1 | 服務商預設（OpenRouter、Requesty、OpenCode Go、Anthropic、Gemini、OpenAI、xAI、Mistral、Groq、Ollama、LM Studio、自訂） | settings/ProviderPresets.kt | AssistantModels/ModelProviders.swift:707-720 | same | 否 | — |
 | C2 | 帳號登入 | ChatGPT、xAI／Grok、OpenRouter（ui/AccountSignIn.kt:45-48） | 上架版只有 ChatGPT、OpenRouter；除錯版還有 xAI（ModelAccountViews.swift:89-95；三種的定義在 ModelAccountSignIn.swift:24-25） | differs | 否 | owner 11/24 決定上架版不開 xAI（App Review 5.2.2，commit 2538958b），維持 |
-| C3 | 模型服務／MCP 走區網 HTTP | 禁止，只能 HTTPS 或 localhost（PlayTransportPolicy.kt:20-24） | 允許（LocalNetworkAddress.swift:22-29；Info-Release.plist:17-20,28-29） | ios_only | 否 | 新開關 LANModelHTTP，正式版關（12/27 已改程式、還沒編譯：套件內 ModelTransportPolicy 由 App 啟動時設定；只允許 127.0.0.1／localhost 的 HTTP，跟 Play 一樣；以前存的區網 HTTP 服務還打得開、可以刪，但送出會被擋） |
+| C3 | 模型服務／MCP 走區網 HTTP | 禁止，只能 HTTPS 或 localhost（PlayTransportPolicy.kt:20-24） | 允許（LocalNetworkAddress.swift:22-29；Info-Release.plist:17-20,28-29） | ios_only→照 Play（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」。新開關 LANModelHTTP，正式版關（bd4261d96：套件內 ModelTransportPolicy 由 App 啟動時設定；只允許 127.0.0.1／localhost 的 HTTP，跟 Play 一樣；以前存的區網 HTTP 服務還打得開、可以刪，但送出會被擋；上架版的區網權限說明改成「區域網路上的 HTTPS 位址」）。還沒處理：上架版的 MCP 新增畫面本來就沒有「允許 HTTP」開關，所以連 localhost 的 HTTP 也存不了（Play 有「允許同一支手機的 HTTP」）；Play 的 BotServiceRegistry 也禁止 woowtechbot 走區網 HTTP，iOS 這條沒動 |
 | C4 | Token 用量 | UsageScreen.kt | TokenUsageView.swift | same | 否 | — |
 | C5 | 語音輸入：系統辨識、關閉 | voice/SystemSpeech.kt；SpeechModelScreen.kt | VoiceSettingsView.swift | same | 否 | — |
 | C6 | 語音輸入：服務商語音模型 | voice/ProviderSpeech.kt | 開關 providerSpeech 關（AppEditionFeatures.swift:8；Info-Release.plist:57-58） | play_only_doable | 否 | 隱私頁寫進去之後打開 |
-| C7 | 中文朗讀（本機產生語音檔） | 沒查到 | VoiceSettingsView.swift:83-87；AudioSpeechCreationView.swift | ios_only | 否 | 新開關 LocalAudio（還沒做） |
+| C7 | 中文朗讀（本機產生語音檔） | 沒查到 | VoiceSettingsView.swift:83-87；AudioSpeechCreationView.swift | ios_only→上架版關（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」。新開關 LocalAudio，上架版關：語音設定不顯示「中文朗讀」（21b86d25c） |
 
 ## 四、聊天
 
 | # | 項目 | Play | iOS | 分類 | 等 Android | 怎麼處理 |
 |---|---|---|---|---|---|---|
-| D1 | 空對話的 6 個範例 | 「幫我寫一則友善的訊息回覆」這組（strings_woowtech.xml:18-23） | 家庭情境（App.strings:113-118） | differs | 否 | owner 11/24 為了回 App Review 4.3，決定首頁先講給家庭聽、範例改成家庭情境（commit 2538958b）。改回 Play 那組可能削弱對 4.3 的回應，要不要改由 owner 定 |
+| D1 | 空對話的 6 個範例 | 「幫我寫一則友善的訊息回覆」這組（strings_woowtech.xml:18-23） | 家庭情境（App.strings:113-118） | differs（保留） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」：維持家庭情境，不改。理由：owner 11/24 為了回 App Review 4.3 改成家庭情境（commit 2538958b），改回 Play 那組可能削弱對 4.3 的回應 |
 | D2 | 附件：相機、相簿、檔案 | ui/AttachSources.kt | ContentView.swift:1255-1256 | same | 否 | — |
-| D3 | 附件面板「本機音訊混音」 | 沒有 | ContentView.swift:1201,1257-1266；ChatAudioMix.swift | ios_only | 否 | 新開關 LocalAudio（還沒做） |
+| D3 | 附件面板「本機音訊混音」 | 沒有 | ContentView.swift:1201,1257-1266；ChatAudioMix.swift | ios_only→上架版關（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」。新開關 LocalAudio，上架版關：附件面板沒有「本機音訊混音」按鈕和混音卡片（21b86d25c）。面板外框仍固定 320pt 高，留白變多，要看實際畫面 |
 | D4 | 訊息選單：複製、引用、選取文字、檢舉、分支／重新問 | ui/MessageMenu.kt | ChatMessageActions.swift:95-107 | same | 否 | — |
-| D5 | 訊息選單「產生文件」 | MessageMenu.kt 沒有 | ChatMessageActions.swift:99-101；ContentView.swift:1412-1413 | ios_only | 否 | 新開關 ReplyExport（還沒做） |
+| D5 | 訊息選單「產生文件」 | MessageMenu.kt 沒有 | ChatMessageActions.swift:99-101；ContentView.swift:1412-1413 | ios_only→上架版關（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」。新開關 ReplyExport，上架版關：選單沒有「產生文件」，ContentView 處理這個動作時也會再檢查（21b86d25c） |
 | D6 | 回覆進行中也能打字；排隊訊息可編輯、收回 | strings_chat.xml:149-150 | ChatSession.swift:721-734 | same | 否 | — |
 | D7 | AI 建 PDF | create_document（DocumentToolDefinition.kt:16） | file_create pdf（DocumentCreation.swift:404-424） | same | 否 | — |
 | D8 | AI 建 HTML、CSV | 有（DocumentToolDefinition.kt:16） | 沒有 | play_only_doable | 否 | file_create 補 html、csv |
-| D9 | AI 建 Word、Excel、PowerPoint、ZIP、WAV | 沒有 | DocumentCreation.swift:4,404-424 | ios_only | 否 | 新開關 OfficeFiles（還沒做） |
+| D9 | AI 建 Word、Excel、PowerPoint、ZIP、WAV | 沒有 | DocumentCreation.swift:4,404-424 | ios_only→上架版關（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」。新開關 OfficeFiles，上架版關：給模型的提示只提 PDF；模型仍要別的格式時回 unsupported_format、不產檔（21b86d25c） |
 | D10 | 執行過程（時間線）頁、來源頁 | RunTimelineScreen.kt；SourceScreen.kt | 沒查到 | play_only_doable | 否 | — |
 | D11 | AI 安全規則、付款規則 | task/PlayAiSafetyPrompt.kt；PlayApprovalPolicy.kt | AssistantModels/AISafetyRules.swift:9；AssistantBrowser/ChatWebSpending.swift:3-7 | same | 否 | — |
 | D12 | 檢舉 AI 回覆 | AiResponseReportDialog.kt | AIResponseReportSheet.swift | same | 否 | — |
@@ -87,8 +89,8 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 |---|---|---|---|---|---|---|
 | F1 | 分頁、常用網站、最近瀏覽、桌面／行動版切換 | browser/UserBrowser.kt | BrowserView.swift；docs/MANUAL_BROWSER_SITE_MODES.md | same（沒逐項比） | 否 | — |
 | F2 | 問這一頁 | BrowserScreen.kt:53,148 | 開關 askThisPage 關（BrowserView.swift:384-387；Info-Release.plist:51-52） | play_only_doable | 否 | 隱私頁寫進去之後打開 |
-| F3 | 搜尋引擎選擇、自訂搜尋引擎 | 固定 Google（brand.properties:20；AddressInput.kt:15） | BrowserSearchSettingsView.swift；BrowserView.swift:550-555 | ios_only | 否 | 新開關 SearchEngineChoice（還沒做） |
-| F4 | 網頁要用相機、麥克風 | 一律拒絕（cap/web/WebTab.kt:316-318） | 正式版會問（BrowserSession.swift:1431-1440；Info-Release.plist:55-56） | ios_only | 否 | 現有開關 DenyPageMedia 改 true 就對齊；但和 11/29 決定衝突，要 owner 確認（這次沒改） |
+| F3 | 搜尋引擎選擇、自訂搜尋引擎 | 固定 Google（brand.properties:20；AddressInput.kt:15） | BrowserSearchSettingsView.swift；BrowserView.swift:550-555 | ios_only→上架版關（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」。新開關 SearchEngineChoice，上架版關：「更多」選單沒有搜尋引擎入口；搜尋、搜尋頁比對、網頁任務一律用 Google，以前存的選擇也當 Google（21b86d25c） |
+| F4 | 網頁要用相機、麥克風 | 一律拒絕（cap/web/WebTab.kt:316-318） | 正式版會問（BrowserSession.swift:1431-1440；Info-Release.plist:55-56） | ios_only→照 Play（本機已改、未編譯、未實測） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」：DenyPageMedia 上架版改 true（Release、Debug 兩份 plist；ebd3bf4a3），取代 11/29「照舊會問」的決定。還沒改：NSCameraUsageDescription、NSMicrophoneUsageDescription 和 InfoPlist.strings 仍寫「或允許網站使用相機／麥克風時」（woowtechbot 網站仍會問，所以要改成只講 woowtechbot 網站），AppLanguageIntegrationTests 也釘著那句麥克風文字，送審前要一起改 |
 | F5 | 網頁要用位置 | 一律拒絕（WebTab.kt:320-322） | 沒查到攔截，應是 WebKit 自己問 | ios_only（待實測） | 否 | 先在模擬器確認 |
 | F6 | 下載 | 存到系統「下載」（cap/web/WebDownloads.kt） | App 內下載清單（BrowserDownloadViews.swift） | differs | 否 | 平台不同，維持 |
 
@@ -106,7 +108,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 | G8 | 全螢幕影片、深淺色注入、掃 QR 配對 | BotWebFullscreen.kt；BotWorkspaceAppearance.kt；BotPairingQr.kt | 有（docs/MOBILE-CAPABILITY-AUDIT-1202.md） | same | 否 | — |
 | G9 | 連不上時：一行錯誤加「重試」 | BotServiceActivity.kt:284-288 | BotWebSession.swift:1051 | same（兩邊都要改成 App 自己的錯誤頁） | 是 | 以 Android 版為準 |
 | G10 | 「在瀏覽器開啟服務網站」和登入提示 | BotServiceActivity.kt:290-297 | 沒查到 | play_only_doable | 是 | — |
-| G11 | 「外部連結暫停／重新載入網頁」提示列 | 沒有 | BotWebSession.swift:1078-1092 | differs | 否 | 防丟草稿的保護，建議保留。照第 4 題「iOS 有、Play 沒有的先關」，保留算例外，要 owner 確認 |
+| G11 | 「外部連結暫停／重新載入網頁」提示列 | 沒有 | BotWebSession.swift:1078-1092 | differs（保留） | 否 | owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」：保留，算第 4 題的例外（防丟草稿的保護），程式不改 |
 | G12 | 服務管理：掃 QR、重新載入、分享網址、中斷、登出、移除 | BotServiceActivity.kt:380-470 | BotWorkspaceSheets.swift:255-330 | same | 否 | — |
 | G13 | 原生連線 | 正式版只留「復原專用」（woowtech/…/BotNativeActivity.kt:79,107） | 只在除錯版模擬器（BotWorkspaceSheets.swift:120-141） | differs | 否 | iOS 沒上架過原生配對，不需要復原入口 |
 | G14 | 從別的 App 分享進來 | 沒有（manifest 沒有 ACTION_SEND） | 沒有（只有通知擴充元件，project.yml:172-186） | same（兩邊都還沒做） | 是 | iOS 先建骨架，見 signing-and-share-extension.md |
@@ -127,46 +129,67 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 | I1 | 建好的檔案放哪 | 「下載／渥屋助理」 | 「檔案」App 看得到 App 文件夾（Info-Release.plist:15-16,36-37） | differs | 否 | 平台不同，維持 |
 | I2 | 沒有無障礙、沙盒、OCR | Android 線事實檔 arch-facts-20261225.md:31（本機交接資料，不在 repo） | 本來就沒有 | same | 否 | — |
 
-## 十、現有的開關和要新增的開關
+## 十、開關表（12/27 更新）
 
-開關機制：`ios/Sources/App/AppEditionFeatures.swift` 讀 Info.plist 的 `WoowFeature*`。`flag()` 在鍵不存在時回傳 **true**（AppEditionFeatures.swift:24-31），所以新開關一定要寫進 Info-Release、Info-Debug、Info-WoowtechBot 三份 plist，不然會預設打開。
+開關機制：`ios/Sources/App/AppEditionFeatures.swift` 讀 Info.plist 的 `WoowFeature*`。`flag()` 在鍵不存在時回傳 **true**，所以每個開關都寫進 Info-Release、Info-Debug、Info-WoowtechBot 三份 plist，不然會預設打開。慣例：Debug 跟 Release 一樣（上架版的值）；WoowtechBot（非上架版）維持原本的行為（開）。
 
-現有開關（AppEditionFeatures.swift:5-14）：
+決定：owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」。下表「上架版」一欄是本機分支 plist 裡的值（`plutil -p` 讀出），**還沒編譯、沒在打包好的 App 裡驗證**。
 
-| 開關 | 正式版現在 | 對應的列 | 建議 |
+原有的開關：
+
+| 開關 | 上架版（Release／Debug） | Bot 版 | 對應的列 | 狀態 |
+|---|---|---|---|---|
+| WoowFeatureProviderSpeech | false | true | C6（Play 有） | 沒動；隱私頁寫進去之後改 true |
+| WoowFeatureAskThisPage | false | true | F2（Play 有） | 沒動；隱私頁寫進去之後改 true |
+| WoowFeatureBotPush | false | true | A2、H2、H3（Play 有） | 沒動；APNs 和伺服器好了之後改 true |
+| WoowFeatureDenyPageMedia | **true**（原本 false） | true | F4 | 照 Play 改（ebd3bf4a3）。相機／麥克風權限說明還沒跟著改，見 F4 |
+
+新開關（上架版 false、Bot 版 true；每個都有一個 `-UITest…` 參數，只在 Debug 加 `-UITestMode` 時能打開，給 UI 測試用）：
+
+| 新開關 | 對應的列 | commit | 上架版關掉後 |
 |---|---|---|---|
-| WoowFeatureProviderSpeech | false | C6（Play 有） | 隱私頁寫進去之後改 true |
-| WoowFeatureAskThisPage | false | F2（Play 有） | 隱私頁寫進去之後改 true |
-| WoowFeatureBotPush | false | A2、H2、H3（Play 有） | APNs 和伺服器好了之後改 true |
-| WoowFeatureDenyPageMedia | false | F4（iOS 獨有） | 改 true 可對齊，但要 owner 先確認（和 11/29 決定衝突） |
+| WoowFeatureOfficeFiles | D9 | ebd3bf4a3、21b86d25c | file_create 只做 PDF |
+| WoowFeatureReplyExport | D5 | 同上 | 訊息選單沒有「產生文件」 |
+| WoowFeatureLocalAudio | C7、D3 | 同上 | 沒有「中文朗讀」、「本機音訊混音」 |
+| WoowFeatureSearchEngineChoice | F3 | 同上 | 一律 Google |
+| WoowFeatureLANModelHTTP | C3 | ebd3bf4a3、bd4261d96 | 模型／MCP 的 HTTP 只能連 127.0.0.1、localhost |
+| WoowFeatureShareIn | G14 | — | **這次不做**（分享擴充還在骨架階段） |
 
-另外 `Tests/AssistantBrowserIntegrationTests/AppEditionIdentityIntegrationTests.swift:8-21` 釘住正式版四個開關是 `[false, false, false, false]`。改 DenyPageMedia 時，這個測試要一起改。
+B4e「允許助手改自己的設定」不是版本開關，是使用者在「設定 › 任務執行」裡的開關，兩個版本都有、預設都關（b38f56a82、a50b48969）。
 
-要新增的開關（正式版都設 false、三份 plist 都要寫）：
-
-| 新開關 | 對應的列 | 要改的檔 |
-|---|---|---|
-| WoowFeatureOfficeFiles | D9 | ChatFileCreation.swift:12,20；DocumentCreation.swift:404-424（加一份只有 PDF 的提示文字） |
-| WoowFeatureReplyExport | D5 | ChatMessageActions.swift:99-101 |
-| WoowFeatureLocalAudio | C7、D3 | VoiceSettingsView.swift:83-87；ContentView.swift:1201,1257-1266 |
-| WoowFeatureSearchEngineChoice | F3 | BrowserView.swift:550-555；BrowserWorkspace 的 searchSettings（關的時候一律 Google，舊選擇也當 Google） |
-| WoowFeatureLANModelHTTP | C3 | LocalNetworkAddress.allowsScheme 的模型和 MCP 呼叫點（HTTPChatModelClient.swift:219、GeminiGenerateContent.swift:43、AnthropicMessages.swift:42、ResponsesModelClient.swift:406、ModelProviders.swift:789（這裡是 LocalNetworkAddress.candidate 的呼叫點，不是 allowsScheme）、MCPClient.swift:203、MCPLegacySSE.swift:142）。這些在套件裡，開關要由 App 傳進去；woowtechbot 服務的區網規則不動；Info-Release.plist:28-29 的說明文字也要改 |
-| WoowFeatureShareIn | G14 | 分享進來的主 App 那一側（還沒寫），見 signing-and-share-extension.md |
+`Tests/AssistantBrowserIntegrationTests/AppEditionIdentityIntegrationTests.swift` 現在釘 9 個鍵：上架版 `[false, false, false, true, false, false, false, false, false]`，Bot 版全部 true；另外檢查 App 啟動後 `ModelTransportPolicy.allowsLocalNetworkHTTP` 跟 `AppEditionFeatures.lanModelHTTP` 一樣。要在打包好的 App 裡跑才驗得到。
 
 F5（一般瀏覽器網頁要位置）要先在模擬器確認 iOS 會不會問，再決定加不加開關。
 
-## 十一、還沒查或要人確認的
+## 十一、還沒查、還沒做或要等 runner 的
 
 - 只讀原始碼，沒有畫面實測。「same（沒逐項比）」的列要在模擬器上逐頁核對。
 - B4d：Play「同時任務數」預設顯不顯示，沒查到。
-- B4e、F4、D1：和舊決定衝突，要 owner 定（D1 的舊決定是 owner 11/24 為 4.3 定的，見 2538958b）。G11 是 iOS 獨有、建議例外保留，也要 owner 確認。
 - G5 降低位置精度的 Info.plist 鍵名，還沒驗證。
 - Android 線事實檔 arch-facts-20261225.md（本機交接資料，不在 repo；已讀）。
+- B4e、F4、D1、G11 已由 owner 12/27 定（透過 cluster1 轉達，(c)3 全照建議），不再待決。
+- 12/27 的程式改動都**沒有型別檢查、編譯、單元測試、UI 測試、模擬器實測**，全部要等推到 GitHub 後由 runner 跑。這台只做了 `xcrun swiftc -parse`、`plutil -lint` 和幾支單獨的 Python 檢查。各 commit 訊息裡列了做過的檢查。
+- 要等 runner 才知道的重點：ChatFileCreation 的 PDF 專用路徑、BrowserWorkspace 的搜尋設定、ModelTransportPolicy 的全域開關與兩支新單元測試檔（ModelTransportPolicyTests、MCPTransportPolicyTests）、MCPSettingsChecks 的兩種模式、SelfConfigurationTests 與 SelfConfigurationUITests、ChatSession 裡設定工具的路由、App 內嵌的 BrowserSearchIntegrationTests（斷言數會多 1 條）。
+- Debug 版的新開關預設是關，UI 測試靠 `-UITest…` 參數打開；有加參數的是 DocumentExportUITests、BrowserSearchUITests、AppLanguagePhase2UITests。漏加的 UI 測試會在 CI 失敗。
+- 這幾支會在本機呼叫 swiftc 編譯的 Python 檢查沒跑，照規則留給 runner：test_chat_branch_title.py、check_document_creation.py、check_browser_search_app.py、check_profile_chat_app.py。
+- 還沒改、送審前要改：相機和麥克風的權限說明（F4）；隱私頁對應段落（見 store-materials-draft.md 第 3.3 節）。
 
 ## 十二、這次分支對開關做了什麼
 
-**什麼都沒改。** 理由：
-- 唯一能「沿用現有開關」對齊的 ios_only 項目是 F4（DenyPageMedia）。但它和 owner 11/29 的決定（App Store 版照舊會問）衝突，不替 owner 決定。
-- 其他 ios_only 項目（D9、D5、C7／D3、F3、C3）都要**新增**開關並改 Sources/App 和套件的程式。這台不能編譯，照任務規則「需要新增開關的不要改，只記錄」。
-- 附帶發現：`Localization/Coverage.json` 記了 Sources/App 每個檔的雜湊。在 ae94b6dc 跑 `python3 -I ios/scripts/audit_app_language.py` 已經回「ledger is stale」，而且 CI 沒有呼叫這支腳本（git grep `.github`、`scripts`、`Makefile` 都沒有）。所以它現在不是閘門，但改 Sources/App 時可以順手 review 後用 `--write` 重產。
-- 下一步：在能編譯、能跑 GitHub runner 的時候，依上表一次加 5～6 個開關，三份 plist 都寫 false，並更新 AppEditionIdentityIntegrationTests 的鍵清單。
+12/25～12/27 上午：什麼都沒改（當時 F4 和舊決定衝突、新開關要改程式，照任務規則只記錄）。
+
+12/27 下午，依 owner 12/27 透過 cluster1 轉達採用的「(c)3 全照建議」，在本機分支 `ios/play-parity-groundwork-20261227` 做了 5 個 commit（都沒推送）：
+
+| commit | 內容 |
+|---|---|
+| ebd3bf4a3 | 加 5 個新開關、三份 plist 都寫；DenyPageMedia 上架版改 true；identity 測試改釘新值 |
+| 21b86d25c | OfficeFiles、ReplyExport、LocalAudio、SearchEngineChoice 在 App 端的關閉點，和相關測試 |
+| bd4261d96 | LANModelHTTP 接上模型和 MCP（ModelTransportPolicy），錯誤文案、區網權限說明、測試 |
+| b38f56a82 | B4e：settings_list、settings_set 和使用者開關（預設關） |
+| a50b48969 | B4e：聊天提供設定工具、「設定 › 任務執行」頁、UI 測試、ANDROID_PARITY_WORKLIST |
+
+D1（空對話範例）和 G11（提示列）照決定不改程式。ShareIn 這次不做。
+
+**這些都是本機實作、沒編譯、沒實測。** 要等推送分支（owner 12/27 (c)1，同樣經 cluster1 轉達）並在 GitHub runner 跑 ios-app.yml（(c)2）之後，才能把對應的列寫成「已一致」。
+
+附帶：`Localization/Coverage.json` 記了 Sources/App 每個檔的雜湊，在 ae94b6dc 就已經回「ledger is stale」，CI 沒有呼叫這支腳本，所以不是閘門；這次也沒重產。

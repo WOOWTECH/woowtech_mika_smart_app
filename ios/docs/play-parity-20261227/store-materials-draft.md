@@ -9,6 +9,7 @@
 - iOS 有、Play 沒有的先關掉；Play 有、iOS 做不到的不做，記進平台差異表（第 4、5 題）。
 - iOS 推播要做（第 3 題）。分享擴充先建骨架（第 7 題）。版號兩邊各自，在約定文件維護對照表（第 8 題）。
 - App Privacy 照 S1：渥屋不替一般使用者代管 woowtechbot（交接報告 frag/60-bot.html:66；12/06 的上架事實整理檔:111-114。兩份都是本機交接資料，不在 repo）。
+- 12/27 追加（owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」）：允許助手改自己的設定照 Play 加回（預設關、只有外觀）；一般瀏覽器網頁的相機麥克風一律拒絕；空對話範例維持家庭情境；Word／Excel／PowerPoint／ZIP／WAV、訊息「產生文件」、中文朗讀與本機音訊混音、搜尋引擎選擇、模型／MCP 走區網 HTTP 在上架版關掉；提示列保留。程式只在本機分支，**未編譯、未實測**，要等 GitHub runner。下面的備註和隱私頁草稿已照這些決定改寫。
 
 ## 1. 審查備註草稿
 
@@ -21,7 +22,7 @@
 
 ### 1.1 英文（貼 ASC 用）
 ```
-IMPORTANT: The app works on its own, with no account. To get AI replies it needs a model service. Please use this App Review test service.
+IMPORTANT: The app works without an account. AI replies need a model service; please use this App Review test service.
 
 A. Local assistant (no server needed, about 2 minutes)
 Test service (OpenAI-compatible, HTTPS)
@@ -34,7 +35,7 @@ API key: [[REVIEW_API_KEY]]
 The attached image shows steps 1-3.
 
 B. woowtechbot web workspace (optional, needs our review service)
-woowtechbot is a self-hosted AI bot server. The app shows the chosen server's own website in a separate website profile and adds phone features to it (file upload, camera and microphone when the site asks, downloads, share, QR pairing[, notifications]). The website cannot control the phone.
+woowtechbot is a self-hosted AI bot server. The app shows the chosen server's website in a separate profile and adds phone features (file upload, camera and microphone when the site asks, downloads, share, QR pairing[, notifications]). The website cannot control the phone.
 Review service address: [[REVIEW_SERVICE_URL]]
 Review sign-in: [[REVIEW_SIGNIN_METHOD_AND_CODE]] (reusable, does not expire during review)
 4. Menu > "[[BTN_ADD_SERVICE]]" > "Enter address". Enter the address and the review code, check the address shown, tap "Open website".
@@ -48,10 +49,11 @@ Other features
 - Sign in with ChatGPT or OpenRouter (Settings > Model > Sign in with account) is optional and uses the user's own account.
 - Attachments: + next to the message box > Camera, Photos or Files.
 - Voice: hold the voice button; on-device recognition fills the box; nothing is sent until Send.
-- Browser: Menu > Browser. Web tasks ask the user before any payment step; the app never pays.
+- Browser: Menu > Browser. Web tasks ask before any payment step; the app never pays.
 - Press and hold an AI reply > "Report AI response" > choose a reason > "Submit report". "Delete report" removes it.
 - Settings > Memory & Data: view, delete or turn off memory.
 - MCP (optional, needs your own server): Settings > Advanced.
+- Settings > Task running: off by default; if on, the AI may change only the appearance.
 
 Content safety
 - Every reply request includes fixed safety rules with no user data.
@@ -59,16 +61,22 @@ Content safety
 - There is no user-to-user content in the local assistant.
 
 Permissions (asked only when used)
-Camera (photo attachments, QR pairing, a website you allow), Photos add-only (Save Image), Microphone and Speech Recognition (on-device voice input, or a website you allow), Location (only a website you allow; the app itself does not track location), Local network (only addresses you enter), Notifications (optional). No tracking, no advertising identifier.
+Camera (photo attachments, QR pairing, a woowtechbot site you allow), Photos add-only (Save Image), Microphone and Speech Recognition (on-device voice input, or a woowtechbot site you allow), Location (only a website you allow; the app itself does not track location), Local network (only addresses you enter), Notifications (optional). No tracking, no advertising identifier.
 
 About the app
 - No WOOWTECH account, no in-app purchases, no subscriptions, no ads.
-- Users bring their own AI service and key; requests go from the device to that service over HTTPS (HTTP only to on-device or local network addresses the user enters). Keys stay in the iOS Keychain.
+- Users bring their own AI service and key; requests go from the device to that service over HTTPS (HTTP only to this device). Keys stay in the iOS Keychain.
 - WOOWTECH servers contacted: the report inbox (assistant-relay.woowtech.io)[ and the push relay (botpush.woowtech.io), which gets only a push token and IDs]. woowtechbot servers are chosen and run by the user or their organization, not by WOOWTECH.
-- Version map: this iOS version matches Google Play version [[PLAY_VERSION]].
+- Version map: matches Google Play version [[PLAY_VERSION]].
 ```
-12/27 第二輪修正後實測：上面整段（含 `[[...]]` 佔位和 `[only if ...]` 標記）4,067 字元，拿掉 `[only if ...]` 標記（也就是所有條件段都放進去）是 3,989 字元，只差 11 字元就到上限。佔位換成真值後長度會再變，貼上前一定要重算。超過時依序刪：「Other features」的 MCP 和 Voice 兩行、沒開的功能段（推播、分享、N09 錯誤頁）。
-「Local network」和 About 段括號裡的 HTTP 說明：如果 N10 決定照 Play 關掉區網 HTTP，就要改（照 Play，只剩這台裝置的 localhost 可以用 HTTP；e1606772 PlayTransportPolicy.kt:22）。出處：LocalNetworkAddress.swift:22-29 允許 http 連本機或區網。
+12/27 第三輪（owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」）改了這幾處：
+- 「Other features」加一行「Settings > Task running」：預設關，打開後 AI 只能改外觀（B4e）。按鈕名稱照本機分支的英文字串（settings.home.taskRun＝Task running），要在模擬器核對。
+- Permissions：相機、麥克風的「a website you allow」改成「a woowtechbot site you allow」，因為上架版一般瀏覽器網頁一律拒絕相機麥克風（F4），只剩 woowtechbot 網站會問。位置那句沒改（F5 還沒在模擬器確認）。
+- About：HTTP 說明改成「HTTP only to this device」，對應上架版只允許 127.0.0.1／localhost 的 HTTP（C3；Play e1606772 PlayTransportPolicy.kt:22）。「Local network (only addresses you enter)」保留：上架版仍會連區網上的 woowtechbot 服務和 HTTPS 模型服務。
+- 被關掉的功能（Word 等格式、產生文件、中文朗讀、音訊混音、搜尋引擎選擇）原本就沒寫進備註，不用刪。
+- 為了留在上限內，縮短了開頭 IMPORTANT 句、B 段第一句、Browser 行和 Version map 行，意思不變。
+
+重算（python `len`）：整段含 `[[...]]` 佔位和 `[only if ...]` 標記 4,069 字元；拿掉 `[only if ...]` 標記（所有條件段都放進去）3,991 字元，在 4,000 內，只剩 9 字元。佔位換成真值後長度會再變，貼上前一定要重算。超過時依序刪：沒開的功能段（推播、分享、N09 錯誤頁），再刪「Other features」的 MCP 和 Voice 兩行。
 
 ### 1.2 中文對照（給 owner 看，不貼 ASC）
 - 開頭：App 不用帳號就能用；要有 AI 回覆，需要一個模型服務，請用審查專用的測試服務。
@@ -76,9 +84,9 @@ About the app
 - B 網站工作區（選做）：woowtechbot 是使用者自架的 AI 機器人伺服器。App 用獨立的網站設定檔顯示那個網站本身，再補上手機功能；網站不能操作手機。流程：選單 → 新增服務 → 輸入網址 → 填審查網址和審查碼 → 核對網址 → 開啟網站 → 打開示範機器人、送出 Hello → 關掉 App 再開，會回到同一個服務、同一段對話。（N09 做完才寫）連不上時出現 App 自己的錯誤頁，有「重試」和「改用這台裝置的 Mika」。
 - 推播（有開才寫）：按鈴鐺 → 允許通知 → 問機器人 → 鎖定畫面 → 收到機器人的通知，點下去開到那段對話。中繼只放固定的「WOOWTECH Bot」提示文字；通知擴充元件讀得到資料時，標題會換成機器人名稱和回覆開頭（woowtechbot-ios-push-contract.md:116、:140-151），所以審查員看到的不一定是「WOOWTECH Bot」。推播只帶代號，文字是裝置自己向服務讀的。
 - 分享進來（有開才寫）：在「照片」或 Safari 按分享 → 渥屋助理 → 選「這台裝置的 Mika」或審查服務。
-- 其他：ChatGPT／OpenRouter 帳號登入（選用）、附件、語音、瀏覽器（付款步驟一定先問）、檢舉 AI 回覆、記憶與資料、MCP。
-- 權限：只在用到時才問；不追蹤、不用廣告識別碼。
-- 關於：沒有渥屋帳號、沒有內購和廣告；金鑰放在鑰匙圈。渥屋的伺服器只有檢舉收件（推播上線後再加推播中繼）。最後附 iOS 對應 Play 的版號。
+- 其他：ChatGPT／OpenRouter 帳號登入（選用）、附件、語音、瀏覽器（付款步驟一定先問）、檢舉 AI 回覆、記憶與資料、MCP、「設定 › 任務執行」（允許助手改自己的設定，預設關，打開也只能改外觀）。
+- 權限：只在用到時才問；相機、麥克風除了 App 自己用，只給使用者允許的 woowtechbot 網站（一般網頁一律拒絕）；不追蹤、不用廣告識別碼。
+- 關於：沒有渥屋帳號、沒有內購和廣告；金鑰放在鑰匙圈；模型服務走 HTTPS，HTTP 只能連這台裝置自己。渥屋的伺服器只有檢舉收件（推播上線後再加推播中繼）。最後附 iOS 對應 Play 的版號。
 
 ### 1.3 待填欄位
 | 欄位 | 誰提供 | 狀態 |
@@ -168,7 +176,14 @@ English:
 「裝置上的資料」:12／:53 也補一項：分享進來、還沒送出的暫存。
 
 ### 3.3 跟 Play 對齊後要跟著改的
-- 區網 HTTP：照 Play 關掉的話，刪相關段落和 smoke.mjs 釘住的「允許本機／區域網路 HTTP」（約 :87-88、:140-146）。
+12/27 owner 12/27 透過 cluster1 轉達採用「(c)3 全照建議」之後，privacy-ios.ts（4b9e356b）裡跟被關掉或改掉的功能有關的段落（行號是中文／英文；只讀查到，沒改檔）：
+- 區網 HTTP（C3，上架版已關）：:22／:63 MCP「本機或區域網路上的 HTTP 端點須先勾選『允許本機／區域網路 HTTP』」、:26／:67 「只有這台裝置或區域網路上的位址可以使用 HTTP」和「連到區域網路上其他裝置的 HTTP 連線沒有加密」，改成只有這台裝置（127.0.0.1、localhost）可以用 HTTP；smoke.mjs 釘住的「允許本機／區域網路 HTTP」（約 :87-88、:140-146）一起改。:35／:76「把模型服務、MCP 伺服器設在區域網路上時，App 可能連線到該裝置」仍成立（HTTPS），保留。
+- 助理建立的檔案（D9，上架版只剩 PDF）：:12／:53 和 :41／:82 的「PDF、Word、Excel、PowerPoint 或 ZIP」改成只有 PDF。
+- 搜尋引擎（F3，上架版一律 Google）：:15／:56「您為內建瀏覽器選用的搜尋引擎網址」、:27／:68「預設為 Google，可改為 Bing、DuckDuckGo 或您自訂的 HTTPS 搜尋網址」、:31／:72「預設會在您選擇的搜尋引擎搜尋」，改成固定 Google。
+- 一般瀏覽器網頁的相機麥克風（F4，上架版一律拒絕）：:29／:70「網站要直接使用相機或麥克風，只有在您同意後才能使用」改成一般內建瀏覽器不讓網頁使用相機或麥克風；:32／:73 相機段的「或允許網站使用時」（英文 “or allow a website to use it”）改成只講 woowtechbot 網站。woowtechbot 網站的段落（:37／:78）不變。
+- 中文朗讀、本機音訊混音、訊息「產生文件」：隱私頁沒有提到（grep 朗讀、混音、WAV 都 0 次），不用改。
+- 允許助手改自己的設定（B4e）：只改裝置上的外觀，沒有新的資料流向；Play 的 privacy-play.ts 也沒寫（grep 沒查到），建議不加。
+- App 本身的權限說明（Info-Release.plist 的 NSCameraUsageDescription、NSMicrophoneUsageDescription 和三份 InfoPlist.strings）也還寫著「或允許網站使用相機／麥克風時」，要一起改；這是 App 端，不在隱私頁，見 platform-diff.md F4。
 - 位置：Play 只給粗略位置（privacy-play.ts:16）。iOS 精度沒查；N09 改成粗略位置時，NSLocationWhenInUseUsageDescription 和隱私頁定位句都要改。
 - 「連接電腦（遠端閘道）」是 Play 才有（privacy-play.ts:24）。iOS 沒做就不寫，記進平台差異表。
 - xAI：iOS 上架版不開（App Review 5.2.2，ModelAccountViews.swift:85-95；smoke.mjs:148 禁止出現），維持。
