@@ -148,7 +148,8 @@ struct BrowserView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if pageAskActive {
-                if !isStartPage, pageAsk.mode == .bar, browser.lendablePage != nil { askBar }
+                // Play BrowserScreen: no 問問 bar while the page is open for 給渥屋助理登入 (loginFor, b14).
+                if !isStartPage, pageAsk.mode == .bar, browser.signInFor == nil, browser.lendablePage != nil { askBar }
             } else if let host = pageAskHost { pageAskBar(host: host) }
             if !isStartPage { pageToolbar }
         }
