@@ -6595,6 +6595,29 @@
       }
     },
     {
+      "case": "settingsSheetClose",
+      "key": "settings.sheet.close",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "關閉設定",
+        "en": "Close settings"
+      }
+    },
+    {
+      "case": "settingsSheetBack",
+      "key": "settings.sheet.back",
+      "parameters": [
+        {
+          "name": "page",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "返回%1$@",
+        "en": "Back to %1$@"
+      }
+    },
+    {
       "case": "drawerRecentTitle",
       "key": "drawer.recent.title",
       "parameters": [],

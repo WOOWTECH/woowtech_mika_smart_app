@@ -679,6 +679,8 @@
 "modelSettings.tooManyProviders" = "You’ve reached the provider limit. Delete one you don’t use first.";
 "modelSettings.consentRequired" = "You haven’t agreed to send your content to this provider; nothing was changed.";
 "settings.home.title" = "Settings";
+"settings.sheet.close" = "Close settings";
+"settings.sheet.back" = "Back to %1$@";
 "drawer.recent.title" = "Recent conversations";
 "drawer.recent.boundary" = "Only completed exchanges in this device’s encrypted archive appear here.";
 "drawer.recent.unavailable" = "Could not read the encrypted archive. The original file is retained; unlock and reload.";

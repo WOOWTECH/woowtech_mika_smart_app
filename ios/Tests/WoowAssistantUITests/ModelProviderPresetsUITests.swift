@@ -96,8 +96,8 @@ final class ModelProviderPresetsUITests: XCTestCase {
     @discardableResult
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> XCUIElement {
         XCTAssertTrue(element.waitForExistence(timeout: 10))
-        for _ in 0..<4 where !element.isHittable { app.scrollViews.firstMatch.swipeUp() }
-        for _ in 0..<8 where !element.isHittable { app.scrollViews.firstMatch.swipeDown() }
+        for _ in 0..<4 where !element.isHittable { frontScrollView(in: app).swipeUp() }
+        for _ in 0..<8 where !element.isHittable { frontScrollView(in: app).swipeDown() }
         XCTAssertTrue(element.isHittable)
         return element
     }

@@ -37,6 +37,19 @@ struct ContentView: View {
     /// A popover of the pinned history is open: a tap on the chat closes it, as one anywhere does on a phone.
     @State private var historyPopoverOpen = false
     @State private var historyPopoverDismissals = 0
+    @State private var windowHeight: CGFloat = 0
+    /// B1 (Play 0.1.37-play.10, MainActivity.kt:335-543, BotUiSettingsSheet.kt): 設定 opens over the page it was opened
+    /// from (the inbox, the chat, the bot panel) instead of replacing it: a bottom sheet on a phone, a centred window on a
+    /// wide iPad. Its pages push inside it; closing it returns to that page as it was.
+    @State private var settingsOpen = false
+    /// The inbox was open under the settings sheet, so it is open again when the sheet comes back (below).
+    @State private var settingsOverInbox = false
+    /// 設定 › 記憶與資料 › 網站登入 opened a site in the browser. Play shows that sign-in page over the sheet and returns to
+    /// 記憶與資料 in it; here the browser needs the whole window, so the sheet closes and Back from the browser opens it again
+    /// at 記憶與資料.
+    @State private var browserReturnsToSettings = false
+    /// The pages pushed by code: 記憶與資料 when the sheet comes back from that browser. Rows push their own pages.
+    @State private var settingsPath: [SettingsSheetRoute] = []
     #else
     @State private var showsDrawer = false
     #endif
@@ -158,6 +171,11 @@ struct ContentView: View {
             case .notifications: BotNotificationsSheet(localizer: localizer) { botSheet = nil }
             }
         }
+        .sheet(isPresented: $settingsOpen) { settingsSheet }
+        // A service opened from a notification takes the window (its cover cannot open over the sheet).
+        .onChange(of: botWorkspace.selectedService) { _, service in
+            if service != nil { closeSettings(); browserReturnsToSettings = false }
+        }
         // A notice (signed out, a change that could not be saved...) in the app's own dialog, not the system alert.
         .botDialog(isPresented: botWorkspace.notice != nil, dismiss: { botWorkspace.notice = nil }) {
             BotDialogSurface {
@@ -236,6 +254,11 @@ struct ContentView: View {
         .taskNotifications(chat: session, store: notifications) { destination in
             showsDrawer = false
             browserReturnSection = .chat
+            #if WOOWTECHBOT
+            // Like Play's nav.reset, opening a notification leaves the settings sheet.
+            closeSettings()
+            browserReturnsToSettings = false
+            #endif
             switch destination {
             case .chat: selection = .chat
             case .browser: selection = .browser
@@ -256,7 +279,12 @@ struct ContentView: View {
             // Like Android, no banner about the chat that is already in front.
             notifications.isOnScreen = { destination in
                 switch destination {
+                #if WOOWTECHBOT
+                // The settings sheet covers the chat, as Play's settings route leaves it.
+                case .chat: return selection == .chat && !historyOverlay && !settingsOpen
+                #else
                 case .chat: return selection == .chat && !historyOverlay
+                #endif
                 case .browser: return selection == .browser
                 }
             }
@@ -325,6 +353,10 @@ struct ContentView: View {
         .onChange(of: selection) { previous, destination in
             // Like Play, leaving the browser closes its page; coming back shows the start page.
             if previous == .browser && destination != .browser { browserWorkspace.leaveBrowser() }
+            #if WOOWTECHBOT
+            // Left some other way (附加到對話, 問這一頁): the browser no longer returns to the settings sheet.
+            if previous == .browser && destination != .browser { browserReturnsToSettings = false }
+            #endif
             if destination == .chat { menuHasVoiceOverFocus = true }
             else { backHasVoiceOverFocus = true }
         }
@@ -414,6 +446,7 @@ struct ContentView: View {
           }
           #if WOOWTECHBOT
           .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { windowHeight = $0 }
           .onChange(of: historyPinned) { _, pinned in
               // Beside the chat the history is not "open": a narrower window afterwards shows the chat.
               if pinned { showsDrawer = false }
@@ -512,6 +545,9 @@ struct ContentView: View {
                         .accessibilityFocused($menuHasVoiceOverFocus)
                     } else {
                         Button {
+                            #if WOOWTECHBOT
+                            if selection == .browser && browserReturnsToSettings { returnToSettingsFromBrowser(); return }
+                            #endif
                             let destination = selection == .browser ? browserReturnSection : .chat
                             browserReturnSection = .chat
                             selection = destination
@@ -573,10 +609,15 @@ struct ContentView: View {
                 case .chat:
                     ChatView(session: session, mcp: mcpServers, showsDrawer: $showsDrawer, localizer: localizer,
                              openSettings: {
+                                 #if WOOWTECHBOT
+                                 // Play's 去設定: the settings sheet over the chat (B1).
+                                 openSettingsSheet()
+                                 #else
                                  browserReturnSection = .chat
                                  returnsToChat = true
                                  selection = .settings
                                  showsDrawer = false
+                                 #endif
                              },
                              openPendingSkills: {
                                  session.learning.requestPendingSkills()
@@ -733,7 +774,8 @@ struct ContentView: View {
         case .tools: selection = .tools
         case .memory: selection = .memory
         case .browser: selection = .browser
-        case .settings: selection = .settings
+        // B1: the settings sheet over the inbox, which stays under it (Play keeps the inbox as the page below).
+        case .settings: openSettingsSheet(); return
         case .about: selection = .about
         }
         browserReturnSection = .chat; returnsToChat = false; showsDrawer = false
@@ -794,10 +836,91 @@ struct ContentView: View {
         case .tools: selection = .tools
         case .memory: selection = .memory
         case .browser: selection = .browser
-        case .settings: selection = .settings
+        // B1: the settings sheet over the chat and its panel.
+        case .settings: openSettingsSheet(); return
         case .about: selection = .about
         }
         browserReturnSection = .chat; returnsToChat = true; showsDrawer = false
+    }
+
+    // MARK: The settings sheet (B1)
+
+    private func openSettingsSheet() {
+        botChatMenu = nil
+        settingsOverInbox = historyOverlay
+        settingsPath = []
+        settingsOpen = true
+    }
+
+    private func closeSettings() { settingsOpen = false }
+
+    /// 網站登入 › a site from the sheet: the browser takes the window. Its Back opens the sheet again (below).
+    private func openBrowserFromSettings() {
+        settingsOpen = false
+        browserReturnsToSettings = true
+        browserReturnSection = .chat
+        showsDrawer = false
+        selection = .browser
+    }
+
+    /// Back from that browser: the page the sheet was over, and the sheet at 記憶與資料, as Play's back from its sign-in page.
+    private func returnToSettingsFromBrowser() {
+        browserReturnsToSettings = false
+        browserReturnSection = .chat
+        selection = .chat
+        showsDrawer = settingsOverInbox
+        settingsPath = [.memory]
+        settingsOpen = true
+    }
+
+    private var settingsMemory: some View {
+        MemoryDataView(store: session.learning, workspace: browserWorkspace, modelAccess: session.modelAccess,
+                       modelChanges: session.$savedSettings.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+                       onOpenBrowser: openBrowserFromSettings)
+            .settingsSheetCloseItem()
+    }
+
+    /// Play's header on the first page of the sheet: "‹ 設定" (返回設定), which closes it, as Back there does. The id is the
+    /// one the section pages' back had, which the UI tests use to leave a section.
+    private var settingsSheetBack: some View {
+        let page = localizer.text(.settingsHomeTitle)
+        return Button(action: closeSettings) {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.backward").font(.system(size: 16, weight: .regular))
+                Text(verbatim: page).scaledFont(size: 13, weight: .medium).lineLimit(1)
+            }
+            .foregroundStyle(palette.secondaryInk)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(localizer.text(.settingsSheetBack(page: page)))
+        .accessibilityIdentifier("section.back")
+    }
+
+    private var settingsSheet: some View {
+        NavigationStack(path: $settingsPath) {
+            MikaAlignedSettingsView(session: session, preferences: preferences, notifications: notifications,
+                                    languages: languages, mcpServerCount: mcpServers.servers.count,
+                                    mcpDestination: { MCPToolsView(servers: mcpServers) },
+                                    memoryDestination: { settingsMemory })
+                .toolbarBackground(palette.background, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(colorScheme, for: .navigationBar)
+                .toolbar { ToolbarItem(placement: .topBarLeading) { settingsSheetBack } }
+                .navigationDestination(for: SettingsSheetRoute.self) { route in
+                    switch route {
+                    case .memory: settingsMemory
+                    }
+                }
+        }
+        .environment(\.settingsSheetClose, SettingsSheetClose(label: localizer.text(.settingsSheetClose), action: closeSettings))
+        .tint(palette.accent)
+        // 語言與外觀 is chosen in this sheet: it follows the choice at once, not only the window under it.
+        .preferredColorScheme(preferences.preferredColorScheme)
+        .settingsSheetPresentation(
+            window: SettingsSheetLayout.showsWindow(windowWidth: windowWidth, isPad: UIDevice.current.userInterfaceIdiom == .pad),
+            windowHeight: windowHeight)
     }
     #endif
 
@@ -1017,6 +1140,13 @@ private struct MikaDrawerShape: Shape {
         return path
     }
 }
+
+#if WOOWTECHBOT
+/// A page of the settings sheet pushed by code rather than by its row (B1).
+private enum SettingsSheetRoute: Hashable {
+    case memory
+}
+#endif
 
 private enum AppSection: String, CaseIterable, Identifiable, Equatable {
     case chat

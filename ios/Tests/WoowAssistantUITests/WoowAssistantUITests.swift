@@ -332,7 +332,7 @@ final class WoowAssistantUITests: XCTestCase {
         // Play's About › Released under Apache-2.0 license → Licenses, with the
         // upstream texts; no repository link.
         let license = app.buttons["settings.about.license"]
-        for _ in 0..<5 where !license.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        for _ in 0..<5 where !license.isHittable { frontScrollView(in: app).swipeUp() }
         waitUntilHittable(license)
         XCTAssertTrue(license.label.contains("Apache-2.0"), license.label)
         license.tap()
@@ -359,7 +359,7 @@ final class WoowAssistantUITests: XCTestCase {
         revealSettings(link, in: app)
         link.tap()
         let feedback = app.buttons["settings.about.feedback"]
-        for _ in 0..<5 where !feedback.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        for _ in 0..<5 where !feedback.isHittable { frontScrollView(in: app).swipeUp() }
         XCTAssertTrue(feedback.isHittable)
         feedback.tap()
         let explanation = app.staticTexts["settings.about.feedback.detail"]
@@ -1455,8 +1455,8 @@ final class WoowAssistantUITests: XCTestCase {
         // retain the same three-gesture bound and final readiness expectation.
         for _ in 0..<3 {
             if element.isHittable { return }
-            if upward { app.scrollViews.firstMatch.swipeUp() }
-            else { app.scrollViews.firstMatch.swipeDown() }
+            if upward { frontScrollView(in: app).swipeUp() }
+            else { frontScrollView(in: app).swipeDown() }
         }
         waitUntilHittable(element)
     }

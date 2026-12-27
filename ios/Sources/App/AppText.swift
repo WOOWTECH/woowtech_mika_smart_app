@@ -694,6 +694,8 @@ enum AppText: Equatable {
     case modelSettingsTooManyProviders
     case modelSettingsConsentRequired
     case settingsHomeTitle
+    case settingsSheetClose
+    case settingsSheetBack(page: String)
     case drawerRecentTitle
     case drawerRecentBoundary
     case drawerRecentUnavailable
@@ -2224,6 +2226,8 @@ enum AppText: Equatable {
         case .modelSettingsTooManyProviders: return "modelSettings.tooManyProviders"
         case .modelSettingsConsentRequired: return "modelSettings.consentRequired"
         case .settingsHomeTitle: return "settings.home.title"
+        case .settingsSheetClose: return "settings.sheet.close"
+        case .settingsSheetBack: return "settings.sheet.back"
         case .drawerRecentTitle: return "drawer.recent.title"
         case .drawerRecentBoundary: return "drawer.recent.boundary"
         case .drawerRecentUnavailable: return "drawer.recent.unavailable"
@@ -3120,6 +3124,7 @@ enum AppText: Equatable {
         case .consentLead(let provider, let host): return [provider, host]
         case .consentThirdParty(let provider): return [provider]
         case .chatConsentDeclined(let provider): return [provider]
+        case .settingsSheetBack(let page): return [page]
         case .drawerRecentTurns(let count): return [Int64(count)]
         case .localPDFSearchCount(let count): return [Int64(count)]
         case .localPDFSearchTruncated(let count): return [Int64(count)]
@@ -3947,6 +3952,8 @@ enum AppText: Equatable {
         case .modelSettingsTooManyProviders: return "服務商已達上限，請先刪除不用的服務商。"
         case .modelSettingsConsentRequired: return "還沒有同意把內容傳給這家服務商，設定未變更。"
         case .settingsHomeTitle: return "設定"
+        case .settingsSheetClose: return "關閉設定"
+        case .settingsSheetBack: return "返回%1$@"
         case .drawerRecentTitle: return "近期對話"
         case .drawerRecentBoundary: return "僅顯示此裝置已加密保存的完整問答。"
         case .drawerRecentUnavailable: return "無法讀取加密對話；原檔保留，請解鎖後重新讀取。"

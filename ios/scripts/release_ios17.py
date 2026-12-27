@@ -45,8 +45,8 @@ UI_SHARDS = {
     "ui-startup": ["WoowAssistantUITests", "ModelAccountSignInUITests"],
     "ui-chat": ["SelfConfigurationUITests", "ChatStreamingUITests", "ChatVoiceUITests", "ChatReturnToLatestUITests", "ChatFollowUpUITests"],
     "ui-language": ["AppLanguageUITests", "AppLanguagePhase2UITests", "ModelProviderPresetsUITests", "ModelSetupProbeUITests", "PlayVisualAlignmentUITests"],
-    # 網路代理 (設定 › 進階) sits with the other light settings-page fixtures.
-    "ui-notifications": ["NotificationUITests", "OpenRouterSignInUITests", "ProviderSpeechUITests", "NetProxyUITests"],
+    # 網路代理 (設定 › 進階) and the settings sheet (B1) sit with the other light settings-page fixtures.
+    "ui-notifications": ["NotificationUITests", "OpenRouterSignInUITests", "ProviderSpeechUITests", "NetProxyUITests", "SettingsSheetUITests"],
     "ui-archive": ["ConversationArchiveUITests", "ChatLongHistoryUITests", "ChatConversationTitleUITests"],
     "ui-workspace": ["BrowserWorkspaceUITests", "BrowserLoginUITests", "BrowserSiteModesUITests", "BrowserSearchUITests", "BrowserExternalOpenUITests", "BrowserSitesUITests", "BotNativePairingUITests", "BotWebEntryUITests", "BotWebReadingUITests", "BotWebProfileRestartUITests"],
     "ui-browser": ["BrowserInteractionUITests", "BrowserUploadUITests", "ChatWebTaskUITests", "BrowserPageAskUITests", "NativeCSVFixtureUITests", "BotMobileCapabilityUITests", "BotMobileSystemUITests", "BotMobilePermissionUITests", "BotMobileCaptureLifecycleUITests"],

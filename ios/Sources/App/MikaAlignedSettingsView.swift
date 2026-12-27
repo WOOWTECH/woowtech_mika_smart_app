@@ -77,7 +77,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                 MikaSettingsCard(home: true) {
                     VStack(spacing: 0) {
                         NavigationLink {
-                            MikaModelSettingsDetailView(session: session, languages: languages)
+                            MikaModelSettingsDetailView(session: session, languages: languages).settingsSheetCloseItem()
                         } label: {
                             MikaSettingsRow(icon: .spark, title: localizer.text(.settingsHomeModel),
                                             subtitle: localizer.text(modelDetail),
@@ -91,7 +91,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                         // Its subtitle names the rows iOS has (B4a, B4b, B4c). Play's woowtech subtitle also names
                         // 同時任務數, a row its store build never shows (B4d).
                         NavigationLink {
-                            MikaTaskRunSettingsView(preferences: preferences, languages: languages)
+                            MikaTaskRunSettingsView(preferences: preferences, languages: languages).settingsSheetCloseItem()
                         } label: {
                             MikaSettingsRow(icon: .moon, title: localizer.text(.settingsHomeTaskRun),
                                             subtitle: localizer.text(.settingsHomeTaskRunDetail), home: true)
@@ -100,7 +100,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                         .accessibilityIdentifier("settings.taskRun")
                         Divider().padding(.leading, 60)
                         NavigationLink {
-                            MikaLanguageAppearanceView(preferences: preferences, languages: languages)
+                            MikaLanguageAppearanceView(preferences: preferences, languages: languages).settingsSheetCloseItem()
                         } label: {
                             // Android settings_language_appearance has no subtitle.
                             MikaSettingsRow(icon: .globe, title: localizer.text(.settingsHomeLanguageAppearance),
@@ -110,7 +110,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                         .accessibilityIdentifier("settings.appearance")
                         Divider().padding(.leading, 60)
                         NavigationLink {
-                            TaskNotificationSettingsView(store: notifications)
+                            TaskNotificationSettingsView(store: notifications).settingsSheetCloseItem()
                         } label: {
                             MikaSettingsRow(icon: .bell, title: localizer.text(.settingsNotificationsTitle),
                                             subtitle: localizer.text(.settingsHomeNotificationDetail),
@@ -148,6 +148,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                 MikaSettingsCard(home: true) {
                     NavigationLink {
                         MikaAdvancedSettingsView(languages: languages, mcpServerCount: mcpServerCount, mcpDestination: mcpDestination)
+                            .settingsSheetCloseItem()
                     } label: {
                         MikaSettingsRow(icon: .wrench, title: localizer.text(.settingsAdvancedTitle),
                                         subtitle: localizer.text(.settingsAdvancedDetail), home: true)
@@ -158,7 +159,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                 .padding(.bottom, 8)
                 MikaSettingsCard(home: true) {
                     NavigationLink {
-                        MikaAboutView(languages: languages, info: aboutInfo)
+                        MikaAboutView(languages: languages, info: aboutInfo).settingsSheetCloseItem()
                     } label: {
                         MikaSettingsRow(icon: .info, title: aboutCopy.text(.title),
                                         value: aboutInfo.version ?? aboutCopy.text(.unavailable), home: true)
@@ -178,6 +179,8 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
         .mikaPageCanvas(palette.page)
         .navigationTitle(localizer.text(.settingsHomeTitle))
         .navigationBarTitleDisplayMode(.inline)
+        // B1: ✕ when shown in the settings sheet.
+        .settingsSheetCloseItem()
         // Reads the system state only; never asks for permission.
         .task { await notifications.service.refresh() }
     }
@@ -188,7 +191,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
         switch problem {
         case .noModel?:
             NavigationLink {
-                MikaModelSettingsDetailView(session: session, languages: languages)
+                MikaModelSettingsDetailView(session: session, languages: languages).settingsSheetCloseItem()
             } label: {
                 MikaSettingsStatusFix(title: localizer.text(.settingsStatusAdd), palette: palette)
             }
@@ -445,6 +448,7 @@ private struct MikaAdvancedSettingsView<MCPDestination: View>: View {
                         NavigationLink {
                             mcpDestination()
                                 .navigationTitle(localizer.text(.shellMCPServers))
+                                .settingsSheetCloseItem()
                                 .navigationBarTitleDisplayMode(.inline)
                         } label: {
                             // Android mcp_servers_title has no subtitle; its value is 共 N 個.

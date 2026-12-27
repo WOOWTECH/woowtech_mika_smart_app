@@ -105,3 +105,10 @@ func assertNoMemoryProblem(in app: XCUIApplication, file: StaticString = #filePa
 func inboxStaysBesideChat(in app: XCUIApplication) -> Bool {
     app.windows.firstMatch.frame.width >= 768
 }
+
+/// The scroll view in front. 設定 is a sheet over the page it was opened from (B1, Play's settings sheet), and that page's
+/// list (the inbox's, beside the chat on an iPad) can come first in the query while the sheet covers it: the first one that
+/// can be touched is the sheet's page.
+func frontScrollView(in app: XCUIApplication) -> XCUIElement {
+    app.scrollViews.allElementsBoundByIndex.first { $0.exists && $0.isHittable } ?? app.scrollViews.firstMatch
+}
