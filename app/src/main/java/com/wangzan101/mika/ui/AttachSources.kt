@@ -1,6 +1,7 @@
 package com.wangzan101.mika.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
@@ -21,6 +22,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.wangzan101.mika.cap.sandbox.SandboxDirs
@@ -97,6 +99,165 @@ object AttachFiles {
         } ?: return false
         FileViewer.open(context, FileProvider.getUriForFile(context, AttachFilesProvider.authority(context.packageName), copy), name)
         return true
+    }
+}
+
+/** What the camera tile does before it starts the system camera. */
+enum class CameraStep { Launch, AskPermission }
+
+/**
+ * How one CAMERA permission request ended: granted; denied but the system will ask again; the dialog was dismissed
+ * (Back / tap outside); blocked by this answer (second denial or "don't ask again"); or it was already blocked (the
+ * system answered without a dialog).
+ */
+enum class CameraAnswer { Granted, Denied, Dismissed, BlockedNow, WasBlocked }
+
+/** Why starting the system camera failed. */
+enum class CameraFailure { NoCameraApp, NoPermission, Other }
+
+/**
+ * WOOWTECH fork: the camera tile must never crash the app.
+ *
+ * Android rule (MediaStore.ACTION_IMAGE_CAPTURE): if the app declares CAMERA in its manifest but the user has not
+ * granted it, starting the capture intent throws SecurityException. The woowtech flavor declares CAMERA (for website
+ * camera and QR scanning), so the chat camera tile has to ask first. Builds that do not declare CAMERA (upstream) can
+ * start the capture intent without it.
+ */
+object AttachCamera {
+    fun step(declared: Boolean, granted: Boolean): CameraStep =
+        if (declared && !granted) CameraStep.AskPermission else CameraStep.Launch
+
+    fun step(context: Context): CameraStep = step(
+        declared(context),
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
+    )
+
+    /** Whether this build's merged manifest lists CAMERA. If the package manager cannot tell, assume it does: asking is safe. */
+    fun declared(context: Context): Boolean = runCatching {
+        val pm = context.packageManager
+        val info = if (Build.VERSION.SDK_INT >= 33) {
+            pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()))
+        } else {
+            @Suppress("DEPRECATION") pm.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        }
+        info.requestedPermissions?.contains(Manifest.permission.CAMERA) == true
+    }.getOrDefault(true)
+
+    /*
+     * "Don't ask again": once CAMERA is blocked, asking again returns false at once with no dialog, so the tile could
+     * only show a message and open the photo picker. When blocked, the tile shows a dialog whose action opens the
+     * app's permission page (same page as the photo permission and the microphone sheet).
+     *
+     * A false answer alone does not say whether it is blocked: a request dialog dismissed with Back also reports false,
+     * and on the first request the system wants no rationale either before or after. So the answer is read in the
+     * permission callback from three things: whether the system wanted a rationale just before the request, whether it
+     * wants one right after, and whether the answer came back instantly (no dialog was shown). See [answer].
+     * Expected Android behavior (AOSP; not checked on MIUI/HyperOS):
+     * - First request, "Deny": rationale after = true. The system will ask again.
+     * - First request, Back / tap outside: rationale stays false and the request is not counted as a denial
+     *   (Android 11+). Ask with the system dialog again next time.
+     * - Second request (rationale before = true), "Don't allow" (permanent on Android 11+) or "Don't ask again" ticked
+     *   (Android 6-10): rationale after = false. Blocked.
+     * - Already blocked: the system answers false without a dialog, so the answer comes back within [INSTANT_MS].
+     *
+     * Only an answer that is known to block ([CameraAnswer.BlockedNow]) is saved as blocked. An instant answer
+     * ([CameraAnswer.WasBlocked]) only decides that this one tap shows the settings dialog: it is a timing guess, and a
+     * very fast Back on the first dialog looks the same. Because nothing is saved for it, whether a blocked user keeps
+     * seeing the settings dialog depends on timing on each tap:
+     * - If the system answers each blocked request within [INSTANT_MS], every tap shows the settings dialog again.
+     * - On a slow device that answers later than [INSTANT_MS] and with no saved denial (the record was lost, or a
+     *   system whose rationale is always false), the answer reads as [CameraAnswer.Dismissed]. That tap only shows the
+     *   "denied" message and opens the photo picker, and so does every later tap: no settings dialog.
+     * - If a denial was saved earlier, a slow answer reads as [CameraAnswer.BlockedNow] and is saved, so later taps
+     *   show the settings dialog without asking.
+     */
+    private const val PREFS = "attach"
+    private const val DENIED = "camera_denied"
+    private const val BLOCKED = "camera_blocked"
+
+    /**
+     * Below this many milliseconds between launching the request and its answer, we guess that no dialog was shown:
+     * the system answered by itself because CAMERA is already blocked. This is a timing guess, not a signal from the
+     * system, and the value is not measured on a device yet. It can be wrong both ways:
+     * - A person who presses Back (or taps outside) on the first dialog faster than this is taken for blocked and gets
+     *   the settings dialog. That only affects this one tap: [CameraAnswer.WasBlocked] is never saved, so the next tap
+     *   gets the system dialog again.
+     * - A slow device that answers a blocked request later than this shows the "denied" message for that tap instead
+     *   of the settings dialog (or, if the user denied before, it is read as [CameraAnswer.BlockedNow] and saved).
+     */
+    const val INSTANT_MS = 600L
+
+    /** What we know from earlier answers: the user denied once (the system still asks), or it is blocked. */
+    data class Record(val denied: Boolean = false, val blocked: Boolean = false)
+
+    /**
+     * Reads one permission answer. [deniedBefore] is [Record.denied] before this request; [instant] is whether the
+     * answer came back without a dialog (worked out by `instant(askedAt, answeredAt)`).
+     */
+    fun answer(
+        granted: Boolean,
+        rationaleBefore: Boolean,
+        rationaleAfter: Boolean,
+        deniedBefore: Boolean,
+        instant: Boolean,
+    ): CameraAnswer = when {
+        granted -> CameraAnswer.Granted
+        // Denied, but the system will show its dialog again.
+        rationaleAfter -> CameraAnswer.Denied
+        // The system wanted a rationale before and no longer does: second denial (Android 11+) or "Don't ask again".
+        rationaleBefore -> CameraAnswer.BlockedNow
+        // No dialog at all: it was blocked already (also when our record was lost or never written).
+        instant -> CameraAnswer.WasBlocked
+        // Denied before with a rationale, and now neither before nor after: treat it as blocked.
+        deniedBefore -> CameraAnswer.BlockedNow
+        // A dialog was shown and nothing changed: Back / tap outside (or "don't ask again" on the very first dialog on
+        // some systems). Not blocked; the next tap asks again, and if the system then answers instantly it is caught.
+        else -> CameraAnswer.Dismissed
+    }
+
+    /**
+     * The record after [answer]: granted clears it, a dismissed dialog teaches nothing, and only [CameraAnswer.BlockedNow]
+     * is saved as blocked. [CameraAnswer.WasBlocked] is a timing guess (see [INSTANT_MS]): it shows the settings dialog
+     * for this tap only and leaves the record as it was, so a fast Back on the first dialog is not remembered as blocked.
+     */
+    fun next(previous: Record, answer: CameraAnswer): Record = when (answer) {
+        CameraAnswer.Granted -> Record()
+        CameraAnswer.Denied -> Record(denied = true, blocked = false)
+        CameraAnswer.Dismissed, CameraAnswer.WasBlocked -> previous
+        CameraAnswer.BlockedNow -> Record(denied = true, blocked = true)
+    }
+
+    /** Whether the answer came back within [INSTANT_MS] of [askedAt] (elapsedRealtime; 0 = unknown, never instant). */
+    fun instant(askedAt: Long, answeredAt: Long): Boolean =
+        askedAt > 0L && answeredAt >= askedAt && answeredAt - askedAt < INSTANT_MS
+
+    /** Before asking: blocked earlier, and the system still wants no rationale (if it does, it will show its dialog). */
+    fun blocked(record: Record, showRationale: Boolean): Boolean = record.blocked && !showRationale
+
+    fun record(context: Context): Record = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).let {
+        Record(denied = it.getBoolean(DENIED, false), blocked = it.getBoolean(BLOCKED, false))
+    }
+
+    fun save(context: Context, record: Record) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(DENIED, record.denied)
+            .putBoolean(BLOCKED, record.blocked)
+            .apply()
+
+    /** Whether the system wants a rationale for CAMERA right now (false if there is no activity to ask). */
+    fun rationale(context: Context): Boolean {
+        val activity = context.findActivity() ?: return false
+        return ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+    }
+
+    /** Whether asking for CAMERA would come back false without a dialog; only then go to the app's permission page. */
+    fun blocked(context: Context): Boolean = blocked(record(context), rationale(context))
+
+    /** Failures the camera tile handles itself (message, then the photo picker); anything else is [CameraFailure.Other]. */
+    fun failure(error: Throwable): CameraFailure = when (error) {
+        is ActivityNotFoundException -> CameraFailure.NoCameraApp
+        is SecurityException -> CameraFailure.NoPermission
+        else -> CameraFailure.Other
     }
 }
 
