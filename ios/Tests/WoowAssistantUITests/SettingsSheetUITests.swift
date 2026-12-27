@@ -144,4 +144,36 @@ final class SettingsSheetUITests: XCTestCase {
         XCTAssertTrue(becomesHittable(gear), "The bot panel is still open under where the sheet was")
         XCTAssertTrue(chatShownMarker(in: app).exists)
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// A notification tap while the sheet is open: the sheet closes first and the service's screen then opens over the
+    /// window (here the explicit website profile choice a tap asks for). Raised in the same update as the sheet's
+    /// dismissal, SwiftUI dropped the service's cover and the tap showed nothing. Synthetic records only, no network.
+    func testNotificationTapOverTheSheetOpensTheService() {
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW", "-WoowSkipOnboarding",
+                               "-UITestMode", "-UITestNamespace", UUID().uuidString, "-UITestResetStorage",
+                               "-UITestLegacyServicesFixture", "-UITestLegacyServicesSeed", "-UITestLegacyServicesPushTap"]
+        app.launch()
+        let webID = "C8C2FC44-215B-42CD-93A1-3AA5F88850E1"
+        let bar = openSettingsFromInbox()
+        let deliver = app.buttons["uitest.push.deliver"]
+        XCTAssertTrue(becomesHittable(deliver), "The fixture's tap control is shown in the sheet")
+        deliver.tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 10), "The tap leaves the settings sheet")
+        let choiceClose = app.buttons["bot.webProfile.close"]
+        XCTAssertTrue(becomesHittable(choiceClose, timeout: 15), "The service's screen opens after the sheet has gone")
+        XCTAssertTrue(app.buttons["bot.webProfile.\(webID)"].exists, "It is the notified service's profile choice")
+        XCTAssertFalse(deliver.exists)
+
+        // Closing it returns to the window; the sheet does not come back by itself, and opens again as usual.
+        choiceClose.tap()
+        XCTAssertTrue(choiceClose.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars["設定"].exists)
+        let reopened = openSettingsFromInbox()
+        XCTAssertTrue(becomesHittable(app.buttons["section.back"]))
+        app.buttons["section.back"].tap()
+        XCTAssertTrue(reopened.waitForNonExistence(timeout: 10))
+    }
+    #endif
 }

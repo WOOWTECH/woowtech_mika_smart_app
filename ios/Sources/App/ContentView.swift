@@ -50,6 +50,13 @@ struct ContentView: View {
     @State private var browserReturnsToSettings = false
     /// The pages pushed by code: 記憶與資料 when the sheet comes back from that browser. Rows push their own pages.
     @State private var settingsPath: [SettingsSheetRoute] = []
+    /// The service's full-screen cover is up. It follows `botWorkspace.selectedService`, except that a service chosen while
+    /// a sheet or another cover of this window is open (the settings sheet, 通知, a chat page) waits until that has gone:
+    /// SwiftUI drops a cover raised in the same update that dismisses a sheet, so a notification tap over the settings sheet
+    /// would close the sheet and show nothing.
+    @State private var serviceCoverShown = false
+    /// A service waits for a sheet or cover of this window to finish closing (`presentWaitingService`).
+    @State private var serviceWaitsForSheet = false
     #else
     @State private var showsDrawer = false
     #endif
@@ -116,7 +123,8 @@ struct ContentView: View {
     var body: some View {
         shell
         #if WOOWTECHBOT
-        .fullScreenCover(isPresented: Binding(get: { botWorkspace.selectedService != nil }, set: { if !$0 { botWorkspace.cancelWebChoice() } })) {
+        .fullScreenCover(isPresented: Binding(get: { serviceCoverShown && botWorkspace.selectedService != nil },
+                                              set: { if !$0 { botWorkspace.cancelWebChoice() } })) {
             if let id = botWorkspace.selectedService,
                let record = botWorkspace.services.first(where: { $0.id == id && $0.enabled && $0.nativePairing == true }),
                isSyntheticNativeChat(record) {
@@ -144,7 +152,7 @@ struct ContentView: View {
                     .id(web.service.profileID)
             }
         }
-        .fullScreenCover(item: $botPage) { page in
+        .fullScreenCover(item: $botPage, onDismiss: presentWaitingService) { page in
             switch page {
             case .edit:
                 if let archive = session.archive {
@@ -166,15 +174,28 @@ struct ContentView: View {
                 }
             }
         }
-        .sheet(item: $botSheet) { sheet in
+        .sheet(item: $botSheet, onDismiss: presentWaitingService) { sheet in
             switch sheet {
             case .notifications: BotNotificationsSheet(localizer: localizer) { botSheet = nil }
             }
         }
-        .sheet(isPresented: $settingsOpen) { settingsSheet }
-        // A service opened from a notification takes the window (its cover cannot open over the sheet).
-        .onChange(of: botWorkspace.selectedService) { _, service in
-            if service != nil { closeSettings(); browserReturnsToSettings = false }
+        .sheet(isPresented: $settingsOpen, onDismiss: presentWaitingService) { settingsSheet }
+        // Every way a service opens ends here: a notification tap, the launch resume, the inbox's service list, a pairing
+        // link or QR code. Like Play's nav.reset for a notification, it leaves the settings sheet (and 通知 or a chat page);
+        // the service's cover is raised only once they have gone (presentWaitingService), never in the same update.
+        .onChange(of: botWorkspace.selectedService, initial: true) { _, service in
+            guard service != nil else { serviceCoverShown = false; serviceWaitsForSheet = false; return }
+            browserReturnsToSettings = false
+            guard !serviceCoverShown else { return }
+            guard settingsOpen || botSheet != nil || botPage != nil else { serviceCoverShown = true; return }
+            serviceWaitsForSheet = true
+            closeSettings(); botSheet = nil; botPage = nil
+            // onDismiss does not come for a sheet that was asked to open but had not appeared yet; then nothing is on
+            // screen and the service opens a little later. After a real dismissal the flag is already cleared.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                presentWaitingService()
+            }
         }
         // A notice (signed out, a change that could not be saved...) in the app's own dialog, not the system alert.
         .botDialog(isPresented: botWorkspace.notice != nil, dismiss: { botWorkspace.notice = nil }) {
@@ -854,6 +875,14 @@ struct ContentView: View {
 
     private func closeSettings() { settingsOpen = false }
 
+    /// A sheet or cover of this window has finished closing: the service chosen while it was open is shown now, in its
+    /// own update after the dismissal, so SwiftUI presents its cover.
+    private func presentWaitingService() {
+        guard serviceWaitsForSheet, !settingsOpen, botSheet == nil, botPage == nil else { return }
+        serviceWaitsForSheet = false
+        if botWorkspace.selectedService != nil { serviceCoverShown = true }
+    }
+
     /// 網站登入 › a site from the sheet: the browser takes the window. Its Back opens the sheet again (below).
     private func openBrowserFromSettings() {
         settingsOpen = false
@@ -918,6 +947,16 @@ struct ContentView: View {
         .tint(palette.accent)
         // 語言與外觀 is chosen in this sheet: it follows the choice at once, not only the window under it.
         .preferredColorScheme(preferences.preferredColorScheme)
+        #if DEBUG && targetEnvironment(simulator)
+        // -UITestLegacyServicesPushTap: a synthetic notification tap while the sheet is open (BotWorkspaceUITestFixture).
+        .overlay(alignment: .bottomTrailing) {
+            if BotWorkspaceUITestFixture.deliversPushTap(ProcessInfo.processInfo.arguments) {
+                Button("送出測試通知點按") { BotWorkspaceUITestFixture.deliverPushTap(to: botWorkspace) }
+                    .font(.caption2).padding(8)
+                    .accessibilityIdentifier("uitest.push.deliver")
+            }
+        }
+        #endif
         .settingsSheetPresentation(
             window: SettingsSheetLayout.showsWindow(windowWidth: windowWidth, isPad: UIDevice.current.userInterfaceIdiom == .pad),
             windowHeight: windowHeight)

@@ -7,16 +7,42 @@ import Foundation
 @MainActor enum BotWorkspaceUITestFixture {
     static let flag = "-UITestLegacyServicesFixture"
     static let seedFlag = "-UITestLegacyServicesSeed"
+    /// With the seed only: the web record is seeded as restored (selectable), and the settings sheet shows a button that
+    /// delivers a synthetic notification tap for it, the route BotPushController.open takes after its edition gate. It
+    /// checks that a service opened by a tap while the sheet is open is shown once the sheet has gone (B1).
+    static let pushTapFlag = "-UITestLegacyServicesPushTap"
+    static let webID = UUID(uuidString: "C8C2FC44-215B-42CD-93A1-3AA5F88850E1")!
     enum Invalid: Error { case arguments, existingData, missingData, unexpectedRegistry }
+
+    /// Whether this launch is a valid push-tap fixture launch. The vault check in prepare(...) still runs first: an
+    /// invalid launch has no workspace, so the tap opens nothing.
+    static func deliversPushTap(_ arguments: [String]) -> Bool {
+        arguments.filter { $0 == pushTapFlag }.count == 1 && arguments.contains(flag) && arguments.contains(seedFlag)
+    }
+
+    /// The tap's route: no resume over it, then the target's explicit profile choice (BotWorkspaceStore.openNotificationTarget).
+    /// A fresh event ID each time, as each real notification has its own.
+    static func deliverPushTap(to workspace: BotWorkspaceStore) {
+        guard deliversPushTap(ProcessInfo.processInfo.arguments),
+              let target = try? BotNotificationTarget(fields: [
+                  "v": "1", "serviceId": webID.uuidString, "botId": "fixture-bot", "threadId": "fixture-thread",
+                  "eventId": "fixture-event-" + UUID().uuidString.lowercased(), "reason": "finished"
+              ]) else { return }
+        workspace.suppressResume()
+        _ = workspace.openNotificationTarget(target)
+    }
 
     static func prepare(arguments: [String], location: (url: URL, service: String, reset: Bool),
                         vault: EncryptedLearningFile) throws {
         guard arguments.contains(where: { $0.hasPrefix("-UITestLegacyServices") }) else { return }
         let required = [flag, "-UITestMode", "-UITestNamespace"]
-        let allowed = required + [seedFlag, "-UITestResetStorage"]
+        let allowed = required + [seedFlag, pushTapFlag, "-UITestResetStorage"]
         let seed = arguments.contains(seedFlag)
+        let pushTap = arguments.contains(pushTapFlag)
         guard required.allSatisfy({ item in arguments.filter { $0 == item }.count == 1 }),
               arguments.filter({ $0 == seedFlag }).count <= 1,
+              arguments.filter({ $0 == pushTapFlag }).count <= 1,
+              !pushTap || seed,
               arguments.filter({ $0 == "-UITestResetStorage" }).count <= 1,
               arguments.contains("-UITestResetStorage") == seed,
               !arguments.contains(where: { $0.hasPrefix("-Live") }),
@@ -36,6 +62,7 @@ import Foundation
                 guard saved == nil else { throw Invalid.existingData }
                 var snapshot = BotWorkspaceSnapshot()
                 for record in try records() { try snapshot.registry.add(record) }
+                if pushTap { try snapshot.registry.selectWebProfile(webID) }
                 try snapshot.validate()
                 try vault.save(snapshot)
             } else {
@@ -45,7 +72,7 @@ import Foundation
                 for record in try records() { try expectedRegistry.add(record) }
                 // The test may explicitly restore the web fixture; every other field remains exact.
                 var restoredRegistry = expectedRegistry
-                try restoredRegistry.selectWebProfile(UUID(uuidString: "C8C2FC44-215B-42CD-93A1-3AA5F88850E1")!)
+                try restoredRegistry.selectWebProfile(webID)
                 guard saved.registry == expectedRegistry || saved.registry == restoredRegistry else { throw Invalid.unexpectedRegistry }
             }
         }
