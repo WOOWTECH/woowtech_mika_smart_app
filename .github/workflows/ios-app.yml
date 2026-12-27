@@ -189,8 +189,9 @@ jobs:
           retention-days: 14
 
   full-regression-test:
-    needs: [full-regression-plan, full-regression-build]
-    if: ${{ needs.full-regression-plan.result == 'success' && needs.full-regression-build.result == 'success' }}
+    # A red preflight already fails the gate; do not hold up to 28 macOS runners for hours first (12/27 gate review).
+    needs: [full-regression-plan, full-regression-preflight, full-regression-build]
+    if: ${{ needs.full-regression-plan.result == 'success' && needs.full-regression-preflight.result == 'success' && needs.full-regression-build.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 95
     strategy:

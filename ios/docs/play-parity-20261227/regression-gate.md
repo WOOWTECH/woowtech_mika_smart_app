@@ -78,10 +78,14 @@ GitHub（要 owner 同意推送和觸發）：
 
 ## 8. 本機檢查紀錄（12/27）
 
-見 commit 訊息。執行的指令：
-- `python3 -I scripts/sync_monorepo_workflows.py`（產生）與 `--check`
-- `python3 -I -m unittest discover -s scripts -p 'test_ci_full_regression.py'`
-- `python3 -I scripts/ci_full_regression.py plan --output <scratchpad>/full-plan.json`
+在 ios/ 底下執行，結果：
+- `python3 -I scripts/sync_monorepo_workflows.py` → Generated 5 iOS workflows；只有 `.github/workflows/ios-app.yml` 有變（其他 4 份產出相同）。
+- `python3 -I scripts/sync_monorepo_workflows.py --check` → Checked 5 iOS workflows。
+- `python3 -m unittest discover -s scripts -p 'test_ci_full_regression.py'` → 17 tests OK（含 test_workflow_two_prebuilds_and_bounded_test_only_jobs 的結構檢查）。
+- `python3 -m unittest discover -s scripts -p 'test_ci_simulator_project.py'` → 6 tests OK。
+- `python3 scripts/ci_full_regression.py plan --output <scratchpad>/full-plan.json` → jobs 28、slices 52。
+- 用 PyYAML 解析 ios.yml 和 ios-app.yml，`full-regression-test` 的 needs 與 if 都如預期。
+- 這台沒有 actionlint，沒跑。真正的效果要在 GitHub 上跑一次才知道。
 
 ## 9. 沒查到的
 
