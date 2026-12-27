@@ -45,6 +45,8 @@ TESTS = [
     'com.wangzan101.mika.woowbot.BotNativeStoreDeviceTest',
     'com.wangzan101.mika.woowbot.NativeServiceCancelDeviceTest',
     'com.wangzan101.mika.woowbot.NativeServiceListDeviceTest',
+    # Owner 2026-12-25: share from another app into BotShareInActivity (target picker, file copies, refusals); synthetic only.
+    'com.wangzan101.mika.woowbot.BotShareInDeviceTest',
     'com.wangzan101.mika.ui.BotUiConversationDeviceTest',
     'com.wangzan101.mika.ui.PhoneSetupSheetDeviceTest',
 ]

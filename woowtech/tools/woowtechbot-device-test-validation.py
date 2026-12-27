@@ -57,6 +57,33 @@ class ResultValidationTest(unittest.TestCase):
         self.assertTrue(problems)
 
 
+class DefaultTestListTest(unittest.TestCase):
+    """The default emulator run (device tests on API 35/36) only runs what TESTS names; a missing class fails the run."""
+    root = Path(__file__).resolve().parents[2]
+
+    def source(self, selector):
+        rel = selector.split('#', 1)[0].replace('.', '/')
+        return [p for p in self.root.glob('app/src/androidTest*/java/' + rel + '.*') if p.suffix in ('.kt', '.java')]
+
+    def test_every_listed_class_has_a_device_test_source(self):
+        self.assertEqual(len(device_test.TESTS), len(set(device_test.TESTS)))
+        for selector in device_test.TESTS:
+            with self.subTest(selector=selector):
+                self.assertEqual(1, len(self.source(selector)), selector)
+
+    def test_share_in_device_test_runs_by_default_on_emulators_only(self):
+        selector = 'com.wangzan101.mika.woowbot.BotShareInDeviceTest'
+        self.assertIn(selector, device_test.TESTS)
+        source = self.source(selector)[0].read_text()
+        self.assertIn('Build.HARDWARE.contains("ranchu") || Build.HARDWARE.contains("goldfish")', source)
+        for case in ('sharedTextShowsBothTargetsAndGoesIntoTheComposerHandOff',
+                     'twoSharedFilesAreCopiedIntoTheAppCacheAndDroppedWhenClosedWithoutATarget',
+                     'fileUrisAndInstallersAreRefusedAndNeverReachTheStore',
+                     'textOverTheLimitIsCutWithANoticeAndNeverStored',
+                     'ownSharesAndOtherActionsAreNotTakenIn'):
+            self.assertIn('@Test fun ' + case + '()', source)
+
+
 class SourceProvenanceTest(unittest.TestCase):
     def test_pr_merge_is_recorded_separately_from_checkout(self):
         with patch.object(device_test.subprocess, 'check_output', return_value='a' * 40 + '\n'), \
