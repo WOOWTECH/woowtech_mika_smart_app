@@ -77,4 +77,35 @@ class SensitiveFilterTest {
         assertNotNull(SensitiveFilter.hit("the verification code was 552211"))
         assertNotNull(SensitiveFilter.hit("security code 998"+"7"))
     }
+
+    @Test fun passwordWithSymbolsHit() {
+        assertEquals("password", SensitiveFilter.hit("WiFi密码是 P@ssw0rd!"))
+        assertNotNull(SensitiveFilter.hit("密码是 Abc@1234"))
+        assertNotNull(SensitiveFilter.hit("密码是 my_pass123"))
+        assertNotNull(SensitiveFilter.hit("密码是 'qwe!123'"))
+        assertNotNull(SensitiveFilter.hit("P@ssw0rd!是我的密码"))
+        assertNotNull(SensitiveFilter.hit("my password is C0rr3ct!Horse"))
+    }
+
+    @Test fun quotedPasswordHit() {
+        assertNotNull(SensitiveFilter.hit("邮箱密码是 \"abc12345\""))
+    }
+
+    @Test fun symbolRulesDoNotFlagDescriptions() {
+        assertNull(SensitiveFilter.hit("密码为 12-32 位")) // 纯数字带分隔符:说的是长度
+        assertNull(SensitiveFilter.hit("password is n/a"))
+        assertNull(SensitiveFilter.hit("密码是 \$DB_PASSWORD")) // 变量,不是密码本身
+        assertNull(SensitiveFilter.hit("密码是 <your-password>"))
+        assertNull(SensitiveFilter.hit("My password can't be reset online")) // 缩写里的撇号不算密码里的符号
+    }
+
+    // WOOWTECH fork: 上游 d5eaaaf5b 的新規則也要認繁體關鍵詞(「密碼」「為」「使用者的」)。未編譯、未驗收(这次没跑)。
+    @Test fun traditionalPasswordWithSymbolsHit() {
+        assertEquals("password", SensitiveFilter.hit("WiFi密碼是 P@ssw0rd!"))
+        assertNotNull(SensitiveFilter.hit("密碼為 Abc@1234"))
+        assertNotNull(SensitiveFilter.hit("信箱密碼是「abc12345」"))
+        assertNotNull(SensitiveFilter.hit("P@ssw0rd!是使用者的密碼"))
+        assertNull(SensitiveFilter.hit("密碼為 12-32 位"))
+        assertNull(SensitiveFilter.hit("密碼是 <your-password>"))
+    }
 }
