@@ -474,6 +474,7 @@ final class BrowserWorkspace: ObservableObject {
     /// Play's UserBrowser onIcon: only when the host or its website still needs an icon (iconTargets), fetch it,
     /// keep it at most 128 pixels square, write it to each target and note it saved.
     private func siteIconFound(page: URL, icon: URL) {
+        #if os(iOS)
         guard let host = page.host?.lowercased(), !host.isEmpty else { return }
         let targets = siteLooks.iconTargets(host)
         guard !targets.isEmpty, siteIconFetches.insert(host).inserted else { return }
@@ -487,6 +488,7 @@ final class BrowserWorkspace: ObservableObject {
             self?.siteIconFetches.remove(host)
             saved.forEach(looks.iconSaved)
         }
+        #endif
     }
 
     func addBookmark() {
