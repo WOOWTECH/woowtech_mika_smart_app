@@ -30,4 +30,5 @@
     <string name="bot_share_in_offer_pick">從手機選擇</string>
     <string name="bot_share_in_mika_no_files">這台裝置的對話不能附加檔案，只放入了文字。</string>
     <string name="bot_share_in_mika_waiting">助理正在執行任務，結束後會把分享的內容放進輸入框。</string>
+    <string name="bot_share_in_from_self">這是從本 App 分享出去的內容，不會再收回來。</string>
 </resources>
