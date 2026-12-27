@@ -4,7 +4,7 @@ import com.wangzan101.mika.R
 import com.wangzan101.mika.i18n.tr
 import androidx.compose.ui.res.stringResource
 import android.app.Activity
-import android.content.ActivityNotFoundException
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -98,6 +98,8 @@ object AttachCopy {
     val GRANT_HINT: String get() = tr(R.string.attach_grant_hint)
     val FULL: String get() = tr(R.string.attach_full, AttachTray.LIMIT)
     val NO_CAMERA: String get() = tr(R.string.attach_no_camera)
+    val CAMERA_DENIED: String get() = tr(R.string.attach_camera_denied)
+    val CAMERA_FAILED: String get() = tr(R.string.attach_camera_failed)
     val GONE: String get() = tr(R.string.attach_gone)
     val IMPORTING: String get() = tr(R.string.attach_importing)
 
@@ -155,17 +157,43 @@ internal fun AttachPanelHost(
         onPicked(uris.map { it.toString() })
     }
     val openAlbum = { album.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    // WOOWTECH fork: the camera tile never crashes. Without the camera (no permission, no camera app, any other
+    // failure) say why and open the photo picker instead; the picker needs no permission.
+    val cameraFallback: (String) -> Unit = { message ->
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        runCatching { openAlbum() }
+    }
+    val startCamera: () -> Unit = {
+        val uri = runCatching { AttachFiles.newCameraUri(context) }.getOrNull()
+        if (uri == null) cameraFallback(AttachCopy.CAMERA_FAILED)
+        else {
+            cameraUri = uri.toString()
+            try {
+                camera.launch(uri)
+            } catch (e: RuntimeException) {
+                cameraUri = null
+                AttachFiles.discardCamera(context, uri)
+                cameraFallback(when (AttachCamera.failure(e)) {
+                    CameraFailure.NoCameraApp -> AttachCopy.NO_CAMERA
+                    CameraFailure.NoPermission -> AttachCopy.CAMERA_DENIED
+                    CameraFailure.Other -> AttachCopy.CAMERA_FAILED
+                })
+            }
+        }
+    }
+    // Denied now, or earlier with "don't ask again" (the system then answers false without a dialog).
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startCamera() else cameraFallback(AttachCopy.CAMERA_DENIED)
+    }
     AttachPanel(
         access = access,
         recent = recent,
         selected = selected,
         onCamera = {
-            val uri = AttachFiles.newCameraUri(context)
-            cameraUri = uri.toString()
-            try { camera.launch(uri) } catch (e: ActivityNotFoundException) {
-                cameraUri = null
-                AttachFiles.discardCamera(context, uri)
-                Toast.makeText(context, AttachCopy.NO_CAMERA, Toast.LENGTH_SHORT).show()
+            when (AttachCamera.step(context)) {
+                CameraStep.Launch -> startCamera()
+                CameraStep.AskPermission -> runCatching { cameraPermission.launch(Manifest.permission.CAMERA) }
+                    .onFailure { cameraFallback(AttachCopy.CAMERA_DENIED) }
             }
         },
         onAlbum = openAlbum,

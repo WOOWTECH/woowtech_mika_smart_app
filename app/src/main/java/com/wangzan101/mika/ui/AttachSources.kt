@@ -1,6 +1,7 @@
 package com.wangzan101.mika.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
@@ -97,6 +98,48 @@ object AttachFiles {
         } ?: return false
         FileViewer.open(context, FileProvider.getUriForFile(context, AttachFilesProvider.authority(context.packageName), copy), name)
         return true
+    }
+}
+
+/** What the camera tile does before it starts the system camera. */
+enum class CameraStep { Launch, AskPermission }
+
+/** Why starting the system camera failed. */
+enum class CameraFailure { NoCameraApp, NoPermission, Other }
+
+/**
+ * WOOWTECH fork: the camera tile must never crash the app.
+ *
+ * Android rule (MediaStore.ACTION_IMAGE_CAPTURE): if the app declares CAMERA in its manifest but the user has not
+ * granted it, starting the capture intent throws SecurityException. The woowtech flavor declares CAMERA (for website
+ * camera and QR scanning), so the chat camera tile has to ask first. Builds that do not declare CAMERA (upstream) can
+ * start the capture intent without it.
+ */
+object AttachCamera {
+    fun step(declared: Boolean, granted: Boolean): CameraStep =
+        if (declared && !granted) CameraStep.AskPermission else CameraStep.Launch
+
+    fun step(context: Context): CameraStep = step(
+        declared(context),
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
+    )
+
+    /** Whether this build's merged manifest lists CAMERA. If the package manager cannot tell, assume it does: asking is safe. */
+    fun declared(context: Context): Boolean = runCatching {
+        val pm = context.packageManager
+        val info = if (Build.VERSION.SDK_INT >= 33) {
+            pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()))
+        } else {
+            @Suppress("DEPRECATION") pm.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        }
+        info.requestedPermissions?.contains(Manifest.permission.CAMERA) == true
+    }.getOrDefault(true)
+
+    /** Failures the camera tile handles itself (message, then the photo picker); anything else is [CameraFailure.Other]. */
+    fun failure(error: Throwable): CameraFailure = when (error) {
+        is ActivityNotFoundException -> CameraFailure.NoCameraApp
+        is SecurityException -> CameraFailure.NoPermission
+        else -> CameraFailure.Other
     }
 }
 
