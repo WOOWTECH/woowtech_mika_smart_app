@@ -320,10 +320,31 @@ class BotShareInDeviceTest {
         return handoffs.single()
     }
 
-    /** The chat takes the hand-off into the composer, or keeps it waiting (first-run setup or a running task). */
+    /**
+     * The chat takes the hand-off into the composer, or keeps it waiting in the inbox (first-run setup or a running task).
+     * The composer saves its draft in chat_draft as it changes (ChatDraftState), and the base page has no semantics while a
+     * setup sheet is on top, so the draft is what is checked. Taken from the inbox but in no draft would be a lost share.
+     */
     private fun awaitComposerOrWaiting(handoff: BotShareInMikaHandoff, needle: String) {
-        await("the shared text in the composer") {
-            BotShareInbox.forMika.value?.id == handoff.id || textNodes(needle, substring = true).isNotEmpty()
+        fun inDraft() = drafts().all.values.any { it is String && it.contains(needle) }
+        val end = SystemClock.elapsedRealtime() + 15_000
+        var takenAt = 0L
+        while (SystemClock.elapsedRealtime() < end) {
+            runCatching { compose.waitForIdle() }
+            if (inDraft()) return
+            if (BotShareInbox.forMika.value?.id != handoff.id) {
+                val now = SystemClock.elapsedRealtime()
+                if (takenAt == 0L) takenAt = now
+                else if (now - takenAt > 3_000) fail("the chat took the hand-off but the shared text is in no chat draft")
+            }
+            SystemClock.sleep(100)
+        }
+        if (inDraft()) return
+        if (takenAt != 0L) {
+            SystemClock.sleep(3_000)
+            assertTrue("the chat took the hand-off but the shared text is in no chat draft", inDraft())
+        } else {
+            assertEquals("a hand-off the chat does not take yet keeps waiting", handoff.id, BotShareInbox.forMika.value?.id)
         }
     }
 

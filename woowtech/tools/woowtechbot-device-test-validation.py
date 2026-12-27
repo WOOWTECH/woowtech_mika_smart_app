@@ -57,7 +57,7 @@ class ResultValidationTest(unittest.TestCase):
         self.assertTrue(problems)
 
 
-class DefaultTestListTest(unittest.TestCase):
+class ShareInDefaultTestListTest(unittest.TestCase):
     """The default emulator run (device tests on API 35/36) only runs what TESTS names; a missing class fails the run."""
     root = Path(__file__).resolve().parents[2]
 
