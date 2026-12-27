@@ -61,6 +61,9 @@ struct ContentView: View {
     /// too. Counting up asks the inbox to close them.
     @State private var inboxPresentationOpen = false
     @State private var inboxPresentationDismissals = 0
+    /// A tap on a task notification waits for the service's cover, a chat page or 通知 to finish closing
+    /// (`openWaitingNotification`): like Play's nav.reset, the tap leaves them before it shows the chat or the browser.
+    @State private var notificationWaitsForCover: TaskNotificationDestination?
     #else
     @State private var showsDrawer = false
     #endif
@@ -116,6 +119,10 @@ struct ContentView: View {
     private var historyPinned: Bool { windowWidth >= Self.pinnedHistoryWidth && selection == .chat }
     /// The history over the whole window (a narrow window): what the drawer flag means when not pinned.
     private var historyOverlay: Bool { showsDrawer && !historyPinned }
+    /// The service's cover, a chat page or 通知 is over the window: the chat and the browser under it are not on screen.
+    private var botWindowCovered: Bool {
+        (serviceCoverShown && botWorkspace.selectedService != nil) || botPage != nil || botSheet != nil
+    }
     #else
     private var historyOverlay: Bool { showsDrawer }
     #endif
@@ -141,13 +148,24 @@ struct ContentView: View {
         content
         #if WOOWTECHBOT
         .fullScreenCover(isPresented: Binding(get: { serviceCoverShown && botWorkspace.selectedService != nil },
-                                              set: { if !$0 { botWorkspace.cancelWebChoice() } })) {
+                                              set: { if !$0 { botWorkspace.cancelWebChoice() } }),
+                         onDismiss: openWaitingNotification) {
             botServiceCover
+            #if DEBUG && targetEnvironment(simulator)
+            // -UITestLegacyServicesTaskTap: a synthetic tap on a task notification while the service is shown.
+            .overlay(alignment: .bottomTrailing) {
+                if BotWorkspaceUITestFixture.deliversTaskTap(ProcessInfo.processInfo.arguments) {
+                    Button("送出測試任務通知點按") { BotWorkspaceUITestFixture.deliverTaskTap(to: notifications) }
+                        .font(.caption2).padding(8)
+                        .accessibilityIdentifier("uitest.taskNotice.deliver")
+                }
+            }
+            #endif
         }
-        .fullScreenCover(item: $botPage, onDismiss: presentWaitingService) { page in
+        .fullScreenCover(item: $botPage, onDismiss: { presentWaitingService(); openWaitingNotification() }) { page in
             botPageCover(page)
         }
-        .sheet(item: $botSheet, onDismiss: presentWaitingService) { sheet in
+        .sheet(item: $botSheet, onDismiss: { presentWaitingService(); openWaitingNotification() }) { sheet in
             switch sheet {
             case .notifications: BotNotificationsSheet(localizer: localizer) { botSheet = nil }
             }
@@ -159,6 +177,8 @@ struct ContentView: View {
         .onChange(of: botWorkspace.selectedService, initial: true) { _, service in
             guard service != nil else { serviceCoverShown = false; serviceWaitsForSheet = false; return }
             browserReturnsToSettings = false
+            // A service opened after a task notification's tap: that tap no longer takes the window.
+            notificationWaitsForCover = nil
             guard !serviceCoverShown else { return }
             guard settingsOpen || botSheet != nil || botPage != nil || inboxPresentationOpen else { serviceCoverShown = true; return }
             serviceWaitsForSheet = true
@@ -265,21 +285,32 @@ struct ContentView: View {
     private func sessionWiring<Content: View>(_ content: Content) -> some View {
         content
         .taskNotifications(chat: session, store: notifications) { destination in
-            showsDrawer = false
-            browserReturnSection = .chat
             #if WOOWTECHBOT
-            // Like Play's nav.reset, opening a notification leaves the settings sheet.
+            // Like Play's nav.reset, opening a notification leaves the settings sheet. Play's MainActivity is singleTask,
+            // so the tap also clears the service screen above it, and it does not resume that service (BotResumeEntry):
+            // the service's cover, a chat page and 通知 close too, and the chat or the browser is shown once they have
+            // gone. SwiftUI may keep a cover whose window changes under it in the dismissing update, so the destination
+            // waits for their onDismiss (openWaitingNotification).
             closeSettings()
             browserReturnsToSettings = false
-            #endif
-            switch destination {
-            case .chat: selection = .chat
-            case .browser: selection = .browser
+            botChatMenu = nil
+            botWorkspace.suppressResume()
+            let covered = botWindowCovered
+            if botWorkspace.selectedService != nil { botWorkspace.cancelWebChoice() }
+            botPage = nil
+            botSheet = nil
+            if covered {
+                notificationWaitsForCover = destination
+                // onDismiss does not come for a cover that was asked to open but had not appeared yet.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    openWaitingNotification()
+                }
+                return
             }
-            // Destination-style links are not all represented in NavigationPath.
-            // Pop pushed details when the user opens a notification, retaining
-            // the root-owned sessions and stores above.
-            notificationNavigationID = UUID()
+            notificationWaitsForCover = nil
+            #endif
+            openNotificationDestination(destination)
         }
         .onAppear {
             connectSessionServices()
@@ -333,6 +364,30 @@ struct ContentView: View {
         }
     }
 
+    /// A task notification's destination, with nothing over the window.
+    private func openNotificationDestination(_ destination: TaskNotificationDestination) {
+        showsDrawer = false
+        browserReturnSection = .chat
+        switch destination {
+        case .chat: selection = .chat
+        case .browser: selection = .browser
+        }
+        // Destination-style links are not all represented in NavigationPath.
+        // Pop pushed details when the user opens a notification, retaining
+        // the root-owned sessions and stores above.
+        notificationNavigationID = UUID()
+    }
+
+    #if WOOWTECHBOT
+    /// The service's cover, a chat page or 通知 has finished closing after a task notification's tap: its destination is
+    /// shown now, in its own update after the dismissal.
+    private func openWaitingNotification() {
+        guard let destination = notificationWaitsForCover, !botWindowCovered else { return }
+        notificationWaitsForCover = nil
+        openNotificationDestination(destination)
+    }
+    #endif
+
     /// What the window wires when it appears: the session to the browser, MCP, language, files and notifications.
     private func connectSessionServices() {
         session.learning.onUserChange = { [weak browserWorkspace, weak session] in
@@ -346,12 +401,14 @@ struct ContentView: View {
         notifications.isOnScreen = { destination in
             switch destination {
             #if WOOWTECHBOT
-            // The settings sheet covers the chat, as Play's settings route leaves it.
-            case .chat: return selection == .chat && !historyOverlay && !settingsOpen
+            // The settings sheet covers the chat, as Play's settings route leaves it. The service's screen, a chat page
+            // and 通知 cover both, as Play's service screen (its own activity) does: a notice about either is a banner.
+            case .chat: return selection == .chat && !historyOverlay && !settingsOpen && !botWindowCovered
+            case .browser: return selection == .browser && !botWindowCovered
             #else
             case .chat: return selection == .chat && !historyOverlay
-            #endif
             case .browser: return selection == .browser
+            #endif
             }
         }
         session.webTaskEnvironment = { [weak browserWorkspace] in

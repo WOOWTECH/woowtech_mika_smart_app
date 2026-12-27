@@ -46,8 +46,9 @@ UI_SHARDS = {
     "ui-chat": ["SelfConfigurationUITests", "ChatStreamingUITests", "ChatVoiceUITests", "ChatReturnToLatestUITests", "ChatFollowUpUITests"],
     "ui-language": ["AppLanguageUITests", "AppLanguagePhase2UITests", "ModelProviderPresetsUITests", "ModelSetupProbeUITests", "PlayVisualAlignmentUITests"],
     # 網路代理 (設定 › 進階), the settings sheet (B1) and the inbox sheets under a notification tap sit with the other
-    # light settings-page fixtures.
-    "ui-notifications": ["NotificationUITests", "OpenRouterSignInUITests", "ProviderSpeechUITests", "NetProxyUITests", "SettingsSheetUITests", "InboxSheetsPushUITests"],
+    # light settings-page fixtures; a task notification's tap over the service's screen reuses the settings sheet's push
+    # fixture.
+    "ui-notifications": ["NotificationUITests", "OpenRouterSignInUITests", "ProviderSpeechUITests", "NetProxyUITests", "SettingsSheetUITests", "InboxSheetsPushUITests", "TaskNotificationOverServiceUITests"],
     "ui-archive": ["ConversationArchiveUITests", "ChatLongHistoryUITests", "ChatConversationTitleUITests"],
     "ui-workspace": ["BrowserWorkspaceUITests", "BrowserLoginUITests", "BrowserSiteModesUITests", "BrowserSearchUITests", "BrowserExternalOpenUITests", "BrowserSitesUITests", "BotNativePairingUITests", "BotWebEntryUITests", "BotWebReadingUITests", "BotWebProfileRestartUITests"],
     "ui-browser": ["BrowserInteractionUITests", "BrowserUploadUITests", "BrowserClipboardUITests", "ChatWebTaskUITests", "BrowserPageAskUITests", "NativeCSVFixtureUITests", "BotMobileCapabilityUITests", "BotMobileSystemUITests", "BotMobilePermissionUITests", "BotMobileCaptureLifecycleUITests"],

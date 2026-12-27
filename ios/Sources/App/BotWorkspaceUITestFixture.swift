@@ -11,6 +11,10 @@ import Foundation
     /// delivers a synthetic notification tap for it, the route BotPushController.open takes after its edition gate. It
     /// checks that a service opened by a tap while the sheet is open is shown once the sheet has gone (B1).
     static let pushTapFlag = "-UITestLegacyServicesPushTap"
+    /// With the push tap only: the service's screen (opened by that tap) shows a button that delivers a synthetic tap on a
+    /// task notification about the chat, the route TaskNotificationStore takes from the system. Like Play's nav.reset, the
+    /// tap closes the service's screen and shows the chat.
+    static let taskTapFlag = "-UITestLegacyServicesTaskTap"
     static let webID = UUID(uuidString: "C8C2FC44-215B-42CD-93A1-3AA5F88850E1")!
     enum Invalid: Error { case arguments, existingData, missingData, unexpectedRegistry }
 
@@ -18,6 +22,17 @@ import Foundation
     /// invalid launch has no workspace, so the tap opens nothing.
     static func deliversPushTap(_ arguments: [String]) -> Bool {
         arguments.filter { $0 == pushTapFlag }.count == 1 && arguments.contains(flag) && arguments.contains(seedFlag)
+    }
+
+    /// Whether this launch is a valid task-tap fixture launch (a push-tap launch with the task tap added).
+    static func deliversTaskTap(_ arguments: [String]) -> Bool {
+        arguments.filter { $0 == taskTapFlag }.count == 1 && deliversPushTap(arguments)
+    }
+
+    /// A tap on a task notification about the chat, as the notification centre adapter reports one.
+    static func deliverTaskTap(to store: TaskNotificationStore) {
+        guard deliversTaskTap(ProcessInfo.processInfo.arguments) else { return }
+        store.openForTesting(.chat)
     }
 
     /// The tap's route: no resume over it, then the target's explicit profile choice (BotWorkspaceStore.openNotificationTarget).
@@ -36,13 +51,16 @@ import Foundation
                         vault: EncryptedLearningFile) throws {
         guard arguments.contains(where: { $0.hasPrefix("-UITestLegacyServices") }) else { return }
         let required = [flag, "-UITestMode", "-UITestNamespace"]
-        let allowed = required + [seedFlag, pushTapFlag, "-UITestResetStorage"]
+        let allowed = required + [seedFlag, pushTapFlag, taskTapFlag, "-UITestResetStorage"]
         let seed = arguments.contains(seedFlag)
         let pushTap = arguments.contains(pushTapFlag)
+        let taskTap = arguments.contains(taskTapFlag)
         guard required.allSatisfy({ item in arguments.filter { $0 == item }.count == 1 }),
               arguments.filter({ $0 == seedFlag }).count <= 1,
               arguments.filter({ $0 == pushTapFlag }).count <= 1,
               !pushTap || seed,
+              arguments.filter({ $0 == taskTapFlag }).count <= 1,
+              !taskTap || pushTap,
               arguments.filter({ $0 == "-UITestResetStorage" }).count <= 1,
               arguments.contains("-UITestResetStorage") == seed,
               !arguments.contains(where: { $0.hasPrefix("-Live") }),

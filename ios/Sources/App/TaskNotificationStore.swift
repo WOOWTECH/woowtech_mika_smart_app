@@ -54,6 +54,11 @@ import AssistantDomain
         set { adapter.isOnScreen = newValue }
     }
     func consumeRoute(_ id: UUID) { if route?.id == id { route = nil } }
+    #if DEBUG && targetEnvironment(simulator)
+    /// UI-test fixtures only (BotWorkspaceUITestFixture.deliverTaskTap): the route a tap on a task notification takes
+    /// (the adapter's onOpen), without a delivered notification or the system notification centre.
+    func openForTesting(_ destination: TaskNotificationDestination) { route = Route(destination: destination) }
+    #endif
 }
 
 @MainActor extension TaskNotificationService {
