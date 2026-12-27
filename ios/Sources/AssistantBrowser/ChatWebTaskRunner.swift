@@ -165,8 +165,12 @@ public enum ChatWebTaskPrompts {
         public var outputTokens = 4096
         /// The task works on the page the person asked on (b6), lent by the browser.
         public var borrowedPage = false
-        public init(searchTemplate: String, fixtureOrigin: URL? = nil, borrowedPage: Bool = false) {
+        /// Play's 每個任務的步數上限 (FeatureFlags.taskStepLimit, AgentLoop maxSteps): at most this many model turns,
+        /// the chat reply that started the task counted as the first. Nil is 不限制, like Play.
+        public var stepLimit: Int?
+        public init(searchTemplate: String, fixtureOrigin: URL? = nil, borrowedPage: Bool = false, stepLimit: Int? = nil) {
             self.searchTemplate = searchTemplate; self.fixtureOrigin = fixtureOrigin; self.borrowedPage = borrowedPage
+            self.stepLimit = stepLimit
         }
     }
 
@@ -268,6 +272,8 @@ public enum ChatWebTaskPrompts {
         var next: (command: ChatWebCommand, raw: String)? = entry.map { ($0, entryRaw) }
         var invalidInARow = 0, invalidTotal = 0
         var languageNudged = false
+        // Model turns toward the step limit; the chat reply that started the task is the first.
+        var turns = entry == nil ? 0 : 1
         do {
             while true {
                 if let (command, raw) = next {
@@ -292,6 +298,13 @@ public enum ChatWebTaskPrompts {
                         }
                     }
                 }
+                if let limit = settings.stepLimit, turns >= limit {
+                    // Play StopRules.stepLimit: the task ends not done (Play's final wrap-up turn is not here).
+                    var ended = result(.notDone, stop: .stepLimit, sources: chooseSources([]))
+                    ended.stepLimit = limit
+                    return ended
+                }
+                turns += 1
                 let raw = try await requestCommand(base: base)
                 if let command = try? ChatWebCommand.parse(raw) {
                     invalidInARow = 0

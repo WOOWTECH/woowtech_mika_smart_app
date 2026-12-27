@@ -72,14 +72,14 @@ struct ChatWebTaskEnvironment {
     /// `borrowed` is the browser page a question was asked on (b6); without it
     /// the task opens pages in a tab of its own.
     init(client: any ChatModelClient, configuration: ModelConfiguration, apiKey: String,
-         environment: ChatWebTaskEnvironment, borrowed: ChatWebTaskTab? = nil) {
+         environment: ChatWebTaskEnvironment, borrowed: ChatWebTaskTab? = nil, stepLimit: Int? = nil) {
         tab = borrowed ?? ChatWebTaskTab(dataStore: environment.dataStore, fixtureOrigin: environment.fixtureOrigin)
         tab.onSignInObserved = environment.onSignInObserved
         tab.downloads = environment.downloads
         let skips = environment.skipsPacing
         runner = ChatWebTaskRunner(client: client, executor: tab, configuration: configuration, apiKey: apiKey,
                                    settings: .init(searchTemplate: environment.searchTemplate, fixtureOrigin: environment.fixtureOrigin,
-                                                   borrowedPage: borrowed != nil),
+                                                   borrowedPage: borrowed != nil, stepLimit: stepLimit),
                                    pause: pause,
                                    sleep: { seconds in
                                        guard !skips else { return }
@@ -297,6 +297,7 @@ enum ChatWebTaskTranscript {
                 case .repeating: reason = localizer.text(.chatWebStopRepeating)
                 case .tooManyFailures: reason = localizer.text(.chatWebStopFailures)
                 case .invalidCommands: reason = localizer.text(.chatWebStopInvalidCommands)
+                case .stepLimit: reason = localizer.text(.chatStepLimitReached(steps: result.stepLimit ?? 0))
                 case .modelFailed, nil: reason = localizer.text(.chatWebStopModelFailed)
                 }
             }

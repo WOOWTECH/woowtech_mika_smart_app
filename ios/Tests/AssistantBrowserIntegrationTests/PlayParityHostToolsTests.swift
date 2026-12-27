@@ -43,9 +43,9 @@ import AssistantSkills
     // MARK: file_create without Office files (D8, D9)
 
     func testWithoutOfficeFilesTheOfferIsPlaysFormats() {
-        let store = ChatFileCreation.tool(store: store(), officeFiles: false)
-        XCTAssertEqual(store.offer, DocumentCreationPrompts.storeOffer)
-        XCTAssertEqual(store.inStep, DocumentCreationPrompts.storeInStep)
+        let storeTool = ChatFileCreation.tool(store: store(), officeFiles: false)
+        XCTAssertEqual(storeTool.offer, DocumentCreationPrompts.storeOffer)
+        XCTAssertEqual(storeTool.inStep, DocumentCreationPrompts.storeInStep)
         XCTAssertEqual(ChatFileCreation.storeFormats, [.pdf, .html, .csv], "Play's create_document enum")
         let office = ChatFileCreation.tool(store: store(), officeFiles: true)
         XCTAssertEqual(office.offer, DocumentCreationPrompts.offer)

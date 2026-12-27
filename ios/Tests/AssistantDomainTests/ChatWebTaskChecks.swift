@@ -254,6 +254,31 @@ import AssistantModels
             try check(requests[1].last?.content.hasPrefix("Host result: your previous reply could not be used") == true, "correction sent")
             try check(result.pagesRead.count == 1, "pages read are kept")
         }
+        // Play's 每個任務的步數上限 (B4c): the chat reply that started the task is step 1, each model turn one more; at the
+        // limit the task ends not done with the limit, and 不限制 (nil) or a large enough limit lets it finish.
+        do {
+            func script() -> ScriptedModel {
+                ScriptedModel([#"{"action":"web_open_link","linkID":1}"#, #"{"action":"web_find","text":"薪資"}"#,
+                               #"{"action":"web_back"}"#, #"{"action":"web_open_link","linkID":2}"#,
+                               #"{"action":"finish","answer":"A 職缺月薪 60,000 元。","sources":[2]}"#])
+            }
+            func limited(_ limit: Int?) async throws -> ChatWebTaskResult {
+                let task = ChatWebTaskRunner(client: script(), executor: tab(), configuration: config, apiKey: "dummy",
+                                             settings: .init(searchTemplate: "x", stepLimit: limit), sleep: { _ in }, jitter: { 0 })
+                return await task.run(conversation: conversation, entry: try ChatWebCommand.parseEntry(entry), entryRaw: entry)
+            }
+            let three = try await limited(3)
+            try check(three.status == .notDone && three.stop == .stepLimit && three.stepLimit == 3,
+                      "a 3-step limit ends the task not done, with the limit")
+            try check(three.modelCalls == 2 && three.steps.map(\.kind) == [.open, .read, .open, .read, .find] && three.answer == nil,
+                      "the entry and two model turns ran, nothing after them")
+            let one = try await limited(1)
+            try check(one.stop == .stepLimit && one.modelCalls == 0 && one.steps.map(\.kind) == [.open, .read], "a 1-step limit runs only the entry")
+            let enough = try await limited(6)
+            try check(enough.status == .succeeded && enough.stop == nil && enough.stepLimit == nil, "six steps are enough for this task")
+            let unlimited = try await limited(nil)
+            try check(unlimited.status == .succeeded && unlimited.modelCalls == 5, "不限制 sets no limit")
+        }
         // A plain-text final answer: asked once to come as finish, and a second one in a row is taken as it is.
         do {
             let prose = "Here are three purifiers sold in Taiwan for a 33 m² living room, with NT$ prices from one review article and its sources."

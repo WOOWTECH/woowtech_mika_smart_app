@@ -2153,7 +2153,7 @@ final class ChatSession: ObservableObject {
         deadline?.cancel(); deadline = nil
         replyPreview = nil
         let task = ChatWebTaskSession(client: client, configuration: configuration, apiKey: key, environment: environment,
-                                      borrowed: borrowed)
+                                      borrowed: borrowed, stepLimit: requestStepLimit)
         webTask = task
         return await task.run(conversation: conversation, entry: entry, entryRaw: raw, request: request)
     }
@@ -2216,6 +2216,8 @@ final class ChatSession: ObservableObject {
         requestStartedAt = Date()
         replyPreview = nil
         isSubmitting = true
+        // A question asked on a page is a task too: Play's TaskRun reads the step limit when it starts.
+        requestStepLimit = selfConfiguration?.taskStepLimit
         isMCPRun = false; mcpReached = false; mcpRequestCatalog = nil; mcpActivity = nil
         mcpSteps = []; mcpStepOwners = [:]; mcpUnavailableServers = []; mcpOmitted = 0; mcpSentCount = 0
         chatError = nil; chatNotice = nil

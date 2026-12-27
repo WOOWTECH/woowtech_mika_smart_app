@@ -497,6 +497,8 @@ public struct ChatWebTaskResult: @unchecked Sendable {
     /// Why the host ended a task the model did not finish.
     public enum Stop: String, Equatable, Sendable {
         case repeating, tooManyFailures, invalidCommands, modelFailed
+        /// The user's 每個任務的步數上限 ran out (Play StopRules.stepLimit); the limit is `stepLimit`.
+        case stepLimit
     }
     public let status: Status
     public let answer: String?
@@ -519,6 +521,8 @@ public struct ChatWebTaskResult: @unchecked Sendable {
     /// Part of the work was not the task's own: the user finished or skipped a
     /// handed-over step, or refused a confirmation (Play's Eligibility.interrupted).
     public let userInterrupted: Bool
+    /// The step limit that ended the task, with stop == .stepLimit.
+    public var stepLimit: Int?
 
     public init(status: Status, answer: String?, reason: String?, stop: Stop?, error: Error?, sources: [ChatWebSource],
                 pagesRead: [ChatWebSource], steps: [ChatWebStep], modelCalls: Int, stopSummary: String? = nil,
