@@ -110,7 +110,10 @@ passed) and approved text/subtitle/browser snapshot transcription. A dedicated
 authenticated PDF worker configuration existed too; it was removed on 2026-11-13
 to match the Play build. Appearance `settings_list`/`settings_set`
 was integrated too and removed on 2026-11-13 with the `configure-mika` entry, to
-match the Play build.
+match the Play build. Both came back on 2026-12-27, like Play 0.1.37-play.10: the
+user's 允許渥屋助理改自己的設定 switch (off by default) gives the chat
+`settings_list`/`settings_set` for the appearance and keep-screen-on, and the
+`configure-mika` entry is in the catalog again.
 The latter integrations still require their revision-specific native and live
 results; implemented entry points alone do not establish full tool parity. See
 [verification](VERIFICATION.md). The original immutable catalog is unchanged.
@@ -133,10 +136,10 @@ The documents entry additionally supports approved 1–3-file static PDF page ex
 
 ### Bundled Skills catalog increment — 2026-11-10
 
-The local catalog archives **five of the six SKILL.md entries at the pinned Mika
-revision** (all but `configure-mika`, removed on 2026-11-13 to match the Play build),
-their **three supporting files**, and the full root **LICENSE and NOTICE**: ten
-original files in total. Their complete UTF-8 contents, including final newlines,
+The local catalog archives **all six SKILL.md entries at the pinned Mika
+revision** (`configure-mika` was removed on 2026-11-13 and added back on 2026-12-27,
+both times to match the Play build), their **three supporting files**, and the full
+root **LICENSE and NOTICE**: eleven original files in total. Their complete UTF-8 contents, including final newlines,
 are retained in
 [`MikaBundledSkills.json`](../Sources/AssistantSkills/Resources/MikaBundledSkills.json).
 Each file carries its original path and SHA-256; the loader also pins the complete

@@ -15,11 +15,12 @@ public enum SkillCatalogError: String, Error, Sendable, LocalizedError {
 }
 
 public enum SkillCatalogRequirement: String, Codable, Sendable, CaseIterable {
-    case androidControl, legacyWebTools, workspaceFiles
+    case settingsAutomation, androidControl, legacyWebTools, workspaceFiles
     case python, shell, fileExport, crossOriginResearch, accountAccess, externalSend, skillMutationTools
 
     public var title: String {
         switch self {
+        case .settingsAutomation: return "要先在「設定 › 任務執行」打開「允許渥屋助理改自己的設定」；只能改外觀與螢幕常亮，不含模型、金鑰或刪除資料"
         case .androidControl: return "Android／其他 App 操作：不在 iOS 範圍"
         case .legacyWebTools: return "原版網頁工具：iOS 提供受控研究與 DOM 操作，非完整瀏覽器能力對齊"
         case .workspaceFiles: return "可選取 PDF、文字與字幕；未提供原版的一般工作區"
@@ -62,6 +63,7 @@ public struct SkillCatalogEntry: Decodable, Equatable, Sendable, Identifiable {
     public var originalExecutionSupported: Bool { false }
     public var readiness: String {
         switch id {
+        case "configure-mika": return "打開「允許渥屋助理改自己的設定」後可改外觀與螢幕常亮；原版能力未完整支援"
         case "skill-authoring": return "可請模型編寫並核准儲存；原版能力未完整支援"
         case "documents": return "可選取 PDF 擷取文字；原版能力未完整支援"
         case "content-transcribe": return "可整理核准的文字、字幕與網頁文字；原版能力未完整支援"
@@ -70,19 +72,20 @@ public struct SkillCatalogEntry: Decodable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// Five of Mika 0c172724's six bundled skills, their three supporting files,
-/// LICENSE and NOTICE are copied verbatim into the immutable resource. iOS
-/// adaptations are separately labeled modifications. Never feed the raw archive
-/// to execution. configure-mika is left out: like the Play build, the model
-/// cannot change the App's settings.
+/// Mika 0c172724's six bundled skills, their three supporting files, LICENSE and
+/// NOTICE are copied verbatim into the immutable resource. iOS adaptations are
+/// separately labeled modifications. Never feed the raw archive to execution.
+/// configure-mika is back (12/27, like Play 0.1.37-play.10's bundled skills): its
+/// settings_list and settings_set exist only while the user's 允許渥屋助理改自己的設定
+/// is on, for the appearance and keep-screen-on (SelfConfigurationStore).
 public struct BundledSkillCatalog: Sendable {
     public static let repository = "https://github.com/wangzan101/Mika"
     public static let pinnedCommit = "0c172724f3f0c96f7345262588072f6e95db1138"
-    public static let entryIDs = ["content-transcribe", "documents", "info-research", "messaging", "skill-authoring"]
+    public static let entryIDs = ["configure-mika", "content-transcribe", "documents", "info-research", "messaging", "skill-authoring"]
     // Pin the complete manifest as well as verifying every embedded file hash.
     // Resource changes require deliberate review; network/downloaded catalogs are
     // not accepted by this loader and cannot silently change readiness or prose.
-    private static let resourceHash = "8ab9d90ac62642bebc191bcdfc9bbb72b8f0bb7ec3d6a8fe65a55d2c572f768a"
+    private static let resourceHash = "cc3c6aa349f5f39af0d9fe0240858e7902ef4f7af7b7df5928c00dfd798e548b"
     public let entries: [SkillCatalogEntry]
     public let license: SkillCatalogDocument
     public let notice: SkillCatalogDocument
@@ -111,7 +114,7 @@ public struct BundledSkillCatalog: Sendable {
             throw SkillCatalogError.invalidCatalog
         }
         let documents = [archive.license, archive.notice] + archive.entries.flatMap { [$0.original] + $0.assets }
-        guard documents.count == 10, Set(documents.map(\.path)).count == documents.count,
+        guard documents.count == 11, Set(documents.map(\.path)).count == documents.count,
               documents.allSatisfy({ !$0.content.isEmpty && $0.content.utf8.count <= 64 * 1024 &&
                   digest(Data($0.content.utf8)) == $0.sha256 }) else { throw SkillCatalogError.invalidCatalog }
         for entry in archive.entries {

@@ -111,7 +111,7 @@ struct CheckChatSkillTools {
     static func catalog(_ bundled: BundledSkillCatalog) throws {
         let catalog = ChatSkillCatalog(bundled: bundled, skills: SkillsState())
         let names = catalog.items.map(\.name)
-        try expect(names == ["content-transcribe", "documents", "info-research", "messaging", "skill-authoring"], "bundled items")
+        try expect(names == ["configure-mika", "content-transcribe", "documents", "info-research", "messaging", "skill-authoring"], "bundled items")
         try expect(catalog.builtinNames == Set(BundledSkillCatalog.entryIDs), "built-in names")
         let documents = catalog.items.first { $0.name == "documents" }
         try expect(documents?.display == "处理 PDF 文档", "display from Play's front matter")
@@ -120,8 +120,10 @@ struct CheckChatSkillTools {
         let index = catalog.index() ?? ""
         let lines = index.components(separatedBy: "\n")
         try expect(lines.first == ChatSkillCatalog.indexHeader, "index header")
-        try expect(lines.count == 6, "one line per skill")
-        try expect(lines[1] == "- skill:content-transcribe(把内容整理成文字):把视频、播客、文章整理成文字:摘要、分章节、摘引文或改写成文章",
+        try expect(lines.count == 7, "one line per skill")
+        try expect(lines[1] == "- skill:configure-mika(改 Mika 自己的设置):用户让 Mika 改自己的设置时用它看和改;模型、Key 与删数据不在其中",
+                   "configure-mika listed like Play's bundled catalog")
+        try expect(lines[2] == "- skill:content-transcribe(把内容整理成文字):把视频、播客、文章整理成文字:摘要、分章节、摘引文或改写成文章",
                    "Play's index line format")
         try expect(catalog.find("PDF").first?.name == "documents", "PDF finds documents")
         try expect(catalog.find("写技能").first?.name == "skill-authoring", "display match finds skill-authoring")
