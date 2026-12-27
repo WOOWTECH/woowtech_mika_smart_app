@@ -232,6 +232,8 @@ public struct MCPConversationLimits: Sendable {
 
     /// Android AgentLoop.DEFAULT_MAX_STEPS.
     public static let maximumSteps = 60
+    /// Play FeatureFlags.MAX_TASK_STEP_LIMIT: the most steps 每個任務的步數上限 allows.
+    public static let maximumTaskSteps = 500
     public static let longestTimeout: Duration = .seconds(30 * 60)
 
     /// Like Android, a task has many steps and no short overall limit; the
@@ -242,6 +244,15 @@ public struct MCPConversationLimits: Sendable {
         self.maximumModelCalls = maximumModelCalls
         self.maximumToolCalls = maximumToolCalls
         self.timeout = timeout
+    }
+
+    /// Play's 每個任務的步數上限 (FeatureFlags.taskStepLimit) for the MCP step:
+    /// that many model calls and tool calls. Play's 不限制 (nil) has no step
+    /// limit; this step still needs one, so it is the most the setting allows
+    /// (500), and the step still ends after 30 minutes.
+    public init(taskStepLimit: Int?) {
+        let steps = min(max(taskStepLimit ?? Self.maximumTaskSteps, 1), Self.maximumTaskSteps)
+        self.init(maximumModelCalls: steps, maximumToolCalls: steps)
     }
 }
 

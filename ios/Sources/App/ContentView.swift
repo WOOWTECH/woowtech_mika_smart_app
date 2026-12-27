@@ -56,6 +56,8 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Extra background time for a reply that is still streaming.
     @State private var replyBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    /// 設定 › 任務執行 › 螢幕保持常亮 (Play KeepAwake): the screen stays on while a task runs.
+    @State private var screenAwake = TaskScreenAwake()
     @Environment(\.colorScheme) private var colorScheme
     private var palette: MikaVisualPalette { MikaVisualPalette(colorScheme) }
     #if WOOWTECHBOT
@@ -311,6 +313,12 @@ struct ContentView: View {
         }
         .onChange(of: session.isSubmitting) { _, submitting in
             if !submitting { endReplyBackgroundTime() }
+        }
+        .onChange(of: session.isWorking, initial: true) { _, working in
+            screenAwake.workingChanged(working, keepScreenOn: preferences.keepScreenOn)
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            screenAwake.sceneChanged(isActive: phase == .active)
         }
         .onChange(of: selection) { previous, destination in
             // Like Play, leaving the browser closes its page; coming back shows the start page.

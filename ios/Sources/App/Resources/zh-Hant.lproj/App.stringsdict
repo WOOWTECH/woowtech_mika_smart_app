@@ -44,6 +44,20 @@
 			<string>%lld 張照片</string>
 		</dict>
 	</dict>
+	<key>chat.steps.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld 步</string>
+		</dict>
+	</dict>
 	<key>chatMcpOmitted</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

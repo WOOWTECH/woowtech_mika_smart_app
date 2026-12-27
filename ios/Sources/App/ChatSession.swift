@@ -411,6 +411,9 @@ final class ChatSession: ObservableObject {
     /// set by the root view. While its switch is on the chat offers Play's
     /// settings_list and settings_set (ChatSelfConfigurationTools).
     weak var selfConfiguration: SelfConfigurationStore?
+    /// 設定 › 任務執行 › 每個任務的步數上限 as it was when the request started
+    /// (Play TaskRun reads taskStepLimit once per task); nil is 不限制.
+    private var requestStepLimit: Int?
     /// Files the assistant made, as cards under the reply that made them. A card is new
     /// transcript content when it comes and when it changes (ChatTranscriptRevision).
     @Published private(set) var createdFiles: [UUID: [ChatCreatedFile]] = [:] {
@@ -1412,6 +1415,7 @@ final class ChatSession: ObservableObject {
         requestStartedAt = Date()
         replyPreview = nil
         isSubmitting = true
+        requestStepLimit = selfConfiguration?.taskStepLimit
         isMCPRun = false
         mcpReached = false
         mcpRequestCatalog = nil
@@ -1580,6 +1584,11 @@ final class ChatSession: ObservableObject {
                 // Do not surface provider error bodies/URLs: they may contain secrets.
                 let leftScreenText: String? = leftScreenMCP
                     ? AppLocalizer(language: self.interfaceLanguage()).text(.chatMcpLeftScreen) : nil
+                // Play StopRules.stepLimit: the user's step limit ended the task.
+                let stepLimitText: String? = Self.reachedStepLimit(mcpStop: (error as? MCPChatStop)?.reason,
+                                                                   skillError: error as? ChatSkillRunError,
+                                                                   limit: self.requestStepLimit)
+                    .map { AppLocalizer(language: self.interfaceLanguage()).text(.chatStepLimitReached(steps: $0)) }
                 let stopText: String? = (error as? MCPChatStop)?.message
                 let changedText: String? = error is MCPChatChanged ? MCPChatChanged.message : nil
                 let profileText: String? = Self.profileFailureMessage(error)
@@ -1588,7 +1597,7 @@ final class ChatSession: ObservableObject {
                     ? "模型仍未提供可用的單一步驟指令，已停止；先前的工具結果保留。" : nil
                 let fallback: String = !mcpRan ? "傳送失敗。請檢查模型設定或網路後重試。"
                     : "MCP 對話未完成，已收到的工具結果保留；請先確認已送出操作，不會自動重試。"
-                let message: String = leftScreenText ?? stopText ?? changedText ?? profileText ?? modelText ?? invalidText ?? fallback
+                let message: String = leftScreenText ?? stepLimitText ?? stopText ?? changedText ?? profileText ?? modelText ?? invalidText ?? fallback
                 // A plain request names its model failure like Android (ModelErrorCopy).
                 let modelFailure = !mcpRan && !leftScreenMCP ? ChatModelFailure(error) : nil
                 // A provider saved at a local-network HTTP address before the App Store app kept plain HTTP on this
@@ -2040,6 +2049,25 @@ final class ChatSession: ObservableObject {
         return preview.text + "\n\n" + AppLocalizer(language: interfaceLanguage()).text(.chatReplyInterruptedNote)
     }
 
+    /// The step limit that ended a request, when it was the user's 每個任務的步數上限
+    /// (Play StopRules.stepLimit, 已達到 N 步上限，任務沒有完成。). The MCP step
+    /// runs with the user's limit itself; the skill tools step only when the
+    /// limit is below its own bounds (ChatSkillRunLimits(taskStepLimit:)).
+    static func reachedStepLimit(mcpStop: MCPConversationStopReason?, skillError: ChatSkillRunError?,
+                                 limit: Int?) -> Int? {
+        guard let limit else { return nil }
+        switch mcpStop {
+        case .modelCallLimit?, .toolCallLimit?: return limit
+        default: break
+        }
+        let own = ChatSkillRunLimits()
+        switch skillError {
+        case .modelCallLimit?: return limit <= own.modelCalls ? limit : nil
+        case .toolCallLimit?: return limit <= own.toolCalls ? limit : nil
+        default: return nil
+        }
+    }
+
     /// Play's truncated_reply nudge (prompts/feedback/loop.md) without the tool clause.
     static let truncatedReplyNudge = "Your reply was cut off by the output limit before it was complete. "
         + "Reply again with a shorter final answer."
@@ -2378,7 +2406,7 @@ final class ChatSession: ObservableObject {
                                                 settingsOn: hostTools.contains { SelfConfigurationCommand.toolNames.contains($0.name) })
         return ChatSkillToolRun(conversation: conversation,
             catalog: { [weak self] in self?.chatSkillCatalog() ?? ChatSkillCatalog(bundled: nil, skills: SkillsState()) },
-            utterances: [utterance], hostTools: hostTools,
+            utterances: [utterance], limits: ChatSkillRunLimits(taskStepLimit: requestStepLimit), hostTools: hostTools,
             save: { [weak self] markdown, version in
                 guard let self, self.requestID == id else { throw CancellationError() }
                 // The model's own save, like Play's: it keeps this request going.
@@ -2603,6 +2631,7 @@ final class ChatSession: ObservableObject {
         let result = try await MCPConversationRunner(client: client).run(
             messages: messages, configuration: configuration, apiKey: key,
             tools: catalog.catalog.tools, resources: catalog.catalog.resources, executor: catalog.catalog,
+            limits: MCPConversationLimits(taskStepLimit: requestStepLimit),
             entry: entry, handoffs: handoffs, hostTools: hostTools,
             onEvent: { [weak self] event in
                 await self?.receiveMCP(event, requestID: requestID)

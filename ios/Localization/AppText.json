@@ -3791,8 +3791,8 @@
       "key": "settings.home.taskRun.detail",
       "parameters": [],
       "translations": {
-        "zh-Hant": "改自己的設定",
-        "en": "Changing its own settings"
+        "zh-Hant": "螢幕常亮與步數上限",
+        "en": "Keep screen on & step limit"
       }
     },
     {
@@ -3809,8 +3809,114 @@
       "key": "settings.selfConfig.detail",
       "parameters": [],
       "translations": {
-        "zh-Hant": "打開後，任務裡會多一件工具，能看和改這些偏好（外觀）。模型和 Key、任何刪資料的操作都不在其中",
-        "en": "When on, tasks get one tool to read and change these preferences (appearance). Models, API keys and anything that deletes data are never included"
+        "zh-Hant": "打開後，任務裡會多一件工具，能看和改這些偏好（外觀、螢幕常亮）。模型和 Key、任何刪資料的操作都不在其中",
+        "en": "When on, tasks get one tool to read and change these preferences (appearance, screen-on). Models, API keys and anything that deletes data are never included"
+      }
+    },
+    {
+      "case": "settingsKeepOn",
+      "key": "settings.keepOn",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "螢幕保持常亮",
+        "en": "Keep screen on"
+      }
+    },
+    {
+      "case": "settingsKeepOnDetail",
+      "key": "settings.keepOn.detail",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "任務進行時螢幕不熄滅，結束後恢復",
+        "en": "The screen stays on while a task runs, then goes back to normal"
+      }
+    },
+    {
+      "case": "settingsStepLimit",
+      "key": "settings.stepLimit",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "每個任務的步數上限",
+        "en": "Step limit per task"
+      }
+    },
+    {
+      "case": "settingsStepLimitDetail",
+      "key": "settings.stepLimit.detail",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "關著表示不限制。到達上限時任務會停下，並說明停在哪一步。",
+        "en": "Off means no limit. When the limit is reached, the task stops and says where it stopped."
+      }
+    },
+    {
+      "case": "settingsStepLimitOff",
+      "key": "settings.stepLimit.off",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "不限制",
+        "en": "No limit"
+      }
+    },
+    {
+      "case": "settingsStepLimitCustom",
+      "key": "settings.stepLimit.custom",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "自訂（1–500）",
+        "en": "Custom (1–500)"
+      }
+    },
+    {
+      "case": "settingsStepLimitCustomApply",
+      "key": "settings.stepLimit.customApply",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "使用",
+        "en": "Use"
+      }
+    },
+    {
+      "case": "settingsStepLimitInvalid",
+      "key": "settings.stepLimit.invalid",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "請輸入 1 到 500 的整數。",
+        "en": "Enter a whole number from 1 to 500."
+      }
+    },
+    {
+      "case": "chatStepsCount",
+      "key": "chat.steps.count",
+      "parameters": [
+        {
+          "name": "count",
+          "type": "Int"
+        }
+      ],
+      "plural": "count",
+      "translations": {
+        "zh-Hant": {
+          "other": "%lld 步"
+        },
+        "en": {
+          "one": "%lld step",
+          "other": "%lld steps"
+        }
+      }
+    },
+    {
+      "case": "chatStepLimitReached",
+      "key": "chat.stepLimitReached",
+      "parameters": [
+        {
+          "name": "steps",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "已達到 %1$lld 步上限，任務沒有完成。",
+        "en": "Reached the %1$lld-step limit; the task isn’t done."
       }
     },
     {

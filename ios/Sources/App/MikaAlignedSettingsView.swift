@@ -88,7 +88,7 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
                         .accessibilityIdentifier("settings.modelJump")
                         Divider().padding(.leading, 60)
                         // Android settings_during_work: 任務執行, between the model and 語言與外觀.
-                        // Only its 允許渥屋助理改自己的設定 is on iOS so far (B4e).
+                        // Its subtitle names the rows iOS has (B4b, B4c; Play also has 自主模式 and 同時任務數).
                         NavigationLink {
                             MikaTaskRunSettingsView(preferences: preferences, languages: languages)
                         } label: {
@@ -213,14 +213,18 @@ struct MikaAlignedSettingsView<MCPDestination: View, MemoryDestination: View>: V
     }
 }
 
-/// Android DuringWorkScreen (任務執行). Of its rows only 允許渥屋助理改自己的設定
-/// is here: off by default, and while it is on the chat offers settings_list
-/// and settings_set for the appearance (Play's store build also has
-/// keep-screen-on, which iOS has no setting for yet).
+/// Android DuringWorkScreen (任務執行), the Play store build's rows that iOS
+/// has: 螢幕保持常亮 (on by default; the screen stays on while a task runs,
+/// TaskScreenAwake) and 每個任務的步數上限 (不限制 by default; Play's dialog
+/// with 30, 60, 120 and 240 steps or a typed 1–500) in one card, then
+/// 允許渥屋助理改自己的設定 (off by default; while it is on the chat offers
+/// settings_list and settings_set for the appearance and keep-screen-on).
+/// Play's 自主模式 and 同時任務數 are not here.
 @MainActor
 private struct MikaTaskRunSettingsView: View {
     @ObservedObject var preferences: SelfConfigurationStore
     @ObservedObject var languages: AppLanguageStore
+    @State private var editingLimit = false
     @Environment(\.colorScheme) private var colorScheme
     private var palette: MikaSettingsPalette { MikaSettingsPalette(scheme: colorScheme) }
     private var localizer: AppLocalizer { AppLocalizer(language: languages.resolved) }
@@ -229,21 +233,27 @@ private struct MikaTaskRunSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 MikaSettingsCard {
-                    Toggle(isOn: Binding(get: { preferences.assistantMayChangeSettings },
-                                         set: { preferences.setAssistantMayChangeSettingsFromUser($0) })) {
-                        HStack(spacing: 14) {
-                            MikaSettingsIconTile(icon: .spark)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: localizer.text(.settingsSelfConfig)).font(.body).foregroundStyle(palette.ink)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Text(verbatim: localizer.text(.settingsSelfConfigDetail)).font(.caption).foregroundStyle(palette.hint)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
+                    VStack(spacing: 0) {
+                        switchRow(icon: .sun, title: .settingsKeepOn, detail: .settingsKeepOnDetail,
+                                  isOn: Binding(get: { preferences.keepScreenOn },
+                                                set: { preferences.setKeepScreenOnFromUser($0) }))
+                            .accessibilityIdentifier("settings.keepScreenOn")
+                        Divider().padding(.leading, 60)
+                        Button { editingLimit = true } label: {
+                            MikaSettingsRow(icon: .clock, title: localizer.text(.settingsStepLimit),
+                                            subtitle: TaskStepLimitInput.label(preferences.taskStepLimit, localizer: localizer),
+                                            accessory: .none)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.stepLimit")
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .frame(minHeight: 52)
-                    .accessibilityIdentifier("settings.selfConfig")
+                }
+                .padding(.top, 12)
+                MikaSettingsCard {
+                    switchRow(icon: .spark, title: .settingsSelfConfig, detail: .settingsSelfConfigDetail,
+                              isOn: Binding(get: { preferences.assistantMayChangeSettings },
+                                            set: { preferences.setAssistantMayChangeSettingsFromUser($0) }))
+                        .accessibilityIdentifier("settings.selfConfig")
                 }
                 .padding(.top, 12)
             }
@@ -253,6 +263,130 @@ private struct MikaTaskRunSettingsView: View {
         .mikaPageCanvas(palette.page)
         .navigationTitle(localizer.text(.settingsHomeTaskRun))
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $editingLimit) {
+            MikaStepLimitSheet(current: preferences.taskStepLimit, localizer: localizer) { limit in
+                preferences.setTaskStepLimitFromUser(limit)
+                editingLimit = false
+            } cancel: {
+                editingLimit = false
+            }
+        }
+    }
+
+    private func switchRow(icon: MikaSettingsIcon, title: AppText, detail: AppText, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: 14) {
+                MikaSettingsIconTile(icon: icon)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: localizer.text(title)).font(.body).foregroundStyle(palette.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(verbatim: localizer.text(detail)).font(.caption).foregroundStyle(palette.hint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .frame(minHeight: 52)
+    }
+}
+
+/// Android StepLimitDialog: 不限制 and the four presets apply when picked; a
+/// typed number (digits only, at most three) applies with 使用 when it is 1–500.
+@MainActor
+private struct MikaStepLimitSheet: View {
+    let current: Int?
+    let localizer: AppLocalizer
+    let pick: (Int?) -> Void
+    let cancel: () -> Void
+    @State private var custom: String
+    @Environment(\.colorScheme) private var colorScheme
+    private var palette: MikaSettingsPalette { MikaSettingsPalette(scheme: colorScheme) }
+
+    init(current: Int?, localizer: AppLocalizer, pick: @escaping (Int?) -> Void, cancel: @escaping () -> Void) {
+        self.current = current; self.localizer = localizer; self.pick = pick; self.cancel = cancel
+        _custom = State(initialValue: TaskStepLimitInput.initialCustom(current))
+    }
+
+    var body: some View {
+        let customValue = TaskStepLimitInput.value(custom)
+        let invalid = !custom.isEmpty && customValue == nil
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: localizer.text(.settingsStepLimitDetail))
+                        .font(.subheadline).foregroundStyle(palette.hint)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 4).padding(.bottom, 8)
+                    MikaSettingsCard {
+                        VStack(spacing: 0) {
+                            MikaSettingsRadioRow(title: localizer.text(.settingsStepLimitOff), selected: current == nil) { pick(nil) }
+                                .accessibilityIdentifier("settings.stepLimit.off")
+                            ForEach(SelfConfigurationStore.taskStepLimitPresets, id: \.self) { steps in
+                                Divider().padding(.leading, 50)
+                                MikaSettingsRadioRow(title: localizer.text(.chatStepsCount(count: steps)),
+                                                     selected: current == steps) { pick(steps) }
+                                    .accessibilityIdentifier("settings.stepLimit.\(steps)")
+                            }
+                        }
+                    }
+                    TextField(localizer.text(.settingsStepLimitCustom), text: Binding(
+                        get: { custom }, set: { custom = TaskStepLimitInput.filtered($0) }))
+                        .keyboardType(.numberPad)
+                        .padding(12)
+                        .background(palette.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(invalid ? palette.bad : Color.clear, lineWidth: 1))
+                        .accessibilityLabel(localizer.text(.settingsStepLimitCustom))
+                        .accessibilityIdentifier("settings.stepLimit.custom")
+                        .padding(.top, 12)
+                    if invalid {
+                        Text(verbatim: localizer.text(.settingsStepLimitInvalid))
+                            .font(.footnote).foregroundStyle(palette.bad)
+                            .padding(.top, 4)
+                            .accessibilityIdentifier("settings.stepLimit.invalid")
+                    }
+                }
+                .padding(16)
+            }
+            .mikaPageCanvas(palette.page)
+            .navigationTitle(localizer.text(.settingsStepLimit))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(localizer.text(.commonCancel), action: cancel)
+                        .accessibilityIdentifier("settings.stepLimit.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(localizer.text(.settingsStepLimitCustomApply)) { if let customValue { pick(customValue) } }
+                        .disabled(customValue == nil)
+                        .accessibilityIdentifier("settings.stepLimit.apply")
+                }
+            }
+        }
+    }
+}
+
+/// The step limit row and dialog's text rules (Android DuringWorkScreen and StepLimitDialog).
+enum TaskStepLimitInput {
+    /// The row's subtitle: N 步, or 不限制.
+    static func label(_ limit: Int?, localizer: AppLocalizer) -> String {
+        limit.map { localizer.text(.chatStepsCount(count: $0)) } ?? localizer.text(.settingsStepLimitOff)
+    }
+
+    /// Android onCustom: digits only, at most three.
+    static func filtered(_ text: String) -> String {
+        String(text.filter { ("0"..."9").contains($0) }.prefix(3))
+    }
+
+    /// The typed number when it is a limit the setting allows (1–500).
+    static func value(_ text: String) -> Int? {
+        guard let value = Int(text), (1...SelfConfigurationStore.maximumTaskStepLimit).contains(value) else { return nil }
+        return value
+    }
+
+    /// The field starts with the current limit when it is not a preset.
+    static func initialCustom(_ current: Int?) -> String {
+        guard let current, !SelfConfigurationStore.taskStepLimitPresets.contains(current) else { return "" }
+        return String(current)
     }
 }
 

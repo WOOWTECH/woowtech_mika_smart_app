@@ -122,6 +122,15 @@ public struct ChatSkillRunLimits: Sendable {
         self.modelCalls = modelCalls; self.toolCalls = toolCalls
         self.formatCorrections = formatCorrections; self.time = time
     }
+
+    /// Play's 每個任務的步數上限 (FeatureFlags.taskStepLimit) in this short
+    /// step: a limit below the step's own bounds lowers them; 不限制 (nil) or a
+    /// larger limit keeps them.
+    public init(taskStepLimit: Int?) {
+        let own = ChatSkillRunLimits()
+        guard let limit = taskStepLimit, limit > 0 else { self = own; return }
+        self.init(modelCalls: min(own.modelCalls, limit), toolCalls: min(own.toolCalls, limit))
+    }
 }
 
 public enum ChatSkillPrompts {

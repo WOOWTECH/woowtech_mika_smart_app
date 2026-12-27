@@ -28,8 +28,8 @@ public struct MCPConversationRunner: Sendable {
                     hostTools: MCPConversationHostTools? = nil,
                     onEvent: @escaping @Sendable (MCPConversationEvent) async -> Void = { _ in },
                     handleLocal: MCPLocalHandler? = nil) async throws -> MCPConversationResult {
-        guard (1...MCPConversationLimits.maximumSteps).contains(limits.maximumModelCalls),
-              (1...MCPConversationLimits.maximumSteps).contains(limits.maximumToolCalls),
+        guard (1...MCPConversationLimits.maximumTaskSteps).contains(limits.maximumModelCalls),
+              (1...MCPConversationLimits.maximumTaskSteps).contains(limits.maximumToolCalls),
               limits.timeout > .zero, limits.timeout <= MCPConversationLimits.longestTimeout else {
             throw MCPConversationError.invalidLimits
         }

@@ -14,12 +14,13 @@ public struct SelfConfigurationOption: Equatable, Sendable {
     public let choices: [String]
 }
 
-/// The App appearance chosen in Settings › 語言與外觀, and the user's switch
-/// 設定 › 任務執行 › 允許渥屋助理改自己的設定 (Play FeatureFlags.selfConfig,
-/// off by default). Only while the switch is on may the assistant's
-/// settings_list and settings_set read and change a setting: like Play's
-/// store build (SelfConfigImpl with phoneControl = false) that is the
-/// appearance; Play's keep-screen-on has no iOS setting yet.
+/// The App appearance chosen in Settings › 語言與外觀, the rows of 設定 ›
+/// 任務執行 (螢幕保持常亮 and 每個任務的步數上限, Play FeatureFlags.keepScreenOn
+/// and taskStepLimit) and the user's switch 允許渥屋助理改自己的設定 (Play
+/// FeatureFlags.selfConfig, off by default). Only while the switch is on may
+/// the assistant's settings_list and settings_set read and change a setting:
+/// like Play's store build (SelfConfigImpl with phoneControl = false) that is
+/// the appearance and keep-screen-on. The step limit is the user's alone.
 /// Inject the app's existing isolated defaults suite. Builds before
 /// 2026-11-13 kept their own model permission (selfConfiguration.allow.v1)
 /// and an authorization revision; those keys are ignored, so an upgrade
@@ -28,16 +29,34 @@ public struct SelfConfigurationOption: Equatable, Sendable {
     @Published public private(set) var appearance: SelfConfigurationAppearance
     /// 允許渥屋助理改自己的設定. Off unless the user turned it on in this build.
     @Published public private(set) var assistantMayChangeSettings: Bool
+    /// 螢幕保持常亮 (Play FeatureFlags.keepScreenOn): on unless turned off. A
+    /// task reads it when it starts (TaskRun), so a change counts from the next task.
+    @Published public private(set) var keepScreenOn: Bool
+    /// 每個任務的步數上限 (Play FeatureFlags.taskStepLimit): 1–500 steps, or nil
+    /// for 不限制, Play's default.
+    @Published public private(set) var taskStepLimit: Int?
     private let defaults: UserDefaults
     private static let appearanceKey = "selfConfiguration.appearance.v1"
     private static let assistantKey = "selfConfiguration.assistantMayChange.v2"
+    private static let keepScreenOnKey = "taskRun.keepScreenOn.v1"
+    private static let taskStepLimitKey = "taskRun.stepLimit.v1"
     /// Play SelfConfigImpl KEY_THEME.
     public static let appearanceSettingKey = "appearance"
+    /// Play SelfConfigImpl KEY_KEEP_ON.
+    public static let keepScreenOnSettingKey = "keep_screen_on"
+    /// Play FeatureFlags.MAX_TASK_STEP_LIMIT.
+    public static let maximumTaskStepLimit = 500
+    /// Play STEP_LIMIT_PRESETS (SettingsSubPages.kt); any other number is typed in.
+    public static let taskStepLimitPresets = [30, 60, 120, 240]
 
     public init(defaults: UserDefaults) {
         self.defaults = defaults
         appearance = SelfConfigurationAppearance(rawValue: defaults.string(forKey: Self.appearanceKey) ?? "") ?? .system
         assistantMayChangeSettings = defaults.bool(forKey: Self.assistantKey)
+        keepScreenOn = defaults.object(forKey: Self.keepScreenOnKey) as? Bool ?? true
+        // Play: a stored 0 (or anything outside 1–500) is 不限制.
+        let limit = defaults.integer(forKey: Self.taskStepLimitKey)
+        taskStepLimit = (1...Self.maximumTaskStepLimit).contains(limit) ? limit : nil
     }
 
     /// Only a direct user action should call this API.
@@ -52,14 +71,31 @@ public struct SelfConfigurationOption: Equatable, Sendable {
         assistantMayChangeSettings = allowed
     }
 
+    /// Only the user's 螢幕保持常亮 switch calls this; the assistant's
+    /// settings_set goes through setFromAssistant.
+    public func setKeepScreenOnFromUser(_ on: Bool) {
+        defaults.set(on, forKey: Self.keepScreenOnKey)
+        keepScreenOn = on
+    }
+
+    /// Only the user's 每個任務的步數上限 choice calls this; no model tool can.
+    /// Like Play's setTaskStepLimit, nil or 0 is 不限制 and a number above 500 is 500.
+    public func setTaskStepLimitFromUser(_ limit: Int?) {
+        let stored = min(max(limit ?? 0, 0), Self.maximumTaskStepLimit)
+        defaults.set(stored, forKey: Self.taskStepLimitKey)
+        taskStepLimit = stored == 0 ? nil : stored
+    }
+
     /// Play SelfConfig.options(): what the assistant may change now, with the
     /// current values. Empty while the switch is off.
     public func assistantOptions() -> [SelfConfigurationOption] {
         guard assistantMayChangeSettings else { return [] }
-        // Play's label is one fixed Chinese word in every language (SelfConfigImpl: 外观, Simplified); this App
-        // shows Traditional Chinese, so the word is 外觀. Only the model reads it.
+        // Play's labels are fixed Chinese in every language (SelfConfigImpl: 外观, 干活时屏幕常亮, Simplified); this
+        // App shows Traditional Chinese, so the same words are written 外觀 and 幹活時屏幕常亮. Only the model reads them.
         return [SelfConfigurationOption(key: Self.appearanceSettingKey, label: "外觀", value: appearance.rawValue,
-                                        choices: SelfConfigurationAppearance.allCases.map(\.rawValue))]
+                                        choices: SelfConfigurationAppearance.allCases.map(\.rawValue)),
+                SelfConfigurationOption(key: Self.keepScreenOnSettingKey, label: "幹活時屏幕常亮",
+                                        value: keepScreenOn ? "on" : "off", choices: ["on", "off"])]
     }
 
     /// Play SelfConfig.set: nil once the setting is changed, else why it was
@@ -75,6 +111,17 @@ public struct SelfConfigurationOption: Equatable, Sendable {
             }
             defaults.set(mode.rawValue, forKey: Self.appearanceKey)
             appearance = mode
+            return nil
+        case Self.keepScreenOnSettingKey:
+            // Play SelfConfigImpl onOff(): on, true, yes or off, false, no.
+            let on: Bool
+            switch normalized {
+            case "on", "true", "yes": on = true
+            case "off", "false", "no": on = false
+            default: return "value is on or off"
+            }
+            defaults.set(on, forKey: Self.keepScreenOnKey)
+            keepScreenOn = on
             return nil
         default:
             return "there is no such setting"

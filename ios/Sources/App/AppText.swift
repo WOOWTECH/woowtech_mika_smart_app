@@ -406,6 +406,16 @@ enum AppText: Equatable {
     case settingsHomeTaskRunDetail
     case settingsSelfConfig
     case settingsSelfConfigDetail
+    case settingsKeepOn
+    case settingsKeepOnDetail
+    case settingsStepLimit
+    case settingsStepLimitDetail
+    case settingsStepLimitOff
+    case settingsStepLimitCustom
+    case settingsStepLimitCustomApply
+    case settingsStepLimitInvalid
+    case chatStepsCount(count: Int)
+    case chatStepLimitReached(steps: Int)
     case settingsNotificationsTitle
     case settingsHomeNotificationDetail
     case settingsNotificationsNormal
@@ -1848,6 +1858,16 @@ enum AppText: Equatable {
         case .settingsHomeTaskRunDetail: return "settings.home.taskRun.detail"
         case .settingsSelfConfig: return "settings.selfConfig"
         case .settingsSelfConfigDetail: return "settings.selfConfig.detail"
+        case .settingsKeepOn: return "settings.keepOn"
+        case .settingsKeepOnDetail: return "settings.keepOn.detail"
+        case .settingsStepLimit: return "settings.stepLimit"
+        case .settingsStepLimitDetail: return "settings.stepLimit.detail"
+        case .settingsStepLimitOff: return "settings.stepLimit.off"
+        case .settingsStepLimitCustom: return "settings.stepLimit.custom"
+        case .settingsStepLimitCustomApply: return "settings.stepLimit.customApply"
+        case .settingsStepLimitInvalid: return "settings.stepLimit.invalid"
+        case .chatStepsCount: return "chat.steps.count"
+        case .chatStepLimitReached: return "chat.stepLimitReached"
         case .settingsNotificationsTitle: return "settings.notifications.title"
         case .settingsHomeNotificationDetail: return "settings.home.notification.detail"
         case .settingsNotificationsNormal: return "settings.notifications.normal"
@@ -2915,6 +2935,8 @@ enum AppText: Equatable {
         case .browserSearchQuoted(let query): return [query]
         case .browserChromeSearchEngine(let name): return [name]
         case .browserChromeSearchMatch(let query, let engine): return [query, engine]
+        case .chatStepsCount(let count): return [Int64(count)]
+        case .chatStepLimitReached(let steps): return [Int64(steps)]
         case .settingsNotificationsLowered(let count): return [Int64(count)]
         case .settingsMCPCount(let count): return [Int64(count)]
         case .modelsUsedBy(let roles): return [roles]
@@ -3463,9 +3485,19 @@ enum AppText: Equatable {
         case .settingsHomeModelOpenHint: return "開啟模型設定頁"
         case .settingsHomeLanguageAppearance: return "語言與外觀"
         case .settingsHomeTaskRun: return "任務執行"
-        case .settingsHomeTaskRunDetail: return "改自己的設定"
+        case .settingsHomeTaskRunDetail: return "螢幕常亮與步數上限"
         case .settingsSelfConfig: return "允許渥屋助理改自己的設定"
-        case .settingsSelfConfigDetail: return "打開後，任務裡會多一件工具，能看和改這些偏好（外觀）。模型和 Key、任何刪資料的操作都不在其中"
+        case .settingsSelfConfigDetail: return "打開後，任務裡會多一件工具，能看和改這些偏好（外觀、螢幕常亮）。模型和 Key、任何刪資料的操作都不在其中"
+        case .settingsKeepOn: return "螢幕保持常亮"
+        case .settingsKeepOnDetail: return "任務進行時螢幕不熄滅，結束後恢復"
+        case .settingsStepLimit: return "每個任務的步數上限"
+        case .settingsStepLimitDetail: return "關著表示不限制。到達上限時任務會停下，並說明停在哪一步。"
+        case .settingsStepLimitOff: return "不限制"
+        case .settingsStepLimitCustom: return "自訂（1–500）"
+        case .settingsStepLimitCustomApply: return "使用"
+        case .settingsStepLimitInvalid: return "請輸入 1 到 500 的整數。"
+        case .chatStepsCount: return "%lld 步"
+        case .chatStepLimitReached: return "已達到 %1$lld 步上限，任務沒有完成。"
         case .settingsNotificationsTitle: return "通知"
         case .settingsHomeNotificationDetail: return "什麼時候彈出、去系統裡改"
         case .settingsNotificationsNormal: return "正常"

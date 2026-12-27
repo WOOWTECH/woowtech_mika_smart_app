@@ -248,7 +248,7 @@ enum MCPConversationChecks {
                      "malformed isError is a protocol problem, not a claimed tool error")
         count += try await expect(.modelResponseTooLarge) { _ = try await run(Model([String(repeating: "x", count: MCPConversationRunner.maximumModelResponseBytes + 1)]), Executor()) }
         count += try await expect(.invalidCatalog) { _ = try await run(Model([finish]), Executor(), tools: [tool, tool]) }
-        count += try await expect(.invalidLimits) { _ = try await run(Model([finish]), Executor(), limits: .init(maximumModelCalls: 61)) }
+        count += try await expect(.invalidLimits) { _ = try await run(Model([finish]), Executor(), limits: .init(maximumModelCalls: MCPConversationLimits.maximumTaskSteps + 1)) }
         count += try await expect(.invalidLimits) { _ = try await run(Model([finish]), Executor(), limits: .init(timeout: .seconds(30 * 60 + 1))) }
         let wide = (0..<70).map { MCPTool(name: "tool_\($0)", description: nil, inputSchema: .object(["type": .string("object")])) }
         let wideRun = try await run(Model([finish]), Executor(), tools: wide)
@@ -319,6 +319,20 @@ enum MCPConversationChecks {
         try c.expect(limited.stopReason == .toolCallLimit && limited.modelCallCount == 2 && limited.steps.count == 1, "action limit")
         let last = try await run(Model([try call(), finish]), Executor(), limits: .init(maximumModelCalls: 1))
         try c.expect(last.stopReason == .modelCallLimit && last.modelCallCount == 1 && last.answer == nil, "model limit retains actual step without inventing answer")
+        // Play's 每個任務的步數上限 (B4c): the user's limit is this step's; 不限制 is the most the setting allows.
+        let thirty = MCPConversationLimits(taskStepLimit: 30)
+        try c.expect(thirty.maximumModelCalls == 30 && thirty.maximumToolCalls == 30, "a 30-step limit is 30 model and tool calls")
+        let unlimited = MCPConversationLimits(taskStepLimit: nil)
+        try c.expect(unlimited.maximumModelCalls == MCPConversationLimits.maximumTaskSteps
+            && unlimited.maximumToolCalls == MCPConversationLimits.maximumTaskSteps
+            && unlimited.timeout == MCPConversationLimits.longestTimeout, "不限制 is 500 steps, still within 30 minutes")
+        try c.expect(MCPConversationLimits(taskStepLimit: 9_999).maximumToolCalls == MCPConversationLimits.maximumTaskSteps
+            && MCPConversationLimits(taskStepLimit: -3).maximumToolCalls == 1, "a limit is kept within 1–500")
+        let oneStep = try await run(Model([try call(), try call(changed), finish]), Executor(), limits: .init(taskStepLimit: 1))
+        try c.expect((oneStep.stopReason == .modelCallLimit || oneStep.stopReason == .toolCallLimit)
+            && oneStep.steps.count == 1 && oneStep.answer == nil, "a 1-step limit stops after one step")
+        let longLimit = try await run(Model([try call(), finish]), Executor(), limits: .init(taskStepLimit: 240))
+        try c.expect(longLimit.stopReason == .finished && longLimit.steps.count == 1, "a limit above the old 60 is accepted")
         let orderA: JSONValue = .object(["a": .number(1), "b": .string("x")])
         let orderB: JSONValue = .object(["b": .string("x"), "a": .number(1)])
         let canonicalExecutor = Executor()

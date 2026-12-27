@@ -115,6 +115,8 @@ enum MikaSettingsIcon {
     case chart
     /// Android MikaIcons.Moon (任務執行).
     case moon
+    /// Android MikaIcons.Sun (螢幕保持常亮) and Clock (每個任務的步數上限).
+    case sun, clock
 }
 
 struct MikaSettingsIconTile: View {
@@ -503,6 +505,21 @@ struct MikaSettingsIconShape: Shape {
             path.addArc(center: CGPoint(x: 12.643, y: 11.357), radius: 8,
                         startAngle: .degrees(246.87), endAngle: .degrees(23.13), clockwise: true)
             path.closeSubpath()
+        case .sun:
+            // Android Sun: a 3.6 circle and eight 1.8 rays.
+            path.addEllipse(in: CGRect(x: 8.4, y: 8.4, width: 7.2, height: 7.2))
+            let rays: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+                (12, 3, 12, 4.8), (12, 19.2, 12, 21), (3, 12, 4.8, 12), (19.2, 12, 21, 12),
+                (5.64, 5.64, 6.84, 6.84), (17.16, 17.16, 18.36, 18.36), (5.64, 18.36, 6.84, 17.16), (17.16, 6.84, 18.36, 5.64)]
+            for ray in rays {
+                path.move(to: CGPoint(x: ray.0, y: ray.1)); path.addLine(to: CGPoint(x: ray.2, y: ray.3))
+            }
+        case .clock:
+            // Android Clock: a 9 circle, the hands "M12 7 v5 l3 2".
+            path.addEllipse(in: CGRect(x: 3, y: 3, width: 18, height: 18))
+            path.move(to: CGPoint(x: 12, y: 7))
+            path.addLine(to: CGPoint(x: 12, y: 12))
+            path.addLine(to: CGPoint(x: 15, y: 14))
         }
         return path.applying(CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24)
             .translatedBy(x: rect.minX, y: rect.minY))

@@ -6,10 +6,12 @@ import Foundation
 import XCTest
 #endif
 
-/// Settings › 語言與外觀 keeps the appearance in its own defaults suite. As on
-/// the Play build, the assistant's settings_list and settings_set may read and
-/// change it only while 設定 › 任務執行 › 允許渥屋助理改自己的設定 is on (off
-/// by default; the permission older builds stored does not count).
+/// Settings › 語言與外觀 keeps the appearance in its own defaults suite, and 設定
+/// › 任務執行 its 螢幕保持常亮 (on by default) and 每個任務的步數上限 (不限制 by
+/// default). As on the Play build, the assistant's settings_list and
+/// settings_set may read and change the appearance and keep-screen-on only
+/// while 設定 › 任務執行 › 允許渥屋助理改自己的設定 is on (off by default; the
+/// permission older builds stored does not count).
 @MainActor enum SelfConfigurationChecks {
     struct Failure: Error, LocalizedError {
         let message: String
@@ -28,6 +30,8 @@ import XCTest
     static var assertions = 0
     static let appearanceKey = "selfConfiguration.appearance.v1"
     static let assistantKey = "selfConfiguration.assistantMayChange.v2"
+    static let keepScreenOnKey = "taskRun.keepScreenOn.v1"
+    static let stepLimitKey = "taskRun.stepLimit.v1"
     static func expect(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
         assertions += 1
         if try !value() { throw Failure(message: message) }
@@ -183,12 +187,15 @@ import XCTest
         let listText = SelfConfigurationTools.run(.list, store: scope.store)
         let list = try object(listText)
         let settings = list["settings"] as? [[String: Any]] ?? []
-        try expect(list["ok"] as? Bool == true && settings.count == 1, "one setting is listed")
+        try expect(list["ok"] as? Bool == true && settings.count == 2, "two settings are listed, like Play's store build")
         try expect(settings.first?["key"] as? String == "appearance" && settings.first?["label"] as? String == "外觀"
             && settings.first?["value"] as? String == "system"
             && settings.first?["choices"] as? [String] == ["system", "light", "dark"], "the appearance, its value and choices")
-        try expect(!listText.contains("keep_screen_on") && !listText.contains("operating_pace") && !listText.contains("model"),
-                   "no keep-screen-on, phone or model setting")
+        try expect(settings.last?["key"] as? String == "keep_screen_on" && settings.last?["label"] as? String == "幹活時屏幕常亮"
+            && settings.last?["value"] as? String == "on" && settings.last?["choices"] as? [String] == ["on", "off"],
+                   "then keep-screen-on, on by default, with on and off")
+        try expect(!listText.contains("operating_pace") && !listText.contains("mute_apps") && !listText.contains("capsule")
+            && !listText.contains("step") && !listText.contains("model"), "no phone, step limit or model setting")
 
         var observed: [SelfConfigurationAppearance] = []
         let subscription = scope.store.$appearance.sink { observed.append($0) }; defer { subscription.cancel() }
@@ -206,18 +213,95 @@ import XCTest
                    "missing value")
         try expect(try refusal(SelfConfigurationTools.run(.set(key: "appearance", value: "sepia"), store: scope.store), "bad_value",
                                "appearance is one of system, light, dark"), "a value outside the choices")
-        for key in ["keep_screen_on", "operating_pace", "mute_apps", "capsule", "model", "Appearance"] {
+        for key in ["operating_pace", "mute_apps", "capsule", "model", "task_step_limit", "Appearance", "Keep_Screen_On"] {
             try expect(try refusal(SelfConfigurationTools.run(.set(key: key, value: "on"), store: scope.store), "bad_value",
                                    "there is no such setting"), "no such setting: " + key)
         }
         try expect(scope.store.appearance == .dark, "refused changes leave the appearance alone")
         let written = Set((scope.defaults.persistentDomain(forName: scope.name) ?? [:]).keys)
         try expect(written == [appearanceKey, assistantKey], "only the appearance and the switch are ever written")
+        try expect(scope.store.keepScreenOn, "refused changes leave keep-screen-on alone")
 
         scope.store.setAssistantMayChangeSettingsFromUser(false)
         try expect(try refusal(SelfConfigurationTools.run(.set(key: "appearance", value: "light"), store: scope.store), "not_allowed")
             && scope.store.appearance == .dark, "a switch turned off during a request stops the next change")
         try expect(try refusal(SelfConfigurationTools.invalidArguments, "invalid_arguments"), "an unreadable command runs nothing")
+    }
+
+    /// 設定 › 任務執行 › 螢幕保持常亮 and 每個任務的步數上限 (Play FeatureFlags
+    /// keepScreenOn, default on, and taskStepLimit, default 不限制, 1–500).
+    static func taskRunSettings() throws {
+        let scope = Scope(); defer { scope.cleanup() }
+        try expect(scope.store.keepScreenOn, "keep-screen-on is on by default, like Play")
+        try expect(scope.store.taskStepLimit == nil, "the step limit is 不限制 by default, like Play")
+        try expect(scope.defaults.object(forKey: keepScreenOnKey) == nil && scope.defaults.object(forKey: stepLimitKey) == nil,
+                   "reading does not persist a default")
+        try expect(SelfConfigurationStore.taskStepLimitPresets == [30, 60, 120, 240]
+            && SelfConfigurationStore.maximumTaskStepLimit == 500, "Play's presets and largest limit")
+
+        var screen: [Bool] = [], limits: [Int?] = []
+        let a = scope.store.$keepScreenOn.sink { screen.append($0) }, b = scope.store.$taskStepLimit.sink { limits.append($0) }
+        defer { a.cancel(); b.cancel() }
+        scope.store.setKeepScreenOnFromUser(false)
+        scope.store.setTaskStepLimitFromUser(60)
+        try expect(screen == [true, false] && limits == [nil, 60], "both publish at once")
+        let reopened = SelfConfigurationStore(defaults: UserDefaults(suiteName: scope.name)!)
+        try expect(!reopened.keepScreenOn && reopened.taskStepLimit == 60, "both survive another store instance")
+        let written = Set((scope.defaults.persistentDomain(forName: scope.name) ?? [:]).keys)
+        try expect(written == [keepScreenOnKey, stepLimitKey], "each writes only its own key")
+        try expect(!scope.store.assistantMayChangeSettings && scope.store.appearance == .system, "nothing else changes")
+
+        // Like Play's setTaskStepLimit: nil or 0 is 不限制, a larger number is 500, a typed number stays as it is.
+        for (given, kept) in [(75, 75), (1, 1), (500, 500), (501, 500), (9_999, 500)] as [(Int, Int)] {
+            scope.store.setTaskStepLimitFromUser(given)
+            try expect(scope.store.taskStepLimit == kept
+                && SelfConfigurationStore(defaults: scope.defaults).taskStepLimit == kept, "limit \(given) is kept as \(kept)")
+        }
+        for given in [nil, 0, -5] as [Int?] {
+            scope.store.setTaskStepLimitFromUser(60)
+            scope.store.setTaskStepLimitFromUser(given)
+            try expect(scope.store.taskStepLimit == nil && SelfConfigurationStore(defaults: scope.defaults).taskStepLimit == nil,
+                       "\(String(describing: given)) is 不限制")
+        }
+        // A stored value outside 1–500 (Play keeps 0 for 不限制) loads as 不限制; loading rewrites nothing.
+        for stored in [0, 501, -1] {
+            scope.defaults.set(stored, forKey: stepLimitKey)
+            try expect(SelfConfigurationStore(defaults: scope.defaults).taskStepLimit == nil
+                && scope.defaults.integer(forKey: stepLimitKey) == stored, "stored \(stored) is 不限制")
+        }
+        scope.store.setKeepScreenOnFromUser(true)
+        try expect(SelfConfigurationStore(defaults: scope.defaults).keepScreenOn, "turning it back on survives too")
+    }
+
+    /// Play SelfConfigImpl KEY_KEEP_ON: settings_set takes on, true, yes or
+    /// off, false, no (any case, trimmed), returns on or off, and refuses the rest.
+    static func keepScreenOnTool() throws {
+        let scope = Scope(); defer { scope.cleanup() }
+        func object(_ text: String) throws -> [String: Any] {
+            guard let value = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+                throw Failure(message: "not a JSON object: " + text)
+            }
+            return value
+        }
+        let refused = try object(SelfConfigurationTools.run(.set(key: "keep_screen_on", value: "off"), store: scope.store))
+        try expect(refused["error"] as? String == "not_allowed" && scope.store.keepScreenOn
+            && scope.defaults.object(forKey: keepScreenOnKey) == nil, "with the switch off keep-screen-on is not changed")
+        scope.store.setAssistantMayChangeSettingsFromUser(true)
+        for (value, on) in [("off", false), ("ON", true), (" no ", false), ("Yes", true), ("false", false), ("true", true)] {
+            let result = try object(SelfConfigurationTools.run(.set(key: "keep_screen_on", value: value), store: scope.store))
+            try expect(result["ok"] as? Bool == true && result["key"] as? String == "keep_screen_on"
+                && result["value"] as? String == (on ? "on" : "off"), "settings_set " + value + " returns the new value")
+            try expect(scope.store.keepScreenOn == on && SelfConfigurationStore(defaults: scope.defaults).keepScreenOn == on,
+                       "settings_set " + value + " is saved like the user's own choice")
+        }
+        for value in ["1", "enabled", "maybe"] {
+            let result = try object(SelfConfigurationTools.run(.set(key: "keep_screen_on", value: value), store: scope.store))
+            try expect(result["ok"] as? Bool == false && result["error"] as? String == "bad_value"
+                && result["message"] as? String == "value is on or off" && scope.store.keepScreenOn, "refused: " + value)
+        }
+        try expect(scope.store.appearance == .system && scope.store.taskStepLimit == nil, "nothing else changes")
+        let listed = try object(SelfConfigurationTools.run(.list, store: scope.store))["settings"] as? [[String: Any]]
+        try expect(listed?.last?["value"] as? String == "on", "settings_list shows the current value")
     }
 }
 
@@ -230,6 +314,8 @@ import XCTest
         try SelfConfigurationChecks.assistantSwitch(); print("PASS the assistant switch is off by default and kept under its own key")
         try SelfConfigurationChecks.toolCommands(); print("PASS settings_list and settings_set commands are closed")
         try SelfConfigurationChecks.toolResults(); print("PASS settings tool results, refusals and writes")
+        try SelfConfigurationChecks.taskRunSettings(); print("PASS keep-screen-on and step limit defaults, limits and writes")
+        try SelfConfigurationChecks.keepScreenOnTool(); print("PASS settings_set keep_screen_on values and refusals")
         let scope = SelfConfigurationChecks.Scope(); defer { scope.cleanup() }
         try SelfConfigurationChecks.expect(scope.store.preferredColorScheme == nil, "system appearance removes override")
         scope.store.setAppearanceFromUser(.dark)
@@ -249,6 +335,8 @@ import XCTest
     func testAssistantSwitchIsOffByDefaultAndPersists() throws { try SelfConfigurationChecks.assistantSwitch() }
     func testSettingsToolCommandsAreClosed() throws { try SelfConfigurationChecks.toolCommands() }
     func testSettingsToolResultsAndWrites() throws { try SelfConfigurationChecks.toolResults() }
+    func testKeepScreenOnAndStepLimitSettings() throws { try SelfConfigurationChecks.taskRunSettings() }
+    func testSettingsSetChangesKeepScreenOn() throws { try SelfConfigurationChecks.keepScreenOnTool() }
 }
 #endif
 #endif
