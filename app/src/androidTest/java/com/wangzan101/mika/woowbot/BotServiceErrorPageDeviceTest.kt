@@ -2,16 +2,19 @@ package com.wangzan101.mika.woowbot
 
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.printToLog
+import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -45,6 +48,11 @@ import java.util.concurrent.atomic.AtomicReference
  * - a 503 gets it; Cloudflare's 503 check (cf-mitigated: challenge) and a 404 (a single-page app's deep link) do not;
  * - Retry after the service is back takes the page away and the website loads;
  * - the website's own location.reload of the same address that fails keeps the page up (review 2026-12-27, fifth round).
+ *
+ * The compose test clock only moves while the test synchronises through the compose rule (as BotTabletLayoutDeviceTest
+ * notes). The activity's opening overlay goes from a LaunchedEffect loop that waits with delay(200), so it goes only while a
+ * compose waitUntil moves the clock; a plain sleep leaves it up, and it takes the taps meant for the error page under it
+ * (CI 2026-12-27: Retry was tapped on the overlay, nothing reloaded). Before a tap the test waits for the overlay to go.
  *
  * Synthetic data only, disposable emulator only (device test, runs on GitHub emulator CI). Strings come from R.string as the
  * running activity shows them, never hard-coded.
@@ -115,7 +123,7 @@ class BotServiceErrorPageDeviceTest {
         val service = BotServices.registry(context).add(name, origin, allowHttpLan = true)
         services += service
         scenario?.close()
-        errorTitle = null
+        errorTitle = null; overlayLabels = null
         scenario = ActivityScenario.launch(BotServiceActivity.intent(context, service.id))
     }
 
@@ -166,7 +174,60 @@ class BotServiceErrorPageDeviceTest {
             if (view != null && js(view, "document.title") == "\"$title\"") return view
             SystemClock.sleep(250)
         }
-        throw AssertionError("timed out waiting for the website page $title")
+        throw AssertionError("timed out waiting for the website page $title; " + diagnosis())
+    }
+
+    /**
+     * The top bar's services button is there (it shows once the opening overlay has gone, on the error page too) and no
+     * overlay text is left. Until then the overlay takes the taps meant for the page under it.
+     */
+    private fun overlayGone(): Boolean {
+        val labels = overlayLabels ?: (listOf(R.string.bot_services_switch) + OVERLAY_TEXTS).map { str(it) }.also { overlayLabels = it }
+        val bar = compose.onAllNodesWithContentDescription(labels.first(), substring = false)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        return bar && labels.drop(1).none { count(it) > 0 }
+    }
+
+    /** The services button's label, then the overlay's texts, as the activity shows them; read once per launch. */
+    private var overlayLabels: List<String>? = null
+
+    /** Through compose waitUntil, which moves the test clock, so the activity's transition loop runs on. */
+    private fun awaitOverlayGone(what: String) {
+        try { compose.waitUntil(20_000) { overlayGone() } }
+        catch (timeout: ComposeTimeoutException) { throw AssertionError("$what: the opening overlay is still up; " + diagnosis(), timeout) }
+    }
+
+    /** A request for the website's address after [before] (Retry or a reload reached the server); polled, never a fixed sleep. */
+    private fun awaitRootRequestAfter(before: Int, what: String) {
+        val end = SystemClock.elapsedRealtime() + 20_000
+        while (rootRequests.get() <= before) {
+            if (SystemClock.elapsedRealtime() >= end) {
+                throw AssertionError("$what: no request for the website within 20 s (before=$before); " + diagnosis())
+            }
+            SystemClock.sleep(100)
+        }
+    }
+
+    private fun tapRetry() =
+        compose.onNode(hasText(str(R.string.bot_services_retry), substring = false) and hasClickAction()).performClick()
+
+    /**
+     * What a failed wait saw, so a CI failure tells "no request was sent" from "sent but not shown": the website's request
+     * count, the error page and the overlay, and the shown WebView's address (scheme and path only, never host or port) and title.
+     */
+    private fun diagnosis(): String {
+        val view = runCatching { currentWeb() }.getOrNull()
+        var address = "-"
+        var viewTitle: String? = null
+        if (view != null) instrumentation.runOnMainSync {
+            address = view.url?.let { url -> android.net.Uri.parse(url).let { (it.scheme ?: "?") + ":" + (it.path ?: "") } } ?: "null"
+            viewTitle = view.title
+        }
+        val documentTitle = view?.let { v -> runCatching { js(v, "document.title") }.getOrElse { "js failed: " + it.javaClass.simpleName } }
+        val error = runCatching { errorShown().toString() }.getOrElse { "unknown: " + it.javaClass.simpleName }
+        val overlay = runCatching { (!overlayGone()).toString() }.getOrElse { "unknown: " + it.javaClass.simpleName }
+        return "rootRequests=${rootRequests.get()} mode=${mode.get()} errorPageShown=$error overlayUp=$overlay " +
+            "webViewFound=${view != null} url=$address webView.title=$viewTitle document.title=$documentTitle"
     }
 
     /** The error page stays (or stays away) for [millis]: checked every 250 ms, so a page that goes early is seen. */
@@ -180,7 +241,12 @@ class BotServiceErrorPageDeviceTest {
 
     private fun evidence(block: () -> Unit) {
         try { block() } catch (t: Throwable) {
-            runCatching { compose.onAllNodes(isRoot()).printToLog("BotServiceErrorPage") }
+            // The whole unmerged tree (the collection's default depth printed the roots only), in lines under logcat's limit.
+            runCatching {
+                compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = Int.MAX_VALUE)
+                    .lineSequence().chunked(40).forEach { Log.d("BotServiceErrorPage", it.joinToString("\n")) }
+            }
+            runCatching { Log.d("BotServiceErrorPage", "at failure: " + diagnosis()) }
             throw t
         }
     }
@@ -234,14 +300,17 @@ class BotServiceErrorPageDeviceTest {
         mode.set(Mode.UNAVAILABLE)
         open(siteOrigin, "Synthetic retry")
         awaitErrorPage()
-        // The opening overlay goes once the error page is up (within a few hundred ms); until then it takes the taps.
+        // The 503 came while the opening overlay was up (the first load). The overlay goes once the activity sees the error
+        // page, on its next transition round; under the compose test clock that round comes only while the clock moves.
+        awaitOverlayGone("the error page is uncovered before Retry")
         holds(1_500, shown = true, what = "the 503 keeps the error page before Retry")
         val before = rootRequests.get()
         mode.set(Mode.OK)
-        compose.onNode(hasText(str(R.string.bot_services_retry), substring = false) and hasClickAction()).performClick()
+        tapRetry()
+        // First that Retry reached the server at all, then that the website shows.
+        awaitRootRequestAfter(before, "Retry loads the page again")
         awaitTitle(OK_TITLE)
         compose.waitUntil(10_000) { !errorShown() }
-        assertTrue("Retry loaded the page again", rootRequests.get() > before)
         holds(3_000, shown = false, what = "the website that loaded after Retry stays visible")
     }
 
@@ -262,8 +331,11 @@ class BotServiceErrorPageDeviceTest {
         // WebView's own error document finishes after the failure (under another address); it must not clear the page.
         holds(6_000, shown = true, what = "the failed same-address reload keeps the error page up")
         // And the way out still works: the service is back, Retry shows the website.
+        awaitOverlayGone("the error page is uncovered before Retry")
+        val beforeRetry = rootRequests.get()
         mode.set(Mode.OK)
-        compose.onNode(hasText(str(R.string.bot_services_retry), substring = false) and hasClickAction()).performClick()
+        tapRetry()
+        awaitRootRequestAfter(beforeRetry, "Retry loads the page again")
         awaitTitle(OK_TITLE)
         compose.waitUntil(10_000) { !errorShown() }
     }
@@ -275,5 +347,8 @@ class BotServiceErrorPageDeviceTest {
         const val UNAVAILABLE_TITLE = "Synthetic unavailable"
         const val CHALLENGE_TITLE = "Synthetic challenge"
         const val NOT_FOUND_TITLE = "Synthetic not found"
+        /** The opening overlay's texts (opening a service lands on its list; the others are reload, chat, resume). */
+        val OVERLAY_TEXTS = listOf(R.string.bot_services_opening_list, R.string.bot_services_reloading,
+            R.string.bot_services_opening_chat, R.string.bot_services_resuming)
     }
 }

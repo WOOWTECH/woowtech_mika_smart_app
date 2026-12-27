@@ -84,6 +84,30 @@ class ServiceErrorPageDefaultTestListTest(unittest.TestCase):
         self.assertIn('R.string.bot_service_error_title', source)
         self.assertNotIn('@Ignore', source)
 
+    def test_service_error_page_retry_waits_for_the_overlay_and_then_the_request(self):
+        # CI 2026-12-27: Retry was tapped while the opening overlay (moved by the compose test clock) still took the taps.
+        # Every Retry tap waits for the overlay to go first, then checks the request reached the website before the title,
+        # and a timeout says what it saw.
+        source = self.source('com.wangzan101.mika.woowbot.BotServiceErrorPageDeviceTest').read_text()
+        tests = source.split('@Test fun ')[1:]
+        taps = 0
+        for test in tests:
+            lines = test.splitlines()
+            for index, line in enumerate(lines):
+                if line.strip() != 'tapRetry()':
+                    continue
+                taps += 1
+                self.assertIn('awaitOverlayGone(', '\n'.join(lines[:index]), test.split('(')[0])
+                self.assertTrue(any('awaitRootRequestAfter(' in after for after in lines[index + 1:index + 4]), test.split('(')[0])
+        self.assertEqual(2, taps)
+        # The Retry button is tapped through tapRetry() only.
+        self.assertEqual(1, source.count('hasText(str(R.string.bot_services_retry), substring = false) and hasClickAction()'))
+        self.assertIn('timed out waiting for the website page $title; " + diagnosis()', source)
+        self.assertIn('compose.waitUntil(20_000) { overlayGone() }', source)
+        self.assertIn('printToString(maxDepth = Int.MAX_VALUE)', source)
+        for field in ['rootRequests=', 'errorPageShown=', 'overlayUp=', 'webViewFound=', 'url=', 'document.title=']:
+            self.assertIn(field, source)
+
 
 class SourceProvenanceTest(unittest.TestCase):
     def test_pr_merge_is_recorded_separately_from_checkout(self):
