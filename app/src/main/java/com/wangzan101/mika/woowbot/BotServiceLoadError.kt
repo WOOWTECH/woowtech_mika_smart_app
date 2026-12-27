@@ -128,12 +128,19 @@ internal object BotServiceLoadErrors {
  * and when it is still unclear the tracker keeps the page covered (Retry always works):
  * - A failure that does not belong to the document started last (its start is still to come) counts the next start after it
  *   as the failed document, whatever its address. Only a document started after that one can clear the page.
- * - A failure of the document started last (same address, same page number) is that document.
+ * - A failure of the document started last (same address, same page number) is that document, but only while it has not
+ *   finished (review 2026-12-27, fifth round). Once it has finished, a failure of the same address belongs to a new load
+ *   whose start is still to come (the website reloading itself: location.reload, a 5xx page that refreshes itself), so it
+ *   waits for the next start like any other unplaced failure. Otherwise that load's error document, when it reports another
+ *   address (data:..., chromewebdata), did not count as the failed document and cleared the page early.
  * - Later starts of the failed address are counted as the failed document too, until it has finished once.
  * - A load the activity starts itself (Retry, a parked page loaded again) calls [navigating] first, and [reset] does the
  *   same (review 2026-12-27, fourth round): the start before it no longer says which document a failure belongs to.
  *   Otherwise a reload of the same address whose failure comes before its own start looked like a failure of the earlier
  *   document, and an error document that reports another address (data:..., chromewebdata) then cleared the page early.
+ *   The activity also calls [navigating] whenever the shown WebView changes (a parked page shown again, a new WebView;
+ *   fifth round): the last start belonged to the other WebView. This covers the activity's own loads only; a reload the
+ *   website starts itself is placed by the finished rule above.
  *
  * Pure Kotlin for BotServiceLoadErrorTest; page numbers are the activity's main-frame page counter. Addresses are kept in
  * memory only and never shown.
@@ -150,18 +157,20 @@ internal class BotMainFrameFailures {
     private var advanced = false
     private var lastStartedUrl: String? = null
     private var lastStartedPage = -1
+    /** The document started last has finished: a failure reported now is of a load whose start is still to come. */
+    private var lastStartedFinished = false
 
     /** The main frame of [failedUrl] failed while the counter was [atPage]. */
     fun failed(failedUrl: String?, atPage: Int) {
         val failed = normalize(failedUrl)
-        val ofLastStarted = failed != null && atPage == lastStartedPage && failed == lastStartedUrl
+        val ofLastStarted = failed != null && atPage == lastStartedPage && failed == lastStartedUrl && !lastStartedFinished
         active = true; url = failed; page = atPage; settled = false; advanced = false; awaitingStart = !ofLastStarted
     }
 
     /** onPageStarted; [atPage] is the counter after this start. */
     fun started(startedUrl: String?, atPage: Int) {
         val started = normalize(startedUrl)
-        lastStartedUrl = started; lastStartedPage = atPage
+        lastStartedUrl = started; lastStartedPage = atPage; lastStartedFinished = false
         if (!active || settled) return
         if (awaitingStart || (started != null && started == url)) { page = atPage; advanced = true }
         awaitingStart = false
@@ -169,17 +178,22 @@ internal class BotMainFrameFailures {
 
     /** onPageFinished; true when this document had no failure of its own, so a shown error page can go. */
     fun finished(finishedUrl: String?, atPage: Int): Boolean {
+        val finishedDoc = normalize(finishedUrl)
+        // Only a finish of the document started last, by address too: [atPage] is the counter now, so a late finish of an
+        // older page carries the same number. When unsure the document counts as still loading (its failure stays its own).
+        if (atPage == lastStartedPage && finishedDoc != null && finishedDoc == lastStartedUrl) lastStartedFinished = true
         if (!active) return true
-        if (atPage == page && (advanced || (url != null && normalize(finishedUrl) == url))) settled = true
+        if (atPage == page && (advanced || (url != null && finishedDoc == url))) settled = true
         return atPage > page
     }
 
     /**
-     * The activity starts a main-frame load of its own (reload, retry, the service's address after a pairing link): forget
-     * the last start, so a failure reported before this load's start waits for that start instead of being taken for the
-     * earlier document of the same address. A failure that cannot be placed keeps the page covered.
+     * Forget the last start. The activity calls this when it starts a main-frame load of its own (reload, retry, the
+     * service's address after a pairing link) and whenever the shown WebView changes (a parked page shown again, a new
+     * WebView), so a failure reported before the next start waits for that start instead of being taken for the earlier
+     * document of the same address. A failure that cannot be placed keeps the page covered.
      */
-    fun navigating() { lastStartedUrl = null; lastStartedPage = -1 }
+    fun navigating() { lastStartedUrl = null; lastStartedPage = -1; lastStartedFinished = false }
 
     /** The error page went (Retry, another service, Back...): nothing failed, and the last start is forgotten as well. */
     fun reset() {

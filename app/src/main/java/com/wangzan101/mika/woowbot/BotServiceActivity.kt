@@ -348,7 +348,8 @@ class BotServiceActivity : ComponentActivity() {
                             val failedWhileParked = parkedFailures.remove(service.profileName)
                             runCatching {
                                 parked.remove(service.profileName)?.also {
-                                    webView = it; activeService = service; it.onResume()
+                                    // Another WebView is shown: its last start says nothing about this one's next failure.
+                                    webView = it; activeService = service; mainFrameFailures.navigating(); it.onResume()
                                     refreshShareAdmission(it)
                                     if (landOnList) { transitionFrom = pageStarts; it.loadUrl(BotWebTarget.url(service)) }
                                     else { applyAppearance(it); if (failedWhileParked) reloadPage(it) }
@@ -698,6 +699,7 @@ class BotServiceActivity : ComponentActivity() {
             owners[view] = service
             activeService = service
             webView = view
+            mainFrameFailures.navigating()
             view.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -1076,6 +1078,7 @@ class BotServiceActivity : ComponentActivity() {
     private fun reloadPage(view: WebView) {
         shareBridges[view]?.beforeNavigation()
         // A failure of this load may come before its own start: it must not be taken for the earlier page of the same address.
+        // (Switching the shown WebView calls navigating() as well, so the parked page's landOnList loadUrl is covered too.)
         if (webView === view) mainFrameFailures.navigating()
         if (view in pairedViews || BotWebSessions.hasPairingHistory(view)) { pairedViews.add(view); view.loadUrl(activeService?.let { BotWebTarget.url(it) } ?: return); view.clearHistory() }
         else view.reload()
