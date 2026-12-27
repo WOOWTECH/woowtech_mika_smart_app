@@ -163,7 +163,7 @@
     <string name="phone_root_commands_group">Команды root</string>
     <string name="phone_root_commands">Разрешить Mika выполнять команды root</string>
     <string name="phone_root_commands_sub">По умолчанию выключено. Только для задач, которым это нужно, например для данных других приложений или системных файлов.</string>
-    <string name="phone_root_commands_on">Включено. Команды только для чтения выполняются сразу; изменяющие и удаляющие команды следуют текущему режиму подтверждения.</string>
+    <string name="phone_root_commands_on">Включено. Команды только для чтения выполняются сразу; перед изменяющими и удаляющими командами всегда запрашивается подтверждение.</string>
     <string name="phone_root_commands_denied">Root запрещён, поэтому настройка остаётся выключенной.</string>
     <string name="phone_root_commands_title">Разрешить команды root?</string>
     <string name="phone_root_commands_warning">Команды root могут изменить или удалить что угодно на телефоне, включая данные других приложений, и сделать телефон неработоспособным. Mika всегда запрашивает подтверждение перед каждой изменяющей или удаляющей командой root. Включайте, только если понимаете риск.</string>

@@ -163,7 +163,7 @@
     <string name="phone_root_commands_group">Perintah root</string>
     <string name="phone_root_commands">Izinkan Mika menjalankan perintah root</string>
     <string name="phone_root_commands_sub">Nonaktif secara default. Hanya untuk tugas yang memerlukannya, seperti data aplikasi lain atau file sistem.</string>
-    <string name="phone_root_commands_on">Aktif. Perintah hanya-baca dapat langsung dijalankan; perintah yang mengubah atau menghapus tetap mengikuti mode konfirmasi saat ini.</string>
+    <string name="phone_root_commands_on">Aktif. Perintah hanya-baca dapat langsung dijalankan; perintah yang mengubah atau menghapus selalu bertanya dulu kepada Anda.</string>
     <string name="phone_root_commands_denied">Root ditolak, jadi tetap nonaktif.</string>
     <string name="phone_root_commands_title">Izinkan perintah root?</string>
     <string name="phone_root_commands_warning">Perintah root dapat mengubah atau menghapus apa pun di ponsel, termasuk data aplikasi lain, dan dapat membuat ponsel tidak dapat digunakan. Mika selalu bertanya sebelum setiap perintah root yang mengubah atau menghapus sesuatu. Aktifkan hanya jika Anda memahami risikonya.</string>

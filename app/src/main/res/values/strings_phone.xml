@@ -163,7 +163,7 @@
     <string name="phone_root_commands_group">Root commands</string>
     <string name="phone_root_commands">Allow Mika to run root commands</string>
     <string name="phone_root_commands_sub">Off by default. Only for tasks that need it, such as other apps’ data or system files.</string>
-    <string name="phone_root_commands_on">On. Read-only commands can run directly; commands that change or delete something still follow the current confirmation mode.</string>
+    <string name="phone_root_commands_on">On. Read-only commands can run directly; commands that change or delete something always ask you first.</string>
     <string name="phone_root_commands_denied">Root was denied, so this stays off.</string>
     <string name="phone_root_commands_title">Allow root commands?</string>
     <string name="phone_root_commands_warning">Root commands can change or delete anything on the phone, including other apps’ data, and can leave the phone unusable. Mika always asks you before each root command that changes or deletes something. Turn this on only if you understand the risk.</string>

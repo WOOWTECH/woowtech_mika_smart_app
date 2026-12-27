@@ -163,7 +163,7 @@
     <string name="phone_root_commands_group">Root 指令</string>
     <string name="phone_root_commands">允許 Mika 執行 root 指令</string>
     <string name="phone_root_commands_sub">預設關閉。只用於確實需要的事，例如其他 App 的資料、系統檔案。</string>
-    <string name="phone_root_commands_on">已開啟。唯讀指令可直接執行；會修改或刪除內容的指令仍按目前確認模式處理。</string>
+    <string name="phone_root_commands_on">已開啟。唯讀指令可直接執行；會修改或刪除內容的指令一律先問你。</string>
     <string name="phone_root_commands_denied">root 授權被拒絕了，這一項保持關閉。</string>
     <string name="phone_root_commands_title">允許執行 root 指令？</string>
     <string name="phone_root_commands_warning">root 指令能修改或刪除手機上的任何東西，包括其他 App 的資料，甚至可能讓手機無法正常使用。每條會修改或刪除東西的 root 指令都會先問你。明白風險再開啟。</string>

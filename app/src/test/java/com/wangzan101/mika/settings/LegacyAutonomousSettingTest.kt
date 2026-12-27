@@ -72,4 +72,17 @@ class LegacyAutonomousSettingTest {
         val zh = listOf("values-zh", "values-b+zh+Hant").flatMap { d -> File(res, d).listFiles().orEmpty().filter { it.name.startsWith("strings") } }
         assertEquals(emptyList<String>(), zh.filter { "自主模式" in it.readText() }.map { it.path })
     }
+
+    /** 已经没有「模式」可选:root 指令开启后的说明不能再写「按目前确认模式」,各语系都要改成一律先问。 */
+    @Test fun noLocaleStillTalksAboutAConfirmationMode() {
+        val res = File("src/main/res")
+        val phrases = listOf(
+            "確認模式", "确认模式", "confirmation mode", "確認モード", "확인 모드",
+            "modo de confirmação", "modo de confirmación", "режиму подтверждения", "mode konfirmasi", "وضع التأكيد",
+        )
+        val strings = res.walkTopDown().filter { it.isFile && it.name.startsWith("strings") && it.extension == "xml" }.toList()
+        assertTrue(strings.isNotEmpty())
+        val left = strings.flatMap { f -> val text = f.readText(); phrases.filter { it in text }.map { "${f.path}: $it" } }
+        assertEquals(emptyList<String>(), left)
+    }
 }
