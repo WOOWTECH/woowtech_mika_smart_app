@@ -203,6 +203,10 @@ fun ChatScreen(
     openSpeechModel: () -> Unit = {},
     /** Optional direct model destination for the WOOWTECH composer panel. */
     onBotModels: () -> Unit = openSettings,
+    /** WOOWTECH fork (model onboarding 12/27): 「连接 AI」(缺 AI 时被拦下的卡片、输入列上方的小卡)。 */
+    openConnect: () -> Unit = openSettings,
+    /** WOOWTECH fork (model onboarding 12/27): 选过「稍后设定」又还没连 AI:输入列上方放一张小卡(见 [ConnectFlow.showNudge])。 */
+    connectNudge: Boolean = false,
 ) {
     val ui by vm.ui.collectAsState()
     val others by vm.otherRunning.collectAsState()
@@ -376,14 +380,20 @@ fun ChatScreen(
                     )
                 }
                 if (phoneSetupNeeded && ui.exchanges.isNotEmpty()) item("phone-setup") { PhoneSetupLine(openPhoneSetup) }
+                if (connectNudge && ui.blocked == null) item("connect-ai") { ConnectAiLine(openConnect) }
                 ui.blocked?.let { problems ->
                     item("blocked") {
+                        // WOOWTECH fork (model onboarding 12/27): 缺的是 AI 时按钮写「连接 AI」,一下就到「连接 AI」第 1 页
+                        val needsAi = ConnectFlow.blockedNeedsAi(problems)
                         NeedCard(
                             stringResource(R.string.chat_cannot_start),
                             stringResource(R.string.chat_missing, problems.joinToString(stringResource(R.string.list_sep)) { StatusCopy.banner(it).title }),
                         ) {
                             CardButton(stringResource(R.string.ok_got_it), onClick = vm::dismissBlocked)
-                            CardButton(stringResource(R.string.chat_go_settings), primary = true, onClick = { vm.dismissBlocked(); openSettings() })
+                            CardButton(
+                                if (needsAi) ConnectCopy.CONNECT_AI else stringResource(R.string.chat_go_settings), primary = true,
+                                onClick = { vm.dismissBlocked(); if (needsAi) openConnect() else openSettings() },
+                            )
                         }
                     }
                 }

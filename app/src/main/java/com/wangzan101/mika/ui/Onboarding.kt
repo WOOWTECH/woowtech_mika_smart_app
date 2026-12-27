@@ -21,10 +21,12 @@ object Onboarding {
         val phoneGuideSeen: Boolean,
         /** WOOWTECH fork: 存了至少一个 woowtechbot 服务(打开 App 时看一次)。 */
         val botServicesSaved: Boolean = false,
+        /** WOOWTECH fork (model onboarding 12/27): 在「連接 AI」選過「稍後設定」,之後打開不再跳出來(對話裡有小卡)。 */
+        val setupDeferred: Boolean = false,
     )
 
     fun start(i: Inputs): OnboardingStep? = when {
-        !i.hasMainModel && !i.modelSetupDone && !i.botServicesSaved -> OnboardingStep.Welcome
+        !i.hasMainModel && !i.modelSetupDone && !i.botServicesSaved && !i.setupDeferred -> OnboardingStep.Welcome
         i.phoneNeeded && !i.phoneGuideSeen -> OnboardingStep.Phone
         else -> null
     }
@@ -35,6 +37,15 @@ object Onboarding {
         OnboardingStep.Model -> if (i.phoneNeeded && !i.phoneGuideSeen) OnboardingStep.Phone else null
         OnboardingStep.Phone -> null
     }
+
+    /**
+     * WOOWTECH fork (model onboarding 12/27): 在欢迎或配置模型那一步存了 woowtechbot 服务(「我已经有 woowtechbot 服务」):
+     * 不再逼着配模型,和 [start] 的规则一样;接着走手机操作那一步(要的话),否则进对话。
+     */
+    fun afterBotService(i: Inputs): OnboardingStep? = if (i.phoneNeeded && !i.phoneGuideSeen) OnboardingStep.Phone else null
+
+    /** WOOWTECH fork (model onboarding 12/27): 配置模型做完就进对话(没有手机操作那一步)时,底部按钮写「开始对话」而不是「下一步」。 */
+    fun modelStepStartsChat(i: Inputs): Boolean = next(OnboardingStep.Model, i) == null
 
     /** 底部分页点:三步里的第几步。 */
     fun dot(step: OnboardingStep): Int = step.ordinal
@@ -48,11 +59,20 @@ class OnboardingState(context: Context) {
     fun modelSetupDone(): Boolean = prefs.getBoolean(MODEL_DONE, false)
 
     fun markModelSetupDone() {
-        prefs.edit().putBoolean(MODEL_DONE, true).apply()
+        // WOOWTECH fork (model onboarding 12/27): 配好了,「稍后设定」就不作数了
+        prefs.edit().putBoolean(MODEL_DONE, true).putBoolean(SETUP_DEFERRED, false).apply()
+    }
+
+    /** WOOWTECH fork (model onboarding 12/27): 在「连接 AI」选了「稍后设定」。只存这一个旗标,不动模型和金钥的存法。 */
+    fun setupDeferred(): Boolean = prefs.getBoolean(SETUP_DEFERRED, false)
+
+    fun markSetupDeferred() {
+        prefs.edit().putBoolean(SETUP_DEFERRED, true).apply()
     }
 
     private companion object {
         const val PREFS = "onboarding"
         const val MODEL_DONE = "model_setup_done"
+        const val SETUP_DEFERRED = "setup_deferred"
     }
 }

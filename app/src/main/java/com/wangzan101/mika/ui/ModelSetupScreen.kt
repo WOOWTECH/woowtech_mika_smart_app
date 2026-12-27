@@ -81,6 +81,7 @@ import com.wangzan101.mika.ui.components.RowChevron
 import com.wangzan101.mika.ui.components.MikaButton
 import com.wangzan101.mika.ui.components.PageBackground
 import com.wangzan101.mika.ui.components.ProgressDots
+import com.wangzan101.mika.ui.components.RadioRow
 import com.wangzan101.mika.ui.components.SelectChip
 import com.wangzan101.mika.ui.components.TagTone
 import com.wangzan101.mika.ui.components.TileTone
@@ -101,6 +102,10 @@ fun ModelSetupScreen(
     onOpenSpeech: (() -> Unit)? = null,
     /** 设置里查看 Token 用量;上手流程不传。 */
     onOpenUsage: (() -> Unit)? = null,
+    /** WOOWTECH fork (model onboarding 12/27): 从「连接 AI」进来(首次上手或之后);为 null 时照旧。 */
+    connect: ConnectOptions? = null,
+    /** WOOWTECH fork (model onboarding 12/27): 设置 › 模型顶上「更换 AI」;为 null 时不显示那一列。 */
+    onChangeAi: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -121,6 +126,17 @@ fun ModelSetupScreen(
     var allModels by rememberSaveable { mutableStateOf(false) }
     // 账号登录的面板:在添加表单和服务商详情里都能打开,登录中关掉也不打断登录
     var signInSheet by rememberSaveable { mutableStateOf<SignInKind?>(null) }
+    // WOOWTECH fork (model onboarding 12/27): 第 1 页选的那条路只在进来时套一次(转屏不重来):
+    // 帐号登录的直接打开那一家的说明面板;填 Key、自己架、自订网址的打开精简表单,先选好预设
+    var entryApplied by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(connect?.entry) {
+        val entry = connect?.entry
+        if (entryApplied || entry == null) return@LaunchedEffect
+        entryApplied = true
+        ConnectFlow.signInKind(entry)?.let { signInSheet = it }
+        if (ConnectFlow.quickMode(entry)) vm.openForm()
+        ConnectFlow.presetFor(entry)?.let(vm::selectPreset)
+    }
 
     // 用账号登录成功:收起面板,打开这一家的详情(看账号和模型、设主模型)
     LaunchedEffect(ui.signedInProvider) {
@@ -206,8 +222,10 @@ fun ModelSetupScreen(
                     openSignIn = { signInSheet = it },
                     setReasoningEffort = vm::setReasoningEffort,
                     setModelContext = vm::setModelContext,
+                    changeAi = onChangeAi,
                 ),
                 onBack,
+                connect,
             )
         }
     }
@@ -261,6 +279,19 @@ class ModelSetupActions(
     val openSignIn: (SignInKind) -> Unit = {},
     val setReasoningEffort: (ModelRole, String?) -> Unit = { _, _ -> },
     val setModelContext: (String, ModelContextSettings) -> Boolean = { _, _ -> false },
+    /** WOOWTECH fork (model onboarding 12/27): 设置 › 模型顶上「更换 AI」;为 null 时不显示那一列。 */
+    val changeAi: (() -> Unit)? = null,
+)
+
+/**
+ * WOOWTECH fork (model onboarding 12/27): 从「连接 AI」进来时这一页的样子。[entry] 是第 1 页选的路;[doneLabel] 是选好主模型后
+ * 底部主要按钮的字(「开始对话」「下一步」「完成」);[showDots] 是首次上手才有的分页点;[onLater] 是「稍后设定」。
+ */
+class ConnectOptions(
+    val entry: ConnectEntry?,
+    val doneLabel: String,
+    val showDots: Boolean,
+    val onLater: () -> Unit,
 )
 
 /**
@@ -268,7 +299,7 @@ class ModelSetupActions(
  * 所以设置里进来只有返回;上手时底部留「下一步」,键盘弹出时藏起来,把地方让给表单。
  */
 @Composable
-fun ModelSetupContent(ui: ModelSetupUi, onboarding: Boolean, actions: ModelSetupActions, onBack: () -> Unit) {
+fun ModelSetupContent(ui: ModelSetupUi, onboarding: Boolean, actions: ModelSetupActions, onBack: () -> Unit, connect: ConnectOptions? = null) {
     val c = MikaTheme.colors
     // 表单收起(测试通过存好了,或取消)后页面上没有要打字的地方,顺手收起键盘
     val focus = LocalFocusManager.current
@@ -276,20 +307,38 @@ fun ModelSetupContent(ui: ModelSetupUi, onboarding: Boolean, actions: ModelSetup
     val onPick: (ModelRole) -> Unit = { role -> if (ui.providers.isEmpty()) actions.openForm() else actions.pickRole(role) }
     PageBackground {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).windowInsetsPadding(WindowInsets.ime)) {
-            TopBar(if (onboarding) ModelSetupCopy.TITLE else ModelsCopy.TITLE, MikaIcons.Back, onBack, stringResource(R.string.back))
+            // WOOWTECH fork (model onboarding 12/27): 从「连接 AI」进来时用白话标题「连接 AI」
+            TopBar(
+                if (onboarding && connect != null) ConnectCopy.SETUP_TITLE else if (onboarding) ModelSetupCopy.TITLE else ModelsCopy.TITLE,
+                MikaIcons.Back, onBack, stringResource(R.string.back),
+            )
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 if (onboarding) {
                     Text(
-                        ModelSetupCopy.LEAD, Modifier.padding(top = 4.dp, bottom = 12.dp),
+                        if (connect != null) ConnectCopy.SETUP_LEAD else ModelSetupCopy.LEAD, Modifier.padding(top = 4.dp, bottom = 12.dp),
                         fontSize = 14.5.sp, lineHeight = 23.sp, color = c.ink2,
                     )
                 }
                 // 上手时先连服务商再选模型;设置里先看用途
-                if (onboarding) {
+                if (onboarding && connect != null) {
+                    // WOOWTECH fork (model onboarding 12/27): 顶上一张状态卡(测试中／可以用了／没连上),表单只留选的那条路要的栏位;
+                    // 用途卡等有了服务商才出现,不要求先懂「用途」(测试通过会自动挑一个会呼叫工具的当主模型)
+                    ConnectStatusCard(ui, actions, onAnotherWay = onBack)
+                    val quick = ConnectFlow.quickMode(connect.entry)
+                    ProvidersSection(
+                        ui, actions, quickInitial = if (quick) ConnectFlow.initialChoice(connect.entry) else null, quick = quick,
+                        inlineFailure = false,
+                    )
+                    if (ui.providers.isNotEmpty()) {
+                        RolesSection(ui, onPick, actions.setReasoningEffort, null)
+                        FooterNote(ModelSetupCopy.ONBOARDING_NOTE)
+                    }
+                } else if (onboarding) {
                     ProvidersSection(ui, actions)
                     RolesSection(ui, onPick, actions.setReasoningEffort, null)
                     FooterNote(ModelSetupCopy.ONBOARDING_NOTE)
                 } else {
+                    actions.changeAi?.let { ConnectedRow(ui, it) }
                     RolesSection(ui, onPick, actions.setReasoningEffort, actions.openSpeech, actions.setModelContext)
                     ProvidersSection(ui, actions)
                     actions.openUsage?.let { openUsage ->
@@ -303,8 +352,20 @@ fun ModelSetupContent(ui: ModelSetupUi, onboarding: Boolean, actions: ModelSetup
             // 看键盘实际占的高度;isImeVisible 在系统第一次报告前默认是 true,会把按钮误藏
             if (onboarding && WindowInsets.ime.getBottom(LocalDensity.current) == 0) {
                 Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
-                    ProgressDots(Onboarding.DOTS, Onboarding.dot(OnboardingStep.Model), Modifier.padding(bottom = 14.dp))
-                    MikaButton(ModelSetupCopy.NEXT, actions.next, Modifier.fillMaxWidth().testTag("setup-next"), enabled = ui.canNext)
+                    if (connect == null || connect.showDots) {
+                        ProgressDots(Onboarding.DOTS, Onboarding.dot(OnboardingStep.Model), Modifier.padding(bottom = 14.dp))
+                    }
+                    if (connect == null) {
+                        MikaButton(ModelSetupCopy.NEXT, actions.next, Modifier.fillMaxWidth().testTag("setup-next"), enabled = ui.canNext)
+                    } else if (ui.canNext) {
+                        MikaButton(connect.doneLabel, actions.next, Modifier.fillMaxWidth().testTag("setup-next"))
+                    } else {
+                        // WOOWTECH fork (model onboarding 12/27): 选好主模型前不放一颗按不下去的按钮,放「稍后设定」(永远有路出去)
+                        MikaButton(
+                            ConnectCopy.LATER, connect.onLater, Modifier.fillMaxWidth().testTag("setup-later"),
+                            kind = ButtonKind.Text, size = ButtonSize.Medium,
+                        )
+                    }
                 }
             }
         }
@@ -313,7 +374,11 @@ fun ModelSetupContent(ui: ModelSetupUi, onboarding: Boolean, actions: ModelSetup
 
 /** 服务商:每家一行(写明在给哪些用途干活),加「添加服务商」;没有服务商或点了添加时,表单就摊在这里。 */
 @Composable
-private fun ProvidersSection(ui: ModelSetupUi, actions: ModelSetupActions) {
+private fun ProvidersSection(
+    ui: ModelSetupUi, actions: ModelSetupActions, quickInitial: String? = null, quick: Boolean = false,
+    /** WOOWTECH fork (model onboarding 12/27): 为假时测试失败只在顶上的状态卡里说。 */
+    inlineFailure: Boolean = true,
+) {
     val c = MikaTheme.colors
     if (ui.providers.isNotEmpty()) {
         GroupLabel(ModelsCopy.PROVIDERS)
@@ -343,40 +408,151 @@ private fun ProvidersSection(ui: ModelSetupUi, actions: ModelSetupActions) {
             fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.accent,
         )
     }
-    if (ui.showForm) AddProviderForm(ui, actions)
+    if (ui.showForm) {
+        if (quick) QuickKeyForm(ui, actions, quickInitial) else AddProviderForm(ui, actions, inlineFailure = inlineFailure)
+    }
     FooterNote(ModelsCopy.KEY_NOTE)
+}
+
+/**
+ * WOOWTECH fork (model onboarding 12/27, 设计 5.3 第 2 页): 填 API Key 的精简表单。先一张卡五列(四家常见＋「其他…」),
+ * 点一家才出现「贴上 API Key」和主要钮「连接」;网址、模型名、不测试直接储存收在「进阶」。点「其他…」是照旧的完整表单。
+ * 栏位怎么显示见 [ConnectFlow.quickFields]。
+ */
+@Composable
+private fun QuickKeyForm(ui: ModelSetupUi, actions: ModelSetupActions, initial: String?) {
+    val f = ui.form
+    var chosen by rememberSaveable { mutableStateOf(initial) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    val fields = ConnectFlow.quickFields(chosen, advanced, f.urlEditable, f.isCustom, f.noList, f.manual)
+    GroupLabel(ConnectCopy.PICK_PROVIDER)
+    GroupCard {
+        (ConnectFlow.QUICK_PRESETS + ConnectFlow.OTHER).forEachIndexed { i, label ->
+            val other = label == ConnectFlow.OTHER
+            Box(Modifier.testTag(if (other) "quick-other" else "quick-$label")) {
+                RadioRow(
+                    if (other) ConnectCopy.OTHER_PROVIDER else label, chosen == label,
+                    onClick = {
+                        chosen = label
+                        if (!other) actions.selectPreset(label)
+                    },
+                    first = i == 0,
+                )
+            }
+        }
+    }
+    if (fields.key) AddProviderForm(ui, actions, fields, advanced = advanced, onAdvanced = { advanced = !advanced })
+}
+
+/**
+ * WOOWTECH fork (model onboarding 12/27, 设计 5.3 第 3 页): 「连接 AI」顶上的状态卡。测试中:「正在送一则测试讯息给 {名称}…」;
+ * 主模型有了:「{名称} 可以用了」;没连上:一句白话原因,「再试一次」「换一个方式」,技术细节收在「详细资讯」。见 [ConnectFlow.progress]。
+ */
+@Composable
+private fun ConnectStatusCard(ui: ModelSetupUi, actions: ModelSetupActions, onAnotherWay: () -> Unit) {
+    val main = ui.configFor(ModelRole.Main)
+    val progress = ConnectFlow.progress(ui.form.test, ui.form.providerName, main?.name, main?.model) ?: return
+    val c = MikaTheme.colors
+    var details by rememberSaveable { mutableStateOf(false) }
+    GroupCard(Modifier.padding(top = 4.dp).testTag("connect-status")) {
+        when (progress) {
+            is ConnectProgress.Testing -> ListRow(MikaIcons.Refresh, ConnectCopy.testing(progress.name), first = true)
+            is ConnectProgress.Connected -> ListRow(
+                MikaIcons.Check, ConnectCopy.working(progress.name), progress.model.takeIf { it != progress.name },
+                first = true, tone = TileTone.Ok,
+            )
+            is ConnectProgress.Failed -> {
+                ListRow(MikaIcons.Warning, ConnectCopy.failure(progress.failure), first = true, tone = TileTone.Bad)
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MikaButton(
+                        ConnectCopy.TRY_AGAIN, actions.testAndSave, Modifier.weight(1f).testTag("connect-retry"),
+                        size = ButtonSize.Small, enabled = ui.form.canTest,
+                    )
+                    MikaButton(
+                        ConnectCopy.ANOTHER_WAY, onAnotherWay, Modifier.weight(1f).testTag("connect-another-way"),
+                        kind = ButtonKind.Tonal, size = ButtonSize.Small,
+                    )
+                }
+                MikaButton(
+                    ConnectCopy.DETAILS + if (details) " ▴" else " ▾", { details = !details },
+                    Modifier.fillMaxWidth().testTag("connect-details"), kind = ButtonKind.Text, size = ButtonSize.Small,
+                )
+                if (details) {
+                    Text(
+                        progress.detail, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).testTag("connect-details-text"),
+                        fontSize = 12.sp, lineHeight = 16.sp, color = c.ink2,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** WOOWTECH fork (model onboarding 12/27, 设计 5.3「之后」): 设置 › 模型顶上「● 已连接 · {名称}」＋「更换 AI」(开同一套流程)。 */
+@Composable
+private fun ConnectedRow(ui: ModelSetupUi, onChange: () -> Unit) {
+    val main = ui.configFor(ModelRole.Main)
+    GroupCard(Modifier.testTag("models-connected")) {
+        ListRow(
+            MikaIcons.Spark,
+            if (main != null) ConnectCopy.connected(main.name.ifBlank { main.model }) else ConnectCopy.NOT_CONNECTED,
+            main?.model, first = true, tone = if (main != null) TileTone.Ok else TileTone.Warn,
+        ) {
+            MikaButton(
+                if (main != null) ConnectCopy.CHANGE_AI else ConnectCopy.CONNECT_AI, onChange, Modifier.testTag("models-change-ai"),
+                kind = ButtonKind.Secondary, size = ButtonSize.Small,
+            )
+        }
+    }
 }
 
 /** 添加服务商:先是「用账号登录」一组(不用填 Key),再是填 Key 的:预设胶囊 → (自定义时)接口类型和地址 → API Key →「测试并保存」。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddProviderForm(ui: ModelSetupUi, actions: ModelSetupActions) {
+private fun AddProviderForm(
+    ui: ModelSetupUi, actions: ModelSetupActions,
+    /** WOOWTECH fork (model onboarding 12/27): 精简表单要显示的栏位;为 null 是照旧的完整表单。 */
+    quick: QuickFields? = null,
+    advanced: Boolean = false,
+    onAdvanced: () -> Unit = {},
+    inlineFailure: Boolean = quick == null,
+) {
     val c = MikaTheme.colors
     val f = ui.form
     var showKey by remember { mutableStateOf(false) }
     var confirmUntested by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        GroupLabel(ModelsCopy.ADD_PROVIDER, Modifier.weight(1f))
-        if (ui.providers.isNotEmpty()) {
-            Text(
-                ModelSetupCopy.CANCEL, Modifier.clickable(onClick = actions.closeForm).padding(horizontal = 4.dp, vertical = 6.dp),
-                fontSize = 13.sp, color = c.accent,
-            )
+    val kindShown = f.isCustom && (quick?.kind ?: true)
+    val urlShown = f.urlEditable && (quick?.url ?: true)
+    val nameShown = f.isCustom && (quick?.name ?: true)
+    if (quick == null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            GroupLabel(ModelsCopy.ADD_PROVIDER, Modifier.weight(1f))
+            if (ui.providers.isNotEmpty()) {
+                Text(
+                    ModelSetupCopy.CANCEL, Modifier.clickable(onClick = actions.closeForm).padding(horizontal = 4.dp, vertical = 6.dp),
+                    fontSize = 13.sp, color = c.accent,
+                )
+            }
+        }
+        AccountSignInGroup(ui, actions.openSignIn, actions.openProvider)
+    }
+    if (quick == null || quick.allPresets) {
+        GroupLabel(ModelsCopy.KEY_GROUP)
+        FlowRow(
+            Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ProviderPresets.all.forEach { p ->
+                // 「自定义」按界面语言显示;服务商的名字原样
+                SelectChip(if (p == ProviderPresets.custom) stringResource(R.string.preset_custom) else p.label, f.preset == p.label, { actions.selectPreset(p.label) }, Modifier.testTag("preset-${p.label}"))
+            }
         }
     }
-    AccountSignInGroup(ui, actions.openSignIn, actions.openProvider)
-    GroupLabel(ModelsCopy.KEY_GROUP)
-    FlowRow(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ProviderPresets.all.forEach { p ->
-            // 「自定义」按界面语言显示;服务商的名字原样
-            SelectChip(if (p == ProviderPresets.custom) stringResource(R.string.preset_custom) else p.label, f.preset == p.label, { actions.selectPreset(p.label) }, Modifier.testTag("preset-${p.label}"))
-        }
-    }
-    GroupCard {
-        if (f.isCustom) {
+    GroupCard(if (quick != null && !quick.allPresets) Modifier.padding(top = 8.dp) else Modifier) {
+        if (kindShown) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
@@ -387,13 +563,13 @@ private fun AddProviderForm(ui: ModelSetupUi, actions: ModelSetupActions) {
                 }
             }
         }
-        if (f.urlEditable) {
+        if (urlShown) {
             InputRow(
-                ModelSetupCopy.BASE_URL, f.baseUrl, actions.setBaseUrl, "https://…", first = !f.isCustom,
+                ModelSetupCopy.BASE_URL, f.baseUrl, actions.setBaseUrl, "https://…", first = !kindShown,
                 keyboard = KeyboardType.Uri, modifier = Modifier.testTag("setup-base-url"),
             )
         }
-        if (f.isCustom) {
+        if (nameShown) {
             // 可不填:提示里直接写出不填时用的名字(地址的主机名)
             InputRow(
                 ModelSetupCopy.NAME, f.name, actions.setName,
@@ -403,7 +579,8 @@ private fun AddProviderForm(ui: ModelSetupUi, actions: ModelSetupActions) {
         }
         InputRow(
             ModelSetupCopy.API_KEY, f.apiKey, actions.setApiKey,
-            if (f.keyRequired) ModelSetupCopy.KEY_HINT else ModelSetupCopy.KEY_OPTIONAL, first = !f.urlEditable,
+            if (quick != null && f.keyRequired) ConnectCopy.PASTE_KEY else if (f.keyRequired) ModelSetupCopy.KEY_HINT else ModelSetupCopy.KEY_OPTIONAL,
+            first = !kindShown && !urlShown && !nameShown,
             keyboard = KeyboardType.Password, secret = !showKey, modifier = Modifier.testTag("setup-api-key"),
         ) {
             Text(if (showKey) stringResource(R.string.hide) else stringResource(R.string.show), Modifier.clickable { showKey = !showKey }, fontSize = 13.sp, color = c.accent)
@@ -416,7 +593,7 @@ private fun AddProviderForm(ui: ModelSetupUi, actions: ModelSetupActions) {
         }
     }
     // 列表里没有要的模型、或这家不提供列表时,随时可以自己填(没列出模型时那一栏已经在了)
-    if (!f.noList) {
+    if (!f.noList && (quick?.manualToggle ?: true)) {
         Text(
             if (f.manual) ModelSetupCopy.MANUAL_OFF else ModelSetupCopy.MANUAL_ON,
             Modifier.padding(start = 16.dp, top = 8.dp).clickable { actions.setManual(!f.manual) }.padding(vertical = 4.dp).testTag("setup-manual-model"),
@@ -430,18 +607,26 @@ private fun AddProviderForm(ui: ModelSetupUi, actions: ModelSetupActions) {
     if (f.isSelfHosted) FooterNote(ModelSetupCopy.SELF_HOSTED_NOTE, Modifier.testTag("setup-self-hosted"))
     f.unencryptedWarning?.let { FooterNote(it, Modifier.testTag("setup-url-unencrypted"), color = c.warn) }
     MikaButton(
-        if (f.test == ListState.Running) ModelSetupCopy.TESTING else ModelSetupCopy.TEST_AND_SAVE,
+        if (f.test == ListState.Running) ModelSetupCopy.TESTING else if (quick != null) ConnectCopy.CONNECT else ModelSetupCopy.TEST_AND_SAVE,
         actions.testAndSave, Modifier.fillMaxWidth().padding(top = 2.dp).testTag("setup-test"),
-        kind = ButtonKind.Secondary, size = ButtonSize.Medium, enabled = f.canTest,
+        // WOOWTECH fork (model onboarding 12/27): 精简表单里「连接」是这一页的主要钮
+        kind = if (quick != null) ButtonKind.Primary else ButtonKind.Secondary, size = ButtonSize.Medium, enabled = f.canTest,
     )
-    (f.test as? ListState.Failed)?.let { failed ->
+    // 精简表单的失败原因在顶上的状态卡里说(白话＋详细资讯),这里不再重复
+    if (inlineFailure) (f.test as? ListState.Failed)?.let { failed ->
         Text(
             ModelSetupCopy.failed(failed.message), Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).testTag("setup-test-failed"),
             fontSize = 13.sp, lineHeight = 18.sp, color = c.bad,
         )
     }
+    if (quick?.advancedToggle == true) {
+        MikaButton(
+            ConnectCopy.ADVANCED + if (advanced) " ▴" else " ▾", onAdvanced,
+            Modifier.fillMaxWidth().padding(top = 6.dp).testTag("quick-advanced"), kind = ButtonKind.Text, size = ButtonSize.Small,
+        )
+    }
     // 试不成又想先存下的:做成按钮,不要藏成一行小字——它是个真实的动作,不是说明
-    MikaButton(
+    if (quick?.saveUntested ?: true) MikaButton(
         ModelSetupCopy.SAVE_UNTESTED, { confirmUntested = true },
         Modifier.fillMaxWidth().padding(top = 6.dp).testTag("setup-save-untested"),
         kind = ButtonKind.Tonal, size = ButtonSize.Small, enabled = f.canSaveUntested,

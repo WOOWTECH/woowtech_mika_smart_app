@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WOOWTECH fork: model onboarding 「連接 AI」 (settings-audit-20261227 §5.3, 2026-12-27). -->
+<resources>
+    <string name="connect_title">歡迎使用 Mika</string>
+    <string name="connect_lead">連一個 AI 就能開始。</string>
+    <string name="connect_chatgpt">用 ChatGPT 帳號登入</string>
+    <string name="connect_chatgpt_note">用你 Plus／Pro 方案的額度</string>
+    <string name="connect_openrouter">用 OpenRouter 帳號登入</string>
+    <string name="connect_openrouter_note">一個帳號用很多模型</string>
+    <string name="connect_api_key">我有 API Key</string>
+    <string name="connect_api_key_note">貼上服務商給你的 Key</string>
+    <string name="connect_other_ways">其他連接方式</string>
+    <string name="connect_hide_other_ways">收起其他連接方式</string>
+    <string name="connect_xai">用 xAI（Grok）帳號登入</string>
+    <string name="connect_self_hosted">自己架的服務</string>
+    <string name="connect_self_hosted_note">Ollama、LM Studio</string>
+    <string name="connect_custom_url">自訂網址</string>
+    <string name="connect_have_service">我已經有 woowtechbot 服務</string>
+    <string name="connect_have_service_note">掃碼或手動加入，就不用另外連 AI</string>
+    <string name="connect_later">稍後設定</string>
+    <string name="connect_setup_title">連接 AI</string>
+    <string name="connect_setup_lead">選好方式，測試通過就能開始對話。</string>
+    <string name="connect_pick_provider">你的 Key 是哪一家的？</string>
+    <string name="connect_other_provider">其他…</string>
+    <string name="connect_paste_key">貼上 API Key</string>
+    <string name="connect_connect">連接</string>
+    <string name="connect_advanced">進階</string>
+    <string name="connect_testing">正在送一則測試訊息給 %1$s…</string>
+    <string name="connect_working">%1$s 可以用了</string>
+    <string name="connect_connected">已連接 · %1$s</string>
+    <string name="connect_not_connected">還沒連接 AI</string>
+    <string name="connect_fail_key">Key 不對，或沒有權限</string>
+    <string name="connect_fail_plan">這個方案不能用這個模型，或額度用完了</string>
+    <string name="connect_fail_network">連不到，請檢查網路或網址</string>
+    <string name="connect_fail_other">沒有連上</string>
+    <string name="connect_try_again">再試一次</string>
+    <string name="connect_another_way">換一個方式</string>
+    <string name="connect_details">詳細資訊</string>
+    <string name="connect_start_chat">開始對話</string>
+    <string name="connect_done">完成</string>
+    <string name="connect_ai">連接 AI</string>
+    <string name="connect_change_ai">更換 AI</string>
+    <string name="connect_nudge">連一個 AI 才能開始</string>
+</resources>

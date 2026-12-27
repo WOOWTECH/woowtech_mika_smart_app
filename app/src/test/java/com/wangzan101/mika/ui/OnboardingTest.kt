@@ -1,6 +1,8 @@
 package com.wangzan101.mika.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -38,6 +40,27 @@ class OnboardingTest {
         assertEquals(OnboardingStep.Phone, Onboarding.start(saved))
         assertNull(Onboarding.start(saved.copy(phoneGuideSeen = true)))
         assertEquals(OnboardingStep.Welcome, Onboarding.start(inputs().copy(botServicesSaved = false)))
+    }
+
+    /** WOOWTECH fork (model onboarding 12/27): 選過「稍後設定」就不再跳出歡迎頁;手機那一步照舊。 */
+    @Test fun deferredSetupSkipsWelcome() {
+        val deferred = inputs().copy(setupDeferred = true)
+        assertEquals(OnboardingStep.Phone, Onboarding.start(deferred))
+        assertNull(Onboarding.start(deferred.copy(phoneGuideSeen = true)))
+    }
+
+    /** WOOWTECH fork (model onboarding 12/27): 在歡迎或設定模型時存了 woowtechbot 服務:接著手機那一步,不需要就進對話。 */
+    @Test fun botServiceDuringOnboardingMovesOn() {
+        assertEquals(OnboardingStep.Phone, Onboarding.afterBotService(inputs()))
+        assertNull(Onboarding.afterBotService(inputs(phoneSeen = true)))
+        assertNull(Onboarding.afterBotService(inputs(phoneNeeded = false)))
+    }
+
+    /** WOOWTECH fork (model onboarding 12/27): 設定模型後沒有手機那一步時,按鈕寫「開始對話」。 */
+    @Test fun modelStepLabel() {
+        assertTrue(Onboarding.modelStepStartsChat(inputs(phoneNeeded = false)))
+        assertTrue(Onboarding.modelStepStartsChat(inputs(phoneSeen = true)))
+        assertFalse(Onboarding.modelStepStartsChat(inputs()))
     }
 
     @Test fun dotsFollowSteps() {
