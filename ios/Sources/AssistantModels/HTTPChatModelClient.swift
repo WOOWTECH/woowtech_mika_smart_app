@@ -49,7 +49,7 @@ public struct HTTPChatModelClient: StructuredStreamingChatModelClient, Reference
             let reply: Reply = try await bounded { diagnosticDeadline in
                 try Task.checkCancellation()
                 meter.dispatching()
-                let (bytes, response) = try await session.bytes(for: request, delegate: RejectModelRedirects(onDispatch: onDispatch))
+                let (bytes, response) = try await NetworkProxy.shared.session(session, for: request.url).bytes(for: request, delegate: RejectModelRedirects(onDispatch: onDispatch))
                 defer { bytes.task.cancel() }
                 try await diagnoseHTTPFailure(response, bytes: bytes, deadline: diagnosticDeadline)
                 try Self.validate(response, stream: false)
@@ -99,7 +99,7 @@ public struct HTTPChatModelClient: StructuredStreamingChatModelClient, Reference
                     let usage: ModelTokenUsage? = try await bounded { diagnosticDeadline in
                         try Task.checkCancellation()
                         meter.dispatching()
-                        let (bytes, response) = try await session.bytes(for: request, delegate: RejectModelRedirects(onDispatch: onDispatch))
+                        let (bytes, response) = try await NetworkProxy.shared.session(session, for: request.url).bytes(for: request, delegate: RejectModelRedirects(onDispatch: onDispatch))
                         defer { bytes.task.cancel() }
                         // A response proves this request has started even when
                         // URLSession omitted the body-progress delegate callback.

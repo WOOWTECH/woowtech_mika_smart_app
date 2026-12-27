@@ -54,6 +54,8 @@ final class MCPLegacySSEChannel: @unchecked Sendable {
     deinit {
         streamSession.invalidateAndCancel()
         postSession.invalidateAndCancel()
+        NetworkProxy.shared.release(streamSession)
+        NetworkProxy.shared.release(postSession)
     }
 
     /// The stream is open and has given its POST address.
@@ -125,6 +127,8 @@ final class MCPLegacySSEChannel: @unchecked Sendable {
         task?.cancel()
         streamSession.invalidateAndCancel()
         postSession.invalidateAndCancel()
+        NetworkProxy.shared.release(streamSession)
+        NetworkProxy.shared.release(postSession)
         settleEndpoint(.failure(MCPError.cancelled))
         waiting.forEach { $0.resolve(.failure(MCPError.transportFailure)) }
     }
@@ -157,7 +161,7 @@ final class MCPLegacySSEChannel: @unchecked Sendable {
         let session = streamSession, eventBytes = limits.eventBytes
         let task = Task { [weak self] in
             do {
-                let (bytes, response) = try await session.bytes(for: request, delegate: MCPRejectRedirects())
+                let (bytes, response) = try await NetworkProxy.shared.session(session, for: request.url).bytes(for: request, delegate: MCPRejectRedirects())
                 defer { bytes.task.cancel() }
                 try MCPLegacySSEChannel.checkStream(response)
                 self?.streamOpened()
@@ -304,7 +308,7 @@ final class MCPLegacySSEChannel: @unchecked Sendable {
         let session = postSession, prepared = request
         let answer = try await withThrowingTaskGroup(of: MCPPostAnswer.self) { group in
             group.addTask {
-                let (bytes, response) = try await session.bytes(for: prepared, delegate: MCPRejectRedirects())
+                let (bytes, response) = try await NetworkProxy.shared.session(session, for: prepared.url).bytes(for: prepared, delegate: MCPRejectRedirects())
                 bytes.task.cancel()
                 guard let http = response as? HTTPURLResponse else { throw MCPError.invalidResponse }
                 return MCPPostAnswer(status: http.statusCode, challenge: http.value(forHTTPHeaderField: "WWW-Authenticate"))

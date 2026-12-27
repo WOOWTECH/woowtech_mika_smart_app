@@ -434,7 +434,13 @@
 "settings.home.myData" = "My data";
 "settings.home.memory.detail" = "Memories, skills, saved routes & website sign-ins";
 "settings.advanced.title" = "Advanced & other";
-"settings.advanced.detail" = "MCP servers";
+"settings.advanced.detail" = "Network proxy & MCP servers";
+"settings.netProxy.title" = "Network proxy";
+"settings.netProxy.detail" = "For model requests, account sign-in and the in-app browser";
+"settings.netProxy.hint" = "Used for woowtech agent’s own connections (chat, model lists, account sign-in) and the in-app browser. Addresses on this device or your local network (localhost, 192.168.x.x, 10.x.x.x, names ending in .local) always connect directly. It may include user:password@, stored encrypted on this device. Leave empty for a direct connection.";
+"settings.netProxy.invalid" = "Write it as http://host:port (socks5, socks5h and https work too), optionally with user:password@ before the host.";
+"settings.netProxy.containerOnly" = "https:// proxies aren’t used for woowtech agent’s connections, which stay direct. Use http:// or socks5:// instead.";
+"settings.netProxy.browserSocksAuth" = "The in-app browser can’t use a SOCKS proxy that needs a user name and password, so it connects directly.";
 "settings.home.connections" = "Network & connections";
 "settings.model.notSet" = "Not set";
 "settings.model.roles" = "Roles";

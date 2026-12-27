@@ -434,7 +434,13 @@
 "settings.home.myData" = "我的資料";
 "settings.home.memory.detail" = "記憶、技能、操作路線與網站登入";
 "settings.advanced.title" = "進階與其他";
-"settings.advanced.detail" = "MCP 伺服器";
+"settings.advanced.detail" = "網路代理與 MCP 伺服器";
+"settings.netProxy.title" = "網路代理";
+"settings.netProxy.detail" = "呼叫模型、帳號登入和內建瀏覽器都走它";
+"settings.netProxy.hint" = "渥屋助理自己的連線（呼叫模型、模型清單、帳號登入）和內建瀏覽器都走這個代理。這台裝置和區域網路裡的位址（localhost、192.168.x.x、10.x.x.x、以 .local 結尾的名稱）一律直連。可以帶「使用者:密碼@」，加密保存在這台裝置上。留空表示直連。";
+"settings.netProxy.invalid" = "寫成 http://主機:連接埠 的樣子（也可以是 socks5、socks5h、https），主機前面可以帶「使用者:密碼@」。";
+"settings.netProxy.containerOnly" = "https:// 代理不用於渥屋助理的連線，會照舊直連；請改用 http:// 或 socks5://。";
+"settings.netProxy.browserSocksAuth" = "內建瀏覽器用不了需要帳號密碼的 SOCKS 代理，它直連。";
 "settings.home.connections" = "網路與連接";
 "settings.model.notSet" = "未設定";
 "settings.model.roles" = "用途";

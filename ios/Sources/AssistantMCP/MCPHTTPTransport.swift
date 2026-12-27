@@ -1,3 +1,4 @@
+import AssistantModels
 import Foundation
 
 struct MCPHTTPReply: Sendable {
@@ -22,7 +23,10 @@ final class MCPHTTPTransport: @unchecked Sendable {
         session = URLSession(configuration: configuration)
     }
 
-    deinit { session.invalidateAndCancel() }
+    deinit {
+        session.invalidateAndCancel()
+        NetworkProxy.shared.release(session)
+    }
 
     func send(_ request: URLRequest, expectedID: String?, deadline: ContinuousClock.Instant) async throws -> MCPHTTPReply {
         do {
@@ -45,7 +49,7 @@ final class MCPHTTPTransport: @unchecked Sendable {
 
     private func receive(_ request: URLRequest, expectedID: String?) async throws -> MCPHTTPReply {
         try Task.checkCancellation()
-        let (bytes, response) = try await session.bytes(for: request, delegate: MCPRejectRedirects())
+        let (bytes, response) = try await NetworkProxy.shared.session(session, for: request.url).bytes(for: request, delegate: MCPRejectRedirects())
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse else { throw MCPError.invalidResponse }
         if (300..<400).contains(http.statusCode) { throw MCPError.redirectRejected }

@@ -711,7 +711,10 @@ public final class MCPOAuthHTTP: @unchecked Sendable {
         session = URLSession(configuration: configuration)
     }
 
-    deinit { session.finishTasksAndInvalidate() }
+    deinit {
+        session.finishTasksAndInvalidate()
+        NetworkProxy.shared.release(session, cancel: false)
+    }
 
     /// An address this client may request (MCPOAuth.allowed).
     func allows(_ text: String?) -> URL? { MCPOAuth.allowed(text, loopbackHTTP: allowsLoopbackHTTP) }
@@ -723,7 +726,7 @@ public final class MCPOAuthHTTP: @unchecked Sendable {
         var request = request
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (bytes, response) = try await session.bytes(for: request, delegate: MCPRejectRedirects())
+        let (bytes, response) = try await NetworkProxy.shared.session(session, for: request.url).bytes(for: request, delegate: MCPRejectRedirects())
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse else { throw MCPError.invalidResponse }
         var body = Data()

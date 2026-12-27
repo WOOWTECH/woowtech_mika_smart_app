@@ -4201,8 +4201,62 @@
       "key": "settings.advanced.detail",
       "parameters": [],
       "translations": {
-        "zh-Hant": "MCP 伺服器",
-        "en": "MCP servers"
+        "zh-Hant": "網路代理與 MCP 伺服器",
+        "en": "Network proxy & MCP servers"
+      }
+    },
+    {
+      "case": "netProxyTitle",
+      "key": "settings.netProxy.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "網路代理",
+        "en": "Network proxy"
+      }
+    },
+    {
+      "case": "netProxyRowDetail",
+      "key": "settings.netProxy.detail",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "呼叫模型、帳號登入和內建瀏覽器都走它",
+        "en": "For model requests, account sign-in and the in-app browser"
+      }
+    },
+    {
+      "case": "netProxyHint",
+      "key": "settings.netProxy.hint",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "渥屋助理自己的連線（呼叫模型、模型清單、帳號登入）和內建瀏覽器都走這個代理。這台裝置和區域網路裡的位址（localhost、192.168.x.x、10.x.x.x、以 .local 結尾的名稱）一律直連。可以帶「使用者:密碼@」，加密保存在這台裝置上。留空表示直連。",
+        "en": "Used for woowtech agent’s own connections (chat, model lists, account sign-in) and the in-app browser. Addresses on this device or your local network (localhost, 192.168.x.x, 10.x.x.x, names ending in .local) always connect directly. It may include user:password@, stored encrypted on this device. Leave empty for a direct connection."
+      }
+    },
+    {
+      "case": "netProxyInvalid",
+      "key": "settings.netProxy.invalid",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "寫成 http://主機:連接埠 的樣子（也可以是 socks5、socks5h、https），主機前面可以帶「使用者:密碼@」。",
+        "en": "Write it as http://host:port (socks5, socks5h and https work too), optionally with user:password@ before the host."
+      }
+    },
+    {
+      "case": "netProxyContainerOnly",
+      "key": "settings.netProxy.containerOnly",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "https:// 代理不用於渥屋助理的連線，會照舊直連；請改用 http:// 或 socks5://。",
+        "en": "https:// proxies aren’t used for woowtech agent’s connections, which stay direct. Use http:// or socks5:// instead."
+      }
+    },
+    {
+      "case": "netProxyBrowserSocksAuth",
+      "key": "settings.netProxy.browserSocksAuth",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "內建瀏覽器用不了需要帳號密碼的 SOCKS 代理，它直連。",
+        "en": "The in-app browser can’t use a SOCKS proxy that needs a user name and password, so it connects directly."
       }
     },
     {

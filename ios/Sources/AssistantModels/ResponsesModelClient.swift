@@ -137,7 +137,7 @@ public struct ResponsesModelClient: StructuredStreamingChatModelClient, Referenc
             let request = try ResponsesRequest.urlRequest(configuration: configuration, token: token, body: body)
             try Task.checkCancellation()
             meter.dispatching()
-            let (bytes, response) = try await session.bytes(for: request, delegate: RejectModelRedirects(onDispatch: onDispatch))
+            let (bytes, response) = try await NetworkProxy.shared.session(session, for: request.url).bytes(for: request, delegate: RejectModelRedirects(onDispatch: onDispatch))
             defer { bytes.task.cancel() }
             // A response proves this request has started even when URLSession
             // omitted the body-progress delegate callback.

@@ -446,6 +446,12 @@ enum AppText: Equatable {
     case settingsHomeMemoryDetail
     case settingsAdvancedTitle
     case settingsAdvancedDetail
+    case netProxyTitle
+    case netProxyRowDetail
+    case netProxyHint
+    case netProxyInvalid
+    case netProxyContainerOnly
+    case netProxyBrowserSocksAuth
     case settingsHomeConnections
     case settingsModelNotSet
     case settingsModelRoles
@@ -1902,6 +1908,12 @@ enum AppText: Equatable {
         case .settingsHomeMemoryDetail: return "settings.home.memory.detail"
         case .settingsAdvancedTitle: return "settings.advanced.title"
         case .settingsAdvancedDetail: return "settings.advanced.detail"
+        case .netProxyTitle: return "settings.netProxy.title"
+        case .netProxyRowDetail: return "settings.netProxy.detail"
+        case .netProxyHint: return "settings.netProxy.hint"
+        case .netProxyInvalid: return "settings.netProxy.invalid"
+        case .netProxyContainerOnly: return "settings.netProxy.containerOnly"
+        case .netProxyBrowserSocksAuth: return "settings.netProxy.browserSocksAuth"
         case .settingsHomeConnections: return "settings.home.connections"
         case .settingsModelNotSet: return "settings.model.notSet"
         case .settingsModelRoles: return "settings.model.roles"
@@ -3535,7 +3547,13 @@ enum AppText: Equatable {
         case .settingsHomeMyData: return "我的資料"
         case .settingsHomeMemoryDetail: return "記憶、技能、操作路線與網站登入"
         case .settingsAdvancedTitle: return "進階與其他"
-        case .settingsAdvancedDetail: return "MCP 伺服器"
+        case .settingsAdvancedDetail: return "網路代理與 MCP 伺服器"
+        case .netProxyTitle: return "網路代理"
+        case .netProxyRowDetail: return "呼叫模型、帳號登入和內建瀏覽器都走它"
+        case .netProxyHint: return "渥屋助理自己的連線（呼叫模型、模型清單、帳號登入）和內建瀏覽器都走這個代理。這台裝置和區域網路裡的位址（localhost、192.168.x.x、10.x.x.x、以 .local 結尾的名稱）一律直連。可以帶「使用者:密碼@」，加密保存在這台裝置上。留空表示直連。"
+        case .netProxyInvalid: return "寫成 http://主機:連接埠 的樣子（也可以是 socks5、socks5h、https），主機前面可以帶「使用者:密碼@」。"
+        case .netProxyContainerOnly: return "https:// 代理不用於渥屋助理的連線，會照舊直連；請改用 http:// 或 socks5://。"
+        case .netProxyBrowserSocksAuth: return "內建瀏覽器用不了需要帳號密碼的 SOCKS 代理，它直連。"
         case .settingsHomeConnections: return "網路與連接"
         case .settingsModelNotSet: return "未設定"
         case .settingsModelRoles: return "用途"

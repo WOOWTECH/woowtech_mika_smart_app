@@ -19,6 +19,8 @@ struct WoowAssistantApp: App {
         // Before anything opens the Keychain: ContentView's state objects (chat,
         // MCP, browser and learning stores) do only later; the delegate never does.
         FreshInstallKeychainReset.live()?.run()
+        // 網路代理 (B7): the saved proxy reaches the model and MCP connections before their first request.
+        NetProxyStore.shared.loadIfNeeded()
         BotNativeTemporaryFile.startAbandonedFileCleanup()
     }
 

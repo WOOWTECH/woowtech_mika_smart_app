@@ -376,7 +376,7 @@ public struct URLSessionSpeechTransport: SpeechProviderTransport {
             }
             _ = try SpeechHTTPSDestination.authority(url)
             try Task.checkCancellation()
-            let (bytes, response) = try await session.bytes(for: request, delegate: SpeechRejectRedirects())
+            let (bytes, response) = try await NetworkProxy.shared.session(session, for: request.url).bytes(for: request, delegate: SpeechRejectRedirects())
             defer { bytes.task.cancel() }
             guard let response = response as? HTTPURLResponse else { throw SpeechProviderError.invalidResponse }
             // No need to ingest provider error bodies, which may echo secrets.
@@ -472,7 +472,8 @@ extension URLSessionSpeechTransport: AuthorizedSpeechProviderTransport {
               let body = request.httpBody, body.count <= 4_000_000 else { throw SpeechProviderError.invalidConfiguration }
         _ = try SpeechHTTPSDestination.authority(url)
         let delegate = SpeechBoundedDataDelegate()
-        let requestSession = URLSession(configuration: session.configuration, delegate: delegate, delegateQueue: nil)
+        let requestSession = URLSession(configuration: NetworkProxy.shared.configuration(session.configuration, for: url),
+                                        delegate: delegate, delegateQueue: nil)
         let task = requestSession.dataTask(with: request)
         defer { requestSession.invalidateAndCancel() }
         do {

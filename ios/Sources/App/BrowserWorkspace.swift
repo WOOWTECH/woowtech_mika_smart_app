@@ -70,6 +70,10 @@ final class BrowserWorkspace: ObservableObject {
         #endif
         if let injectedDataStore { dataStore = injectedDataStore }
         websiteDataStore = dataStore
+        #if os(iOS)
+        // 網路代理 (B7): the browser and its web tasks load through the proxy, as Play's WebViews do.
+        WebProxy.register(dataStore)
+        #endif
         // Before 2026-11-14 downloads were kept in Application Support; that
         // folder is not used any more, so remove what an upgrade left.
         Self.removeLegacyDownloads()
@@ -114,6 +118,9 @@ final class BrowserWorkspace: ObservableObject {
     /// Does not open the personal profile or Keychain.
     init(dataStore: WKWebsiteDataStore, vault: EncryptedLearningFile) {
         websiteDataStore = dataStore
+        #if os(iOS)
+        WebProxy.register(dataStore)
+        #endif
         downloads = BrowserDownloadManager(root: FileManager.default.temporaryDirectory
             .appendingPathComponent("Downloads-" + UUID().uuidString, isDirectory: true))
         selected = BrowserSession(dataStore: dataStore)

@@ -84,6 +84,7 @@ extension FreshInstallKeychainReset {
         "io.woowtech.assistant.learning.v1.personal",      // file key (LearningStore)
         "io.woowtech.assistant.conversations.v1.personal", // file key (ConversationArchiveStore)
         "io.woowtech.assistant.browser.library.personal",  // file key (BrowserWorkspace)
+        "io.woowtech.assistant.net-proxy.v1",              // 網路代理, may hold a user name and password (NetProxyStore)
         // woowtechbot: services, conversation names and drafts (BotWorkspaceStore), and each registered service's
         // verified session for notification previews (BotPushPreviewKeychain.service, the same name in both apps).
         "io.woowtech.assistant.conversations.v1.personal.woowtechbot",

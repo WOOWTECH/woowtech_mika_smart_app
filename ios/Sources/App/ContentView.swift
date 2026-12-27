@@ -319,6 +319,8 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             screenAwake.sceneChanged(isActive: phase == .active)
+            // A launch before the first unlock could not read 網路代理; it is read once the app is in use.
+            if phase == .active { NetProxyStore.shared.loadIfNeeded() }
         }
         .onChange(of: selection) { previous, destination in
             // Like Play, leaving the browser closes its page; coming back shows the start page.

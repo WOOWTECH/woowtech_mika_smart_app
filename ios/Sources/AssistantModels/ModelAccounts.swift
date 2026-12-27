@@ -240,7 +240,7 @@ public struct URLSessionAccountHTTP: AccountHTTP {
         var request = request
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (data, response) = try await session.data(for: request, delegate: RejectModelRedirects())
+        let (data, response) = try await NetworkProxy.shared.session(session, for: request.url).data(for: request, delegate: RejectModelRedirects())
         guard let http = response as? HTTPURLResponse else { throw AccountTransportFailure.badResponse("not HTTP") }
         return (http.statusCode, data)
     }

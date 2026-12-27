@@ -6,6 +6,7 @@ trap 'rm -rf "$build"' EXIT
 swiftc -swift-version 5 -parse-as-library -strict-concurrency=complete -warnings-as-errors \
   -emit-module -emit-library -module-name AssistantModels \
   "$root/Sources/AssistantModels/ProviderSpeech.swift" \
+  "$root/Sources/AssistantModels/NetworkProxy.swift" \
   -emit-module-path "$build/AssistantModels.swiftmodule" -o "$build/libAssistantModels.dylib"
 build_and_run() {
   swiftc -swift-version 5 -parse-as-library -strict-concurrency=complete -warnings-as-errors "$@" \

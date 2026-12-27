@@ -380,6 +380,9 @@ struct BotWebChoice: Equatable {
         if let stored = dataStores[profile] { return stored }
         let stored = WKWebsiteDataStore(forIdentifier: profile)
         dataStores[profile] = stored
+        // 網路代理 (B7): Play sets the proxy on every WebView of the app, woowtechbot's service pages too; the
+        // service's own native requests stay direct, as Play's woowtechbot clients do not use NetProxy.
+        WebProxy.register(stored)
         return stored
     }
 

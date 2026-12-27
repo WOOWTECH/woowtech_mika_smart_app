@@ -390,13 +390,15 @@ enum TaskStepLimitInput {
     }
 }
 
-/// Android groups connection settings under Advanced. Only the supported iOS
-/// destination is exposed; no proxy or execution environment is implied.
+/// Android groups connection settings under Advanced: 網路代理 (Play AdvancedSettingsContent's first row, B7) and
+/// MCP 伺服器. Play's 檔案與計算環境, 修復 and 開發者選項 are not here.
 @MainActor
 private struct MikaAdvancedSettingsView<MCPDestination: View>: View {
     @ObservedObject var languages: AppLanguageStore
     let mcpServerCount: Int
     let mcpDestination: () -> MCPDestination
+    @ObservedObject private var proxies = NetProxyStore.shared
+    @State private var editingProxy = false
     @Environment(\.colorScheme) private var colorScheme
     private var palette: MikaSettingsPalette { MikaSettingsPalette(scheme: colorScheme) }
     private var localizer: AppLocalizer { AppLocalizer(language: languages.resolved) }
@@ -406,17 +408,30 @@ private struct MikaAdvancedSettingsView<MCPDestination: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 MikaSettingsGroupLabel(title: localizer.text(.settingsHomeConnections))
                 MikaSettingsCard {
-                    NavigationLink {
-                        mcpDestination()
-                            .navigationTitle(localizer.text(.shellMCPServers))
-                            .navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        // Android mcp_servers_title has no subtitle; its value is 共 N 個.
-                        MikaSettingsRow(icon: .link, title: localizer.text(.shellMCPServers),
-                                        value: localizer.text(.settingsMCPCount(count: mcpServerCount)))
+                    VStack(spacing: 0) {
+                        // Play: MikaIcons.Link, 網路代理, what it is for (or why it is not used), and 未設定 or the address.
+                        Button { editingProxy = true } label: {
+                            MikaSettingsRow(icon: .link, title: localizer.text(.netProxyTitle),
+                                            subtitle: NetProxyCopy.subtitle(proxies.proxy,
+                                                                            browser: WebProxy.mode(ProxyAddress.parse(proxies.proxy)),
+                                                                            localizer: localizer),
+                                            value: NetProxyCopy.value(proxies.proxy, localizer: localizer))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.netProxy")
+                        Divider().padding(.leading, 60)
+                        NavigationLink {
+                            mcpDestination()
+                                .navigationTitle(localizer.text(.shellMCPServers))
+                                .navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            // Android mcp_servers_title has no subtitle; its value is 共 N 個.
+                            MikaSettingsRow(icon: .link, title: localizer.text(.shellMCPServers),
+                                            value: localizer.text(.settingsMCPCount(count: mcpServerCount)))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.mcpJump")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("settings.mcpJump")
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 20)
@@ -425,6 +440,16 @@ private struct MikaAdvancedSettingsView<MCPDestination: View>: View {
         .mikaPageCanvas(palette.page)
         .navigationTitle(localizer.text(.settingsAdvancedTitle))
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $editingProxy) {
+            NetProxySheet(initial: proxies.proxy, localizer: localizer) { text in
+                // Kept open when the Keychain refuses, so nothing typed is lost.
+                guard (try? proxies.set(text)) != nil else { return false }
+                editingProxy = false
+                return true
+            } cancel: {
+                editingProxy = false
+            }
+        }
     }
 }
 

@@ -149,7 +149,7 @@ struct ModelEventStreamClient<Wire: ModelEventStreamWire>: Sendable {
         let request = try Wire.request(messages: messages, configuration: configuration, apiKey: apiKey)
         try Task.checkCancellation()
         meter.dispatching()
-        let (bytes, response) = try await session.bytes(for: request, delegate: RejectModelRedirects(onDispatch: onDispatch))
+        let (bytes, response) = try await NetworkProxy.shared.session(session, for: request.url).bytes(for: request, delegate: RejectModelRedirects(onDispatch: onDispatch))
         defer { bytes.task.cancel() }
         // A response proves this request has started even when URLSession
         // omitted the body-progress delegate callback.
