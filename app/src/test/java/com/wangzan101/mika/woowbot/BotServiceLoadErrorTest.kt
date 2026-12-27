@@ -314,6 +314,68 @@ class BotServiceLoadErrorTest {
         assertTrue(g.finished("https://bot.example/", 2))
     }
 
+    // The website reloads the same address itself (location.reload, a 5xx page that refreshes itself): the activity does not
+    // know, so navigating() is not called. Review 2026-12-27, fifth round: a failure of that reload reported before its own
+    // start was taken for the earlier, already finished document, and its error document then cleared the page.
+
+    @Test fun websiteReloadsSameAddress_failureBeforeStart_errorDocumentUnderAnotherAddress() {
+        val f = BotMainFrameFailures()
+        f.started(url, 1); assertTrue(f.finished(url, 1))
+        f.failed(url, 1)                          // the reload's failure, before its start; page 1 has finished
+        f.started(errorDocument, 2)               // its error document, under another address
+        assertFalse("the reload's error document must not clear the page", f.finished(errorDocument, 2))
+        f.started(url, 3)
+        assertTrue(f.finished(url, 3))
+    }
+
+    @Test fun websiteReloadsSameAddress_failureBeforeStart_errorDocumentKeepsTheAddress() {
+        val f = BotMainFrameFailures()
+        f.started(url, 1); assertTrue(f.finished(url, 1))
+        f.failed(url, 1); f.started(url, 2)
+        assertFalse(f.finished(url, 2))
+        f.started(url, 3)
+        assertTrue(f.finished(url, 3))
+    }
+
+    @Test fun serviceErrorPageRefreshesItself_failsAgainBeforeStart() {
+        // A 5xx page shown under the error page refreshes itself while the server is still down.
+        val f = BotMainFrameFailures()
+        f.started(url, 1); f.failed(url, 1); assertFalse(f.finished(url, 1))
+        f.failed(url, 1)                          // the refresh failed before its start
+        f.started(errorDocument, 2)
+        assertFalse(f.finished(errorDocument, 2))
+        f.started(url, 3)                         // the next refresh works
+        assertTrue(f.finished(url, 3))
+    }
+
+    @Test fun failureOfAPageStillLoadingIsStillItsOwn() {
+        val f = BotMainFrameFailures()
+        f.started(url, 1)
+        assertTrue(f.finished("https://bot.example/a", 1))   // a late finish of the previous page: page 1 is still loading
+        f.failed(url, 1)                                     // page 1's own failure
+        // The failure is page 1's, so the next document is a new one and clears the page when it finishes.
+        f.started("https://bot.example/b", 2)
+        assertTrue(f.finished("https://bot.example/b", 2))
+        // Without the late finish as well.
+        val g = BotMainFrameFailures()
+        g.started(pairStarted, 1); g.failed(pairRequest, 1)
+        g.started("https://bot.example/", 2)
+        assertTrue(g.finished("https://bot.example/", 2))
+    }
+
+    @Test fun websiteReloadThatWorksStillClears() {
+        val f = BotMainFrameFailures()
+        f.started(url, 1); f.failed(url, 1); assertFalse(f.finished(url, 1))
+        f.started(url, 2)                         // the website reloads itself, this time it works
+        assertTrue(f.finished(url, 2))
+        // A reload that fails after its own start is still that document.
+        val g = BotMainFrameFailures()
+        g.started(url, 1); assertTrue(g.finished(url, 1))
+        g.started(url, 2); g.failed(url, 2); assertFalse(g.finished(url, 2))
+        g.started(url, 3)
+        assertTrue(g.finished(url, 3))
+    }
+
     @Test fun normalizeComparesOnlyWhatIdentifiesTheDocument() {
         val n = { u: String? -> BotMainFrameFailures.normalize(u) }
         assertEquals("https://bot.example/pair", n("https://bot.example/pair#code=SECRET"))
