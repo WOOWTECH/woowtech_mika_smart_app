@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WOOWTECH fork: model onboarding 「連接 AI」 (settings-audit-20261227 §5.3, 2026-12-27). -->
+<resources>
+    <string name="connect_title">Welcome to Mika</string>
+    <string name="connect_lead">Connect an AI to start.</string>
+    <string name="connect_chatgpt">Sign in with ChatGPT</string>
+    <string name="connect_chatgpt_note">Uses your Plus or Pro plan</string>
+    <string name="connect_openrouter">Sign in with OpenRouter</string>
+    <string name="connect_openrouter_note">One account, many models</string>
+    <string name="connect_api_key">I have an API key</string>
+    <string name="connect_api_key_note">Paste the key your provider gave you</string>
+    <string name="connect_other_ways">Other ways to connect</string>
+    <string name="connect_hide_other_ways">Hide other ways</string>
+    <string name="connect_xai">Sign in with xAI (Grok)</string>
+    <string name="connect_self_hosted">Your own server</string>
+    <string name="connect_self_hosted_note">Ollama, LM Studio</string>
+    <string name="connect_custom_url">Custom URL</string>
+    <string name="connect_have_service">I already have a woowtechbot service</string>
+    <string name="connect_have_service_note">Scan or add it, no separate AI needed</string>
+    <string name="connect_later">Set up later</string>
+    <string name="connect_setup_title">Connect an AI</string>
+    <string name="connect_setup_lead">Pick a way to connect. Once the test passes, you can start chatting.</string>
+    <string name="connect_pick_provider">Whose key is it?</string>
+    <string name="connect_other_provider">Other…</string>
+    <string name="connect_paste_key">Paste your API key</string>
+    <string name="connect_connect">Connect</string>
+    <string name="connect_advanced">Advanced</string>
+    <string name="connect_testing">Sending %1$s a short test message…</string>
+    <string name="connect_working">%1$s is working</string>
+    <string name="connect_connected">Connected · %1$s</string>
+    <string name="connect_not_connected">No AI connected yet</string>
+    <string name="connect_fail_key">The key is wrong or has no access</string>
+    <string name="connect_fail_plan">This plan can’t use this model, or it’s out of credit</string>
+    <string name="connect_fail_network">Can’t reach it. Check your network or the URL</string>
+    <string name="connect_fail_other">Couldn’t connect</string>
+    <string name="connect_try_again">Test again</string>
+    <string name="connect_another_way">Try another way</string>
+    <string name="connect_details">Details</string>
+    <string name="connect_start_chat">Start chatting</string>
+    <string name="connect_done">Done</string>
+    <string name="connect_ai">Connect AI</string>
+    <string name="connect_change_ai">Change AI</string>
+    <string name="connect_nudge">Connect an AI to start</string>
+</resources>

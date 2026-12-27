@@ -71,11 +71,29 @@ class ModelSetupScreenTest {
     private fun show(ui: ModelSetupUi, onboarding: Boolean = true) =
         compose.setContent { MikaTheme { ModelSetupContent(ui, onboarding = onboarding, actions = actions, onBack = {}) } }
 
-    @Test fun welcomeStarts() {
-        compose.setContent { MikaTheme { WelcomeScreen { calls += "start" } } }
+    /** 審查修正 12/27: Apporo、上游照舊用原本的歡迎頁(搬到 ClassicWelcomeScreen)。 */
+    @Test fun classicWelcomeStarts() {
+        compose.setContent { MikaTheme { ClassicWelcomeScreen { calls += "start" } } }
         compose.onNodeWithText(WelcomeCopy.TITLE).assertIsDisplayed()
         compose.onNodeWithTag("welcome-start").performClick()
         assertEquals(listOf("start"), calls)
+    }
+
+    /** WOOWTECH fork (model onboarding 12/27): 歡迎頁換成「連接 AI」:三條推薦路、其他方式收起來、永遠有「稍後設定」。 */
+    @Test fun welcomeOffersWaysToConnectAndLater() {
+        compose.setContent {
+            MikaTheme {
+                WelcomeScreen(onboarding = true, onChoose = { calls += "choose $it" }, onBotService = { calls += "bot" }, onLater = { calls += "later" })
+            }
+        }
+        compose.onNodeWithText(ConnectCopy.TITLE).assertIsDisplayed()
+        compose.onNodeWithTag("connect-xai").assertDoesNotExist()
+        compose.onNodeWithTag("connect-api-key").performClick()
+        compose.onNodeWithTag("connect-other-ways").performClick()
+        compose.onNodeWithTag("connect-custom-url").performScrollTo().performClick()
+        compose.onNodeWithTag("connect-bot-service").performScrollTo().performClick()
+        compose.onNodeWithTag("welcome-later").performClick()
+        assertEquals(listOf("choose ApiKey", "choose CustomUrl", "bot", "later"), calls)
     }
 
     @Test fun firstVisitShowsFormAndNextIsDisabled() {

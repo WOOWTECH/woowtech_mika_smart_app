@@ -1,6 +1,8 @@
 package com.wangzan101.mika.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -38,6 +40,45 @@ class OnboardingTest {
         assertEquals(OnboardingStep.Phone, Onboarding.start(saved))
         assertNull(Onboarding.start(saved.copy(phoneGuideSeen = true)))
         assertEquals(OnboardingStep.Welcome, Onboarding.start(inputs().copy(botServicesSaved = false)))
+    }
+
+    /** WOOWTECH fork (model onboarding 12/27): 選過「稍後設定」就不再跳出歡迎頁;手機那一步照舊。 */
+    @Test fun deferredSetupSkipsWelcome() {
+        val deferred = inputs().copy(setupDeferred = true)
+        assertEquals(OnboardingStep.Phone, Onboarding.start(deferred))
+        assertNull(Onboarding.start(deferred.copy(phoneGuideSeen = true)))
+    }
+
+    /** WOOWTECH fork (model onboarding 12/27): 在歡迎或設定模型時存了 woowtechbot 服務:接著手機那一步,不需要就進對話。 */
+    @Test fun botServiceDuringOnboardingMovesOn() {
+        assertEquals(OnboardingStep.Phone, Onboarding.afterBotService(inputs()))
+        assertNull(Onboarding.afterBotService(inputs(phoneSeen = true)))
+        assertNull(Onboarding.afterBotService(inputs(phoneNeeded = false)))
+    }
+
+    /** WOOWTECH fork (model onboarding 12/27): 設定模型後沒有手機那一步時,按鈕寫「開始對話」。 */
+    @Test fun modelStepLabel() {
+        assertTrue(Onboarding.modelStepStartsChat(inputs(phoneNeeded = false)))
+        assertTrue(Onboarding.modelStepStartsChat(inputs(phoneSeen = true)))
+        assertFalse(Onboarding.modelStepStartsChat(inputs()))
+    }
+
+    /**
+     * 審查修正 12/27: 首次上手時按系統返回離開,記下的進度會留著 Welcome／Model。之後從對話「連接 AI」或設定 › 模型「更換 AI」
+     * 打開時不能當成上手(沒有分頁點、做完回原頁、「稍後設定」不記旗標);真的走上手流程時照舊。
+     */
+    @Test fun connectOpenedLaterIsNotOnboardingEvenWithALeftoverStep() {
+        // 真的在上手
+        assertTrue(Onboarding.inStep(OnboardingStep.Welcome, OnboardingStep.Welcome, openedLater = false))
+        assertTrue(Onboarding.inStep(OnboardingStep.Model, OnboardingStep.Model, openedLater = false))
+        // 上手時按返回離開(進度留著)→ 設定 › 模型 →「更換 AI」
+        assertFalse(Onboarding.inStep(OnboardingStep.Welcome, OnboardingStep.Welcome, openedLater = true))
+        assertFalse(Onboarding.inStep(OnboardingStep.Model, OnboardingStep.Model, openedLater = true))
+        // 留著的是 Model、開的是第 1 頁(歡迎)／反過來,也都不算
+        assertFalse(Onboarding.inStep(OnboardingStep.Model, OnboardingStep.Welcome, openedLater = false))
+        assertFalse(Onboarding.inStep(OnboardingStep.Welcome, OnboardingStep.Model, openedLater = false))
+        // 沒有上手進度
+        assertFalse(Onboarding.inStep(null, OnboardingStep.Welcome, openedLater = false))
     }
 
     @Test fun dotsFollowSteps() {

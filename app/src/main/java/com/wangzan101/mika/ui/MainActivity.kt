@@ -312,6 +312,22 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
     LaunchedEffect(openMemory) { if (openMemory != null) nav.push(Route.Memory) }
     // 第一次打开:欢迎 → 配置模型 → 手机操作;配过模型的跳过前两步,手机操作已就绪或看过引导的跳过最后一步
     val onboardingState = remember { OnboardingState(context) }
+    // WOOWTECH fork (model onboarding 12/27): 「稍后设定」(对话里的小卡跟着它变),和存了的 woowtechbot 服务(当场看,存了就不再逼设定模型)
+    var setupDeferred by remember { mutableStateOf(onboardingState.setupDeferred()) }
+    val botRegistry = remember { if (BuildConfig.WOOWTECHBOT_ENABLED) com.wangzan101.mika.woowbot.BotServices.registry(context) else null }
+    val botServicesNow = botRegistry?.state?.collectAsState()?.value?.services?.isNotEmpty() == true
+    // 「连接 AI」第 1 页选的路;从对话打开的(做完回对话,按钮写「开始对话」)还是从设置打开的(做完回模型页,写「完成」)
+    var connectEntry by rememberSaveable { mutableStateOf<ConnectEntry?>(null) }
+    var connectFromChat by rememberSaveable { mutableStateOf(true) }
+    // 审查修正 12/27: 「连接 AI」这一串页面是从对话或设置打开的(不是首次上手)。首次上手时按系统返回离开,onboarding 会一直
+    // 留着 Welcome／Model(只有 goOnboarding 改它),不能拿它判断;也不能顺手清成 null:LaunchedEffect(Unit) 靠它在转屏后不重跑上手
+    var connectOpenedLater by rememberSaveable { mutableStateOf(false) }
+    // 审查修正 12/27: 「连接 AI」只给 woowtech 品牌(owner 决定 (c)8 只涵盖渥屋这条线);Apporo、上游照旧用原本的欢迎页和配置模型页
+    val connectFlow = BuildConfig.WOOWTECHBOT_ENABLED
+    fun deferSetup() {
+        onboardingState.markSetupDeferred()
+        setupDeferred = true
+    }
     fun onboardingInputs() = Onboarding.Inputs(
         hasMainModel = store.roles.value.main != null,
         modelSetupDone = onboardingState.modelSetupDone(),
@@ -319,9 +335,11 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
         phoneGuideSeen = phoneSetup.guideSeen(),
         botServicesSaved = BuildConfig.WOOWTECHBOT_ENABLED &&
             com.wangzan101.mika.woowbot.BotServices.registry(context).state.value.services.isNotEmpty(),
+        setupDeferred = setupDeferred,
     )
     fun goOnboarding(step: OnboardingStep?) {
         onboarding = step
+        connectOpenedLater = false
         when (step) {
             // 上手的每一步都直接放在对话页上面一层,做完回到对话页
             OnboardingStep.Welcome -> nav.show(Route.Welcome)
@@ -332,6 +350,26 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
     }
     LaunchedEffect(Unit) {
         if (onboarding == null) Onboarding.start(onboardingInputs())?.let(::goOnboarding)
+    }
+    // WOOWTECH fork (model onboarding 12/27): 在「连接 AI」点「我已经有 woowtechbot 服务」、存好服务回来:不再逼设定模型
+    LaunchedEffect(botServicesNow) {
+        // 只在上手页还开着时(按返回离开过上手流程的,onboarding 还留着值,不能事后又跳页)
+        val onboardingPage = nav.current == Route.Welcome || nav.current == Route.ModelSetup
+        if (botServicesNow && onboardingPage && !connectOpenedLater &&
+            (onboarding == OnboardingStep.Welcome || onboarding == OnboardingStep.Model)) {
+            goOnboarding(Onboarding.afterBotService(onboardingInputs()))
+        }
+    }
+    /** 「连接 AI」做完或稍后设定(不是首次上手时):退掉这一串页面,回到打开它的那一页。 */
+    fun leaveConnect() {
+        while (nav.current == Route.ModelSetup || nav.current == Route.Welcome) if (!nav.back()) break
+        connectOpenedLater = false
+    }
+    fun openConnect(fromChat: Boolean) {
+        connectEntry = null
+        connectFromChat = fromChat
+        connectOpenedLater = true
+        nav.push(Route.Welcome)
     }
     val phoneSetupNeeded by phoneSetup.needed.collectAsState()
     // 页面有自己的返回处理时(设置页里的子页、侧栏)由它们先接;这里只管退回上一页
@@ -371,8 +409,27 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
                 phoneSetup.markGuideSeen()
                 if (onboarding == OnboardingStep.Phone) goOnboarding(null) else nav.back()
             }
-            Route.Welcome -> WelcomeScreen { goOnboarding(OnboardingStep.Model) }
-            Route.ModelSetup -> {
+            // WOOWTECH fork (model onboarding 12/27, settings-audit-20261227 §5.3): 「连接 AI」。首次上手是第一步;
+            // 之后从对话的「连接 AI」、设置 › 模型的「更换 AI」也开这一页(不在上手流程里,做完回到打开它的那一页)
+            // 其他品牌(Apporo、上游)照旧:原本的欢迎页,点「开始」进配置模型
+            Route.Welcome -> if (!connectFlow) ClassicWelcomeScreen { goOnboarding(OnboardingStep.Model) } else ConnectLook(botUi) {
+                val inOnboarding = Onboarding.inStep(onboarding, OnboardingStep.Welcome, connectOpenedLater)
+                WelcomeScreen(
+                    onboarding = inOnboarding,
+                    onChoose = { entry ->
+                        connectEntry = entry
+                        if (inOnboarding) goOnboarding(OnboardingStep.Model) else nav.push(Route.ModelSetup)
+                    },
+                    onBotService = if (BuildConfig.WOOWTECHBOT_ENABLED) ({
+                        context.startActivity(com.wangzan101.mika.woowbot.BotServicesActivity.intent(context)
+                            .putExtra(com.wangzan101.mika.woowbot.BotServicesActivity.EXTRA_ADD, true))
+                    }) else null,
+                    onLater = { if (inOnboarding) { deferSetup(); goOnboarding(null) } else leaveConnect() },
+                    onBack = if (inOnboarding) null else back,
+                )
+            }
+            Route.ModelSetup -> if (!connectFlow) {
+                // 其他品牌(Apporo、上游)照旧,和 7beac37b 一样
                 val inOnboarding = onboarding == OnboardingStep.Model
                 ModelSetupScreen(
                     store, onboarding = inOnboarding,
@@ -383,6 +440,32 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
                             goOnboarding(Onboarding.next(OnboardingStep.Model, onboardingInputs()))
                         } else nav.back()
                     },
+                )
+            } else ConnectLook(botUi) {
+                val inOnboarding = Onboarding.inStep(onboarding, OnboardingStep.Model, connectOpenedLater)
+                val doneLabel = when {
+                    inOnboarding -> if (Onboarding.modelStepStartsChat(onboardingInputs())) ConnectCopy.START_CHAT else ModelSetupCopy.NEXT
+                    connectFromChat -> ConnectCopy.START_CHAT
+                    else -> ConnectCopy.DONE
+                }
+                ModelSetupScreen(
+                    store, onboarding = true,
+                    onBack = { if (inOnboarding) goOnboarding(OnboardingStep.Welcome) else nav.back() },
+                    onDone = {
+                        if (inOnboarding) {
+                            onboardingState.markModelSetupDone()
+                            setupDeferred = false
+                            goOnboarding(Onboarding.next(OnboardingStep.Model, onboardingInputs()))
+                        } else {
+                            onboardingState.markModelSetupDone()
+                            setupDeferred = false
+                            leaveConnect()
+                        }
+                    },
+                    connect = ConnectOptions(
+                        entry = connectEntry, doneLabel = doneLabel, showDots = inOnboarding,
+                        onLater = { if (inOnboarding) { deferSetup(); goOnboarding(null) } else leaveConnect() },
+                    ),
                 )
             }
             Route.Chat -> screenStates.SaveableStateProvider(Route.Chat.name) {
@@ -425,6 +508,9 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
                         reduceMotion = MikaTheme.reduceMotion,
                         onOpenDrawer = openDrawer,
                         openSettings = { nav.push(Route.Settings) },
+                        // WOOWTECH fork (model onboarding 12/27): 缺 AI 时直接开「连接 AI」,不经过设定首页;稍后设定的人输入列上方有小卡
+                        openConnect = if (connectFlow) ({ openConnect(fromChat = true) }) else null,
+                        connectNudge = connectFlow && ConnectFlow.showNudge(hasMain, botServicesNow, setupDeferred),
                         openRun = { runId = it; nav.push(Route.Run) },
                         phoneSetupNeeded = phoneSetupNeeded && status.builtinShell != BuiltinShellStatus.Running,
                         openPhoneSetup = { onFix(Fix.OpenPhoneSetup) },
@@ -458,7 +544,10 @@ private fun MikaRoot(store: ProviderStore, monitor: SystemStatusMonitor, activit
                         )
                     }) else null)
             }
-            Route.Models -> ModelsScreen(store, onBack = back, onOpenSpeech = { nav.push(Route.SpeechModel) }, onOpenUsage = { nav.push(Route.Usage) })
+            Route.Models -> ModelsScreen(
+                store, onBack = back, onOpenSpeech = { nav.push(Route.SpeechModel) }, onOpenUsage = { nav.push(Route.Usage) },
+                onChangeAi = if (connectFlow) ({ openConnect(fromChat = false) }) else null,
+            )
             Route.Usage -> UsageScreen(app.usage, store.providers, onBack = back)
             Route.SpeechModel -> SpeechModelScreen(store, onBack = back)
             Route.About -> AboutScreen(

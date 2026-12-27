@@ -60,7 +60,24 @@ import kotlinx.coroutines.withTimeout
 sealed interface ListState {
     data object Idle : ListState
     data object Running : ListState
-    data class Failed(val message: String) : ListState
+    data class Failed(val message: String) : ListState {
+        /**
+         * WOOWTECH fork (model onboarding 12/27): the plain-language kind of the failure for the 「連接 AI」 status card
+         * ([ConnectFlow.progress]). Kept out of the primary constructor so equality (and every existing test) still compares only
+         * [message]; set only through the second constructor.
+         *
+         * Known limits (review 12/27): do NOT call copy() on a Failed: copy() goes through the primary constructor, so the kind
+         * silently becomes [ConnectFailure.Other]; build a new Failed(message, failure) instead. And because equality ignores the
+         * kind, two failures with the same message but different kinds look equal, so a StateFlow will not emit the second one.
+         * Today every kind comes with its own message wording, so this does not show in practice.
+         */
+        var failure: ConnectFailure = ConnectFailure.Other
+            private set
+
+        constructor(message: String, failure: ConnectFailure) : this(message) {
+            this.failure = failure
+        }
+    }
 }
 
 /** 用 ChatGPT 登录的账号:[email] 来自核对过的 ID 令牌(可能为空);退出登录后 [signedIn] 为假。 */
@@ -471,7 +488,7 @@ class ModelSetupViewModel(
                 is ModelListResult.Failed -> {
                     if (r.reason != ListFailure.NotSupported && typed.isEmpty()) {
                         // WOOWTECH fork: 列表失败的原因按界面语言写(上游是 ListFailure 写死的简体中文),见 ModelErrorCopy
-                        _state.update { it.copy(form = it.form.copy(test = ListState.Failed(ModelErrorCopy.listFailure(r)), manual = true)) }
+                        _state.update { it.copy(form = it.form.copy(test = ListState.Failed(ModelErrorCopy.listFailure(r), ConnectFlow.failureFor(ConnectFlow.failureOf(r.reason), key)), manual = true)) }
                         return@launch
                     }
                     emptyList()
@@ -491,7 +508,7 @@ class ModelSetupViewModel(
                     listMissing = models.isEmpty() && f.isCustom,
                 )
                 if (outcome is ProbeOutcome.Failed) {
-                    _state.update { it.copy(form = it.form.copy(test = ListState.Failed(outcome.message))) }
+                    _state.update { it.copy(form = it.form.copy(test = ListState.Failed(outcome.message, ConnectFlow.failureFor(outcome.failure, key)))) }
                     return@launch
                 }
                 val noTools = outcome is ProbeOutcome.NoToolCall
@@ -509,7 +526,7 @@ class ModelSetupViewModel(
             val probed = when (val r = probe(f, baseUrl, key.ifEmpty { null }, models)) {
                 is ListProbe.Blocked -> {
                     // WOOWTECH fork: 试的几个都被服务商拒了时展开模型名一栏,用户填一个确定能用的再测
-                    _state.update { it.copy(form = it.form.copy(test = ListState.Failed(r.message), manual = it.form.manual || r.pickModel)) }
+                    _state.update { it.copy(form = it.form.copy(test = ListState.Failed(r.message, ConnectFlow.failureFor(r.failure, key)), manual = it.form.manual || r.pickModel)) }
                     return@launch
                 }
                 is ListProbe.Done -> r
@@ -582,6 +599,8 @@ class ModelSetupViewModel(
             val message: String, val modelReason: String? = null,
             val notAvailable: Boolean = false, val serverSide: Boolean = false,
             val refused: Boolean = false,
+            // WOOWTECH fork (model onboarding 12/27): plain-language kind for the 「連接 AI」 status card
+            val failure: ConnectFailure = ConnectFailure.Other,
         ) : ProbeOutcome
     }
 
@@ -599,7 +618,7 @@ class ModelSetupViewModel(
     /** 有列表时试调用的结果:[Blocked] 是第一个就因为模型以外的原因失败,不存;[Done] 见 [probe]。 */
     private sealed interface ListProbe {
         // WOOWTECH fork: [pickModel] 为真是试的几个都没通过、里面有服务商拒了请求的(见 [probe]):展开模型名一栏,请用户填一个确定能用的
-        data class Blocked(val message: String, val pickModel: Boolean = false) : ListProbe
+        data class Blocked(val message: String, val pickModel: Boolean = false, val failure: ConnectFailure = ConnectFailure.Other) : ListProbe
         /** [main] 是通过了的模型;[rejected] 是在它之前试过、没通过的。都为空是没有可试的模型。 */
         data class Done(val main: String?, val rejected: List<Rejected>) : ListProbe
     }
@@ -655,7 +674,7 @@ class ModelSetupViewModel(
                         if ((o.serverSide || o.refused) && firstServerError == null) firstServerError = o.message
                     }
                     // 前面只有 5xx 时 Key 还没证明是对的:再碰到 Key、网络、地址、超时这类,照旧不存
-                    firstServerError != null || i == 0 -> return ListProbe.Blocked(o.message)
+                    firstServerError != null || i == 0 -> return ListProbe.Blocked(o.message, failure = o.failure)
                     else -> {
                         rejected += Rejected(model, o.message, notAvailable = false)
                         break
@@ -712,12 +731,13 @@ class ModelSetupViewModel(
         val result = try {
             withContext(io) { withTimeout(PROBE_TIMEOUT_MS) { store.probe(kind, baseUrl, key, sessionHeader, model, endpoint, caps) } }
         } catch (e: TimeoutCancellationException) {
-            return ProbeOutcome.Failed(tr(R.string.model_probe_timeout, model, (PROBE_TIMEOUT_MS / 1000).toInt()))
+            return ProbeOutcome.Failed(tr(R.string.model_probe_timeout, model, (PROBE_TIMEOUT_MS / 1000).toInt()), failure = ConnectFailure.Unreachable)
         }
         return when (result) {
             ProbeResult.ToolCalled -> ProbeOutcome.Passed
             ProbeResult.NoToolCall -> ProbeOutcome.NoToolCall(model)
-            is ProbeResult.Failed -> when (val e = result.error) {
+            // WOOWTECH fork (model onboarding 12/27): every failure also carries its plain-language kind ([ConnectFlow.failureOf])
+            is ProbeResult.Failed -> (when (val e = result.error) {
                 is ModelError.ModelNotAvailable -> {
                     val detail = e.detail.ifEmpty { e.message.orEmpty() }
                     ProbeOutcome.Failed(
@@ -752,7 +772,7 @@ class ModelSetupViewModel(
                 // 代理那一段的问题:说是代理,不说成模型或服务商不行
                 is ModelError.Proxy -> ProbeOutcome.Failed(tr(R.string.model_probe_failed, model, proxyReason(e)))
                 else -> ProbeOutcome.Failed(tr(R.string.model_probe_failed, model, ModelErrorCopy.reason(e)))
-            }
+            }).let { o -> if (o is ProbeOutcome.Failed) o.copy(failure = ConnectFlow.failureOf(result.error)) else o }
         }
     }
 
