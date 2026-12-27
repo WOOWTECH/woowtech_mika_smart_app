@@ -1607,12 +1607,30 @@
       }
     },
     {
+      "case": "mcpHTTPNeedsOptInThisDevice",
+      "key": "mcp.httpNeedsOptInThisDevice",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "使用此位址前，請先允許這台裝置的 HTTP。",
+        "en": "Allow HTTP on this device before using this address."
+      }
+    },
+    {
       "case": "mcpHTTPLocalOnly",
       "key": "mcp.httpLocalOnly",
       "parameters": [],
       "translations": {
         "zh-Hant": "HTTP 僅允許用於本機或私人網路主機。",
         "en": "HTTP is allowed only for local or private-network hosts."
+      }
+    },
+    {
+      "case": "mcpHTTPThisDeviceOnly",
+      "key": "mcp.httpThisDeviceOnly",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "這台裝置以外的伺服器請使用 HTTPS；HTTP 僅可用於 127.0.0.1 或 localhost。",
+        "en": "Use HTTPS for servers outside this device. HTTP is allowed only for 127.0.0.1 or localhost."
       }
     },
     {
@@ -4914,6 +4932,15 @@
       "translations": {
         "zh-Hant": "HTTP 只能用於這台裝置或區域網路上的服務；其他網址請用 https://。",
         "en": "HTTP works only for a service on this device or your local network; use https:// for anything else."
+      }
+    },
+    {
+      "case": "modelURLThisDeviceOnly",
+      "key": "model.urlThisDeviceOnly",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "這台裝置以外的服務請使用 https://；HTTP 僅可用於 127.0.0.1 或 localhost。",
+        "en": "Use https:// for services outside this device. HTTP works only for 127.0.0.1 or localhost."
       }
     },
     {

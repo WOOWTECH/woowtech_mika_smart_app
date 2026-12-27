@@ -51,7 +51,7 @@ owner 12/25 的規則（decisions-20261225.md「iOS 平台題」）：第 4 題 
 |---|---|---|---|---|---|---|
 | C1 | 服務商預設（OpenRouter、Requesty、OpenCode Go、Anthropic、Gemini、OpenAI、xAI、Mistral、Groq、Ollama、LM Studio、自訂） | settings/ProviderPresets.kt | AssistantModels/ModelProviders.swift:707-720 | same | 否 | — |
 | C2 | 帳號登入 | ChatGPT、xAI／Grok、OpenRouter（ui/AccountSignIn.kt:45-48） | 上架版只有 ChatGPT、OpenRouter；除錯版還有 xAI（ModelAccountViews.swift:89-95；三種的定義在 ModelAccountSignIn.swift:24-25） | differs | 否 | owner 11/24 決定上架版不開 xAI（App Review 5.2.2，commit 2538958b），維持 |
-| C3 | 模型服務／MCP 走區網 HTTP | 禁止，只能 HTTPS 或 localhost（PlayTransportPolicy.kt:20-24） | 允許（LocalNetworkAddress.swift:22-29；Info-Release.plist:17-20,28-29） | ios_only | 否 | 新開關 LANModelHTTP，正式版關（還沒做） |
+| C3 | 模型服務／MCP 走區網 HTTP | 禁止，只能 HTTPS 或 localhost（PlayTransportPolicy.kt:20-24） | 允許（LocalNetworkAddress.swift:22-29；Info-Release.plist:17-20,28-29） | ios_only | 否 | 新開關 LANModelHTTP，正式版關（12/27 已改程式、還沒編譯：套件內 ModelTransportPolicy 由 App 啟動時設定；只允許 127.0.0.1／localhost 的 HTTP，跟 Play 一樣；以前存的區網 HTTP 服務還打得開、可以刪，但送出會被擋） |
 | C4 | Token 用量 | UsageScreen.kt | TokenUsageView.swift | same | 否 | — |
 | C5 | 語音輸入：系統辨識、關閉 | voice/SystemSpeech.kt；SpeechModelScreen.kt | VoiceSettingsView.swift | same | 否 | — |
 | C6 | 語音輸入：服務商語音模型 | voice/ProviderSpeech.kt | 開關 providerSpeech 關（AppEditionFeatures.swift:8；Info-Release.plist:57-58） | play_only_doable | 否 | 隱私頁寫進去之後打開 |

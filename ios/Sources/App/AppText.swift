@@ -174,7 +174,9 @@ enum AppText: Equatable {
     case mcpNameRequired
     case mcpAllowLocalHTTP
     case mcpHTTPNeedsOptIn
+    case mcpHTTPNeedsOptInThisDevice
     case mcpHTTPLocalOnly
+    case mcpHTTPThisDeviceOnly
     case mcpIsolation
     case mcpStored
     case mcpNotStored
@@ -524,6 +526,7 @@ enum AppText: Equatable {
     case modelExampleGrok
     case modelURLHTTPS
     case modelURLLocalOnly
+    case modelURLThisDeviceOnly
     case modelURLUnencrypted
     case modelPresetMatch(name: String)
     case modelUsePreset(name: String)
@@ -1606,7 +1609,9 @@ enum AppText: Equatable {
         case .mcpNameRequired: return "mcp.nameRequired"
         case .mcpAllowLocalHTTP: return "mcp.allowLocalHTTP"
         case .mcpHTTPNeedsOptIn: return "mcp.httpNeedsOptIn"
+        case .mcpHTTPNeedsOptInThisDevice: return "mcp.httpNeedsOptInThisDevice"
         case .mcpHTTPLocalOnly: return "mcp.httpLocalOnly"
+        case .mcpHTTPThisDeviceOnly: return "mcp.httpThisDeviceOnly"
         case .mcpIsolation: return "mcp.isolation"
         case .mcpStored: return "mcp.stored"
         case .mcpNotStored: return "mcp.not.stored"
@@ -1956,6 +1961,7 @@ enum AppText: Equatable {
         case .modelExampleGrok: return "model.exampleGrok"
         case .modelURLHTTPS: return "model.urlHTTPS"
         case .modelURLLocalOnly: return "model.urlLocalOnly"
+        case .modelURLThisDeviceOnly: return "model.urlThisDeviceOnly"
         case .modelURLUnencrypted: return "model.urlUnencrypted"
         case .modelPresetMatch: return "model.presetMatch"
         case .modelUsePreset: return "model.usePreset"
@@ -3214,7 +3220,9 @@ enum AppText: Equatable {
         case .mcpNameRequired: return "請輸入伺服器名稱。"
         case .mcpAllowLocalHTTP: return "允許本機／區域網路 HTTP"
         case .mcpHTTPNeedsOptIn: return "使用此位址前，請先允許本機／區域網路 HTTP。"
+        case .mcpHTTPNeedsOptInThisDevice: return "使用此位址前，請先允許這台裝置的 HTTP。"
         case .mcpHTTPLocalOnly: return "HTTP 僅允許用於本機或私人網路主機。"
+        case .mcpHTTPThisDeviceOnly: return "這台裝置以外的伺服器請使用 HTTPS；HTTP 僅可用於 127.0.0.1 或 localhost。"
         case .mcpIsolation: return "UI 測試隔離模式：不會發送 MCP 網路請求。"
         case .mcpStored: return "端點已安全儲存；不顯示網址。"
         case .mcpNotStored: return "尚未儲存端點。"
@@ -3564,6 +3572,7 @@ enum AppText: Equatable {
         case .modelExampleGrok: return "例如 grok-4"
         case .modelURLHTTPS: return "介面網址要以 http:// 或 https:// 開頭"
         case .modelURLLocalOnly: return "HTTP 只能用於這台裝置或區域網路上的服務；其他網址請用 https://。"
+        case .modelURLThisDeviceOnly: return "這台裝置以外的服務請使用 https://；HTTP 僅可用於 127.0.0.1 或 localhost。"
         case .modelURLUnencrypted: return "這個網址不加密，API Key 和對話內容可能被同一網路裡的人看到。"
         case .modelPresetMatch: return "這是「%1$@」的官方網址，用它的預設更省事：網址和介面型別都已填好。"
         case .modelUsePreset: return "改用「%1$@」預設"

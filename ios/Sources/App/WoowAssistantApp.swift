@@ -1,4 +1,5 @@
 import SwiftUI
+import AssistantModels
 import AssistantPersistence
 
 @main
@@ -6,6 +7,9 @@ struct WoowAssistantApp: App {
     @UIApplicationDelegateAdaptor(TaskNotificationAppDelegate.self) private var notificationDelegate
 
     init() {
+        // Before any model or MCP request: the package never reads the bundle, so the App hands it the edition's
+        // switch (C3). Off in the App Store app, as Play: plain HTTP only to this device.
+        ModelTransportPolicy.allowsLocalNetworkHTTP = AppEditionFeatures.lanModelHTTP
         #if DEBUG && targetEnvironment(simulator) && WOOWTECHBOT
         if BotMobileCapabilityFixture.requested(ProcessInfo.processInfo.arguments) { return }
         if BotWebReadingFixture.requested(ProcessInfo.processInfo.arguments) { return }

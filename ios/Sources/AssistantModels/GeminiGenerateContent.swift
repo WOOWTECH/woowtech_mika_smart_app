@@ -40,7 +40,7 @@ enum GeminiGenerateContent {
               configuration.sessionHeader.map({ ModelSessionHeader.isAllowed(name: $0.name, value: $0.value) }) ?? true,
               let name = model.addingPercentEncoding(withAllowedCharacters: nameCharacters),
               var parts = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false),
-              LocalNetworkAddress.allowsScheme(of: configuration.baseURL), let host = parts.host, !host.isEmpty,
+              ModelTransportPolicy.allowsScheme(of: configuration.baseURL), let host = parts.host, !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil else {
             throw HTTPChatModelError.invalidConfiguration
         }

@@ -56,6 +56,31 @@ enum MCPSettingsChecks {
                 preconditionFailure("A malformed access token was accepted")
             } catch MCPSettingsError.invalidToken { count += 1 }
         }
+        // b16 and C3: with local-network HTTP on (the Bot app) HTTP reaches this device or the local network once the
+        // server allows it; off (the App Store app, as Play's PlayTransportPolicy) only 127.0.0.1 or localhost.
+        func refusal(_ address: String, allowsLocalHTTP: Bool) -> String {
+            do { _ = try MCPSettingsStore.validate(address, allowsLocalHTTP: allowsLocalHTTP); return "accepted" }
+            catch MCPSettingsError.httpNeedsOptIn { return "needsOptIn" }
+            catch MCPSettingsError.httpLocalOnly { return "localOnly" }
+            catch MCPSettingsError.httpThisDeviceOnly { return "thisDeviceOnly" }
+            catch MCPSettingsError.httpThisDeviceNeedsOptIn { return "thisDeviceNeedsOptIn" }
+            catch { return "other" }
+        }
+        let savedPolicy = ModelTransportPolicy.allowsLocalNetworkHTTP
+        ModelTransportPolicy.allowsLocalNetworkHTTP = true
+        check(refusal("http://192.168.1.10:8123/mcp", allowsLocalHTTP: true) == "accepted")
+        check(refusal("http://192.168.1.10:8123/mcp", allowsLocalHTTP: false) == "needsOptIn")
+        check(refusal("http://mcp.example.invalid/mcp", allowsLocalHTTP: true) == "localOnly")
+        ModelTransportPolicy.allowsLocalNetworkHTTP = false
+        for lan in ["http://192.168.1.10:8123/mcp", "http://nas.local/mcp", "http://[::1]:8123/mcp", "http://mcp.example.invalid/mcp"] {
+            check(refusal(lan, allowsLocalHTTP: true) == "thisDeviceOnly")
+        }
+        for device in ["http://127.0.0.1:8123/mcp", "http://localhost:8123/mcp"] {
+            check(refusal(device, allowsLocalHTTP: true) == "accepted")
+            check(refusal(device, allowsLocalHTTP: false) == "thisDeviceNeedsOptIn")
+        }
+        check(refusal("https://192.168.1.10:8123/mcp", allowsLocalHTTP: false) == "accepted")
+        ModelTransportPolicy.allowsLocalNetworkHTTP = savedPolicy
         count += try serverDirectory()
         print("PASS: \(count) App MCP network/namespace isolation, token and server list checks")
     }

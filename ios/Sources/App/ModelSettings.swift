@@ -314,8 +314,9 @@ final class ModelSettingsRepository {
     }
 
     /// A typed address as a provider can hold it: HTTPS with a host and a valid
-    /// port, nothing a key could leak through (no user, password, query or
-    /// fragment), and no spaces or control characters.
+    /// port (or plain HTTP where ModelTransportPolicy allows it), nothing a key
+    /// could leak through (no user, password, query or fragment), and no spaces
+    /// or control characters.
     static func validatedAddress(_ raw: String) throws -> URL {
         let address = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !address.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.union(.controlCharacters).contains($0) }),
@@ -326,7 +327,7 @@ final class ModelSettingsRepository {
               components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil,
               components.port.map({ (1...65535).contains($0) }) ?? true,
-              let url = components.url, ModelProviderAddress.isValid(url) else { throw ModelSettingsError.invalidURL }
+              let url = components.url, ModelProviderAddress.isAllowed(url) else { throw ModelSettingsError.invalidURL }
         return url
     }
 

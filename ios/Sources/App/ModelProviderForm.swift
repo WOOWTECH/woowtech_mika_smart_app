@@ -59,9 +59,12 @@ struct ModelProviderFormInput: Equatable {
         let raw = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return nil }
         let lower = raw.lowercased()
-        // Q3: plain HTTP only to this device or the local network (LocalNetworkAddress), with a warning.
+        // Q3: plain HTTP only to this device or the local network (LocalNetworkAddress), with a warning; in the App
+        // Store app only to this device, as Play's model_url_https_required_play (C3, ModelTransportPolicy).
         if lower.hasPrefix("http://") {
-            guard LocalNetworkAddress.candidate(raw) != nil else { return .modelURLLocalOnly }
+            guard ModelTransportPolicy.allowsHTTP(raw) else {
+                return ModelTransportPolicy.allowsLocalNetworkHTTP ? .modelURLLocalOnly : .modelURLThisDeviceOnly
+            }
             return address == nil ? .modelSettingsInvalidURL : nil
         }
         guard lower.hasPrefix("https://") else { return .modelURLHTTPS }

@@ -14,6 +14,8 @@ extension AppLocalizer {
         case .invalidClient: return .mcpInvalidClient
         case .httpNeedsOptIn: return .mcpHTTPNeedsOptIn
         case .httpLocalOnly: return .mcpHTTPLocalOnly
+        case .httpThisDeviceOnly: return .mcpHTTPThisDeviceOnly
+        case .httpThisDeviceNeedsOptIn: return .mcpHTTPNeedsOptInThisDevice
         }
     }
 

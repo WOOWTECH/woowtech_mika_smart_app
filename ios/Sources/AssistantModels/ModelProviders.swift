@@ -793,6 +793,13 @@ public enum ModelProviderAddress {
         return true
     }
 
+    /// `isValid`, and allowed by ModelTransportPolicy: the address a provider may be added with. A saved document is
+    /// checked only with `isValid`, so a provider saved while local-network HTTP was allowed still opens (and can be
+    /// removed); its requests are refused by the model clients.
+    public static func isAllowed(_ url: URL) -> Bool {
+        isValid(url) && ModelTransportPolicy.allowsScheme(of: url)
+    }
+
     /// A key typed for one scheme, host and port is never sent to another.
     public static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
         lhs.scheme?.lowercased() == rhs.scheme?.lowercased()

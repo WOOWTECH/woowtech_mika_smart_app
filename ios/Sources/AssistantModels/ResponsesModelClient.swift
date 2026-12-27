@@ -394,7 +394,7 @@ enum ResponsesRequest {
 
     /// `POST {base}/responses` with the account's token or the provider's API key. An account's base
     /// must be HTTPS (the App only ever gives the kind's own address); an API key's may also be plain
-    /// HTTP to this device or the local network, as on chat/completions, and only a custom service saved
+    /// HTTP that ModelTransportPolicy allows, as on chat/completions, and only a custom service saved
     /// without a key sends none. Neither may carry anything a token could leak through.
     static func urlRequest(configuration: ModelConfiguration, token: String, body: Data) throws -> URLRequest {
         let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -403,7 +403,7 @@ enum ResponsesRequest {
                 : !token.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.union(.controlCharacters).contains($0) }),
               configuration.sessionHeader.map({ ModelSessionHeader.isAllowed(name: $0.name, value: $0.value) }) ?? true,
               var parts = URLComponents(url: configuration.baseURL, resolvingAgainstBaseURL: false),
-              account ? parts.scheme?.lowercased() == "https" : LocalNetworkAddress.allowsScheme(of: configuration.baseURL),
+              account ? parts.scheme?.lowercased() == "https" : ModelTransportPolicy.allowsScheme(of: configuration.baseURL),
               let host = parts.host, !host.isEmpty,
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil else {
             throw HTTPChatModelError.invalidConfiguration

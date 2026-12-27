@@ -10,6 +10,9 @@ enum MCPSettingsError: Error, LocalizedError {
     case invalidName, tooManyServers, invalidClient
     /// b16: plain HTTP to a local address, with 允許本機／區域網路 HTTP off; plain HTTP elsewhere.
     case httpNeedsOptIn, httpLocalOnly
+    /// C3, the App Store app (as Play): plain HTTP to anything but this device; plain HTTP to this device with
+    /// 允許這台裝置的 HTTP off.
+    case httpThisDeviceOnly, httpThisDeviceNeedsOptIn
 
     var errorDescription: String? {
         switch self {
@@ -35,6 +38,10 @@ enum MCPSettingsError: Error, LocalizedError {
             return "使用此位址前，請先允許本機／區域網路 HTTP。"
         case .httpLocalOnly:
             return "HTTP 僅允許用於本機或私人網路主機。"
+        case .httpThisDeviceOnly:
+            return "這台裝置以外的伺服器請使用 HTTPS；HTTP 僅可用於 127.0.0.1 或 localhost。"
+        case .httpThisDeviceNeedsOptIn:
+            return "使用此位址前，請先允許這台裝置的 HTTP。"
         }
     }
 }
@@ -219,10 +226,16 @@ struct MCPSettingsStore: MCPEndpointStoring {
               parts.user == nil, parts.password == nil, parts.fragment == nil,
               parts.port.map({ (1...65535).contains($0) }) ?? true,
               let url = parts.url else { throw MCPSettingsError.invalidEndpoint }
-        // Android: HTTPS, or HTTP to this device or the local network once the server allows it (b16).
+        // Android: HTTPS, or HTTP to this device or the local network once the server allows it (b16). The App
+        // Store app, as Play's PlayTransportPolicy: HTTP only to this device (C3, ModelTransportPolicy).
         if scheme == "http" {
-            guard LocalNetworkAddress.candidate(address) != nil else { throw MCPSettingsError.httpLocalOnly }
-            guard allowsLocalHTTP else { throw MCPSettingsError.httpNeedsOptIn }
+            let localNetwork = ModelTransportPolicy.allowsLocalNetworkHTTP
+            guard ModelTransportPolicy.allowsHTTP(address, localNetworkHTTP: localNetwork) else {
+                throw localNetwork ? MCPSettingsError.httpLocalOnly : MCPSettingsError.httpThisDeviceOnly
+            }
+            guard allowsLocalHTTP else {
+                throw localNetwork ? MCPSettingsError.httpNeedsOptIn : MCPSettingsError.httpThisDeviceNeedsOptIn
+            }
             return url
         }
         guard scheme == "https" else { throw MCPSettingsError.invalidEndpoint }

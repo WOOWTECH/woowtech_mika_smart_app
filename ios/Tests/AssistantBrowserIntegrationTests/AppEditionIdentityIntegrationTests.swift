@@ -1,4 +1,5 @@
 import XCTest
+import AssistantModels
 @testable import WoowAssistant
 
 /// Each app's identity and edition switches, read from the packaged app the tests run in (owner 11/29): the Bot app turns
@@ -25,6 +26,8 @@ final class AppEditionIdentityIntegrationTests: XCTestCase {
         case "io.woowtech.assistant.bot": XCTAssertEqual(switches, Array(repeating: true, count: keys.count))
         case let other: XCTFail("Unknown app \(other)")
         }
+        // The packages never read the bundle: the App hands them its switch at launch (C3).
+        XCTAssertEqual(ModelTransportPolicy.allowsLocalNetworkHTTP, AppEditionFeatures.lanModelHTTP)
     }
 
     func testEachAppNamesItsOwnPushPreviewGroupAndFirebaseApp() throws {

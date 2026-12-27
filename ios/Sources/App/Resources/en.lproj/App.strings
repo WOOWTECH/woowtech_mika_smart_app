@@ -170,7 +170,9 @@
 "mcp.nameRequired" = "Enter a server name.";
 "mcp.allowLocalHTTP" = "Allow HTTP for local/private servers";
 "mcp.httpNeedsOptIn" = "Allow HTTP for local/private servers before using this address.";
+"mcp.httpNeedsOptInThisDevice" = "Allow HTTP on this device before using this address.";
 "mcp.httpLocalOnly" = "HTTP is allowed only for local or private-network hosts.";
+"mcp.httpThisDeviceOnly" = "Use HTTPS for servers outside this device. HTTP is allowed only for 127.0.0.1 or localhost.";
 "mcp.isolation" = "Isolated UI test mode: no MCP network requests.";
 "mcp.stored" = "Endpoint stored securely; its URL is hidden.";
 "mcp.not.stored" = "No endpoint saved.";
@@ -514,6 +516,7 @@
 "model.exampleGrok" = "e.g. grok-4";
 "model.urlHTTPS" = "The base URL must start with http:// or https://";
 "model.urlLocalOnly" = "HTTP works only for a service on this device or your local network; use https:// for anything else.";
+"model.urlThisDeviceOnly" = "Use https:// for services outside this device. HTTP works only for 127.0.0.1 or localhost.";
 "model.urlUnencrypted" = "This address isn’t encrypted; your API key and chats could be seen by others on the network.";
 "model.presetMatch" = "This is %1$@’s official address. Its preset fills in the address and interface type for you.";
 "model.usePreset" = "Use the %1$@ preset";

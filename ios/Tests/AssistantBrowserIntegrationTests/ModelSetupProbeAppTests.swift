@@ -116,10 +116,19 @@ import AssistantModels
         var custom = ModelProviderFormInput(preset: nil)
         custom.baseURL = "https://api.x.ai/v1"
         XCTAssertEqual(custom.familyTokens, ["grok"])
-        custom.baseURL = "http://192.168.1.20:11434/v1"
+        custom.baseURL = "http://127.0.0.1:8080/v1"
         let local = try XCTUnwrap(custom.setupRequest)
         XCTAssertTrue(local.custom)
         XCTAssertFalse(local.configuration("m").requiresKey)
+        // C3: a local-network HTTP address is only for the Bot app; the App Store app says why and offers no test.
+        custom.baseURL = "http://192.168.1.20:11434/v1"
+        if ModelTransportPolicy.allowsLocalNetworkHTTP {
+            XCTAssertNotNil(custom.setupRequest)
+            XCTAssertNil(custom.urlProblem)
+        } else {
+            XCTAssertNil(custom.setupRequest)
+            XCTAssertEqual(custom.urlProblem, .modelURLThisDeviceOnly)
+        }
 
         // The save after the probe carries what it found; only a model that passed becomes the main one.
         let save = ModelSetupSave(models: [ListedModel(id: "a")], main: "a", verified: ["a"], typed: nil, rejected: [])

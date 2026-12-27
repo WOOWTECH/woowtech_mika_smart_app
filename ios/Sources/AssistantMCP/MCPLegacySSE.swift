@@ -139,7 +139,7 @@ final class MCPLegacySSEChannel: @unchecked Sendable {
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.user == nil, parts.password == nil,
               let host = parts.host?.lowercased(), !host.isEmpty,
               host == URLComponents(url: base, resolvingAgainstBaseURL: false)?.host?.lowercased(),
-              LocalNetworkAddress.allowsScheme(of: url) else { return nil }
+              ModelTransportPolicy.allowsScheme(of: url) else { return nil }
         return url
     }
 

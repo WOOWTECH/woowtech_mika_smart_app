@@ -119,7 +119,7 @@ extension ModelProvidersDocument {
     public func addingProvider(_ draft: ModelProviderDraft, consentedAt: Date?,
                                newProviderID: UUID = UUID(), newAccount: UUID = UUID()) throws -> ModelProviderAddition {
         if let model = draft.model, !ModelProviderAddress.isModelName(model) { throw ModelProvidersError.invalidDocument }
-        guard ModelProviderAddress.isValid(draft.baseURL) else { throw ModelProvidersError.invalidDocument }
+        guard ModelProviderAddress.isAllowed(draft.baseURL) else { throw ModelProvidersError.invalidDocument }
         var next = self
         let found = sameProvider(name: draft.name, baseURL: draft.baseURL, kind: draft.kind)
         var provider = found ?? ModelProvider(id: newProviderID, name: draft.name, kind: draft.kind, baseURL: draft.baseURL,
