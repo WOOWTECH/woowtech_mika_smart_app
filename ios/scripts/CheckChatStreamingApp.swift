@@ -513,6 +513,34 @@ private actor StreamMCP: MCPDiscovering {
         try a.check(!client.emit("Late after settings", at: 2), "old stream remains closed after settings change")
         return a.count
     }
+    /// Play's run record (RunStore, D10): an ended turn keeps one under its answer, 已停止。 too as 已取消, for 查看執行過程
+    /// and 來源; nothing is kept while the turn runs, and deleting the conversation removes its records.
+    static func runRecordsFollowTheTurn() async throws -> Int {
+        var a = Assertions(); let e = try StreamEnvironment(); defer { e.close() }
+        let client = StreamClient(); let session = e.session(client)
+        defer { try? FileManager.default.removeItem(at: session.runTimelineStore.root) }
+        let task = try start(session, "Run record question")
+        try await wait("record stream requested") { client.counts.stream == 1 }
+        try a.check(session.runTimelineIndex.isEmpty, "nothing is kept before the turn ends")
+        client.emit("Recorded answer"); client.finish(); await task.value
+        guard let answer = session.entries.last?.id, let record = session.runTimelineStore.load(answer) else {
+            throw Failure(name: "the answer has its record")
+        }
+        try a.check(record.goal == "Run record question" && record.outcome == .succeeded && record.endedAt != nil,
+                    "the goal and how it ended are kept")
+        try a.check(session.runTimelineIndex[answer]?.sourceCount == 0, "no 來源 without pages read")
+        let stopped = try start(session, "Stopped question")
+        session.cancel(); await stopped.value
+        guard let stop = session.entries.last?.id, session.entries.last?.outcome == .cancelled else {
+            throw Failure(name: "the stopped turn ended")
+        }
+        try a.check(session.runTimelineStore.load(stop)?.outcome == .cancelled, "已停止。 keeps its record as 已取消")
+        guard let conversation = UUID(uuidString: session.conversationID) else { throw Failure(name: "conversation id") }
+        try a.check(session.deleteConversation(id: conversation), "the conversation was deleted")
+        try a.check(session.runTimelineIndex.isEmpty && session.runTimelineStore.load(answer) == nil
+                    && session.runTimelineStore.load(stop) == nil, "its turns' records go with it")
+        return a.count
+    }
     /// iOS: a reply that was arriving when the app left the screen keeps the
     /// text already shown if the connection is then cut, marked as cut off.
     /// Without the trip away the same cut stays 沒有完成, like Play (above).
@@ -1851,6 +1879,7 @@ private actor StreamMCP: MCPDiscovering {
                 ChatStreamingChecks.leftScreenKeepsShownText(),
                 ChatStreamingChecks.requestsCarryTheLocalTime(), ChatStreamingChecks.skillOutcomeWaitsForMemoryOrganizing(),
                 ChatStreamingChecks.createdFileCardsAreTranscriptContent(), ChatStreamingChecks.settingsToolsFollowTheSwitch(),
+                ChatStreamingChecks.runRecordsFollowTheTurn(),
                 ChatStreamingChecks.boundsFallbackAndSaveFailure(), ChatStreamingChecks.restoreCancelsPreview(),
                 ChatStreamingChecks.structuredToolsApplyDirectly(), ChatStreamingChecks.structuredStreamingAnswerAndReview(),
                 ChatStreamingChecks.structuredStreamingRejectionsAndCancellation(), ChatStreamingChecks.actualHTTPStream(),
@@ -1887,6 +1916,7 @@ final class ChatStreamingAppTests: XCTestCase {
     @MainActor func testSkillOutcomeWaitsForMemoryOrganizing() async throws { let n = try await ChatStreamingChecks.skillOutcomeWaitsForMemoryOrganizing(); XCTAssertEqual(n, 3) }
     @MainActor func testCreatedFileCardsAreTranscriptContent() async throws { let n = try await ChatStreamingChecks.createdFileCardsAreTranscriptContent(); XCTAssertEqual(n, 6) }
     @MainActor func testSettingsToolsFollowTheSwitch() async throws { let n = try await ChatStreamingChecks.settingsToolsFollowTheSwitch(); XCTAssertEqual(n, 6) }
+    @MainActor func testRunRecordsFollowTheTurn() async throws { let n = try await ChatStreamingChecks.runRecordsFollowTheTurn(); XCTAssertEqual(n, 6) }
     @MainActor func testLeftScreenKeepsShownText() async throws { let n = try await ChatStreamingChecks.leftScreenKeepsShownText(); XCTAssertEqual(n, 3) }
     @MainActor func testBoundsFallbackAndSaveFailure() async throws { let n = try await ChatStreamingChecks.boundsFallbackAndSaveFailure(); XCTAssertGreaterThan(n, 0) }
     @MainActor func testRestoreCancelsPreview() async throws { let n = try await ChatStreamingChecks.restoreCancelsPreview(); XCTAssertGreaterThan(n, 0) }

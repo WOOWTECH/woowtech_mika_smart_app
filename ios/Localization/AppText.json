@@ -14241,6 +14241,405 @@
         "zh-Hant": "無法使用此音訊，或這次操作已結束。",
         "en": "The audio is unavailable or this operation has ended."
       }
+    },
+    {
+      "case": "runTimelineViewTrace",
+      "key": "runTimeline.viewTrace",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "查看執行過程",
+        "en": "View trace"
+      }
+    },
+    {
+      "case": "runTimelineTitle",
+      "key": "runTimeline.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "執行過程",
+        "en": "How it went"
+      }
+    },
+    {
+      "case": "runTimelineExpired",
+      "key": "runTimeline.expired",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "這次的記錄已過期",
+        "en": "This record has expired"
+      }
+    },
+    {
+      "case": "runTimelineOutcome",
+      "key": "runTimeline.outcome",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "結局",
+        "en": "Outcome"
+      }
+    },
+    {
+      "case": "runTimelineRunning",
+      "key": "runTimeline.running",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "進行中",
+        "en": "Running"
+      }
+    },
+    {
+      "case": "runTimelineDuration",
+      "key": "runTimeline.duration",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "用時",
+        "en": "Time taken"
+      }
+    },
+    {
+      "case": "runTimelineStepLimit",
+      "key": "runTimeline.stepLimit",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "步數",
+        "en": "Steps"
+      }
+    },
+    {
+      "case": "runTimelineStepLimitValue",
+      "key": "runTimeline.stepLimitValue",
+      "parameters": [
+        {
+          "name": "used",
+          "type": "Int"
+        },
+        {
+          "name": "limit",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$lld / %2$lld",
+        "en": "%1$lld / %2$lld"
+      }
+    },
+    {
+      "case": "runTimelineMore",
+      "key": "runTimeline.more",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "更多詳情",
+        "en": "More details"
+      }
+    },
+    {
+      "case": "runTimelineExpand",
+      "key": "runTimeline.expand",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "展開",
+        "en": "Expand"
+      }
+    },
+    {
+      "case": "runTimelineCollapse",
+      "key": "runTimeline.collapse",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "收起",
+        "en": "Collapse"
+      }
+    },
+    {
+      "case": "runTimelineModelCalls",
+      "key": "runTimeline.modelCalls",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "模型呼叫",
+        "en": "Model calls"
+      }
+    },
+    {
+      "case": "runTimelineTimes",
+      "key": "runTimeline.times",
+      "parameters": [
+        {
+          "name": "count",
+          "type": "Int"
+        }
+      ],
+      "plural": "count",
+      "translations": {
+        "zh-Hant": {
+          "other": "%lld 次"
+        },
+        "en": {
+          "one": "%lld time",
+          "other": "%lld times"
+        }
+      }
+    },
+    {
+      "case": "runTimelineTimingNote",
+      "key": "runTimeline.timingNote",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "每步耗時按模型等待和工具執行統計，不含等你操作的時間。",
+        "en": "Step times count model waits and tool runs, not time spent waiting for you."
+      }
+    },
+    {
+      "case": "runTimelineTotalSteps",
+      "key": "runTimeline.totalSteps",
+      "parameters": [
+        {
+          "name": "count",
+          "type": "Int"
+        }
+      ],
+      "plural": "count",
+      "translations": {
+        "zh-Hant": {
+          "other": "共 %lld 步"
+        },
+        "en": {
+          "one": "%lld step",
+          "other": "%lld steps"
+        }
+      }
+    },
+    {
+      "case": "runTimelineTimingUnrecorded",
+      "key": "runTimeline.timing.unrecorded",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "耗時未記錄",
+        "en": "Time not recorded"
+      }
+    },
+    {
+      "case": "runTimelineTimingTotal",
+      "key": "runTimeline.timing.total",
+      "parameters": [
+        {
+          "name": "time",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "約 %1$@",
+        "en": "about %1$@"
+      }
+    },
+    {
+      "case": "runTimelineTimingModel",
+      "key": "runTimeline.timing.model",
+      "parameters": [
+        {
+          "name": "time",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "模型 %1$@",
+        "en": "model %1$@"
+      }
+    },
+    {
+      "case": "runTimelineTimingTool",
+      "key": "runTimeline.timing.tool",
+      "parameters": [
+        {
+          "name": "time",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "操作 %1$@",
+        "en": "action %1$@"
+      }
+    },
+    {
+      "case": "runTimelineTimingRetry",
+      "key": "runTimeline.timing.retry",
+      "parameters": [
+        {
+          "name": "time",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "含重試 %1$@",
+        "en": "incl. retries %1$@"
+      }
+    },
+    {
+      "case": "runTimelineDurationMilliseconds",
+      "key": "runTimeline.duration.milliseconds",
+      "parameters": [
+        {
+          "name": "milliseconds",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$lld 毫秒",
+        "en": "%1$lld ms"
+      }
+    },
+    {
+      "case": "runTimelineDurationSecondsDecimal",
+      "key": "runTimeline.duration.secondsDecimal",
+      "parameters": [
+        {
+          "name": "seconds",
+          "type": "String"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$@ 秒",
+        "en": "%1$@ s"
+      }
+    },
+    {
+      "case": "runTimelineDurationSeconds",
+      "key": "runTimeline.duration.seconds",
+      "parameters": [
+        {
+          "name": "seconds",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$lld 秒",
+        "en": "%1$lld s"
+      }
+    },
+    {
+      "case": "runTimelineDurationMinutesSeconds",
+      "key": "runTimeline.duration.minutesSeconds",
+      "parameters": [
+        {
+          "name": "minutes",
+          "type": "Int"
+        },
+        {
+          "name": "seconds",
+          "type": "Int"
+        }
+      ],
+      "translations": {
+        "zh-Hant": "%1$lld 分 %2$lld 秒",
+        "en": "%1$lld min %2$lld s"
+      }
+    },
+    {
+      "case": "runTimelineResultCompleted",
+      "key": "runTimeline.result.completed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "完成",
+        "en": "Done"
+      }
+    },
+    {
+      "case": "runTimelineResultError",
+      "key": "runTimeline.result.error",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "出錯了",
+        "en": "Error"
+      }
+    },
+    {
+      "case": "runTimelineOutcomeSucceeded",
+      "key": "runTimeline.outcome.succeeded",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "辦成了",
+        "en": "Done"
+      }
+    },
+    {
+      "case": "runTimelineOutcomeFailed",
+      "key": "runTimeline.outcome.failed",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "沒有完成",
+        "en": "Not finished"
+      }
+    },
+    {
+      "case": "runTimelineOutcomeCancelled",
+      "key": "runTimeline.outcome.cancelled",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "已取消",
+        "en": "Cancelled"
+      }
+    },
+    {
+      "case": "runTimelineOutcomeUnfinished",
+      "key": "runTimeline.outcome.unfinished",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "沒有結束",
+        "en": "Didn’t end"
+      }
+    },
+    {
+      "case": "runTimelineTagApproved",
+      "key": "runTimeline.tag.approved",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "你同意了",
+        "en": "You approved"
+      }
+    },
+    {
+      "case": "runTimelineTagDeclined",
+      "key": "runTimeline.tag.declined",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "你沒同意",
+        "en": "You declined"
+      }
+    },
+    {
+      "case": "runTimelineTagTakeover",
+      "key": "runTimeline.tag.takeover",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "請你接手",
+        "en": "Asked you to take over"
+      }
+    },
+    {
+      "case": "runTimelineSourceTitle",
+      "key": "runTimeline.source.title",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "來源",
+        "en": "Source"
+      }
+    },
+    {
+      "case": "runTimelineSourceNone",
+      "key": "runTimeline.source.none",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "沒有儲存這次答覆的來源",
+        "en": "No source was saved for this answer"
+      }
+    },
+    {
+      "case": "runTimelineViewSource",
+      "key": "runTimeline.viewSource",
+      "parameters": [],
+      "translations": {
+        "zh-Hant": "檢視來源",
+        "en": "View source"
+      }
     }
   ]
 }

@@ -212,6 +212,34 @@
 			<string>檢視全部 %lld 個模型</string>
 		</dict>
 	</dict>
+	<key>runTimeline.times</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>%lld 次</string>
+		</dict>
+	</dict>
+	<key>runTimeline.totalSteps</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>lld</string>
+			<key>other</key>
+			<string>共 %lld 步</string>
+		</dict>
+	</dict>
 	<key>settings.notifications.lowered</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

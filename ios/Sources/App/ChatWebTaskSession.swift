@@ -37,6 +37,9 @@ struct ChatWebTaskEnvironment {
     let id = UUID()
     let startedAt = Date()
     let tab: ChatWebTaskTab
+    /// The user's words the task works for, and the step limit it read when it started: the head of 執行過程.
+    @Published private(set) var goal = ""
+    let stepLimit: Int?
     @Published private(set) var steps: [ChatWebStep] = []
     @Published private(set) var activity: ChatWebActivity = .thinking
     @Published private(set) var phase = Phase.running
@@ -74,6 +77,7 @@ struct ChatWebTaskEnvironment {
     init(client: any ChatModelClient, configuration: ModelConfiguration, apiKey: String,
          environment: ChatWebTaskEnvironment, borrowed: ChatWebTaskTab? = nil, stepLimit: Int? = nil) {
         tab = borrowed ?? ChatWebTaskTab(dataStore: environment.dataStore, fixtureOrigin: environment.fixtureOrigin)
+        self.stepLimit = stepLimit
         tab.onSignInObserved = environment.onSignInObserved
         tab.downloads = environment.downloads
         let skips = environment.skipsPacing
@@ -221,6 +225,7 @@ struct ChatWebTaskEnvironment {
     /// can still write the stopped round into the conversation. A task asked on
     /// a browser page has no entry command (b6).
     func run(conversation: [ModelMessage], entry: ChatWebCommand?, entryRaw: String, request: String) async -> ChatWebTaskResult {
+        goal = request
         let task = Task { @MainActor [runner] in
             await runner.run(conversation: conversation, entry: entry, entryRaw: entryRaw, request: request)
         }

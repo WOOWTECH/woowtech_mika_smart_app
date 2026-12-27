@@ -24,6 +24,26 @@ final class ChatWebTaskUITests: XCTestCase {
         XCTAssertTrue(answer.label.contains("WEB_TASK_JOBS_DONE"), answer.label)
         XCTAssertTrue(answer.label.contains("來源"), "Sources follow the answer")
         waitUntilGone(card, seconds: 10)
+        // Play's 來源 chip and 查看執行過程 under the ended turn (D10): the pages it used, then its run record.
+        let source = app.buttons["chat.message.1.source"]
+        XCTAssertTrue(source.waitForExistence(timeout: 10), "The answer's task read pages")
+        XCTAssertTrue(source.label.hasPrefix("來源 · "), source.label)
+        source.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["run.sources"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["run.sources.0"].firstMatch.label.hasPrefix("第 "), "第 N 步 · place · title")
+        app.buttons["run.sources.done"].tap()
+        let trace = app.buttons["chat.message.1.trace"]
+        XCTAssertTrue(trace.waitForExistence(timeout: 5))
+        XCTAssertEqual(trace.label, "查看執行過程")
+        trace.tap()
+        let goal = app.staticTexts["run.timeline.goal"].firstMatch
+        XCTAssertTrue(goal.waitForExistence(timeout: 5))
+        XCTAssertTrue(goal.label.contains("104"), goal.label)
+        XCTAssertEqual(app.staticTexts["run.timeline.outcome"].firstMatch.label, "辦成了")
+        XCTAssertTrue(app.staticTexts["run.timeline.duration"].firstMatch.exists, "用時 once it ended")
+        XCTAssertTrue(app.staticTexts["run.timeline.step.1"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["run.timeline.step.1.timing"].firstMatch.exists)
+        app.buttons["run.timeline.done"].tap()
         // An empty field reports "" on iOS 18.5 and its placeholder on iOS 26.
         let draft = chatDraftControl(in: app), value = draft.value as? String ?? ""
         XCTAssertTrue(value.isEmpty || value == draft.placeholderValue, "The draft was sent and cleared")
@@ -43,6 +63,10 @@ final class ChatWebTaskUITests: XCTestCase {
         let list = app.descendants(matching: .any)["chat.web.process"].firstMatch
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "讀網頁")).firstMatch.exists)
+        // The same 執行過程 page as under an ended answer, 進行中 while the task runs (Play RunTimelineScreen, D10).
+        XCTAssertTrue(app.staticTexts["run.timeline.goal"].firstMatch.label.contains("web-stop"), "the user's words head the page")
+        XCTAssertEqual(app.staticTexts["run.timeline.outcome"].firstMatch.label, "進行中")
+        XCTAssertFalse(app.staticTexts["run.timeline.duration"].firstMatch.exists, "no 用時 before it ends")
         app.buttons["chat.web.process.done"].tap()
         app.buttons["chat.web.stop"].tap()
         XCTAssertTrue(app.staticTexts["chat.message.1.assistant"].firstMatch.waitForExistence(timeout: 30))

@@ -1462,6 +1462,42 @@ enum AppText: Equatable {
     case chatAudioSourceSpace
     case chatAudioSourceCleanup
     case chatAudioSourceUnavailable
+    case runTimelineViewTrace
+    case runTimelineTitle
+    case runTimelineExpired
+    case runTimelineOutcome
+    case runTimelineRunning
+    case runTimelineDuration
+    case runTimelineStepLimit
+    case runTimelineStepLimitValue(used: Int, limit: Int)
+    case runTimelineMore
+    case runTimelineExpand
+    case runTimelineCollapse
+    case runTimelineModelCalls
+    case runTimelineTimes(count: Int)
+    case runTimelineTimingNote
+    case runTimelineTotalSteps(count: Int)
+    case runTimelineTimingUnrecorded
+    case runTimelineTimingTotal(time: String)
+    case runTimelineTimingModel(time: String)
+    case runTimelineTimingTool(time: String)
+    case runTimelineTimingRetry(time: String)
+    case runTimelineDurationMilliseconds(milliseconds: Int)
+    case runTimelineDurationSecondsDecimal(seconds: String)
+    case runTimelineDurationSeconds(seconds: Int)
+    case runTimelineDurationMinutesSeconds(minutes: Int, seconds: Int)
+    case runTimelineResultCompleted
+    case runTimelineResultError
+    case runTimelineOutcomeSucceeded
+    case runTimelineOutcomeFailed
+    case runTimelineOutcomeCancelled
+    case runTimelineOutcomeUnfinished
+    case runTimelineTagApproved
+    case runTimelineTagDeclined
+    case runTimelineTagTakeover
+    case runTimelineSourceTitle
+    case runTimelineSourceNone
+    case runTimelineViewSource
 
     var key: String {
         switch self {
@@ -2924,6 +2960,42 @@ enum AppText: Equatable {
         case .chatAudioSourceSpace: return "chat.audioSource.space"
         case .chatAudioSourceCleanup: return "chat.audioSource.cleanup"
         case .chatAudioSourceUnavailable: return "chat.audioSource.unavailable"
+        case .runTimelineViewTrace: return "runTimeline.viewTrace"
+        case .runTimelineTitle: return "runTimeline.title"
+        case .runTimelineExpired: return "runTimeline.expired"
+        case .runTimelineOutcome: return "runTimeline.outcome"
+        case .runTimelineRunning: return "runTimeline.running"
+        case .runTimelineDuration: return "runTimeline.duration"
+        case .runTimelineStepLimit: return "runTimeline.stepLimit"
+        case .runTimelineStepLimitValue: return "runTimeline.stepLimitValue"
+        case .runTimelineMore: return "runTimeline.more"
+        case .runTimelineExpand: return "runTimeline.expand"
+        case .runTimelineCollapse: return "runTimeline.collapse"
+        case .runTimelineModelCalls: return "runTimeline.modelCalls"
+        case .runTimelineTimes: return "runTimeline.times"
+        case .runTimelineTimingNote: return "runTimeline.timingNote"
+        case .runTimelineTotalSteps: return "runTimeline.totalSteps"
+        case .runTimelineTimingUnrecorded: return "runTimeline.timing.unrecorded"
+        case .runTimelineTimingTotal: return "runTimeline.timing.total"
+        case .runTimelineTimingModel: return "runTimeline.timing.model"
+        case .runTimelineTimingTool: return "runTimeline.timing.tool"
+        case .runTimelineTimingRetry: return "runTimeline.timing.retry"
+        case .runTimelineDurationMilliseconds: return "runTimeline.duration.milliseconds"
+        case .runTimelineDurationSecondsDecimal: return "runTimeline.duration.secondsDecimal"
+        case .runTimelineDurationSeconds: return "runTimeline.duration.seconds"
+        case .runTimelineDurationMinutesSeconds: return "runTimeline.duration.minutesSeconds"
+        case .runTimelineResultCompleted: return "runTimeline.result.completed"
+        case .runTimelineResultError: return "runTimeline.result.error"
+        case .runTimelineOutcomeSucceeded: return "runTimeline.outcome.succeeded"
+        case .runTimelineOutcomeFailed: return "runTimeline.outcome.failed"
+        case .runTimelineOutcomeCancelled: return "runTimeline.outcome.cancelled"
+        case .runTimelineOutcomeUnfinished: return "runTimeline.outcome.unfinished"
+        case .runTimelineTagApproved: return "runTimeline.tag.approved"
+        case .runTimelineTagDeclined: return "runTimeline.tag.declined"
+        case .runTimelineTagTakeover: return "runTimeline.tag.takeover"
+        case .runTimelineSourceTitle: return "runTimeline.source.title"
+        case .runTimelineSourceNone: return "runTimeline.source.none"
+        case .runTimelineViewSource: return "runTimeline.viewSource"
         }
     }
 
@@ -3098,6 +3170,17 @@ enum AppText: Equatable {
         case .voiceChoicePickFailed(let reason): return [reason]
         case .voiceChoicePickTimeout(let model, let seconds): return [model, Int64(seconds)]
         case .voiceConsentLead(let provider, let host): return [provider, host]
+        case .runTimelineStepLimitValue(let used, let limit): return [Int64(used), Int64(limit)]
+        case .runTimelineTimes(let count): return [Int64(count)]
+        case .runTimelineTotalSteps(let count): return [Int64(count)]
+        case .runTimelineTimingTotal(let time): return [time]
+        case .runTimelineTimingModel(let time): return [time]
+        case .runTimelineTimingTool(let time): return [time]
+        case .runTimelineTimingRetry(let time): return [time]
+        case .runTimelineDurationMilliseconds(let milliseconds): return [Int64(milliseconds)]
+        case .runTimelineDurationSecondsDecimal(let seconds): return [seconds]
+        case .runTimelineDurationSeconds(let seconds): return [Int64(seconds)]
+        case .runTimelineDurationMinutesSeconds(let minutes, let seconds): return [Int64(minutes), Int64(seconds)]
         default: return []
         }
     }
@@ -4564,6 +4647,42 @@ enum AppText: Equatable {
         case .chatAudioSourceSpace: return "裝置儲存空間不足。"
         case .chatAudioSourceCleanup: return "暫存音訊尚未清理完成，請稍後重試。"
         case .chatAudioSourceUnavailable: return "無法使用此音訊，或這次操作已結束。"
+        case .runTimelineViewTrace: return "查看執行過程"
+        case .runTimelineTitle: return "執行過程"
+        case .runTimelineExpired: return "這次的記錄已過期"
+        case .runTimelineOutcome: return "結局"
+        case .runTimelineRunning: return "進行中"
+        case .runTimelineDuration: return "用時"
+        case .runTimelineStepLimit: return "步數"
+        case .runTimelineStepLimitValue: return "%1$lld / %2$lld"
+        case .runTimelineMore: return "更多詳情"
+        case .runTimelineExpand: return "展開"
+        case .runTimelineCollapse: return "收起"
+        case .runTimelineModelCalls: return "模型呼叫"
+        case .runTimelineTimes: return "%lld 次"
+        case .runTimelineTimingNote: return "每步耗時按模型等待和工具執行統計，不含等你操作的時間。"
+        case .runTimelineTotalSteps: return "共 %lld 步"
+        case .runTimelineTimingUnrecorded: return "耗時未記錄"
+        case .runTimelineTimingTotal: return "約 %1$@"
+        case .runTimelineTimingModel: return "模型 %1$@"
+        case .runTimelineTimingTool: return "操作 %1$@"
+        case .runTimelineTimingRetry: return "含重試 %1$@"
+        case .runTimelineDurationMilliseconds: return "%1$lld 毫秒"
+        case .runTimelineDurationSecondsDecimal: return "%1$@ 秒"
+        case .runTimelineDurationSeconds: return "%1$lld 秒"
+        case .runTimelineDurationMinutesSeconds: return "%1$lld 分 %2$lld 秒"
+        case .runTimelineResultCompleted: return "完成"
+        case .runTimelineResultError: return "出錯了"
+        case .runTimelineOutcomeSucceeded: return "辦成了"
+        case .runTimelineOutcomeFailed: return "沒有完成"
+        case .runTimelineOutcomeCancelled: return "已取消"
+        case .runTimelineOutcomeUnfinished: return "沒有結束"
+        case .runTimelineTagApproved: return "你同意了"
+        case .runTimelineTagDeclined: return "你沒同意"
+        case .runTimelineTagTakeover: return "請你接手"
+        case .runTimelineSourceTitle: return "來源"
+        case .runTimelineSourceNone: return "沒有儲存這次答覆的來源"
+        case .runTimelineViewSource: return "檢視來源"
         }
     }
 }

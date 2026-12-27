@@ -46,6 +46,12 @@ struct ChatWebTaskText {
     }
 
     func step(_ step: ChatWebStep) -> String {
+        let text = label(step)
+        return step.succeeded ? text : text + " · " + localizer.text(.chatWebStepFailed)
+    }
+
+    /// The step's words without 沒成功: 執行過程 shows how it ended on the right (Play's result column).
+    func label(_ step: ChatWebStep) -> String {
         let site = step.site.isEmpty ? "—" : step.site
         let label: String
         switch step.kind {
@@ -65,8 +71,13 @@ struct ChatWebTaskText {
         }
         var text = label
         if step.outward { text += " · " + localizer.text(.chatWebStepOutward) }
-        if !step.title.isEmpty && [.tap, .type, .select, .confirm, .handover, .ask].contains(step.kind) { text += localizer.language == .english ? " “" + step.title + "”" : "「" + step.title + "」" }
-        return step.succeeded ? text : text + " · " + localizer.text(.chatWebStepFailed)
+        if !step.title.isEmpty && Self.namesTitle(step.kind) { text += localizer.language == .english ? " “" + step.title + "”" : "「" + step.title + "」" }
+        return text
+    }
+
+    /// Steps whose words already quote their control or question; the others' page title is shown apart.
+    static func namesTitle(_ kind: ChatWebStep.Kind) -> Bool {
+        [ChatWebStep.Kind.tap, .type, .select, .confirm, .handover, .ask].contains(kind)
     }
 
     /// Android's 要你同意 card (ConfirmationCopy.title and detail): the kind of
@@ -332,35 +343,17 @@ struct ChatWebTaskCard: View {
     }
 }
 
-/// Every step with its page title and address. No page text is kept.
+/// 檢視過程 while the task runs: the same 執行過程 page as under an ended answer (Play opens RunTimelineScreen while
+/// the run goes and it grows as steps come). No page text is kept.
 struct ChatWebTaskProcessSheet: View {
     @ObservedObject var task: ChatWebTaskSession
     let localizer: AppLocalizer
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            List {
-                if task.steps.isEmpty { Text(verbatim: localizer.text(.chatWebProcessEmpty)).foregroundStyle(.secondary) }
-                ForEach(task.steps) { step in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: "\(step.id). " + ChatWebTaskText(localizer: localizer).step(step))
-                            .foregroundStyle(step.succeeded ? Color.primary : Color.red)
-                        if !step.title.isEmpty { Text(verbatim: step.title).font(.caption) }
-                        if let url = step.url { Text(verbatim: url.absoluteString).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }
-                    }
-                }
-            }
-            .accessibilityIdentifier("chat.web.process")
-            .navigationTitle(localizer.text(.chatWebProcessTitle))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(localizer.text(.chatWebProcessDone)) { dismiss() }
-                        .accessibilityIdentifier("chat.web.process.done")
-                }
-            }
-        }
+        RunTimelineView(record: RunTimelineRecord.live(goal: task.goal, startedAt: task.startedAt, steps: task.steps,
+                                                       stepLimit: task.stepLimit),
+                        running: task.isRunning, localizer: localizer,
+                        listIdentifier: "chat.web.process", doneIdentifier: "chat.web.process.done")
     }
 }
 

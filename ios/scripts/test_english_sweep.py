@@ -16,7 +16,7 @@ CJK = re.compile('[㐀-鿿＀-￯　-〿]')
 LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
 
 SWEPT = ['BrowserSearchSettingsView', 'SavedDataViews', 'ContentView', 'BrowserView',
-         'BrowserStartPageView', 'ChatWebTaskViews']
+         'BrowserStartPageView', 'ChatWebTaskViews', 'RunTimeline', 'RunTimelineViews']
 
 # (file, literal) -> why it stays Chinese.
 ALLOWED = {

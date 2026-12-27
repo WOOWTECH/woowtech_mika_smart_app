@@ -215,6 +215,9 @@ public enum ChatWebTaskPrompts {
     private var actionCount = 0
     /// Seconds this task has waited before sending a model call again (ChatWebModelRetry).
     private var retryWaited = 0.0
+    /// The last model reply's time and its retry waits, for the step it asks for (ChatWebStep.modelMilliseconds).
+    private var pendingModelMilliseconds: Int?
+    private var pendingRetryMilliseconds = 0
 
     /// Asks the user 允許這一次 / 拒絕 for one step that spends money; nil
     /// (no host) counts as a refusal.
@@ -290,7 +293,10 @@ public enum ChatWebTaskPrompts {
                         return result(.notDone, reason: reason, sources: chooseSources([]))
                     default:
                         actionCount += 1
+                        let firstStep = steps.count
+                        let started = DispatchTime.now().uptimeNanoseconds
                         var outcome = try await execute(command)
+                        timeSteps(from: firstStep, toolMilliseconds: Self.milliseconds(since: started))
                         if outcome.downloadNeedsUser { outcome = try await handDownloadToUser() }
                         exchanges.append(Exchange(command: raw, observation: outcome.observation, compact: outcome.compact))
                         if let stop = guardStop(command, outcome) {
@@ -346,19 +352,24 @@ public enum ChatWebTaskPrompts {
         let messages = contextMessages(base: base)
         onActivity?(.thinking)
         var retries = 0
+        let started = DispatchTime.now().uptimeNanoseconds
+        var waitedHere = 0.0
+        pendingModelMilliseconds = nil; pendingRetryMilliseconds = 0
         while true {
             modelCalls += 1
             do {
                 let raw = try await perform { [client, configuration, apiKey] in
                     try await client.complete(messages: messages, configuration: configuration, apiKey: apiKey)
                 }
+                pendingModelMilliseconds = Self.milliseconds(since: started)
+                pendingRetryMilliseconds = Int((waitedHere * 1000).rounded())
                 return raw.utf8.count <= 64 * 1024 ? raw : ""
             } catch {
                 // Play's RetryPolicy: a passing fault is sent again; anything else ends the task.
                 guard !(error is CancellationError), !Task.isCancelled,
                       let wait = ChatWebModelRetry.delay(for: error, retriesSoFar: retries, waitedInTask: retryWaited, jitter: jitter())
                 else { throw error }
-                retries += 1; retryWaited += wait
+                retries += 1; retryWaited += wait; waitedHere += wait
                 try await sleep(wait)
             }
         }
@@ -732,6 +743,23 @@ public enum ChatWebTaskPrompts {
 
     private func site(of address: String) -> String {
         URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)).map(ChatWebTaskPolicy.site(of:)) ?? ""
+    }
+
+    /// Puts the model reply's time and the time the command took on the first step it recorded (Play's StepTiming,
+    /// one row a model turn). Waiting for the user's OK, hand-over or answer is not counted, as Play's note says.
+    private func timeSteps(from first: Int, toolMilliseconds: Int) {
+        defer { pendingModelMilliseconds = nil; pendingRetryMilliseconds = 0 }
+        guard steps.indices.contains(first) else { return }
+        let waiting: [ChatWebStep.Kind] = [.confirm, .handover, .ask]
+        let waitsForUser = steps[first...].contains { waiting.contains($0.kind) }
+        steps[first].modelMilliseconds = pendingModelMilliseconds
+        steps[first].retryMilliseconds = pendingRetryMilliseconds
+        steps[first].toolMilliseconds = waitsForUser ? nil : toolMilliseconds
+        onSteps?(steps)
+    }
+
+    private static func milliseconds(since start: UInt64) -> Int {
+        Int(clamping: (DispatchTime.now().uptimeNanoseconds &- start) / 1_000_000)
     }
 
     private func record(_ kind: ChatWebStep.Kind, site: String, title: String, url: URL?, succeeded: Bool, outward: Bool = false) {

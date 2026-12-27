@@ -424,6 +424,12 @@ final class ChatSession: ObservableObject {
     /// Files made in the request on its way; its reply gets their cards.
     private var requestCreatedFiles: [ChatCreatedFile] = []
     let createdFileStore: ChatCreatedFileStore
+    /// Play's run records (RunStore): one an ended turn, under its assistant entry, on this device only.
+    let runTimelineStore: RunTimelineStore
+    /// The turns that have a record: 查看執行過程 and the 來源 chip under them.
+    @Published private(set) var runTimelineIndex: [UUID: RunTimelineSummary] = [:]
+    /// The record of the turn on its way.
+    private var runDraft: RunTimelineDraft?
     @Published private(set) var savedSettings: SavedModelSettings?
     @Published private(set) var hasStoredKey = false
     @Published private(set) var isSubmitting = false
@@ -533,6 +539,7 @@ final class ChatSession: ObservableObject {
         archive = ConversationArchiveStore()
         attachmentStore = ChatAttachmentStore.live()
         createdFileStore = ChatCreatedFileStore.live()
+        runTimelineStore = RunTimelineStore.live()
         usageLedger = Self.liveUsageLedger()
         var bootstrapFailure: String?
         #if DEBUG
@@ -566,6 +573,7 @@ final class ChatSession: ObservableObject {
         #endif
         loadSettings()
         createdFiles = createdFileStore.load()
+        runTimelineIndex = runTimelineStore.index()
         if let bootstrapFailure { settingsError = "Live UI 測試設定未完成。\(bootstrapFailure)" }
         #if DEBUG
         if arguments.contains(UITestModelFixture.usageFlag) { UITestModelFixture.seedUsage(usageLedger, repository: repository) }
@@ -576,7 +584,7 @@ final class ChatSession: ObservableObject {
     /// lifecycles with isolated storage; production uses the initializer above.
     init(learning: LearningStore, repository: ModelSettingsRepository, client: any ChatModelClient,
          archive: ConversationArchiveStore? = nil, attachmentStore: ChatAttachmentStore? = nil,
-         createdFileStore: ChatCreatedFileStore? = nil,
+         createdFileStore: ChatCreatedFileStore? = nil, runTimelineStore: RunTimelineStore? = nil,
          assistantQuoteText: @escaping @MainActor (String) -> String = ChatSession.plainAssistantQuote) {
         self.learning = learning
         self.archive = archive
@@ -585,6 +593,8 @@ final class ChatSession: ObservableObject {
             .appendingPathComponent("ChatAttachments-" + UUID().uuidString, isDirectory: true))
         self.createdFileStore = createdFileStore ?? ChatCreatedFileStore(folder: PendingFileFolder(root: FileManager.default
             .temporaryDirectory.appendingPathComponent("CreatedFiles-" + UUID().uuidString, isDirectory: true)))
+        self.runTimelineStore = runTimelineStore ?? RunTimelineStore(root: FileManager.default.temporaryDirectory
+            .appendingPathComponent("RunTimelines-" + UUID().uuidString, isDirectory: true))
         usageLedger = ModelUsageLedger(fileURL: nil)
         self.repository = repository
         self.client = client
@@ -592,6 +602,7 @@ final class ChatSession: ObservableObject {
         isUITestMode = false
         namesNewConversations = false
         loadSettings()
+        runTimelineIndex = self.runTimelineStore.index()
     }
 
     static func plainAssistantQuote(_ text: String) -> String {
@@ -1000,7 +1011,10 @@ final class ChatSession: ObservableObject {
 
     @discardableResult func deleteConversation(id: UUID) -> Bool {
         if conversationID == id.uuidString { cancel() }
+        let answers = archive?.state.conversations.first { $0.id == id }?.turns.map(\.assistantID) ?? []
         guard archive?.delete(id: id) == true else { return false }
+        // Its turns' run records go with it.
+        runTimelineIndex = runTimelineStore.delete(answers)
         attachmentStore.deleteConversation(id.uuidString,
             keeping: ChatAttachmentStore.referencedFolders(in: archive?.state.conversations ?? []))
         if conversationID == id.uuidString { newConversation() }
@@ -1416,6 +1430,8 @@ final class ChatSession: ObservableObject {
         replyPreview = nil
         isSubmitting = true
         requestStepLimit = selfConfiguration?.taskStepLimit
+        // Play's TaskRun opens its run record when the task starts.
+        runDraft = RunTimelineDraft(goal: utterance, startedAt: requestStartedAt ?? Date(), stepLimit: requestStepLimit)
         isMCPRun = false
         mcpReached = false
         mcpRequestCatalog = nil
@@ -1704,6 +1720,7 @@ final class ChatSession: ObservableObject {
         guard requestID == id else { return }
         if let turn = pendingTurn, turn.requestID == id, entries.last?.id == turn.user.id {
             let assistant = assistant.with(metrics: sealedTurnMetrics())
+            saveRunRecord(for: assistant)
             archiveTurn(turn, assistant: assistant)
             entries.append(assistant)
             attachCreatedFiles(to: assistant.id)
@@ -1711,6 +1728,14 @@ final class ChatSession: ObservableObject {
         replyPreview = nil
         finish(id: id)
         followUpsAfterTurn(assistant)
+    }
+
+    /// Play's TaskEnded: the turn's record goes under its answer, and the oldest past 30 go.
+    private func saveRunRecord(for assistant: ChatEntry) {
+        guard let draft = runDraft else { return }
+        runDraft = nil
+        let record = draft.finished(id: assistant.id, outcome: assistant.outcome, modelCalls: assistant.metrics?.replies)
+        if let kept = try? runTimelineStore.save(record) { runTimelineIndex = kept }
     }
 
     /// The ended turn's line above its answer (Android RunMetrics): the time since it was sent and the tokens its
@@ -2155,7 +2180,9 @@ final class ChatSession: ObservableObject {
         let task = ChatWebTaskSession(client: client, configuration: configuration, apiKey: key, environment: environment,
                                       borrowed: borrowed, stepLimit: requestStepLimit)
         webTask = task
-        return await task.run(conversation: conversation, entry: entry, entryRaw: raw, request: request)
+        let result = await task.run(conversation: conversation, entry: entry, entryRaw: raw, request: request)
+        if requestID == id { runDraft?.addWeb(result) }
+        return result
     }
 
     // MARK: Questions asked on a browser page (b6)
@@ -2218,6 +2245,7 @@ final class ChatSession: ObservableObject {
         isSubmitting = true
         // A question asked on a page is a task too: Play's TaskRun reads the step limit when it starts.
         requestStepLimit = selfConfiguration?.taskStepLimit
+        runDraft = RunTimelineDraft(goal: goal, startedAt: requestStartedAt ?? Date(), stepLimit: requestStepLimit)
         isMCPRun = false; mcpReached = false; mcpRequestCatalog = nil; mcpActivity = nil
         mcpSteps = []; mcpStepOwners = [:]; mcpUnavailableServers = []; mcpOmitted = 0; mcpSentCount = 0
         chatError = nil; chatNotice = nil
@@ -2719,9 +2747,9 @@ final class ChatSession: ObservableObject {
     private func receiveMCP(_ event: MCPConversationEvent, requestID: UUID) {
         guard self.requestID == requestID else { return }
         switch event {
-        case .requestingModel(let count): mcpPhase = "requestingModel"; mcpModelCalls = count
+        case .requestingModel(let count): mcpPhase = "requestingModel"; mcpModelCalls = count; runDraft?.modelRequested()
         case .correctingCommand: mcpPhase = "correctingCommand"; mcpFormatCorrections += 1
-        case .executing: mcpPhase = "executing"; mcpSentCount += 1; skillStep = nil
+        case .executing: mcpPhase = "executing"; mcpSentCount += 1; skillStep = nil; runDraft?.toolStarted()
         case .completed(let step):
             mcpPhase = "receivedResult"
             mcpSteps.append(step)
@@ -2737,6 +2765,7 @@ final class ChatSession: ObservableObject {
                     }
                 }
             }
+            runDraft?.addMCP(step, owner: mcpStepOwners[step.proposal.id])
         }
         mcpActivity = "MCP 嘗試呼叫 \(mcpSentCount) 次；結果紀錄 \(mcpSteps.count) 筆；異常 \(mcpSteps.filter(\.isError).count) 筆。"
         updateMCPDiagnostics()
@@ -2778,6 +2807,7 @@ final class ChatSession: ObservableObject {
         guard requestID == id else { return }
         retireWebTask()
         if pendingTurn?.requestID == id { pendingTurn = nil }
+        runDraft = nil
         requestStartedAt = nil
         requestID = nil
         isSubmitting = false

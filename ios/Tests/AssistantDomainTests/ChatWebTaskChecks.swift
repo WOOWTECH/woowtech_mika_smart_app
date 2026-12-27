@@ -228,6 +228,15 @@ import AssistantModels
                       "pages two and three of the same site wait like Android")
             try check(activities.contains(.pacing(site: "104.com.tw")) && activities.contains(.thinking), "activity reported")
             try check(result.modelCalls == 5, "one model call per step after the entry")
+            // 執行過程's step times (Play StepTiming, D10): the first step a command records carries the model reply that asked
+            // for it and the time the command took; the entry came with the chat reply, so it has no model time.
+            let timed = result.steps
+            try check(timed[0].modelMilliseconds == nil && timed[0].toolMilliseconds != nil, "the entry step has no model time")
+            try check([2, 4, 5, 6].allSatisfy { timed[$0].modelMilliseconds != nil && timed[$0].toolMilliseconds != nil },
+                      "each model turn's first step carries its model and action times")
+            try check([1, 3, 7].allSatisfy { timed[$0].modelMilliseconds == nil && timed[$0].toolMilliseconds == nil },
+                      "the other steps of the same command are not counted twice")
+            try check(timed.allSatisfy { $0.retryMilliseconds == 0 }, "no retry waits without retries")
             let requests = await model.requests
             let first = requests[0]
             try check(first[0].role == "system" && first[0].content.contains("built-in browser") && first[1].content == conversation[0].content,
@@ -375,6 +384,16 @@ import AssistantModels
             let result = await task.run(conversation: conversation, entry: try ChatWebCommand.parseEntry(entry), entryRaw: entry)
             let waits = await sleeper.values
             try check(result.status == .succeeded && result.modelCalls == 3 && waits == [0.5, 1.0], "a server error and a dropped connection are retried")
+        }
+        // The retry waits before a reply go on the step it asked for (執行過程's 含重試).
+        do {
+            let model = FlakyModel(failures: [HTTPChatModelError.httpStatus(503)],
+                                   replies: [#"{"action":"web_find","text":"薪資"}"#, #"{"action":"finish","answer":"A 職缺月薪 60,000 元。","sources":[1]}"#])
+            let task = ChatWebTaskRunner(client: model, executor: tab(), configuration: config, apiKey: "dummy",
+                                         settings: .init(searchTemplate: "x"), sleep: { _ in }, jitter: { 0 })
+            let result = await task.run(conversation: conversation, entry: try ChatWebCommand.parseEntry(entry), entryRaw: entry)
+            let find = result.steps.last { $0.kind == .find }
+            try check(find?.retryMilliseconds == 500 && find?.modelMilliseconds != nil, "the retry wait is kept on the step it asked for")
         }
         do {
             let model = FlakyModel(failures: [HTTPChatModelError.httpStatus(401)], replies: [#"{"action":"finish","answer":"x","sources":[1]}"#])
@@ -776,6 +795,8 @@ import AssistantModels
         try check(sent[1].last?.content.contains("\"result\":\"handed_back\"") == true
                   && sent[1].last?.content.contains("check what changed") == true, "handing back says to check the page")
         try check(handed.steps.last?.kind == .handover, "hand-over recorded")
+        try check(handed.steps.last?.toolMilliseconds == nil && handed.steps.last?.modelMilliseconds != nil,
+                  "waiting for the user is not counted as the step's action time")
         let (_, finishedSent) = try await run([login, #"{"action":"finish","answer":"ok"}"#], handOver: { _ in .finishedByUser })
         try check(finishedSent[1].last?.content.contains("Do not operate the page any more") == true, "finished by the user")
         let (_, skippedSent) = try await run([login, #"{"action":"finish","answer":"ok"}"#], handOver: { _ in .skipped })

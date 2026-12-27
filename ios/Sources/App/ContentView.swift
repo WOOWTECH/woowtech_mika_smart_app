@@ -1113,6 +1113,8 @@ private struct ChatView: View {
     @State private var selectingText: ChatSelectTextTarget?
     @State private var reportTarget: AIResponseReportTarget?
     @State private var documentTarget: DocumentExportSource?
+    /// 執行過程 or 來源 of an ended turn (Play's Route.Run and Route.Source).
+    @State private var runRoute: RunTimelineRoute?
     @State private var createdFileDelivery: ChatCreatedFileDelivery?
     @State private var audioMixShare: ChatAudioMix.Share?
     @State private var messageToast: ChatToast?
@@ -1300,10 +1302,21 @@ private struct ChatView: View {
         let words = quote == nil ? shown : parsed.words
         VStack(alignment: entry.role == "user" ? .trailing : .leading, spacing: 6) {
             #if WOOWTECHBOT
-            // Android DoneLine: an ended turn's elapsed time and tokens above its answer.
-            if entry.role == "assistant", let metrics = entry.metrics {
-                ChatTurnSummaryRow(text: ChatUsageCopy.turn(metrics, localizer), answered: entry.outcome == nil, tint: palette.hintInk)
-                    .accessibilityIdentifier("usage.turn.\(index)")
+            // Android DoneLine (Play SiteChatDoneLine): an ended turn's elapsed time and tokens above its answer, then
+            // 查看執行過程 when the turn has a run record on this device (Play: when the exchange has a runId).
+            let hasRun = entry.role == "assistant" && session.runTimelineIndex[entry.id] != nil
+            if entry.role == "assistant", entry.metrics != nil || hasRun {
+                HStack(spacing: 8) {
+                    if let metrics = entry.metrics {
+                        ChatTurnSummaryRow(text: ChatUsageCopy.turn(metrics, localizer), answered: entry.outcome == nil,
+                                           tint: palette.hintInk)
+                            .accessibilityIdentifier("usage.turn.\(index)")
+                    }
+                    if hasRun {
+                        RunTimelineTraceLink(localizer: localizer, tint: palette.accent) { runRoute = .timeline(entry.id) }
+                            .accessibilityIdentifier("chat.message.\(index).trace")
+                    }
+                }
             }
             #endif
             if let page { sentPage(page, index: index) }
@@ -1317,6 +1330,12 @@ private struct ChatView: View {
             // Attachments alone get no empty bubble, nor does a page asked about with only selected text.
             if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (entry.attachments.isEmpty && page == nil) {
                 messageBubble(index: index, entry: entry, words: words, targets: targets)
+            }
+            // Play SourceChip: 來源 · place under an answer whose task read pages; the pages open on their own page.
+            if entry.role == "assistant", entry.outcome == nil, let run = session.runTimelineIndex[entry.id], run.sourceCount > 0 {
+                RunTimelineSourceChip(text: RunTimelineCopy(localizer: localizer).sourceChip(run), localizer: localizer,
+                                      ink: palette.secondaryInk, fill: palette.surface) { runRoute = .sources(entry.id) }
+                    .accessibilityIdentifier("chat.message.\(index).source")
             }
             // The files this reply made (file_create), each waiting for the person.
             if let files = session.createdFiles[entry.id], !files.isEmpty {
@@ -2269,6 +2288,12 @@ private struct ChatView: View {
             .sheet(item: $selectingText) { ChatSelectTextSheet(target: $0, text: menuText) }
             .sheet(item: $reportTarget) { AIResponseReportSheet(target: $0, delivery: AIResponseReportService.shared, localizer: localizer) }
             .sheet(item: $documentTarget) { DocumentExportView(source: $0, localizer: localizer) }
+            .sheet(item: $runRoute) { route in
+                switch route {
+                case .timeline(let id): RunTimelineView(record: session.runTimelineStore.load(id), localizer: localizer)
+                case .sources(let id): RunSourceView(record: session.runTimelineStore.load(id), localizer: localizer)
+                }
+            }
             // App Review 5.1.2(i): a main model set up before the consent existed asks before the first send.
             .sheet(item: Binding(get: { session.pendingSendConsent }, set: { _ in })) { prompt in
                 ModelConsentSheet(prompt: prompt, localizer: localizer,

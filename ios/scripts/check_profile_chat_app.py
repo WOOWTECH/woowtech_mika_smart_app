@@ -23,6 +23,8 @@ APP_SOURCES = LANGUAGE_APP_SOURCES + [
     "ChatWebTaskTab", "ChatWebTaskSession", "ChatWebTaskFixture", "ChatLearning",
     # ChatSession offers Play's settings_list and settings_set through it (B4e, 12/27).
     "ChatSelfConfigurationTools",
+    # ChatSession keeps Play's run records (執行過程 and 來源, D10, 12/27).
+    "RunTimeline",
 ]
 MODULES = [
     ("AssistantModels", []), ("AssistantMemory", ["AssistantModels"]),

@@ -455,9 +455,18 @@ public struct ChatWebStep: Identifiable, Equatable, Sendable {
     /// Sending, submitting, applying or deleting: done without asking, like
     /// Android, and marked so the user can see it in 檢視過程.
     public let outward: Bool
-    public init(id: Int, kind: Kind, site: String, title: String, url: URL?, succeeded: Bool, outward: Bool = false) {
+    /// What the step took, for 執行過程 (Play's StepTiming): the model reply that asked for it, retry waits included
+    /// and also given in `retryMilliseconds`, and carrying it out. Nil when not measured: the chat reply that started
+    /// the task, and a step that waits for the user (Play's note: not the time spent waiting for you).
+    public var modelMilliseconds: Int?
+    public var toolMilliseconds: Int?
+    public var retryMilliseconds: Int
+    public init(id: Int, kind: Kind, site: String, title: String, url: URL?, succeeded: Bool, outward: Bool = false,
+                modelMilliseconds: Int? = nil, toolMilliseconds: Int? = nil, retryMilliseconds: Int = 0) {
         self.id = id; self.kind = kind; self.site = site; self.title = String(title.prefix(120))
         self.url = url; self.succeeded = succeeded; self.outward = outward
+        self.modelMilliseconds = modelMilliseconds; self.toolMilliseconds = toolMilliseconds
+        self.retryMilliseconds = retryMilliseconds
     }
 }
 
