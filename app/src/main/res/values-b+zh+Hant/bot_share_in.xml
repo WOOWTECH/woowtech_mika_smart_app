@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 從別的 App 分享進直裝版（BotShareInActivity，owner 2026-12-25）。 -->
+<resources>
+    <string name="bot_share_in_title">分享到</string>
+    <string name="bot_share_in_preparing">正在準備分享的內容…</string>
+    <string name="bot_share_in_failed">讀不到分享的內容，請再分享一次。</string>
+    <string name="bot_share_in_nothing">沒有可以使用的內容。</string>
+    <string name="bot_share_in_has_text">1 段文字</string>
+    <string name="bot_share_in_separator">" · "</string>
+    <plurals name="bot_share_in_files">
+        <item quantity="other">%d 個檔案</item>
+    </plurals>
+    <plurals name="bot_share_in_refused">
+        <item quantity="other">有 %d 個檔案沒收下（太大、格式不支援或讀不到）。</item>
+    </plurals>
+    <string name="bot_share_in_text_cut">文字超過 %d 字，後面的已截掉。</string>
+    <string name="bot_share_in_mika_detail">放進輸入框，你確認後再送出</string>
+    <string name="bot_share_in_service_detail">打開網站；文字會先複製，請自己貼上</string>
+    <string name="bot_share_in_service_detail_files">打開網站；文字先複製，在網站選檔時會提供這些檔案</string>
+    <string name="bot_share_in_no_services">還沒有儲存的 woowtechbot 服務。</string>
+    <string name="bot_share_in_clip_label">分享的文字</string>
+    <string name="bot_share_in_copied">已複製，請貼到對話框</string>
+    <string name="bot_share_in_copied_and_files">已複製，請貼到對話框。選檔時會提供剛分享的 %1$s。</string>
+    <string name="bot_share_in_files_waiting">在網站選檔時會提供剛分享的 %1$s。</string>
+    <string name="bot_share_in_offer_title">要使用剛分享的檔案嗎？</string>
+    <string name="bot_share_in_offer_message">這些檔案是你剛分享給這個服務的。只提供一次，分享後 %d 分鐘失效。</string>
+    <plurals name="bot_share_in_offer_use">
+        <item quantity="other">使用剛分享的 %d 個檔案</item>
+    </plurals>
+    <string name="bot_share_in_offer_pick">從手機選擇</string>
+    <string name="bot_share_in_mika_no_files">這台裝置的對話不能附加檔案，只放入了文字。</string>
+    <string name="bot_share_in_mika_waiting">助理正在執行任務，結束後會把分享的內容放進輸入框。</string>
+</resources>

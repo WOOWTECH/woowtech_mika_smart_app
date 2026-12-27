@@ -44,6 +44,50 @@
         <service android:name=".woowbot.push.BotFirebaseMessagingService" android:exported="false">
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>
+
+        <!-- Share from another app (owner 2026-12-25; Play port 2026-12-27): exported for ACTION_SEND / ACTION_SEND_MULTIPLE only. It copies
+             accepted files into the app's cache at once, then the user picks this device's Mika or a saved service; MainActivity
+             and the service screen never receive the caller's extras or URI grants. No other action is handled. -->
+        <activity
+            android:name=".woowbot.BotShareInActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Mika.Sheet"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
+            <!-- Play edition (owner 2026-12-27): no audio/* here, so this edition collects no audio files (Data safety).
+                 A mixed selection (a photo and a PDF) arrives as */*; each file is still checked one by one and
+                 BotShareInPolicy refuses audio in the Play editions, so an audio file that comes in through */* is
+                 counted as refused, never copied. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/*" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <!-- Read-only copies of shared files for this app's own WebView chooser and chat import; never granted out. -->
+        <provider
+            android:name=".woowbot.BotShareInProvider"
+            android:authorities="${applicationId}.sharein"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_in_files" />
+        </provider>
+
         <!-- Browser input stops here; MainActivity must never receive its extras or URI grants. -->
         <activity
             android:name=".woowtech.BrowserOpenActivity"

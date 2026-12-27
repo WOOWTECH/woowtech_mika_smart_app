@@ -226,6 +226,30 @@ fun ChatScreen(
     val botUi = botUiEnabled(LocalContext.current)
     val botUiId = if (botUi) vm.botUiConversationId() else null
     var input by if (botUiId != null) rememberBotUiDraft(botUiId) else rememberChatDraft()
+    // WOOWTECH fork (owner 2026-12-25): what another app shared to "this device's Mika" (BotShareInActivity) goes into the
+    // composer — text after the draft, files on the existing attachment tray — once no task is running. The user still sends.
+    if (com.wangzan101.mika.BuildConfig.WOOWTECHBOT_ENABLED) {
+        val shared by com.wangzan101.mika.woowbot.BotShareInbox.forMika.collectAsState()
+        val shareContext = LocalContext.current
+        var shareWaitToldFor by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(shared?.id, ui.composer, ui.importing) {
+            val handoff = shared ?: return@LaunchedEffect
+            if (ui.composer != ComposerMode.Idle || ui.importing) {
+                if (shareWaitToldFor != handoff.id) {
+                    shareWaitToldFor = handoff.id
+                    Toast.makeText(shareContext, shareContext.getString(R.string.bot_share_in_mika_waiting), Toast.LENGTH_LONG).show()
+                }
+                return@LaunchedEffect
+            }
+            val taken = com.wangzan101.mika.woowbot.BotShareInbox.takeMika(handoff.id) ?: return@LaunchedEffect
+            if (taken.text.isNotEmpty()) input = if (input.isBlank()) taken.text else input.trimEnd() + "\n" + taken.text
+            if (taken.files.isNotEmpty()) {
+                // Same path as the attachment panel: names and sizes now, copied into the conversation when sent.
+                if (ui.attachEnabled) vm.attach(taken.files.map { it.uri })
+                else Toast.makeText(shareContext, shareContext.getString(R.string.bot_share_in_mika_no_files), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     var voiceHolding by remember { mutableStateOf(false) }
     var editRequest by remember { mutableIntStateOf(0) }
     var composerHeight by rememberSaveable { mutableIntStateOf(0) }
